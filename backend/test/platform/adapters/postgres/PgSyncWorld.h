@@ -241,7 +241,7 @@ public:
     state["spent"] = Json::Value(Json::objectValue);
     for (const auto& scopeRow : sql.exec("select key from sync_scopes order by key collate \"C\"")) {
       const ScopeKey key = *ScopeKey::parse(scopeRow["key"].template as<std::string>());
-      const ScopeRow row = *store_.scope(*txn, key, RowLock::none);
+      const ScopeRow row = *store_.scope(*txn, key);
       state["scopes"][aliasKey(key)] = scopeJson(row);
       std::vector<Row> rows;
       std::vector<Row> spent;

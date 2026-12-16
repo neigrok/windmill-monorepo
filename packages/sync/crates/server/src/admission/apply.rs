@@ -201,7 +201,7 @@ mod tests {
     use crate::admission::join::JoinPass;
     use crate::admission::{identity, shape};
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, RowState, RowWrite, StoredRow};
+    use crate::ports::store::{HeldScope, LockMode, RowState, RowWrite, StoredRow};
 
     #[test]
     fn a_scope_advances_once_for_all_its_changes_and_stores_a_killed_spent_record_thin() {
@@ -223,7 +223,7 @@ mod tests {
         let intent = shape::check(&registry, &john, &origin, &intent, server_now).unwrap();
 
         let card = registry.type_decl("card").unwrap().id();
-        let head = ScopeHead::product(john, ProductName::new("probe").unwrap())
+        let head = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap())
             .with_seq(Seq::new(4).unwrap())
             .with_counter(card, 1);
         let scope = head.key().clone();
@@ -235,8 +235,8 @@ mod tests {
         .unwrap();
         let row = StoredRow::new(scope.clone(), &Row::decode(&registry, &row).unwrap());
 
-        let working = Working::new(intent, server_now)
-            .with_locked(vec![HeldScope::new(head, false)])
+        let working = Working::new(&john, intent, server_now)
+            .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
             .with_rows(vec![row])
             .unwrap();
         let identified = identity::apply(&working).unwrap();

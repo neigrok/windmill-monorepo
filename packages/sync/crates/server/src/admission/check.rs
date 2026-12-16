@@ -77,11 +77,11 @@ mod tests {
     use crate::admission::join::JoinPass;
     use crate::admission::{identity, shape};
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, ScopeHead, StoredRow};
+    use crate::ports::store::{HeldScope, LockMode, ScopeHead, StoredRow};
 
     fn stored(registry: &Registry, rows: &[&str]) -> Vec<StoredRow> {
         let john = AccountId::new("John Doe").unwrap();
-        let scope = ScopeHead::product(john, ProductName::new("probe").unwrap());
+        let scope = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
         rows.iter()
             .map(|row| {
                 let row = Row::decode(registry, &Json::parse(row.as_bytes()).unwrap()).unwrap();
@@ -99,10 +99,10 @@ mod tests {
         let server_now = EpochMs::new(1_000_000).unwrap();
         let intent = Json::parse(intent.as_bytes()).unwrap();
         let intent = shape::check(registry, &john, &origin, &intent, server_now).unwrap();
-        let head = ScopeHead::product(john, ProductName::new("probe").unwrap());
+        let head = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
 
-        let working = Working::new(intent, server_now)
-            .with_locked(vec![HeldScope::new(head, false)])
+        let working = Working::new(&john, intent, server_now)
+            .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
             .with_rows(stored(registry, held))
             .unwrap();
         let identified = identity::apply(&working).unwrap();

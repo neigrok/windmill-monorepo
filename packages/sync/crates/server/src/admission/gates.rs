@@ -2,11 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
 
-use sync_core::id::{AccountId, ScopeKey};
+use sync_core::id::AccountId;
 use sync_core::limits::LOCK_TIMEOUT;
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::time;
 
+use crate::access::Writable;
 use crate::errors::{AdapterReport, StoreFault, TransientCause};
 use crate::ports::store::ScopeHead;
 
@@ -33,18 +34,19 @@ impl KeyHash for RandomKeyHash {
     }
 }
 
-// Step 3.1: the owner gates, then the scope mutex, each a fixed set of stripes keyed by a hash.
+// Step 3.1's owner gates and step 3.4's scope mutexes, each a fixed set of stripes keyed by a hash.
 pub struct Gates {
     owners: Box<[Mutex<()>]>,
     scopes: Box<[Mutex<()>]>,
     keys: Arc<dyn KeyHash>,
 }
 
-// The gates an admission holds through commit and publication: owner gates, then its scope's mutex.
+// What an admission holds through commit and publication: its caller's gate and those of the owners it learned
+// of, then the mutex of the scope its caller may write.
 pub struct Held<'g> {
     gates: &'g Gates,
     owners: BTreeMap<usize, MutexGuard<'g, ()>>,
-    _scope: MutexGuard<'g, ()>,
+    _scope: Option<MutexGuard<'g, ()>>,
 }
 
 // Step 15 found another owner's gate held: whose gate to wait out, and every owner learned.
@@ -66,12 +68,8 @@ impl Gates {
         }
     }
 
-    // The owners' gates in one ascending pass, then the scope's mutex, each in `LOCK_TIMEOUT_MS`.
-    pub async fn hold(
-        &self,
-        owners: &BTreeSet<AccountId>,
-        scope: &ScopeKey,
-    ) -> Result<Held<'_>, StoreFault> {
+    // The owners' gates in one ascending pass, each in `LOCK_TIMEOUT_MS`.
+    pub async fn hold(&self, owners: &BTreeSet<AccountId>) -> Result<Held<'_>, StoreFault> {
         let stripes: BTreeMap<usize, &AccountId> =
             owners.iter().map(|owner| (self.stripe(owner.as_str()), owner)).collect();
         let mut owners_held = BTreeMap::new();
@@ -80,13 +78,10 @@ impl Gates {
             owners_held.insert(stripe, held);
         }
 
-        let scope_mutex = &self.scopes[self.stripe(scope.as_str())];
-        let scope_held = Self::wait(scope_mutex, "the scope mutex", scope.as_str()).await?;
-
         Ok(Held {
             gates: self,
             owners: owners_held,
-            _scope: scope_held,
+            _scope: None,
         })
     }
 
@@ -127,6 +122,16 @@ impl Gates {
 }
 
 impl<'g> Held<'g> {
+    // Step 3.4: the scope's mutex, in `LOCK_TIMEOUT_MS`, asked for only by a caller who may write the scope.
+    pub async fn hold_scope(&mut self, scope: &Writable) -> Result<(), StoreFault> {
+        let gates: &'g Gates = self.gates;
+        let key = scope.scope().as_str();
+        let held = Gates::wait(&gates.scopes[gates.stripe(key)], "the scope mutex", key).await?;
+        self._scope = Some(held);
+
+        Ok(())
+    }
+
     // Step 15: the gate of each owner of these scopes not held yet, tried without waiting.
     pub fn try_owners(&mut self, heads: &[ScopeHead]) -> Result<(), Contention> {
         let owners: BTreeSet<&AccountId> = heads.iter().map(ScopeHead::owner).collect();
@@ -164,12 +169,13 @@ impl Contention {
 mod tests {
     use std::time::Duration;
 
-    use sync_core::id::{ProductName, ScopeRef, TreeId};
+    use sync_core::id::{ProductName, TreeId};
     use tokio::time::Instant;
 
     use super::*;
+    use crate::access::Reader;
 
-    // Each owner's product scope stands on its owner's stripe.
+    // Each owner's scopes stand on its owner's stripe.
     struct ListedOwners(Vec<AccountId>);
 
     impl KeyHash for ListedOwners {
@@ -186,15 +192,11 @@ mod tests {
         let jane = AccountId::new("Jane Doe").unwrap();
         let gates = Gates::new(Arc::new(ListedOwners(vec![john.clone(), jane.clone()])));
 
-        let product = ScopeRef::new("self/probe").unwrap();
-        let product_of = |account: &AccountId| ScopeKey::new(&product, Some(account)).unwrap();
         let johns_product = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
         let janes_overlay = ScopeHead::overlay(jane.clone(), TreeId::new("b_00000001").unwrap());
 
-        let janes_admission = gates.hold(&BTreeSet::from([jane.clone()]), &product_of(&jane)).await;
-        let janes_admission = janes_admission.unwrap();
-        let johns_admission = gates.hold(&BTreeSet::from([john.clone()]), &product_of(&john)).await;
-        let mut johns_admission = johns_admission.unwrap();
+        let janes_admission = gates.hold(&BTreeSet::from([jane.clone()])).await.unwrap();
+        let mut johns_admission = gates.hold(&BTreeSet::from([john.clone()])).await.unwrap();
 
         let started = Instant::now();
         let own = johns_admission.try_owners(std::slice::from_ref(&johns_product));
@@ -215,6 +217,44 @@ mod tests {
         assert_eq!(released, Ok(()));
     }
 
+    // Every scope stands on one stripe, and each owner on one of its own.
+    struct OneScopeStripe;
+
+    impl KeyHash for OneScopeStripe {
+        fn hash(&self, key: &str) -> u64 {
+            if key.contains('/') {
+                0
+            } else {
+                key.len() as u64
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_scopes_mutex_is_held_until_its_admission_ends_and_asked_for_past_the_timeout_is_transient()
+     {
+        let john = AccountId::new("John Doe").unwrap();
+        let kate = AccountId::new("Kate").unwrap();
+        let gates = Gates::new(Arc::new(OneScopeStripe));
+        let product = |account: &AccountId| {
+            let head = ScopeHead::product(account.clone(), ProductName::new("probe").unwrap());
+            Reader::new(Some(account)).writable(head.key(), None).unwrap()
+        };
+
+        let mut johns = gates.hold(&BTreeSet::from([john.clone()])).await.unwrap();
+        let mut kates = gates.hold(&BTreeSet::from([kate.clone()])).await.unwrap();
+        johns.hold_scope(&product(&john)).await.unwrap();
+        let waited = kates.hold_scope(&product(&kate)).await;
+        drop(johns);
+        let released = kates.hold_scope(&product(&kate)).await;
+
+        assert_eq!(
+            waited.unwrap_err().to_string(),
+            "transient lock timeout (gates: the scope mutex of acct:Kate/probe stayed held past 2s)"
+        );
+        assert_eq!(released, Ok(()));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn the_owner_gates_are_taken_in_one_ascending_pass_so_a_wait_on_a_higher_stripe_holds_the_lower()
      {
@@ -222,13 +262,9 @@ mod tests {
         let jane = AccountId::new("Jane Doe").unwrap();
         let gates = Gates::new(Arc::new(ListedOwners(vec![john.clone(), jane.clone()])));
 
-        let product = ScopeRef::new("self/probe").unwrap();
-        let product_of = |account: &AccountId| ScopeKey::new(&product, Some(account)).unwrap();
-        let janes_held = gates.hold(&BTreeSet::from([jane.clone()]), &product_of(&jane)).await;
-        let janes_held = janes_held.unwrap();
+        let janes_held = gates.hold(&BTreeSet::from([jane.clone()])).await.unwrap();
         let both = BTreeSet::from([john.clone(), jane]);
-        let johns_product = product_of(&john);
-        let mut johns = Box::pin(gates.hold(&both, &johns_product));
+        let mut johns = Box::pin(gates.hold(&both));
 
         let waiting = time::timeout(Duration::from_millis(100), &mut johns).await;
         let lower_taken = gates.owners[gates.stripe(john.as_str())].try_lock().is_err();

@@ -6,7 +6,7 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::types::DeadRows;
 use sync_core::delta::{TextBase, TextWrite};
 use sync_core::digest::RowHash;
-use sync_core::id::{AccountId, FieldId, RecordKey, ScopeKey, ScopePlace};
+use sync_core::id::{AccountId, FieldId, RecordKey, ScopeKey};
 use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_core::record::Record;
@@ -14,9 +14,9 @@ use sync_core::row::Row;
 use sync_core::seq::{Seq, Serial};
 use sync_core::stamp::ServerStamp;
 
-use crate::access::Reader;
 use crate::admission::identity::{Identified, Op};
 use crate::admission::result;
+use crate::admission::scopes::KnownScopes;
 use crate::admission::shape::Intent;
 use crate::errors::StoreFault;
 use crate::ports::product::{
@@ -24,8 +24,8 @@ use crate::ports::product::{
     ServerDelta, Source, TextReplacement,
 };
 use crate::ports::store::{
-    Epoch, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead, Stored, StoredRow,
-    TextField,
+    Epoch, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead, ScopeLocks, Stored,
+    StoredRow, TextField,
 };
 
 // One admission's working set: the intent, what its locks loaded and what its stages decided.
@@ -33,9 +33,7 @@ use crate::ports::store::{
 pub struct Working {
     intent: Intent,
     server_now: EpochMs,
-    heads: BTreeMap<ScopeKey, ScopeHead>,
-    seen: BTreeMap<ScopeKey, ScopeHead>,
-    created: BTreeSet<ScopeKey>,
+    scopes: KnownScopes,
     rows: BTreeMap<RowAddress, HeldRow>,
     holders: BTreeSet<RowAddress>,
     elsewhere: BTreeSet<RecordKey>,
@@ -52,13 +50,11 @@ pub struct Working {
 }
 
 impl Working {
-    pub fn new(intent: Intent, server_now: EpochMs) -> Self {
+    pub fn new(caller: &AccountId, intent: Intent, server_now: EpochMs) -> Self {
         Self {
             intent,
             server_now,
-            heads: BTreeMap::new(),
-            seen: BTreeMap::new(),
-            created: BTreeSet::new(),
+            scopes: KnownScopes::new(caller),
             rows: BTreeMap::new(),
             holders: BTreeSet::new(),
             elsewhere: BTreeSet::new(),
@@ -88,43 +84,25 @@ impl Working {
         }
     }
 
-    // §6.4: the scopes an inverse read without a lock that holds their rows still, each as last read.
-    pub fn with_seen(mut self, seen: Vec<ScopeHead>) -> Self {
-        self.seen.extend(seen.into_iter().map(|head| (head.key().clone(), head)));
-        self
+    pub fn with_seen(self, asked: &[ScopeKey], seen: Vec<ScopeHead>) -> Self {
+        let scopes = self.scopes.with_seen(asked, seen);
+        Self { scopes, ..self }
     }
 
-    // The scopes a lock pass held, each read again under its lock; those it inserted are created by this
-    // admission.
-    pub fn with_locked(mut self, held: Vec<HeldScope>) -> Self {
-        for scope in held {
-            if scope.inserted() {
-                self.created.insert(scope.head().key().clone());
-            }
-            let head = scope.into_head();
-            self.seen.remove(head.key());
-            self.heads.insert(head.key().clone(), head);
-        }
-        self
+    pub fn with_asked(self, locks: &ScopeLocks) -> Self {
+        let scopes = self.scopes.with_asked(locks);
+        Self { scopes, ..self }
     }
 
-    // §6.4: an inverse reads a tree its caller may not read as an absent one, for the whole admission.
-    pub fn without_unreadable_trees(mut self, caller: &AccountId) -> Self {
-        let reader = Reader::new(Some(caller));
-        let is_readable = |scope: &ScopeKey, head: &mut ScopeHead| match scope.place() {
-            ScopePlace::Tree(_) => !reader.hides(head),
-            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => true,
-        };
-        self.heads.retain(is_readable);
-        self.seen.retain(is_readable);
-        self
+    pub fn with_locked(self, held: Vec<HeldScope>) -> Self {
+        let scopes = self.scopes.with_held(held);
+        Self { scopes, ..self }
     }
 
     // Step 14: a governing create's tree, inserted alive at seq 0 before the rows it receives.
-    pub fn with_created_tree(mut self, tree: ScopeHead) -> Self {
-        self.created.insert(tree.key().clone());
-        self.heads.insert(tree.key().clone(), tree);
-        self
+    pub fn with_created_tree(self, tree: ScopeHead) -> Self {
+        let scopes = self.scopes.with_created(tree);
+        Self { scopes, ..self }
     }
 
     pub fn with_rows(mut self, rows: Vec<StoredRow>) -> Result<Self, StoreFault> {
@@ -203,6 +181,14 @@ impl Working {
         mem::take(&mut self.records)
     }
 
+    pub fn caller(&self) -> &AccountId {
+        self.scopes.caller()
+    }
+
+    pub fn scopes(&self) -> &KnownScopes {
+        &self.scopes
+    }
+
     pub fn intent(&self) -> &Intent {
         &self.intent
     }
@@ -213,17 +199,7 @@ impl Working {
 
     // A scope as its lock holds it.
     pub fn head(&self, scope: &ScopeKey) -> Option<&ScopeHead> {
-        self.heads.get(scope)
-    }
-
-    // The head of a scope as an inverse last saw it, or else as its lock holds it.
-    pub fn known_head(&self, scope: &ScopeKey) -> Option<&ScopeHead> {
-        self.seen.get(scope).or_else(|| self.head(scope))
-    }
-
-    // The scopes an inverse read and no lock holds still: what its evidence reads, and it writes nothing into.
-    pub fn seen(&self) -> &BTreeMap<ScopeKey, ScopeHead> {
-        &self.seen
+        self.scopes.head(scope)
     }
 
     // The origin scope as step 3.5 locked it.
@@ -237,7 +213,7 @@ impl Working {
     }
 
     pub fn created(&self) -> &BTreeSet<ScopeKey> {
-        &self.created
+        self.scopes.created()
     }
 
     pub fn row(&self, address: &RowAddress) -> Option<&HeldRow> {
@@ -302,7 +278,7 @@ impl Working {
     pub fn pending_revision_bases(&self) -> Vec<RevisionKey> {
         let pending = self.pending();
         let bases = pending.flat_map(|pending| pending.revision_bases(self.intent.scope()));
-        let held = bases.filter(|base| self.heads.contains_key(base.field().row().scope()));
+        let held = bases.filter(|base| self.head(base.field().row().scope()).is_some());
         let bases: BTreeSet<RevisionKey> = held.collect();
         bases.into_iter().collect()
     }
@@ -317,16 +293,11 @@ impl Working {
     }
 
     // The intent as a product's rule or command reads it.
-    pub fn view<'w>(
-        &'w self,
-        caller: &'w AccountId,
-        origin: &'w Origin,
-        epoch: &'w Epoch,
-    ) -> IntentView<'w> {
+    pub fn view<'w>(&'w self, origin: &'w Origin, epoch: &'w Epoch) -> IntentView<'w> {
         let intent = &self.intent;
         IntentView::new(
             intent.scope(),
-            caller,
+            self.caller(),
             origin,
             self.server_now,
             epoch,
@@ -346,7 +317,7 @@ impl Working {
 
     // The seq a scope's change takes: one past its head.
     pub fn next_seq(&self, scope: &ScopeKey) -> Seq {
-        match self.heads.get(scope) {
+        match self.head(scope) {
             Some(head) => head.seq().next(),
             None => Seq::FIRST,
         }
@@ -826,6 +797,7 @@ mod tests {
 
     use super::*;
     use crate::admission::shape;
+    use crate::ports::store::LockMode;
 
     #[test]
     fn a_text_names_the_revision_it_merges_over_where_a_lock_found_its_scope_alone() {
@@ -858,8 +830,8 @@ mod tests {
                 Effect::Command(delta),
             )
         };
-        let working = Working::new(intent, server_now)
-            .with_locked(vec![HeldScope::new(held, false)])
+        let working = Working::new(&john, intent, server_now)
+            .with_locked(vec![HeldScope::new(held, LockMode::NoKeyUpdate, false)])
             .with_appended(vec![
                 marked(overlay("b_00000001")),
                 marked(overlay("b_00000002")),

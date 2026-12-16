@@ -64,7 +64,7 @@ mod tests {
     use crate::admission::working::Working;
     use crate::admission::{identity, shape};
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, ScopeHead};
+    use crate::ports::store::{HeldScope, LockMode, ScopeHead};
 
     #[test]
     fn new_laps_number_past_their_groups_stored_greatest_and_each_other_in_join_order() {
@@ -87,10 +87,13 @@ mod tests {
         )
         .unwrap();
         let intent = shape::check(&registry, &john, &origin, &intent, server_now).unwrap();
-        let head = ScopeHead::product(john, ProductName::new("probe").unwrap());
+        let head = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
 
-        let working =
-            Working::new(intent, server_now).with_locked(vec![HeldScope::new(head, false)]);
+        let working = Working::new(&john, intent, server_now).with_locked(vec![HeldScope::new(
+            head,
+            LockMode::NoKeyUpdate,
+            false,
+        )]);
         let identified = identity::apply(&working).unwrap();
         let working = JoinPass::new(working.with_identified(identified), None, MAX_RECORD_BYTES)
             .run()

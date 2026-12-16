@@ -9,12 +9,13 @@ use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TypeId}
 use sync_core::jcs::Canonical;
 use sync_core::seq::Serial;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
+use sync_server::access::Writable;
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    Batch, Bound, Dated, Epoch, HeldScope, MetaRepository, Removals, Replica, ReplicaRepository,
-    Request, RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
-    RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks, ScopeRepository,
-    SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
+    Batch, Bound, Dated, Epoch, FoundRows, HeldScope, MetaRepository, Removals, Replica,
+    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
+    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks,
+    ScopeRepository, SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
 };
 use tokio::sync::Notify;
 
@@ -48,8 +49,9 @@ pub enum Cut {
     After(usize),
 }
 
+// At the point by that name, or at the next one of all.
 struct Pause {
-    at: &'static str,
+    at: Option<&'static str>,
     passes: usize,
     valve: Arc<tokio::sync::Mutex<()>>,
 }
@@ -74,7 +76,18 @@ impl Watch {
 
     // The call by this name that comes after `passes` others waits on the valve.
     pub fn pause_after(&self, passes: usize, at: &'static str, valve: Arc<tokio::sync::Mutex<()>>) {
+        let at = Some(at);
         let pause = Pause { at, passes, valve };
+        *self.pause.lock().unwrap_or_else(PoisonError::into_inner) = Some(pause);
+    }
+
+    // The very next call waits on the valve.
+    pub fn pause_next(&self, valve: Arc<tokio::sync::Mutex<()>>) {
+        let pause = Pause {
+            at: None,
+            passes: 0,
+            valve,
+        };
         *self.pause.lock().unwrap_or_else(PoisonError::into_inner) = Some(pause);
     }
 
@@ -153,16 +166,17 @@ impl Watch {
     }
 
     // A point a test may hold, such as after a commit, which is no call of the store's.
-    async fn pass(&self, point: &'static str) {
+    pub async fn pass(&self, point: &'static str) {
         let paused = {
             let mut pause = self.pause.lock().unwrap_or_else(PoisonError::into_inner);
             match &mut *pause {
-                Some(next) if next.at == point && next.passes > 0 => {
+                Some(next) if next.at.is_some_and(|at| at != point) => None,
+                Some(next) if next.passes > 0 => {
                     next.passes -= 1;
                     None
                 }
-                Some(next) if next.at == point => pause.take(),
-                Some(_) | None => None,
+                Some(_) => pause.take(),
+                None => None,
             }
         };
         if let Some(pause) = paused {
@@ -347,7 +361,7 @@ impl<R: ScopeRepository> ScopeRepository for Watched<'_, R> {
         self.watch.leave(self.repository.lock(locks).await).await
     }
 
-    async fn lock_governed(&mut self, trees: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {
+    async fn lock_governed(&mut self, trees: &[Writable]) -> Result<Vec<ScopeHead>, StoreFault> {
         self.watch.enter("scopes.lock_governed").await?;
         self.watch.leave(self.repository.lock_governed(trees).await).await
     }
@@ -364,7 +378,7 @@ impl<R: ScopeRepository> ScopeRepository for Watched<'_, R> {
 }
 
 impl<R: RowRepository> RowRepository for Watched<'_, R> {
-    async fn find(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
+    async fn find(&mut self, rows: &[RowAddress]) -> Result<FoundRows, StoreFault> {
         self.watch.enter("rows.find").await?;
         self.repository.find(rows).await
     }
@@ -396,12 +410,12 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
         &mut self,
         parents: &[RowAddress],
         child_type: TypeId,
-    ) -> Result<Vec<StoredRow>, StoreFault> {
+    ) -> Result<FoundRows, StoreFault> {
         self.watch.enter("rows.find_children").await?;
         self.watch.leave(self.repository.find_children(parents, child_type).await).await
     }
 
-    async fn find_alive(&mut self, scope: &ScopeKey) -> Result<Vec<StoredRow>, StoreFault> {
+    async fn find_alive(&mut self, scope: &ScopeKey) -> Result<FoundRows, StoreFault> {
         self.watch.enter("rows.find_alive").await?;
         self.watch.leave(self.repository.find_alive(scope).await).await
     }

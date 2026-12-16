@@ -113,7 +113,9 @@ impl<L> ReadScope<L> {
     }
 }
 
-// What admission holds locked, as a product reads it, scope by scope it cleared.
+// What an admission holds or has seen, as a product reads it, scope by scope it cleared. An overlay's tree is only
+// guarded: each read of it stands alone, and answers `not-found` once its owner has closed it. A builder or a command
+// that needs one state of a tree names it, which holds it still.
 pub trait Locked<T>: Send + Sized {
     // The product's own storage, in the admitting transaction.
     fn storage(&mut self) -> &mut T;
@@ -125,10 +127,11 @@ pub trait Locked<T>: Send + Sized {
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
 
     // A tree the intent names, if the caller may read it: `not-found` alike for one private to another,
-    // dead or absent. A tree the intent names nowhere is held by no lock, so asking for it is a fault.
+    // dead or absent. A tree the intent names nowhere was never judged, so asking for it is a fault.
     fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
 
-    // The scope's head as locked, none where no scope stands yet.
+    // The scope's head as its lock holds it, or as it was seen before any row of it was read; none where no scope
+    // stands yet.
     fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
 
     // A child type's rows as stored under these parents, each in its parent's scope.
@@ -136,7 +139,7 @@ pub trait Locked<T>: Send + Sized {
         &mut self,
         parents: &[(ReadScope<Self>, RecordKey)],
         child_type: TypeId,
-    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
 
     // Records by id as the scope holds them, staged or stored, spent ids included.
     fn find_stored(
@@ -144,7 +147,7 @@ pub trait Locked<T>: Send + Sized {
         scope: &ReadScope<Self>,
         type_id: TypeId,
         ids: &[RecordId],
-    ) -> impl Future<Output = Result<Vec<Stored>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<Vec<Stored>, RuleError>> + Send;
 
     // Each id's §4.2 state in the scope; a global id the scope does not hold is locked, then looked up elsewhere.
     fn find_id_states(
@@ -152,13 +155,13 @@ pub trait Locked<T>: Send + Sized {
         scope: &ReadScope<Self>,
         type_decl: &TypeDecl,
         ids: &[RecordId],
-    ) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
 
     // Every alive row the scope stores, by type and id.
     fn find_alive_rows(
         &mut self,
         scope: &ReadScope<Self>,
-    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 }
 
 // The rules: the scopes an intent reaches, then the check that may refuse or append deltas.

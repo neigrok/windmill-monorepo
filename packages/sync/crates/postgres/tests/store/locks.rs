@@ -5,14 +5,13 @@ use sqlx::Row;
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::relay::Relay;
 use sync_core::clock::EpochMs;
-use sync_core::id::{
-    AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, ScopePlace, TreeId,
-};
+use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, RequestId, TreeId};
 use sync_core::json::Json;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_postgres::errors::store_fault;
 use sync_postgres::scopes::ScopeColumns;
 use sync_postgres::store::PgStore;
+use sync_server::access::Reader;
 use sync_server::errors::{AdapterReport, StoreFault, TransientCause};
 use sync_server::ports::store::{
     Batch, HeldScope, LockMode, ReadTransaction, Replica, ReplicaRepository, RequestKey,
@@ -20,7 +19,7 @@ use sync_server::ports::store::{
     WriteTransaction,
 };
 
-use crate::database::{probe_registry, probe_scope, row_write, with_store};
+use crate::database::{probe_registry, probe_scope, probe_tree, row_write, with_store, writable};
 
 // A lock's outcome in a word, so whole lists compare: it passed, or waited out the lock timeout.
 fn verdict<T>(outcome: Result<T, StoreFault>) -> String {
@@ -46,7 +45,14 @@ async fn lock_modes_conflict_as_engine_md_orders_them() {
             (LockMode::NoKeyUpdate, LockMode::NoKeyUpdate),
             (LockMode::NoKeyUpdate, LockMode::KeyShare),
         ];
-        let heads = ["Ann Doe", "Bob Doe", "Cid Doe", "Dee Doe", "Eve Doe"].map(probe_scope);
+        let trees = [
+            "b_00000001",
+            "b_00000002",
+            "b_00000003",
+            "b_00000004",
+            "b_00000005",
+        ];
+        let heads = trees.map(|tree| probe_tree("John Doe", tree));
 
         let mut batch = Batch::new();
         for head in &heads {
@@ -57,7 +63,7 @@ async fn lock_modes_conflict_as_engine_md_orders_them() {
         let mut holders = Vec::new();
         for (head, (held, _)) in heads.iter().zip(pairs) {
             let mut locks = ScopeLocks::new();
-            locks.lock(head.key().clone(), held);
+            locks.lock(&writable(head), held);
             let mut holder = store.write().await.unwrap();
             holder.scopes().lock(&locks).await.unwrap();
             holders.push(holder);
@@ -67,7 +73,7 @@ async fn lock_modes_conflict_as_engine_md_orders_them() {
             let store = &store;
             async move {
                 let mut locks = ScopeLocks::new();
-                locks.lock(head.key().clone(), asked);
+                locks.lock(&writable(head), asked);
                 let mut waiter = store.write().await.unwrap();
                 let outcome = verdict(waiter.scopes().lock(&locks).await);
                 format!("{held:?} then {asked:?}: {outcome}")
@@ -124,7 +130,6 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
     with_store("held_locks", async |store, _pool| {
         let registry = probe_registry();
         let card = registry.type_id("card").unwrap();
-        let board = registry.type_id("board").unwrap();
 
         let john = AccountId::new("John Doe").unwrap();
         let jane = AccountId::new("Jane Doe").unwrap();
@@ -134,11 +139,9 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
 
         let product = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
         let scope = product.key().clone();
-        let tree_id = TreeId::new("b_00000001").unwrap();
-        let tree = ScopeHead::tree(tree_id.clone(), john.clone(), scope.clone(), board).unwrap();
-        let tree_key = tree.key().clone();
-        let overlay = ScopeHead::overlay(jane, tree_id);
-        let overlay_key = overlay.key().clone();
+        let tree = probe_tree("John Doe", "b_00000001");
+        let dying = writable(&tree);
+        let overlay = ScopeHead::overlay(jane, TreeId::new("b_00000001").unwrap());
 
         let big_task = r#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
             "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
@@ -157,7 +160,7 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
         holder.replicas().bind(&replica, &john, seen_at).await.unwrap();
         holder.requests().lock(&request).await.unwrap();
         holder.rows().lock(slice::from_ref(&address)).await.unwrap();
-        holder.scopes().lock_governed(slice::from_ref(&tree_key)).await.unwrap();
+        holder.scopes().lock_governed(slice::from_ref(&dying)).await.unwrap();
 
         let mut binder = store.write().await.unwrap();
         let mut request_locker = store.write().await.unwrap();
@@ -165,8 +168,6 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
         let mut row_reader = store.write().await.unwrap();
         let mut overlay_reader = store.write().await.unwrap();
 
-        let mut overlay_share = ScopeLocks::new();
-        overlay_share.lock(overlay_key, LockMode::KeyShare);
         let second_bind = async { binder.replicas().bind(&replica, &john, seen_at).await };
         let second_request_lock = async { request_locker.requests().lock(&request).await };
         let second_row_lock = async { row_locker.rows().lock(slice::from_ref(&address)).await };
@@ -174,7 +175,11 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
             let shared = sqlx::query("select 1 from sync.rows for key share");
             shared.execute(row_reader.connection()).await.map_err(store_fault)
         };
-        let overlay_share = async { overlay_reader.scopes().lock(&overlay_share).await };
+        let overlay_share = async {
+            let shared =
+                sqlx::query("select 1 from sync.scopes where kind = 'overlay' for key share");
+            shared.execute(overlay_reader.connection()).await.map_err(store_fault)
+        };
         let (bound, request_locked, row_locked, row_shared, overlay_shared) = tokio::join!(
             second_bind,
             second_request_lock,
@@ -256,8 +261,8 @@ async fn a_lock_pass_inserts_an_absent_scope_which_its_own_reads_see_and_its_com
         store.write().await.unwrap().commit(batch).await.unwrap();
 
         let mut locks = ScopeLocks::new();
-        locks.create(created.clone(), LockMode::Update);
-        locks.create(probe_scope("Jane Doe"), LockMode::Update);
+        locks.create(&writable(&created), LockMode::NoKeyUpdate);
+        locks.create(&writable(&stored), LockMode::Update);
         let mut write = store.write().await.unwrap();
         let locked = write.scopes().lock(&locks).await.unwrap();
         let seen = write.scopes().find(&keys).await.unwrap();
@@ -269,7 +274,10 @@ async fn a_lock_pass_inserts_an_absent_scope_which_its_own_reads_see_and_its_com
         let both = [stored.clone(), created.clone()];
         assert_eq!(
             locked,
-            [HeldScope::new(stored, false), HeldScope::new(created, true)]
+            [
+                HeldScope::new(stored, LockMode::Update, false),
+                HeldScope::new(created, LockMode::NoKeyUpdate, true)
+            ]
         );
         assert_eq!(seen, both);
         assert_eq!(committed, both);
@@ -283,24 +291,24 @@ async fn a_tree_locks_every_overlay_it_governs_stored_or_inserted_by_its_lock_pa
     with_store("governed", async |store, _pool| {
         let john = AccountId::new("John Doe").unwrap();
         let jane = AccountId::new("Jane Doe").unwrap();
-        let big_tree = TreeId::new("b_00000001").unwrap();
-        let small_tree = TreeId::new("b_00000002").unwrap();
+        let big_tree = probe_tree("John Doe", "b_00000001").with_open(true);
+        let overlay = |account: &AccountId, tree: &str| {
+            ScopeHead::overlay(account.clone(), TreeId::new(tree).unwrap())
+        };
 
         let mut batch = Batch::new();
-        batch.put_scope(ScopeHead::overlay(john.clone(), big_tree.clone()));
-        batch.put_scope(ScopeHead::overlay(john, small_tree));
+        batch.put_scope(overlay(&john, "b_00000001"));
+        batch.put_scope(overlay(&john, "b_00000002"));
         store.write().await.unwrap().commit(batch).await.unwrap();
 
+        let janes_overlay = overlay(&jane, "b_00000001");
+        let janes_overlay = Reader::new(Some(&jane)).writable(janes_overlay.key(), Some(&big_tree));
         let mut locks = ScopeLocks::new();
-        locks.create(
-            ScopeHead::overlay(jane, big_tree.clone()),
-            LockMode::NoKeyUpdate,
-        );
+        locks.create(&janes_overlay.unwrap(), LockMode::NoKeyUpdate);
         let mut write = store.write().await.unwrap();
         write.scopes().lock(&locks).await.unwrap();
 
-        let big_tree = ScopeKey::named(&ScopePlace::Tree(big_tree));
-        let governed = write.scopes().lock_governed(&[big_tree]).await.unwrap();
+        let governed = write.scopes().lock_governed(&[writable(&big_tree)]).await.unwrap();
 
         let keys: Vec<&str> = governed.iter().map(|head| head.key().as_str()).collect();
         assert_eq!(

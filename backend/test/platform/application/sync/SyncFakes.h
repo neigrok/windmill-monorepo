@@ -104,10 +104,15 @@ public:
     return dbOf(txn).scopes.emplace(key, ScopeRow{.key = key, .owner = owner, .governedBy = governedBy}).second;
   }
 
-  std::optional<ScopeRow> scope(SyncTxn& txn, const ScopeKey& key, RowLock) override {
-    const auto row = dbOf(txn).scopes.find(key);
-    return row == dbOf(txn).scopes.end() ? std::nullopt : std::optional(row->second);
+  std::map<ScopeKey, ScopeRow> scopes(SyncTxn& txn, const std::set<ScopeKey>& keys) override {
+    std::map<ScopeKey, ScopeRow> found;
+    for (const auto& [key, row] : dbOf(txn).scopes) {
+      if (keys.contains(key)) found.emplace(key, row);
+    }
+    return found;
   }
+
+  std::optional<ScopeRow> lockScope(SyncTxn& txn, const ScopeLock& lock) override { return scope(txn, lock.scope()); }
 
   void saveScope(SyncTxn& txn, const ScopeRow& row) override {
     ScopeRow& stored = dbOf(txn).scopes.at(row.key);
@@ -226,7 +231,8 @@ public:
   bool insertScope(SyncTxn& txn, const ScopeKey& key, const UserId& owner, const std::optional<std::string>& governedBy) override {
     return inner_.insertScope(txn, key, owner, governedBy);
   }
-  std::optional<ScopeRow> scope(SyncTxn& txn, const ScopeKey& key, RowLock lock) override { return inner_.scope(txn, key, lock); }
+  std::map<ScopeKey, ScopeRow> scopes(SyncTxn& txn, const std::set<ScopeKey>& keys) override { return inner_.scopes(txn, keys); }
+  std::optional<ScopeRow> lockScope(SyncTxn& txn, const ScopeLock& lock) override { return inner_.lockScope(txn, lock); }
   void saveScope(SyncTxn& txn, const ScopeRow& row) override { inner_.saveScope(txn, row); }
   std::vector<ScopeKey> killTree(SyncTxn& txn, const ScopeKey& tree, Ms now) override { return inner_.killTree(txn, tree, now); }
   ReplicaRow bindReplica(SyncTxn& txn, const std::string& replica, const UserId& account, Ms now) override {

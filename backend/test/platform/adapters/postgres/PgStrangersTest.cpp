@@ -1,0 +1,424 @@
+#include "platform/application/sync/SyncService.h"
+#include "platform/domain/sync/Digest.h"
+#include "platform/domain/sync/Jcs.h"
+#include "platform/ports/Clock.h"
+#include "test/platform/adapters/postgres/SteppedServer.h"
+#include "test/testing.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+// §6.1 step 3 and INV-7(e) over Postgres: nobody asks for a lock on a scope he may not write or on a tree he may not
+// read, so no stranger waits for an owner's write, and she waits for his only while it copies her open tree.
+
+using namespace wm;
+using namespace wm::sync;
+
+namespace {
+
+constexpr Ms kNow = 1'000'000;
+const std::string kJohnsPhone = "rp_" + std::string(32, 'a');
+
+test::PgWorld& world() {
+  static test::PgWorld pg;
+  return pg;
+}
+
+// `wire` with every `{name}` replaced.
+Json::Value filled(std::string wire, const std::map<std::string, std::string>& names) {
+  for (const auto& [name, value] : names) {
+    for (std::size_t at = wire.find("{" + name + "}"); at != std::string::npos; at = wire.find("{" + name + "}")) wire.replace(at, name.size() + 2, value);
+  }
+  return parseJson(wire);
+}
+
+std::string numbered(const std::string& prefix, int k) {
+  char id[16];
+  std::snprintf(id, sizeof id, "%07x", static_cast<unsigned>(k));
+  return prefix + id;
+}
+
+const std::vector<std::string> kCalls = {"a push", "a push to his overlay", "a copy", "a branch", "an undo into it", "an undo that read it"};
+
+// John's every way to name `tree`, the k-th time he does: each writes anew where he may write.
+Json::Value johnsCall(const std::string& call, const std::string& tree, int k) {
+  const std::map<std::string, std::string> names = {
+      {"tree", tree}, {"k", std::to_string(k)}, {"fresh", numbered("b_a", k)}, {"stamp", std::to_string(5'000 + k) + ":0:r_aaaaaaaaaaaa"},
+      {"parent", call == "an undo into it" ? tree : "b_00000004"}, {"read", call == "an undo into it" ? "b_00000004" : tree}};
+  const std::map<std::string, std::string> wires = {
+      {"a push", R"({"scope":"tree/{tree}","d":[{"t":"tag","id":"oak","born":"1000:0:r_bbbbbbbbbbbb","f":{"label":["Johns oak {k}","{stamp}"]}}]})"},
+      {"a push to his overlay", R"({"scope":"self/overlay/{tree}","d":[{"t":"mark","id":"oak","f":{"done":[true,"{stamp}"]}}]})"},
+      {"a copy", R"({"scope":"self/probe","cmd":{"name":"probe.copy","args":{"src":"{tree}","dst":"{fresh}"}}})"},
+      {"a branch", R"({"scope":"self/probe","cmd":{"name":"probe.branch","args":{"parent":"{tree}","child":"{fresh}","title":"Johns {k}"}}})"},
+  };
+  const std::string undo = R"({"scope":"self/probe","cmd":{"name":"probe.unbranch","args":{"input":{"parent":"{parent}","child":"{fresh}","title":"Plan"},
+      "evidence":{"expectedEpoch":"ep-1","ownedFields":[{"target":{"scope":"tree/{read}","t":"tag","id":"oak","slot":{"kind":"born"}},
+          "version":{"kind":"stamp","stamp":"1000:0:r_bbbbbbbbbbbb"}}],
+        "unchangedCreatedRecords":[{"record":{"scope":"self/probe","t":"board","id":"{fresh}"},"rowSeq":1,
+          "footprint":[{"slot":{"kind":"born"},"version":{"kind":"stamp","stamp":"1000:0:srv"}}]}],
+        "unchangedCreatedScopes":[{"scope":"tree/{fresh}","seq":2}]}}}})";
+  const auto wire = wires.find(call);
+  return filled(wire == wires.end() ? undo : wire->second, names);
+}
+
+// What its owner does to a tree.
+enum class Act { create, plantOak, plantYew, open, close, kill };
+
+Json::Value wireOf(Act act, const std::string& tree) {
+  const auto visibility = [&](const std::string& value) {
+    return filled(R"({"scope":"tree/{tree}","d":[{"t":"meta","id":"meta","f":{"visibility":["{value}",null]}}]})", {{"tree", tree}, {"value", value}});
+  };
+  const auto tag = [&](const std::string& id) {
+    return filled(R"({"scope":"tree/{tree}","d":[{"t":"tag","id":"{id}","born":"1000:0:r_bbbbbbbbbbbb","life":["alive","1000:0:r_bbbbbbbbbbbb"],
+        "f":{"label":["Janes {id}","1000:0:r_bbbbbbbbbbbb"]}}]})", {{"tree", tree}, {"id", id}});
+  };
+  const auto board = [&](const std::string& life) {
+    return filled(R"({"scope":"self/probe","d":[{"t":"board","id":"{tree}","born":"1000:0:r_bbbbbbbbbbbb","life":{life}}]})", {{"tree", tree}, {"life", life}});
+  };
+  switch (act) {
+    case Act::create: return board(R"(["alive","1000:0:r_bbbbbbbbbbbb"])");
+    case Act::plantOak: return tag("oak");
+    case Act::plantYew: return tag("yew");
+    case Act::open: return visibility("public");
+    case Act::close: return visibility("private");
+    case Act::kill: return board(R"(["dead","6000:0:r_bbbbbbbbbbbb"])");
+  }
+  throw std::logic_error("an act without a wire");
+}
+
+// The code an answer carries, `ok` with what an inverse says of each operation, or `retry`.
+std::string codeOf(const AdmitOutcome& outcome) {
+  if (std::holds_alternative<Retry>(outcome)) return "retry";
+  const Json::Value& result = std::get<Admitted>(outcome).result;
+  if (result["s"] != "ok") return result["code"].asString();
+  std::string code = "ok";
+  for (const Json::Value& undone : result["detail"]["command"]["inverse"]["outcomes"]) code += " " + undone.get("code", undone["s"]).asString();
+  return code;
+}
+
+std::string does(test::Server& server, const std::string& owner, const std::vector<Act>& acts, const std::string& tree) {
+  for (const Act act : acts) {
+    const std::string answered = codeOf(server.admit(ServerOrigin{world().account(owner), std::nullopt}, wireOf(act, tree)));
+    if (answered != "ok") return answered;
+  }
+  return "ok";
+}
+
+// Jane's b_00000001 is private and her b_00000003 open; John's b_00000004 is private.
+void growFourTrees(test::Server& server) {
+  world().seed(parseJson(R"({"epoch":"ep-1","clock":{"ms":0,"counter":0},"accounts":{"Jane":{"name":"Jane Doe"},"John":{"name":"John Doe"}}})"));
+  CHECK_EQ(does(server, "Jane", {Act::create, Act::plantOak}, "b_00000001"), "ok");
+  CHECK_EQ(does(server, "Jane", {Act::create, Act::plantOak, Act::open}, "b_00000003"), "ok");
+  CHECK_EQ(does(server, "John", {Act::create, Act::plantOak}, "b_00000004"), "ok");
+}
+
+// John's phone, whose every call takes its next number.
+class JohnsPhone {
+public:
+  explicit JohnsPhone(test::Server& server) : server_(server) {}
+
+  std::string sends(const std::string& call, const std::string& tree) { return sendsTo(server_, call, tree); }
+
+  std::string sendsTo(test::Server& server, const std::string& call, const std::string& tree) {
+    ++n_;
+    const Json::Value intent = johnsCall(call, tree, n_);
+    const ReplicaOrigin origin{world().account("John"), kJohnsPhone, static_cast<std::uint64_t>(n_), intentDigest(intent)};
+    return codeOf(server.admit(origin, intent));
+  }
+
+  // The statements such a call makes, and what it answers.
+  std::pair<std::vector<std::string>, std::string> statements(const std::string& call, const std::string& tree) {
+    server_.steps.clear();
+    std::string answered = sends(call, tree);
+    return {server_.steps.names(), std::move(answered)};
+  }
+
+  int n() const { return n_; }
+
+private:
+  test::Server& server_;
+  int n_ = 0;
+};
+
+Json::Value relabel(const std::string& tree, int k) {
+  return filled(R"({"scope":"tree/{tree}","d":[{"t":"tag","id":"oak","born":"1000:0:r_bbbbbbbbbbbb","f":{"label":["Oak {k}",null]}}]})",
+                {{"tree", tree}, {"k", std::to_string(k)}});
+}
+
+}
+
+TEST(a_stranger_waits_for_no_write_of_an_owners_and_is_answered_as_where_no_tree_is) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::Server one{world()};
+  test::Server another{world()};
+  growFourTrees(one);
+  JohnsPhone phone(one);
+  const auto relabels = [&](const std::string& tree) { return codeOf(one.admit(ServerOrigin{world().account("Jane"), std::nullopt}, relabel(tree, phone.n()))); };
+
+  std::vector<std::string> whereNoTreeIs;
+  for (const std::string& call : kCalls) whereNoTreeIs.push_back(call + ": " + phone.sends(call, "b_00000009"));
+
+  // Her relabelling stands before its commit, its last statement, while he sends every call that takes no lock on an
+  // open tree.
+  one.steps.clear();
+  CHECK_EQ(relabels("b_00000001"), "ok");
+  const std::size_t commit = one.steps.names().size() - 1;
+  std::map<std::string, std::vector<std::string>> whileSheWrites;
+  for (test::Server* server : {&one, &another}) {
+    for (const std::string tree : {"b_00000001", "b_00000003"}) {
+      std::vector<std::string> answers;
+      const auto johns = [&] {
+        for (const std::string& call : kCalls) {
+          if (tree == "b_00000003" && (call == "a copy" || call == "a branch")) continue;
+          answers.push_back(call + ": " + phone.sendsTo(*server, call, tree));
+        }
+        return std::string("answered");
+      };
+      const test::Passed passed = test::pass(one, commit, [&] { return relabels(tree); }, johns);
+      CHECK_EQ(passed.held, "ok");
+      CHECK_EQ(passed.waited, false);
+      whileSheWrites[(tree == "b_00000001" ? "private, " : "open, ") + std::string(server == &one ? "her process" : "another")] = answers;
+    }
+  }
+
+  CHECK_EQ(whereNoTreeIs, (std::vector<std::string>{"a push: not-found", "a push to his overlay: not-found", "a copy: not-found", "a branch: not-found",
+                                                    "an undo into it: ok record-changed", "an undo that read it: ok version-changed"}));
+  const std::vector<std::string> ofAnOpenTree = {"a push: forbidden", "a push to his overlay: ok", "an undo into it: forbidden",
+                                                 "an undo that read it: ok record-changed"};
+  CHECK_EQ(whileSheWrites["private, her process"], whereNoTreeIs);
+  CHECK_EQ(whileSheWrites["private, another"], whereNoTreeIs);
+  CHECK_EQ(whileSheWrites["open, her process"], ofAnOpenTree);
+  CHECK_EQ(whileSheWrites["open, another"], ofAnOpenTree);
+  CHECK(one.failures.reports.empty());
+  CHECK(another.failures.reports.empty());
+}
+
+TEST(an_owner_waits_for_a_stranger_only_while_his_command_holds_her_open_tree_as_one_state) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::Server one{world()};
+  test::Server another{world()};
+  growFourTrees(one);
+  JohnsPhone phone(one);
+
+  std::vector<std::string> waits;
+  for (const std::string tree : {"b_00000001", "b_00000003"}) {
+    for (const std::string& call : kCalls) {
+      phone.sends(call, tree);
+      const std::vector<std::string> statements = phone.statements(call, tree).first;
+      std::vector<std::string> waitedAt;
+      for (std::size_t nth = 0; nth < statements.size(); ++nth) {
+        for (test::Server* server : {&one, &another}) {
+          const auto relabels = [&] { return codeOf(server->admit(ServerOrigin{world().account("Jane"), std::nullopt}, relabel(tree, phone.n()))); };
+          const test::Passed passed = test::pass(one, nth, [&] { return phone.sends(call, tree); }, relabels);
+          CHECK_EQ(passed.passing, "ok");
+          if (passed.waited) waitedAt.push_back(statements[nth]);
+        }
+      }
+      if (waitedAt.empty()) continue;
+      waits.push_back(call + (tree == "b_00000001" ? " of a private tree: " : " of an open tree: ") + std::to_string(waitedAt.size()) + " from " +
+                      waitedAt.front() + " to " + waitedAt.back());
+    }
+  }
+
+  CHECK_EQ(waits, (std::vector<std::string>{
+      "a copy of an open tree: 26 from rows to commit",
+      "a branch of an open tree: 12 from rows to scopes",
+  }));
+  CHECK(one.failures.reports.empty());
+  CHECK(another.failures.reports.empty());
+}
+
+TEST(a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it_is) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::Server one{world()};
+  test::Server another{world()};
+  growFourTrees(one);
+  JohnsPhone phone(one);
+  struct Change {
+    std::string name;
+    std::string owner;
+    std::vector<Act> before;
+    std::vector<Act> then;
+  };
+  const std::vector<Act> closed = {Act::create, Act::plantOak};
+  const std::vector<Act> open = {Act::create, Act::plantOak, Act::open};
+  const std::vector<Change> changes = {
+      {"Jane closes it", "Jane", open, {Act::close, Act::plantYew}}, {"Jane opens it", "Jane", closed, {Act::open}},
+      {"Jane deletes it", "Jane", open, {Act::kill}},                {"Jane makes it", "Jane", {}, open},
+      {"he deletes his own", "John", closed, {Act::kill}},
+  };
+
+  int grown = 0;
+  std::vector<std::string> told;
+  for (const Change& change : changes) {
+    const auto grow = [&] {
+      const std::string tree = numbered("b_c", ++grown);
+      CHECK_EQ(does(another, change.owner, change.before, tree), "ok");
+      return tree;
+    };
+    for (const std::string& call : kCalls) {
+      const auto [statements, asItWas] = phone.statements(call, grow());
+      const std::string settled = grow();
+      CHECK_EQ(does(another, change.owner, change.then, settled), "ok");
+      const std::string asItIs = phone.sends(call, settled);
+
+      std::string answers;
+      std::string last;
+      for (std::size_t nth = 0; nth < statements.size(); ++nth) {
+        const std::string tree = grow();
+        const test::Passed passed = test::pass(one, nth, [&] { return phone.sends(call, tree); }, [&] { return does(another, change.owner, change.then, tree); });
+        CHECK_EQ(passed.passing, "ok");
+        CHECK(passed.held == asItWas || passed.held == asItIs);
+        if (passed.held == last) continue;
+        last = passed.held;
+        answers += (answers.empty() ? "" : ", ") + last + " from " + statements[nth] + " " + std::to_string(nth + 1);
+      }
+      told.push_back(call + " as " + change.name + ": " + answers);
+    }
+  }
+
+  CHECK_EQ(told, (std::vector<std::string>{
+      "a push as Jane closes it: not-found from scopes 1, forbidden from commit 2",
+      "a push to his overlay as Jane closes it: not-found from scopes 1, ok from insertScope 3",
+      "a copy as Jane closes it: not-found from scopes 1, ok from rows 4",
+      "a branch as Jane closes it: not-found from scopes 1, forbidden from rows 4",
+      "an undo into it as Jane closes it: ok record-changed from lockScope 1, forbidden from lockIds 3",
+      "an undo that read it as Jane closes it: ok version-changed from lockScope 1, ok record-changed from rows 8",
+      "a push as Jane opens it: forbidden from scopes 1, not-found from commit 2",
+      "a push to his overlay as Jane opens it: ok from scopes 1, not-found from commit 2",
+      "a copy as Jane opens it: ok from scopes 1, not-found from lockScope 2",
+      "a branch as Jane opens it: forbidden from scopes 1, not-found from lockScope 2",
+      "an undo into it as Jane opens it: forbidden from lockScope 1, ok record-changed from lockIds 3",
+      "an undo that read it as Jane opens it: ok record-changed from lockScope 1, ok version-changed from lockIds 3",
+      "a push as Jane deletes it: not-found from scopes 1, forbidden from commit 2",
+      "a push to his overlay as Jane deletes it: not-found from scopes 1, ok from insertScope 3",
+      "a copy as Jane deletes it: not-found from scopes 1, ok from rows 4",
+      "a branch as Jane deletes it: not-found from scopes 1, forbidden from rows 4",
+      "an undo into it as Jane deletes it: ok record-changed from lockScope 1, forbidden from lockIds 3",
+      "an undo that read it as Jane deletes it: ok version-changed from lockScope 1, ok record-changed from rows 8",
+      "a push as Jane makes it: forbidden from scopes 1, not-found from commit 2",
+      "a push to his overlay as Jane makes it: ok from scopes 1, not-found from commit 2",
+      "a copy as Jane makes it: ok from scopes 1, not-found from lockScope 2",
+      "a branch as Jane makes it: forbidden from scopes 1, not-found from elsewhere 5",
+      "an undo into it as Jane makes it: forbidden from lockScope 1, ok record-changed from scopes 4",
+      "an undo that read it as Jane makes it: ok record-changed from lockScope 1, ok version-changed from lockIds 3",
+      "a push as he deletes his own: scope-dead from scopes 1, ok from rows 3",
+      "a push to his overlay as he deletes his own: scope-dead from scopes 1, ok from insertScope 3",
+      "a copy as he deletes his own: not-found from scopes 1, ok from lockScope 3",
+      "a branch as he deletes his own: scope-dead from scopes 1, ok from lockScope 3",
+      "an undo into it as he deletes his own: scope-dead from lockScope 1, ok record-changed from scopes 2",
+      "an undo that read it as he deletes his own: ok version-changed from lockScope 1, ok record-changed from scopes 2",
+  }));
+  const Json::Value state = world().dump();
+  for (const std::string& key : state["rows"].getMemberNames()) {
+    const std::string rows = jcs(state["rows"][key]);
+    const bool janes = state["scopes"][key]["owner"] == "Jane";
+    CHECK_EQ(rows.find(janes ? "Johns" : "Janes yew"), std::string::npos);
+  }
+  test::checkDigests(state);
+  CHECK(one.failures.reports.empty());
+  CHECK(another.failures.reports.empty());
+}
+
+TEST(a_target_that_closes_or_dies_before_it_is_locked_is_refused_as_one_that_was_so_before_the_call) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  // A tag named as a tree reaches its writer's overlay of that tree.
+  struct ReachingTags final : TypeRules {
+    std::set<ScopeKey> discoverEffectScopes(const CheckCtx& ctx) override {
+      return {ScopeKey::overlay(ctx.caller.account, ctx.intent.d[0].id.json().asString())};
+    }
+  } reaching;
+  test::Server one{world(), {{"tag", &reaching}}};
+  test::Server another{world()};
+  growFourTrees(another);
+  JohnsPhone phone(another);
+  struct Change {
+    std::string name;
+    std::string owner;
+    std::vector<Act> before;
+    Act then;
+  };
+  const std::vector<Change> changes = {
+      {"Jane closes it", "Jane", {Act::create, Act::plantOak, Act::open}, Act::close},
+      {"he deletes his own", "John", {Act::create, Act::plantOak}, Act::kill},
+  };
+
+  int grown = 0;
+  std::vector<std::string> told;
+  for (const Change& change : changes) {
+    const auto grow = [&] {
+      const std::string tree = numbered("b_c", ++grown);
+      CHECK_EQ(does(another, change.owner, change.before, tree), "ok");
+      CHECK_EQ(phone.sends("a push to his overlay", tree), "ok");
+      return tree;
+    };
+    const auto reaches = [&](const std::string& tree) {
+      const Json::Value tag = filled(R"({"scope":"tree/b_00000004","d":[{"t":"tag","id":"{tree}","born":null,"life":["alive",null],"f":{"label":["Reach",null]}}]})",
+                                     {{"tree", tree}});
+      return codeOf(one.admit(ServerOrigin{world().account("John"), std::nullopt}, tag));
+    };
+    one.steps.clear();
+    CHECK_EQ(reaches(grow()), "ok");
+    const std::vector<std::string> statements = one.steps.names();
+
+    std::string last;
+    for (std::size_t nth = 0; nth < statements.size(); ++nth) {
+      const std::string tree = grow();
+      const test::Passed passed = test::pass(one, nth, [&] { return reaches(tree); }, [&] { return does(another, change.owner, {change.then}, tree); });
+      CHECK_EQ(passed.passing, "ok");
+      const std::string answer = passed.held + (passed.waited ? ", and the change waits," : "");
+      if (answer == last) continue;
+      last = answer;
+      told.push_back(change.name + ": " + answer + " from " + statements[nth] + " " + std::to_string(nth + 1));
+    }
+  }
+
+  CHECK_EQ(told, (std::vector<std::string>{
+      "Jane closes it: not-found from scopes 1",
+      "Jane closes it: ok from lockScope 6",
+      "he deletes his own: scope-dead from scopes 1",
+      "he deletes his own: ok, and the change waits, from lockScope 6",
+  }));
+  test::checkDigests(world().dump());
+  CHECK(one.failures.reports.empty());
+  CHECK(another.failures.reports.empty());
+}
+
+TEST(an_intent_sent_again_once_its_tree_closed_or_died_gets_the_answer_stored_for_it) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  BlockingThread::Mark blocking;
+  test::Server server{world()};
+  growFourTrees(server);
+  struct PushClock final : Clock {
+    std::uint64_t nowMs() override { return kNow; }
+  } clock;
+  fake::RecordingChangeFeed feed;
+  Admission admission(world().catalog(), world().store(), feed, world().clock(), world().failures);
+  SyncService service(world().catalog(), world().store(), admission, clock);
+  const auto pushes = [&](std::uint64_t first, const std::vector<std::pair<std::string, std::string>>& calls) {
+    Json::Value request = filled(R"({"replica":"{phone}","account":"{john}","ackThrough":0,"intents":[]})", {{"phone", kJohnsPhone}, {"john", world().account("John").str()}});
+    for (const auto& [call, tree] : calls) {
+      Json::Value intent = johnsCall(call, tree, 1);
+      intent["n"] = Json::UInt64{first++};
+      request["intents"].append(intent);
+    }
+    TimeBudget budget{60'000};
+    return jcs(service.push(Credential::sent(world().account("John")), jcs(request), budget).body["results"]);
+  };
+  const std::vector<std::pair<std::string, std::string>> calls = {{"a push to his overlay", "b_00000003"}, {"a push", "b_00000004"}};
+
+  const std::string first = pushes(1, calls);
+  CHECK_EQ(does(server, "Jane", {Act::close}, "b_00000003"), "ok");
+  CHECK_EQ(does(server, "John", {Act::kill}, "b_00000004"), "ok");
+
+  CHECK_EQ(first, R"([{"n":1,"s":"ok","seq":1},{"n":2,"s":"ok","seq":2}])");
+  CHECK_EQ(pushes(1, calls), first);
+  CHECK_EQ(pushes(3, calls), R"([{"code":"not-found","n":3,"s":"refused"},{"code":"scope-dead","n":4,"s":"refused"}])");
+  CHECK(server.failures.reports.empty());
+}

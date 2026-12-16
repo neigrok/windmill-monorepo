@@ -59,9 +59,9 @@ std::string holdsNonBlank(const std::string& column);
 std::uint64_t countOf(SyncTxn& txn, const std::string& rows, const pqxx::params& params, std::size_t limit);
 Tally tallyOf(SyncTxn& txn, const std::string& rows, const pqxx::params& params);
 
-// The one statement that locks an intent's ids ran past statement_timeout. All it does is wait, so its waits, each
-// under lock_timeout, came to more together.
-struct IdLockTimeout : std::runtime_error {
+// A statement that does nothing but wait for locks ran past statement_timeout: its waits, each under lock_timeout, came
+// to more together (§6.6).
+struct LockWaitTimeout : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
@@ -74,7 +74,7 @@ public:
 
   std::unique_ptr<SyncTxn> begin(TxnMode mode) override;
   // Transient: a lost connection, an exhausted pool, serialization failure (40001), deadlock (40P01),
-  // lock_not_available from lock_timeout (55P03), IdLockTimeout, admin shutdown (57P01), a server out of a
+  // lock_not_available from lock_timeout (55P03), LockWaitTimeout, admin shutdown (57P01), a server out of a
   // resource its sessions share (class 53). Anything else is a fault, any other statement_timeout (57014)
   // included (§6.6).
   FaultClass classify(const std::exception& error) const override;
@@ -82,7 +82,8 @@ public:
   std::string ownerName(SyncTxn&, const UserId& owner) override;
 
   bool insertScope(SyncTxn&, const ScopeKey& key, const UserId& owner, const std::optional<std::string>& governedBy) override;
-  std::optional<ScopeRow> scope(SyncTxn&, const ScopeKey& key, RowLock lock) override;
+  std::map<ScopeKey, ScopeRow> scopes(SyncTxn&, const std::set<ScopeKey>& keys) override;
+  std::optional<ScopeRow> lockScope(SyncTxn&, const ScopeLock& lock) override;
   void saveScope(SyncTxn&, const ScopeRow& row) override;
   std::vector<ScopeKey> killTree(SyncTxn&, const ScopeKey& tree, Ms now) override;
 

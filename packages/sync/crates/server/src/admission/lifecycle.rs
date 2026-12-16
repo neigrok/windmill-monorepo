@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::clock::EpochMs;
 use sync_core::id::ScopeKey;
 
-use crate::admission::identity;
+use crate::access::Writable;
 use crate::admission::working::{HeldRow, Working};
 use crate::errors::{FaultCause, StoreFault};
 use crate::ports::store::{Batch, LockMode, ScopeHead, ScopeLocks, ScopeState};
@@ -86,7 +86,7 @@ impl ScopeEvent {
 
 // Step 15: the trees this admission's governing deaths kill, each with every overlay of it.
 pub struct Deaths {
-    trees: BTreeSet<ScopeKey>,
+    trees: BTreeSet<Writable>,
 }
 
 impl Deaths {
@@ -102,9 +102,13 @@ impl Deaths {
                 continue;
             }
 
-            let key = record.address().key();
-            let Some(tree) = identity::governed_tree(key) else {
-                let id = Box::new(key.id().clone());
+            let address = record.address();
+            let scope = working.scopes().writable(address.scope());
+            let Ok(scope) = scope else {
+                unreachable!("an admission writes only into scopes step 3 or 8 cleared for it");
+            };
+            let Some(tree) = scope.governed_tree(address) else {
+                let id = Box::new(address.key().id().clone());
                 return Err(StoreFault::Fault(FaultCause::GoverningIdNoTree { id }));
             };
             trees.insert(tree);
@@ -117,7 +121,7 @@ impl Deaths {
         self.trees.is_empty()
     }
 
-    pub fn trees(&self) -> Vec<ScopeKey> {
+    pub fn trees(&self) -> Vec<Writable> {
         self.trees.iter().cloned().collect()
     }
 
@@ -125,7 +129,7 @@ impl Deaths {
     pub fn tree_locks(&self) -> ScopeLocks {
         let mut locks = ScopeLocks::new();
         for tree in &self.trees {
-            locks.lock(tree.clone(), LockMode::Update);
+            locks.lock(tree, LockMode::Update);
         }
         locks
     }
@@ -139,7 +143,8 @@ impl Deaths {
     ) -> Result<Vec<ScopeHead>, StoreFault> {
         let locked: BTreeMap<&ScopeKey, &ScopeHead> =
             locked.iter().map(|head| (head.key(), head)).collect();
-        let dying: BTreeSet<&ScopeKey> = self.trees.iter().chain(locked.keys().copied()).collect();
+        let trees = self.trees.iter().map(Writable::scope);
+        let dying: BTreeSet<&ScopeKey> = trees.chain(locked.keys().copied()).collect();
 
         let mut killed = Vec::new();
         for scope in dying {
@@ -176,10 +181,12 @@ mod tests {
     use sync_core::seq::{IntentNumber, Seq};
 
     use super::*;
+    use crate::access::Reader;
+    use crate::admission::identity;
     use crate::admission::join::JoinPass;
     use crate::admission::shape;
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, StoredRow};
+    use crate::ports::store::{HeldScope, LockMode, StoredRow};
 
     #[test]
     fn the_scope_machine_makes_a_scope_once_kills_it_once_and_never_makes_a_dead_one_again() {
@@ -218,8 +225,9 @@ mod tests {
         )
         .unwrap();
         let janes_overlay = ScopeHead::overlay(jane.clone(), TreeId::new("b_00000001").unwrap());
+        let dying = Reader::new(Some(&john)).writable(tree.key(), Some(&tree)).unwrap();
         let deaths = Deaths {
-            trees: BTreeSet::from([tree.key().clone()]),
+            trees: BTreeSet::from([dying]),
         };
 
         let mut applied = Batch::new();
@@ -289,8 +297,8 @@ mod tests {
         .unwrap();
         let intent = shape::check(&registry, &john, &origin, &intent, server_now).unwrap();
 
-        let working = Working::new(intent, server_now)
-            .with_locked(vec![HeldScope::new(head, false)])
+        let working = Working::new(&john, intent, server_now)
+            .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
             .with_rows(vec![board, dead_board])
             .unwrap();
         let identified = identity::apply(&working).unwrap();
@@ -299,7 +307,8 @@ mod tests {
             .unwrap();
         let deaths = Deaths::new(&working).unwrap();
 
-        let trees: Vec<String> = deaths.trees().iter().map(|tree| tree.as_str().into()).collect();
+        let trees: Vec<String> =
+            deaths.trees().iter().map(|tree| tree.scope().to_string()).collect();
         let locks: Vec<String> = deaths
             .tree_locks()
             .locks()

@@ -42,6 +42,30 @@ private:
 // the intent's scope (noKeyUpdate), a dying tree and its overlays (update).
 enum class RowLock { none, keyShare, share, noKeyUpdate, update };
 
+// A lock on one scope's row. Nobody asks for one on a scope he may not write or on a tree he does not read, so an
+// admission makes it from what accessOf judged (§6.1).
+class ScopeLock {
+public:
+  // Against the death of the tree an overlay is of, which may otherwise change.
+  static ScopeLock guard(const Readable& overlaid) { return ScopeLock(overlaid.tree(), RowLock::keyShare); }
+  // One state of a tree a command reads.
+  static ScopeLock read(const Readable& tree) { return ScopeLock(tree.tree(), RowLock::share); }
+  // The rows of his own an inverse's evidence names, kept still.
+  static ScopeLock keep(const Writable& scope) { return ScopeLock(scope.scope(), RowLock::share); }
+  static ScopeLock write(const Writable& scope) { return ScopeLock(scope.scope(), RowLock::noKeyUpdate); }
+  // Maintenance's and an import's, which answer no caller.
+  static ScopeLock maintain(const ScopeKey& scope) { return ScopeLock(scope, RowLock::update); }
+
+  const ScopeKey& scope() const { return scope_; }
+  RowLock mode() const { return mode_; }
+
+private:
+  ScopeLock(ScopeKey scope, RowLock mode) : scope_(std::move(scope)), mode_(mode) {}
+
+  ScopeKey scope_;
+  RowLock mode_;
+};
+
 // §6.6: a transient failure is retried with nothing recorded; a fault is counted toward poison.
 enum class FaultClass { transient, fault };
 
@@ -129,7 +153,11 @@ public:
 
   // An absent scope inserted alive at seq 0 with digest 0, answering true; an existing one untouched.
   virtual bool insertScope(SyncTxn&, const ScopeKey& key, const UserId& owner, const std::optional<std::string>& governedBy) = 0;
-  virtual std::optional<ScopeRow> scope(SyncTxn&, const ScopeKey& key, RowLock lock) = 0;
+  // The rows of the scopes named that are there, read in one statement that waits for no lock.
+  virtual std::map<ScopeKey, ScopeRow> scopes(SyncTxn&, const std::set<ScopeKey>& keys) = 0;
+  std::optional<ScopeRow> scope(SyncTxn&, const ScopeKey& key);
+  // A scope's row as the lock on it finds it, held to the transaction's end.
+  virtual std::optional<ScopeRow> lockScope(SyncTxn&, const ScopeLock& lock) = 0;
   // Step 13: seq, counters, digest and open.
   virtual void saveScope(SyncTxn&, const ScopeRow& row) = 0;
   // Step 15: tree:<T> FOR UPDATE, then each overlay it governs FOR UPDATE in ascending key order, all
@@ -164,5 +192,10 @@ public:
   virtual std::optional<RequestRow> request(SyncTxn&, const UserId& account, const std::string& requestId) = 0;
   virtual void putRequest(SyncTxn&, const UserId& account, const RequestRow& row) = 0;
 };
+
+inline std::optional<ScopeRow> SyncStore::scope(SyncTxn& txn, const ScopeKey& key) {
+  const std::map<ScopeKey, ScopeRow> found = scopes(txn, {key});
+  return found.empty() ? std::nullopt : std::optional(found.begin()->second);
+}
 
 }

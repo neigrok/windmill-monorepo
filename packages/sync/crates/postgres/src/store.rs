@@ -5,7 +5,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Row as _, Transaction};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, TypeId};
-use sync_core::limits::{ByteCount, LOCK_TIMEOUT};
+use sync_core::limits::{ByteCount, LOCK_TIMEOUT, STATEMENT_TIMEOUT};
 use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_server::errors::StoreFault;
@@ -60,24 +60,29 @@ impl Store for PgStore {
         &self.registry
     }
 
-    // A write locks under read committed, waiting at most LOCK_TIMEOUT, set in its BEGIN's query.
+    // A write locks under read committed. It waits for one holder at most LOCK_TIMEOUT, and for one after
+    // another at most STATEMENT_TIMEOUT, both set in its BEGIN's query.
     async fn write(&self) -> Result<PgWrite, StoreFault> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
+        let statement_timeout = STATEMENT_TIMEOUT.as_millis();
         let begin = format!(
-            "begin isolation level read committed; set local lock_timeout = {lock_timeout}"
+            "begin isolation level read committed; set local lock_timeout = {lock_timeout};
+             set local statement_timeout = {statement_timeout}"
         );
 
         let transaction = self.pool.begin_with(AssertSqlSafe(begin)).await.map_err(store_fault)?;
         Ok(PgWrite::new(transaction, Arc::clone(&self.registry)))
     }
 
-    // A read sees one snapshot for all its statements.
+    // A read sees one snapshot for all its statements, each bounded by STATEMENT_TIMEOUT too.
     async fn read(&self) -> Result<PgRead, StoreFault> {
-        let transaction = self
-            .pool
-            .begin_with("begin isolation level repeatable read read only")
-            .await
-            .map_err(store_fault)?;
+        let statement_timeout = STATEMENT_TIMEOUT.as_millis();
+        let begin = format!(
+            "begin isolation level repeatable read read only;
+             set local statement_timeout = {statement_timeout}"
+        );
+
+        let transaction = self.pool.begin_with(AssertSqlSafe(begin)).await.map_err(store_fault)?;
         Ok(PgRead::new(transaction, Arc::clone(&self.registry)))
     }
 }

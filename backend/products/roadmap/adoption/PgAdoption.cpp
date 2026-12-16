@@ -288,7 +288,7 @@ Written PgAdoption::write(const OwnerPlan& owner) {
 
   const ScopeKey account = ScopeKey::product(owner.owner, "roadmap");
   store_.insertScope(*txn, account, owner.owner, std::nullopt);
-  sync::ScopeRow accountRow = *store_.scope(*txn, account, sync::RowLock::update);
+  sync::ScopeRow accountRow = *store_.lockScope(*txn, sync::ScopeLock::maintain(account));
   const auto created = [&](const std::string& roadmap, const ScopePlan& scope) {
     if (!store_.insertScope(*txn, scope.key, scope.owner, scope.governedBy)) throw AdoptionFailure("scopeAlreadyThere", roadmap, true);
     if (scope.deadAt) {
@@ -301,7 +301,7 @@ Written PgAdoption::write(const OwnerPlan& owner) {
       const auto writes = byType.find(type->name);
       if (writes != byType.end()) catalog_.store(type->name).apply(*txn, scope.key, writes->second);
     }
-    sync::ScopeRow stored = *store_.scope(*txn, scope.key, sync::RowLock::update);
+    sync::ScopeRow stored = *store_.lockScope(*txn, sync::ScopeLock::maintain(scope.key));
     stored.seq = scope.seq;
     stored.counters = scope.counters;
     stored.digest = scope.digest;

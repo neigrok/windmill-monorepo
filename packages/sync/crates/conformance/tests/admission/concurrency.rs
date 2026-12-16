@@ -90,7 +90,7 @@ fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_o
 }
 
 #[test]
-fn an_admission_waits_at_the_scope_mutex_anjanes_caller_holds_on_its_scope() {
+fn an_owners_admission_passes_a_strangers_on_his_scope_which_holds_nothing_of_it() {
     let runtime = Builder::new_current_thread().enable_time().build().unwrap();
     let watch = Arc::new(Watch::default());
     let engine = Arc::new(
@@ -147,7 +147,7 @@ fn an_admission_waits_at_the_scope_mutex_anjanes_caller_holds_on_its_scope() {
         write: None,
         detail: None,
     };
-    assert_eq!(finished_while_held, [false, false]);
+    assert_eq!(finished_while_held, [false, true]);
     assert_eq!(
         results,
         [

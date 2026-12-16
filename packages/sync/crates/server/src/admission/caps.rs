@@ -124,7 +124,7 @@ mod tests {
     use crate::admission::join::JoinPass;
     use crate::admission::{identity, shape};
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, ScopeHead, StoredRow};
+    use crate::ports::store::{HeldScope, LockMode, ScopeHead, StoredRow};
 
     fn counted(registry: &Registry, cards: u64, intent: &str) -> Result<Counts, Refusal> {
         let working = joined(registry, cards, intent);
@@ -143,8 +143,8 @@ mod tests {
         let intent = shape::check(registry, &john, &origin, &intent, server_now).unwrap();
 
         let card = registry.type_decl("card").unwrap().id();
-        let head =
-            ScopeHead::product(john, ProductName::new("probe").unwrap()).with_counter(card, cards);
+        let head = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap())
+            .with_counter(card, cards);
         let row = Json::parse(
             br#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"],
                 "born": "1000:0:r_aaaaaaaaaaaa", "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]},
@@ -153,8 +153,8 @@ mod tests {
         .unwrap();
         let row = StoredRow::new(head.key().clone(), &Row::decode(registry, &row).unwrap());
 
-        let working = Working::new(intent, server_now)
-            .with_locked(vec![HeldScope::new(head, false)])
+        let working = Working::new(&john, intent, server_now)
+            .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
             .with_rows(vec![row])
             .unwrap();
         let identified = identity::apply(&working).unwrap();

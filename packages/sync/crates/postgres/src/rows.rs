@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
-use sqlx::{PgConnection, Postgres, Row};
+use sqlx::{AssertSqlSafe, PgConnection, Postgres, Row};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RowHash;
@@ -14,12 +14,13 @@ use sync_core::row::Row as SyncRow;
 use sync_core::seq::{Seq, Serial};
 use sync_server::errors::{FaultCause, StoreFault};
 use sync_server::ports::store::{
-    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, RowAddress, RowRepository, RowState,
-    RowWrite, SerialGroup, StoredRow, Tally,
+    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows, RowAddress, RowRepository,
+    RowState, RowWrite, SerialGroup, StoredRow, Tally,
 };
 
 use crate::columns::Column;
 use crate::errors::{lock_fault, store_fault};
+use crate::scopes::ScopeColumns;
 
 // Every scope's rows, present, dead and spent, in `sync.rows`, each scope's in its feed order.
 pub struct PgRows<'t> {
@@ -320,24 +321,24 @@ impl<'t> PgRows<'t> {
 }
 
 impl RowRepository for PgRows<'_> {
-    // Each row once, in scope, type and id byte order.
-    async fn find(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
-        let find = sqlx::query(
+    async fn find(&mut self, rows: &[RowAddress]) -> Result<FoundRows, StoreFault> {
+        let found = FoundColumns::new(rows.iter().map(RowAddress::scope).collect());
+
+        let find = FoundColumns::select(
             "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
                     r.hash, r.body_hash, r.rc, r.ru
-             from unnest($1::text[], $2::text[], $3::bytea[]) as k(scope, type, id)
+             from unnest($2::text[], $3::text[], $4::bytea[]) as k(scope, type, id)
              join sync.rows r
                on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
-                  and r.type = k.type and r.id = k.id
-             order by k.scope collate \"C\", r.type, r.id",
+                  and r.type = k.type and r.id = k.id",
         );
-        let found = AddressColumns::new(self.registry, rows)
-            .bind(find)
+        let lines = AddressColumns::new(self.registry, rows)
+            .bind(found.bind(sqlx::query(AssertSqlSafe(find))))
             .fetch_all(&mut *self.connection)
             .await
             .map_err(store_fault)?;
 
-        found.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
+        found.decode(self.registry, &lines)
     }
 
     // Each row once, locked in scope, type and id byte order.
@@ -475,13 +476,12 @@ impl RowRepository for PgRows<'_> {
         Ok(greatest)
     }
 
-    // Each parent once, in address order, then its children in id order; a parent of a type the child
-    // type's parent field does not name has none.
+    // A parent of a type the child type's parent field does not name has none.
     async fn find_children(
         &mut self,
         parents: &[RowAddress],
         child_type: TypeId,
-    ) -> Result<Vec<StoredRow>, StoreFault> {
+    ) -> Result<FoundRows, StoreFault> {
         let child_decl = self.registry.type_decl_by_id(child_type);
         let parent_type = child_decl.parent().and_then(FieldDecl::target);
         let wanted: BTreeSet<&RowAddress> =
@@ -490,41 +490,97 @@ impl RowRepository for PgRows<'_> {
         let ids: Vec<&[u8]> =
             wanted.iter().map(|parent| parent.key().id().canonical().as_str().as_bytes()).collect();
 
-        let children = sqlx::query(
+        let found = FoundColumns::new(parents.iter().map(RowAddress::scope).collect());
+        let find = FoundColumns::select(
             "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
                     r.hash, r.body_hash, r.rc, r.ru
-             from unnest($1::text[], $2::bytea[]) with ordinality as k(scope, parent, at)
+             from unnest($2::text[], $3::bytea[]) as k(scope, parent)
              join sync.rows r
                on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
-                  and r.type = $3 and r.parent = k.parent
-             order by k.at, r.id",
-        )
-        .bind(scopes)
-        .bind(ids)
-        .bind(child_decl.name())
-        .fetch_all(&mut *self.connection)
-        .await
-        .map_err(store_fault)?;
+                  and r.type = $4 and r.parent = k.parent",
+        );
+        let lines = found
+            .bind(sqlx::query(AssertSqlSafe(find)))
+            .bind(scopes)
+            .bind(ids)
+            .bind(child_decl.name())
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
 
-        children.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
+        found.decode(self.registry, &lines)
     }
 
-    // The scope's alive rows in the order of `rows_alive`, which holds no dead or spent one.
-    async fn find_alive(&mut self, scope: &ScopeKey) -> Result<Vec<StoredRow>, StoreFault> {
-        let alive = sqlx::query(
-            "select $1 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+    // Through `rows_alive`, which holds no dead or spent row.
+    async fn find_alive(&mut self, scope: &ScopeKey) -> Result<FoundRows, StoreFault> {
+        let found = FoundColumns::new(BTreeSet::from([scope]));
+
+        let find = FoundColumns::select(
+            "select $2 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
                     r.hash, r.body_hash, r.rc, r.ru
              from sync.rows r
-             where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
-               and r.state = 'present'
-             order by r.type, r.id",
-        )
-        .bind(scope.as_str())
-        .fetch_all(&mut *self.connection)
-        .await
-        .map_err(store_fault)?;
+             where r.scope_id = (select s.id from sync.scopes s where s.key = $2)
+               and r.state = 'present'",
+        );
+        let lines = found
+            .bind(sqlx::query(AssertSqlSafe(find)))
+            .bind(scope.as_str())
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
 
-        alive.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
+        found.decode(self.registry, &lines)
+    }
+}
+
+// A statement that answers rows beside the heads of the scopes they are asked for in: one statement, so both are of
+// one moment. A head is a line of its own, since its scope may have thousands of rows.
+pub struct FoundColumns<'r> {
+    asked: BTreeSet<&'r ScopeKey>,
+}
+
+impl<'r> FoundColumns<'r> {
+    pub fn new(asked: BTreeSet<&'r ScopeKey>) -> Self {
+        Self { asked }
+    }
+
+    // Its first parameter is the scopes asked; `rows` selects the rows, with its own parameters from the second on.
+    pub fn select(rows: &str) -> String {
+        format!(
+            "select key, owner, governor_scope, governor_type, seq, state::text as state,
+                    counters::text as counters, encode(digest, 'hex') as digest, open, clock_ms,
+                    dead_at, null as scope, null as type, null as id, null as wire, null as body,
+                    null as hash, null as body_hash, null as rc, null as ru
+             from sync.scopes
+             where key = any($1::text[])
+             union all
+             select null, null, null, null, found.seq, found.state, null, null, null, null, null,
+                    found.scope, found.type, found.id, found.wire, found.body, found.hash,
+                    found.body_hash, found.rc, found.ru
+             from ({rows}) as found"
+        )
+    }
+
+    pub fn bind<'q>(
+        &self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        let asked: Vec<&str> = self.asked.iter().map(|scope| scope.as_str()).collect();
+        query.bind(asked)
+    }
+
+    // A line with a scope's key is a head, and any other a row.
+    pub fn decode(self, registry: &Registry, lines: &[PgRow]) -> Result<FoundRows, StoreFault> {
+        let mut heads = Vec::new();
+        let mut rows = Vec::new();
+        for line in lines {
+            let key: Option<&str> = line.try_get("key").map_err(store_fault)?;
+            match key {
+                Some(_) => heads.push(ScopeColumns::decode(registry, line)?),
+                None => rows.push(RowColumns::decode(registry, line)?),
+            }
+        }
+        Ok(FoundRows::new(&self.asked, heads, rows))
     }
 }
 
@@ -552,7 +608,7 @@ impl<'r> AddressColumns<'r> {
         columns
     }
 
-    // The three arrays, from the query's first parameter.
+    // The three arrays, after what the query already binds.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,

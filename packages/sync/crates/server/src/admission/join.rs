@@ -320,7 +320,7 @@ mod tests {
     use crate::ports::product::{
         CommandDelta, CommandOutcome, Effects, IdState, Origin, TextReplacement,
     };
-    use crate::ports::store::{HeldScope, ScopeHead, StoredRow};
+    use crate::ports::store::{HeldScope, LockMode, ScopeHead, StoredRow};
 
     fn probe() -> Registry {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
@@ -343,7 +343,7 @@ mod tests {
         .unwrap();
         let intent = shape::check(&registry, &john, &origin, &intent, server_now).unwrap();
 
-        let head = ScopeHead::product(john, ProductName::new("probe").unwrap());
+        let head = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
         let scope = head.key().clone();
         let row = Json::parse(
             br#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"],
@@ -352,8 +352,8 @@ mod tests {
         )
         .unwrap();
         let row = StoredRow::new(scope.clone(), &Row::decode(&registry, &row).unwrap());
-        let working = Working::new(intent, server_now)
-            .with_locked(vec![HeldScope::new(head, false)])
+        let working = Working::new(&john, intent, server_now)
+            .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
             .with_rows(vec![row])
             .unwrap();
         let identified = identity::apply(&working).unwrap();
@@ -414,8 +414,8 @@ mod tests {
             )
             .unwrap();
             let row = StoredRow::new(scope.clone(), &Row::decode(&registry, &row).unwrap());
-            let working = Working::new(intent, server_now)
-                .with_locked(vec![HeldScope::new(head, false)])
+            let working = Working::new(&john, intent, server_now)
+                .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
                 .with_rows(vec![row])
                 .unwrap();
             let identified = identity::apply(&working).unwrap();
@@ -482,8 +482,8 @@ mod tests {
             );
             let row = Json::parse(row.as_bytes()).unwrap();
             let row = StoredRow::new(scope.clone(), &Row::decode(&registry, &row).unwrap());
-            let working = Working::new(intent, server_now)
-                .with_locked(vec![HeldScope::new(head, false)])
+            let working = Working::new(&john, intent, server_now)
+                .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
                 .with_rows(vec![row])
                 .unwrap();
 
@@ -552,8 +552,8 @@ mod tests {
             );
             let row = Json::parse(row.as_bytes()).unwrap();
             let row = StoredRow::new(head.key().clone(), &Row::decode(&registry, &row).unwrap());
-            let working = Working::new(intent, server_now)
-                .with_locked(vec![HeldScope::new(head, false)])
+            let working = Working::new(&john, intent, server_now)
+                .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
                 .with_rows(vec![row])
                 .unwrap();
             let identified = identity::apply(&working).unwrap();
@@ -604,8 +604,8 @@ mod tests {
             )
             .unwrap();
             let row = StoredRow::new(scope.clone(), &Row::decode(&registry, &row).unwrap());
-            let working = Working::new(intent, server_now)
-                .with_locked(vec![HeldScope::new(head, false)])
+            let working = Working::new(&john, intent, server_now)
+                .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
                 .with_rows(vec![row])
                 .unwrap();
             let identified = identity::apply(&working).unwrap();

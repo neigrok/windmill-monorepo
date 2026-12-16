@@ -123,6 +123,19 @@ impl RecordKey {
     pub fn id(&self) -> &RecordId {
         &self.id
     }
+
+    // The record that governs a tree: the governor type's that bears the tree's id.
+    pub fn governing(governor: TypeId, tree: &TreeId) -> Result<Self, IdError> {
+        let id = RecordId::new(&Json::String(tree.as_str().into()))?;
+        Ok(Self::new(governor, id))
+    }
+
+    // The tree a governing record's id names: `tree:<id>`, when the id is a tree id.
+    pub fn governed_tree(&self) -> Option<ScopeKey> {
+        let id = self.id.to_json();
+        let tree = TreeId::new(id.as_str()?).ok()?;
+        Some(ScopeKey::tree(&tree))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

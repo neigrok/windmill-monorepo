@@ -69,7 +69,7 @@ inline bool scopeConsistent(const UserId& account) {
   sync::PgSyncStore store{pool(), sync::Limits{}.lockTimeoutMs};
   const auto txn = store.begin(sync::TxnMode::snapshot);
   const auto key = sync::ScopeKey::product(account, "gym");
-  const auto scope = store.scope(*txn, key, sync::RowLock::none);
+  const auto scope = store.scope(*txn, key);
   if (!scope) return false;
   sync::Digest256 digest;
   Seq greatest = 0;
@@ -96,7 +96,7 @@ inline void seed(const UserId& account, const Json::Value& given) {
       const sync::Row row(wire);
       if (row.t == type->name) catalog->store(row.t).apply(*txn, scope, {sync::RowWrite{type, row.id, std::nullopt, row, {}}});
     }
-  sync::ScopeRow stored = *store.scope(*txn, scope, sync::RowLock::update);
+  sync::ScopeRow stored = *store.lockScope(*txn, sync::ScopeLock::maintain(scope));
   for (const sync::TypeDef* type : catalog->typesIn(scope.registryScope()))
     for (const sync::Row& row : catalog->store(type->name).feed(*txn, scope, sync::FeedQuery{})) {
       stored.digest = stored.digest + sync::rowHash(row.toJson());

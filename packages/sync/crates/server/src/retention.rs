@@ -10,8 +10,8 @@ use sync_core::limits::{
 use crate::errors::StoreFault;
 use crate::ports::product::Projection;
 use crate::ports::store::{
-    Batch, Dated, HeldScope, LockMode, Replica, ReplicaRepository, RequestKey, RequestRepository,
-    ScopeLocks, ScopeRepository, ScopeState, WriteTransaction,
+    Batch, Dated, HeldScope, Replica, ReplicaRepository, RequestKey, RequestRepository, ScopeLocks,
+    ScopeRepository, ScopeState, WriteTransaction,
 };
 
 // What one sweep keeps and for how long. It names the keys that look expired, reads their entries under
@@ -222,7 +222,7 @@ impl<W: WriteTransaction, P: Projection<W>> Retention<W> for ScopeRetention<'_, 
     ) -> Result<Vec<HeldScope>, StoreFault> {
         let mut locks = ScopeLocks::new();
         for key in keys {
-            locks.lock(key.clone(), LockMode::Update);
+            locks.purge(key);
         }
 
         transaction.scopes().lock(&locks).await

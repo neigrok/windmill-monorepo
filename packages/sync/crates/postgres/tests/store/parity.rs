@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 use std::sync::Arc;
 
@@ -11,15 +11,16 @@ use sync_core::row::Row;
 use sync_core::seq::{Seq, Serial};
 use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
+use sync_server::access::{Reader, Writable};
 use sync_server::ports::store::{
-    Batch, Epoch, HeldScope, LockMode, ReadTransaction, Revision, RevisionKey, RevisionRepository,
-    RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository,
-    SerialGroup, Store, StoredRow, TextField, WriteTransaction,
+    Batch, Epoch, FoundRows, HeldScope, LockMode, ReadTransaction, Revision, RevisionKey,
+    RevisionRepository, RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks,
+    ScopeRepository, SerialGroup, Store, StoredRow, TextField, WriteTransaction,
 };
 
 use crate::database::{
-    probe_registry, probe_scope, row_serials_table, row_write, serial_registry,
-    with_registry_store, with_store,
+    probe_registry, probe_scope, probe_tree, row_serials_table, row_write, serial_registry,
+    with_registry_store, with_store, writable,
 };
 
 // What the ports admission added answer, in one write that ends uncommitted.
@@ -76,8 +77,8 @@ async fn kept_after_each<S: Store>(
 // alive rows, and the overlays locked.
 #[derive(Debug, PartialEq)]
 struct Related {
-    children: Vec<Vec<StoredRow>>,
-    alive: Vec<Vec<StoredRow>>,
+    children: Vec<FoundRows>,
+    alive: Vec<FoundRows>,
     governed: Vec<ScopeHead>,
 }
 
@@ -88,7 +89,7 @@ async fn related_after_each<S: Store>(
     batches: Vec<Batch>,
     asked: &[(Vec<RowAddress>, TypeId)],
     scopes: &[ScopeKey],
-    trees: &[ScopeKey],
+    trees: &[Writable],
 ) -> Vec<Related> {
     let mut related = Vec::new();
     for batch in batches {
@@ -113,6 +114,24 @@ async fn related_after_each<S: Store>(
         });
     }
     related
+}
+
+// What each read that locks no row answers, in either store: the rows asked, the children of those addresses, which
+// have none, and each scope's alive rows.
+async fn found_in_each<S: Store>(
+    store: &S,
+    asked: &[RowAddress],
+    child_type: TypeId,
+    scopes: [&ScopeKey; 4],
+) -> Vec<FoundRows> {
+    let mut write = store.write().await.unwrap();
+    let mut found = Vec::new();
+    found.push(write.rows().find(asked).await.unwrap());
+    found.push(write.rows().find_children(asked, child_type).await.unwrap());
+    for scope in scopes {
+        found.push(write.rows().find_alive(scope).await.unwrap());
+    }
+    found
 }
 
 // Each batch committed on its own, then each scope's hello reads of its types and its boot's count.
@@ -217,10 +236,10 @@ async fn the_ports_admission_added_answer_as_the_memory_store_does_for_one_store
         store.write().await.unwrap().commit(seeded()).await.unwrap();
 
         let mut locks = ScopeLocks::new();
-        locks.lock(john.key().clone(), LockMode::NoKeyUpdate);
-        locks.create(probe_scope("Jane Doe"), LockMode::NoKeyUpdate);
-        locks.create(probe_scope("Jim Doe"), LockMode::NoKeyUpdate);
-        locks.lock(probe_scope("Joe Doe").key().clone(), LockMode::KeyShare);
+        locks.lock(&writable(&john), LockMode::NoKeyUpdate);
+        locks.create(&writable(&probe_scope("Jane Doe")), LockMode::NoKeyUpdate);
+        locks.create(&writable(&probe_scope("Jim Doe")), LockMode::NoKeyUpdate);
+        locks.lock(&writable(&probe_scope("Joe Doe")), LockMode::KeyShare);
 
         let lap_key = |id: &str| {
             RecordKey::new(lap_decl.id(), RecordId::new(&Json::String(id.into())).unwrap())
@@ -538,7 +557,8 @@ async fn row_serials_follow_the_memory_store_through_four_hundred_random_commits
             memory.write().await.unwrap().commit(batch()).await.unwrap();
             store.write().await.unwrap().commit(batch()).await.unwrap();
 
-            let by_memory = memory.write().await.unwrap().rows().find_max_serials(&groups);
+            let mut write = memory.write().await.unwrap();
+            let by_memory = write.rows().find_max_serials(&groups).await.unwrap();
             let mut write = store.write().await.unwrap();
             let greatest = write.rows().find_max_serials(&groups).await.unwrap();
             if greatest != by_memory {
@@ -750,7 +770,7 @@ async fn a_group_whose_next_value_is_long_is_stored_and_found_as_the_memory_stor
         store.write().await.unwrap().commit(batch()).await.unwrap();
 
         let mut write = memory.write().await.unwrap();
-        let in_memory = write.rows().find_max_serials(slice::from_ref(&group));
+        let in_memory = write.rows().find_max_serials(slice::from_ref(&group)).await.unwrap();
 
         let mut write = store.write().await.unwrap();
         let in_postgres = write.rows().find_max_serials(slice::from_ref(&group)).await.unwrap();
@@ -922,11 +942,8 @@ async fn children_alive_rows_and_governed_overlays_follow_memory_as_children_mov
             (runs, type_id("lap")),
             (vec![address(&john, "run", "run00001")], type_id("leg")),
         ];
-        let trees = [
-            ScopeKey::tree(&first_tree),
-            ScopeKey::tree(&second_tree),
-            ScopeKey::tree(&TreeId::new("b_00000003").unwrap()),
-        ];
+        let trees = ["b_00000001", "b_00000002", "b_00000003"];
+        let trees = trees.map(|tree| writable(&probe_tree("John Doe", tree)));
         let scopes = [john.key().clone(), jane.key().clone(), tree.key().clone()];
 
         let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
@@ -940,9 +957,11 @@ async fn children_alive_rows_and_governed_overlays_follow_memory_as_children_mov
                     .children
                     .iter()
                     .chain(&related.alive)
-                    .map(|rows| {
-                        let rows: Vec<String> = rows
+                    .map(|found| {
+                        let readers = [&jane, &john].map(|scope| Reader::new(Some(scope.owner())));
+                        let rows: Vec<String> = readers
                             .iter()
+                            .flat_map(|reader| found.clone().read_by(*reader))
                             .map(|row| {
                                 let state = match row.state() {
                                     RowState::Present { .. } => "present",
@@ -982,6 +1001,64 @@ async fn children_alive_rows_and_governed_overlays_follow_memory_as_children_mov
                     "",
                     "acct:Jane Doe/overlay/b_00000001, acct:John Doe/overlay/b_00000002, acct:Kate Roe/overlay/b_00000001, acct:Lee Roe/overlay/b_00000001",
                 ],
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn rows_read_without_a_lock_come_with_the_head_of_every_scope_asked_and_none_of_an_absent_one()
+ {
+    with_store("parity_heads", async |store, _pool| {
+        let registry = Arc::clone(store.registry());
+        let dead_at = EpochMs::new(5_000).unwrap();
+        let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+        let open_tree = probe_tree("John Doe", "b_00000001").with_open(true);
+        let dead_tree = probe_tree("John Doe", "b_00000002").killed(dead_at);
+        let absent_tree = probe_tree("John Doe", "b_00000003");
+        let big_task = r#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+            "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
+
+        let batch = || {
+            let mut batch = Batch::new();
+            batch.put_scope(john.clone());
+            batch.put_scope(open_tree.clone());
+            batch.put_scope(dead_tree.clone());
+            batch.put_row(row_write(&registry, john.key(), big_task));
+            batch
+        };
+        let tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
+        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        memory.write().await.unwrap().commit(batch()).await.unwrap();
+        store.write().await.unwrap().commit(batch()).await.unwrap();
+
+        let scopes = [&john, &open_tree, &dead_tree, &absent_tree].map(ScopeHead::key);
+        let asked = scopes.map(|scope| {
+            let id = RecordId::new(&Json::String("card0001".into())).unwrap();
+            RowAddress::new(scope.clone(), RecordKey::new(registry.type_id("card").unwrap(), id))
+        });
+        let lap = registry.type_id("lap").unwrap();
+        let in_postgres = found_in_each(&store, &asked, lap, scopes).await;
+        let in_memory = found_in_each(&memory, &asked, lap, scopes).await;
+
+        let big_task = row_write(&registry, john.key(), big_task).stored_row().clone();
+        let heads = vec![john.clone(), open_tree.clone(), dead_tree.clone()];
+        let asked_in = BTreeSet::from(scopes);
+        let under = |head: &ScopeHead, found: Vec<ScopeHead>, rows: Vec<StoredRow>| {
+            FoundRows::new(&BTreeSet::from([head.key()]), found, rows)
+        };
+        assert_eq!(in_memory, in_postgres);
+        assert_eq!(
+            in_postgres,
+            [
+                FoundRows::new(&asked_in, heads.clone(), vec![big_task.clone()]),
+                FoundRows::new(&asked_in, heads, Vec::new()),
+                under(&john, vec![john.clone()], vec![big_task]),
+                under(&open_tree, vec![open_tree.clone()], Vec::new()),
+                under(&dead_tree, vec![dead_tree.clone()], Vec::new()),
+                under(&absent_tree, Vec::new(), Vec::new()),
             ]
         );
     })
@@ -1041,22 +1118,24 @@ async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built
         let children_in_postgres = write.rows().find_children(&run, lap_type).await.unwrap();
         write.rollback().await.unwrap();
 
-        let children_in_memory = memory.write().await.unwrap().rows().find_children(&run, lap_type);
-        let children_from_dump = from_dump.write().await.unwrap().rows().find_children(&run, lap_type);
+        let mut write = memory.write().await.unwrap();
+        let children_in_memory = write.rows().find_children(&run, lap_type).await.unwrap();
+        let mut write = from_dump.write().await.unwrap();
+        let children_from_dump = write.rows().find_children(&run, lap_type).await.unwrap();
 
         let thin_state: Vec<&RowState> = thin_lap.iter().map(StoredRow::state).collect();
-        let children: Vec<&str> = children_in_postgres
-            .iter()
-            .map(|row| row.address().key().id().canonical().as_str())
-            .collect();
+        assert_eq!(children_in_memory, children_in_postgres);
+        assert_eq!(children_from_dump, children_in_postgres);
+
+        let children = children_in_postgres.read_by(Reader::new(Some(john.owner())));
+        let children: Vec<&str> =
+            children.iter().map(|row| row.address().key().id().canonical().as_str()).collect();
         let dead = RowState::Dead {
             body: None,
             rc: EpochMs::new(1_200).unwrap(),
             ru: EpochMs::new(1_300).unwrap(),
         };
         assert_eq!(thin_state, [&dead]);
-        assert_eq!(children_in_memory, children_in_postgres);
-        assert_eq!(children_from_dump, children_in_postgres);
         assert_eq!(children, [r#""lap00002""#]);
     })
     .await;

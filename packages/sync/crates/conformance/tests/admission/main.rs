@@ -10,6 +10,7 @@ mod cycles;
 mod database;
 mod faults;
 mod findings;
+mod guarded;
 #[path = "../../../postgres/tests/support/measured.rs"]
 mod measured;
 mod product;
@@ -21,6 +22,7 @@ mod reads;
 mod restores;
 mod results;
 mod round_trips;
+mod strangers;
 mod sweep_failures;
 mod sweep_races;
 #[path = "../support/swept.rs"]

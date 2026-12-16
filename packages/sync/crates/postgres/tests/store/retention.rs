@@ -14,7 +14,7 @@ use sync_postgres::errors::store_fault;
 use sync_postgres::store::PgStore;
 use sync_server::errors::{FaultCause, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    Batch, Epoch, LockMode, ReadTransaction, Replica, ReplicaRepository, Request, RequestKey,
+    Batch, Epoch, ReadTransaction, Replica, ReplicaRepository, Request, RequestKey,
     RequestRepository, ScopeHead, ScopeLocks, ScopeRepository, Store, WriteTransaction,
 };
 use tokio::time::{sleep, timeout};
@@ -229,7 +229,7 @@ async fn a_batch_goes_past_what_the_batches_before_it_deleted_while_an_older_sna
         let scopes = write.scopes().find_dead_before(None, horizon, 500).await.unwrap();
         for scope in &scopes {
             let mut locks = ScopeLocks::new();
-            locks.lock(scope.key().clone(), LockMode::Update);
+            locks.purge(scope.key());
             let held = write.scopes().lock(&locks).await.unwrap().remove(0);
             batch.purge(held.into_head().purged().unwrap());
         }

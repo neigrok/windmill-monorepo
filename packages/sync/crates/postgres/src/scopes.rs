@@ -10,6 +10,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
 use sync_core::stamp::{Actor, ServerStamp, Stamp};
+use sync_server::access::Writable;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
@@ -17,7 +18,7 @@ use sync_server::ports::store::{
 };
 
 use crate::columns::Column;
-use crate::errors::store_fault;
+use crate::errors::{lock_fault, store_fault};
 
 // The scopes' heads, in `sync.scopes`.
 pub struct PgScopes<'t> {
@@ -157,22 +158,25 @@ impl ScopeRepository for PgScopes<'_> {
             .bind(modes)
             .fetch_all(&mut *self.connection)
             .await
-            .map_err(store_fault)?;
+            .map_err(lock_fault)?;
 
         let mut held = Vec::new();
         for row in &rows {
             let head = ScopeColumns::decode(self.registry, row)?;
             let inserted: bool = row.try_get("inserted").map_err(store_fault)?;
-            held.push(HeldScope::new(head, inserted));
+            let Some(lock) = locks.locks().get(head.key()) else {
+                unreachable!("a lock pass finds only the scopes it asks for");
+            };
+            held.push(HeldScope::new(head, lock.mode(), inserted));
         }
 
         Ok(held)
     }
 
-    async fn lock_governed(&mut self, trees: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {
+    async fn lock_governed(&mut self, trees: &[Writable]) -> Result<Vec<ScopeHead>, StoreFault> {
         let trees: Vec<String> = trees
             .iter()
-            .filter_map(|tree| match tree.place() {
+            .filter_map(|tree| match tree.scope().place() {
                 ScopePlace::Tree(tree) => Some(tree.as_str().to_string()),
                 ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => None,
             })

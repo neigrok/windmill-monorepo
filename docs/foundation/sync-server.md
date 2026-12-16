@@ -111,6 +111,7 @@ packages/sync/
                                   identity.rs guards.rs effects.rs command.rs restore_shape.rs restore.rs
                                   evidence.rs generated.rs locked.rs join.rs check.rs serial.rs caps.rs
                                   apply.rs lifecycle.rs result.rs scoped_receipt.rs working.rs gates.rs
+                                  scopes.rs rows.rs
                      actions/     push.rs pull.rs before_pull.rs hello.rs call.rs open_live.rs sweep.rs
                      live/        hub.rs audience.rs roster.rs socket.rs inbox.rs subscriber.rs outbox.rs
                                   frame.rs metrics.rs
@@ -437,34 +438,44 @@ pub trait Store: Send + Sync + 'static {
   - **Global ids.** `rows.find_holders(&[RecordKey])` finds global ids of every type in any scope
     through `rows_global`, in one statement. `rows.lock_ids(&[RecordKey])` takes transaction advisory
     locks on them in ascending order of their lock keys. Admission takes them for the ids its scope's
-    rows lack, and only those (engine.md §4.2), so a fresh id stays held while no row holds it yet. Step 8
-    takes the same locks on its targets' governing ids.
+    rows lack, and for the governing ids of step 8's targets where no tree exists under them, and only for
+    those (engine.md §4.2), so a fresh id stays held while nothing holds it yet.
   - **Serials.** `rows.find_max_serials(&[SerialGroup])` answers each group's greatest stored serial:
     a group is a scope, a type, a serial field and the JCS of its `serialNext` register values
     (absent registers omitted, null kept). Peers are stored rows whose life is absent or alive, each
     holding the serials `Record::peer_serials` names, as the `RowWrite` that stored it carried them.
     A group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
     PostgreSQL answers from `sync.row_serials` (§5.1), one index probe per group.
-  - **Children.** `rows.find_children(parents: &[RowAddress], child_type: TypeId) ->
-    Vec<StoredRow>` answers the child type's rows, in each parent's scope, whose parent field names
-    the parent: each parent once in address order, then its children by id, dead ones kept whole
+  - **Rows with their heads.** `rows.find`, `rows.find_children` and `rows.find_alive` lock nothing and
+    answer `FoundRows`: the rows in address order, and the head of every scope they were asked for in, none
+    for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out through a `Reader`
+    alone: `readable` answers all of them or `not-found`, and `read_by` those of the scopes he reads. In
+    PostgreSQL that is one statement, so one snapshot, and each of its lines is a head or a row: a head
+    travels once, whatever its scope holds. `rows.lock` answers rows alone, since a lock holds their scope
+    still.
+  - **Children.** `rows.find_children(parents: &[RowAddress], child_type: TypeId) -> FoundRows` finds the
+    child type's rows, in each parent's scope, whose parent field names the parent, dead ones kept whole
     included. A parent of a type the child's parent field does not name has none. PostgreSQL reads
     `sync.rows.parent` through `rows_children` (§5.1); the memory store keeps each scope's child ids
     by type and parent, as the writes named them.
-  - **A tree's rows.** `rows.find_alive(scope: &ScopeKey) -> Vec<StoredRow>` answers every alive row of
-    one scope, by type and then id, in one statement over `rows_alive`, so its dead and spent rows cost
-    nothing. Only a product's `find_alive_rows` (§6.4) reaches it, over a scope it was let into.
-  - **Governed overlays.** `scopes.lock_governed(trees: &[ScopeKey]) -> Vec<ScopeHead>` locks every
+  - **A tree's rows.** `rows.find_alive(scope: &ScopeKey) -> FoundRows` finds every alive row of one scope
+    over `rows_alive`, so its dead and spent rows cost nothing. Only a product's `find_alive_rows` (§6.4)
+    reaches it, over a scope it was let into.
+  - **Governed overlays.** `scopes.lock_governed(trees: &[Writable]) -> Vec<ScopeHead>` locks every
     overlay of the dying trees `for update`, in key order, in one statement over `scopes_overlays`.
   - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key.
     Under `RevisionsKept::Latest(n)`, which every binding chooses, the batch prunes a field's history
     to its latest n in the commit; no admission loads a history.
+  - **No lock before access.** A `ScopeLocks` entry is made of a `Writable`, a scope its caller may write, or
+    a `Readable`, a tree he reads, which only `Reader`, the one access rule, makes; the scope mutex asks for a
+    `Writable` too. So a lock on a scope nobody judged does not compile (engine.md §6.1 step 3).
+    `scopes.find(&[ScopeKey])` reads the heads they are judged on and waits for nothing.
   - **Insert, then lock.** Two writes happen ahead of the commit, because a row must exist before it
     can be locked. `scopes.lock(&ScopeLocks)` takes a lock pass in ascending key order, each scope in
     the strongest `LockMode` asked of it, and inserts the head a `ScopeLock` carries when its scope is
     absent (`insert … on conflict do nothing`, then `select … for <mode>`). It answers each head as a
-    `HeldScope { head, inserted }`, so the admission knows the scopes it created from the store's
-    answer.
+    `HeldScope { head, mode, inserted }`, so the admission knows from the store's answer which scopes it
+    created, and which are only guarded.
     `replicas.bind(replica, account, now)` does the same for a replica and answers `Bound { replica,
     inserted }`. Two pushes that bind one new replica both succeed, and neither resets its `last_n`. A
     bind by the replica's own account dates it at `now` (`last_seen`), but only where its date is
@@ -588,10 +599,10 @@ pub trait Locked<T>: Send + Sized {
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;   // the own one, or a target step 8 cleared
     fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;       // a tree the intent names, or `not-found`
     fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
-    fn find_children(&mut self, parents: &[(ReadScope<Self>, RecordKey)], child_type: TypeId) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send;
-    fn find_stored(&mut self, scope: &ReadScope<Self>, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, StoreFault>> + Send;
-    fn find_id_states(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, StoreFault>> + Send;
-    fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+    fn find_children(&mut self, parents: &[(ReadScope<Self>, RecordKey)], child_type: TypeId) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+    fn find_stored(&mut self, scope: &ReadScope<Self>, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, RuleError>> + Send;
+    fn find_id_states(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
+    fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 }
 
 pub trait Rules<T>: Send + Sync {
@@ -628,10 +639,10 @@ pub trait Projection<T>: Send + Sync {
   a product's writes commit or roll back with the engine's, and the library names no product table.
   `sync_memory` holds a product's tables as one opaque copy-on-write value of the product's own type,
   seeded and dumped through its `ProductSection`.
-- **Locked state only.** `Locked` gives a product the heads, rows, stored records (a spent id as the
-  thin record it died in) and id states of the scopes the admission has locked, staged changes
+- **Judged scopes only.** `Locked` gives a product the heads, rows, stored records (a spent id as the
+  thin record it died in) and id states of the scopes the admission has judged and locked, staged changes
   included, decoded. It is async because a rule or a command reads rows on demand, as engine.md §6.4
-  lets it. A read is confined to scopes already locked, and to trees the caller can read (INV-7(e)):
+  lets it. A read is confined to those scopes, and to trees the caller can read (INV-7(e)):
   - **A read takes a proof.** Every read of `Locked` asks for a `ReadScope`, which only admission makes and
     which belongs to the view that made it, so a product can neither read a scope through `Locked` that it
     was not let into nor keep a proof for a later admission. `own_scope` is the intent's, which step 3.7
@@ -642,6 +653,11 @@ pub trait Projection<T>: Send + Sync {
   - **A refusal tells nothing apart.** `readable` applies the engine's one access rule and answers
     `not-found` alike for a tree private to another, dead or absent, so a product neither repeats the rule
     nor learns which of the three it met.
+  - **A tree that is only guarded stands alone at each read.** An overlay's tree is held off from its death
+    and from nothing else, so its owner may write to it and close it between two reads. None of its rows is
+    locked, each read answers the tree of one moment, `not-found` where it was closed then, and `head` is the
+    one seen before the rows. A builder or a command that needs one state of the tree names it, which holds
+    it still and holds her writes off (engine.md §6.1 step 3).
   - A product never adds a scope after the lock pass (§6.1 step 8, §6.3). A scope never declared, or a
     tree the intent names nowhere, is a technical contract failure (§6.6), never a new lock.
   - `find_alive_rows` answers a whole scope, as `probe.copy` needs: the alive rows stored before the
@@ -709,9 +725,8 @@ pub trait Projection<T>: Send + Sync {
   - It returns no detail. `Undo::Applied` and `Undo::Skipped` become the outcome engine.md §6.4 reports, so an
     inverse that reports none cannot be written.
   - An inverse has no replay rule, so it has none to ask: called again, it meets what its first call left.
-  - Evidence of a tree its caller cannot read answers as that of an absent one (INV-7(e)). Admission drops
-    such a tree from its working set once the locks hold, so the conditions, the targets, the receipt and the
-    reads that follow all meet an absent tree.
+  - Evidence of a tree its caller cannot read answers as that of an absent one (INV-7(e)): `KnownScopes`
+    (§7.1) hides it from the conditions, the targets, the receipt and the reads that follow.
 
 ## §7 Admission (`sync_server::admission`)
 
@@ -723,12 +738,13 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | engine.md §6.1 | Stage | I/O before it |
 |---|---|---|
 | 1–2 | `shape::open`: the intent through `shape::check` (types, fields, bounds, quanta, NUL, skew, clamps), each delta through `DeltaShape`, or a builder's scope and trees (§9.1) | none |
-| 3.1 | owner gates, the caller's and those an earlier attempt learned, then origin scope mutex (§7.2) | in-process |
+| 3.1 | owner gates, the caller's and those an earlier attempt learned (§7.2) | in-process |
 | 3.2–3.3, 4 | the sender's row: a replica's next `n`, or `CallPart::claim` (§9.1) | `BEGIN`; the replica row, or the request lock and its row |
-| 3.4–3.5, 3.7 | `access::refuse`, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `access::refuse` (§9.1) | the overlay's tree `FOR KEY SHARE`; scope rows and argument trees in one ascending pass, each in its own mode (§7.2); what the builder reads under them |
+| 3.4 | `Clearance`: the access engine.md §6.1 step 3.7 asks, and the locks it lets the intent ask for | the heads of the intent's scope and of the trees it names, unlocked; none for a product scope that names no tree |
+| 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | the origin scope mutex, in-process; the overlay's tree `FOR KEY SHARE`; the scope and the argument trees in one ascending pass, each in its own mode (§7.2); what the builder reads under them |
 | 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
 | 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
-| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names that its caller owns, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | lock the targets' governing ids; for an inverse, read the scopes its targets and its evidence name without a lock; lock the target scopes ascending, each overlay's tree `FOR KEY SHARE` first and the evidence's that the caller owns `FOR SHARE`; load the evidence's rows, then the target rows |
+| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; the targets ascending, overlays' trees `FOR KEY SHARE` first and the caller's own evidence scopes `FOR SHARE` with them; the evidence's rows, then the target rows |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |
@@ -738,8 +754,15 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 16 | `ScopedReceipt` for a `scopedEffects` command, then `result::store` | none (joins the batch) |
 | 17 | `Batch` commit with the projection's writes, then publication | one statement per table, then `COMMIT` |
 
-- **The working set.** One admission owns a `Working` value: the locked scope heads and the loaded
-  rows. Stages read it and add `Changes` to it, and no stage writes storage. `apply` turns `Changes`
+- **The working set.** One admission owns a `Working` value: the scopes it knows and the loaded
+  rows. `KnownScopes` keeps each scope as it was locked or last read, and access is judged by it alone. A
+  tree the caller may not read is hidden there: it answers as an absent one to the admission's end. A scope
+  is held there only by a lock that holds it still, as `LockMode::holds_still` says: a tree that is only
+  guarded is seen.
+- **One way to read rows.** `KnownRows` asks the store for every stored row an admission or its product
+  reads, in the scopes the caller reads, as `KnownScopes` knows each: locked in one of his own that is held,
+  and in any other read with the scope's head in one statement, as `FoundRows` that the head judges.
+  Stages read the set and add `Changes` to it, and no stage writes storage. `apply` turns `Changes`
   into a `Batch`: a row's new `wire`, `body`, `hash`, seq, `rc`/`ru`, and each scope's new head.
 - **One delta shape.** `DeltaShape::new(registry, kind, writer).check(&ServerDelta)` is engine.md §4.1 and
   §4.4 for one delta: its type in the scope's kind, its id, stamps, life, writers, values, whole put and
@@ -777,16 +800,17 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    with `LOCK_TIMEOUT_MS` in one ascending pass: the calling account's, and every owner an earlier
    attempt learned at step 15. The caller is known before any read, and every scope an admission
    writes is the caller's own, so keying by the caller is keying by the owner of everything it touches.
-2. **The origin scope mutex.** A second striped set of 4 096, keyed by the hash of the scope key, also
-   taken with `LOCK_TIMEOUT_MS`. The gates and the mutex stay held through commit and publication.
-3. **PostgreSQL locks:**
-   - the replica row, or the request's advisory lock;
+2. **The sender's row:** the replica's, or the request's advisory lock.
+3. **The origin scope mutex.** A second striped set of 4 096, keyed by the hash of the scope key, also
+   taken with `LOCK_TIMEOUT_MS`, once step 3.4's read let the caller write the scope. The gates and the
+   mutex stay held through commit and publication.
+4. **The scopes, rows and ids:**
    - the overlay's tree `FOR KEY SHARE`;
    - step 3.5's pass;
    - the rows;
    - the global ids the scope does not hold, ascending;
-   - step 8's governing ids, then its targets in ascending order, each overlay's tree first, and with
-     them the scopes of an inverse's evidence that its caller owns `FOR SHARE`;
+   - the governing ids of step 8's absent target trees, then its targets in ascending order, overlays' trees
+     first, and with them the scopes of an inverse's evidence that its caller may write `FOR SHARE`;
    - lifecycle scopes, tree first.
 
 Step 3.5's single ascending pass takes each row in its own mode: the scope row `FOR NO KEY UPDATE`, an
@@ -818,9 +842,23 @@ other accounts' overlays, and a death frame leaves after every frame those owner
 the admission holds their gates too. Step 15 only tries them, without waiting. When one is held, the
 attempt rolls back and awaits the rollback, so every row lock it took is free, drops every gate and the
 scope mutex, waits for that gate holding nothing, releases it, and reruns, taking the owners it learned
-at step 3.1. Past `ADMISSION_ATTEMPTS` it answers transient, naming the owner each attempt met.
+at step 3.1. So a death and every call of an owner whose overlay dies by it wait for each other. Past
+`ADMISSION_ATTEMPTS` it answers transient, naming the owner each attempt met.
 A gate is waited for only in step 3.1's ascending pass or alone, with nothing held, and never while a
 mutex or a row lock is held, so the gates close no cycle.
+
+**How long a statement may take.** `LOCK_TIMEOUT_MS` bounds a statement's wait for one holder, and a statement
+may wait for one after another: an owner's write would wait for as long as copies of her tree overlap, holding
+her gate and a connection. So `PgStore` sets `STATEMENT_TIMEOUT` beside it in the `BEGIN` of every write, and in
+that of every read, as the C++ server does on every connection. A sweep's claim gives its own transaction
+`SWEEP_TIMEOUT` instead (§9.3).
+
+**What a service must configure.** The pool's size, `max_connections`, no smaller than the admissions it runs at
+once: nothing in the library notices a smaller one. An admission waits for the scope mutex with its connection
+in hand, and the mutex's holder, once refused or faulted, asks the pool for another to store its answer. With
+fewer connections the waiters can hold them all: the holder then waits until they give up, and each of them ends
+transient after `LOCK_TIMEOUT_MS`. `sync_http` runs at most as many admissions at once as it has engine threads,
+so its service sizes the pool by that number.
 
 This is one admitting process, as engine.md §6.1 step 3.1 contracts. The in-process gates make it fast,
 and the PostgreSQL locks make it correct. No other process writes rows while the service runs (S-3),
@@ -831,8 +869,9 @@ so every commit passes through the hub.
 Engine.md §6.6 classifies every failure, and `StoreFault` carries that class from the adapter. The
 library implements §6.6 as written, with no retry of its own:
 - **Transient.** A connection failure, pool exhaustion, a database out of a shared resource, a gate or
-  `lock_timeout` timeout, the id locks' statement past `statement_timeout`, a serialization failure, a
-  deadlock or shutdown.
+  `lock_timeout` timeout, a statement that does nothing but wait for locks (`rows.lock_ids`, `scopes.lock`)
+  past `statement_timeout`, a serialization failure, a deadlock or shutdown. `scopes.lock_governed` also
+  finds the overlays it locks, so its timeout stays a fault.
   - It rolls back, records nothing and stops the request.
   - The push answers the results so far with `retry {n, retryAfterMs: 1000}`.
   - Before the push takes its first intent, the bind included, it answers `503 unavailable` instead, and
@@ -1080,11 +1119,11 @@ pub trait IntentBuilder<T>: Send + Sync {
 - **A part.** `claim` answers the part's stored result, the call's answer, or a `PartReceipt`, the only
   thing that stores one. Step 16, step R and a fault each write through it, in the transaction that
   locked the row.
-- **A builder** opens a scope and the trees its command will name, which step 3.5 locks, then builds from
-  what `Locked` shows it, as a rule does and by the same proofs (`own_scope`, `readable`), so an MCP tool's
-  reads and writes come from one snapshot. It answers `Built::Initial` (the intent it opened with),
-  `Built::Intent` (another whole intent), `Built::Deltas` (deltas and guards of its own), or
-  `Built::Nothing`, which advances and publishes nothing. The last two alone may carry a `detail`, the
+- **A builder** opens a scope and the trees its command will name, judged and locked at step 3, then builds from
+  what `Locked` shows it, as a rule does and by the same proofs (`own_scope`, `readable`), so an MCP tool
+  reads and writes one state of its scope and of the trees it named. It answers `Built::Initial` (the
+  intent it opened with), `Built::Intent` (another whole intent), `Built::Deltas` (deltas and guards of its
+  own), or `Built::Nothing`, which advances and publishes nothing. The last two alone may carry a `detail`, the
   output a later admit or the caller needs: an intent that calls a command answers with the command's.
   `FixedIntent` is the builder of an intent known whole, and `InOrder` the admits of a call that needs
   nothing from its results.
@@ -1295,6 +1334,7 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `ClientFrame::MAX_SCOPE_BYTES` | 16 384, whose answer fits `LIVE_FRAME_BYTES` with every byte escaped | the client's frame is ignored |
 | `LiveHub::SHARDS` | 256 | — |
 | `Panic::MAX_CHARS` | 500 characters of a panic's message | the rest is cut |
+| `STATEMENT_TIMEOUT` | 5 s a statement of a write or a read | the transaction is undone: transient where it only waited for locks, else a fault (§7.3) |
 | `SWEEP_BATCH` | 500 replicas or requests a batch | the sweep says there is more, for its next turn |
 | `SWEEP_SCOPES` | 1 scope a batch | the same; a scope's rows have no bound of their own here, only their caps |
 | `SWEEP_TIMEOUT` | 60 s a statement, twice that a step of a batch | the batch is undone and its place is free |

@@ -8,10 +8,11 @@ use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_postgres::store::PgStore;
+use sync_server::access::Reader;
 use sync_server::ports::store::{
-    Account, Batch, FeedMark, ReadTransaction, ResultKey, ResultRepository, Revision, RevisionKey,
-    RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeRepository, Store, StoredResult,
-    StoredRow, TextField, WriteTransaction,
+    Account, Batch, FeedMark, FoundRows, ReadTransaction, ResultKey, ResultRepository, Revision,
+    RevisionKey, RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeRepository, Store,
+    StoredResult, StoredRow, TextField, WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, row_write, with_store};
@@ -140,6 +141,8 @@ async fn a_read_answers_a_row_as_stored_and_only_a_decoded_read_decodes_it() {
         let mut read = store.read().await.unwrap();
         let decoded = read.find_rows(&scope, lap.id()).await.unwrap_err();
 
+        let john = AccountId::new("John Doe").unwrap();
+        let children = children.read_by(Reader::new(Some(&john)));
         let answered: Vec<&str> =
             locked.iter().chain(&children).map(|row| row.wire().as_str()).collect();
         assert_eq!(answered, [stampless, stampless]);
@@ -231,6 +234,10 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
         let placed = |rows: &[StoredRow]| -> Vec<String> {
             rows.iter().map(|row| described(row.address())).collect()
         };
+        let told = |found: FoundRows| -> Vec<String> {
+            let readers = accounts.iter().map(|account| Reader::new(Some(account)));
+            readers.flat_map(|reader| placed(&found.clone().read_by(reader))).collect()
+        };
         let asked = [
             address(&scopes[1], "run", "run00002"),
             address(&scopes[0], "run", "run00002"),
@@ -248,11 +255,11 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
         let heads = write.scopes().find(&[scopes[1].key().clone(), scopes[0].key().clone()]).await;
         assert_eq!(heads.unwrap(), scopes);
 
-        assert_eq!(placed(&write.rows().find(&asked).await.unwrap()), asked_in_order);
+        assert_eq!(told(write.rows().find(&asked).await.unwrap()), asked_in_order);
         assert_eq!(placed(&write.rows().lock(&asked).await.unwrap()), asked_in_order);
 
         assert_eq!(
-            placed(&write.rows().find_children(&asked, type_id("lap")).await.unwrap()),
+            told(write.rows().find_children(&asked, type_id("lap")).await.unwrap()),
             [
                 r#"acct:John Doe/probe lap "lap00001""#,
                 r#"acct:John Doe/probe lap "lap00002""#,
@@ -263,7 +270,7 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
             ]
         );
         assert_eq!(
-            placed(&write.rows().find_alive(scopes[1].key()).await.unwrap()),
+            told(write.rows().find_alive(scopes[1].key()).await.unwrap()),
             [
                 r#"acct:jane doe/probe card "card0001""#,
                 r#"acct:jane doe/probe card "card0002""#,

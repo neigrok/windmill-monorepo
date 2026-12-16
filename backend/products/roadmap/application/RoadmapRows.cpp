@@ -189,7 +189,7 @@ read::Location RoadmapRows::standingOf(sync::SyncTxn& txn, const AccountRows& ac
 }
 
 std::optional<sync::ScopeRow> RoadmapRows::scope(sync::SyncTxn& txn, const sync::ScopeKey& key) const {
-  return store_.scope(txn, key, sync::RowLock::none);
+  return store_.scope(txn, key);
 }
 
 AccountRows RoadmapRows::account(sync::SyncTxn& txn, const UserId& owner) const {

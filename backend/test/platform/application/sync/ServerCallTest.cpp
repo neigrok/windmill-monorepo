@@ -126,11 +126,11 @@ TEST(server_call_finish_leaves_a_call_a_fault_ended_as_the_fault_stored_it) {
   CHECK_EQ(jcs(world.dump()["requests"]), jcs(done));
 }
 
-// A store whose scope rows cannot be read, as a scope another admission holds past lock_timeout.
+// A store whose scopes another admission holds past lock_timeout.
 class BusyScopes final : public sync::fake::ForwardingStore {
 public:
   using ForwardingStore::ForwardingStore;
-  std::optional<ScopeRow> scope(SyncTxn&, const ScopeKey&, RowLock) override { throw sync::fake::InjectedTransient("lock_timeout on sync_scopes"); }
+  std::optional<ScopeRow> lockScope(SyncTxn&, const ScopeLock&) override { throw sync::fake::InjectedTransient("lock_timeout on sync_scopes"); }
 };
 
 TEST(server_call_replays_a_stored_part_while_its_scope_is_busy_and_writes_nothing) {

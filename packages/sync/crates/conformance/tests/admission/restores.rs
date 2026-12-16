@@ -383,7 +383,7 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
                     "unchangedCreatedRecords": [], "unchangedCreatedScopes": []}}}}}}}}"#
         ));
         let admitted = finished(engine.admit(&john, &replica('a', 1), &unbranch)).unwrap();
-        let calls = watch.calls().into_iter().skip_while(|call| *call != "scopes.find");
+        let calls = watch.calls().into_iter().skip_while(|call| *call != "meta.find_epoch");
         (outcomes(&admitted), calls.collect::<Vec<&str>>())
     };
 
@@ -395,6 +395,9 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
             (
                 "applied".to_string(),
                 vec![
+                    "meta.find_epoch",
+                    "scopes.find",
+                    "rows.lock_ids",
                     "scopes.find",
                     "scopes.lock",
                     "rows.lock",
@@ -405,9 +408,11 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
             (
                 "applied".to_string(),
                 vec![
+                    "meta.find_epoch",
+                    "scopes.find",
+                    "rows.lock_ids",
                     "scopes.find",
                     "rows.find",
-                    "scopes.find",
                     "product.write",
                     "commit"
                 ]
@@ -465,7 +470,6 @@ fn a_restore_reads_its_records_in_the_one_call_of_step_5_and_an_inverse_its_scop
             "replicas.bind",
             "scopes.lock",
             "meta.find_epoch",
-            "rows.lock_ids",
             "scopes.find",
             "scopes.lock",
             "rows.lock",
@@ -769,7 +773,7 @@ async fn an_unbranch_racing_a_write_into_its_tree_kills_the_tree_before_it_or_sk
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn an_inverse_holds_the_evidence_its_caller_owns_alone_and_a_tree_closed_while_it_waits_is_absent()
+async fn an_inverse_holds_the_evidence_its_caller_owns_alone_and_waits_for_no_tree_it_may_not_write()
  {
     with_database("evidence_locks", async |options, pool| {
         let state = four_trees();
@@ -872,15 +876,20 @@ async fn an_inverse_holds_the_evidence_its_caller_owns_alone_and_a_tree_closed_w
         );
         let janes_server = Origin::Server { request: None };
         let janes_call = first_server.admit(&jane, &janes_server, &closes);
-        let johns_call = async {
+        let johns_calls = async {
             first_watch.reach_pause().await;
             let into_janes = names("b_00000003", &["b_00000004"]);
-            second_server.admit(&john, &replica('b', 2), &into_janes).await
+            let while_open = second_server.admit(&john, &replica('b', 2), &into_janes).await;
+            drop(held);
+            while_open
         };
-        let (janes, johns, ()) =
-            tokio::join!(janes_call, johns_call, let_go_at_a_lock_wait(&pool, held));
+        let (janes, johns) = tokio::join!(janes_call, johns_calls);
         assert_eq!(janes.unwrap().code(), "ok");
-        assert_eq!(outcomes(&johns.unwrap()), "version-changed");
+        assert_eq!(johns.unwrap().code(), "forbidden");
+
+        let into_janes = names("b_00000003", &["b_00000004"]);
+        let once_closed = second_server.admit(&john, &replica('b', 3), &into_janes).await;
+        assert_eq!(outcomes(&once_closed.unwrap()), "version-changed");
     })
     .await;
 }
