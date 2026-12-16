@@ -24,14 +24,15 @@
 
 namespace wm::sync::test {
 
-// The statements one admission makes, by name, and the one it waits before.
+// The statements one admission makes, by name, and the one it waits before. A feed is one only where `feeds` says so:
+// the reads a builder makes are, and the admissions that step no feed keep the numbers they were written with.
 class Steps {
 public:
   void clear() {
     std::lock_guard lock(mutex_);
     names_.clear();
     held_.reset();
-    arrived_ = released_ = false;
+    arrived_ = false;
   }
 
   void holdBefore(std::size_t nth) {
@@ -43,20 +44,29 @@ public:
   void enter(const std::string& name) {
     std::unique_lock lock(mutex_);
     names_.push_back(name);
-    if (held_ != names_.size() - 1) return;
+    const std::size_t nth = names_.size() - 1;
+    if (held_ != nth) return;
     arrived_ = true;
     changed_.notify_all();
-    changed_.wait(lock, [this] { return released_; });
+    changed_.wait(lock, [this, nth] { return held_ != nth; });
   }
 
-  bool arrives() {
+  bool arrives(std::chrono::milliseconds within = std::chrono::seconds(20)) {
     std::unique_lock lock(mutex_);
-    return changed_.wait_for(lock, std::chrono::seconds(20), [this] { return arrived_; });
+    return changed_.wait_for(lock, within, [this] { return arrived_; });
   }
 
   void release() {
     std::lock_guard lock(mutex_);
-    released_ = true;
+    held_.reset();
+    changed_.notify_all();
+  }
+
+  // Lets the held statement go and holds the one after it.
+  void holdNext() {
+    std::lock_guard lock(mutex_);
+    held_ = *held_ + 1;
+    arrived_ = false;
     changed_.notify_all();
   }
 
@@ -65,13 +75,14 @@ public:
     return names_;
   }
 
+  bool feeds = false;
+
 private:
   std::mutex mutex_;
   std::condition_variable changed_;
   std::vector<std::string> names_;
   std::optional<std::size_t> held_;
   bool arrived_ = false;
-  bool released_ = false;
 };
 
 class SteppedStore final : public fake::ForwardingStore {
@@ -149,7 +160,10 @@ public:
     steps_.enter("apply");
     inner_.apply(txn, scope, writes);
   }
-  std::vector<Row> feed(SyncTxn& txn, const ScopeKey& scope, const FeedQuery& query) override { return inner_.feed(txn, scope, query); }
+  std::vector<Row> feed(SyncTxn& txn, const ScopeKey& scope, const FeedQuery& query) override {
+    if (steps_.feeds) steps_.enter("feed");
+    return inner_.feed(txn, scope, query);
+  }
   std::uint64_t count(SyncTxn& txn, const ScopeKey& scope, const FeedQuery& query) override { return inner_.count(txn, scope, query); }
   Tally tally(SyncTxn& txn, const ScopeKey& scope) override { return inner_.tally(txn, scope); }
   std::optional<std::int64_t> maxSerial(SyncTxn& txn, const ScopeKey& scope, const std::string& field, const std::map<std::string, Json::Value>& match) override {
@@ -194,7 +208,8 @@ public:
     const std::string reserved = intent["reserved"].asString();
     const AdmitOutcome outcome = reserved.empty()
         ? admission_.admit(origin, intent, now_)
-        : admission_.admitBuilt(origin, parseJson(R"({"scope":"self/probe","cmd":{"name":"probe.tick","args":{}}})"), now_, [&](SyncTxn& txn) {
+        : admission_.admitBuilt(origin, parseJson(R"({"scope":"self/probe","cmd":{"name":"probe.tick","args":{}}})"), now_, [&](LockedBuild& build) {
+            SyncTxn& txn = build.txn();
             txn.reserveSpent("run", RecordId(reserved));
             return std::optional<Json::Value>();
           });
@@ -202,6 +217,10 @@ public:
     const Json::Value& result = std::get<Admitted>(outcome).result;
     return result["s"] == "ok" ? "ok" : result["code"].asString();
   }
+
+  const SyncCatalog& catalog() const { return catalog_; }
+  ChangeFeed& feed() { return feed_; }
+  ServerClock& clock() { return clock_; }
 
   Steps steps;
   SteppedStore store;

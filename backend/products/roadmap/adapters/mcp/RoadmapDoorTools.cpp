@@ -36,6 +36,13 @@ namespace read = roadmap::read;
 
 ToolResult noSuchTree(const TreeId& tree) { return ToolResult::failure("no such tree \"" + tree.str() + "\""); }
 
+// A call's expectedSeq that the tree's seq where the call writes is not: nothing was written.
+std::optional<ToolResult> seqConflict(const Json::Value& expectedSeq, Seq current) {
+  if (expectedSeq.isNull() || expectedSeq.asInt64() == static_cast<Json::Int64>(current)) return std::nullopt;
+  return ToolResult::failure("expectedSeq conflict: requested " + expectedSeq.asString() + ", current seq is " + std::to_string(current) +
+                             ". Nothing changed; read get_nodes or get_tree and retry with the current seq.");
+}
+
 ToolResult withPayload(ToolResult result, const Json::Value& payload) {
   ToolResult rewritten = ToolResult::json(payload);
   rewritten.outcomeCode = result.outcomeCode;
@@ -122,29 +129,63 @@ struct Reading {
   read::FollowGraph graph() const { return read::FollowGraph(mine, completed()); }
 };
 
-// The roadmaps of `tree`'s owner, each read with the owner's marks; `tree` itself as `rows` holds it when the caller
-// is its owner.
-std::vector<read::RoadmapTree> roadmapsOf(const RoadmapRows& rows, sync::SyncTxn& txn, const AccountRows& trees,
-                                          const TreeRows& tree, bool writer) {
+// What of the owner's account a reading loads: all of it, or what an answer about the tree and its steps rests on.
+enum class Around { account, tree };
+
+// The owner's roadmaps with her marks, `tree` as `rows` holds it for her. Around the tree: `tree`, what its steps open
+// in turn, and every roadmap above those; the rest by place alone.
+std::vector<read::RoadmapTree> roadmapsOf(const RoadmapRows& rows, const AccountRows& trees, const TreeRows& tree, bool writer,
+                                          Around around) {
+  const auto loaded = [&](const std::string& id) {
+    if (id == tree.tree && writer) return read::RoadmapTree(roadmap::recordsOf(tree, trees));
+    return read::RoadmapTree(roadmap::recordsOf(rows.tree(id, trees.owner), trees));
+  };
   std::vector<read::RoadmapTree> roadmaps;
-  for (const auto& [id, record] : trees.trees) {
-    if (id == tree.tree && writer) {
-      roadmaps.emplace_back(roadmap::recordsOf(tree, trees));
-      continue;
-    }
-    roadmaps.emplace_back(roadmap::recordsOf(rows.tree(txn, id, trees.owner), trees));
-  }
   if (!trees.tree(tree.tree)) roadmaps.emplace_back(roadmap::recordsOf(tree, trees));
+
+  if (around == Around::account) {
+    for (const auto& [id, record] : trees.trees) roadmaps.push_back(loaded(id));
+    return roadmaps;
+  }
+
+  std::set<std::string> opened;
+  std::vector<std::string> waiting{tree.tree};
+  while (!waiting.empty()) {
+    const std::string id = waiting.back();
+    waiting.pop_back();
+    if (opened.contains(id) || !trees.tree(id)) continue;
+    opened.insert(id);
+    roadmaps.push_back(loaded(id));
+    const read::RoadmapTree& held = roadmaps.back();
+    for (const read::Step& step : held.nodes) {
+      if (!step.present) continue;
+      if (step.branch) waiting.push_back(*step.branch);
+      const read::Pointer* pointer = held.pointerOn(step.id);
+      if (pointer && pointer->present) waiting.push_back(pointer->opens);
+    }
+  }
+
+  std::set<std::string> reached = opened;
+  for (const std::string& id : opened)
+    for (const OwningStep& owning : trees.pathOf(id)) {
+      const std::string above = owning.tree.str();
+      if (trees.tree(above) && reached.insert(above).second) roadmaps.push_back(loaded(above));
+    }
+
+  for (const auto& [id, record] : trees.trees) {
+    if (reached.contains(id)) continue;
+    roadmaps.emplace_back(read::TreeRecords{.id = id, .present = trees.isAlive(id), .read = read::Read::unread, .parent = trees.placeOf(id)});
+  }
   return roadmaps;
 }
 
-std::optional<Reading> readingOf(const RoadmapRows& rows, sync::SyncTxn& txn, const TreeId& tree,
-                                 const std::optional<UserId>& caller) {
-  TreeRows treeRows = rows.tree(txn, tree.str(), caller);
+std::optional<Reading> readingOf(const RoadmapRows& rows, const TreeId& tree, const std::optional<UserId>& caller,
+                                 Around around) {
+  TreeRows treeRows = rows.tree(tree.str(), caller);
   if (!treeRows.exists()) return std::nullopt;
-  AccountRows trees = rows.account(txn, treeRows.owner());
+  AccountRows trees = rows.account(treeRows.owner());
   const bool writer = caller && *caller == treeRows.owner();
-  std::vector<read::RoadmapTree> roadmaps = roadmapsOf(rows, txn, trees, treeRows, writer);
+  std::vector<read::RoadmapTree> roadmaps = roadmapsOf(rows, trees, treeRows, writer, around);
   return std::optional<Reading>(std::in_place, std::move(treeRows), std::move(trees), std::move(roadmaps), writer);
 }
 
@@ -296,7 +337,7 @@ ToolResult resumedReceipt(const TreeId& tree, Seq seq) {
 // The tree-scope write of a tool: the room built from the tree's rows under the scope's lock, `edit` run in it, and
 // what the room then holds written as the intent's deltas. A refusal of
 // `edit`'s abandons the admit. A reply's `seq` is the tree scope's once the write has landed.
-using RoomEdit = std::function<ToolResult(TreeRoom&, const TreeRows&, const AccountRows&, sync::SyncTxn&)>;
+using RoomEdit = std::function<ToolResult(TreeRoom&, const TreeRows&, const AccountRows&, const RoadmapRows&)>;
 
 struct TreeEdit {
   ToolResult answer;
@@ -313,14 +354,14 @@ TreeEdit editTree(Call& call, const TreeId& tree, const UserId& caller, const Ro
   Seq before = 0;
   Json::Value landed;
   try {
-    landed = call.admitBuilt(roadmap::treePlaceholder(tree.str()), [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
-      const TreeRows rows = call.rows().tree(txn, tree.str(), caller);
+    landed = call.admitBuilt(roadmap::treePlaceholder(tree.str()), [&](const RoadmapRows& reads) -> std::optional<Json::Value> {
+      const TreeRows rows = reads.tree(tree.str(), caller);
       if (!rows.exists()) refuse(noSuchTree(tree));
-      const AccountRows account = call.rows().account(txn, rows.owner());
+      const AccountRows account = reads.account(rows.owner());
       edited.planned = true;
       before = rows.seq();
       const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account);
-      edited.answer = edit(*room, rows, account, txn);
+      edited.answer = edit(*room, rows, account, reads);
       if (edited.answer.isError) refuse(edited.answer);
       const Json::Value writes = roadmap::writesOf(rows, *room);
       if (writes.empty()) return std::nullopt;
@@ -339,10 +380,10 @@ TreeEdit editTree(Call& call, const TreeId& tree, const UserId& caller, const Ro
   if (!edited.planned) edited.answer = resumedReceipt(tree, edited.seq);
   if (sent) {
     // Always the call's next admit when it sends pointers, so a resumed call's admits line up with the first attempt's.
-    const Json::Value opened = call.admitBuilt(roadmap::overlayPlaceholder(tree.str()), [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
-      const TreeRows rows = call.rows().tree(txn, tree.str(), caller);
+    const Json::Value opened = call.admitBuilt(roadmap::overlayPlaceholder(tree.str()), [&](const RoadmapRows& reads) -> std::optional<Json::Value> {
+      const TreeRows rows = reads.tree(tree.str(), caller);
       if (!rows.exists()) return std::nullopt;
-      const Json::Value writes = roadmap::pointerWritesOf(rows, call.rows().account(txn, rows.owner()), sent(rows, edited));
+      const Json::Value writes = roadmap::pointerWritesOf(rows, reads.account(rows.owner()), sent(rows, edited));
       if (writes.empty()) return std::nullopt;
       return roadmap::intentIn("self/overlay/" + tree.str(), writes);
     });
@@ -360,7 +401,7 @@ TreeEdit editTree(Call& call, const TreeId& tree, const UserId& caller, const Ro
 }
 
 // What a write judges, under the lock of the admit that comes first, before anything of it lands: it refuses or passes.
-using Judge = std::function<void(sync::SyncTxn&, const TreeRows&)>;
+using Judge = std::function<void(const RoadmapRows&, const TreeRows&)>;
 
 // The caller's completions on `steps`, cleared in their overlay as it stands, before or after a write takes those steps:
 // how many it cleared, or none when the call ran before and the clear is replayed. `judge` runs first, and its refusal
@@ -368,9 +409,9 @@ using Judge = std::function<void(sync::SyncTxn&, const TreeRows&)>;
 std::optional<std::size_t> clearMarks(Call& call, const TreeId& tree, const UserId& caller, const std::vector<NodeId>& steps,
                                       const Judge& judge = nullptr) {
   std::optional<std::size_t> cleared;
-  const Json::Value landed = call.admitBuilt(roadmap::overlayPlaceholder(tree.str()), [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
-    const TreeRows rows = call.rows().tree(txn, tree.str(), caller);
-    if (judge) judge(txn, rows);
+  const Json::Value landed = call.admitBuilt(roadmap::overlayPlaceholder(tree.str()), [&](const RoadmapRows& reads) -> std::optional<Json::Value> {
+    const TreeRows rows = reads.tree(tree.str(), caller);
+    if (judge) judge(reads, rows);
     cleared = 0;
     Json::Value deltas(Json::arrayValue);
     for (const sync::Row& mark : rows.marks) {
@@ -405,22 +446,27 @@ std::set<std::string> followingSteps(const Reading& reading) {
 struct Marked {
   std::variant<MarkedBatch, std::string> answer;
   bool resumed = false;
+  Seq seq = 0;  // the tree's, as the marks were judged against it
 };
 
 // The caller's marks on the tree's steps, in their overlay (Roadmap on the sync engine §5): a step that follows the
 // roadmap it opens takes none and is refused row by row, a step the tree does not hold is skipped, or refuses the call
 // when `rejectUnknown`. A mark already held is written again and answered unchanged. Whether a completed step's
-// prerequisites are met is read after the marks, over what each step follows (D-5).
+// prerequisites are met is read after the marks, over what each step follows (D-5). An `expectedSeq` the tree's seq is
+// not refuses the call.
 Marked markSteps(Call& call, const TreeId& tree, const UserId& caller, const std::vector<RequestedMark>& requested,
-                 bool rejectUnknown) {
+                 bool rejectUnknown, const Json::Value& expectedSeq) {
   Marked marked{MarkedBatch{}, true};
   std::vector<std::pair<std::size_t, bool>> written;  // each mark's row in `requested`, and whether it was held
   Json::Value landed;
   try {
-  landed = call.admitBuilt(roadmap::overlayPlaceholder(tree.str()), [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
-    std::optional<Reading> reading = readingOf(call.rows(), txn, tree, caller);
+  landed = call.admitBuilt(roadmap::overlayPlaceholder(tree.str()), [&](const RoadmapRows& reads) -> std::optional<Json::Value> {
+    std::optional<Reading> reading = readingOf(reads, tree, caller, Around::tree);
     if (!reading || !reading->readable()) refuse(noSuchTree(tree));
+    if (std::optional<ToolResult> conflict = seqConflict(expectedSeq, reading->rows.seq())) refuse(*conflict);
     marked.resumed = false;
+    marked.seq = reading->rows.seq();
+    written.clear();
     MarkedBatch batch;
     std::vector<std::string> unknown;
     for (const RequestedMark& mark : requested) {
@@ -497,11 +543,12 @@ Marked markSteps(Call& call, const TreeId& tree, const UserId& caller, const std
 }
 
 // The marks a write carries beside its tree edit, landed after it and told in its receipt; `treeLanded` says the tree
-// edit landed, so a refusal of the marks is the receipt's to tell and not the call's.
+// edit landed, so a refusal of the marks is the receipt's to tell and not the call's, and the receipt's seq the edit's.
 ToolResult carryMarks(Call& call, const TreeId& tree, const UserId& caller, const std::vector<RequestedMark>& marks,
-                      bool rejectUnknown, bool treeLanded, ToolResult edited, const char* failure) {
+                      bool rejectUnknown, bool treeLanded, ToolResult edited, const char* failure,
+                      const Json::Value& expectedSeq = Json::Value()) {
   Json::Value receipt = edited.payload;
-  const Marked marked = markSteps(call, tree, caller, marks, rejectUnknown);
+  const Marked marked = markSteps(call, tree, caller, marks, rejectUnknown, expectedSeq);
   if (marked.resumed) return resumedReceipt(tree, edited.payload["seq"].asUInt64());
   const std::variant<MarkedBatch, std::string>& applied = marked.answer;
   if (const std::string* error = std::get_if<std::string>(&applied)) {
@@ -510,6 +557,7 @@ ToolResult carryMarks(Call& call, const TreeId& tree, const UserId& caller, cons
     return withPayload(edited, receipt);
   }
   const MarkedBatch& batch = std::get<MarkedBatch>(applied);
+  if (!treeLanded && receipt.isMember("seq")) receipt["seq"] = static_cast<Json::Int64>(marked.seq);
   batch.answerOnto(receipt);
   ToolResult answered = withPayload(edited, receipt);
   if (batch.cameToARefusal && !treeLanded) {
@@ -525,15 +573,15 @@ ToolResult carryMarks(Call& call, const TreeId& tree, const UserId& caller, cons
 // Every pointer a call sends a step that owns no subtree opens a roadmap of the caller's that stands (D-3), a root or a
 // subtree, read in the writing transaction (opens, MCP README); anything else is refused in one sentence that confirms
 // no id. A target the caller's account does not hold is refused before any of its rows is read.
-std::optional<ToolResult> checkPointers(const RoadmapRows& rows, sync::SyncTxn& txn, const UserId& caller,
+std::optional<ToolResult> checkPointers(const RoadmapRows& rows, const UserId& caller,
                                         const TreeRoom& room, const std::vector<SentPointer>& sent) {
-  const AccountRows mine = rows.account(txn, caller);
+  const AccountRows mine = rows.account(caller);
   std::map<std::string, bool> stands;
   for (const SentPointer& pointer : sent) {
     if (pointer.tree.empty() || room.ownsASubtree(pointer.step)) continue;
     const std::string target = pointer.tree.str();
     if (!stands.contains(target))
-      stands[target] = mine.isAlive(target) && rows.standingOf(txn, mine, target).standing == read::Standing::standing;
+      stands[target] = mine.isAlive(target) && rows.standingOf(mine, target).standing == read::Standing::standing;
     if (stands.at(target)) continue;
     return ToolResult::failure(pointer.path + " names \"" + target +
                                    "\", which is not a tree of yours — a node opens only a tree you own, top-level or a "
@@ -555,15 +603,15 @@ std::vector<NodeId> refusedPointersOf(const TreeRoom& room, const std::vector<Se
 // landed, the pointers' loops back to this one.
 void answerClosedLoops(const RoadmapDoor& door, const TreeId& tree, const UserId& caller, const TreeDiagnostics& before,
                        const TreeDiagnostics& after, Json::Value& receipt) {
-  door.read([&](sync::SyncTxn& txn) {
-    const std::optional<Reading> reading = readingOf(door.rows(), txn, tree, caller);
+  door.read([&](const RoadmapRows& reads) {
+    const std::optional<Reading> reading = readingOf(reads, tree, caller, Around::account);
     if (!reading) return;
     answerDiagnostics(before, after, receipt, pointerDiagnosticsOf(read::pointerDiagnostics(reading->owner, tree.str())));
   });
 }
 
 // The size of a subtree's branch, for a refusal that names it: its standing subtrees and every step across them.
-std::string branchesUnconfirmed(const RoadmapRows& rows, sync::SyncTxn& txn, const AccountRows& account,
+std::string branchesUnconfirmed(const RoadmapRows& rows, const AccountRows& account,
                                 const std::vector<UnconfirmedBranch>& unconfirmed) {
   const auto counted = [](int count, const std::string& noun) {
     return std::to_string(count) + " " + noun + (count == 1 ? "" : "s");
@@ -580,7 +628,7 @@ std::string branchesUnconfirmed(const RoadmapRows& rows, sync::SyncTxn& txn, con
     for (const std::string& below : roadmaps.under(branch.subtree.str())) branchTrees.push_back(below);
     int steps = 0;
     for (const std::string& id : branchTrees) {
-      const TreeRows held = rows.tree(txn, id, std::nullopt);
+      const TreeRows held = rows.tree(id, std::nullopt);
       for (const sync::Row& node : held.nodes) steps += node.alive() ? 1 : 0;
     }
     const int subtrees = static_cast<int>(branchTrees.size()) - 1;
@@ -682,12 +730,12 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
   }
 
   if (name == "list_trees") {
-    return door_.read([&](sync::SyncTxn& txn) -> ToolResult {
-      const AccountRows trees = door_.rows().account(txn, caller);
+    return door_.read([&](const RoadmapRows& reads) -> ToolResult {
+      const AccountRows trees = reads.account(caller);
       std::vector<read::RoadmapTree> roadmaps;
       std::map<std::string, TreeRows> held;
       for (const auto& [id, record] : trees.trees) {
-        TreeRows rows = door_.rows().tree(txn, id, caller);
+        TreeRows rows = reads.tree(id, caller);
         roadmaps.emplace_back(roadmap::recordsOf(rows, trees));
         held.emplace(id, std::move(rows));
       }
@@ -728,8 +776,8 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
   const TreeId tree{arguments["treeId"].asString()};
 
   if (name == "get_tree") {
-    return door_.read([&](sync::SyncTxn& txn) -> ToolResult {
-      const std::optional<Reading> reading = readingOf(door_.rows(), txn, tree, reader);
+    return door_.read([&](const RoadmapRows& reads) -> ToolResult {
+      const std::optional<Reading> reading = readingOf(reads, tree, reader, Around::account);
       if (!reading || !reading->readable()) return noSuchTree(tree);
       std::string error;
       const std::optional<NodeFields> nodeFields = nodeVocabulary().parse(arguments["fields"], "fields", kGetTreeFields, error);
@@ -805,8 +853,8 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
   }
 
   if (name == "get_nodes") {
-    return door_.read([&](sync::SyncTxn& txn) -> ToolResult {
-      const std::optional<Reading> reading = readingOf(door_.rows(), txn, tree, reader);
+    return door_.read([&](const RoadmapRows& reads) -> ToolResult {
+      const std::optional<Reading> reading = readingOf(reads, tree, reader, Around::account);
       if (!reading || !reading->readable()) return noSuchTree(tree);
       if (!arguments["nodeIds"].isArray() || arguments["nodeIds"].empty() || arguments["nodeIds"].size() > kMaxReadNodeIds)
         return ToolResult::failure("nodeIds must contain 1 to " + std::to_string(kMaxReadNodeIds) + " unique node ids");
@@ -852,8 +900,8 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
   if (name == "get_diagnostics") {
     if (std::optional<std::string> bad = optionalBool(arguments["includePointers"], "includePointers")) return ToolResult::failure(*bad);
     const bool asked = arguments["includePointers"].isNull() || arguments["includePointers"].asBool();
-    return door_.read([&](sync::SyncTxn& txn) -> ToolResult {
-      const std::optional<Reading> reading = readingOf(door_.rows(), txn, tree, reader);
+    return door_.read([&](const RoadmapRows& reads) -> ToolResult {
+      const std::optional<Reading> reading = readingOf(reads, tree, reader, Around::account);
       if (!reading || !reading->readable()) return noSuchTree(tree);
       const TreeDiagnostics graph = diagnosticsOf(read::diagnose(reading->graph()));
       if (!asked || !reading->writer) return ToolResult::json(toJson(graph));
@@ -865,8 +913,8 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
     std::string error;
     const std::optional<ProgressFields> fields = progressVocabulary().parse(arguments["fields"], "fields", kProgressFields, error);
     if (!fields) return ToolResult::failure(error);
-    return door_.read([&](sync::SyncTxn& txn) -> ToolResult {
-      const std::optional<Reading> reading = readingOf(door_.rows(), txn, tree, reader);
+    return door_.read([&](const RoadmapRows& reads) -> ToolResult {
+      const std::optional<Reading> reading = readingOf(reads, tree, reader, Around::account);
       if (!reading || !reading->readable()) return noSuchTree(tree);
       std::set<NodeId> held;
       for (const read::Step& step : reading->mine.nodes)
@@ -884,8 +932,8 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
     std::string error;
     const std::optional<NodeFields> fields = nodeVocabulary().parse(arguments["fields"], "fields", kFindNodesFields, error);
     if (!fields) return ToolResult::failure(error);
-    return door_.read([&](sync::SyncTxn& txn) -> ToolResult {
-      const std::optional<Reading> reading = readingOf(door_.rows(), txn, tree, reader);
+    return door_.read([&](const RoadmapRows& reads) -> ToolResult {
+      const std::optional<Reading> reading = readingOf(reads, tree, reader, Around::account);
       if (!reading || !reading->readable()) return noSuchTree(tree);
       read::NodeFilter filter;
       if (arguments["color"].isString()) filter.color = arguments["color"].asString();
@@ -939,17 +987,17 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
       if (std::optional<Admission> refusal = admitGuide(guide.asString())) return ToolResult::failure(refusal->reason);
     return write([&](Call& call) -> ToolResult {
       // A subtree's name is its owning step's label, written in the roadmap that holds the step.
-      const std::optional<OwningStep> owning = door_.read([&](sync::SyncTxn& txn) -> std::optional<OwningStep> {
-        const TreeRows rows = door_.rows().tree(txn, tree.str(), std::nullopt);
+      const std::optional<OwningStep> owning = door_.read([&](const RoadmapRows& reads) -> std::optional<OwningStep> {
+        const TreeRows rows = reads.tree(tree.str(), std::nullopt);
         if (!rows.exists()) return std::nullopt;
-        const std::optional<read::Parent> place = door_.rows().account(txn, rows.owner()).placeOf(tree.str());
+        const std::optional<read::Parent> place = reads.account(rows.owner()).placeOf(tree.str());
         if (!place) return std::nullopt;
         return OwningStep{TreeId{place->tree}, NodeId{place->step}};
       });
       bool unchanged = true;
       Seq seq = 0;
       if (title.isString() && owning) {
-        const TreeEdit renamed = editTree(call, owning->tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, sync::SyncTxn& txn) -> ToolResult {
+        const TreeEdit renamed = editTree(call, owning->tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, const RoadmapRows& reads) -> ToolResult {
           if (!room.readableBy(caller)) return noSuchTree(tree);
           if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room.owner())) return ToolResult::failure(writeRefusalSentence(*refusal));
           if (room.labelOf(owning->step) != title.asString()) room.applyCommand(RenameNode{owning->step, title.asString()}, clock_.nowMs());
@@ -958,7 +1006,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         if (renamed.answer.isError) return renamed.answer;
         unchanged = !renamed.treeLanded;
       }
-      const TreeEdit described = editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, sync::SyncTxn& txn) -> ToolResult {
+      const TreeEdit described = editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, const RoadmapRows& reads) -> ToolResult {
         if (!room.readableBy(caller)) return noSuchTree(tree);
         if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room.owner())) return ToolResult::failure(writeRefusalSentence(*refusal));
         const std::optional<std::string> renamed =
@@ -989,13 +1037,11 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
       resumed["id"] = tree.str();
       resumed["resumed"] = true;
       ToolResult answer = ToolResult::json(resumed);
-      Json::Value removed(Json::arrayValue);
-      Json::Value branch(Json::objectValue);
       Json::Value landed;
       try {
-      landed = call.admitBuilt(roadmap::accountPlaceholder(tree.str()), [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
-        const AccountRows mine = door_.rows().account(txn, caller);
-        const TreeRows rows = door_.rows().tree(txn, tree.str(), std::nullopt);
+      landed = call.admitBuilt(roadmap::accountPlaceholder(tree.str()), [&](const RoadmapRows& reads) -> std::optional<Json::Value> {
+        const AccountRows mine = reads.account(caller);
+        const TreeRows rows = reads.tree(tree.str(), std::nullopt);
         if (!mine.isAlive(tree.str())) {
           if (rows.exists() && rows.owner() != caller && opensToReaders(rows.reach()))
             refuse(ToolResult::failure(writeRefusalSentence(WriteRefusal::notYours)));
@@ -1010,8 +1056,9 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         // What the death takes, read before it lands: every standing subtree under it and their steps, and each step the
         // cascade deletes with it (read::RoadmapAccount::openersOf).
         std::vector<read::RoadmapTree> roadmaps;
-        for (const auto& [id, record] : mine.trees) roadmaps.emplace_back(roadmap::recordsOf(door_.rows().tree(txn, id, caller), mine));
+        for (const auto& [id, record] : mine.trees) roadmaps.emplace_back(roadmap::recordsOf(reads.tree(id, caller), mine));
         const read::RoadmapAccount account(std::move(roadmaps));
+        Json::Value branch(Json::objectValue);
         int subtrees = 0;
         int steps = 0;
         for (const auto& [id, held] : account.trees()) {
@@ -1022,6 +1069,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         }
         branch["subtrees"] = subtrees;
         branch["steps"] = steps;
+        Json::Value removed(Json::arrayValue);
         for (const read::Openers& openers : account.openersOf(tree.str())) {
           Json::Value row(Json::objectValue);
           row["treeId"] = openers.tree;
@@ -1063,10 +1111,10 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         std::string root;
         std::int64_t depth = 0;
       };
-      const auto holder = door_.read([&](sync::SyncTxn& txn) -> std::variant<Holder, ToolResult> {
-        const TreeRows rows = door_.rows().tree(txn, tree.str(), std::nullopt);
+      const auto holder = door_.read([&](const RoadmapRows& reads) -> std::variant<Holder, ToolResult> {
+        const TreeRows rows = reads.tree(tree.str(), std::nullopt);
         if (!rows.exists()) return noSuchTree(tree);
-        const AccountRows trees = door_.rows().account(txn, rows.owner());
+        const AccountRows trees = reads.account(rows.owner());
         if (rows.owner() != caller) {
           if (opensToReaders(rows.reach())) return ToolResult::failure(writeRefusalSentence(WriteRefusal::notYours), "not-yours");
           return ToolResult::failure("no such tree \"" + tree.str() + "\"", "no-such-tree");
@@ -1119,22 +1167,23 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
           deltas.append(roadmap::Written{.type = "kind", .id = Json::Value(kind.id.str()), .fields = fields,
                                          .life = sync::LifeState::alive, .derived = true}.json());
         }
-        const Json::Value replanted = call.admitBuilt(roadmap::treePlaceholder(subtree), [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
-          const TreeRows rows = door_.rows().tree(txn, subtree, std::nullopt);
+        const Json::Value replanted = call.admitBuilt(roadmap::treePlaceholder(subtree), [&](const RoadmapRows& reads) -> std::optional<Json::Value> {
+          const TreeRows rows = reads.tree(subtree, std::nullopt);
+          Json::Value legend = deltas;
           for (const sync::Row& kind : rows.kinds) {
             if (sent.contains(kind.id.column())) {
-              for (Json::Value& delta : deltas)
+              for (Json::Value& delta : legend)
                 if (delta["id"] == kind.id.column()) delta["born"] = toString(kind.lattice.born.value_or(Hlc{}));
               continue;
             }
-            deltas.append(roadmap::Written{.type = "kind", .id = Json::Value(kind.id.column()), .life = sync::LifeState::dead,
+            legend.append(roadmap::Written{.type = "kind", .id = Json::Value(kind.id.column()), .life = sync::LifeState::dead,
                                            .born = kind.lattice.born.value_or(Hlc{}), .derived = true}.json());
           }
-          return roadmap::intentIn("tree/" + subtree, deltas);
+          return roadmap::intentIn("tree/" + subtree, legend);
         });
         if (!roadmap::landed(replanted)) return refusedByEngine(replanted, TreeId{subtree});
       }
-      const Seq parentSeq = door_.read([&](sync::SyncTxn& txn) { return door_.rows().tree(txn, tree.str(), std::nullopt).seq(); });
+      const Seq parentSeq = door_.read([&](const RoadmapRows& reads) { return reads.tree(tree.str(), std::nullopt).seq(); });
       Json::Value out(Json::objectValue);
       out["created"] = made;
       out["subtree"]["id"] = subtree;
@@ -1161,6 +1210,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
     const std::string kind = *commandKindFor(name);
     return write([&](Call& call) -> ToolResult {
       std::string created;
+      std::size_t refusedPointers = 0;
       // A created step always takes the pointer the call names, or none: the step a resumed call created is the one its
       // tree write took, the row that write left at its seq.
       const SentPointers opensOf = [&](const TreeRows& rows, const TreeEdit& edited) -> std::vector<roadmap::Opens> {
@@ -1171,7 +1221,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         if (step.empty()) return {};
         return {roadmap::Opens{step, payload.get("opens", "").asString()}};
       };
-      return editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows& rows, const AccountRows&, sync::SyncTxn& txn) -> ToolResult {
+      const TreeEdit edited = editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows& rows, const AccountRows&, const RoadmapRows& reads) -> ToolResult {
         if (!room.readableBy(caller)) return noSuchTree(tree);
         if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room.owner())) return ToolResult::failure(writeRefusalSentence(*refusal));
         Json::Value command = payload;
@@ -1207,9 +1257,9 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         std::vector<SentPointer> opened;
         if (const CreateNode* created = std::get_if<CreateNode>(&*decoded); created && created->opens && sentOpens)
           opened.push_back({"opens", created->id, *created->opens});
-        if (std::optional<ToolResult> refusal = checkPointers(door_.rows(), txn, caller, room, opened)) return *refusal;
+        if (std::optional<ToolResult> refusal = checkPointers(reads, caller, room, opened)) return *refusal;
         const std::vector<NodeId> refused = refusedPointersOf(room, opened);
-        countCurrentWriteRefused(refused.size());
+        refusedPointers = refused.size();
         const TreeDiagnostics before = followedDiagnostics(room);
         const Seq seq = room.applyCommand(*decoded, clock_.nowMs());
         Json::Value out(Json::objectValue);
@@ -1225,7 +1275,9 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
             if (held.hue == hue) out["kind"] = held.id.str();
         }
         return ToolResult::json(out);
-      }, name == "create_node" ? opensOf : nullptr).answer;
+      }, name == "create_node" ? opensOf : nullptr);
+      if (!edited.answer.isError) countCurrentWriteRefused(refusedPointers);
+      return edited.answer;
     });
   }
 
@@ -1241,7 +1293,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
     if (arguments["description"].isString()) update.description = arguments["description"].asString();
     if (arguments["hue"].isString()) update.hue = parseColor(arguments["hue"].asString());
     return write([&](Call& call) -> ToolResult {
-      return editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, sync::SyncTxn& txn) -> ToolResult {
+      return editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, const RoadmapRows& reads) -> ToolResult {
         if (!room.readableBy(caller)) return noSuchTree(tree);
         if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room.owner())) return ToolResult::failure(writeRefusalSentence(*refusal));
         const std::variant<KindUpdatePlan, std::string> planned = room.planKindUpdate(update);
@@ -1358,24 +1410,21 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
       if (marksAlone) {
         Json::Value out(Json::objectValue);
         std::optional<Seq> head;
-        const bool known = door_.read([&](sync::SyncTxn& txn) {
-          const std::optional<Reading> reading = readingOf(door_.rows(), txn, tree, caller);
+        const bool known = door_.read([&](const RoadmapRows& reads) {
+          const std::optional<Reading> reading = readingOf(reads, tree, caller, Around::tree);
           if (!reading || !reading->readable()) return false;
           head = reading->rows.seq();
           return true;
         });
         if (!known) return noSuchTree(tree);
-        if (arguments.isMember("expectedSeq") && arguments["expectedSeq"].asInt64() != static_cast<Json::Int64>(*head))
-          return ToolResult::failure("expectedSeq conflict: requested " + arguments["expectedSeq"].asString() +
-                                     ", current seq is " + std::to_string(*head) +
-                                     ". Nothing changed; read get_nodes or get_tree and retry with the current seq.");
+        if (std::optional<ToolResult> conflict = seqConflict(arguments["expectedSeq"], *head)) return *conflict;
         out["treeId"] = tree.str();
         out["dryRun"] = dryRun;
         out["applied"] = !dryRun;
         out["seq"] = static_cast<Json::Int64>(*head);
         if (dryRun) return ToolResult::json(out);
         out["unchanged"] = true;
-        ToolResult answered = carryMarks(call, tree, caller, marks, true, false, ToolResult::json(out), "");
+        ToolResult answered = carryMarks(call, tree, caller, marks, true, false, ToolResult::json(out), "", arguments["expectedSeq"]);
         if (!answered.isError) answered.structured = answered.payload;
         return answered;
       }
@@ -1383,13 +1432,10 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
       TreeDiagnostics before;
       TreeDiagnostics after;
       bool pointersMoved = false;
-      TreeEdit edited = editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, sync::SyncTxn& txn) -> ToolResult {
+      TreeEdit edited = editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, const RoadmapRows& reads) -> ToolResult {
         if (!room.readableBy(caller)) return noSuchTree(tree);
         if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room.owner())) return ToolResult::failure(writeRefusalSentence(*refusal));
-        if (arguments.isMember("expectedSeq") && arguments["expectedSeq"].asInt64() != static_cast<Json::Int64>(room.head()))
-          return ToolResult::failure("expectedSeq conflict: requested " + arguments["expectedSeq"].asString() +
-                                     ", current seq is " + std::to_string(room.head()) +
-                                     ". Nothing changed; read get_nodes or get_tree and retry with the current seq.");
+        if (std::optional<ToolResult> conflict = seqConflict(arguments["expectedSeq"], room.head())) return *conflict;
         Batch batch;
         bool landsNothing = true;
         Json::Value out(Json::objectValue);
@@ -1403,7 +1449,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
           if (const auto* error = std::get_if<std::string>(&result)) return ToolResult::failure(*error);
           if (const auto* refusal = std::get_if<KindRefusal>(&result)) return kindRefused(*refusal);
           {
-            if (std::optional<ToolResult> refusal = checkPointers(door_.rows(), txn, caller, room, opened)) return *refusal;
+            if (std::optional<ToolResult> refusal = checkPointers(reads, caller, room, opened)) return *refusal;
             refused = refusedPointersOf(room, opened);
             const NodePatchPlan& plan = std::get<NodePatchPlan>(result);
             batch = plan.batch;
@@ -1419,7 +1465,6 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
             if (landsNothing) out["unchanged"] = true;
             answerRefusedPointers(refused, out);
             if (dryRun) return ToolResult::json(out);
-            countCurrentWriteRefused(refused.size());
             const std::map<NodeId, TreeId> pointersBefore = room.pointers();
             before = followedDiagnostics(room);
             if (!landsNothing) out["seq"] = static_cast<Json::Int64>(room.applyCommands(batch.commands, clock_.nowMs()));
@@ -1463,6 +1508,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         return sent;
       });
       if (edited.answer.isError) return edited.answer;
+      if (!dryRun) countCurrentWriteRefused(refused.size());
       if (pointersMoved && !dryRun) {
         Json::Value receipt = edited.answer.payload;
         answerClosedLoops(door_, tree, caller, before, after, receipt);
@@ -1492,9 +1538,9 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
       // before the deaths land, so a refused call clears nothing and a delete leaves no mark a revival would bring back.
       std::optional<std::size_t> cleared;
       try {
-        cleared = clearMarks(call, tree, caller, targets, [&](sync::SyncTxn& txn, const TreeRows& rows) {
+        cleared = clearMarks(call, tree, caller, targets, [&](const RoadmapRows& reads, const TreeRows& rows) {
           if (!rows.exists()) refuse(noSuchTree(tree));
-          const AccountRows account = door_.rows().account(txn, rows.owner());
+          const AccountRows account = reads.account(rows.owner());
           const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account);
           if (!room->readableBy(caller)) refuse(noSuchTree(tree));
           if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room->owner()))
@@ -1505,12 +1551,12 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
           if (!missing.empty())
             refuse(ToolResult::failure("no node in this tree is named " + quotedList(missing) + " — nothing was deleted. " + kNodeHandle.hint));
           if (std::vector<UnconfirmedBranch> unconfirmed = room->unconfirmedBranches(targets, branches); !unconfirmed.empty())
-            refuse(ToolResult::failure(branchesUnconfirmed(door_.rows(), txn, account, unconfirmed), kBranchUnconfirmed));
+            refuse(ToolResult::failure(branchesUnconfirmed(reads, account, unconfirmed), kBranchUnconfirmed));
         });
       } catch (const Refused& refused) {
         return refused.answer;
       }
-      const TreeEdit edited = editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, sync::SyncTxn& txn) -> ToolResult {
+      const TreeEdit edited = editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, const RoadmapRows& reads) -> ToolResult {
         std::vector<Command> commands;
         for (const NodeId& node : targets) commands.push_back(DeleteNode{node});
         const std::vector<Edge> dangled = prune ? room.edgesTouching(targets) : std::vector<Edge>{};
@@ -1585,13 +1631,10 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
       TreeDiagnostics before;
       TreeDiagnostics after;
       bool pointersMoved = false;
-      TreeEdit edited = editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows& account, sync::SyncTxn& txn) -> ToolResult {
+      TreeEdit edited = editTree(call, tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows& account, const RoadmapRows& reads) -> ToolResult {
         if (!room.readableBy(caller)) return noSuchTree(tree);
         if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room.owner())) return ToolResult::failure(writeRefusalSentence(*refusal));
-        if (arguments.isMember("expectedSeq") && arguments["expectedSeq"].asInt64() != static_cast<Json::Int64>(room.head()))
-          return ToolResult::failure("expectedSeq conflict: requested " + arguments["expectedSeq"].asString() +
-                                     ", current seq is " + std::to_string(room.head()) +
-                                     ". Nothing changed; read get_nodes or get_tree and retry with the current seq.");
+        if (std::optional<ToolResult> conflict = seqConflict(arguments["expectedSeq"], room.head())) return *conflict;
         std::vector<std::string> missing;
         for (const NodeId& id : graft.tombstones)
           if (!room.hasNode(id)) missing.push_back(id.str());
@@ -1599,7 +1642,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
           return ToolResult::failure("tombstone names " + quotedList(missing) + ", which this tree does not hold. " + kNodeHandle.hint);
         {
           if (std::vector<UnconfirmedBranch> unconfirmed = room.unconfirmedBranches(graft); !unconfirmed.empty())
-            return ToolResult::failure(branchesUnconfirmed(door_.rows(), txn, account, unconfirmed), kBranchUnconfirmed);
+            return ToolResult::failure(branchesUnconfirmed(reads, account, unconfirmed), kBranchUnconfirmed);
           std::variant<Graft, std::string> shown = room.resolveLinks(graft);
           if (const auto* refusal = std::get_if<std::string>(&shown)) return ToolResult::failure(*refusal);
           Graft landing = std::get<Graft>(std::move(shown));
@@ -1610,7 +1653,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
             if (landing.carries(node.id, NodeRegister::opens))
               opened.push_back({"nodes[" + std::to_string(i) + "].opens", node.id, node.opens});
           }
-          if (std::optional<ToolResult> refusal = checkPointers(door_.rows(), txn, caller, room, opened)) return *refusal;
+          if (std::optional<ToolResult> refusal = checkPointers(reads, caller, room, opened)) return *refusal;
           refused = refusedPointersOf(room, opened);
           const TreeData& incoming = landing.document;
           const TreeData current = room.snapshot();
@@ -1667,7 +1710,6 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
             }
             return ToolResult::json(out);
           }
-          countCurrentWriteRefused(refused.size());
           const std::map<NodeId, TreeId> pointersBefore = room.pointers();
           before = followedDiagnostics(room);
           const std::optional<Seq> landed = room.importTree(landing, clock_.nowMs());
@@ -1689,6 +1731,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         return sent;
       });
       if (edited.answer.isError || dryRun) return edited.answer;
+      countCurrentWriteRefused(refused.size());
       ToolResult grafted = edited.answer;
       // The caller's completions on what the tombstones took, cleared once the graft has landed.
       if (!graft.tombstones.empty()) {

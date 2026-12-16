@@ -419,7 +419,8 @@ TEST(gym_record_engine_server_spent_batch_has_one_sequence_result_and_publicatio
   const auto scopeIntent = GymDoor::intent("gym.closeStale", Json::Value(Json::objectValue));
   const auto reserve = [&] {
     return admission.admitBuilt(sync::ServerOrigin{h.user, std::nullopt}, scopeIntent, h.clock.now,
-      [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+      [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+        sync::SyncTxn& txn = build.txn();
         txn.reserveSpent("note", sync::RecordId{std::string{"note_reserved1"}});
         txn.reserveSpent("note", sync::RecordId{std::string{"note_reserved2"}});
         txn.reserveSpent("note", sync::RecordId{std::string{"note_reserved1"}});

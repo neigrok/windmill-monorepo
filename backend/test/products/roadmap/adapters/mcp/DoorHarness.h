@@ -96,7 +96,7 @@ struct DoorOver {
 
   // The tree scope's sequence number as the engine holds it.
   Seq seqOf(const std::string& id) {
-    return door.read([&](sync::SyncTxn& txn) { return door.rows().tree(txn, id, std::nullopt).seq(); });
+    return door.read([&](const roadmap::RoadmapRows& rows) { return rows.tree(id, std::nullopt).seq(); });
   }
 };
 
