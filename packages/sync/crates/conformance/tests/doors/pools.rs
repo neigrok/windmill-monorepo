@@ -36,7 +36,7 @@ async fn hello_is_answered_while_a_push_waits_for_the_engines_only_connection() 
         MIGRATOR.run(store.pool()).await.unwrap();
 
         let accounts = state(&binding).store().snapshot().unwrap();
-        InPostgres::fill(store.write().await.unwrap(), &accounts).await.unwrap();
+        InPostgres::fill(store.maintain().await.unwrap(), &accounts).await.unwrap();
 
         let now = EpochMs::new(1_000_000).unwrap();
         let john = AccountId::new("A").unwrap();
@@ -60,7 +60,7 @@ async fn hello_is_answered_while_a_push_waits_for_the_engines_only_connection() 
                 "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}}]}]}"#;
         let push = Sent::post("/v1/sync/push", lines, body);
 
-        let held = engine.store().write().await.unwrap();
+        let held = engine.store().maintain().await.unwrap();
         let mut pushed = Box::pin(served.ask_http1(&push));
         let waited = timeout(Duration::from_millis(300), pushed.as_mut()).await;
         let greeted = timeout(Duration::from_secs(1), served.ask_http1(&hello)).await;

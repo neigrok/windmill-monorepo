@@ -213,7 +213,7 @@ impl<K, Key: Clone> Pass<K, Key> {
             };
         };
 
-        let mut transaction = match Self::ended(store.write()).await {
+        let mut transaction = match Self::ended(store.maintain()).await {
             Ok(transaction) => transaction,
             Err(fault) => {
                 return SweptBatch::Failed {
@@ -271,7 +271,7 @@ impl<K, Key: Clone> Pass<K, Key> {
     where
         K: Retention<W, Key = Key>,
     {
-        if !transaction.claim_sweep(SWEEP_TIMEOUT).await? {
+        if !transaction.claim_sweep().await? {
             return Ok(None);
         }
 

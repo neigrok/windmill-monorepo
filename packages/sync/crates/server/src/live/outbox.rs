@@ -25,6 +25,8 @@ pub enum CloseReason {
     SessionExpired { at: EpochMs },
     // Nothing whole passed on it either way for this long, so its client is gone.
     Silent { after: Duration },
+    // The account it was opened for is erased, whatever session it was opened on.
+    AccountErased,
     // The store did not say who reads what a `sub` named, so the client cannot tell what it follows.
     Unavailable,
     // Its doors stop.
@@ -49,6 +51,7 @@ impl CloseReason {
             Self::SessionRevoked => "session-revoked",
             Self::SessionExpired { .. } => "session-expired",
             Self::Silent { .. } => "silent",
+            Self::AccountErased => "account-erased",
             Self::Unavailable => "unavailable",
             Self::Stopping => "stopping",
             Self::TooLong => "too-long",
@@ -86,6 +89,7 @@ impl fmt::Display for CloseReason {
                 "nothing whole passed on it either way for {} ms",
                 after.as_millis()
             ),
+            Self::AccountErased => formatter.write_str("the account it was opened for is erased"),
             Self::Unavailable => formatter.write_str("the store did not answer its sub"),
             Self::Stopping => formatter.write_str("its doors stop"),
             Self::TooLong => write!(

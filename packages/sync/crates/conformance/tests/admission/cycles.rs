@@ -69,6 +69,7 @@ fn described(frames: &[Frame]) -> Vec<String> {
             Frame::Birth { head } => format!("birth {}", head.key()),
             Frame::Change { head, .. } => format!("change {}", head.key()),
             Frame::Death { head } => format!("death {}", head.key()),
+            Frame::Erased { account } => format!("erasure of {}", account.as_str()),
         })
         .collect()
 }

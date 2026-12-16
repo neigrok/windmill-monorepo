@@ -10,12 +10,13 @@ use sync_core::jcs::Canonical;
 use sync_core::seq::Serial;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::access::Writable;
-use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
+use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    Batch, Bound, Dated, Epoch, FoundRows, HeldScope, MetaRepository, Removals, Replica,
-    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
-    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks,
-    ScopeRepository, SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
+    AccountRepository, Batch, Bound, Dated, Epoch, FoundRows, HeldScope, MetaRepository, Removals,
+    Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
+    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
+    ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredResult, StoredRow,
+    WriteTransaction,
 };
 use tokio::sync::Notify;
 
@@ -209,9 +210,18 @@ impl<S: Store> Store for WatchedStore<S> {
         self.store.registry()
     }
 
-    async fn write(&self) -> Result<Self::Write, StoreFault> {
+    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
         self.watch.enter("write").await?;
-        let transaction = self.watch.leave(self.store.write().await).await?;
+        let transaction = self.watch.leave(self.store.write(account).await).await?;
+        Ok(WatchedWrite {
+            transaction,
+            watch: Arc::clone(&self.watch),
+        })
+    }
+
+    async fn maintain(&self) -> Result<Self::Write, StoreFault> {
+        self.watch.enter("maintain").await?;
+        let transaction = self.watch.leave(self.store.maintain().await).await?;
         Ok(WatchedWrite {
             transaction,
             watch: Arc::clone(&self.watch),
@@ -237,6 +247,10 @@ pub struct Watched<'t, R> {
 impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
     type Meta<'t>
         = Watched<'t, W::Meta<'t>>
+    where
+        Self: 't;
+    type Accounts<'t>
+        = Watched<'t, W::Accounts<'t>>
     where
         Self: 't;
     type Scopes<'t>
@@ -313,9 +327,16 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
         }
     }
 
-    async fn claim_sweep(&mut self, timeout: Duration) -> Result<bool, StoreFault> {
+    fn accounts(&mut self) -> Self::Accounts<'_> {
+        Watched {
+            repository: self.transaction.accounts(),
+            watch: &self.watch,
+        }
+    }
+
+    async fn claim_sweep(&mut self) -> Result<bool, StoreFault> {
         self.watch.enter("claim_sweep").await?;
-        self.watch.leave(self.transaction.claim_sweep(timeout).await).await
+        self.watch.leave(self.transaction.claim_sweep().await).await
     }
 
     async fn count_removals(&mut self, batch: &Batch) -> Result<Removals, StoreFault> {
@@ -359,6 +380,16 @@ impl<R: ScopeRepository> ScopeRepository for Watched<'_, R> {
     async fn lock(&mut self, locks: &ScopeLocks) -> Result<Vec<HeldScope>, StoreFault> {
         self.watch.enter("scopes.lock").await?;
         self.watch.leave(self.repository.lock(locks).await).await
+    }
+
+    async fn find_owned(&mut self, owner: &AccountId) -> Result<Vec<ScopeHead>, StoreFault> {
+        self.watch.enter("scopes.find_owned").await?;
+        self.watch.leave(self.repository.find_owned(owner).await).await
+    }
+
+    async fn lock_with_overlays(&mut self, scope: &ScopeKey) -> Result<Vec<ScopeHead>, StoreFault> {
+        self.watch.enter("scopes.lock_with_overlays").await?;
+        self.watch.leave(self.repository.lock_with_overlays(scope).await).await
     }
 
     async fn lock_governed(&mut self, trees: &[Writable]) -> Result<Vec<ScopeHead>, StoreFault> {
@@ -454,6 +485,11 @@ impl<R: ReplicaRepository> ReplicaRepository for Watched<'_, R> {
         self.watch.leave(self.repository.find_seen_before(after, before, limit).await).await
     }
 
+    async fn lock_owned(&mut self, account: &AccountId) -> Result<Vec<ReplicaId>, StoreFault> {
+        self.watch.enter("replicas.lock_owned").await?;
+        self.watch.leave(self.repository.lock_owned(account).await).await
+    }
+
     async fn lock_all(&mut self, replicas: &[ReplicaId]) -> Result<Vec<Replica>, StoreFault> {
         self.watch.enter("replicas.lock_all").await?;
         self.watch.leave(self.repository.lock_all(replicas).await).await
@@ -481,6 +517,11 @@ impl<R: RequestRepository> RequestRepository for Watched<'_, R> {
     ) -> Result<Vec<Dated<RequestKey>>, StoreFault> {
         self.watch.enter("requests.find_started_before").await?;
         self.watch.leave(self.repository.find_started_before(after, before, limit).await).await
+    }
+
+    async fn lock_owned(&mut self, account: &AccountId) -> Result<Vec<RequestKey>, StoreFault> {
+        self.watch.enter("requests.lock_owned").await?;
+        self.watch.leave(self.repository.lock_owned(account).await).await
     }
 
     async fn lock_started(
@@ -552,5 +593,17 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
     async fn purge(&mut self, scopes: &[ScopeKey]) -> Result<(), StoreFault> {
         self.watch.enter("product.purge").await?;
         self.watch.leave(self.transaction.purge(scopes).await).await
+    }
+
+    async fn forget(&mut self, account: &AccountId) -> Result<(), StoreFault> {
+        self.watch.enter("product.forget").await?;
+        self.watch.leave(self.transaction.forget(account).await).await
+    }
+}
+
+impl<R: AccountRepository> AccountRepository for Watched<'_, R> {
+    async fn lock(&mut self, account: &AccountId) -> Result<(), StoreFault> {
+        self.watch.enter("accounts.lock").await?;
+        self.watch.leave(self.repository.lock(account).await).await
     }
 }

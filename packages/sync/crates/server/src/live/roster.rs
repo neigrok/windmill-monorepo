@@ -2,6 +2,8 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use sync_core::id::AccountId;
+
 use crate::client::Client;
 use crate::errors::LiveRefusal;
 use crate::live::hub::LiveLimits;
@@ -11,7 +13,7 @@ use crate::live::socket::{Socket, SocketId};
 use crate::ports::principal::{Principal, SessionId, Sessions};
 
 // Every open socket of the process, how many each client holds and why each other one closed, and by session
-// every socket that may yet be writing to its client, closed or not.
+// and by account every socket that may yet be writing to its client, closed or not.
 #[derive(Default)]
 pub struct Roster {
     members: Mutex<Members>,
@@ -23,6 +25,7 @@ struct Members {
     by_client: HashMap<Client, usize>,
     anonymous: usize,
     sessions: HashMap<SessionId, BTreeMap<SocketId, Arc<Socket>>>,
+    accounts: HashMap<AccountId, BTreeMap<SocketId, Arc<Socket>>>,
     closes: BTreeMap<&'static str, u64>,
 }
 
@@ -34,6 +37,7 @@ impl Default for Members {
             by_client: HashMap::new(),
             anonymous: 0,
             sessions: HashMap::new(),
+            accounts: HashMap::new(),
             closes: BTreeMap::new(),
         }
     }
@@ -88,6 +92,10 @@ impl Roster {
             let opened = members.sessions.entry(session.clone()).or_default();
             opened.insert(id, Arc::clone(&socket));
         }
+        if let Some(account) = socket.principal().account() {
+            let opened = members.accounts.entry(account.clone()).or_default();
+            opened.insert(id, Arc::clone(&socket));
+        }
         Ok(socket)
     }
 
@@ -111,7 +119,7 @@ impl Roster {
         }
     }
 
-    // A socket no write of can begin any more: its sessions find it no more either.
+    // A socket no write of can begin any more: its sessions and its account find it no more either.
     pub fn forget(&self, socket: &Socket) {
         let mut members = self.members();
         for session in socket.principal().sessions().map(Sessions::ids).unwrap_or_default() {
@@ -123,11 +131,27 @@ impl Roster {
                 members.sessions.remove(session);
             }
         }
+
+        let Some(account) = socket.principal().account() else {
+            return;
+        };
+        let Some(opened) = members.accounts.get_mut(account) else {
+            return;
+        };
+        opened.remove(&socket.id());
+        if opened.is_empty() {
+            members.accounts.remove(account);
+        }
     }
 
     pub fn find_by_session(&self, session: &SessionId) -> Vec<Arc<Socket>> {
         let members = self.members();
         members.sessions.get(session).into_iter().flat_map(BTreeMap::values).cloned().collect()
+    }
+
+    pub fn find_by_account(&self, account: &AccountId) -> Vec<Arc<Socket>> {
+        let members = self.members();
+        members.accounts.get(account).into_iter().flat_map(BTreeMap::values).cloned().collect()
     }
 
     pub fn metrics(&self) -> LiveMetrics {
@@ -178,6 +202,7 @@ mod tests {
 
         assert_eq!((after_close, after_writer, found()), ((2, 1), 1, 0));
         assert!(roster.members().sessions.is_empty());
+        assert!(roster.members().accounts.is_empty());
     }
 
     #[test]

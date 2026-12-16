@@ -7,7 +7,7 @@ use sync_server::errors::StoreFault;
 use sync_server::ports::store::{Batch, Bound, Dated, Replica, ReplicaRepository, TableWrite};
 
 use crate::columns::Column;
-use crate::errors::store_fault;
+use crate::errors::{lock_fault, store_fault};
 
 // The replicas bound to their accounts, with the last intent number each admitted and when it was seen.
 pub struct PgReplicas<'t> {
@@ -142,6 +142,22 @@ impl ReplicaRepository for PgReplicas<'_> {
         .map_err(store_fault)?;
 
         rows.iter().map(ReplicaColumns::decode).collect()
+    }
+
+    async fn lock_owned(&mut self, account: &AccountId) -> Result<Vec<ReplicaId>, StoreFault> {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "select id from sync.replicas
+             where account = $1
+             order by id
+             for update",
+        )
+        .bind(account.as_str())
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(lock_fault)?;
+
+        let ids = ids.iter().map(|id| Column::new("sync.replicas.id").replica(id));
+        Ok(ids.collect::<Result<_, _>>()?)
     }
 }
 

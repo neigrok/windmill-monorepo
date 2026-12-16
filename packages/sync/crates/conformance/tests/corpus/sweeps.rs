@@ -180,7 +180,7 @@ where
     async fn put(&self, replicas: &[(u64, u64)], requests: &[(&str, u64)]) {
         let mut batch = Batch::new();
         put_calls(&mut batch, replicas, requests);
-        self.engine.engine().store().write().await.unwrap().commit(batch).await.unwrap();
+        self.engine.engine().store().maintain().await.unwrap().commit(batch).await.unwrap();
     }
 
     // The first turn of a pass.
@@ -207,7 +207,7 @@ where
     async fn bind(&self, number: u64, now: u64) {
         let id = ReplicaId::new(&format!("rp_{number:032x}")).unwrap();
         let john = AccountId::new("John Doe").unwrap();
-        let mut write = self.engine.engine().store().write().await.unwrap();
+        let mut write = self.engine.engine().store().maintain().await.unwrap();
         write.replicas().bind(&id, &john, at(now)).await.unwrap();
         write.commit(Batch::new()).await.unwrap();
     }
@@ -229,7 +229,7 @@ where
             .map(|id| RecordKey::new(card, RecordId::new(&Json::String((*id).into())).unwrap()))
             .collect();
 
-        let mut write = engine.store().write().await.unwrap();
+        let mut write = engine.store().maintain().await.unwrap();
         let held = write.rows().find_holders(&keys).await.unwrap();
         held.iter()
             .map(|row| {

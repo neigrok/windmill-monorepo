@@ -41,7 +41,7 @@ async fn answer<S: Store>(
     groups: &[SerialGroup],
     revisions: &[RevisionKey],
 ) -> Answers {
-    let mut write = store.write().await.unwrap();
+    let mut write = store.maintain().await.unwrap();
     let first_pass = write.scopes().lock(locks).await.unwrap();
     let second_pass = write.scopes().lock(locks).await.unwrap();
     let holders = write.rows().find_holders(holders).await.unwrap();
@@ -65,9 +65,9 @@ async fn kept_after_each<S: Store>(
 ) -> Vec<Vec<Revision>> {
     let mut kept = Vec::new();
     for batch in batches {
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         kept.push(write.revisions().find(keys).await.unwrap());
     }
     kept
@@ -93,9 +93,9 @@ async fn related_after_each<S: Store>(
 ) -> Vec<Related> {
     let mut related = Vec::new();
     for batch in batches {
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let mut children = Vec::new();
         for (parents, child_type) in asked {
             children.push(write.rows().find_children(parents, *child_type).await.unwrap());
@@ -124,7 +124,7 @@ async fn found_in_each<S: Store>(
     child_type: TypeId,
     scopes: [&ScopeKey; 4],
 ) -> Vec<FoundRows> {
-    let mut write = store.write().await.unwrap();
+    let mut write = store.maintain().await.unwrap();
     let mut found = Vec::new();
     found.push(write.rows().find(asked).await.unwrap());
     found.push(write.rows().find_children(asked, child_type).await.unwrap());
@@ -143,7 +143,7 @@ async fn hello_reads_after_each<S: Store>(
 ) -> Vec<Vec<String>> {
     let mut answered = Vec::new();
     for batch in batches {
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let mut read = store.read().await.unwrap();
         let mut reads = Vec::new();
@@ -232,8 +232,8 @@ async fn the_ports_admission_added_answer_as_the_memory_store_does_for_one_store
             batch
         };
         let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
-        memory.write().await.unwrap().commit(seeded()).await.unwrap();
-        store.write().await.unwrap().commit(seeded()).await.unwrap();
+        memory.maintain().await.unwrap().commit(seeded()).await.unwrap();
+        store.maintain().await.unwrap().commit(seeded()).await.unwrap();
 
         let mut locks = ScopeLocks::new();
         locks.lock(&writable(&john), LockMode::NoKeyUpdate);
@@ -554,12 +554,12 @@ async fn row_serials_follow_the_memory_store_through_four_hundred_random_commits
                 }
                 batch
             };
-            memory.write().await.unwrap().commit(batch()).await.unwrap();
-            store.write().await.unwrap().commit(batch()).await.unwrap();
+            memory.maintain().await.unwrap().commit(batch()).await.unwrap();
+            store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
-            let mut write = memory.write().await.unwrap();
+            let mut write = memory.maintain().await.unwrap();
             let by_memory = write.rows().find_max_serials(&groups).await.unwrap();
-            let mut write = store.write().await.unwrap();
+            let mut write = store.maintain().await.unwrap();
             let greatest = write.rows().find_max_serials(&groups).await.unwrap();
             if greatest != by_memory {
                 let mismatch = format!("step {step}: {greatest:?}, by memory {by_memory:?}");
@@ -810,13 +810,13 @@ async fn a_group_whose_next_value_is_long_is_stored_and_found_as_the_memory_stor
             batch.put_row(RowWrite::new(john.key().clone(), &lap));
             batch
         };
-        memory.write().await.unwrap().commit(batch()).await.unwrap();
-        store.write().await.unwrap().commit(batch()).await.unwrap();
+        memory.maintain().await.unwrap().commit(batch()).await.unwrap();
+        store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
-        let mut write = memory.write().await.unwrap();
+        let mut write = memory.maintain().await.unwrap();
         let in_memory = write.rows().find_max_serials(slice::from_ref(&group)).await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let in_postgres = write.rows().find_max_serials(slice::from_ref(&group)).await.unwrap();
 
         let greatest: Vec<u64> = in_postgres.values().map(|serial| serial.get()).collect();
@@ -1075,8 +1075,8 @@ async fn rows_read_without_a_lock_come_with_the_head_of_every_scope_asked_and_no
         };
         let tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
         let memory = MemoryStore::new(Arc::clone(&registry), tables);
-        memory.write().await.unwrap().commit(batch()).await.unwrap();
-        store.write().await.unwrap().commit(batch()).await.unwrap();
+        memory.maintain().await.unwrap().commit(batch()).await.unwrap();
+        store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
         let scopes = [&john, &open_tree, &dead_tree, &absent_tree].map(ScopeHead::key);
         let asked = scopes.map(|scope| {
@@ -1142,8 +1142,8 @@ async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built
             batch
         };
         let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
-        memory.write().await.unwrap().commit(batch()).await.unwrap();
-        store.write().await.unwrap().commit(batch()).await.unwrap();
+        memory.maintain().await.unwrap().commit(batch()).await.unwrap();
+        store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
         let dump = store.read().await.unwrap().find_all().await.unwrap();
         let mut tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
@@ -1157,14 +1157,14 @@ async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built
         let run = [address("run", "run00001")];
         let lap_type = registry.type_id("lap").unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let thin_lap = write.rows().lock(&[address("lap", "lap00001")]).await.unwrap();
         let children_in_postgres = write.rows().find_children(&run, lap_type).await.unwrap();
         write.rollback().await.unwrap();
 
-        let mut write = memory.write().await.unwrap();
+        let mut write = memory.maintain().await.unwrap();
         let children_in_memory = write.rows().find_children(&run, lap_type).await.unwrap();
-        let mut write = from_dump.write().await.unwrap();
+        let mut write = from_dump.maintain().await.unwrap();
         let children_from_dump = write.rows().find_children(&run, lap_type).await.unwrap();
 
         let thin_state: Vec<&RowState> = thin_lap.iter().map(StoredRow::state).collect();

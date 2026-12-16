@@ -1,7 +1,7 @@
 use std::future::Future;
 
 use sync_core::clock::EpochMs;
-use sync_core::id::{RecordId, ScopeKey};
+use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_server::errors::StoreFault;
 
@@ -55,6 +55,13 @@ pub trait ProbeTables: Send {
     // Everything the tables keep of these scopes, deleted.
     fn purge(&mut self, scopes: &[ScopeKey])
     -> impl Future<Output = Result<(), StoreFault>> + Send;
+
+    // Everything the tables keep of the scopes whose keys name the account, deleted: its product's, with
+    // the boards that list its trees, and its overlays'.
+    fn forget(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
 // Where a branch came from: the board it branched off, and the title it was given.

@@ -76,7 +76,7 @@ async fn fill(store: &PgStore, days: u32) {
         days + 1
     );
     batch.put_row(row_write(store.registry(), &key, &state));
-    store.write().await.unwrap().commit(batch).await.unwrap();
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
 }
 
 // What hello tells John of his pages.
@@ -275,7 +275,7 @@ async fn a_tool_has_the_store_alone_and_services_of_one_rule_share_it() {
             .execute(&mut *tool)
             .await
             .unwrap();
-        let write = store.write().await.err().unwrap().to_string();
+        let write = store.maintain().await.err().unwrap().to_string();
         assert_eq!(
             [serve(&store).await, write],
             [
@@ -297,7 +297,7 @@ async fn a_tool_has_the_store_alone_and_services_of_one_rule_share_it() {
         assert!(lost.confirm().await.is_err());
 
         // The service that lost its claim still writes, and no tool runs beside that either.
-        let write = store.write().await.unwrap();
+        let write = store.maintain().await.unwrap();
         let beside_it = RotateEpoch::new(&pool).run(&expected).await.unwrap_err().to_string();
         assert_eq!(beside_it, claimed);
         write.rollback().await.unwrap();
@@ -349,7 +349,7 @@ async fn a_tool_started_the_moment_another_ends_has_the_store() {
         let mut batch = Batch::new();
         batch.put_row(row_write(store.registry(), head.key(), big_task));
         batch.put_scope(head);
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let relay = Relay::new(&pool.connect_options()).await.unwrap();
         relay.hold_farewells(Duration::from_millis(200));

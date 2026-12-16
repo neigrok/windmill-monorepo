@@ -3,9 +3,9 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::digest::{Digest, PayloadDigest, RowHash};
+use sync_core::digest::{AccountMark, Digest, PayloadDigest, RowHash};
 use sync_core::errors::{DigestError, IdError};
-use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, TypeId};
+use sync_core::id::{AccountId, AccountName, RecordId, ReplicaId, ScopeKey, TypeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::number::Number;
@@ -72,6 +72,13 @@ impl Column {
         AccountId::new(value).map_err(|error| self.id_error(error))
     }
 
+    pub fn account_name(self, value: &str) -> Result<AccountName, ColumnError> {
+        AccountName::new(value).map_err(|error| ColumnError::Name {
+            column: self.name,
+            error,
+        })
+    }
+
     pub fn replica(self, value: &str) -> Result<ReplicaId, ColumnError> {
         ReplicaId::new(value).map_err(|error| self.id_error(error))
     }
@@ -115,6 +122,13 @@ impl Column {
             return Err(self.unexpected(format!("{} bytes", value.len()), "a sha256"));
         };
         Ok(RowHash::from_bytes(bytes))
+    }
+
+    pub fn account_mark(self, value: &[u8]) -> Result<AccountMark, ColumnError> {
+        let Ok(bytes) = <[u8; 32]>::try_from(value) else {
+            return Err(self.unexpected(format!("{} bytes", value.len()), "a sha256"));
+        };
+        Ok(AccountMark::from_bytes(bytes))
     }
 
     pub fn payload_digest(self, hex: &str) -> Result<PayloadDigest, ColumnError> {

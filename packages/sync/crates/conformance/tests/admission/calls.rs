@@ -153,6 +153,7 @@ impl Caller {
             Frame::Birth { head } => format!("{} born", head.key()),
             Frame::Change { head, .. } => format!("{} at {}", head.key(), head.seq().get()),
             Frame::Death { head } => format!("{} dead", head.key()),
+            Frame::Erased { account } => format!("{} erased", account.as_str()),
         });
         published.collect()
     }

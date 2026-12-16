@@ -7,7 +7,7 @@ use std::pin::pin;
 use std::task::Poll;
 
 use sync_core::errors::{
-    CanonicalError, CursorError, FoundText, JsonError, RecordError, StampError,
+    AccountNameError, CanonicalError, CursorError, FoundText, JsonError, RecordError, StampError,
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
@@ -94,6 +94,9 @@ pub enum FaultCause {
         scope: Box<ScopeKey>,
         from: ScopeLife,
         event: ScopeEvent,
+    },
+    ErasedAlive {
+        scope: Box<ScopeKey>,
     },
     Panicked(Panic),
 }
@@ -313,6 +316,10 @@ impl fmt::Display for StoreFault {
                 from.name(),
                 event.name(),
                 from.name()
+            ),
+            Self::Fault(FaultCause::ErasedAlive { scope }) => write!(
+                formatter,
+                "fault: {scope} is alive as its owner's erasure purges it, and its readers have not heard it die"
             ),
             Self::Fault(FaultCause::Panicked(panic)) => write!(formatter, "fault: {panic}"),
         }
@@ -766,6 +773,7 @@ pub enum AdmitError {
         n: IntentNumber,
         last_n: IntentNumber,
     },
+    Erased,
 }
 
 // A fault's count on its replica's result row, or the failure that kept it from being counted.
@@ -817,6 +825,9 @@ impl fmt::Display for AdmitError {
                 n.get(),
                 last_n.get()
             ),
+            Self::Erased => {
+                formatter.write_str("the caller's account is erased: nothing of it is admitted")
+            }
         }
     }
 }
@@ -849,6 +860,7 @@ impl CallError {
             AdmitError::ReplicaForeign { .. }
             | AdmitError::Forked { .. }
             | AdmitError::Gap { .. } => unreachable!("no replica sends a call"),
+            AdmitError::Erased => unreachable!("an erased account's call is answered `internal`"),
         }
     }
 }
@@ -871,6 +883,71 @@ impl fmt::Display for CallError {
 }
 
 impl Error for CallError {}
+
+// Why a write of an account did not open: the account is erased, or the store failed.
+#[derive(Debug, PartialEq)]
+pub enum OpenError {
+    Erased,
+    Store(StoreFault),
+}
+
+impl From<StoreFault> for OpenError {
+    fn from(fault: StoreFault) -> Self {
+        Self::Store(fault)
+    }
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Erased => formatter.write_str("the account is erased: no write of it opens"),
+            Self::Store(fault) => write!(formatter, "{fault}"),
+        }
+    }
+}
+
+impl Error for OpenError {}
+
+// Why an account was not named: a name no store keeps, an account erased, or the store failed.
+#[derive(Debug, PartialEq)]
+pub enum PutAccountError {
+    Name(AccountNameError),
+    Erased,
+    Store(StoreFault),
+}
+
+impl From<AccountNameError> for PutAccountError {
+    fn from(error: AccountNameError) -> Self {
+        Self::Name(error)
+    }
+}
+
+impl From<OpenError> for PutAccountError {
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::Erased => Self::Erased,
+            OpenError::Store(fault) => Self::Store(fault),
+        }
+    }
+}
+
+impl From<StoreFault> for PutAccountError {
+    fn from(fault: StoreFault) -> Self {
+        Self::Store(fault)
+    }
+}
+
+impl fmt::Display for PutAccountError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Name(error) => write!(formatter, "the account is not named: {error}"),
+            Self::Erased => formatter.write_str("the account is erased: it is named no more"),
+            Self::Store(fault) => write!(formatter, "the account is not named: {fault}"),
+        }
+    }
+}
+
+impl Error for PutAccountError {}
 
 #[cfg(test)]
 mod tests {

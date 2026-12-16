@@ -131,11 +131,11 @@ async fn a_pushs_bind_and_prune_read_their_replica_alone_among_thousands_of_stor
         for n in 3..=2000 {
             batch.put_result(result(7, n));
         }
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
         sqlx::query("analyze").execute(&pool).await.unwrap();
 
         let tables = ["replicas", "results"];
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let mut reads = Vec::new();
 
         let before = IndexReads::new(write.connection(), "sync", &tables).await;
@@ -225,7 +225,7 @@ async fn answered_reads_beside(
             "seq": 4001, "rc": 1000, "ru": 1000}"#,
     ));
     batch.put_scope(john.clone());
-    store.write().await.unwrap().commit(batch).await.unwrap();
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
 
     let users: Vec<u64> = (1..=others).collect();
     for hundred in users.chunks(100) {
@@ -238,7 +238,7 @@ async fn answered_reads_beside(
             }
             batch.put_scope(jane);
         }
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
     }
     sqlx::query("analyze").execute(pool).await.unwrap();
 
@@ -287,7 +287,7 @@ async fn answered_reads_beside(
     reads.push(format!("read_boot_page, {paged} rows: {walked}"));
     drop(read);
 
-    let mut write = store.write().await.unwrap();
+    let mut write = store.maintain().await.unwrap();
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let alive = write.rows().find_alive(john.key()).await.unwrap();
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
@@ -307,7 +307,7 @@ async fn governed_locks_beside(store: &PgStore, pool: &PgPool, others: u64, each
         let reader = AccountId::new(reader).unwrap();
         batch.put_scope(ScopeHead::overlay(reader, johns_tree.clone()));
     }
-    store.write().await.unwrap().commit(batch).await.unwrap();
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
 
     let trees: Vec<u64> = (1..=others).collect();
     for hundred in trees.chunks(100) {
@@ -319,12 +319,12 @@ async fn governed_locks_beside(store: &PgStore, pool: &PgPool, others: u64, each
                 batch.put_scope(ScopeHead::overlay(reader, tree.clone()));
             }
         }
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
     }
     sqlx::query("analyze").execute(pool).await.unwrap();
 
     let tree = writable(&probe_tree("John Doe", "b_ffffffff"));
-    let mut write = store.write().await.unwrap();
+    let mut write = store.maintain().await.unwrap();
     let before = IndexReads::new(write.connection(), "sync", &["scopes"]).await;
     let locked = write.scopes().lock_governed(slice::from_ref(&tree)).await.unwrap();
     let after = IndexReads::new(write.connection(), "sync", &["scopes"]).await;
@@ -382,7 +382,7 @@ async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u
         let row = Row::decode(&registry, &Json::parse(row.as_bytes()).unwrap()).unwrap();
         batch.put_row(RowWrite::new(john.key().clone(), &row));
     }
-    store.write().await.unwrap().commit(batch).await.unwrap();
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
 
     let users: Vec<u64> = (1..=others).collect();
     for hundred in users.chunks(100) {
@@ -391,7 +391,7 @@ async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u
             let jane = probe_scope(&format!("Jane Doe {user:04}")).with_seq(Seq::new(1).unwrap());
             filled(jane, each, &mut batch);
         }
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
     }
     sqlx::query("analyze").execute(pool).await.unwrap();
 
@@ -430,7 +430,7 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     };
 
     let keyed_tables = ["rows", "row_serials", "text_revisions"];
-    let mut write = store.write().await.unwrap();
+    let mut write = store.maintain().await.unwrap();
     let mut reads = Vec::new();
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;

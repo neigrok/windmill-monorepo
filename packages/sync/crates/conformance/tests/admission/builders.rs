@@ -221,6 +221,14 @@ impl<T: Send> Projection<T> for Told {
     ) -> Result<(), StoreFault> {
         Ok(())
     }
+
+    async fn account_erased(
+        &self,
+        _account: &AccountId,
+        _storage: &mut T,
+    ) -> Result<(), StoreFault> {
+        Ok(())
+    }
 }
 
 fn answer(called: Result<Admitted, CallError>) -> String {

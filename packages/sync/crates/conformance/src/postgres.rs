@@ -201,7 +201,7 @@ impl<P: PgSection> CorpusStore<P> for InPostgres {
         let registry = Arc::clone(state.store().registry());
         let tables = state.store().snapshot()?;
 
-        let mut write = self.direct.with_registry(Arc::clone(&registry)).write().await?;
+        let mut write = self.direct.with_registry(Arc::clone(&registry)).maintain().await?;
         let empty = sqlx::query(AssertSqlSafe(self.empty.as_str()));
         empty.execute(write.connection()).await.map_err(store_fault)?;
         Self::fill(write, &tables).await?;

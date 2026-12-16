@@ -3,6 +3,7 @@ use std::fmt;
 use sha2::{Digest as _, Sha256};
 
 use crate::errors::DigestError;
+use crate::id::AccountId;
 use crate::jcs::Canonical;
 
 // The SHA-256 of a text a row stores: of an alive row's page form, the h(r) a scope digest sums.
@@ -40,6 +41,42 @@ impl RowHash {
 }
 
 impl fmt::Display for RowHash {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(formatter, "{byte:02x}")?;
+        }
+
+        Ok(())
+    }
+}
+
+// What a store keeps of an erased account: the SHA-256 of its id, which names nobody to whoever lacks the
+// id, and by which every later write of the account is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountMark([u8; 32]);
+
+impl AccountMark {
+    pub fn new(account: &AccountId) -> Self {
+        Self(Sha256::digest(account.as_str().as_bytes()).into())
+    }
+
+    // One a store kept as its `bytes`.
+    pub fn from_bytes(kept: [u8; 32]) -> Self {
+        Self(kept)
+    }
+
+    pub fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    // The key the account's writes share and its erasure takes whole: the mark's first eight bytes.
+    pub fn lock_key(&self) -> i64 {
+        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = self.0;
+        i64::from_be_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
+    }
+}
+
+impl fmt::Display for AccountMark {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         for byte in self.0 {
             write!(formatter, "{byte:02x}")?;
@@ -177,6 +214,26 @@ mod tests {
     fn thousand_case_runner() -> TestRunner {
         let rng = TestRng::deterministic_rng(RngAlgorithm::ChaCha);
         TestRunner::new_with_rng(Config::with_cases(1_000), rng)
+    }
+
+    // An account's mark is the SHA-256 of its id, and its lock key the mark's first eight bytes read as a
+    // signed big-endian number, as PostgreSQL reads them back from `pg_locks`.
+    #[test]
+    fn an_accounts_mark_is_the_sha256_of_its_id_and_its_key_the_marks_first_eight_bytes() {
+        let marks =
+            ["John Doe", "Kate Doe"].map(|id| AccountMark::new(&AccountId::new(id).unwrap()));
+
+        let written = marks.map(|mark| mark.to_string());
+        let keys = marks.map(|mark| mark.lock_key());
+
+        assert_eq!(
+            written,
+            [
+                "6cea57c2fb6cbc2a40411135005760f241fffc3e5e67ab99882726431037f908",
+                "f97a59da326d2cb7cac3a9b43cabefda8b03dd35e6a10b749de368b03f03e654",
+            ]
+        );
+        assert_eq!(keys, [7_848_181_795_599_989_802, -469_964_417_423_037_257]);
     }
 
     // The hash of a synthetic row standing for any page form.

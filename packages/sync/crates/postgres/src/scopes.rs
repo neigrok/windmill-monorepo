@@ -124,6 +124,23 @@ impl<'t> PgScopes<'t> {
         Ok(())
     }
 
+    // The heads an erasure's purge ends, deleted once their rows and revisions are.
+    pub async fn delete_erased(&mut self, batch: &Batch) -> Result<(), StoreFault> {
+        let erased = batch.erased_scopes();
+        if erased.is_empty() {
+            return Ok(());
+        }
+
+        let keys: Vec<&str> = erased.into_iter().map(ScopeKey::as_str).collect();
+        sqlx::query("delete from sync.scopes where key = any($1::text[])")
+            .bind(keys)
+            .execute(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(())
+    }
+
     // The interned ids of these keys: a statement over whole scopes is planned for the very ones it
     // reads, so a small scope beside large ones never costs the table.
     pub async fn find_ids(&mut self, keys: &BTreeSet<ScopeKey>) -> Result<Vec<i64>, StoreFault> {
@@ -227,6 +244,66 @@ impl ScopeRepository for PgScopes<'_> {
         .map_err(store_fault)?;
 
         rows.iter().map(|row| ScopeColumns::decode(self.registry, row)).collect()
+    }
+
+    async fn find_owned(&mut self, owner: &AccountId) -> Result<Vec<ScopeHead>, StoreFault> {
+        let rows = sqlx::query(
+            "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
+                    counters::text, encode(digest, 'hex') as digest, open, clock_ms,
+                    state::text as state, dead_at
+             from sync.scopes
+             where owner = $1
+             order by key",
+        )
+        .bind(owner.as_str())
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(|row| ScopeColumns::decode(self.registry, row)).collect()
+    }
+
+    // Two statements, so the overlays are found once the scope is held: none is created of a tree held so.
+    async fn lock_with_overlays(&mut self, scope: &ScopeKey) -> Result<Vec<ScopeHead>, StoreFault> {
+        let held = sqlx::query(
+            "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
+                    counters::text, encode(digest, 'hex') as digest, open, clock_ms,
+                    state::text as state, dead_at
+             from sync.scopes
+             where key = $1
+             for update",
+        )
+        .bind(scope.as_str())
+        .fetch_optional(&mut *self.connection)
+        .await
+        .map_err(lock_fault)?;
+        let Some(held) = held else {
+            return Ok(Vec::new());
+        };
+        let head = ScopeColumns::decode(self.registry, &held)?;
+        let ScopePlace::Tree(tree) = scope.place() else {
+            return Ok(vec![head]);
+        };
+
+        let overlays = sqlx::query(
+            "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
+                    counters::text, encode(digest, 'hex') as digest, open, clock_ms,
+                    state::text as state, dead_at
+             from sync.scopes
+             where kind = 'overlay' and tree = $1
+             order by key
+             for update",
+        )
+        .bind(tree.as_str())
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(lock_fault)?;
+
+        let mut held = vec![head];
+        for overlay in &overlays {
+            held.push(ScopeColumns::decode(self.registry, overlay)?);
+        }
+        Ok(held)
     }
 
     async fn find_dead_before(

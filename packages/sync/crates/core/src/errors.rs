@@ -5,6 +5,7 @@ use std::io;
 use std::path::PathBuf;
 
 use crate::digest::RowHash;
+use crate::id::AccountName;
 use crate::jcs::Canonical;
 use crate::json::Json;
 use crate::limits::{ACCOUNT_ID_BYTES, JSON_MAX_DEPTH, REQUEST_ID_MAX_BYTES};
@@ -257,6 +258,30 @@ impl fmt::Display for StampError {
 }
 
 impl Error for StampError {}
+
+// Why a name is no account's: PostgreSQL stores no U+0000, and a name is bounded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AccountNameError {
+    Nul,
+    TooLong { bytes: usize },
+}
+
+impl fmt::Display for AccountNameError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nul => {
+                formatter.write_str("an account name holds U+0000, which PostgreSQL cannot store")
+            }
+            Self::TooLong { bytes } => write!(
+                formatter,
+                "an account name of {bytes} bytes is longer than {}",
+                AccountName::MAX_BYTES
+            ),
+        }
+    }
+}
+
+impl Error for AccountNameError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdError {

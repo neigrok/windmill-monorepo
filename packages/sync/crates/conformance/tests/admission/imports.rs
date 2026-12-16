@@ -588,7 +588,7 @@ async fn a_store_imported_from_anothers_export_answers_as_that_one_does() {
             MIGRATOR.run(store.pool()).await.unwrap();
 
             let import = ImportStore::new(EpochMs::new(intents.now).unwrap());
-            let write = store.write().await.unwrap();
+            let write = store.maintain().await.unwrap();
             let imported = import.run(write, &mut BufReader::new(input.as_slice())).await;
             let (mut write, imported) = imported.map_err(|error| error.to_string()).unwrap();
             tables.product().seed(&mut write).await.unwrap();

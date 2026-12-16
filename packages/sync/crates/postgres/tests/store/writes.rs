@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, RequestId, TreeId};
+use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId, RequestId, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::row::Row;
@@ -36,16 +36,16 @@ async fn a_commit_prunes_a_replicas_results_through_its_mark_but_keeps_one_it_pu
         batch.put_result(result(1, "First"));
         batch.put_result(result(2, "Second"));
         batch.put_result(result(3, "Third"));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let mut batch = Batch::new();
         batch.put_result(result(1, "First again"));
         batch.prune_results(replica, IntentNumber::new(2).unwrap());
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let keys: Vec<ResultKey> =
             (1..=3).map(|n| ResultKey::new(replica, IntentNumber::new(n).unwrap())).collect();
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let kept = write.results().find(&keys).await.unwrap();
 
         let answers: Vec<Option<&Json>> = kept.iter().map(StoredResult::result).collect();
@@ -82,9 +82,9 @@ async fn a_revision_reads_by_its_key_and_a_prune_keeps_the_latest_of_its_field_a
         batch.keep_revision(revision(&title, 1, "Big task"));
         batch.keep_revision(revision(&title, 2, "Bigger task"));
         batch.keep_revision(revision(&body, 1, "Original body\u{0}"));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let named = write.revisions().find(&[key(&title, 1), key(&body, 9)]).await.unwrap();
 
         let mut batch = Batch::new();
@@ -92,7 +92,7 @@ async fn a_revision_reads_by_its_key_and_a_prune_keeps_the_latest_of_its_field_a
         batch.prune_revisions(title.clone(), 2);
         write.commit(batch).await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let every_key = [
             key(&title, 1),
             key(&title, 2),
@@ -140,9 +140,9 @@ async fn a_spent_id_is_held_but_reads_as_no_row_and_a_dead_revivable_row_reads_w
         batch.put_scope(head);
         batch.put_row(spent);
         batch.put_row(row_write(&registry, &scope, elm));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let holders = write.rows().find_holders(slice::from_ref(address.key())).await;
         let mut read = store.read().await.unwrap();
         let cards = read.find_rows_by_ids(&scope, card.id(), &[spent_id]).await.unwrap();
@@ -175,7 +175,7 @@ async fn the_rows_table_refuses_a_present_row_out_of_boots_and_a_dead_row_a_hell
         batch.put_scope(head);
         batch.put_row(row_write(&registry, &scope, ash));
         batch.put_row(row_write(&registry, &scope, elm));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let out_of_boots = sqlx::query("update sync.rows set boot = false where state = 'present'")
             .execute(&pool)
@@ -211,7 +211,7 @@ async fn the_clock_floor_is_the_greatest_server_stamp_any_scope_stores() {
         let mut batch = Batch::new();
         batch.put_scope(probe_scope("John Doe").with_server_stamp(&stamp(6000)));
         batch.put_scope(probe_scope("Jane Doe").with_server_stamp(&stamp(3000)));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
         let mut read = store.read().await.unwrap();
         let floor = read.find_clock_floor().await.unwrap();
 
@@ -259,8 +259,15 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
         first.put_request(Request::new(request_key.clone(), first_digest, ms(1_000)));
         first.keep_revision(revision(1, "Original text", "{}"));
         first.keep_revision(revision(2, "Original text", "{}"));
-        let mut write = store.write().await.unwrap();
-        write.accounts().put(&[Account::new(john.clone(), "John Doe")]).await.unwrap();
+        let mut write = store.maintain().await.unwrap();
+        write
+            .accounts()
+            .put(&[Account::new(
+                john.clone(),
+                AccountName::new("John Doe").unwrap(),
+            )])
+            .await
+            .unwrap();
         write.commit(first).await.unwrap();
 
         let second = || {
@@ -277,15 +284,25 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
             second.prune_revisions(title.clone(), 2);
             second
         };
-        let mut write = store.write().await.unwrap();
-        write.accounts().put(&[Account::new(john.clone(), "Johnny Doe")]).await.unwrap();
+        let mut write = store.maintain().await.unwrap();
+        write
+            .accounts()
+            .put(&[Account::new(
+                john.clone(),
+                AccountName::new("Johnny Doe").unwrap(),
+            )])
+            .await
+            .unwrap();
         write.commit(second()).await.unwrap();
 
         let mut read = store.read().await.unwrap();
         let accounts = read.find_all_accounts().await.unwrap();
         let stored = read.find_all().await.unwrap();
 
-        assert_eq!(accounts, [Account::new(john, "Johnny Doe")]);
+        assert_eq!(
+            accounts,
+            [Account::new(john, AccountName::new("Johnny Doe").unwrap())]
+        );
         assert_eq!(stored.replicas(), second().replicas());
         assert_eq!(stored.results(), second().results());
         assert_eq!(stored.requests(), second().requests());
@@ -324,12 +341,12 @@ async fn a_rewritten_head_stands_whole_with_its_new_clock_counters_owner_and_gov
         let mut batch = Batch::new();
         batch.put_scope(written);
         batch.put_scope(tree("John Doe", "board"));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let mut batch = Batch::new();
         batch.put_scope(rewritten.clone());
         batch.put_scope(rewritten_tree.clone());
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let mut read = store.read().await.unwrap();
         let keys = [rewritten.key().clone(), rewritten_tree.key().clone()];

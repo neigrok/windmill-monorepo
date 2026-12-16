@@ -4,7 +4,9 @@ use std::io;
 
 use sync_core::clock::EpochMs;
 use sync_core::digest::RowHash;
-use sync_core::errors::{DigestError, FoundText, JsonError, RecordError, ValueError};
+use sync_core::errors::{
+    AccountNameError, DigestError, FoundText, JsonError, RecordError, ValueError,
+};
 use sync_core::id::{AccountId, ScopeKey};
 use sync_core::json::Json;
 use sync_core::limits::{IMPORT_LINE_BYTES, MAX_RECORD_BYTES};
@@ -146,6 +148,7 @@ pub enum ImportRule {
     NotJson(JsonError),
     HoldsNul,
     NotOneEntry(usize),
+    AccountName(AccountNameError),
     Member(RecordError),
     NotACount(&'static str, Json),
     NotADigest(DigestError),
@@ -171,6 +174,7 @@ pub enum ImportRule {
     // A scope.
     UnservedScope(ScopeKey),
     UnknownOwner(AccountId),
+    Erased(AccountId),
     DeadProduct,
     TimePastNow {
         what: &'static str,
@@ -290,6 +294,7 @@ impl fmt::Display for ImportRule {
             }
             Self::NotJson(error) => write!(formatter, "not JSON: {error}"),
             Self::HoldsNul => write!(formatter, "holds U+0000, which no admission takes"),
+            Self::AccountName(error) => write!(formatter, "{error}"),
             Self::NotOneEntry(found) => {
                 write!(formatter, "{found} entries in one line, which holds one")
             }
@@ -344,6 +349,13 @@ impl fmt::Display for ImportRule {
                     formatter,
                     "its owner {} is no account above",
                     owner.as_str()
+                )
+            }
+            Self::Erased(account) => {
+                write!(
+                    formatter,
+                    "account {} is erased in this store",
+                    account.as_str()
                 )
             }
             Self::DeadProduct => write!(formatter, "a product's scope never dies"),

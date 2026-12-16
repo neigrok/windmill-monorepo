@@ -13,7 +13,8 @@ use crate::ports::principal::Credentials;
 use crate::ports::store::{ReadTransaction, Store};
 
 // `GET /v1/sync/live`: a live socket for whoever its upgrade is served as, counted as its client's and
-// registered before its credentials are proven for good, so no revocation passes it by.
+// registered before its credentials are proven for good and its account is found not erased, so no
+// revocation and no erasure passes it by.
 pub struct OpenLive<'a, S, C> {
     store: &'a S,
     credentials: &'a C,
@@ -72,6 +73,14 @@ impl<'a, S: Store, C: Credentials> OpenLive<'a, S, C> {
         else {
             return self.refused(ErrorCode::Unauthenticated, server_now).await;
         };
+
+        let Some(account) = served else {
+            return Ok(Upgrade::Open(inbox, subscriber, outbox));
+        };
+        if self.store.read().await?.is_erased(&account).await? {
+            tracing::info!("an upgrade is refused: its account is erased");
+            return self.refused(ErrorCode::Unauthenticated, server_now).await;
+        }
         Ok(Upgrade::Open(inbox, subscriber, outbox))
     }
 

@@ -31,7 +31,7 @@ use crate::admission::shape::{self, Intent};
 use crate::admission::working::{ScopedEffects, Working};
 use crate::engine::Engine;
 use crate::errors::{
-    AdmitError, FaultCause, FaultCount, Panic, RuleError, StoreFault, TransientCause,
+    AdmitError, FaultCause, FaultCount, OpenError, Panic, RuleError, StoreFault, TransientCause,
 };
 use crate::ports::call::{Built, FixedIntent, IntentBuilder};
 use crate::ports::inverse::{Evidence, Inverses};
@@ -74,6 +74,16 @@ impl Stop {
 impl From<StoreFault> for Stop {
     fn from(fault: StoreFault) -> Self {
         Self::Store(fault)
+    }
+}
+
+// An erased account's write opens no more: whatever it was, the admission is answered as erased.
+impl From<OpenError> for Stop {
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::Erased => Self::Rejected(AdmitError::Erased),
+            OpenError::Store(fault) => Self::Store(fault),
+        }
     }
 }
 
@@ -201,7 +211,7 @@ where
         held: &mut Held<'_>,
     ) -> Result<IntentResult, Stop> {
         let working = Working::new(admission.caller(), intent, admission.server_now());
-        let mut transaction = self.store().write().await?;
+        let mut transaction = self.store().write(admission.caller()).await?;
         let decided = self.decide(&mut transaction, admission, builder, working, held).await;
         let (batch, frames, result) = match decided {
             Ok(decided) => decided,
@@ -686,7 +696,7 @@ where
         }
 
         let stored = async {
-            let mut transaction = self.store().write().await?;
+            let mut transaction = self.store().write(admission.caller()).await?;
             let bound = self.bind(&mut transaction, admission).await;
             let receipt = match bound {
                 Ok(Some(receipt)) => receipt,
@@ -737,7 +747,7 @@ where
         }
 
         let counted = async {
-            let mut transaction = self.store().write().await?;
+            let mut transaction = self.store().write(admission.caller()).await?;
             let prior = async {
                 let Some(receipt) = self.bind(&mut transaction, admission).await? else {
                     unreachable!("a sender whose answer is kept binds where");
