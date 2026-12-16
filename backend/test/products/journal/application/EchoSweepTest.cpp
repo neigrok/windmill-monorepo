@@ -758,10 +758,10 @@ TEST(a_rejudge_re_cuts_only_the_page_whose_stored_cut_is_of_other_bytes) {
   CHECK(echoes.cutFromTheseBytes(uid("u1"), ld(kOldDay), settled));
 }
 
-// Every way the AI service can end one of Echoes' two calls, and what it does to the page and the pass
-// (echoes-on-ai-service.md §4, §5): how the pass counts it, the status and the attempts storage holds, the outcome and
-// code of the page's line, the Issue Sentry is told it under, and how much of the pass it stops. Either step failing
-// reads the same.
+// Every way the AI service can end one of Echoes' two calls, and the two ways the consent gate ends one it never let
+// leave, and what each does to the page and the pass (echoes-on-ai-service.md §4, §5, §7): how the pass counts it, the
+// status and the attempts storage holds, the outcome and code of the page's line, the Issue Sentry is told it under,
+// and how much of the pass it stops. Either step failing reads the same.
 TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_says) {
   struct Failures : FailureReporter {
     std::vector<std::string> issues;
@@ -781,6 +781,7 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
       case CurationStatus::truncated: return "truncated";
       case CurationStatus::schemaInvalid: return "schema_invalid";
       case CurationStatus::refused: return "refused";
+      case CurationStatus::withheld: return "withheld";
     }
     return "?";
   };
@@ -791,7 +792,7 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
                                    "subject_exhausted", "concurrency_exhausted", "rate_limited", "background_exhausted",
                                    "busy", "paused", "accounting_unavailable", "provider_unavailable", "unreachable",
                                    "pass_expired", "pass_malformed", "pass_signature", "free_month_exhausted",
-                                   "free_day_exhausted", "funding_required"}) {
+                                   "free_day_exhausted", "funding_required", "feature_unasked", "feature_off"}) {
       FakeEchoRepository echoes;
       FakeSegmenter segmenter;
       FakeEmbedder embedder;
@@ -810,12 +811,15 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
       const std::size_t issuesBefore = reporter.failures->issues.size();
       const EchoSweepReport report = sweep.derivePage(uid("u1"), ld(kNewDay));
       installWriteSink({});
-      const auto& stored = echoes.curations[FakeEchoRepository::pageKey(uid("u1"), ld(kNewDay))];
-      const char* counted = report.pagesRefused ? "refused" : report.pagesFailed ? "failed" : report.pagesDeferred ? "deferred" : "derived";
+      const auto recorded = echoes.curations.find(FakeEchoRepository::pageKey(uid("u1"), ld(kNewDay)));
+      const std::string stored = recorded == echoes.curations.end()
+          ? std::string("none")
+          : word(recorded->second.status) + std::string(" attempts=") + std::to_string(recorded->second.attempts);
+      const char* counted = report.pagesRefused ? "refused" : report.pagesFailed ? "failed" : report.pagesDeferred ? "deferred"
+          : report.pagesWithheld ? "withheld" : "derived";
       const std::string issue = reporter.failures->issues.size() > issuesBefore ? reporter.failures->issues.back() : "none";
       const std::string stops = report.accountsStopped ? "account" : report.passStoppedBy == code ? "pass" : "page";
-      landed += code + " " + counted + " " + word(stored.status) + " attempts=" + std::to_string(stored.attempts) +
-          " line=" + line.outcome + " code=" + line.code + " issue=" + issue + " stops=" + stops + "\n";
+      landed += code + " " + counted + " " + stored + " line=" + line.outcome + " code=" + line.code + " issue=" + issue + " stops=" + stops + "\n";
     }
     return landed;
   };
@@ -846,7 +850,9 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
       "pass_signature deferred budget_limited attempts=0 line=budget_limited code=pass_signature issue=journal.echo.pass_refused stops=pass\n"
       "free_month_exhausted deferred budget_limited attempts=0 line=budget_limited code=free_month_exhausted issue=journal.echo.unexpected_answer stops=pass\n"
       "free_day_exhausted deferred budget_limited attempts=0 line=budget_limited code=free_day_exhausted issue=journal.echo.unexpected_answer stops=pass\n"
-      "funding_required deferred budget_limited attempts=0 line=budget_limited code=funding_required issue=journal.echo.unexpected_answer stops=pass\n";
+      "funding_required deferred budget_limited attempts=0 line=budget_limited code=funding_required issue=journal.echo.unexpected_answer stops=pass\n"
+      "feature_unasked withheld none line= code= issue=none stops=account\n"
+      "feature_off withheld none line= code= issue=none stops=account\n";
   CHECK_EQ(table(true), expected);
   CHECK_EQ(table(false), expected);
 }

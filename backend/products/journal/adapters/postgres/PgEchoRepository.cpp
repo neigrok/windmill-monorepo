@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -99,6 +100,7 @@ std::string statusText(CurationStatus status) {
     case CurationStatus::truncated: return "truncated";
     case CurationStatus::schemaInvalid: return "schema_invalid";
     case CurationStatus::refused: return "refused";
+    case CurationStatus::withheld: throw std::logic_error("a withheld page is recorded nowhere");
   }
   return "transport";   // an unrecognised status reads as a failure, never as a page that is done
 }

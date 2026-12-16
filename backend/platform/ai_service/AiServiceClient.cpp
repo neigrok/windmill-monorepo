@@ -205,7 +205,8 @@ std::string AiServiceClient::signedPass(const UserId& account) {
 TextAnswer AiServiceClient::ask(const UserId& account, const TextQuestion& question) {
   const SteadyTime started = std::chrono::steady_clock::now();
   const SteadyTime deadline = started + std::chrono::seconds(kDeadlineSeconds);
-  const std::string url = url_ + "/v1/calls/" + newCallId() + "/text?label=" + question.label;
+  const std::string label{aiFeatureName(question.feature)};
+  const std::string url = url_ + "/v1/calls/" + newCallId() + "/text?label=" + label;
   const std::string body = requestBody(question);
 
   std::string pass = keptPass(account);
@@ -231,7 +232,7 @@ TextAnswer AiServiceClient::ask(const UserId& account, const TextQuestion& quest
 
   const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
   const std::string requestId = currentWriteRequestId();
-  const std::string line = "ai_text_call operation=" + question.operation + " label=" + question.label +
+  const std::string line = "ai_text_call operation=" + question.operation + " label=" + label +
       " code=" + answer.code + " asks=" + std::to_string(asks) + " duration_ms=" + std::to_string(took.count()) +
       (requestId.empty() ? "" : " request_id=" + requestId);
   if (answer.code == "completed") LOG_INFO << line;

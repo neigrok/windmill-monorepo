@@ -42,6 +42,8 @@ struct EchoLiveReport {
   int deferred = 0;
   // The AI service deferred the page — its background budgets, its own state, or no answer — and the page stays owed.
   int aiDeferred = 0;
+  // The page's account has not turned Echoes on: nothing was asked or recorded, and nothing is charged to the caps.
+  int withheld = 0;
   int alreadyDerived = 0;
   // Saves that never entered the queue because their account already held `pendingPerUser` pages.
   int queueFull = 0;

@@ -28,6 +28,9 @@ namespace wm {
 // alone; once calls have gone unanswered for kUnansweredReportMs with none answered between, the next is reported as
 // `ai_service.unreachable`, at most once in FailureWindow's window, so a service that is down or an address that is
 // wrong is seen while a blip, or a deploy restarting the service, stays a line.
+//
+// It asks whatever it is handed: the composition root reaches it only through ConsentedAiText, which hands it no
+// question an account has not turned the question's feature on for.
 class AiServiceClient : public AiText {
 public:
   // `url` is the service's origin, http or https; any other throws std::invalid_argument.

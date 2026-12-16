@@ -263,7 +263,7 @@ TEST(curator_asks_the_ai_service_for_the_writers_background_work_under_the_verdi
   CHECK(account == kWriter);
   CHECK_EQ(question.user, curationPrompt(tonight(), candidates(), proposed()).text);
   CHECK(question.system.rfind("You judge whether two passages", 0) == 0);
-  CHECK_EQ(question.label + " " + question.operation + " " + question.model + " " + question.effort + " " +
+  CHECK_EQ(std::string(aiFeatureName(question.feature)) + " " + question.operation + " " + question.model + " " + question.effort + " " +
                (question.cache ? "cached" : "uncached") + " " + std::to_string(question.maxTokens) + " " + dump(question.schema),
            std::string(R"(echoes echo.curate medium low uncached 16000 {"additionalProperties":false,"properties":)"
                        R"({"verdicts":{"items":{"additionalProperties":false,"properties":{"pairing":{"type":"integer"},)"

@@ -12,10 +12,10 @@
 namespace wm {
 
 // What both of Echoes' steps ask the AI service for (echoes-on-ai-service.md §11): the class `medium` at effort `low`,
-// an answer of at most 16,000 tokens held to the step's schema, uncached, under the label `echoes`. The service serves
-// `medium` from claude-sonnet-5, and the model and the effort head each step's version. A page is derived again when a
-// step's version moves (§6), so kEchoServedModel changes by hand in the change that makes the service serve `medium`
-// from another model.
+// an answer of at most 16,000 tokens held to the step's schema, uncached, for the feature `echoes`, so only for an
+// account whose Echoes is on (ConsentedAiText). The service serves `medium` from claude-sonnet-5, and the model and the
+// effort head each step's version. A page is derived again when a step's version moves (§6), so kEchoServedModel
+// changes by hand in the change that makes the service serve `medium` from another model.
 inline constexpr const char* kEchoClass = "medium";
 inline constexpr const char* kEchoServedModel = "claude-sonnet-5";
 inline constexpr const char* kEchoEffort = "low";
@@ -31,8 +31,7 @@ struct EchoAnswer {
 // user message. `operation` names the call on the client's line.
 inline EchoAnswer askEchoStep(AiText& ai, const UserId& writer, const char* operation, const char* prompt,
                               std::string page, Json::Value schema) {
-  TextQuestion question;
-  question.label = "echoes";
+  TextQuestion question{AiFeature::echoes};
   question.operation = operation;
   question.model = kEchoClass;
   question.effort = kEchoEffort;

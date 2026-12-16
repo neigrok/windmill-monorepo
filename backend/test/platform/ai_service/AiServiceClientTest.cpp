@@ -170,8 +170,7 @@ std::shared_ptr<const AiPasses> signer() {
 }
 
 TextQuestion question() {
-  TextQuestion asked;
-  asked.label = "echoes";
+  TextQuestion asked{AiFeature::echoes};
   asked.operation = "echo.segment";
   asked.model = "medium";
   asked.effort = "low";
