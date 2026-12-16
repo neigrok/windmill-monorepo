@@ -292,7 +292,9 @@ async function prove(order, clocked = false) {
       && pending().every(({ state }) => state === 'acked'));
     const pushes = trace.slice(started).filter(({ endpoint }) => endpoint === 'push');
     assert.ok(pushes.every(({ status, results }) => status === 200 && results.every(({ s }) => s === 'ok')));
-    const applied = pushes.flatMap(({ request }) => request.intents).filter(({ cmd }) => cmd?.name === 'gym.applyProposal');
+    // A push past PUSH_WORK_MS leaves its last intents unanswered, and they are sent again.
+    const answered = pushes.flatMap(({ request, results }) => request.intents.filter(({ n }) => results.some((result) => result.n === n)));
+    const applied = answered.filter(({ cmd }) => cmd?.name === 'gym.applyProposal');
     assert.equal(applied.length, order === 'push-first' && peer.owed ? 2 : 1);
     assert.deepEqual(callbacks.slice(callbackStart).map(({ client, result }) => ({ client, s: result.s })),
       peer.entries.map(() => ({ client: peer.name, s: 'ok' })));
