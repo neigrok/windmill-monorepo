@@ -15,7 +15,7 @@ impl RowHash {
     }
 
     // Of bytes not known to be a text yet, which only a hash kept for them can make one.
-    pub(crate) fn sha256(text: &[u8]) -> Self {
+    pub fn sha256(text: &[u8]) -> Self {
         Self(Sha256::digest(text).into())
     }
 

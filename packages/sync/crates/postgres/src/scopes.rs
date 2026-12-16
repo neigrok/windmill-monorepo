@@ -5,9 +5,11 @@ use sqlx::query::Query;
 use sqlx::{PgConnection, Postgres, Row};
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{ScopeKey, ScopePlace};
+use sync_core::errors::IdError;
+use sync_core::id::{AccountId, ScopeKey, ScopePlace, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
+use sync_core::limits::TOOL_SLICE_SCOPES;
 use sync_core::number::Number;
 use sync_core::stamp::{Actor, ServerStamp, Stamp};
 use sync_server::access::Writable;
@@ -18,7 +20,7 @@ use sync_server::ports::store::{
 };
 
 use crate::columns::Column;
-use crate::errors::{lock_fault, store_fault};
+use crate::errors::{NamedBy, lock_fault, store_fault};
 
 // The scopes' heads, in `sync.scopes`.
 pub struct PgScopes<'t> {
@@ -47,9 +49,9 @@ impl<'t> PgScopes<'t> {
     // Every head in key order, as a server state writes them.
     pub async fn find_all(&mut self) -> Result<Vec<ScopeHead>, StoreFault> {
         let rows = sqlx::query(
-            "select key, owner, governor_scope, governor_type, seq, counters::text,
-                    encode(digest, 'hex') as digest, open, clock_ms, state::text as state,
-                    dead_at
+            "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
+                    counters::text, encode(digest, 'hex') as digest, open, clock_ms,
+                    state::text as state, dead_at
              from sync.scopes
              order by key",
         )
@@ -58,6 +60,34 @@ impl<'t> PgScopes<'t> {
         .map_err(store_fault)?;
 
         rows.iter().map(|row| ScopeColumns::decode(self.registry, row)).collect()
+    }
+
+    // The next heads after this one by interned id, at most `TOOL_SLICE_SCOPES`, each read or why it is none.
+    pub async fn read_slice(&mut self, after_id: i64) -> Result<Vec<SlicedHead>, StoreFault> {
+        let rows = sqlx::query(
+            "select id, key, kind::text as kind, owner, tree, governor_scope, governor_type, seq,
+                    counters::text, encode(digest, 'hex') as digest, open, clock_ms,
+                    state::text as state, dead_at
+             from sync.scopes
+             where id > $1
+             order by id
+             limit $2",
+        )
+        .bind(after_id)
+        .bind(i64::try_from(TOOL_SLICE_SCOPES).unwrap_or(i64::MAX))
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(|row| SlicedHead::new(self.registry, row)).collect()
+    }
+
+    // Whether the store holds a head, its scope dead or purged with the rest: each is one it ever had.
+    pub async fn holds_any(&mut self) -> Result<bool, StoreFault> {
+        sqlx::query_scalar("select exists (select from sync.scopes)")
+            .fetch_one(&mut *self.connection)
+            .await
+            .map_err(store_fault)
     }
 
     // The batch's heads, each written whole over the stored one.
@@ -112,9 +142,9 @@ impl ScopeRepository for PgScopes<'_> {
         let keys: Vec<&str> = keys.iter().map(ScopeKey::as_str).collect();
 
         let rows = sqlx::query(
-            "select key, owner, governor_scope, governor_type, seq, counters::text,
-                    encode(digest, 'hex') as digest, open, clock_ms, state::text as state,
-                    dead_at
+            "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
+                    counters::text, encode(digest, 'hex') as digest, open, clock_ms,
+                    state::text as state, dead_at
              from sync.scopes
              where key = any($1::text[])
              order by key",
@@ -143,9 +173,9 @@ impl ScopeRepository for PgScopes<'_> {
         }
 
         let pass = sqlx::query(
-            "select key, owner, governor_scope, governor_type, seq, counters::text,
-                    encode(digest, 'hex') as digest, open, clock_ms, state::text as state,
-                    dead_at, inserted
+            "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
+                    counters::text, encode(digest, 'hex') as digest, open, clock_ms,
+                    state::text as state, dead_at, inserted
              from (
                select (held.head).*, held.inserted
                from sync.lock_scopes($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
@@ -183,9 +213,9 @@ impl ScopeRepository for PgScopes<'_> {
             .collect();
 
         let rows = sqlx::query(
-            "select key, owner, governor_scope, governor_type, seq, counters::text,
-                    encode(digest, 'hex') as digest, open, clock_ms, state::text as state,
-                    dead_at
+            "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
+                    counters::text, encode(digest, 'hex') as digest, open, clock_ms,
+                    state::text as state, dead_at
              from sync.scopes
              where kind = 'overlay' and tree = any($1::text[])
              order by key
@@ -229,6 +259,45 @@ impl ScopeRepository for PgScopes<'_> {
             found.push(Dated::new(dead_at, key));
         }
         Ok(found)
+    }
+}
+
+// A head a tool reads, or why it is none any more, under the interned id its rows name.
+#[derive(Debug)]
+pub struct SlicedHead {
+    id: i64,
+    key: String,
+    head: Result<ScopeHead, StoreFault>,
+}
+
+impl SlicedHead {
+    pub fn new(registry: &Registry, row: &PgRow) -> Result<Self, StoreFault> {
+        let head = ScopeColumns::decode(registry, row).and_then(|head| {
+            ScopeColumns::check_named(registry, row, &head)?;
+            Ok(head)
+        });
+
+        Ok(Self {
+            id: row.try_get("id").map_err(store_fault)?,
+            key: row.try_get("key").map_err(store_fault)?,
+            head,
+        })
+    }
+
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn head(&self) -> Result<&ScopeHead, &StoreFault> {
+        self.head.as_ref()
+    }
+
+    pub fn into_head(self) -> Result<ScopeHead, StoreFault> {
+        self.head
     }
 }
 
@@ -342,9 +411,90 @@ impl<'h> ScopeColumns<'h> {
             .bind(self.dead_ats)
     }
 
-    // A stored head: its kind and governor from its key, its clock as the server stamp it keeps.
+    // The columns `decode` passes over hold what decides them: its key names a head's tree and the owner of a
+    // product's or an overlay's scope, and a tree's governor is the product scope of its stored owner that the
+    // registry's governor lives in.
+    pub fn check_named(
+        registry: &Registry,
+        row: &PgRow,
+        head: &ScopeHead,
+    ) -> Result<(), StoreFault> {
+        let place = head.key().place();
+        let named = match &place {
+            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => head.clone(),
+            ScopePlace::Tree(tree) => {
+                Self::governed_tree(registry, tree.clone(), head.owner().clone())
+                    .map_err(|error| Column::new("sync.scopes.key").id_error(error))?
+            }
+        };
+        let [governor_scope_by, governor_type_by] = match &place {
+            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => [NamedBy::Key, NamedBy::Key],
+            ScopePlace::Tree(_) => [NamedBy::Owner(head.owner().clone()), NamedBy::Registry],
+        };
+
+        let mut columns = ScopeColumns::new(registry);
+        columns.push(named.key(), Some(&named));
+        let named = [
+            (
+                "owner",
+                "sync.scopes.owner",
+                columns.owners[0],
+                NamedBy::Key,
+            ),
+            (
+                "tree",
+                "sync.scopes.tree",
+                columns.trees[0].as_deref(),
+                NamedBy::Key,
+            ),
+            (
+                "governor_scope",
+                "sync.scopes.governor_scope",
+                columns.governor_scopes[0],
+                governor_scope_by,
+            ),
+            (
+                "governor_type",
+                "sync.scopes.governor_type",
+                columns.governor_types[0],
+                governor_type_by,
+            ),
+        ];
+        for (name, column, named, by) in named {
+            let stored: Option<String> = row.try_get(name).map_err(store_fault)?;
+            if stored.as_deref() != named {
+                return Err(Column::new(column).unnamed(stored.as_deref(), named, by).into());
+            }
+        }
+        Ok(())
+    }
+
+    // The head of this owner's tree: the record that bears the tree's id governs it, in the product scope the
+    // registry's governor lives in.
+    pub fn governed_tree(
+        registry: &Registry,
+        tree: TreeId,
+        owner: AccountId,
+    ) -> Result<ScopeHead, IdError> {
+        let Some(governor) = registry.governor() else {
+            unreachable!("a registry without a governor serves no tree");
+        };
+        let Some(product) = registry.type_decl_by_id(governor).scope().product() else {
+            unreachable!("a governor lives in a product's scope");
+        };
+
+        let governing_scope = ScopeKey::named(&ScopePlace::Product {
+            account: owner.clone(),
+            product: registry.product(product).name().clone(),
+        });
+        ScopeHead::tree(tree, owner, governing_scope, governor)
+    }
+
+    // A stored head of the kind its key names, its clock as the server stamp it keeps. A tree's governor is the
+    // one stored, which the constraints keep beside the kind `tree` alone.
     pub fn decode(registry: &Registry, row: &PgRow) -> Result<ScopeHead, StoreFault> {
         let key: String = row.try_get("key").map_err(store_fault)?;
+        let kind: String = row.try_get("kind").map_err(store_fault)?;
         let owner: String = row.try_get("owner").map_err(store_fault)?;
         let governor_scope: Option<String> = row.try_get("governor_scope").map_err(store_fault)?;
         let governor_type: Option<String> = row.try_get("governor_type").map_err(store_fault)?;
@@ -357,7 +507,15 @@ impl<'h> ScopeColumns<'h> {
         let dead_at: Option<i64> = row.try_get("dead_at").map_err(store_fault)?;
 
         let key = Column::new("sync.scopes.key").scope_key(&key)?;
-        let head = match key.place() {
+        let place = key.place();
+        if kind != place.kind_name() {
+            let kind_column = Column::new("sync.scopes.kind");
+            return Err(kind_column
+                .unnamed(Some(&kind), Some(place.kind_name()), NamedBy::Key)
+                .into());
+        }
+
+        let head = match place {
             ScopePlace::Product { account, product } => ScopeHead::product(account, product),
             ScopePlace::Overlay { account, tree } => ScopeHead::overlay(account, tree),
             ScopePlace::Tree(tree) => {

@@ -1,6 +1,8 @@
 pub mod accounts;
+pub mod claims;
 pub mod columns;
 pub mod errors;
+pub mod import;
 pub mod meta;
 pub mod migrate;
 pub mod replicas;
@@ -8,5 +10,8 @@ pub mod requests;
 pub mod results;
 pub mod revisions;
 pub mod rows;
+pub mod scope_sums;
 pub mod scopes;
 pub mod store;
+pub mod tools;
+pub mod visibility;

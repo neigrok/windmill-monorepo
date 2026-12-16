@@ -3,9 +3,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::declarations::fields::{FieldDecl, FieldKind};
-use crate::declarations::identity::IdentityKind;
 use crate::declarations::registry::Registry;
-use crate::declarations::types::TypeDecl;
+use crate::declarations::types::{TypeDecl, Visibility};
 use crate::errors::{RecordError, RecordFault};
 use crate::id::{FieldId, RecordId};
 use crate::jcs::{ArrayWriter, Canonical, ObjectWriter, OpenText};
@@ -716,6 +715,13 @@ impl Record {
         kept.find(|(kept, _)| **kept == *name).map(|(_, value)| value)
     }
 
+    // Every field the record holds under a name its type does not declare, with the part it stands in.
+    pub fn undeclared_fields(&self) -> impl Iterator<Item = (Part, &str)> {
+        self.undeclared
+            .iter()
+            .flat_map(|(part, kept)| kept.iter().map(|(name, _)| (*part, &**name)))
+    }
+
     pub fn is_alive(&self) -> bool {
         LifeState::new(self.lattices.life()) == LifeState::Alive
     }
@@ -747,34 +753,37 @@ impl Record {
         peers
     }
 
-    // Visible: a singleton always, a type with life while alive, any other while a visibleWhen
-    // field holds a value other than null or "" (a text, a non-whitespace character) or, without
-    // visibleWhen, while it holds any register or text.
+    // Visible as its type declares. One visible while it holds a field is so by any register or text, also one
+    // of a name its type does not declare, so no other list of fields makes it otherwise.
     pub fn is_visible(&self) -> bool {
-        let type_decl = self.type_decl();
-        match type_decl.identity().kind() {
-            IdentityKind::Singleton => return true,
-            IdentityKind::Minted | IdentityKind::Derived | IdentityKind::Keyed => {}
+        match self.type_decl().visibility() {
+            Visibility::Always => true,
+            Visibility::WhileAlive => self.is_alive(),
+            Visibility::WhileHolding => {
+                let keeps = |part| self.undeclared.contains_key(&part);
+                !self.lattices.registers.is_empty()
+                    || !self.texts.is_empty()
+                    || keeps(Part::Registers)
+                    || keeps(Part::Texts)
+            }
+            Visibility::WhileSet(fields) => {
+                let fields = fields.iter().filter_map(|id| self.type_decl().field_by_id(*id));
+                fields.into_iter().any(|field| self.is_set(field))
+            }
         }
-        if type_decl.life() {
-            return self.is_alive();
-        }
-        if type_decl.visible_when().is_empty() {
-            return !self.lattices.registers.is_empty() || !self.texts.is_empty();
-        }
+    }
 
-        let holds_value =
-            |field: &FieldDecl| match (self.text(field), self.lattices.register(field)) {
-                (Some(text), _) => {
-                    text.text().chars().any(|character| !Token::is_whitespace_char(character))
-                }
-                (None, Some(register)) => {
-                    !matches!(register.value(), Json::Null) && register.value().as_str() != Some("")
-                }
-                (None, None) => false,
-            };
-        let fields = type_decl.visible_when().iter().filter_map(|id| type_decl.field_by_id(*id));
-        fields.into_iter().any(holds_value)
+    // Whether a field holds a value other than null or "", a text one with a non-whitespace character.
+    pub fn is_set(&self, field: &FieldDecl) -> bool {
+        match (self.text(field), self.lattices.register(field)) {
+            (Some(text), _) => {
+                text.text().chars().any(|character| !Token::is_whitespace_char(character))
+            }
+            (None, Some(register)) => {
+                !matches!(register.value(), Json::Null) && register.value().as_str() != Some("")
+            }
+            (None, None) => false,
+        }
     }
 
     // The id its parent field names, while the field holds one.
@@ -979,8 +988,8 @@ mod tests {
     }
 
     #[test]
-    fn a_record_is_visible_as_a_singleton_while_alive_or_while_a_visible_when_field_holds_a_value()
-    {
+    fn a_record_is_visible_as_a_singleton_while_alive_while_a_visible_when_field_holds_a_value_or_while_it_holds_any()
+     {
         let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
         let probe = Registry::load(&Json::parse(document).unwrap()).unwrap();
         let mini = task_registry();
@@ -1027,6 +1036,19 @@ mod tests {
                 mini.type_decl("label"),
                 r#"{"f":{"name":["Big task","5:0:r_aaaaaaaaaaaa"]}}"#,
             ),
+            (
+                mini.type_decl("pin"),
+                r#"{"f":{"shine":[null,"5:0:r_aaaaaaaaaaaa"]}}"#,
+            ),
+            (
+                mini.type_decl("pin"),
+                r#"{"x":{"memo":{"merged":false,"rev":1,"text":""}}}"#,
+            ),
+            (mini.type_decl("pin"), r#"{"v":{"number":7}}"#),
+            (
+                probe.type_decl("mark"),
+                r#"{"f":{"shine":["gold","5:0:r_aaaaaaaaaaaa"]}}"#,
+            ),
         ];
 
         let visible = records.map(|(declared, record)| {
@@ -1037,7 +1059,8 @@ mod tests {
         assert_eq!(
             visible,
             [
-                true, true, false, false, true, false, false, true, false, true, false, true
+                true, true, false, false, true, false, false, true, false, true, false, true, true,
+                true, false, false
             ]
         );
     }

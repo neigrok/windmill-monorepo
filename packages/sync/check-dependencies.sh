@@ -33,6 +33,7 @@ sync_http -> sync_core'
 # per line. The design allows sync_server tokio and tracing, sync_http what serves HTTP/1.1 on tokio, and
 # the test-only sync_conformance what its relay between a store and its PostgreSQL server needs.
 OUTSIDE_ALLOWED_EDGES='sync_postgres -> sqlx
+sync_postgres -> tokio
 sync_probe -> sqlx
 sync_server -> tokio
 sync_server -> tracing

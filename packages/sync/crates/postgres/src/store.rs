@@ -16,6 +16,7 @@ use sync_server::ports::store::{
 };
 
 use crate::accounts::PgAccounts;
+use crate::claims::PgClaims;
 use crate::errors::store_fault;
 use crate::meta::PgMeta;
 use crate::replicas::PgReplicas;
@@ -61,13 +62,14 @@ impl Store for PgStore {
     }
 
     // A write locks under read committed. It waits for one holder at most LOCK_TIMEOUT, and for one after
-    // another at most STATEMENT_TIMEOUT, both set in its BEGIN's query.
+    // another at most STATEMENT_TIMEOUT, and shares the store with the services: all in its BEGIN's query.
     async fn write(&self) -> Result<PgWrite, StoreFault> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
         let statement_timeout = STATEMENT_TIMEOUT.as_millis();
+        let share = PgClaims::SHARE_FOR_WRITE;
         let begin = format!(
             "begin isolation level read committed; set local lock_timeout = {lock_timeout};
-             set local statement_timeout = {statement_timeout}"
+             set local statement_timeout = {statement_timeout}; {share}"
         );
 
         let transaction = self.pool.begin_with(AssertSqlSafe(begin)).await.map_err(store_fault)?;
@@ -99,6 +101,10 @@ impl PgWrite {
             transaction,
             registry,
         }
+    }
+
+    pub fn registry(&self) -> &Arc<Registry> {
+        &self.registry
     }
 
     // The transaction's connection, on which a product's storage writes its own tables.

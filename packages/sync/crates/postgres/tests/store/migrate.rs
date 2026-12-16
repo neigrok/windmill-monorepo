@@ -4,6 +4,7 @@ use sync_core::id::RecordId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::seq::Seq;
+use sync_postgres::claims::ServiceClaim;
 use sync_postgres::migrate::{Migration, Migrator, migrate};
 use sync_server::ports::store::{Batch, RowWrite, Store, WriteTransaction};
 
@@ -138,6 +139,43 @@ async fn a_replica_already_stored_is_seen_at_the_time_the_retention_migration_co
             .await
             .unwrap();
         assert!((before - 1..=after).contains(&last_seen), "{before} {last_seen} {after}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_pending_migration_waits_for_the_store_to_itself_and_two_processes_at_once_both_come_up()
+{
+    with_store("claimed_migration", async |store, pool| {
+        sqlx::query("insert into sync.meta (epoch) values ('ep-1')").execute(&pool).await.unwrap();
+        let service = ServiceClaim::new(&store).await.unwrap();
+        migrate(&pool).await.unwrap();
+
+        sqlx::raw_sql(
+            "alter table sync.results drop column result_hash;
+             alter table sync.requests drop column result_hash, drop column parts_hash;
+             alter table sync.text_revisions drop column text_hash, drop column archive_hash;
+             alter table sync.meta drop column visibility;
+             delete from sync.migrations where version = 7",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let refused = migrate(&pool).await.unwrap_err().to_string();
+        assert_eq!(
+            refused,
+            "sync.migrations lacks version 7, and a service or a tool has the store; it is applied while neither does"
+        );
+
+        service.release().await.unwrap();
+        let start = async || {
+            migrate(&pool).await.unwrap();
+            ServiceClaim::new(&store).await.unwrap()
+        };
+        let (first, second) = tokio::join!(start(), start());
+        first.release().await.unwrap();
+        second.release().await.unwrap();
     })
     .await;
 }

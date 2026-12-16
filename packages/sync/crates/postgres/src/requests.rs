@@ -4,6 +4,7 @@ use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{PgConnection, Postgres, Row};
 use sync_core::clock::EpochMs;
+use sync_core::digest::RowHash;
 use sync_core::id::RequestId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
@@ -30,7 +31,7 @@ impl<'t> PgRequests<'t> {
     pub async fn find_all(&mut self) -> Result<Vec<Request>, StoreFault> {
         let rows = sqlx::query(
             "select account, request_id, encode(digest, 'hex') as digest, state::text as state,
-                    result, started_at, parts
+                    result, result_hash, started_at, parts, parts_hash
              from sync.requests
              order by account, request_id",
         )
@@ -65,16 +66,19 @@ impl<'t> PgRequests<'t> {
         }
 
         let upsert = sqlx::query(
-            "insert into sync.requests (account, request_id, digest, state, result, started_at,
-                                        parts)
+            "insert into sync.requests (account, request_id, digest, state, result, result_hash,
+                                        started_at, parts, parts_hash)
              select w.account, w.request_id, decode(w.digest, 'hex'),
-                    w.state::sync.request_state, w.result, w.started_at, w.parts
-             from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[],
-                         $6::bigint[], $7::text[])
-                  as w(account, request_id, digest, state, result, started_at, parts)
+                    w.state::sync.request_state, w.result, w.result_hash, w.started_at, w.parts,
+                    w.parts_hash
+             from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::bytea[],
+                         $7::bigint[], $8::text[], $9::bytea[])
+                  as w(account, request_id, digest, state, result, result_hash, started_at, parts,
+                       parts_hash)
              on conflict (account, request_id) do update set
                digest = excluded.digest, state = excluded.state, result = excluded.result,
-               started_at = excluded.started_at, parts = excluded.parts",
+               result_hash = excluded.result_hash, started_at = excluded.started_at,
+               parts = excluded.parts, parts_hash = excluded.parts_hash",
         );
         columns.bind(upsert).execute(&mut *self.connection).await.map_err(store_fault)?;
 
@@ -86,7 +90,7 @@ impl RequestRepository for PgRequests<'_> {
     async fn lock(&mut self, key: &RequestKey) -> Result<Option<Request>, StoreFault> {
         let row = sqlx::query(
             "select account, request_id, encode(digest, 'hex') as digest, state::text as state,
-                    result, started_at, parts
+                    result, result_hash, started_at, parts, parts_hash
              from sync.lock_request($1, $2)",
         )
         .bind(key.account().as_str())
@@ -206,8 +210,10 @@ pub struct RequestColumns<'r> {
     digests: Vec<String>,
     states: Vec<&'static str>,
     answers: Vec<Option<String>>,
+    answer_hashes: Vec<Option<[u8; 32]>>,
     started: Vec<i64>,
     parts: Vec<String>,
+    part_hashes: Vec<[u8; 32]>,
 }
 
 impl<'r> RequestColumns<'r> {
@@ -219,7 +225,8 @@ impl<'r> RequestColumns<'r> {
         self.keys.is_empty()
     }
 
-    // A result as canonical JSON text, since jsonb refuses U+0000; the parts as `[{k, result}]`.
+    // A result as canonical JSON text, since jsonb refuses U+0000; the parts as `[{k, result}]`; each text
+    // with its hash.
     pub fn push(&mut self, request: &'r Request) {
         let written_parts = request.parts().iter().map(|part| {
             let members = BTreeMap::from([
@@ -234,20 +241,24 @@ impl<'r> RequestColumns<'r> {
         self.digests.push(request.digest().to_string());
         self.started.push(request.started_at().get().cast_signed());
         self.parts.push(written_parts.as_str().to_string());
+        self.part_hashes.push(*RowHash::new(&written_parts).bytes());
 
         match request.state() {
             RequestState::Running => {
                 self.states.push("running");
                 self.answers.push(None);
+                self.answer_hashes.push(None);
             }
             RequestState::Done(result) => {
+                let answer = Canonical::new(result);
                 self.states.push("done");
-                self.answers.push(Some(Canonical::new(result).as_str().to_string()));
+                self.answer_hashes.push(Some(*RowHash::new(&answer).bytes()));
+                self.answers.push(Some(answer.as_str().to_string()));
             }
         }
     }
 
-    // The seven arrays in the column order of `sync.requests`, from the query's first parameter.
+    // The nine arrays in the column order of `sync.requests`, from the query's first parameter.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,
@@ -257,22 +268,28 @@ impl<'r> RequestColumns<'r> {
             .bind(self.digests)
             .bind(self.states)
             .bind(self.answers)
+            .bind(self.answer_hashes)
             .bind(self.started)
             .bind(self.parts)
+            .bind(self.part_hashes)
     }
 
+    // A request as it was stored, its answer and its parts each proven.
     pub fn decode(row: &PgRow) -> Result<Request, StoreFault> {
         let digest: String = row.try_get("digest").map_err(store_fault)?;
         let state: String = row.try_get("state").map_err(store_fault)?;
         let answer: Option<String> = row.try_get("result").map_err(store_fault)?;
+        let answer_hash: Option<Vec<u8>> = row.try_get("result_hash").map_err(store_fault)?;
         let started_at: i64 = row.try_get("started_at").map_err(store_fault)?;
         let parts: String = row.try_get("parts").map_err(store_fault)?;
+        let parts_hash: Vec<u8> = row.try_get("parts_hash").map_err(store_fault)?;
 
         let digest = Column::new("sync.requests.digest").payload_digest(&digest)?;
         let started_at = Column::new("sync.requests.started_at").epoch_ms(started_at)?;
         let mut request = Request::new(KeyColumns::decode(row)?, digest, started_at);
 
         let parts_column = Column::new("sync.requests.parts");
+        let parts = parts_column.proven(parts.into_bytes(), &parts_hash)?;
         let Json::Array(parts) = parts_column.json(&parts)? else {
             return Err(parts_column.unexpected(parts, "a list of parts").into());
         };
@@ -289,15 +306,18 @@ impl<'r> RequestColumns<'r> {
             request = request.with_part(RequestPart::new(k, result.clone()));
         }
 
-        match (state.as_str(), answer) {
-            ("running", None) => Ok(request),
-            ("done", Some(answer)) => {
-                let answer = Column::new("sync.requests.result").json(&answer)?;
-                Ok(request.done(answer))
+        match (state.as_str(), answer, answer_hash) {
+            ("running", None, None) => Ok(request),
+            ("done", Some(answer), Some(hash)) => {
+                let answer_column = Column::new("sync.requests.result");
+                let answer = answer_column.proven(answer.into_bytes(), &hash)?;
+                Ok(request.done(answer_column.json(&answer)?))
             }
-            (state, answer) => {
-                unreachable!("sync.requests keeps no {state} request with result {answer:?}")
-            }
+            (state, answer, hash) => unreachable!(
+                "sync.requests keeps no {state} request with {} answer and {} hash of it",
+                if answer.is_some() { "an" } else { "no" },
+                if hash.is_some() { "a" } else { "no" },
+            ),
         }
     }
 }
