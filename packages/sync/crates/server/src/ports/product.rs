@@ -146,7 +146,7 @@ pub trait Locked<T>: Send + Sized {
         ids: &[RecordId],
     ) -> impl Future<Output = Result<Vec<Stored>, StoreFault>> + Send;
 
-    // Each id's §4.2 state in the scope, its global id locked on demand when fresh.
+    // Each id's §4.2 state in the scope; a global id the scope does not hold is locked, then looked up elsewhere.
     fn find_id_states(
         &mut self,
         scope: &ReadScope<Self>,
@@ -159,13 +159,6 @@ pub trait Locked<T>: Send + Sized {
         &mut self,
         scope: &ReadScope<Self>,
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
-
-    // Global ids a rule or a command reveals, locked in ascending order.
-    fn lock_ids(
-        &mut self,
-        type_id: TypeId,
-        ids: &[RecordId],
-    ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
 // The rules: the scopes an intent reaches, then the check that may refuse or append deltas.
@@ -207,7 +200,7 @@ pub trait Commands<T>: Send + Sync {
     ) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
 }
 
-// Global ids a product holds outside every scope, read under step 3.6's lock of those ids.
+// Global ids a product holds outside every scope, read under the locks of those ids.
 pub trait Elsewhere<T>: Send + Sync {
     fn held<L: Locked<T>>(
         &self,

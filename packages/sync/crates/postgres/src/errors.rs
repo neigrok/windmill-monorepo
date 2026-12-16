@@ -59,6 +59,17 @@ pub fn store_fault(error: sqlx::Error) -> StoreFault {
     }
 }
 
+// As `store_fault`, of a statement that does nothing but wait for locks: each wait is under the lock timeout, so a
+// statement that ran out of time waited too long in all.
+pub fn lock_fault(error: sqlx::Error) -> StoreFault {
+    match store_fault(error) {
+        StoreFault::Fault(FaultCause::StatementTimeout(report)) => {
+            StoreFault::Transient(TransientCause::LockTimeout(report))
+        }
+        fault @ (StoreFault::Transient(_) | StoreFault::Fault(_)) => fault,
+    }
+}
+
 // A stored value no write of this store puts in its column, named by the column and what it holds.
 #[derive(Debug)]
 pub enum ColumnError {

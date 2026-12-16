@@ -179,11 +179,16 @@ pub fn governed_tree(key: &RecordKey) -> Option<ScopeKey> {
     Some(ScopeKey::named(&ScopePlace::Tree(tree)))
 }
 
-// Step 3.6's keys: every touched id of a global id space, once each in key order.
-pub fn global_keys(registry: &Registry, addresses: &[RowAddress]) -> Vec<RecordKey> {
-    let global = addresses.iter().map(RowAddress::key).filter(|key| {
-        let type_decl = registry.types().get(key.type_id().index());
-        type_decl.is_some_and(|type_decl| type_decl.identity().space() == IdSpace::Global)
+// The global ids of these records that their scope does not hold, once each in key order.
+pub fn fresh_global_keys(
+    registry: &Registry,
+    addresses: &[RowAddress],
+    working: &Working,
+) -> Vec<RecordKey> {
+    let unheld = addresses.iter().filter(|address| working.row(address).is_none());
+    let global = unheld.map(RowAddress::key).filter(|key| {
+        let type_decl = registry.type_decl_by_id(key.type_id());
+        type_decl.identity().space() == IdSpace::Global
     });
     let keys: BTreeSet<&RecordKey> = global.collect();
     keys.into_iter().cloned().collect()

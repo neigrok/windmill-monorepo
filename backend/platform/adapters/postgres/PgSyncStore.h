@@ -59,6 +59,12 @@ std::string holdsNonBlank(const std::string& column);
 std::uint64_t countOf(SyncTxn& txn, const std::string& rows, const pqxx::params& params, std::size_t limit);
 Tally tallyOf(SyncTxn& txn, const std::string& rows, const pqxx::params& params);
 
+// The one statement that locks an intent's ids ran past statement_timeout. All it does is wait, so its waits, each
+// under lock_timeout, came to more together.
+struct IdLockTimeout : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
 // The engine's own tables (§2.1) in Postgres.
 class PgSyncStore final : public SyncStore {
 public:
@@ -68,8 +74,9 @@ public:
 
   std::unique_ptr<SyncTxn> begin(TxnMode mode) override;
   // Transient: a lost connection, an exhausted pool, serialization failure (40001), deadlock (40P01),
-  // lock_not_available from lock_timeout (55P03), admin shutdown (57P01), a server out of a resource its
-  // sessions share (class 53). Anything else is a fault, statement_timeout (57014) included (§6.6).
+  // lock_not_available from lock_timeout (55P03), IdLockTimeout, admin shutdown (57P01), a server out of a
+  // resource its sessions share (class 53). Anything else is a fault, any other statement_timeout (57014)
+  // included (§6.6).
   FaultClass classify(const std::exception& error) const override;
   std::string epoch(SyncTxn&) override;
   std::string ownerName(SyncTxn&, const UserId& owner) override;

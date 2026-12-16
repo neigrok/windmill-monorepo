@@ -2,12 +2,14 @@ use std::time::Duration;
 
 use sqlx::Executor;
 use sqlx::postgres::PgPoolOptions;
+use sync_core::id::{RecordId, RecordKey};
+use sync_core::json::Json;
 use sync_core::seq::Seq;
 use sync_postgres::errors::store_fault;
 use sync_postgres::store::PgStore;
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    Batch, LockMode, ScopeLocks, ScopeRepository, Store, WriteTransaction,
+    Batch, LockMode, RowRepository, ScopeLocks, ScopeRepository, Store, WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, wait_for_lock_waiters, with_store};
@@ -54,6 +56,32 @@ async fn a_statement_past_the_statement_timeout_is_a_fault() {
         assert_eq!(
             timed_out,
             Err(StoreFault::Fault(FaultCause::StatementTimeout(report)))
+        );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn id_locks_waiting_past_the_statement_timeout_are_transient() {
+    with_store("id_locks_timeout", async |store, _pool| {
+        let card = probe_registry().type_id("card").unwrap();
+        let id = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let keys = [RecordKey::new(card, id)];
+
+        let mut holder = store.write().await.unwrap();
+        holder.rows().lock_ids(&keys).await.unwrap();
+        let mut waiter = store.write().await.unwrap();
+        waiter.connection().execute("set local statement_timeout = 100").await.unwrap();
+        let timed_out = waiter.rows().lock_ids(&keys).await;
+
+        let report = AdapterReport::new(
+            "postgres",
+            "57014 canceling statement due to statement timeout",
+        );
+        assert_eq!(
+            timed_out,
+            Err(StoreFault::Transient(TransientCause::LockTimeout(report)))
         );
     })
     .await;

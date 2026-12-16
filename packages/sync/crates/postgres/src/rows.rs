@@ -17,7 +17,7 @@ use sync_server::ports::store::{
 };
 
 use crate::columns::Column;
-use crate::errors::store_fault;
+use crate::errors::{lock_fault, store_fault};
 
 // Every scope's rows, present, dead and spent, in `sync.rows`, each scope's in its feed order.
 pub struct PgRows<'t> {
@@ -343,7 +343,7 @@ impl RowRepository for PgRows<'_> {
         .bind(ids)
         .execute(&mut *self.connection)
         .await
-        .map_err(store_fault)?;
+        .map_err(lock_fault)?;
 
         Ok(())
     }

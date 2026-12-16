@@ -143,14 +143,7 @@ fn a_server_origin_fault_is_refused_internal_at_its_first_fault() {
     assert_eq!(engine.dumped().unwrap(), before);
     assert_eq!(
         watch.calls(),
-        [
-            "write",
-            "scopes.lock",
-            "rows.lock_ids",
-            "rows.find_holders",
-            "rows.lock",
-            "rollback",
-        ]
+        ["write", "scopes.lock", "rows.lock", "rollback"]
     );
 }
 
@@ -211,10 +204,7 @@ async fn a_transient_rollback_at_contention_answers_transient_while_the_owner_co
             "write",
             "write",
             "scopes.lock",
-            "rows.lock_ids",
-            "rows.find_holders",
             "rows.lock",
-            "scopes.find",
             "meta.find_epoch",
             "scopes.lock",
             "scopes.lock_governed",
@@ -276,10 +266,7 @@ async fn a_faulted_rollback_at_contention_refuses_a_server_origin_internal() {
             "write",
             "write",
             "scopes.lock",
-            "rows.lock_ids",
-            "rows.find_holders",
             "rows.lock",
-            "scopes.find",
             "meta.find_epoch",
             "scopes.lock",
             "scopes.lock_governed",

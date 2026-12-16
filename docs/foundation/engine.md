@@ -833,9 +833,13 @@ The engine composes the id state from `lock`, `elsewhere` and its own tables (§
 - `alive(b)`, `dead(b)`: alive or dead in this scope, with born `b` (a keyed type's spent row has
   no born).
 
-Before `lock`, admission locks each fresh id of a global id space the intent creates or deletes, by
-`(type, id)` in ascending order (§6.1 step 3.6), so creates and deletes of one fresh id are serialized.
-An id that only a command's arguments or `check` reveal is locked on demand, just before its lookup.
+Admission locks a global id, by `(type, id)`, only where the scope it is asked in does not hold it; step 8
+alone locks its targets' governing ids whether held or not (§6.1). It reads that scope's rows and spent ids
+first, locks what they lack in one ascending statement, and looks elsewhere in a later one, spent ids never
+before live rows. Two scopes that claim one fresh id both lack it, so the second
+waits, then sees what the first committed. A held id needs no lock: its scope's row lock orders its writers,
+and it stays held for the scope's lifetime (D-8, G2), so every lookup finds it. An id that only a command's
+arguments or `check` reveal goes the same way.
 
 ### §4.3 Decision table (minted and derived)
 
@@ -1168,13 +1172,14 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    and clamped against it.
 3. **Lock and access.** Locks are taken in this order: the replica row or the request lock (3.3);
    for an overlay intent, its tree's row held shared (3.4); for every intent, its scope row and the
-   trees its command's arguments name, in one ascending-key pass (3.5); fresh global ids (3.6); the
-   rows (step 5); then the scopes a governing record creates or kills, tree first (step 15).
-   The order has no cycle except through step 15's row locks or an id locked on demand (3.6): every
-   owner gate is taken in 3.1's one pass before any mutex or row lock, and step 15 never waits for
-   one; every scope and tree row of 3.5 is taken in that one pass, and 3.4's shared mode conflicts
-   only with a death. A deadlock through those is retried as transient (§6.6). No overlay outlives
-   its tree.
+   trees its command's arguments name, in one ascending-key pass (3.5); the rows (step 5); the global
+   ids the scope does not hold (3.6); then the scopes a governing record creates or kills, tree first
+   (step 15).
+   The order has no cycle except through step 15's row locks or an id locked after the first pass (3.6,
+   step 8): every owner gate is taken in 3.1's one pass before any mutex or row lock, and step 15 never
+   waits for one; every scope and tree row of 3.5 is taken in that one pass, and 3.4's shared mode
+   conflicts only with a death; a record's row is locked only under its scope's own lock, so no admission
+   waits for one. A deadlock through those is retried as transient (§6.6). No overlay outlives its tree.
    1. Every admission door takes, in one ascending pass, the catalog's owner admission gates of the
       caller and of every owner an earlier attempt of this admission learned at step 15, then the
       in-process mutex of the origin scope key, each with timeout `LOCK_TIMEOUT_MS`. All remain
@@ -1201,9 +1206,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       UPDATE`, an argument tree `FOR SHARE`. A tree-scope intent's own row so takes its key's place
       among its argument trees. An id that no scope has yet locks nothing. A typed leaf of `refPaths`
       locks nothing (D-10).
-   6. Each fresh id of a global id space that the intent creates or deletes is locked by `(type, id)` (§4.2).
-      An id that only a command's arguments or `check` reveal is locked on demand, just before its
-      lookup.
+   6. A global id the scope does not hold is locked once step 5 has read the scope's rows, just before
+      its lookup (§4.2).
    7. Refuse:
       - `not-found`: absent; or the origin cannot read the scope; or dead and the origin is not its
         owner. An overlay answers as its tree does: `scope-dead` only to the tree's owner,
@@ -1212,7 +1216,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       - `forbidden`: readable but not writable, or a type's `origins` excludes the origin (for
         deltas outside a command), or a server-internal command from a replica.
 4. **Server origin.** With a `requestId`, run §6.3's lookup, then build the deltas.
-5. **Rows.** Call `lock` for every `(type, id)` that the deltas, guards and command touch.
+5. **Rows.** Call `lock` for every `(type, id)` that the deltas, guards and command touch, then lock and
+   look up the global ids it did not find (3.6).
 6. **Identity.** Apply §4.3 to each delta, and §4.4's const and time rule against the locked
    row.
 7. **Guards.** A command's replay is determined first, by its replay rule (Appendix A) from the
@@ -1546,12 +1551,13 @@ scope's started at C.6's counts. Only step 13 changes them. The cap check reads 
 
 - **Transient:** connection failure, pool exhaustion, a database out of a resource all its sessions
   share (SQLSTATE class 53: its lock table, memory, disk or connections), a mutex or `lock_timeout` timeout,
+  the statement that locks an intent's ids (§4.2) past `statement_timeout`, since all it does is wait,
   serialization failure, deadlock, contention past `ADMISSION_ATTEMPTS` (§6.1 step 3.1) or shutdown.
   Roll back, record nothing, stop the request, and return the results so far with
   `retry {n, retryAfterMs: 1000}`. A transient failure before the push takes its first intent, in
   the bind (§6.2 step 3) included, answers `503 unavailable` with `retryAfterMs: 1000` instead. A fault
   there answers the same, since no intent has been taken to count it for.
-- **Fault:** any other exception, including `statement_timeout`.
+- **Fault:** any other exception, including any other statement past `statement_timeout`.
   1. Roll back.
   2. In a new transaction that locks the replica row and re-checks it as §6.1 step 3.3 does, upsert
      `sync_results(replica, n, digest, null, faults + 1)`.
@@ -1650,7 +1656,9 @@ MUST be keyed by `(scope, seq)` and MUST NOT answer an admission.
 - **G1.** A non-revivable record that dies loses its fields: lattice, text and serial values alike.
   Its row is deleted (`deadRows: spent`, with `sync_spent` keeping it) or thinned (`deadRows:
   keep`). Revivable dead rows keep their fields.
-- **G2.** Dead rows and `sync_spent` rows are kept for the scope's lifetime.
+- **G2.** Dead rows and `sync_spent` rows are kept for the scope's lifetime. What ends it, G5 or an
+  account's erasure, locks the scope's row in the transaction that frees its ids, so it waits for every
+  admission that writes there (§4.2).
 - **G3.** `sync_results` rows are deleted at `ackThrough` (§6.2). A replica unseen for `REPLICA_GC`
   is deleted with its results.
 - **G4.** `sync_requests` rows whose `started_at` is older than `REQUEST_RETENTION` are deleted.

@@ -204,10 +204,7 @@ fn a_death_finding_an_overlay_whose_owner_waits_for_the_tree_rolls_back_and_comm
         [
             "write",
             "scopes.lock",
-            "rows.lock_ids",
-            "rows.find_holders",
             "rows.lock",
-            "scopes.find",
             "meta.find_epoch",
             "scopes.lock",
             "scopes.lock_governed",
@@ -297,10 +294,7 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
             [
                 "write",
                 "scopes.lock",
-                "rows.lock_ids",
-                "rows.find_holders",
                 "rows.lock",
-                "scopes.find",
                 "meta.find_epoch",
                 "scopes.lock",
                 "scopes.lock_governed",

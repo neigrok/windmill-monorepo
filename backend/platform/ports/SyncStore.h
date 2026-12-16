@@ -157,7 +157,7 @@ public:
   virtual std::vector<Row> feedSpent(SyncTxn&, const ScopeKey& scope, const TypeDef& type, const FeedQuery& query) = 0;
   virtual std::uint64_t countSpent(SyncTxn&, const ScopeKey& scope, const TypeDef& type, const FeedQuery& query) = 0;
 
-  // §6.1 step 3.6: global ids being created, deleted or named by a command, in ascending (type, id) order.
+  // §6.1 step 3.6: global ids their scope does not hold, locked in one ascending pass by (type, id).
   virtual void lockIds(SyncTxn&, const std::vector<std::pair<std::string, std::string>>& typeIds) = 0;
   // §6.1 step 3.3 and §6.3: one call of an account's requestId at a time.
   virtual void lockRequest(SyncTxn&, const UserId& account, const std::string& requestId) = 0;

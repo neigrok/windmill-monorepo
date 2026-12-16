@@ -185,7 +185,10 @@ std::unique_ptr<SyncTxn> PgSyncStore::begin(TxnMode mode) {
 }
 
 FaultClass PgSyncStore::classify(const std::exception& error) const {
-  if (dynamic_cast<const pqxx::broken_connection*>(&error) || dynamic_cast<const PgPoolExhausted*>(&error)) return FaultClass::transient;
+  if (dynamic_cast<const pqxx::broken_connection*>(&error) || dynamic_cast<const PgPoolExhausted*>(&error) ||
+      dynamic_cast<const IdLockTimeout*>(&error)) {
+    return FaultClass::transient;
+  }
   if (const auto* sql = dynamic_cast<const pqxx::sql_error*>(&error)) {
     const std::string state{sql->sqlstate()};
     if (state == "40001" || state == "40P01" || state == "55P03" || state == "57P01" || state.starts_with("53")) return FaultClass::transient;
@@ -344,8 +347,21 @@ std::uint64_t PgSyncStore::countSpent(SyncTxn& txn, const ScopeKey& scope, const
 }
 
 void PgSyncStore::lockIds(SyncTxn& txn, const std::vector<std::pair<std::string, std::string>>& typeIds) {
+  Json::Value named(Json::arrayValue);
   for (const auto& [type, id] : typeIds) {
-    sqlOf(txn).exec("select pg_advisory_xact_lock(hashtext('sync-id:' || $1), hashtext($2))", pqxx::params{type, pgText(id)});
+    Json::Value& pair = named.append(Json::Value(Json::arrayValue));
+    pair.append(type);
+    pair.append(pgText(id));
+  }
+  try {
+    sqlOf(txn).exec(
+        "select pg_advisory_xact_lock(hashtext('sync-id:' || type), hashtext(id)) from ("
+        "select named ->> 0 as type, named ->> 1 as id from jsonb_array_elements($1::jsonb) as named "
+        "order by (named ->> 0) collate \"C\", (named ->> 1) collate \"C\") as ids",
+        pqxx::params{jcs(named)});
+  } catch (const pqxx::sql_error& error) {
+    if (error.sqlstate() != "57014") throw;
+    throw IdLockTimeout{"the locks on " + std::to_string(typeIds.size()) + " ids: " + error.what()};
   }
 }
 

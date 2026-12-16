@@ -326,10 +326,7 @@ fn an_inverse_reads_no_row_twice_and_none_of_a_tree_its_caller_cannot_read_whate
         [
             ("applied".to_string(), vec![]),
             ("version-changed".to_string(), vec![]),
-            (
-                "applied".to_string(),
-                vec!["rows.find_holders", "rows.lock"]
-            ),
+            ("applied".to_string(), vec!["rows.lock"]),
             (
                 "applied".to_string(),
                 vec!["rows.find_alive", "rows.lock", "rows.find_children"]
@@ -455,8 +452,6 @@ fn a_restore_reads_its_records_in_the_one_call_of_step_5_and_an_inverse_its_scop
             "write",
             "replicas.bind",
             "scopes.lock",
-            "rows.lock_ids",
-            "rows.find_holders",
             "rows.lock",
             "meta.find_epoch",
             "product.write",
@@ -1059,7 +1054,7 @@ async fn a_restore_of_fifty_operations_and_an_inverse_owning_fifty_fields_take_t
 
         assert_eq!(
             trips[4..],
-            ["1 applied: 13", "50 applied: 13", "1 version-changed: 12", "1 version-changed: 12"]
+            ["1 applied: 11", "50 applied: 11", "1 version-changed: 12", "1 version-changed: 12"]
         );
     })
     .await;

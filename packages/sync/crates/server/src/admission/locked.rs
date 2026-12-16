@@ -215,10 +215,4 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         }
         Ok(alive)
     }
-
-    async fn lock_ids(&mut self, type_id: TypeId, ids: &[RecordId]) -> Result<(), StoreFault> {
-        let keys: Vec<RecordKey> =
-            ids.iter().map(|id| RecordKey::new(type_id, id.clone())).collect();
-        self.transaction.rows().lock_ids(&keys).await
-    }
 }
