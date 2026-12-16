@@ -21,6 +21,9 @@ pub enum Finding {
         role: Role,
         standing_roles: Vec<Role>,
     },
+    ServedByNoStore {
+        path: CorpusPath,
+    },
     Unanswered {
         path: CorpusPath,
         entry: EntryName,

@@ -3,6 +3,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
+use crate::digest::RowHash;
 use crate::jcs::Canonical;
 use crate::json::Json;
 use crate::limits::{ACCOUNT_ID_BYTES, JSON_MAX_DEPTH};
@@ -104,6 +105,7 @@ impl Error for JsonError {}
 pub enum CanonicalError {
     NotJson(JsonError),
     NotCanonical { at: usize },
+    NotHashed { found: RowHash, kept: RowHash },
 }
 
 impl fmt::Display for CanonicalError {
@@ -114,6 +116,12 @@ impl fmt::Display for CanonicalError {
                 write!(
                     formatter,
                     "not canonical: the value re-encodes differently from byte {at}"
+                )
+            }
+            Self::NotHashed { found, kept } => {
+                write!(
+                    formatter,
+                    "not the text its hash was kept for: it hashes to {found}, not {kept}"
                 )
             }
         }

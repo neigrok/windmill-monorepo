@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use sync_core::errors::{CompositionError, JoinError, JsonError, RecordError, RegistryError};
 
@@ -85,6 +86,11 @@ pub enum CorpusError {
     CompositionRefused {
         directory: PathBuf,
         error: CompositionError,
+    },
+    ConnectionHeld {
+        open: u32,
+        idle: usize,
+        waited: Duration,
     },
 }
 
@@ -219,8 +225,51 @@ impl fmt::Display for CorpusError {
                     directory.display()
                 )
             }
+            Self::ConnectionHeld { open, idle, waited } => {
+                write!(
+                    formatter,
+                    "{idle} of {open} connections are idle after {waited:?}: some work still holds the others"
+                )
+            }
         }
     }
 }
 
 impl Error for CorpusError {}
+
+// Why budgets.json does not say what an operation costs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BudgetError {
+    NotJson(JsonError),
+    Malformed(&'static str),
+    Unserved {
+        operation: String,
+        file: CorpusPath,
+        entry: EntryName,
+    },
+}
+
+impl fmt::Display for BudgetError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotJson(error) => write!(formatter, "budgets.json is not JSON: {error}"),
+            Self::Malformed(section) => {
+                write!(formatter, "budgets.json holds no readable {section}")
+            }
+            Self::Unserved {
+                operation,
+                file,
+                entry,
+            } => {
+                write!(
+                    formatter,
+                    "budgets.json measures {operation:?} at {:?}, which no store serves from {}",
+                    entry.as_str(),
+                    file.as_str()
+                )
+            }
+        }
+    }
+}
+
+impl Error for BudgetError {}

@@ -1,20 +1,13 @@
-use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sync_core::composition::Composition;
 use sync_core::declarations::registry::Registry;
-use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_memory::state::{KeptSection, ServerState};
-use sync_postgres::store::PgStore;
-use sync_probe::memory::MemoryProbeTables;
 
 use crate::corpus::{CorpusFile, Document};
 use crate::errors::CorpusError;
 use crate::names::{CorpusPath, EntryName};
-use crate::postgres::PgServerState;
 use crate::probe::{CONTRACT, load_probe_registry, load_registry};
 
 // The product whose registry reads a file's states: its directory's, kept as written, or the probe;
@@ -52,6 +45,14 @@ impl StateProduct {
         }
     }
 
+    // The probe's tables alone are built here; another product's section is kept beside the store.
+    pub fn has_tables(&self) -> bool {
+        match self {
+            Self::Probe => true,
+            Self::Kept(_) | Self::Composed => false,
+        }
+    }
+
     pub fn registry(&self) -> Result<Arc<Registry>, CorpusError> {
         let registry = match self {
             Self::Probe => load_probe_registry()?,
@@ -69,38 +70,6 @@ impl StateProduct {
         };
 
         Ok(Arc::new(registry))
-    }
-
-    // The state seeded and written back, or the refusal the store answers instead.
-    pub fn round_trip(&self, registry: &Arc<Registry>, state: &Json) -> String {
-        let dumped = match self {
-            Self::Probe => ServerState::<MemoryProbeTables>::seeded(state, Arc::clone(registry))
-                .and_then(|seeded| seeded.dump()),
-            Self::Kept(_) | Self::Composed => {
-                ServerState::<KeptSection>::seeded(state, Arc::clone(registry))
-                    .and_then(|seeded| seeded.dump())
-            }
-        };
-
-        match dumped {
-            Ok(dumped) => dumped.as_str().to_string(),
-            Err(error) => format!("refused: {error}"),
-        }
-    }
-
-    // The state seeded into an empty PostgreSQL store and dumped back, or the refusal instead.
-    pub async fn round_trip_postgres(&self, store: &PgStore, state: &Json) -> String {
-        let dumped = match self {
-            Self::Probe => PgServerState::<MemoryProbeTables>::round_trip(state, store).await,
-            Self::Kept(_) | Self::Composed => {
-                PgServerState::<KeptSection>::round_trip(state, store).await
-            }
-        };
-
-        match dumped {
-            Ok(dumped) => dumped.as_str().to_string(),
-            Err(error) => format!("refused: {error}"),
-        }
     }
 }
 
@@ -138,57 +107,6 @@ impl<'j> WrittenState<'j> {
     pub fn product(&self) -> &StateProduct {
         &self.product
     }
-}
-
-// One server state of a corpus file, as written and as a store wrote it back.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RoundTrip {
-    entry: EntryName,
-    expected: String,
-    answered: String,
-}
-
-impl RoundTrip {
-    pub fn new(entry: EntryName, expected: String, answered: String) -> Self {
-        Self {
-            entry,
-            expected,
-            answered,
-        }
-    }
-
-    pub fn entry(&self) -> &EntryName {
-        &self.entry
-    }
-
-    pub fn expected(&self) -> &str {
-        &self.expected
-    }
-
-    pub fn answered(&self) -> &str {
-        &self.answered
-    }
-
-    pub fn holds(&self) -> bool {
-        self.expected == self.answered
-    }
-}
-
-// Every server state a file writes, as the memory store writes it back.
-pub fn round_trips(file: &CorpusFile) -> Result<Vec<RoundTrip>, CorpusError> {
-    let mut registries: BTreeMap<StateProduct, Arc<Registry>> = BTreeMap::new();
-    let mut round_trips = Vec::new();
-    for written in server_states(file)? {
-        let registry = match registries.entry(written.product().clone()) {
-            Entry::Occupied(loaded) => Arc::clone(loaded.get()),
-            Entry::Vacant(absent) => Arc::clone(absent.insert(written.product().registry()?)),
-        };
-
-        let expected = Canonical::new(written.state()).as_str().to_string();
-        let answered = written.product().round_trip(&registry, written.state());
-        round_trips.push(RoundTrip::new(written.entry().clone(), expected, answered));
-    }
-    Ok(round_trips)
 }
 
 // Every server state a file writes, an object with an epoch and a clock at any vector or line, with

@@ -3,40 +3,47 @@ use std::collections::BTreeMap;
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::number::Number;
+use sync_probe::memory::MemoryProbeTables;
+use sync_probe::tables::ProbeTables;
 use sync_server::actions::push::PushLimits;
+use sync_server::ports::store::Store;
 
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::CorpusError;
 use crate::families::cut_store::{Cut, Cuts};
 use crate::families::probe_server::ProbeServer;
 use crate::families::sent::SentRequest;
-use crate::names::EntryName;
+use crate::stores::CorpusStore;
 
 // `push/serve.json`: the vector's request pushed over its seeded state, `{response, state, frames}`.
-pub fn serves(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
-    let mut answers = Vec::new();
+pub async fn served<C>(file: &CorpusFile, vector: &Vector, stores: &C) -> Result<Json, CorpusError>
+where
+    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+{
+    let malformed = |reason| file.malformed(vector, reason);
+    let Some(state) = vector.input().get("state") else {
+        return Err(malformed("input has no state"));
+    };
+    let sent = SentRequest::new(vector.input()).map_err(malformed)?;
+    let limits = limits(file, vector)?;
+    let cuts = cuts(file, vector)?;
 
-    for vector in file.vectors()? {
-        let malformed = |reason| file.malformed(vector, reason);
-        let Some(state) = vector.input().get("state") else {
-            return Err(malformed("input has no state"));
-        };
-        let sent = SentRequest::new(vector.input()).map_err(malformed)?;
-        let limits = limits(file, vector)?;
-        let cuts = cuts(file, vector)?;
+    let server = match ProbeServer::new(stores, state).await {
+        Ok(server) => server,
+        Err(error) => return Ok(Json::String(format!("refused: {error}").into())),
+    };
+    let response = server.push(&sent, limits, cuts).await.map_err(malformed)?;
+    let state = match server.state().await {
+        Ok(state) => state,
+        Err(error) => return Ok(Json::String(format!("refused: {error}").into())),
+    };
 
-        let mut server = ProbeServer::new(state);
-        let response = server.push(&sent, limits, cuts).map_err(malformed)?;
-
-        let answer = BTreeMap::from([
-            (Box::from("response"), response),
-            (Box::from("state"), server.state().clone()),
-            (Box::from("frames"), server.live().map_err(malformed)?),
-        ]);
-        answers.push((vector.name().clone(), Json::Object(Object::new(answer))));
-    }
-
-    Ok(answers)
+    let answer = BTreeMap::from([
+        (Box::from("response"), response),
+        (Box::from("state"), state),
+        (Box::from("frames"), server.live().map_err(malformed)?),
+    ]);
+    Ok(Json::Object(Object::new(answer)))
 }
 
 // `PUSH_MAX_INTENTS` and `PUSH_MAX_BYTES` as the vector shrinks them.

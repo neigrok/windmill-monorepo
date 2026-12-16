@@ -1,15 +1,23 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use sync_memory::state::KeptSection;
+use sync_probe::memory::MemoryProbeTables;
+use sync_probe::tables::ProbeTables;
+use sync_server::ports::store::Store;
 
 use crate::corpus::Corpus;
 use crate::errors::CorpusError;
+use crate::families::state::server_states;
 use crate::findings::Finding;
 use crate::names::CorpusPath;
 use crate::roles::{Role, RoleTable};
-use crate::runner::Runner;
+use crate::runner::{Run, Runner, StoreRunner, VectorFamily};
+use crate::stores::CorpusStore;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
     Claimed(Runner),
+    Served(StoreRunner),
     Pending(Node),
     Client,
     Product,
@@ -19,7 +27,9 @@ impl Standing {
     pub fn roles(self) -> Vec<Role> {
         match self {
             Self::Client => vec![Role::Client],
-            Self::Claimed(_) | Self::Pending(_) | Self::Product => Role::server_side().to_vec(),
+            Self::Claimed(_) | Self::Served(_) | Self::Pending(_) | Self::Product => {
+                Role::server_side().to_vec()
+            }
         }
     }
 }
@@ -32,26 +42,28 @@ pub enum Node {
 
 pub const LEDGER: Ledger = {
     use Node::DoorsLive;
-    use Standing::{Claimed, Client, Pending, Product};
+    use Standing::{Claimed, Client, Pending, Product, Served};
+    use StoreRunner::{Script, Vectors};
+    use VectorFamily::{Admit, Hello, Pull, Push, Requests};
 
     Ledger::new(&[
-        ("admit/access.json", Claimed(Runner::Admit)),
-        ("admit/caps.json", Claimed(Runner::Admit)),
-        ("admit/check.json", Claimed(Runner::Admit)),
-        ("admit/commands.json", Claimed(Runner::Admit)),
-        ("admit/cross-scope.json", Claimed(Runner::Admit)),
-        ("admit/guards.json", Claimed(Runner::Admit)),
-        ("admit/identity.json", Claimed(Runner::Admit)),
-        ("admit/lifecycle.json", Claimed(Runner::Admit)),
-        ("admit/record-bound.json", Claimed(Runner::Admit)),
-        ("admit/references.json", Claimed(Runner::Admit)),
-        ("admit/requests.json", Claimed(Runner::Requests)),
-        ("admit/restore.json", Claimed(Runner::Admit)),
-        ("admit/scoped-receipts.json", Claimed(Runner::Admit)),
-        ("admit/serial.json", Claimed(Runner::Admit)),
-        ("admit/server-stamps.json", Claimed(Runner::Admit)),
-        ("admit/shape.json", Claimed(Runner::Admit)),
-        ("admit/text.json", Claimed(Runner::Admit)),
+        ("admit/access.json", Served(Vectors(Admit))),
+        ("admit/caps.json", Served(Vectors(Admit))),
+        ("admit/check.json", Served(Vectors(Admit))),
+        ("admit/commands.json", Served(Vectors(Admit))),
+        ("admit/cross-scope.json", Served(Vectors(Admit))),
+        ("admit/guards.json", Served(Vectors(Admit))),
+        ("admit/identity.json", Served(Vectors(Admit))),
+        ("admit/lifecycle.json", Served(Vectors(Admit))),
+        ("admit/record-bound.json", Served(Vectors(Admit))),
+        ("admit/references.json", Served(Vectors(Admit))),
+        ("admit/requests.json", Served(Vectors(Requests))),
+        ("admit/restore.json", Served(Vectors(Admit))),
+        ("admit/scoped-receipts.json", Served(Vectors(Admit))),
+        ("admit/serial.json", Served(Vectors(Admit))),
+        ("admit/server-stamps.json", Served(Vectors(Admit))),
+        ("admit/shape.json", Served(Vectors(Admit))),
+        ("admit/text.json", Served(Vectors(Admit))),
         ("commit/acts.json", Client),
         ("commit/deltas.json", Client),
         ("commit/grouping.json", Client),
@@ -101,18 +113,18 @@ pub const LEDGER: Ledger = {
         ("machine/intent.json", Client),
         ("machine/replica.json", Client),
         ("machine/scope.json", Claimed(Runner::MachineScope)),
-        ("protocol/hello.jsonl", Claimed(Runner::Protocol)),
-        ("protocol/join.jsonl", Claimed(Runner::Protocol)),
+        ("protocol/hello.jsonl", Served(Script)),
+        ("protocol/join.jsonl", Served(Script)),
         ("protocol/live.jsonl", Pending(DoorsLive)),
-        ("protocol/pull.jsonl", Claimed(Runner::Protocol)),
-        ("protocol/push.jsonl", Claimed(Runner::Protocol)),
-        ("protocol/skew.jsonl", Claimed(Runner::Protocol)),
-        ("protocol/whole.jsonl", Claimed(Runner::Protocol)),
-        ("pull/hello.json", Claimed(Runner::PullHello)),
+        ("protocol/pull.jsonl", Served(Script)),
+        ("protocol/push.jsonl", Served(Script)),
+        ("protocol/skew.jsonl", Served(Script)),
+        ("protocol/whole.jsonl", Served(Script)),
+        ("pull/hello.json", Served(Vectors(Hello))),
         ("pull/pages.json", Client),
-        ("pull/serve.json", Claimed(Runner::PullServe)),
+        ("pull/serve.json", Served(Vectors(Pull))),
         ("push/conform.json", Client),
-        ("push/serve.json", Claimed(Runner::PushServe)),
+        ("push/serve.json", Served(Vectors(Push))),
         ("refs/traversal.json", Client),
         ("refusal/base-unknown.json", Client),
         ("refusal/fold.json", Client),
@@ -152,6 +164,12 @@ impl Ledger {
         Self { entries }
     }
 
+    pub fn standing(&self, path: &CorpusPath) -> Option<Standing> {
+        let entry = self.entries.iter().find(|(listed, _)| *listed == path.as_str());
+        entry.map(|(_, standing)| *standing)
+    }
+
+    // Every file in its role and every family that needs no store run; one that needs a store is found out.
     pub fn audit(&self, corpus: &Corpus) -> Result<Vec<Finding>, CorpusError> {
         let files = corpus.files()?;
         let readme = corpus.readme()?;
@@ -169,11 +187,38 @@ impl Ledger {
             };
 
             let file = corpus.read(corpus_path)?;
+            if !server_states(&file)?.is_empty() {
+                findings.push(Finding::ServedByNoStore {
+                    path: corpus_path.clone(),
+                });
+            }
+
             let run = runner.run(&file)?;
             findings.extend(run.findings(&file)?);
         }
 
         Ok(findings)
+    }
+
+    // Every file that holds server states, served over one of the stores.
+    pub async fn serve<C>(&self, corpus: &Corpus, stores: &C) -> Result<Service, CorpusError>
+    where
+        C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>
+            + CorpusStore<KeptSection>,
+    {
+        let mut service = Service::default();
+        for &(path, standing) in self.entries {
+            let Standing::Served(runner) = standing else {
+                continue;
+            };
+
+            let file = corpus.read(&CorpusPath::new(path))?;
+            let run = runner.run(&file, stores).await?;
+
+            service.findings.extend(run.findings(&file)?);
+            service.runs.insert(file.path().clone(), run);
+        }
+        Ok(service)
     }
 
     pub fn reconcile(&self, files: &[CorpusPath], roles: &RoleTable) -> Vec<Finding> {
@@ -221,6 +266,23 @@ impl Ledger {
         findings.extend(unlisted);
 
         findings
+    }
+}
+
+// The files one store served: each one's run, and what they found.
+#[derive(Default)]
+pub struct Service {
+    runs: BTreeMap<CorpusPath, Run>,
+    findings: Vec<Finding>,
+}
+
+impl Service {
+    pub fn runs(&self) -> &BTreeMap<CorpusPath, Run> {
+        &self.runs
+    }
+
+    pub fn findings(&self) -> &[Finding] {
+        &self.findings
     }
 }
 

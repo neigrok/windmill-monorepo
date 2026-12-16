@@ -6,7 +6,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::pin::pin;
 use std::task::Poll;
 
-use sync_core::errors::{CursorError, JsonError, RecordError, StampError};
+use sync_core::errors::{CanonicalError, CursorError, JsonError, RecordError, StampError};
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::seq::{IntentNumber, Seq};
@@ -38,10 +38,29 @@ pub enum TransientCause {
 pub enum FaultCause {
     StatementTimeout(AdapterReport),
     Adapter(AdapterReport),
+    RowUnproven {
+        row: Box<RowAddress>,
+        type_name: Box<str>,
+        column: &'static str,
+        error: Box<CanonicalError>,
+    },
     RowNotJson {
         row: Box<RowAddress>,
         type_name: Box<str>,
         error: JsonError,
+    },
+    RowMisplaced {
+        row: Box<RowAddress>,
+        type_name: Box<str>,
+        named_type: Option<Box<str>>,
+        named_id: Option<Canonical>,
+    },
+    RowMiscounted {
+        row: Box<RowAddress>,
+        type_name: Box<str>,
+        column: &'static str,
+        stored: Option<u64>,
+        named: Option<u64>,
     },
     RowUndecodable {
         row: Box<RowAddress>,
@@ -191,6 +210,17 @@ impl fmt::Display for StoreFault {
                 write!(formatter, "fault: statement timeout ({report})")
             }
             Self::Fault(FaultCause::Adapter(report)) => write!(formatter, "fault: {report}"),
+            Self::Fault(FaultCause::RowUnproven {
+                row,
+                type_name,
+                column,
+                error,
+            }) => write!(
+                formatter,
+                "fault: the stored {type_name} row {} in {} holds a {column} that is {error}",
+                row.key().id().canonical().as_str(),
+                row.scope()
+            ),
             Self::Fault(FaultCause::RowNotJson {
                 row,
                 type_name,
@@ -200,6 +230,33 @@ impl fmt::Display for StoreFault {
                 "fault: the stored {type_name} row {} in {} is not JSON: {error}",
                 row.key().id().canonical().as_str(),
                 row.scope()
+            ),
+            Self::Fault(FaultCause::RowMisplaced {
+                row,
+                type_name,
+                named_type,
+                named_id,
+            }) => write!(
+                formatter,
+                "fault: the stored {type_name} row {} in {} names another record: t {}, id {}",
+                row.key().id().canonical().as_str(),
+                row.scope(),
+                named_type.as_deref().unwrap_or("absent"),
+                named_id.as_ref().map_or("absent", Canonical::as_str)
+            ),
+            Self::Fault(FaultCause::RowMiscounted {
+                row,
+                type_name,
+                column,
+                stored,
+                named,
+            }) => write!(
+                formatter,
+                "fault: the stored {type_name} row {} in {} has {column} {} and its text has {}",
+                row.key().id().canonical().as_str(),
+                row.scope(),
+                stored.map_or("absent".to_string(), |count| count.to_string()),
+                named.map_or("absent".to_string(), |count| count.to_string())
             ),
             Self::Fault(FaultCause::RowUndecodable {
                 row,

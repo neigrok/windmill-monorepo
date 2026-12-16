@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
-use std::future;
+use std::future::{self, Future};
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
@@ -75,6 +78,7 @@ impl Cuts {
 pub struct CutStore<S> {
     store: S,
     cuts: Arc<Mutex<Cuts>>,
+    crashed: Arc<AtomicBool>,
     wall: Arc<MemoryClock>,
 }
 
@@ -83,6 +87,7 @@ impl<S> CutStore<S> {
         Self {
             store,
             cuts: Arc::new(Mutex::new(Cuts::new())),
+            crashed: Arc::new(AtomicBool::new(false)),
             wall,
         }
     }
@@ -91,8 +96,18 @@ impl<S> CutStore<S> {
         &self.store
     }
 
-    pub fn cut(&self, cuts: Cuts) {
+    // Runs work whose commits are cut here: its output, or none where it crashed and is dropped.
+    pub async fn run<F: Future>(&self, cuts: Cuts, work: F) -> Option<F::Output> {
         *self.cuts.lock().unwrap_or_else(PoisonError::into_inner) = cuts;
+        self.crashed.store(false, Ordering::SeqCst);
+
+        let mut work = pin!(work);
+        let ended = future::poll_fn(|context| match work.as_mut().poll(context) {
+            Poll::Ready(output) => Poll::Ready(Some(output)),
+            Poll::Pending if self.crashed.load(Ordering::SeqCst) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
+        });
+        ended.await
     }
 }
 
@@ -108,6 +123,7 @@ impl<S: Store> Store for CutStore<S> {
         Ok(CutWrite {
             transaction: self.store.write().await?,
             cuts: Arc::clone(&self.cuts),
+            crashed: Arc::clone(&self.crashed),
             wall: Arc::clone(&self.wall),
         })
     }
@@ -120,6 +136,7 @@ impl<S: Store> Store for CutStore<S> {
 pub struct CutWrite<W> {
     transaction: W,
     cuts: Arc<Mutex<Cuts>>,
+    crashed: Arc<AtomicBool>,
     wall: Arc<MemoryClock>,
 }
 
@@ -181,13 +198,14 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
         self.transaction.requests()
     }
 
-    // A crash is a call that never goes on: whoever polls it drops it there.
+    // A crash is a call that never goes on: the store that runs it drops it there.
     async fn commit(self, batch: Batch) -> Result<(), StoreFault> {
         let cut = self.cuts.lock().unwrap_or_else(PoisonError::into_inner).take(&batch);
         match cut {
             None => self.transaction.commit(batch).await,
             Some(Cut::Crash) => {
                 self.transaction.commit(batch).await?;
+                self.crashed.store(true, Ordering::SeqCst);
                 future::pending().await
             }
             Some(Cut::Slow) => {

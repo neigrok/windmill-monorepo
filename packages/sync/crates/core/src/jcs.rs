@@ -3,7 +3,8 @@ use std::cmp::Ordering;
 use std::iter;
 use std::time::Duration;
 
-use crate::errors::CanonicalError;
+use crate::digest::RowHash;
+use crate::errors::{CanonicalError, JsonError};
 use crate::json::Json;
 use crate::number::Number;
 use crate::stamp::Stamp;
@@ -37,6 +38,20 @@ impl Canonical {
 
         let at = encoded.iter().zip(bytes).take_while(|(ours, theirs)| ours == theirs).count();
         Err(CanonicalError::NotCanonical { at })
+    }
+
+    // A stored text, read back only as what its kept hash was taken over: the `Canonical` it was.
+    pub fn proven(text: Vec<u8>, kept: RowHash) -> Result<Self, CanonicalError> {
+        let found = RowHash::sha256(&text);
+        if found != kept {
+            return Err(CanonicalError::NotHashed { found, kept });
+        }
+
+        let text = String::from_utf8(text).map_err(|error| {
+            let at = error.utf8_error().valid_up_to();
+            CanonicalError::NotJson(JsonError::NotUtf8 { at })
+        })?;
+        Ok(Self(text))
     }
 
     // Orders two values as their canonical bytes order, writing neither: containers walk in step.
@@ -562,6 +577,27 @@ mod tests {
     use crate::errors::JsonError;
     use crate::json::Object;
     use crate::number::Number;
+
+    #[test]
+    fn a_kept_hash_proves_the_text_it_was_taken_of_and_no_other() {
+        let text = Canonical::new(&Json::String("Big task".into()));
+        let kept = RowHash::new(&text);
+
+        let same = Canonical::proven(br#""Big task""#.to_vec(), kept);
+        let altered = Canonical::proven(br#""Bad task""#.to_vec(), kept);
+        let cut_short = Canonical::proven(br#""Big "#.to_vec(), kept);
+
+        assert_eq!(same, Ok(text));
+        assert_eq!(
+            [altered, cut_short].map(|read| read.unwrap_err().to_string()),
+            [
+                "not the text its hash was kept for: it hashes to 69a6b038952e4099fdde561549e032e18d9db1fe37a88502b5395420b0f08587, \
+                 not ea447a634fb1924f0db873cca3023e087233c440550aef192f36fe4d3e311a2e",
+                "not the text its hash was kept for: it hashes to fff98556f84f0206fa56345e2cd90115cccee4f224e942de8b98268d4b59b78f, \
+                 not ea447a634fb1924f0db873cca3023e087233c440550aef192f36fe4d3e311a2e",
+            ]
+        );
+    }
 
     #[test]
     fn every_encoding_parses_back_to_its_value_and_is_canonical() {

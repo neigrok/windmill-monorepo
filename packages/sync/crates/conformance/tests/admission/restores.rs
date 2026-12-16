@@ -4,6 +4,7 @@ use std::slice;
 use std::sync::Arc;
 
 use sqlx::postgres::PgPoolOptions;
+use sync_conformance::relay::Relay;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TreeId};
@@ -27,7 +28,6 @@ use tokio::sync::Mutex;
 
 use crate::commands::let_go_at_a_lock_wait;
 use crate::database::with_database;
-use crate::measured::RoundTrips;
 use crate::reads::four_trees;
 use crate::watched::Watch;
 use crate::{ProbeEngine, Unanswered, finished};
@@ -972,9 +972,9 @@ async fn an_inverse_never_tells_what_was_written_into_a_tree_once_it_closed() {
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn a_restore_of_fifty_operations_and_an_inverse_owning_fifty_fields_take_the_round_trips_of_one()
+async fn a_restore_of_fifty_operations_and_an_inverse_owning_fifty_fields_send_the_statements_of_one()
  {
-    with_database("restore_round_trips", async |options, _| {
+    with_database("restore_statements", async |options, _| {
         let card = |n: u64| {
             format!(
                 r#"{{"t": "card", "id": "task{n:04}", "life": ["alive", "1000:0:srv"], "born": "1000:0:srv",
@@ -987,10 +987,10 @@ async fn a_restore_of_fifty_operations_and_an_inverse_owning_fifty_fields_take_t
             .replace(r#"{"t": "card", "id": "card0001""#, &other_cards)
             .replace(r#""counters": {"card": 1}"#, r#""counters": {"card": 103}"#);
 
-        let round_trips = RoundTrips::new(&options).await;
+        let relay = Relay::new(&options).await.unwrap();
         let watch = Arc::new(Watch::default());
         let engine = ProbeEngine::in_postgres(
-            round_trips.options().clone(),
+            relay.options().clone(),
             &state,
             EpochMs::new(1_000_000).unwrap(),
             &watch,
@@ -1030,32 +1030,27 @@ async fn a_restore_of_fifty_operations_and_an_inverse_owning_fifty_fields_take_t
             )))
         };
 
-        // The first two of each prepare its statements on the two connections the calls take in turns.
         let john = AccountId::new("John Doe").unwrap();
-        let calls = [
-            restore(1..2),
-            restore(2..3),
-            undo(1..2),
-            undo(1..2),
-            restore(3..4),
-            restore(4..54),
-            undo(1..2),
-            undo(1..51),
-        ];
-        let mut trips = Vec::new();
+        let calls = [restore(1..2), restore(4..54), undo(1..2), undo(1..51)];
+        relay.take_once_idle(pool).await.unwrap();
+
+        let mut answered = Vec::new();
+        let mut statements = Vec::new();
         for (call, n) in calls.iter().zip(1..) {
             let answer = engine.admit(&john, &replica('a', n), call).await.unwrap();
-            let taken = round_trips.take_once_released(pool).await;
+            statements.push(relay.take_once_idle(pool).await.unwrap().statements());
 
             let outcomes = outcomes(&answer);
             let first = outcomes.split(", ").next().unwrap();
-            trips.push(format!("{} {first}: {taken}", outcomes.split(", ").count()));
+            answered.push(format!("{} {first}", outcomes.split(", ").count()));
         }
 
         assert_eq!(
-            trips[4..],
-            ["1 applied: 11", "50 applied: 11", "1 version-changed: 12", "1 version-changed: 12"]
+            answered,
+            ["1 applied", "50 applied", "1 version-changed", "1 version-changed"]
         );
+        assert_eq!(statements[1], statements[0]);
+        assert_eq!(statements[3], statements[2]);
     })
     .await;
 }

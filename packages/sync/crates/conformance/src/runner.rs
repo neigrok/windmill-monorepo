@@ -2,6 +2,10 @@ use std::collections::BTreeSet;
 
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_memory::state::KeptSection;
+use sync_probe::memory::MemoryProbeTables;
+use sync_probe::tables::ProbeTables;
+use sync_server::ports::store::Store;
 
 use crate::corpus::CorpusFile;
 use crate::errors::CorpusError;
@@ -9,7 +13,9 @@ use crate::families;
 use crate::families::join::RegisterFamily;
 use crate::findings::Finding;
 use crate::names::EntryName;
+use crate::stores::CorpusStore;
 
+// A family that needs no store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runner {
     Constants,
@@ -36,12 +42,6 @@ pub enum Runner {
     TextMerge,
     IdentityTable,
     MachineScope,
-    Admit,
-    Requests,
-    PullServe,
-    PullHello,
-    PushServe,
-    Protocol,
     EnvelopeCredentials,
     EnvelopeBodies,
     EnvelopeVersions,
@@ -74,28 +74,105 @@ impl Runner {
             Self::TextMerge => families::text::merges(file)?,
             Self::IdentityTable => families::identity::table(file)?,
             Self::MachineScope => families::machine::scope_moves(file)?,
-            Self::Admit => families::admit::admissions(file)?,
-            Self::Requests => families::requests::calls(file)?,
-            Self::PullServe => families::pull::serves(file)?,
-            Self::PullHello => families::pull::hellos(file)?,
-            Self::PushServe => families::push::serves(file)?,
-            Self::Protocol => families::protocol::transcripts(file)?,
             Self::EnvelopeCredentials => families::envelope::credentials(file)?,
             Self::EnvelopeBodies => families::envelope::bodies(file)?,
             Self::EnvelopeVersions => families::envelope::versions(file)?,
         };
 
+        let answers = answers.into_iter().map(|(entry, json)| Answer::new(entry, json));
+        Ok(Run::new(answers.collect()))
+    }
+}
+
+// A family that serves states held in a store: each vector over its own, or a script over one server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreRunner {
+    Vectors(VectorFamily),
+    Script,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VectorFamily {
+    Admit,
+    Requests,
+    Pull,
+    Hello,
+    Push,
+}
+
+impl StoreRunner {
+    pub async fn run<C>(self, file: &CorpusFile, stores: &C) -> Result<Run, CorpusError>
+    where
+        C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>
+            + CorpusStore<KeptSection>,
+    {
+        let Self::Vectors(family) = self else {
+            return families::protocol::transcript(file, stores).await;
+        };
+
+        let mut answers = Vec::new();
+        for vector in file.vectors()? {
+            let json = match family {
+                VectorFamily::Admit => families::admit::admission(file, vector, stores).await?,
+                VectorFamily::Requests => families::requests::calls(file, vector, stores).await?,
+                VectorFamily::Pull => families::pull::served(file, vector, stores).await?,
+                VectorFamily::Hello => families::pull::greeted(file, vector, stores).await?,
+                VectorFamily::Push => families::push::served(file, vector, stores).await?,
+            };
+
+            let statements = CorpusStore::<MemoryProbeTables>::take_statements(stores).await?;
+            let answer = Answer::new(vector.name().clone(), json);
+            answers.push(answer.with_statements(statements));
+        }
         Ok(Run::new(answers))
     }
 }
 
+// What a family answers at one entry of a file, and the statements its store sent for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    entry: EntryName,
+    json: Json,
+    statements: usize,
+}
+
+impl Answer {
+    pub fn new(entry: EntryName, json: Json) -> Self {
+        Self {
+            entry,
+            json,
+            statements: 0,
+        }
+    }
+
+    pub fn with_statements(self, statements: usize) -> Self {
+        Self { statements, ..self }
+    }
+
+    pub fn entry(&self) -> &EntryName {
+        &self.entry
+    }
+
+    pub fn statements(&self) -> usize {
+        self.statements
+    }
+}
+
 pub struct Run {
-    answers: Vec<(EntryName, Json)>,
+    answers: Vec<Answer>,
 }
 
 impl Run {
-    pub fn new(answers: Vec<(EntryName, Json)>) -> Self {
+    pub fn new(answers: Vec<Answer>) -> Self {
         Self { answers }
+    }
+
+    pub fn answer(&self, entry: &EntryName) -> Option<&Answer> {
+        self.answers.iter().find(|answer| answer.entry() == entry)
+    }
+
+    pub fn statements(&self) -> usize {
+        self.answers.iter().map(Answer::statements).sum()
     }
 
     pub fn findings(&self, file: &CorpusFile) -> Result<Vec<Finding>, CorpusError> {
@@ -103,7 +180,8 @@ impl Run {
         let mut answered_entries = BTreeSet::new();
         let mut findings = Vec::new();
 
-        for (entry, answer) in &self.answers {
+        for answer in &self.answers {
+            let entry = &answer.entry;
             if !answered_entries.insert(entry) {
                 findings.push(Finding::AnsweredTwice {
                     path: file.path().clone(),
@@ -121,7 +199,7 @@ impl Run {
             };
 
             let expected = Canonical::new(expectation);
-            let answered = Canonical::new(answer);
+            let answered = Canonical::new(&answer.json);
             if expected != answered {
                 findings.push(Finding::Mismatch {
                     path: file.path().clone(),
@@ -169,10 +247,10 @@ mod tests {
         let failed = Json::parse(br#"{"ok": false}"#).unwrap();
 
         let run = Run::new(vec![
-            (EntryName::new("first"), passed.clone()),
-            (EntryName::new("third"), failed),
-            (EntryName::new("fourth"), passed.clone()),
-            (EntryName::new("first"), passed),
+            Answer::new(EntryName::new("first"), passed.clone()),
+            Answer::new(EntryName::new("third"), failed),
+            Answer::new(EntryName::new("fourth"), passed.clone()),
+            Answer::new(EntryName::new("first"), passed),
         ]);
 
         let findings = run.findings(&file).unwrap();

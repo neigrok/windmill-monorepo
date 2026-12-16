@@ -24,6 +24,11 @@ pub const SYNC: Migrator = Migrator::new(
             "alive_rows",
             include_str!("../migrations/0004_alive_rows.sql"),
         ),
+        Migration::new(
+            5,
+            "proven_texts",
+            include_str!("../migrations/0005_proven_texts.sql"),
+        ),
     ],
 );
 

@@ -177,9 +177,7 @@ async fn a_transient_rollback_at_contention_answers_transient_while_the_owner_co
         .unwrap();
         tokio::spawn(async move { engine.admit(&kate, &replica, &mark).await })
     };
-    while watch.calls().is_empty() {
-        tokio::task::yield_now().await;
-    }
+    watch.reach_pause().await;
 
     watch.inject(Some(Injected::Transient("rollback")));
     let death = board_death("b_00000001", "r_aaaaaaaaaaaa").unwrap();
@@ -243,9 +241,7 @@ async fn a_faulted_rollback_at_contention_refuses_a_server_origin_internal() {
         .unwrap();
         tokio::spawn(async move { engine.admit(&kate, &replica, &mark).await })
     };
-    while watch.calls().is_empty() {
-        tokio::task::yield_now().await;
-    }
+    watch.reach_pause().await;
 
     watch.inject(Some(Injected::Fault("rollback")));
     let death = board_death("b_00000001", "r_aaaaaaaaaaaa").unwrap();

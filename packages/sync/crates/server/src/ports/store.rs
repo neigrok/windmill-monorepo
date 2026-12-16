@@ -16,6 +16,7 @@ use sync_core::id::{
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::limits::{ByteCount, REQUEST_LEASE};
+use sync_core::number::Number;
 use sync_core::record::{PeerSerial, Record};
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq, Serial};
@@ -588,7 +589,7 @@ impl StoredRow {
         }
     }
 
-    // A row as a store reads it back: each part as it was stored, nothing decoded or recomputed.
+    // A row as a store reads it back: each part as it was stored, nothing decoded.
     pub fn loaded(
         scope: ScopeKey,
         type_decl: Arc<TypeDecl>,
@@ -657,7 +658,7 @@ impl StoredRow {
         }
     }
 
-    // The record as stored: a row in its place, or the thin record a spent id died in.
+    // The row or thin record stored; one naming another record, or other counts than its columns, has no place here.
     pub fn stored(&self) -> Result<Stored, StoreFault> {
         let json = Json::parse(self.record_form().as_str().as_bytes()).map_err(|error| {
             StoreFault::Fault(FaultCause::RowNotJson {
@@ -666,6 +667,41 @@ impl StoredRow {
                 error,
             })
         })?;
+
+        let id = self.address.key().id();
+        let named_type = json.get("t").and_then(Json::as_str);
+        let named_id = json.get("id").map(Canonical::new);
+        if named_type != Some(self.type_decl.name()) || named_id.as_ref() != Some(id.canonical()) {
+            return Err(StoreFault::Fault(FaultCause::RowMisplaced {
+                row: Box::new(self.address.clone()),
+                type_name: self.type_decl.name().into(),
+                named_type: named_type.map(Box::from),
+                named_id,
+            }));
+        }
+
+        let (rc, ru) = match &self.state {
+            RowState::Present { rc, ru, .. }
+            | RowState::Dead {
+                body: Some(_),
+                rc,
+                ru,
+            } => (Some(rc.get()), Some(ru.get())),
+            RowState::Dead { body: None, .. } | RowState::Spent => (None, None),
+        };
+        for (column, stored) in [("seq", Some(self.seq.get())), ("rc", rc), ("ru", ru)] {
+            let named = json.get(column).and_then(Json::as_number).and_then(Number::safe_count);
+            if named != stored {
+                return Err(StoreFault::Fault(FaultCause::RowMiscounted {
+                    row: Box::new(self.address.clone()),
+                    type_name: self.type_decl.name().into(),
+                    column,
+                    stored,
+                    named,
+                }));
+            }
+        }
+
         let record = Record::decode(&self.type_decl, &json).map_err(|error| {
             StoreFault::Fault(FaultCause::RowUndecodable {
                 row: Box::new(self.address.clone()),
@@ -674,7 +710,7 @@ impl StoredRow {
             })
         })?;
 
-        let id = self.address.key().id().clone();
+        let id = id.clone();
         match &self.state {
             RowState::Present { rc, ru, .. } | RowState::Dead { rc, ru, .. } => {
                 Ok(Stored::Row(Row::new(id, record, self.seq, *rc, *ru)))

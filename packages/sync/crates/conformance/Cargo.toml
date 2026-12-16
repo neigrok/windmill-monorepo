@@ -10,11 +10,12 @@ sync_memory = { path = "../memory" }
 sync_postgres = { path = "../postgres" }
 sync_probe = { path = "../probe" }
 sync_server = { path = "../server" }
+sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "time"] }
 
 [dev-dependencies]
 futures-util = "0.3.31"
-sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
-tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "test-util", "time"] }
+tokio = { version = "1.54.1", features = ["sync", "test-util"] }
 
 [lints]
 workspace = true
