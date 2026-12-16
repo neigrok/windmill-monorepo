@@ -1,15 +1,20 @@
-// AI & connections: the account's one AI allowance meter, then the tools that reach the account, connected through sign-in
-// or holding a key, each revoked on its own. Where this Windmill runs no AI the meter is absent, never $0.
+// AI & connections: the account's one AI allowance meter, the AI services Coach, Talk and Echoes use, then the tools that
+// reach the account, connected through sign-in or holding a key, each revoked on its own. Where this Windmill runs no AI the
+// meter is absent, never $0. Signed out over the browser's own copy, the section holds the AI services alone.
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { MessagesSquare, Mic, Quote } from 'lucide-react';
+import { Switch } from '../../design-system';
+import { aiServicesOf } from '../../platform/ai-services/aiServices.js';
 import { track } from '../../telemetry/beacon.js';
+import { API_BASE } from '../apiBase.js';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { fetchAllowance } from '../billing/allowance.js';
 import { useEntitlements } from '../billing/EntitlementsProvider.jsx';
 import { ALLOWANCE_USE } from '../products.js';
 import { ApiKeys } from './ApiKeys.jsx';
 import { ConnectedTools } from './ConnectedTools.jsx';
-import { Group, RetryButton, Row, Section, Value } from './Section.jsx';
+import { ExternalLink, Group, GroupLabel, RetryButton, Row, Section, Value } from './Section.jsx';
 import { formatMoney, shortDayMonth, storeDisplayName } from './format.js';
 import { t } from '../i18n/settings/index.js';
 
@@ -21,9 +26,49 @@ export function AiSection() {
     <Section id="ai" title={t('shell.settings.ai')}
       purpose={t('shell.settings.aiPurpose', { allowance: allowance.status === 'disabled' ? 'absent' : 'shown' })}>
       {allowance.status !== 'disabled' && <Group><AllowanceMeter allowance={allowance} retryingStore={retryingStore} /></Group>}
+      <AiServices />
       <ConnectedTools />
       <ApiKeys />
     </Section>
+  );
+}
+
+export function SignedOutAiSection() {
+  return (
+    <Section id="ai" title={t('shell.settings.ai')} purpose={t('shell.settings.aiPurposeSignedOut')}>
+      <AiServices />
+    </Section>
+  );
+}
+
+const FEATURES = {
+  coach: { Mark: MessagesSquare, name: () => t('shell.aiServices.coach'), shares: () => t('shell.aiServices.coachShares') },
+  talk: { Mark: Mic, name: () => t('shell.aiServices.talk'), shares: () => t('shell.aiServices.talkShares') },
+  echoes: { Mark: Quote, name: () => t('shell.aiServices.echoes'), shares: () => t('shell.aiServices.echoesShares') },
+};
+
+// A switch for each feature that uses an AI service, from the page's answers, saved as it turns: the account's signed in,
+// this browser's signed out (platform/ai-services). A feature never asked draws off, and turning it on is its yes.
+function AiServices() {
+  const services = aiServicesOf(API_BASE);
+  const { answers } = useSyncExternalStore(services.subscribe, services.getSnapshot, services.getSnapshot);
+  return (
+    <>
+      <GroupLabel id="ai-services" label={t('shell.settings.aiServices')} />
+      <Group list>
+        {answers.switches().map(({ feature, on }) => {
+          const { Mark, name, shares } = FEATURES[feature];
+          const labelId = `ai-services-${feature}`;
+          return (
+            <li key={feature}>
+              <Row mark={Mark} label={name()} labelId={labelId} description={shares()}
+                control={<Switch checked={on} labelledBy={labelId} onChange={(checked) => services.set(feature, checked)} />} />
+            </li>
+          );
+        })}
+      </Group>
+      <ExternalLink href="/privacy.html#processors">{t('shell.aiServices.privacy')}</ExternalLink>
+    </>
   );
 }
 

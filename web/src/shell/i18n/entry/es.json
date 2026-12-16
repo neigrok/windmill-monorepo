@@ -104,5 +104,12 @@
   "shell.syncDecisions.signOutClean": "Tus páginas y tu registro se quedan en tu cuenta y salen de este dispositivo.",
   "shell.syncDecisions.signOutTitle": "¿Cerrar sesión?",
   "shell.syncDecisions.signOutUnsent": "{count, plural, one {Tu cuenta aún no ha confirmado # cambio.} many {Tu cuenta aún no ha confirmado # de cambios.} other {Tu cuenta aún no ha confirmado # cambios.}} {count, plural, one {Consérvalo en este dispositivo hasta que vuelvas a iniciar sesión, o descártalo de este dispositivo.} many {Consérvalos en este dispositivo hasta que vuelvas a iniciar sesión, o descártalos de este dispositivo.} other {Consérvalos en este dispositivo hasta que vuelvas a iniciar sesión, o descártalos de este dispositivo.}} Todo lo demás está en tu cuenta y sale de este dispositivo.",
-  "shell.syncDecisions.unsaved": "{count, plural, one {# cambio sin guardar} many {# de cambios sin guardar} other {# cambios sin guardar}}"
+  "shell.syncDecisions.unsaved": "{count, plural, one {# cambio sin guardar} many {# de cambios sin guardar} other {# cambios sin guardar}}",
+  "shell.aiServices.coach": "Coach",
+  "shell.aiServices.coachShares": "Chats y fotos, con la hoja de ruta, el registro o las notas de los que tratan",
+  "shell.aiServices.talk": "Talk",
+  "shell.aiServices.talkShares": "Tu voz, mientras hablas",
+  "shell.aiServices.echoes": "Ecos",
+  "shell.aiServices.echoesShares": "Páginas del diario, después de guardarlas",
+  "shell.aiServices.privacy": "Política de privacidad"
 }

@@ -104,5 +104,12 @@
   "shell.syncDecisions.signOutClean": "আপনার পাতা আর লগ আপনার অ্যাকাউন্টে থাকে, আর এই ডিভাইস থেকে সরে যায়।",
   "shell.syncDecisions.signOutTitle": "সাইন আউট করবেন?",
   "shell.syncDecisions.signOutUnsent": "{count, plural, one {#টি পরিবর্তন} other {#টি পরিবর্তন}} এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত {count, plural, one {এটি} other {এগুলো}} এই ডিভাইসে রাখুন, অথবা এই ডিভাইস থেকে {count, plural, one {এটি} other {এগুলো}} বাদ দিন। বাকি সবকিছু আপনার অ্যাকাউন্টে আছে আর এই ডিভাইস থেকে সরে যায়।",
-  "shell.syncDecisions.unsaved": "{count, plural, one {সেভ না হওয়া #টি পরিবর্তন} other {সেভ না হওয়া #টি পরিবর্তন}}"
+  "shell.syncDecisions.unsaved": "{count, plural, one {সেভ না হওয়া #টি পরিবর্তন} other {সেভ না হওয়া #টি পরিবর্তন}}",
+  "shell.aiServices.coach": "Coach",
+  "shell.aiServices.coachShares": "চ্যাট আর ছবি, সেগুলো যে রোডম্যাপ, লগ বা নোট নিয়ে, তার সঙ্গে",
+  "shell.aiServices.talk": "Talk",
+  "shell.aiServices.talkShares": "আপনার কণ্ঠ, আপনি যখন বলেন",
+  "shell.aiServices.echoes": "প্রতিধ্বনি",
+  "shell.aiServices.echoesShares": "জার্নালের পাতা, সেভ করার পরে",
+  "shell.aiServices.privacy": "গোপনীয়তা নীতি"
 }

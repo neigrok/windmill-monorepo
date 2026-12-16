@@ -104,5 +104,12 @@
   "shell.syncDecisions.signOutClean": "Tes pages et ton carnet restent dans ton compte et quittent cet appareil.",
   "shell.syncDecisions.signOutTitle": "Se déconnecter ?",
   "shell.syncDecisions.signOutUnsent": "{count, plural, one {# modification n’a pas encore été confirmée par ton compte. Garde-la sur cet appareil jusqu’à ta prochaine connexion, ou supprime-la de cet appareil.} many {# de modifications n’ont pas encore été confirmées par ton compte. Garde-les sur cet appareil jusqu’à ta prochaine connexion, ou supprime-les de cet appareil.} other {# modifications n’ont pas encore été confirmées par ton compte. Garde-les sur cet appareil jusqu’à ta prochaine connexion, ou supprime-les de cet appareil.}} Tout le reste est dans ton compte et quitte cet appareil.",
-  "shell.syncDecisions.unsaved": "{count, plural, one {# modification non enregistrée} many {# de modifications non enregistrées} other {# modifications non enregistrées}}"
+  "shell.syncDecisions.unsaved": "{count, plural, one {# modification non enregistrée} many {# de modifications non enregistrées} other {# modifications non enregistrées}}",
+  "shell.aiServices.coach": "Coach",
+  "shell.aiServices.coachShares": "Discussions et photos, avec le parcours, le carnet ou les notes dont elles parlent",
+  "shell.aiServices.talk": "Talk",
+  "shell.aiServices.talkShares": "Ta voix, pendant que tu parles",
+  "shell.aiServices.echoes": "Échos",
+  "shell.aiServices.echoesShares": "Pages du journal, après leur enregistrement",
+  "shell.aiServices.privacy": "Politique de confidentialité"
 }

@@ -1,0 +1,145 @@
+/* The ask before an AI feature (AiServiceAsk.jsx, docs/design/web/ai-consent.md, Figma 9W `AI consent / Dialog`): a modal
+   dialog in the top layer, centred and 440px wide from 640px, a bottom sheet below. The backdrop fades in over 150ms and
+   the dialog rises 8px as it fades; with reduced motion it only fades. */
+.wm-ai-ask {
+  box-sizing: border-box;
+  width: min(440px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-frame);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.wm-ai-ask[open] {
+  animation: wm-ai-ask-rise var(--duration-fast) var(--ease-soft);
+}
+.wm-ai-ask::backdrop {
+  background: var(--surface-overlay);
+}
+.wm-ai-ask[open]::backdrop {
+  animation: wm-ai-ask-fade var(--duration-fast) var(--ease-soft);
+}
+.wm-ai-ask-body {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+.wm-ai-ask-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wm-ai-ask-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-primary);
+}
+.wm-ai-ask-title:focus {
+  outline: none;
+}
+.wm-ai-ask-line {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-secondary);
+}
+.wm-ai-ask-features {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
+}
+.wm-ai-ask-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.wm-ai-ask-feature > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+.wm-ai-ask-feature-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wm-ai-ask-feature-name {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-primary);
+}
+.wm-ai-ask-feature-shares {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+.wm-ai-ask-privacy {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-link);
+  text-decoration: none;
+}
+.wm-ai-ask-privacy:hover {
+  color: var(--text-link-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wm-ai-ask-privacy:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+.wm-ai-ask-answers {
+  display: flex;
+  gap: 8px;
+}
+.wm-ai-ask-answers > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Below 640px a bottom sheet with no handle: full width, its top corners rounded, Turn on over the refusal, so the refusal
+   sits nearest the thumb. */
+@media (max-width: 639px) {
+  .wm-ai-ask {
+    width: 100%;
+    max-height: 88dvh;
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-frame) var(--radius-frame) 0 0;
+  }
+  .wm-ai-ask-body {
+    padding: 24px 24px calc(32px + env(safe-area-inset-bottom, 0px));
+  }
+  .wm-ai-ask-answers {
+    flex-direction: column-reverse;
+  }
+}
+
+@keyframes wm-ai-ask-rise {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes wm-ai-ask-fade {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wm-ai-ask[open] {
+    animation-name: wm-ai-ask-fade;
+  }
+}

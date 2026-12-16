@@ -98,5 +98,12 @@
   "shell.oauth.unknownClientTitle": "We don’t recognize this app",
   "shell.oauth.unreachableBody": "Check your connection and try again — nothing was authorized.",
   "shell.oauth.unreachableTitle": "Can’t reach windmill.works",
-  "shell.switcher.label": "Products"
+  "shell.switcher.label": "Products",
+  "shell.aiServices.ask.coachTitle": "Turn on Coach?",
+  "shell.aiServices.ask.talkTitle": "Turn on Talk?",
+  "shell.aiServices.ask.echoesTitle": "Turn on echoes?",
+  "shell.aiServices.ask.line": "It works with an AI service we use. Everything else works without it.",
+  "shell.aiServices.ask.turnOn": "Turn on",
+  "shell.aiServices.ask.notNow": "Not now",
+  "shell.aiServices.ask.leaveOff": "Leave off"
 }

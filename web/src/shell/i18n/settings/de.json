@@ -160,7 +160,7 @@
   "shell.settings.accountPurpose": "Wer du hier bist und wie du dich anmeldest.",
   "shell.settings.accountPurposeSignedOut": "Melde dich an für deinen Namen, deine Sitzungen und verbundenen Tools.",
   "shell.settings.ai": "KI & Verbindungen",
-  "shell.settings.aiPurpose": "{allowance, select, shown {Dein KI-Kontingent und die Tools, die dein Konto erreichen.} other {Die Tools, die dein Konto erreichen.}}",
+  "shell.settings.aiPurpose": "{allowance, select, shown {Dein KI-Kontingent, die KI-Dienste, die Coach, Talk und Echos nutzen, und die Tools, die dein Konto erreichen.} other {Die KI-Dienste, die Coach, Talk und Echos nutzen, und die Tools, die dein Konto erreichen.}}",
   "shell.settings.danger": "Gefahr",
   "shell.settings.dangerPurpose": "Dein Konto schließen. Exportiere vorher, was du behalten willst.",
   "shell.settings.lapsed": "Deine Sitzung ist beendet — melde dich wieder an, um das zu ändern.",
@@ -170,5 +170,7 @@
   "shell.time.daysAgo": "vor {days} Tg.",
   "shell.time.hoursAgo": "vor {hours} Std.",
   "shell.time.justNow": "gerade eben",
-  "shell.time.minutesAgo": "vor {minutes} Min."
+  "shell.time.minutesAgo": "vor {minutes} Min.",
+  "shell.settings.aiServices": "KI-Dienste",
+  "shell.settings.aiPurposeSignedOut": "Die KI-Dienste, die Coach, Talk und Echos in diesem Browser nutzen."
 }

@@ -98,5 +98,12 @@
   "shell.oauth.unknownClientTitle": "Kami tidak mengenali aplikasi ini",
   "shell.oauth.unreachableBody": "Periksa koneksimu lalu coba lagi — tidak ada yang diotorisasi.",
   "shell.oauth.unreachableTitle": "Tidak bisa menjangkau windmill.works",
-  "shell.switcher.label": "Produk"
+  "shell.switcher.label": "Produk",
+  "shell.aiServices.ask.coachTitle": "Nyalakan Coach?",
+  "shell.aiServices.ask.talkTitle": "Nyalakan Talk?",
+  "shell.aiServices.ask.echoesTitle": "Nyalakan gema?",
+  "shell.aiServices.ask.line": "Fitur ini memakai layanan AI yang kami gunakan. Semua yang lain tetap jalan tanpanya.",
+  "shell.aiServices.ask.turnOn": "Nyalakan",
+  "shell.aiServices.ask.notNow": "Nanti saja",
+  "shell.aiServices.ask.leaveOff": "Biarkan mati"
 }

@@ -1,7 +1,7 @@
 // The settings page on each seat: which sections it draws, in the rail's order, and what each section is handed. Signed in it
 // is the account's page with every product's section, AI & connections and Danger; signed out over the browser's own copy it
-// holds the way to sign in and the products' sections that run on that copy; a lapsed session's page holds the way to sign
-// in alone; and while the seat is unknown, the title alone.
+// holds the way to sign in, the products' sections that run on that copy and the browser's AI services; a lapsed session's
+// page holds the way to sign in alone; and while the seat is unknown, the title alone.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -70,16 +70,17 @@ test('signed in, the page is the account\'s: Account, each product\'s one sectio
   });
 });
 
-test('signed out, the page opens on the browser\'s copy: the way to sign in, then the sections that run on it', async (t) => {
+test('signed out, the page opens on the browser\'s copy: the way to sign in, the sections that run on it, then its AI services', async (t) => {
   const { rail, column } = await page(t, { status: 'ghost', user: null }, { state: 'anon', account: null });
   assert.deepEqual({ rail, column }, {
-    rail: ['account (Account)', 'roadmap (Roadmap)', 'journal (Journal)', 'gym (Gym)'],
+    rail: ['account (Account)', 'roadmap (Roadmap)', 'journal (Journal)', 'gym (Gym)', 'ai (AI & connections)'],
     column: [
       '# Settings',
       'Account, browsers-own',
       'roadmap\'s section, as roadmap "Roadmap"',
       'journal\'s section, as journal "Journal"',
       'gym\'s section, as gym "Gym"',
+      'SignedOutAiSection',
     ],
   });
 });

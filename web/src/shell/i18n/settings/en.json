@@ -160,7 +160,7 @@
   "shell.settings.accountPurpose": "Who you are here and how you sign in.",
   "shell.settings.accountPurposeSignedOut": "Sign in for your name, sessions and connected tools.",
   "shell.settings.ai": "AI & connections",
-  "shell.settings.aiPurpose": "{allowance, select, shown {Your AI allowance and the tools that reach your account.} other {The tools that reach your account.}}",
+  "shell.settings.aiPurpose": "{allowance, select, shown {Your AI allowance, the AI services Coach, Talk and Echoes use, and the tools that reach your account.} other {The AI services Coach, Talk and Echoes use, and the tools that reach your account.}}",
   "shell.settings.danger": "Danger",
   "shell.settings.dangerPurpose": "Closing your account. Export what you want first.",
   "shell.settings.lapsed": "Your session has ended — sign in again to make this change.",
@@ -170,5 +170,7 @@
   "shell.time.daysAgo": "{days}d ago",
   "shell.time.hoursAgo": "{hours}h ago",
   "shell.time.justNow": "just now",
-  "shell.time.minutesAgo": "{minutes}m ago"
+  "shell.time.minutesAgo": "{minutes}m ago",
+  "shell.settings.aiServices": "AI services",
+  "shell.settings.aiPurposeSignedOut": "The AI services Coach, Talk and Echoes use in this browser."
 }

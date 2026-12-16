@@ -160,7 +160,7 @@
   "shell.settings.accountPurpose": "Quién eres aquí y cómo inicias sesión.",
   "shell.settings.accountPurposeSignedOut": "Inicia sesión para tu nombre, tus sesiones y tus herramientas conectadas.",
   "shell.settings.ai": "IA y conexiones",
-  "shell.settings.aiPurpose": "{allowance, select, shown {Tu cupo de IA y las herramientas que llegan a tu cuenta.} other {Las herramientas que llegan a tu cuenta.}}",
+  "shell.settings.aiPurpose": "{allowance, select, shown {Tu cupo de IA, los servicios de IA que usan Coach, Talk y Ecos, y las herramientas que llegan a tu cuenta.} other {Los servicios de IA que usan Coach, Talk y Ecos, y las herramientas que llegan a tu cuenta.}}",
   "shell.settings.danger": "Peligro",
   "shell.settings.dangerPurpose": "Cerrar tu cuenta. Exporta antes lo que quieras conservar.",
   "shell.settings.lapsed": "Tu sesión terminó: vuelve a iniciar sesión para hacer este cambio.",
@@ -170,5 +170,7 @@
   "shell.time.daysAgo": "hace {days} d",
   "shell.time.hoursAgo": "hace {hours} h",
   "shell.time.justNow": "hace un momento",
-  "shell.time.minutesAgo": "hace {minutes} min"
+  "shell.time.minutesAgo": "hace {minutes} min",
+  "shell.settings.aiServices": "Servicios de IA",
+  "shell.settings.aiPurposeSignedOut": "Los servicios de IA que usan Coach, Talk y Ecos en este navegador."
 }

@@ -62,17 +62,18 @@ function allowance(name, fields = {}) {
   return { ...fixtures.allowances[name], ...fields };
 }
 
-// The section as drawn, its own parts opened; the tools' and the keys' groups, which read their own servers, left as they are.
+// The section as drawn, its own parts opened; the AI services', the tools' and the keys' groups, which read their own stores
+// and servers, left as they are.
 function expand(node) {
   if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map(expand);
   if (!React.isValidElement(node)) return node;
-  if (['ConnectedTools', 'ApiKeys'].includes(node.type?.name)) return node;
+  if (['AiServices', 'ConnectedTools', 'ApiKeys'].includes(node.type?.name)) return node;
   if (typeof node.type === 'function') return expand(node.type(node.props));
   return { ...node, props: { ...node.props, children: expand(node.props.children) } };
 }
 
-test('AI & connections draws no meter where this Windmill runs no AI, and its purpose names only the tools', async (t) => {
+test('AI & connections draws no meter where this Windmill runs no AI, and its purpose names the AI services and the tools', async (t) => {
   installHost(t, async () => assert.fail('the allowance is not asked'), { pass: { status: 404, body: null } });
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
   const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' } } });
@@ -80,8 +81,10 @@ test('AI & connections draws no meter where this Windmill runs no AI, and its pu
   await settle();
   const drawn = expand(view.tree);
   assert.equal(elementsOf(drawn).some((el) => el.props?.role === 'meter' || el.props?.className === 'wm-settings-group'), false);
-  assert.equal(textOf(drawn).includes('The tools that reach your account.'), true);
+  assert.equal(textOf(drawn).includes('The AI services Coach, Talk and Echoes use, and the tools that reach your account.'), true);
   assert.equal(textOf(drawn).includes('AI allowance'), false);
+  const held = React.Children.toArray(view.tree.props.children).map((child) => child.type?.name ?? child.type);
+  assert.deepEqual(held, ['AiServices', 'ConnectedTools', 'ApiKeys']);
   view.unmount();
 });
 
@@ -210,4 +213,67 @@ test('while the store retries a payment and the allowance shown is the free one,
     graceOnWindmillOneAllowance: `Until ${shortDayMonth(1793491200000)}. Hand editing and on-device search never spend it.`,
     graceOnHeldAllowance: resets,
   });
+});
+
+test('signed out, AI & connections holds the browser\'s AI services: a switch per feature, off until turned on, kept and told as it turns', async (t) => {
+  const host = installHost(t, async () => assert.fail('the allowance is not asked'));
+  const kept = new Map();
+  const realStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => kept.set(key, value),
+  } });
+  t.after(() => {
+    if (realStorage) Object.defineProperty(globalThis, 'localStorage', realStorage);
+    else delete globalThis.localStorage;
+  });
+
+  // The section with every part of the shell's opened inside the render, so the group's store is read there; the switch,
+  // the design system's, stays as it is handed.
+  const opened = (node) => {
+    if (node == null || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(opened);
+    if (!React.isValidElement(node)) return node;
+    if (node.type?.name === 'Switch') return node;
+    if (typeof node.type === 'function') return opened(node.type(node.props));
+    return { ...node, props: { ...node.props, children: opened(node.props.children) } };
+  };
+  const { SignedOutAiSection } = await loadScreen('shell/settings/AiSection.jsx');
+  const view = renderHook(t, () => opened(SignedOutAiSection()), { live: true });
+  const drawn = () => {
+    const elements = elementsOf(view.tree);
+    return {
+      purpose: textOf(elements.find((el) => el.type === 'header')),
+      group: textOf(elements.find((el) => el.props?.id === 'ai-services')),
+      rows: elements.filter((el) => el.props?.className === 'wm-settings-row').map((row) => {
+        const switched = elementsOf(row).find((el) => el.type?.name === 'Switch');
+        return `${textOf(row)} [${switched.props.checked ? 'on' : 'off'}, by ${switched.props.labelledBy}]`;
+      }),
+      privacy: elements.filter((el) => el.type === 'a').map((link) => `${textOf(link)} ${link.props.href}`),
+    };
+  };
+
+  assert.deepEqual(drawn(), {
+    purpose: 'AI & connectionsThe AI services Coach, Talk and Echoes use in this browser.',
+    group: 'AI services',
+    rows: [
+      'CoachChats and photos, with the roadmap, log or notes they’re about [off, by ai-services-coach]',
+      'TalkYour voice, as you speak [off, by ai-services-talk]',
+      'EchoesJournal pages, after you save [off, by ai-services-echoes]',
+    ],
+    privacy: ['Privacy policy /privacy.html#processors'],
+  });
+
+  const coach = elementsOf(view.tree).find((el) => el.props?.labelledBy === 'ai-services-coach');
+  coach.props.onChange(true);
+  host.flush();
+  await settle();
+
+  assert.deepEqual(drawn().rows, [
+    'CoachChats and photos, with the roadmap, log or notes they’re about [on, by ai-services-coach]',
+    'TalkYour voice, as you speak [off, by ai-services-talk]',
+    'EchoesJournal pages, after you save [off, by ai-services-echoes]',
+  ]);
+  assert.equal(JSON.parse(kept.get('windmill:ai-services')).answers.coach.answer, 'on');
+  assert.deepEqual(host.events, [{ name: 'ai_consent_changed', props: { feature: 'coach', to: 'on', where: 'settings' } }]);
 });
