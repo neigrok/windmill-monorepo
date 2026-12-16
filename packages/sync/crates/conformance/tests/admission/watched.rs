@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::future::{self, Future};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -15,20 +16,35 @@ use sync_server::ports::store::{
     RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks, ScopeRepository,
     SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
 };
+use tokio::sync::Notify;
 
-// What a test watches in the store: each call by name, an injected fault, and one held call.
+// What a test watches in the store: each call by name, an injected fault, one held call and one cut.
 #[derive(Default)]
 pub struct Watch {
     calls: Mutex<Vec<&'static str>>,
     fault: Mutex<Option<Injected>>,
     pause: Mutex<Option<Pause>>,
+    cut: Mutex<Option<Cut>>,
+    at_the_cut: Notify,
 }
 
+// A failure at every call by a name, at the next one by it, or at the k-th call of all since cleared. A
+// panic is at every call by its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Injected {
     Transient(&'static str),
+    TransientNth(usize),
     Fault(&'static str),
     FaultOnce(&'static str),
+    FaultNth(usize),
+    Panic(&'static str),
+}
+
+// Where work is cut off, by its store calls since cleared: before the k-th one, or once it has answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    Before(usize),
+    After(usize),
 }
 
 struct Pause {
@@ -71,29 +87,66 @@ impl Watch {
         tokio::time::timeout(Duration::from_secs(20), paused).await.unwrap();
     }
 
+    // Runs work as far as the cut and drops it there: its output, if it ends before it gets that far.
+    pub async fn cut_off<F: Future>(&self, cut: Cut, work: F) -> Option<F::Output> {
+        *self.cut.lock().unwrap_or_else(PoisonError::into_inner) = Some(cut);
+        let output = tokio::select! {
+            output = work => Some(output),
+            () = self.at_the_cut.notified() => None,
+        };
+
+        *self.cut.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        output
+    }
+
     async fn enter(&self, call: &'static str) -> Result<(), StoreFault> {
-        self.calls.lock().unwrap_or_else(PoisonError::into_inner).push(call);
+        let nth = {
+            let mut calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
+            calls.push(call);
+            calls.len()
+        };
         self.pass(call).await;
+        self.stop_at(Cut::Before(nth)).await;
 
         let injected = {
             let mut fault = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
             let once = matches!(*fault, Some(Injected::FaultOnce(at)) if at == call);
             if once { fault.take() } else { *fault }
         };
-        match injected {
-            Some(Injected::Transient(at)) if at == call => {
-                let report =
-                    AdapterReport::new("watched", &format!("a deadlock injected at {call}"));
-                Err(StoreFault::Transient(TransientCause::Deadlock(report)))
-            }
-            Some(Injected::Fault(at) | Injected::FaultOnce(at)) if at == call => {
-                let report =
-                    AdapterReport::new("watched", &format!("a timeout injected at {call}"));
-                Err(StoreFault::Fault(FaultCause::StatementTimeout(report)))
-            }
-            Some(Injected::Transient(_) | Injected::Fault(_) | Injected::FaultOnce(_)) | None => {
-                Ok(())
-            }
+        let (transient, hit) = match injected {
+            Some(Injected::Transient(at)) => (true, at == call),
+            Some(Injected::TransientNth(k)) => (true, k == nth),
+            Some(Injected::Fault(at) | Injected::FaultOnce(at)) => (false, at == call),
+            Some(Injected::FaultNth(k)) => (false, k == nth),
+            Some(Injected::Panic(at)) if at == call => panic!("a panic injected at {call}"),
+            Some(Injected::Panic(_)) => (false, false),
+            None => (false, false),
+        };
+        if !hit {
+            return Ok(());
+        }
+
+        if transient {
+            let report = AdapterReport::new("watched", &format!("a deadlock injected at {call}"));
+            return Err(StoreFault::Transient(TransientCause::Deadlock(report)));
+        }
+        let report = AdapterReport::new("watched", &format!("a timeout injected at {call}"));
+        Err(StoreFault::Fault(FaultCause::StatementTimeout(report)))
+    }
+
+    // What the call entered last has answered.
+    async fn leave<T>(&self, answered: T) -> T {
+        let nth = self.calls.lock().unwrap_or_else(PoisonError::into_inner).len();
+        self.stop_at(Cut::After(nth)).await;
+        answered
+    }
+
+    // Work that has come to its cut goes no further: whoever runs it drops it here.
+    async fn stop_at(&self, reached: Cut) {
+        let cut = *self.cut.lock().unwrap_or_else(PoisonError::into_inner);
+        if cut == Some(reached) {
+            self.at_the_cut.notify_one();
+            future::pending().await
         }
     }
 
@@ -142,7 +195,7 @@ impl<S: Store> Store for WatchedStore<S> {
 
     async fn write(&self) -> Result<Self::Write, StoreFault> {
         self.watch.enter("write").await?;
-        let transaction = self.store.write().await?;
+        let transaction = self.watch.leave(self.store.write().await).await?;
         Ok(WatchedWrite {
             transaction,
             watch: Arc::clone(&self.watch),
@@ -246,14 +299,14 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
 
     async fn commit(self, batch: Batch) -> Result<(), StoreFault> {
         self.watch.enter("commit").await?;
-        self.transaction.commit(batch).await?;
+        self.watch.leave(self.transaction.commit(batch).await).await?;
         self.watch.pass("committed").await;
         Ok(())
     }
 
     async fn rollback(self) -> Result<(), StoreFault> {
         self.watch.enter("rollback").await?;
-        self.transaction.rollback().await?;
+        self.watch.leave(self.transaction.rollback().await).await?;
         self.watch.pass("rolled back").await;
         Ok(())
     }
@@ -262,41 +315,41 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
 impl<R: MetaRepository> MetaRepository for Watched<'_, R> {
     async fn find_epoch(&mut self) -> Result<Epoch, StoreFault> {
         self.watch.enter("meta.find_epoch").await?;
-        self.repository.find_epoch().await
+        self.watch.leave(self.repository.find_epoch().await).await
     }
 }
 
 impl<R: ScopeRepository> ScopeRepository for Watched<'_, R> {
     async fn find(&mut self, keys: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {
         self.watch.enter("scopes.find").await?;
-        self.repository.find(keys).await
+        self.watch.leave(self.repository.find(keys).await).await
     }
 
     async fn lock(&mut self, locks: &ScopeLocks) -> Result<Vec<HeldScope>, StoreFault> {
         self.watch.enter("scopes.lock").await?;
-        self.repository.lock(locks).await
+        self.watch.leave(self.repository.lock(locks).await).await
     }
 
     async fn lock_governed(&mut self, trees: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {
         self.watch.enter("scopes.lock_governed").await?;
-        self.repository.lock_governed(trees).await
+        self.watch.leave(self.repository.lock_governed(trees).await).await
     }
 }
 
 impl<R: RowRepository> RowRepository for Watched<'_, R> {
     async fn lock(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
         self.watch.enter("rows.lock").await?;
-        self.repository.lock(rows).await
+        self.watch.leave(self.repository.lock(rows).await).await
     }
 
     async fn lock_ids(&mut self, keys: &[RecordKey]) -> Result<(), StoreFault> {
         self.watch.enter("rows.lock_ids").await?;
-        self.repository.lock_ids(keys).await
+        self.watch.leave(self.repository.lock_ids(keys).await).await
     }
 
     async fn find_holders(&mut self, keys: &[RecordKey]) -> Result<Vec<RowAddress>, StoreFault> {
         self.watch.enter("rows.find_holders").await?;
-        self.repository.find_holders(keys).await
+        self.watch.leave(self.repository.find_holders(keys).await).await
     }
 
     async fn find_max_serials(
@@ -304,7 +357,7 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
         groups: &[SerialGroup],
     ) -> Result<BTreeMap<SerialGroup, Serial>, StoreFault> {
         self.watch.enter("rows.find_max_serials").await?;
-        self.repository.find_max_serials(groups).await
+        self.watch.leave(self.repository.find_max_serials(groups).await).await
     }
 
     async fn find_children(
@@ -313,19 +366,19 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
         child_type: TypeId,
     ) -> Result<Vec<StoredRow>, StoreFault> {
         self.watch.enter("rows.find_children").await?;
-        self.repository.find_children(parents, child_type).await
+        self.watch.leave(self.repository.find_children(parents, child_type).await).await
     }
 
     async fn find_alive(&mut self, scope: &ScopeKey) -> Result<Vec<StoredRow>, StoreFault> {
         self.watch.enter("rows.find_alive").await?;
-        self.repository.find_alive(scope).await
+        self.watch.leave(self.repository.find_alive(scope).await).await
     }
 }
 
 impl<R: RevisionRepository> RevisionRepository for Watched<'_, R> {
     async fn find(&mut self, keys: &[RevisionKey]) -> Result<Vec<Revision>, StoreFault> {
         self.watch.enter("revisions.find").await?;
-        self.repository.find(keys).await
+        self.watch.leave(self.repository.find(keys).await).await
     }
 }
 
@@ -336,26 +389,26 @@ impl<R: ReplicaRepository> ReplicaRepository for Watched<'_, R> {
         account: &AccountId,
     ) -> Result<Bound, StoreFault> {
         self.watch.enter("replicas.bind").await?;
-        self.repository.bind(replica, account).await
+        self.watch.leave(self.repository.bind(replica, account).await).await
     }
 
     async fn lock(&mut self, replica: &ReplicaId) -> Result<Option<Replica>, StoreFault> {
         self.watch.enter("replicas.lock").await?;
-        self.repository.lock(replica).await
+        self.watch.leave(self.repository.lock(replica).await).await
     }
 }
 
 impl<R: ResultRepository> ResultRepository for Watched<'_, R> {
     async fn find(&mut self, keys: &[ResultKey]) -> Result<Vec<StoredResult>, StoreFault> {
         self.watch.enter("results.find").await?;
-        self.repository.find(keys).await
+        self.watch.leave(self.repository.find(keys).await).await
     }
 }
 
 impl<R: RequestRepository> RequestRepository for Watched<'_, R> {
     async fn lock(&mut self, key: &RequestKey) -> Result<Option<Request>, StoreFault> {
         self.watch.enter("requests.lock").await?;
-        self.repository.lock(key).await
+        self.watch.leave(self.repository.lock(key).await).await
     }
 }
 
@@ -366,7 +419,7 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
         called: &str,
     ) -> Result<Option<Box<str>>, StoreFault> {
         self.watch.enter("product.find_receipt").await?;
-        self.transaction.find_receipt(scope, called).await
+        self.watch.leave(self.transaction.find_receipt(scope, called).await).await
     }
 
     async fn find_copy(
@@ -375,7 +428,7 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
         dst: &str,
     ) -> Result<Option<Box<str>>, StoreFault> {
         self.watch.enter("product.find_copy").await?;
-        self.transaction.find_copy(scope, dst).await
+        self.watch.leave(self.transaction.find_copy(scope, dst).await).await
     }
 
     async fn find_branch(
@@ -384,12 +437,12 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
         child: &str,
     ) -> Result<Option<Branch>, StoreFault> {
         self.watch.enter("product.find_branch").await?;
-        self.transaction.find_branch(scope, child).await
+        self.watch.leave(self.transaction.find_branch(scope, child).await).await
     }
 
     async fn find_open_run(&mut self, scope: &ScopeKey) -> Result<Option<RecordId>, StoreFault> {
         self.watch.enter("product.find_open_run").await?;
-        self.transaction.find_open_run(scope).await
+        self.watch.leave(self.transaction.find_open_run(scope).await).await
     }
 
     async fn find_runs_started_by(
@@ -398,7 +451,7 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
         at: EpochMs,
     ) -> Result<Vec<RecordId>, StoreFault> {
         self.watch.enter("product.find_runs_started_by").await?;
-        self.transaction.find_runs_started_by(scope, at).await
+        self.watch.leave(self.transaction.find_runs_started_by(scope, at).await).await
     }
 
     async fn find_by_value(
@@ -408,11 +461,11 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
         value: &Canonical,
     ) -> Result<Option<RecordId>, StoreFault> {
         self.watch.enter("product.find_by_value").await?;
-        self.transaction.find_by_value(scope, type_name, value).await
+        self.watch.leave(self.transaction.find_by_value(scope, type_name, value).await).await
     }
 
     async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {
         self.watch.enter("product.write").await?;
-        self.transaction.write(writes).await
+        self.watch.leave(self.transaction.write(writes).await).await
     }
 }

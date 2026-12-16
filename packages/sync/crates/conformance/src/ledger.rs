@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
-use crate::corpus::{Corpus, CorpusFile};
+use crate::corpus::Corpus;
 use crate::errors::CorpusError;
 use crate::findings::Finding;
-use crate::names::{CorpusPath, EntryName};
+use crate::names::CorpusPath;
 use crate::roles::{Role, RoleTable};
 use crate::runner::Runner;
 
@@ -28,53 +28,11 @@ impl Standing {
 pub enum Node {
     Admission,
     Restore,
-    Push,
     DoorsLive,
 }
 
-// A claimed file's vector a later node brings, named with what it waits for so nothing else hides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PendingVector {
-    path: &'static str,
-    entry: &'static str,
-    node: Node,
-    reason: &'static str,
-}
-
-impl PendingVector {
-    pub const fn new(
-        path: &'static str,
-        entry: &'static str,
-        node: Node,
-        reason: &'static str,
-    ) -> Self {
-        Self {
-            path,
-            entry,
-            node,
-            reason,
-        }
-    }
-
-    pub fn path(&self) -> &'static str {
-        self.path
-    }
-
-    pub fn entry(&self) -> &'static str {
-        self.entry
-    }
-
-    pub fn node(&self) -> Node {
-        self.node
-    }
-
-    pub fn reason(&self) -> &'static str {
-        self.reason
-    }
-}
-
 pub const LEDGER: Ledger = {
-    use Node::{DoorsLive, Push, Restore};
+    use Node::{DoorsLive, Restore};
     use Standing::{Claimed, Client, Pending, Product};
 
     Ledger::new(&[
@@ -109,7 +67,10 @@ pub const LEDGER: Ledger = {
         ("digest/row.json", Claimed(Runner::DigestRow)),
         ("digest/scope.json", Claimed(Runner::DigestScope)),
         ("envelope/bodies.json", Claimed(Runner::EnvelopeBodies)),
-        ("envelope/credentials.json", Claimed(Runner::EnvelopeCredentials)),
+        (
+            "envelope/credentials.json",
+            Claimed(Runner::EnvelopeCredentials),
+        ),
         ("envelope/versions.json", Claimed(Runner::EnvelopeVersions)),
         ("fracindex/between.json", Client),
         ("fracindex/drop.json", Client),
@@ -141,18 +102,18 @@ pub const LEDGER: Ledger = {
         ("machine/intent.json", Client),
         ("machine/replica.json", Client),
         ("machine/scope.json", Claimed(Runner::MachineScope)),
-        ("protocol/hello.jsonl", Pending(Push)),
-        ("protocol/join.jsonl", Pending(Push)),
+        ("protocol/hello.jsonl", Claimed(Runner::Protocol)),
+        ("protocol/join.jsonl", Claimed(Runner::Protocol)),
         ("protocol/live.jsonl", Pending(DoorsLive)),
-        ("protocol/pull.jsonl", Pending(Push)),
-        ("protocol/push.jsonl", Pending(Push)),
-        ("protocol/skew.jsonl", Pending(Push)),
-        ("protocol/whole.jsonl", Pending(Push)),
+        ("protocol/pull.jsonl", Claimed(Runner::Protocol)),
+        ("protocol/push.jsonl", Claimed(Runner::Protocol)),
+        ("protocol/skew.jsonl", Claimed(Runner::Protocol)),
+        ("protocol/whole.jsonl", Claimed(Runner::Protocol)),
         ("pull/hello.json", Claimed(Runner::PullHello)),
         ("pull/pages.json", Client),
         ("pull/serve.json", Claimed(Runner::PullServe)),
         ("push/conform.json", Client),
-        ("push/serve.json", Pending(Push)),
+        ("push/serve.json", Claimed(Runner::PushServe)),
         ("refs/traversal.json", Client),
         ("refusal/base-unknown.json", Client),
         ("refusal/fold.json", Client),
@@ -181,34 +142,15 @@ pub const LEDGER: Ledger = {
         ("write/references.json", Client),
         ("write/scoped-predictions.json", Client),
     ])
-    .with_pending(&[
-        PendingVector::new(
-            "pull/serve.json",
-            "beforePull: probe.tick ends a run started TICK_AFTER_MS ago before the page, and leaves a fresh one open",
-            Push,
-            "a pull runs probe.tick before its page once the push node binds commands to beforePull",
-        ),
-    ])
 };
 
 pub struct Ledger {
     entries: &'static [(&'static str, Standing)],
-    pending: &'static [PendingVector],
 }
 
 impl Ledger {
     pub const fn new(entries: &'static [(&'static str, Standing)]) -> Self {
-        Self {
-            entries,
-            pending: &[],
-        }
-    }
-
-    pub const fn with_pending(self, pending: &'static [PendingVector]) -> Self {
-        Self {
-            entries: self.entries,
-            pending,
-        }
+        Self { entries }
     }
 
     pub fn audit(&self, corpus: &Corpus) -> Result<Vec<Finding>, CorpusError> {
@@ -229,65 +171,10 @@ impl Ledger {
 
             let file = corpus.read(corpus_path)?;
             let run = runner.run(&file)?;
-            let run_findings = run.findings(&file)?;
-            findings.extend(self.excuse(&file, run_findings)?);
+            findings.extend(run.findings(&file)?);
         }
 
         Ok(findings)
-    }
-
-    // A claimed file's findings without its pending vectors'; one passing or absent is a finding.
-    pub fn excuse(
-        &self,
-        file: &CorpusFile,
-        findings: Vec<Finding>,
-    ) -> Result<Vec<Finding>, CorpusError> {
-        let pending: Vec<&PendingVector> =
-            self.pending.iter().filter(|pending| pending.path == file.path().as_str()).collect();
-        let is_pending =
-            |entry: &EntryName| pending.iter().any(|pending| pending.entry == entry.as_str());
-
-        let mut kept = Vec::new();
-        let mut failing = BTreeSet::new();
-        for finding in findings {
-            match &finding {
-                Finding::Mismatch { entry, .. } | Finding::Unanswered { entry, .. }
-                    if is_pending(entry) =>
-                {
-                    failing.insert(entry.clone());
-                }
-                Finding::Unlisted { .. }
-                | Finding::Vanished { .. }
-                | Finding::Repeated { .. }
-                | Finding::UnclearRole { .. }
-                | Finding::OutOfRole { .. }
-                | Finding::Unanswered { .. }
-                | Finding::AnsweredTwice { .. }
-                | Finding::NotInFile { .. }
-                | Finding::Mismatch { .. }
-                | Finding::PendingPasses { .. } => kept.push(finding),
-            }
-        }
-
-        let expectations = file.expectations()?;
-        for pending in pending {
-            let entry = EntryName::new(pending.entry);
-            if !expectations.contains_key(&entry) {
-                kept.push(Finding::NotInFile {
-                    path: file.path().clone(),
-                    entry,
-                });
-                continue;
-            }
-            if !failing.contains(&entry) {
-                kept.push(Finding::PendingPasses {
-                    path: file.path().clone(),
-                    entry,
-                    node: pending.node,
-                });
-            }
-        }
-        Ok(kept)
     }
 
     pub fn reconcile(&self, files: &[CorpusPath], roles: &RoleTable) -> Vec<Finding> {

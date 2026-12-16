@@ -68,6 +68,13 @@ impl Admitted {
         }
     }
 
+    pub fn into_json(self) -> Json {
+        match self {
+            Self::Answered(result) => result.to_json(),
+            Self::Stored(result) => result,
+        }
+    }
+
     pub fn is_refused(&self) -> bool {
         match self {
             Self::Answered(IntentResult::Refused(_)) => true,

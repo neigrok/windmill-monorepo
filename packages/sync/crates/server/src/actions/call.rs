@@ -7,7 +7,7 @@ use crate::admission::requests::{CallPart, CallRequest, Lookup};
 use crate::admission::result::{Admitted, IntentResult, Outcome};
 use crate::admission::sender::{Admission, Sender};
 use crate::engine::Engine;
-use crate::errors::CallError;
+use crate::errors::{CallError, Panic};
 use crate::ports::call::CallAdmits;
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
@@ -128,7 +128,7 @@ where
             transaction.commit(batch).await
         };
 
-        if let Err(fault) = finished.await {
+        if let Err(fault) = Panic::catch(finished).await {
             let code = result.code();
             tracing::error!(tool, code, %fault, "a call's last transaction failed; its result stands");
         }

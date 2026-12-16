@@ -22,7 +22,7 @@ use sync_server::runtimes::InlineRuntime;
 
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::CorpusError;
-use crate::families::cut_store::{CutStore, Cuts};
+use crate::families::cut_store::{Cut, CutStore, Cuts};
 use crate::names::EntryName;
 
 // `admit/requests.json`: the vector's calls in order over one seeded memory store, `{results, state}`.
@@ -82,9 +82,20 @@ impl<'v> CallVector<'v> {
         let first = InOrder::new(FixedIntent::new(first));
         let admits = later.iter().map(FixedIntent::new).fold(first, InOrder::then);
 
-        let part =
-            |name: &str| call.get(name).and_then(Json::as_number).and_then(Number::safe_count);
-        let cuts = Cuts::new(part("crashAfter"), part("transientAt"), part("faultAt"));
+        let mut cuts = Cuts::new();
+        for (name, cut) in [
+            ("crashAfter", Cut::Crash),
+            ("transientAt", Cut::Transient),
+            ("faultAt", Cut::Fault),
+        ] {
+            let Some(part) = call.get(name) else {
+                continue;
+            };
+            let Some(k) = part.as_number().and_then(Number::safe_count) else {
+                return Err(file.malformed(vector, "a call is cut at no part"));
+            };
+            cuts = cuts.with_cut(k, cut);
+        }
 
         Ok(Self {
             caller,
@@ -116,7 +127,7 @@ impl<'v> CallVector<'v> {
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
         let clock = EngineClock::new(*seeded.clock(), Arc::clone(&wall) as Arc<dyn Clock>);
         let engine = Engine::new(
-            CutStore::new(seeded.into_store()),
+            CutStore::new(seeded.into_store(), Arc::clone(&wall)),
             probe.into_binding(),
             clock,
             Gates::new(Arc::new(MemoryKeyHash::new())),
@@ -129,7 +140,7 @@ impl<'v> CallVector<'v> {
         let mut results = Vec::with_capacity(calls.len());
         for call in calls {
             wall.set(call.server_now);
-            engine.store().cut(call.cuts);
+            engine.store().cut(call.cuts.clone());
 
             let called = engine.call(
                 &call.caller,

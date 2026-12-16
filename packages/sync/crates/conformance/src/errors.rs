@@ -49,6 +49,11 @@ pub enum CorpusError {
         vector: EntryName,
         reason: &'static str,
     },
+    MalformedLine {
+        path: CorpusPath,
+        line: usize,
+        reason: &'static str,
+    },
     RefusedRegistry {
         path: CorpusPath,
         vector: EntryName,
@@ -141,6 +146,9 @@ impl fmt::Display for CorpusError {
                     path.as_str(),
                     vector.as_str()
                 )
+            }
+            Self::MalformedLine { path, line, reason } => {
+                write!(formatter, "{} line {line}: {reason}", path.as_str())
             }
             Self::RefusedRegistry {
                 path,

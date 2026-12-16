@@ -1527,7 +1527,8 @@ scope's started at C.6's counts. Only step 13 changes them. The cap check reads 
   serialization failure, deadlock, contention past `ADMISSION_ATTEMPTS` (§6.1 step 3.1) or shutdown.
   Roll back, record nothing, stop the request, and return the results so far with
   `retry {n, retryAfterMs: 1000}`. A transient failure before the push takes its first intent, in
-  the bind (§6.2 step 3) included, answers `503 unavailable` with `retryAfterMs: 1000` instead.
+  the bind (§6.2 step 3) included, answers `503 unavailable` with `retryAfterMs: 1000` instead. A fault
+  there answers the same, since no intent has been taken to count it for.
 - **Fault:** any other exception, including `statement_timeout`.
   1. Roll back.
   2. In a new transaction that locks the replica row and re-checks it as §6.1 step 3.3 does, upsert

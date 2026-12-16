@@ -19,6 +19,11 @@ impl EntryName {
         Self(name.into())
     }
 
+    // A member of a script's line, counted from one.
+    pub fn line(line: usize, member: &str) -> Self {
+        Self(format!("line {line} {member}"))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

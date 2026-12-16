@@ -4,17 +4,18 @@ use std::sync::Arc;
 use sqlx::PgPool;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TreeId};
+use sync_core::digest::PayloadDigest;
+use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
-use sync_core::seq::Seq;
+use sync_core::seq::{IntentNumber, Seq};
 use sync_postgres::store::PgStore;
 use sync_server::ports::store::{
-    Batch, BootPosition, ReadTransaction, Revision, RevisionKey, RevisionRepository, RowAddress,
-    RowRepository, RowWrite, ScopeHead, ScopeRepository, SerialGroup, Store, TextField,
-    WriteTransaction,
+    Batch, BootPosition, ReadTransaction, Replica, ReplicaRepository, ResultKey, Revision,
+    RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite, ScopeHead,
+    ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, with_store};
@@ -96,6 +97,67 @@ async fn hello_boot_and_alive_reads_walk_only_the_rows_they_answer_beside_few_la
     ];
     assert_eq!(beside_few_large, only_their_answers);
     assert_eq!(beside_thousands_small, only_their_answers);
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_pushs_bind_and_prune_read_their_replica_alone_among_thousands_of_stored_results() {
+    with_store("stored_results", async |store, pool| {
+        let john = AccountId::new("John Doe").unwrap();
+        let phone = |n: u64| ReplicaId::new(&format!("rp_{n:032x}")).unwrap();
+        let result = |replica: u64, n: u64| {
+            let key = ResultKey::new(phone(replica), IntentNumber::new(n).unwrap());
+            StoredResult::new(
+                key,
+                PayloadDigest::new(&Canonical::new(&Json::Null)),
+                Some(Json::Null),
+                0,
+            )
+        };
+
+        let mut batch = Batch::new();
+        for replica in 1..=2000 {
+            let last_n = IntentNumber::new(2).unwrap();
+            batch.put_replica(Replica::new(phone(replica), john.clone()).with_last_n(last_n));
+            batch.put_result(result(replica, 1));
+            batch.put_result(result(replica, 2));
+        }
+        let last_n = IntentNumber::new(2000).unwrap();
+        batch.put_replica(Replica::new(phone(7), john.clone()).with_last_n(last_n));
+        for n in 3..=2000 {
+            batch.put_result(result(7, n));
+        }
+        store.write().await.unwrap().commit(batch).await.unwrap();
+        sqlx::query("analyze").execute(&pool).await.unwrap();
+
+        let tables = ["replicas", "results"];
+        let mut write = store.write().await.unwrap();
+        let mut reads = Vec::new();
+
+        let before = IndexReads::new(write.connection(), "sync", &tables).await;
+        let bound = write.replicas().bind(&phone(7), &john).await.unwrap();
+        let after = IndexReads::new(write.connection(), "sync", &tables).await;
+        let read = after.since(&before);
+        let last_n = bound.replica().last_n().get();
+        reads.push(format!("bind of a replica at {last_n}: {read}"));
+
+        let before = IndexReads::new(write.connection(), "sync", &tables).await;
+        let mut batch = Batch::new();
+        batch.prune_results(phone(7), IntentNumber::new(3).unwrap());
+        write.results().write(&batch).await.unwrap();
+        let after = IndexReads::new(write.connection(), "sync", &tables).await;
+        let read = after.since(&before);
+        reads.push(format!("prune of three results of 2000: {read}"));
+
+        assert_eq!(
+            reads,
+            [
+                "bind of a replica at 2000: replicas 2",
+                "prune of three results of 2000: results 3",
+            ]
+        );
+    })
+    .await;
 }
 
 // John's 20 cards and a board among 2000 dead boards and 2000 spent cards, beside other scopes of

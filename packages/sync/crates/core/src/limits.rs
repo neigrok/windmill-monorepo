@@ -36,6 +36,7 @@ pub const LEAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 pub const SIGNOUT_FLUSH: Duration = Duration::from_millis(5_000);
 pub const MAX_SKEW: Duration = Duration::from_millis(300_000);
 pub const K_POISON: usize = 3;
+pub const TRANSIENT_RETRY: Duration = Duration::from_millis(1_000);
 pub const LOCK_TIMEOUT: Duration = Duration::from_millis(2_000);
 pub const BACKOFF_BASE: Duration = Duration::from_millis(1_000);
 pub const BACKOFF_CEILING: Duration = Duration::from_millis(300_000);

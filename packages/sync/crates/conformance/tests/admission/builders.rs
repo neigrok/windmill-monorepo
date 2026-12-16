@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
@@ -669,6 +670,7 @@ async fn two_processes_build_one_after_the_other_under_the_scope_lock() {
         let unwatched = Arc::new(Watch::default());
         let second = ProbeEngine::beside(
             options,
+            PgPoolOptions::new(),
             EpochMs::new(1_000_001).unwrap(),
             &unwatched,
             ProbeBinding::new().unwrap().into_binding(),

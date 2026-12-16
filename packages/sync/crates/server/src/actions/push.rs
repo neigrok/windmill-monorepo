@@ -1,0 +1,291 @@
+use std::time::Duration;
+
+use sync_core::clock::EpochMs;
+use sync_core::id::{AccountId, ReplicaId};
+use sync_core::limits::{ByteCount, PUSH_MAX_BYTES, PUSH_MAX_INTENTS, PUSH_WORK};
+use sync_core::seq::IntentNumber;
+
+use crate::engine::Engine;
+use crate::envelope::{Answer, Envelope, ErrorCode, Received};
+use crate::errors::{ActionFault, Panic, StoreFault};
+use crate::ports::principal::{Credentials, Principal, Session, SessionReplicas};
+use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
+use crate::ports::runtime::Runtime;
+use crate::ports::store::{
+    Batch, Bound, ReadTransaction, Replica, ReplicaRepository, ResultKey, ResultRepository, Store,
+    WriteTransaction,
+};
+use crate::push::{PushAnswer, PushIntent, PushRequest, Retry};
+
+// The bounds on a push, each its constant unless a corpus vector shrinks it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PushLimits {
+    max_bytes: ByteCount,
+    max_intents: usize,
+    work: Duration,
+}
+
+impl PushLimits {
+    pub fn new() -> Self {
+        Self {
+            max_bytes: PUSH_MAX_BYTES,
+            max_intents: PUSH_MAX_INTENTS,
+            work: PUSH_WORK,
+        }
+    }
+
+    pub fn with_max_bytes(self, max_bytes: ByteCount) -> Self {
+        Self { max_bytes, ..self }
+    }
+
+    pub fn with_max_intents(self, max_intents: usize) -> Self {
+        Self {
+            max_intents,
+            ..self
+        }
+    }
+
+    pub fn max_bytes(&self) -> ByteCount {
+        self.max_bytes
+    }
+
+    pub fn max_intents(&self) -> usize {
+        self.max_intents
+    }
+
+    // Whether a push received at `server_now` has worked its whole bound by `now`.
+    pub fn is_spent(&self, server_now: EpochMs, now: EpochMs) -> bool {
+        now >= server_now.after(self.work)
+    }
+}
+
+impl Default for PushLimits {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// `POST /v1/sync/push`: a replica's intents, each admitted in a transaction of its own, in ascending `n`.
+pub struct Push<'a, E, C, V> {
+    engine: &'a E,
+    credentials: &'a C,
+    session_replicas: &'a V,
+    limits: PushLimits,
+}
+
+impl<'a, S, R, C, E, P, Rt, Cr, V> Push<'a, Engine<S, R, C, E, P, Rt>, Cr, V>
+where
+    S: Store,
+    R: Rules<S::Write>,
+    C: Commands<S::Write>,
+    E: Elsewhere<S::Write>,
+    P: Projection<S::Write>,
+    Rt: Runtime,
+    Cr: Credentials,
+    V: SessionReplicas,
+{
+    pub fn new(
+        engine: &'a Engine<S, R, C, E, P, Rt>,
+        credentials: &'a Cr,
+        session_replicas: &'a V,
+        limits: PushLimits,
+    ) -> Self {
+        Self {
+            engine,
+            credentials,
+            session_replicas,
+            limits,
+        }
+    }
+
+    // engine.md §6.2: the envelope's checks in order, the replica bound, its intents taken, and, once
+    // they are answered, the results its replica acknowledged pruned and its session's replica kept.
+    pub async fn run(
+        &self,
+        received: &Received<'_>,
+        server_now: EpochMs,
+    ) -> Result<Answer, ActionFault> {
+        let registry = self.engine.store().registry();
+        let envelope = received.envelope(registry, self.credentials).await?;
+        let epoch = self.engine.store().read().await?.find_epoch().await?;
+
+        let session = match envelope {
+            Envelope::Served(Principal::Account(session)) => session,
+            Envelope::Served(Principal::Anonymous) => {
+                return Ok(Answer::refused(
+                    ErrorCode::Unauthenticated,
+                    &epoch,
+                    server_now,
+                ));
+            }
+            Envelope::Refused(code) => return Ok(Answer::refused(code, &epoch, server_now)),
+        };
+        let served = session.account();
+        let refused = |code| Ok(Answer::error(code, Some(served), &epoch, server_now));
+
+        if received.body().len() > self.limits.max_bytes().get() {
+            return refused(ErrorCode::RequestTooLarge);
+        }
+        let request = match PushRequest::new(received.body(), self.limits.max_intents()) {
+            Ok(request) => request,
+            Err(error) => {
+                tracing::info!(%error, "a push body is refused");
+                return refused(ErrorCode::from(error));
+            }
+        };
+        if request.account() != served.as_str() {
+            tracing::warn!("a push is refused: it names another account than it is served as");
+            return refused(ErrorCode::AccountMismatch);
+        }
+
+        let bound = match self.bind(served, request.replica()).await {
+            Ok(bound) => bound,
+            Err(fault @ StoreFault::Transient(_)) => {
+                tracing::warn!(%fault, "a push took no intent: binding its replica failed");
+                return refused(ErrorCode::Unavailable);
+            }
+            Err(fault @ StoreFault::Fault(_)) => {
+                tracing::error!(%fault, "a push took no intent: binding its replica failed");
+                return refused(ErrorCode::Unavailable);
+            }
+        };
+        if let Err(error) = bound.replica().check_account(served) {
+            tracing::warn!(%error, "a push is refused");
+            return refused(ErrorCode::ReplicaForeign);
+        }
+
+        let answer = match self.take(&request, bound.replica(), server_now).await {
+            Ok(answer) => answer,
+            Err(conflict) => {
+                if bound.inserted() {
+                    self.unbind(bound.replica()).await;
+                }
+                return refused(conflict);
+            }
+        };
+
+        self.prune(answer.replica(), request.ack_through()).await;
+        self.record(&session, request.replica()).await;
+        Ok(Answer::ok(answer.body(&epoch, server_now)))
+    }
+
+    // Steps 4 and 5: the batch's turns admitted in ascending `n`, each against `last_n` as its own
+    // admission reads it, until one has no answer or the work bound is spent. The replica goes on from
+    // the first intent the push leaves, unless a gap stands before it.
+    async fn take(
+        &self,
+        request: &PushRequest,
+        bound: &Replica,
+        server_now: EpochMs,
+    ) -> Result<PushAnswer, ErrorCode> {
+        let (batch, left) = request.split_batch(self.engine.store().registry());
+        let mut left = left.map(PushIntent::n);
+
+        let mut answer = PushAnswer::new(bound.clone());
+        let mut has_admitted = false;
+        for turn in batch.turns() {
+            if has_admitted && self.limits.is_spent(server_now, self.engine.clock().server_now()) {
+                left = Some(turn.n());
+                break;
+            }
+
+            let admitted = self.engine.admit(
+                bound.account(),
+                bound.id(),
+                turn.n(),
+                turn.intent(),
+                server_now,
+            );
+            let admitted = match admitted.await {
+                Ok(admitted) => admitted,
+                Err(error) => return answer.stopped(turn.n(), &error),
+            };
+            has_admitted |= !admitted.is_stored();
+            answer = answer.answered(turn, admitted)?;
+        }
+
+        let Some(n) = left else {
+            return Ok(answer);
+        };
+        let locked = match self.lock(bound).await {
+            Ok(locked) => locked,
+            Err(fault) => {
+                tracing::warn!(n = n.get(), %fault, "a push did not read whether an intent it left is next");
+                return Ok(answer.with_retry(Retry::later(n)));
+            }
+        };
+        match locked.check_account(bound.account()).and_then(|()| locked.check_turn(n)) {
+            Ok(()) => Ok(answer.left(n, locked.last_n())),
+            Err(error) => answer.stopped(n, &error),
+        }
+    }
+
+    // Step 3 in a transaction of its own: the replica as its lock reads it, inserted when it is absent.
+    async fn bind(&self, account: &AccountId, replica: &ReplicaId) -> Result<Bound, StoreFault> {
+        let mut transaction = self.engine.store().write().await?;
+        let bound = transaction.replicas().bind(replica, account).await?;
+        transaction.commit(Batch::new()).await?;
+        Ok(bound)
+    }
+
+    // The replica as its lock reads it by now. One whose binding is gone stands as it did before a push
+    // bound it: the next admission binds it to this account again.
+    async fn lock(&self, bound: &Replica) -> Result<Replica, StoreFault> {
+        let mut transaction = self.engine.store().write().await?;
+        let locked = transaction.replicas().lock(bound.id()).await?;
+        transaction.rollback().await?;
+
+        Ok(locked.unwrap_or_else(|| Replica::new(*bound.id(), bound.account().clone())))
+    }
+
+    // A binding this push inserted goes with its `409`, under its lock, while no intent was admitted or
+    // counted under it. One that stays by a failure serves its account's next push.
+    async fn unbind(&self, bound: &Replica) {
+        let unbound = async {
+            let mut transaction = self.engine.store().write().await?;
+            let locked = transaction.replicas().lock(bound.id()).await?;
+            if locked.as_ref() != Some(bound) {
+                return transaction.rollback().await;
+            }
+            let first = ResultKey::new(*bound.id(), IntentNumber::FIRST);
+            let counted = transaction.results().find(&[first]).await?;
+            if !counted.is_empty() {
+                return transaction.rollback().await;
+            }
+
+            let mut batch = Batch::new();
+            batch.drop_replica(*bound.id());
+            transaction.commit(batch).await
+        };
+
+        if let Err(fault) = Panic::catch(unbound).await {
+            tracing::warn!(%fault, "a refused push's binding stays: taking it back failed");
+        }
+    }
+
+    // Step 6: the results the replica holds by now, in one statement however many there are.
+    async fn prune(&self, replica: &Replica, ack_through: IntentNumber) {
+        let acknowledged = ack_through.min(replica.last_n());
+        if acknowledged == IntentNumber::ZERO {
+            return;
+        }
+
+        let pruned = async {
+            let transaction = self.engine.store().write().await?;
+            let mut batch = Batch::new();
+            batch.prune_results(*replica.id(), acknowledged);
+            transaction.commit(batch).await
+        };
+        if let Err(fault) = Panic::catch(pruned).await {
+            tracing::warn!(%fault, "a push's acknowledged results stay: pruning them failed");
+        }
+    }
+
+    // Step 7.
+    async fn record(&self, session: &Session, replica: &ReplicaId) {
+        let recorded = async { self.session_replicas.record(session.id(), replica).await };
+        if let Err(fault) = Panic::catch(recorded).await {
+            tracing::warn!(%fault, "a push's session does not name its replica");
+        }
+    }
+}

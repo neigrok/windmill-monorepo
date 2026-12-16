@@ -29,7 +29,9 @@ use crate::admission::serial;
 use crate::admission::shape::{self, Intent};
 use crate::admission::working::{ScopedEffects, Working};
 use crate::engine::Engine;
-use crate::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFault, TransientCause};
+use crate::errors::{
+    AdmitError, FaultCause, FaultCount, Panic, RuleError, StoreFault, TransientCause,
+};
 use crate::ports::call::{Built, FixedIntent, IntentBuilder};
 use crate::ports::product::{Commands, Declared, Elsewhere, Projection, Rules};
 use crate::ports::publisher::Frame;
@@ -73,9 +75,21 @@ impl From<StoreFault> for Stop {
     }
 }
 
+impl From<Panic> for Stop {
+    fn from(panic: Panic) -> Self {
+        Self::Store(StoreFault::from(panic))
+    }
+}
+
 impl From<Refusal> for Stop {
     fn from(refusal: Refusal) -> Self {
         Self::Refused(refusal)
+    }
+}
+
+impl From<AdmitError> for Stop {
+    fn from(error: AdmitError) -> Self {
+        Self::Rejected(error)
     }
 }
 
@@ -122,22 +136,28 @@ where
         }
     }
 
-    // One admission from either sender: what its builder opens through steps 1 and 2, then its attempts.
+    // One admission from either sender: the intent its builder opens, through steps 1 and 2, then its
+    // attempts. A panic is caught around the opening and around each transaction, where it is a fault
+    // (§6.6) like any other: an attempt's is counted under the gates the attempt held.
     pub async fn admit_built<B: IntentBuilder<S::Write>>(
         &self,
         admission: &Admission<'_>,
         builder: &B,
     ) -> Result<Outcome, AdmitError> {
-        let opened = shape::open(
-            self.binding().registry(),
-            admission.caller(),
-            admission.origin(),
-            &builder.initial(),
-            admission.server_now(),
-        );
-        let intent = match opened {
-            Ok(intent) => admission.signed(intent),
-            Err(refusal) => return self.refuse(admission, refusal).await,
+        let opened = Panic::catch(async {
+            let opened = shape::open(
+                self.binding().registry(),
+                admission.caller(),
+                admission.origin(),
+                &builder.initial(),
+                admission.server_now(),
+            );
+            Ok::<_, StoreFault>(opened)
+        });
+        let intent = match opened.await {
+            Ok(Ok(intent)) => admission.signed(intent),
+            Ok(Err(refusal)) => return self.refuse(admission, refusal).await,
+            Err(fault) => return self.count_fault(admission, fault).await,
         };
 
         let mut owners = BTreeSet::from([admission.caller().clone()]);
@@ -146,8 +166,8 @@ where
             let held = self.gates().hold(&owners, intent.scope()).await;
             let mut held = held.map_err(AdmitError::Transient)?;
 
-            let attempted = self.attempt(admission, builder, intent.clone(), &mut held).await;
-            let contention = match attempted {
+            let attempted = self.attempt(admission, builder, intent.clone(), &mut held);
+            let contention = match Panic::catch(attempted).await {
                 Ok(result) => return Ok(Outcome::Intent(Admitted::Answered(result))),
                 Err(Stop::Refused(refusal)) => return self.refuse(admission, refusal).await,
                 Err(Stop::Store(fault)) => return self.count_fault(admission, fault).await,
@@ -168,7 +188,8 @@ where
         }
     }
 
-    // One attempt under its gates: one transaction, committed at step 17 or rolled back at a stop.
+    // One attempt under its gates: one transaction, rolled back at a stop, or committed at step 17 and its
+    // frames published. The commit admits the intent, so a publisher that panics changes no answer.
     async fn attempt<B: IntentBuilder<S::Write>>(
         &self,
         admission: &Admission<'_>,
@@ -188,7 +209,14 @@ where
         };
 
         transaction.commit(batch).await?;
-        self.publisher().publish(&frames);
+
+        let published = Panic::catch(async {
+            self.publisher().publish(&frames);
+            Ok::<(), Panic>(())
+        });
+        if let Err(panic) = published.await {
+            tracing::error!(%panic, "an admission stands, its frames not all published");
+        }
         Ok(result)
     }
 
@@ -478,24 +506,11 @@ where
 
         let bound = transaction.replicas().bind(replica, caller).await?;
         let bound = bound.replica();
-        if bound.account() != caller {
-            return Err(Stop::Rejected(AdmitError::ReplicaForeign {
-                replica: *replica,
-                bound_to: bound.account().clone(),
-            }));
-        }
-
-        let last_n = bound.last_n();
-        if n.get() > last_n.get() + 1 {
-            return Err(Stop::Rejected(AdmitError::Gap {
-                replica: *replica,
-                n: *n,
-                last_n,
-            }));
-        }
+        bound.check_account(caller)?;
+        bound.check_turn(*n)?;
 
         let receipt = ReplicaReceipt::new(bound.clone(), *n, digest);
-        if n.get() == last_n.get() + 1 {
+        if *n > bound.last_n() {
             return Ok(Some(Receipt::Replica(receipt)));
         }
 
@@ -643,7 +658,7 @@ where
             Ok::<(), Stop>(())
         };
 
-        match stored.await {
+        match Panic::catch(stored).await {
             Ok(()) => Ok(Outcome::Intent(Admitted::Answered(result))),
             Err(Stop::Answered(outcome)) => Ok(outcome),
             Err(Stop::Rejected(error)) => Err(error),
@@ -664,7 +679,9 @@ where
             return Err(AdmitError::Transient(fault));
         }
         match admission.sender() {
-            Sender::Replica { .. } => {}
+            Sender::Replica { .. } => {
+                tracing::error!(%fault, "an admission of a replica's intent faulted");
+            }
             Sender::Call { part, .. } => {
                 tracing::error!(%fault, "an admit of a server-origin call faulted");
                 if part.is_none() {
@@ -705,7 +722,7 @@ where
             Ok::<Counted, Stop>(counted)
         };
 
-        match counted.await {
+        match Panic::catch(counted).await {
             Ok(Counted::Poisoned(result)) => Ok(Outcome::Intent(Admitted::Answered(result))),
             Ok(Counted::Ended(result)) => Ok(Outcome::Fault(result)),
             Ok(Counted::Faulted(faults)) => Err(AdmitError::Faulted {

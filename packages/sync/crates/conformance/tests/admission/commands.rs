@@ -589,15 +589,27 @@ async fn a_command_takes_as_many_round_trips_beside_many_rows_and_deltas_as_besi
     let mut counted = Vec::new();
     for (database, rows, deltas) in [("trips_beside_one", 1, 1), ("trips_beside_many", 60, 25)] {
         with_database(database, async |options, _| {
-            let round_trips = RoundTrips::new(&options).await;
+            let binding = || ProbeBinding::new().unwrap().into_binding();
             let state = two_products(rows);
+            let now = EpochMs::new(1_000_000).unwrap();
             let watch = Arc::new(Watch::default());
-            let engine = ProbeEngine::in_postgres(
-                round_trips.options().clone(),
+            let seeded = ProbeEngine::in_postgres(
+                options.clone(),
                 &state,
-                EpochMs::new(1_000_000).unwrap(),
+                now,
                 &watch,
-                ProbeBinding::new().unwrap().into_binding(),
+                binding(),
+                InlineRuntime::new(),
+            );
+            seeded.await.unwrap();
+
+            let round_trips = RoundTrips::new(&options).await;
+            let engine = ProbeEngine::beside(
+                round_trips.options().clone(),
+                PgPoolOptions::new().max_connections(1),
+                now,
+                &watch,
+                binding(),
                 InlineRuntime::new(),
             );
             let engine = engine.await.unwrap();

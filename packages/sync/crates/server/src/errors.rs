@@ -1,5 +1,10 @@
+use std::any::Any;
 use std::error::Error;
 use std::fmt;
+use std::future::{self, Future};
+use std::panic::{self, AssertUnwindSafe};
+use std::pin::pin;
+use std::task::Poll;
 
 use sync_core::errors::{CursorError, JsonError, RecordError, StampError};
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
@@ -67,6 +72,7 @@ pub enum FaultCause {
         from: ScopeLife,
         event: ScopeEvent,
     },
+    Panicked(Panic),
 }
 
 // What a store's adapter said of a failure: its name and its words, such as a SQLSTATE.
@@ -96,6 +102,51 @@ impl AdapterReport {
 impl fmt::Display for AdapterReport {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}: {}", self.adapter, self.detail)
+    }
+}
+
+// A panic caught where it is a failure like any other: what it said, when it said anything.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Panic {
+    message: Option<Box<str>>,
+}
+
+impl Panic {
+    pub fn new(payload: &(dyn Any + Send)) -> Self {
+        let literal = payload.downcast_ref::<&str>().copied();
+        let message = literal.or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+        Self {
+            message: message.map(Box::from),
+        }
+    }
+
+    // Work run to its end, or to a panic, which then is the failure it ends in. Everything the work held,
+    // such as an open transaction, is dropped by the time this answers.
+    pub async fn catch<T, E: From<Self>>(work: impl Future<Output = Result<T, E>>) -> Result<T, E> {
+        let mut work = pin!(work);
+        let caught = future::poll_fn(|context| {
+            let polled = panic::catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(context)));
+            match polled {
+                Ok(polled) => polled,
+                Err(payload) => Poll::Ready(Err(E::from(Self::new(&*payload)))),
+            }
+        });
+        caught.await
+    }
+}
+
+impl fmt::Display for Panic {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.message {
+            Some(message) => write!(formatter, "a panic: {message}"),
+            None => formatter.write_str("a panic without a message"),
+        }
+    }
+}
+
+impl From<Panic> for StoreFault {
+    fn from(panic: Panic) -> Self {
+        Self::Fault(FaultCause::Panicked(panic))
     }
 }
 
@@ -193,6 +244,7 @@ impl fmt::Display for StoreFault {
                 event.name(),
                 from.name()
             ),
+            Self::Fault(FaultCause::Panicked(panic)) => write!(formatter, "fault: {panic}"),
         }
     }
 }
@@ -226,6 +278,34 @@ impl fmt::Display for CredentialsFault {
 }
 
 impl Error for CredentialsFault {}
+
+// The service's sessions did not keep the replica a session pushed as: it ended, or keeping it failed.
+#[derive(Debug, PartialEq)]
+pub enum SessionReplicaFault {
+    Adapter(AdapterReport),
+    Panicked(Panic),
+}
+
+impl From<Panic> for SessionReplicaFault {
+    fn from(panic: Panic) -> Self {
+        Self::Panicked(panic)
+    }
+}
+
+impl fmt::Display for SessionReplicaFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Adapter(report) => {
+                write!(formatter, "the session did not keep its replica ({report})")
+            }
+            Self::Panicked(panic) => {
+                write!(formatter, "the session did not keep its replica ({panic})")
+            }
+        }
+    }
+}
+
+impl Error for SessionReplicaFault {}
 
 // A boot read whose resume mark lies past the seq the boot reads as of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,6 +359,44 @@ impl fmt::Display for PullRequestError {
 }
 
 impl Error for PullRequestError {}
+
+// Why a push body is not a push request: over its count of intents, `413`, or misshapen, `400 malformed`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PushRequestError {
+    NotJson(JsonError),
+    NotAPush,
+    NotAReplica,
+    NotAnAccount,
+    NotAnAck,
+    NotIntents,
+    NotAnIntent { at: usize },
+    TooManyIntents { count: usize, max: usize },
+}
+
+impl fmt::Display for PushRequestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotJson(error) => write!(formatter, "the push body is not JSON: {error}"),
+            Self::NotAPush => formatter
+                .write_str("the push body is not exactly {account, ackThrough, intents, replica}"),
+            Self::NotAReplica => formatter.write_str("the push's replica is no replica id"),
+            Self::NotAnAccount => formatter.write_str("the push's account is not a string"),
+            Self::NotAnAck => {
+                formatter.write_str("the push's ackThrough is not a safe integer from 0 on")
+            }
+            Self::NotIntents => formatter.write_str("the push's intents are not an array"),
+            Self::NotAnIntent { at } => write!(
+                formatter,
+                "intents[{at}] is not an object whose n is a safe integer from 1 on"
+            ),
+            Self::TooManyIntents { count, max } => {
+                write!(formatter, "the push sends {count} intents, more than {max}")
+            }
+        }
+    }
+}
+
+impl Error for PushRequestError {}
 
 // Why a pull answers a scope `reset`: the cursor it sent, read against the scope's head.
 #[derive(Clone, Debug, PartialEq)]
@@ -352,7 +470,6 @@ impl Error for ActionFault {}
 pub enum BindingError {
     UnboundCommand(Box<str>),
     UndeclaredCommand(Box<str>),
-    UnboundBeforePull(Box<[Box<str>]>),
     ForeignRegistry { store: Box<str>, binding: Box<str> },
 }
 
@@ -366,11 +483,6 @@ impl fmt::Display for BindingError {
             Self::UndeclaredCommand(name) => write!(
                 formatter,
                 "the product runs the command {name:?}, which its registry does not declare"
-            ),
-            Self::UnboundBeforePull(names) => write!(
-                formatter,
-                "the registry declares the beforePull commands {names:?}, which nothing runs: a pull \
-                 would serve their scopes' pages without them"
             ),
             Self::ForeignRegistry { store, binding } => write!(
                 formatter,
@@ -582,6 +694,8 @@ impl Error for CallError {}
 
 #[cfg(test)]
 mod tests {
+    use std::panic::panic_any;
+
     use sync_core::json::Json;
 
     use super::*;
@@ -602,6 +716,25 @@ mod tests {
         assert_eq!(
             unrecorded.to_string(),
             "an admit of the call faulted, and those before it stand: fault: synthetic store: storing a row failed; recording the fault failed too: transient connection failure (synthetic store: storing a part failed)"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_panic_is_the_failure_of_its_work_and_says_what_the_panic_said() {
+        let finished = Panic::catch(async { Ok::<_, StoreFault>("Big task") }).await;
+        let said = Panic::catch(async { panic!("no such card") }).await;
+        let counted = Panic::catch(async { panic!("card {} of 3", 4) }).await;
+        let silent = Panic::catch(async { panic_any(4) }).await;
+
+        let failures: [Result<(), StoreFault>; 3] = [said, counted, silent];
+        assert_eq!(finished, Ok("Big task"));
+        assert_eq!(
+            failures.map(|failure| failure.unwrap_err().to_string()),
+            [
+                "fault: a panic: no such card",
+                "fault: a panic: card 4 of 3",
+                "fault: a panic without a message",
+            ]
         );
     }
 

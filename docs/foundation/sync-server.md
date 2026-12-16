@@ -104,19 +104,20 @@ packages/sync/
                      declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
-    server/src/      engine.rs refusal.rs errors.rs
-                     ports/       store.rs clock.rs product.rs call.rs publisher.rs principal.rs
+    server/src/      engine.rs envelope.rs access.rs pages.rs push.rs refusal.rs errors.rs
+                     ports/       store.rs clock.rs product.rs call.rs publisher.rs principal.rs before_pull.rs
                      admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
                                   identity.rs guards.rs effects.rs command.rs generated.rs locked.rs join.rs
                                   check.rs serial.rs caps.rs apply.rs lifecycle.rs result.rs
                                   scoped_receipt.rs working.rs gates.rs
-                     actions/     push.rs pull.rs hello.rs call.rs sweep.rs
+                     actions/     push.rs pull.rs before_pull.rs hello.rs call.rs sweep.rs
                      live/        hub.rs socket.rs access.rs frame.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
                      accounts.rs columns.rs errors.rs migrate.rs
                      (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql)
     http/src/        router.rs hello.rs push.rs pull.rs live.rs envelope.rs limits.rs
-    memory/src/      store.rs tables.rs state.rs gates.rs clock.rs publisher.rs credentials.rs errors.rs
+    memory/src/      store.rs tables.rs state.rs gates.rs clock.rs publisher.rs credentials.rs
+                     session_replicas.rs errors.rs
     probe/src/       binding.rs tables.rs memory.rs postgres.rs rules.rs elsewhere.rs projection.rs fields.rs
                      errors.rs  (+ migrations/0001_probe.sql 0002_findings.sql)
                      commands/    dispatch.rs arguments.rs start.rs end.rs tick.rs copy.rs branch.rs
@@ -752,24 +753,30 @@ library implements §6.6 as written, with no retry of its own:
   serialization failure, a deadlock or shutdown.
   - It rolls back, records nothing and stops the request.
   - The push answers the results so far with `retry {n, retryAfterMs: 1000}`.
-  - Before the push takes its first intent, the bind included, it answers `503 unavailable` instead.
-- **Fault.** Any other failure, `statement_timeout` included.
+  - Before the push takes its first intent, the bind included, it answers `503 unavailable` instead, and
+    so does a bind that faults.
+- **Fault.** Any other failure, `statement_timeout` and a panic included.
   - It rolls back, then in a new transaction locks the replica row, re-checks it, and counts
     `faults + 1` on `sync_results`.
   - At `K_POISON` it stores `refused internal` and moves `last_n`.
   - Otherwise it stops the request with `retry {n, retryAfterMs: 0}`.
+- **A panic** is caught around the opening of an intent (engine.md §6.1 steps 1 and 2) and around each
+  transaction of its admission: an attempt, step R and the count of a fault. There it is the fault of what
+  it ended. An attempt's is counted before its gates are dropped, as a returned fault is, so however many
+  pushes of one intent overlap, it is attempted `K_POISON` times (INV-9).
 - **A server-origin admit** that faults answers `refused internal`, final at its first fault, since its
   caller holds no queue. With a request, its part and the whole request store that answer, `done`, in
   one transaction under the request lock, which first looks the part up again.
-- **A call's final write** changes no answer (engine.md §6.3 step 3). Where it fails, transient or
-  fault, the call logs the failure and leaves the request `running`, as a crash would. An error here
+- **A call's final write** changes no answer (engine.md §6.3 step 3). Where it fails, transient, fault or
+  panic, the call logs the failure and leaves the request `running`, as a crash would. An error here
   would have the caller repeat, under another request, what is already written.
 - **A rollback that fails.** A stop that decided its answer keeps it, since nothing committed: a
   refusal is still answered and stored, for a replica or as a call's part, and the failed rollback is
   logged. A contended attempt decided nothing, so its rollback's failure is its answer, classed as above.
 
-A fault after `COMMIT` but before publication loses only frames. Clients recover them by pulling
-(engine.md §7.5), so publication is never retried.
+After `COMMIT` the admission stands, whatever its publication does: a publisher that panics is logged and
+changes no answer. What fails there loses only frames, which clients recover by pulling (engine.md §7.5),
+so publication is never retried.
 
 ### §7.4 Round trips
 
@@ -813,6 +820,22 @@ The service runs two tokio runtimes:
   its own that closes before anything waits (§9.2: it changes only while the service is stopped).
 - **Push** (§6.2). It reads `serverNow` once and admits each intent in turn, each in its own
   transaction.
+  - **Binding.** The replica is bound in a transaction of its own, whose answer says whether this push
+    inserted it. Only a push that did takes it back with its `409`, under the replica's lock, while the row
+    is as it was inserted and no fault is counted under it.
+  - **Its batch** is split off the request before anything is admitted: the ordinary intents up to the
+    first `scopedEffects` command, or that command alone. Copies of one `n` are one turn, admitted once;
+    a copy with another payload answers `replica-forked` after its first is admitted, as a resend would.
+  - **Its decisions** on an `n` (stored, forked, a gap) are the admission's alone, under the replica's
+    lock. For an intent the push leaves, it locks the replica's row and reads it, never binding it, so
+    the answer is a `409 gap` or a `retry` by what the replica has admitted by then. The row's account is
+    checked first, and a row that is gone stands as this account's with nothing admitted.
+  - **Its work bound** is the engine's `Clock` against `serverNow`, read between intents once one was
+    admitted.
+  - **After a `200`** it prunes in one statement and hands the session's replica to the
+    `ports::principal::SessionReplicas` port. Neither failure changes the answer, a panic included; each is
+    logged, as a `409` whose binding could not be taken back is. The push waits for the port, so an
+    implementation bounds its own time.
 - **Pull** (§6.7) runs each requested scope in three steps:
   1. Check access in a read snapshot of its own, then release it.
   2. Run the scope's `beforePull` commands, each in its own admission.
@@ -823,17 +846,22 @@ The service runs two tokio runtimes:
   `wire` bytes, and `PULL_PAGE_BYTES` is checked as each row is appended, against its known length.
   The page's `seq` and `digest` are the head's, from the same snapshot, which checks access again. A
   scope kind that declares no `beforePull` command skips steps 1 and 2. A run's answer does not change
-  the pull: whatever it answers, step 3 reads the page, and a refused or faulted run is logged with its
-  scope, command and answer. The seam is the `ports::before_pull::BeforePull` port. Until commands run,
-  `UnboundBeforePull::new(&Registry)` binds only a registry that declares no `beforePull` command, and
-  refuses any other naming its commands, so no service serves those scopes without them; the tests and
-  the conformance runner record each run instead.
+  the pull: whatever it answers, step 3 reads the page, and a refused or failed run is logged with its
+  scope, command and answer. The seam is the `ports::before_pull::BeforePull` port, and `Engine` is its one
+  implementation in a service: a run is a call of the server's (§9.1) as the scope's owner, with no request
+  to replay. The engine knows no pull, so a service builds the engine first and then
+  `Pull::new(engine.store(), &credentials, &engine, limits)`.
 - **Hello** (§9.2). It answers from one read snapshot, opened once the credential has resolved:
   `holdsRecords` and `holdings` are store reads of each product scope's visible rows (`holds_visible`,
   `tally_visible`), never a scan in the service. From `HELLO_COMPOSITION_SCHEMA` it adds `composition`,
   the composition's name (R-9). A row's stored visibility is derived, as it is written, from its type's
   `visibleWhen` and `life` in the registry; a deployment whose registry changes either for a type it
   already stores backfills that visibility before it serves.
+
+- **A panic outside an admission** that no step above catches, such as one in either bind, the envelope or
+  the epoch's read, unwinds through its action. The door catches it, reports it and answers `503
+  unavailable` with `retryAfterMs: 1000`, as the C++ doors' worker does (`SyncApi::onWorker`), so a panic
+  never costs a client its answer.
 
 ### §8.2 The live hub (`sync_server::live`)
 
@@ -990,7 +1018,17 @@ bulk write, and a service runs it once, before it serves.
   - sweep counts.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
   made it:
-  - a refused or faulted `beforePull` run: `warn`, its scope, command and answer;
+  - a refused or failed `beforePull` run: `warn`, its scope, command and the answer or the `CallError`;
+  - a push body that is not a push request: `info`, the `PushRequestError`;
+  - a push that names another account than it is served as: `warn`; one whose replica is bound to another
+    account: `warn`, the `AdmitError`;
+  - a push that stopped at an intent: `warn`, its `n` and the `AdmitError`;
+  - an admission of a replica's intent that faulted: `error`, the `StoreFault`;
+  - an admission whose publisher panicked after its commit: `error`, the `Panic`;
+  - a push that could not bind its replica, so took no intent: the `StoreFault`, `warn` where it is
+    transient and `error` where it is a fault;
+  - what a push could not do beside its answer: `warn`, the fault or panic of taking its binding back, of
+    its prune or of its session's replica, and the fault of reading the intent it left;
   - a pull body that is not a pull request: `info`, the `PullRequestError`;
   - a cursor reset: `info`, its scope and `ResetCause`;
   - a call its request answers: `info`, the tool, the part it stopped at, the answer's code and whether
@@ -1075,6 +1113,11 @@ disagreement prints the seed and the shortest failing prefix.
 On a real PostgreSQL these tests show that the locks hold and every failure rolls back completely:
 - concurrent pushes from one replica, competing writers in one scope, and cross-owner overlay writes
   against a tree's death, with zero deadlocks outside the step-15 cases engine.md allows;
+- a `409` taking its binding back while another server pushes as the same replica, at each point the two
+  can cross; and a push cut off before and after every store call it makes, or cancelled while its commit
+  is in flight, then sent again, each intent applied once;
+- a push's round trips: the same for each intent it admits, each it answers again and for its bind and
+  prune, however many results are stored, the two reading only their own replica's entries;
 - a fault injected at every statement of an admission, after which nothing is written and nothing is
   published;
 - every keyed statement reading only its keys' index entries, counted in the transaction beside a

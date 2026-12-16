@@ -3,6 +3,7 @@ pub mod credentials;
 pub mod errors;
 pub mod gates;
 pub mod publisher;
+pub mod session_replicas;
 pub mod state;
 pub mod store;
 pub mod tables;

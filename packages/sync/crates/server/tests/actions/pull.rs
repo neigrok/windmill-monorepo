@@ -11,7 +11,6 @@ use sync_core::seq::Seq;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::envelope::Received;
-use sync_server::refusal::{Refusal, RefusalCode};
 
 use crate::recorded::{Log, RecordedBeforePull};
 use crate::{body, johns_phone, recorded_store};
@@ -32,8 +31,7 @@ fn a_pull_runs_before_pull_between_the_access_snapshot_and_a_fresh_page_snapshot
     ).unwrap();
 
     let credentials = johns_phone().unwrap();
-    let internal = Err(Refusal::new(RefusalCode::Internal));
-    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log), internal);
+    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
 
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
     let request = br#"{"scopes":[{"cursor":null,"scope":"self/probe"}]}"#;
@@ -72,6 +70,41 @@ fn a_pull_runs_before_pull_between_the_access_snapshot_and_a_fresh_page_snapshot
                     "seq": 1, "rc": 1000, "ru": 1000}]}]}"#
         )
         .unwrap()
+    );
+}
+
+#[test]
+fn a_before_pull_run_that_fails_is_logged_with_its_cause_and_its_page_is_served() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let log = Arc::new(Log::default());
+    let store = recorded_store(
+        r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}},
+            "scopes": {"acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1,
+                "counters": {}, "digest": "00000000000000000000000000000000000000000000000000000000000000aa"}}}"#,
+        &registry,
+        &log,
+    ).unwrap();
+
+    let credentials = johns_phone().unwrap();
+    let before_pull = RecordedBeforePull::new(registry, Arc::clone(&log)).with_lost_runs();
+    let pull = Pull::new(&store, &credentials, &before_pull, PullLimits::new());
+
+    let headers = [("Authorization", b"Bearer john-phone".as_slice())];
+    let request = br#"{"scopes":[{"cursor":null,"scope":"self/probe"}]}"#;
+    let received = Received::new(Some("6"), &headers, request);
+    let answer = log.record_run(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
+
+    let warnings: Vec<String> =
+        log.events().into_iter().filter(|event| event.starts_with("WARN")).collect();
+    assert_eq!(
+        warnings,
+        [
+            "WARN a beforePull run failed scope=self/probe command=probe.tick error=an admit of the call failed, and those before it stand: transient connection failure (recorded: the connection is gone)"
+        ]
+    );
+    assert_eq!(
+        answer.body().as_str(),
+        r#"{"as":"John Doe","epoch":"Epoch one","pages":[{"cursor":"eyJlIjoiRXBvY2ggb25lIiwibSI6ImxpdmUiLCJzIjoxfQ","digest":"00000000000000000000000000000000000000000000000000000000000000aa","kind":"rows","more":false,"rows":[],"scope":"self/probe","seq":1,"total":0}],"serverTime":1000000}"#
     );
 }
 
@@ -126,8 +159,7 @@ fn a_before_pull_runs_as_the_owner_for_each_scope_its_principal_reads_and_for_no
     .unwrap();
 
     let credentials = johns_phone().unwrap();
-    let internal = Err(Refusal::new(RefusalCode::Internal));
-    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log), internal);
+    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
     let pull = Pull::new(&store, &credentials, &before_pull, PullLimits::new());
 
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
@@ -186,22 +218,14 @@ fn a_pull_makes_the_same_store_calls_however_many_rows_its_scope_and_its_page_ho
 
     let small_log = Arc::new(Log::default());
     let small = recorded_store(&tree_of(1), &registry, &small_log).unwrap();
-    let small_runs = RecordedBeforePull::new(
-        Arc::clone(&registry),
-        Arc::clone(&small_log),
-        Err(Refusal::new(RefusalCode::Internal)),
-    );
+    let small_runs = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&small_log));
     let small_pull = Pull::new(&small, &credentials, &small_runs, PullLimits::new());
     let small_answer =
         small_log.record_run(small_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     let large_log = Arc::new(Log::default());
     let large = recorded_store(&tree_of(12), &registry, &large_log).unwrap();
-    let large_runs = RecordedBeforePull::new(
-        Arc::clone(&registry),
-        Arc::clone(&large_log),
-        Err(Refusal::new(RefusalCode::Internal)),
-    );
+    let large_runs = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&large_log));
     let large_pull = Pull::new(&large, &credentials, &large_runs, PullLimits::new());
     let large_answer =
         large_log.record_run(large_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
@@ -260,8 +284,7 @@ fn a_boot_cuts_at_the_byte_budget_resumes_inside_a_seq_and_counts_every_row_on_e
     let credentials = johns_phone().unwrap();
     let budget = ByteCount::new(big_task.len() + small_task.len());
     let limits = PullLimits::new().with_page_bytes(budget);
-    let internal = Err(Refusal::new(RefusalCode::Internal));
-    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log), internal);
+    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
     let pull = Pull::new(&store, &credentials, &before_pull, limits);
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
 
@@ -312,8 +335,7 @@ fn a_pull_checks_its_envelope_in_order_and_answers_each_refusal_with_its_closed_
     .unwrap();
     let credentials = johns_phone().unwrap();
     let limits = PullLimits::new().with_max_bytes(ByteCount::new(60));
-    let internal = Err(Refusal::new(RefusalCode::Internal));
-    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log), internal);
+    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
     let pull = Pull::new(&store, &credentials, &before_pull, limits);
     let john = [("Authorization", b"Bearer john-phone".as_slice())];
     let stranger = [("Authorization", b"Bearer jane-phone".as_slice())];
@@ -349,6 +371,9 @@ fn a_pull_checks_its_envelope_in_order_and_answers_each_refusal_with_its_closed_
             (200, r#"{"as":null,"epoch":"Epoch one","pages":[],"serverTime":1000000}"#.to_string()),
         ]
     );
+
+    let ran = log.events().iter().filter(|event| event.starts_with("probe.")).count();
+    assert_eq!(ran, 0);
 }
 
 #[test]
@@ -367,8 +392,7 @@ fn no_body_reference_or_cursor_a_client_sends_panics_a_pull() {
     ).unwrap();
     let credentials = johns_phone().unwrap();
     let limits = PullLimits::new().with_max_bytes(ByteCount::new(1_000_000));
-    let internal = Err(Refusal::new(RefusalCode::Internal));
-    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log), internal);
+    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
     let pull = Pull::new(&store, &credentials, &before_pull, limits);
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
 

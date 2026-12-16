@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
-use sqlx::postgres::PgConnectOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
@@ -59,6 +59,7 @@ impl Caller {
         let watch = Arc::new(Watch::default());
         let engine = ProbeEngine::beside(
             options.clone(),
+            PgPoolOptions::new(),
             EpochMs::new(now).unwrap(),
             &watch,
             ProbeBinding::new().unwrap().into_binding(),
