@@ -354,7 +354,7 @@ final class StepDraft: Identifiable {
   // the step. A save of a step deleted elsewhere brings it back, as the band then says. A save the roadmap already holds
   // closes the form too. Refused, the form stays: a loop the domain found is named in the footer by the first step chosen
   // that closes one, and any other refusal is the door's to tell, a roadmap the phone holds deleted among them. A commit
-  // that failed leaves the form as it was.
+  // that failed leaves the form as it was. Closed, a link that waited on the form is followed.
   func save() {
     guard commits, let open else { return }
     let lands = self.lands?.column ?? .upNext
@@ -381,7 +381,10 @@ final class StepDraft: Identifiable {
         ])
         room.show(RoadmapModel.Band(.saved(step: label), of: receipt, act: .step("edit")))
       }
-    case .unchanged: room.draft = nil
+      room.root.links?.followPending(in: room.root)
+    case .unchanged:
+      room.draft = nil
+      room.root.links?.followPending(in: room.root)
     case .refused(.invalid(let violation)) where violation.rule == RoadmapChecks.cycle:
       if let closing = fields.step.closing(of: step.description, over: open.graph) { refusal = .loop(StepID(RecordID(closing.step)), closing.side) }
     case .refused, .failed, .overtaken: break
@@ -456,9 +459,11 @@ final class StepDraft: Identifiable {
     close(told: "discard")
   }
 
-  // The form closes unwritten, told as the web tells its composer's leaving, or its editor's for a draft of a step.
+  // The form closes unwritten, told as the web tells its composer's leaving, or its editor's for a draft of a step; a
+  // link that waited on it is followed.
   func close(told left: String) {
     room.draft = nil
     room.telemetry.event(isNew ? "roadmap_board_create" : "roadmap_step_edit", properties: ["step": left, "door": door.rawValue])
+    room.root.links?.followPending(in: room.root)
   }
 }

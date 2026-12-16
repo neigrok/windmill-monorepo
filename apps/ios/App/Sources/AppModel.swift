@@ -127,10 +127,17 @@ final class AppModel {
   @ObservationIgnored var recoveryDue: ContinuousClock.Instant?
   @ObservationIgnored var recoveryDelayMs = Constants.backoffBaseMs
   @ObservationIgnored var catchUp = CatchUp.idle
-  // A roadmap's address the system handed the app, waiting for the shell to bring the Roadmap room forward, and whether what
-  // keeps it waiting is watched (`open(roadmapLink:)`).
-  @ObservationIgnored var roadmapLink: URL?
-  @ObservationIgnored var awaitingRoadmapLink = false
+  // The door outside the app opened while the shell could not bring a room forward, opened as soon as it can (`open(_:)`).
+  @ObservationIgnored var pendingDoor: Door?
+
+  // A door outside the app onto the shell: the workout, from the Live Activity, a workout intent or Open workout; Routines,
+  // from a workout intent; a Home Screen quick action; or a roadmap's address on the site the app claims (Roadmap on iOS §4).
+  enum Door: Equatable {
+    case workout
+    case routines
+    case quickAction(QuickAction)
+    case roadmapLink(URL)
+  }
 
   // Every room, in the order the room menu lists them.
   enum Room: String, CaseIterable {
@@ -651,49 +658,64 @@ final class AppModel {
     sheet = nil
   }
 
-  // A URL the system handed the app: the Live Activity's `windmill://workout`, or an address on the site the app claims,
-  // which is a roadmap's (Roadmap on iOS §4). The app's own scheme names nothing else.
+  // A URL the system handed the app: its own scheme's `windmill://workout`, the Live Activity's, or an address on the site
+  // the app claims, which is a roadmap's (Roadmap on iOS §4). Its own scheme names no other door, which is told.
   func open(_ url: URL) {
-    guard url.scheme == "windmill" else { return open(roadmapLink: url) }
-    if url.host() == "workout" { openActivityWorkout() }
+    switch (url.scheme?.lowercased(), url.host()?.lowercased()) {
+    case ("windmill"?, "workout"?): open(.workout)
+    case ("windmill"?, _): telemetry.event("app_url_refused")
+    default: open(.roadmapLink(url))
+    }
   }
 
-  // A roadmap's address on the site the system handed the app (Roadmap on iOS §4). It waits while the shell cannot bring a
-  // room forward, an account changing or a sign-in's arrival (02c) on screen, and is followed as soon as it can be: what
-  // stands in front gives way, Where to start?, the buy sheet and the shell's sheet as their Close closes them, and the
-  // room the person was in; the Roadmap room comes to the front and follows it. The latest address handed wins.
-  func open(roadmapLink url: URL) {
-    roadmapLink = url
-    followRoadmapLink()
+  // A door outside the app. The workout, Routines and a quick action open at once, their rooms showing what the phone
+  // holds read-only while the account changes. A roadmap's link waits while the shell cannot follow it, an account
+  // changing or a sign-in's arrival (02c) on screen, and is followed as soon as it can; a door that comes meanwhile takes
+  // its place, so the latest wins. While a link waits, what keeps it waiting is watched, once.
+  func open(_ door: Door) {
+    let watched = pendingDoor != nil
+    pendingDoor = door
+    if !watched || opensNow(door) { openPendingDoor() }
   }
 
-  func followRoadmapLink() {
-    guard let url = roadmapLink, let roadmap, let links = roadmap.links else { return }
-    let arriving = restore.map { !$0.opened } ?? false
-    guard !editorReadOnly, !arriving else { return awaitRoadmapLink() }
+  func opensNow(_ door: Door) -> Bool {
+    switch door {
+    case .workout, .routines, .quickAction: true
+    case .roadmapLink: !editorReadOnly && (restore?.opened ?? true)
+    }
+  }
 
-    roadmapLink = nil
+  func openPendingDoor() {
+    guard let door = pendingDoor else { return }
+    guard opensNow(door) else {
+      withObservationTracking {
+        _ = (editorReadOnly, restore?.opened)
+      } onChange: { [weak self] in
+        Task { @MainActor [weak self] in self?.openPendingDoor() }
+      }
+      return
+    }
+
+    pendingDoor = nil
+    switch door {
+    case .workout: openActivityWorkout()
+    case .routines: openRoutines()
+    case .quickAction(let action): perform(action)
+    case .roadmapLink(let url): follow(roadmapLink: url)
+    }
+  }
+
+  // A roadmap's address on the site: what stands in front gives way, Where to start?, the buy sheet and the shell's sheet
+  // as their Close closes them, and the room the person was in; the Roadmap room comes to the front and follows it.
+  func follow(roadmapLink url: URL) {
+    guard let roadmap, let links = roadmap.links else { return }
+
     welcome = false
     buyWindmillOneSheet = false
     if sheet != nil { closeSheet() }
     switchRoom(.roadmap)
 
     links.follow(ClaimedLink(url, on: links.sources.site), in: roadmap)
-  }
-
-  // While a link waits, what keeps the shell from bringing a room forward is watched, and the link followed once it can be.
-  func awaitRoadmapLink() {
-    guard !awaitingRoadmapLink else { return }
-    awaitingRoadmapLink = true
-    withObservationTracking {
-      _ = (editorReadOnly, restore?.opened)
-    } onChange: { [weak self] in
-      Task { @MainActor [weak self] in
-        guard let self else { return }
-        awaitingRoadmapLink = false
-        followRoadmapLink()
-      }
-    }
   }
 
   func closeKeep() { choose("close", screen: "keep"); sheet = nil; dismissKeep() }

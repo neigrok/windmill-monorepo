@@ -7,8 +7,8 @@ struct WindmillApp: App {
   @State var model: AppModel?
   @State var failure: String?
   // The URLs the system handed the app before the model was ready, or that the launch named, which the model opens once it
-  // is. SwiftUI hands an address the app claims on the site to `onOpenURL` as a URL, never as a browsing activity, so every
-  // door a URL opens comes in there: the Live Activity's workout and a roadmap's address alike.
+  // is. SwiftUI hands an address the app claims on the site to `onOpenURL` as a URL, and Handoff from Safari hands one as
+  // a browsing activity; both come to the one door a URL opens, as the Live Activity's workout does.
   @State var handed: [URL]
   // The locale every view formats in, read again when the phone's region or clock changes.
   @State var locale = Locale.app
@@ -60,6 +60,11 @@ struct WindmillApp: App {
         ?? (model?.appearance ?? AppModel.Appearance(preferences: preferences)).style)
     }
     .onOpenURL { url in
+      launch.doorOpened()
+      if let model { model.open(url) } else { handed.append(url) }
+    }
+    .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+      guard let url = activity.webpageURL else { return }
       launch.doorOpened()
       if let model { model.open(url) } else { handed.append(url) }
     }

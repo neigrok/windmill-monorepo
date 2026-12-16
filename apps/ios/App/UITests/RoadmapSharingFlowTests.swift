@@ -202,7 +202,7 @@ import XCTest
   // room has read the person's list, opens the step's page there; Back leads to Learn to sail's Board.
   func testALinkToAStepOfTheirOwnOpensItsPageInTheRoadmapRoomOverWhatStoodInFront() {
     let app = launch("roadmap-nested-link")
-    XCTAssertTrue(app.roadmapStepPage("Read the wind", timeout: 60))
+    XCTAssertTrue(app.roadmapStepPage("Read the wind", timeout: 30))
     XCTAssertFalse(app.navigationBars["You"].exists)
 
     let back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)

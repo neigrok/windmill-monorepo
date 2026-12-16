@@ -216,13 +216,13 @@ enum RoadmapFixture {
       let offline = board == "roadmap-cover-offline" || board == "roadmap-cover-no-connection" || board == "roadmap-nested-offline"
       return RoadmapCover.Sources(follow: { board == "roadmap-cover-no-connection" ? .subscribed : try engine.subscribe($0) },
                                   letGo: { try engine.unsubscribe($0) }, online: { !offline && engine.status.reachable },
-                                  signedIn: { engine.status.account != nil }, credential: credential, requests: BoardSharing(),
+                                  pulled: { engine.pulledSinceStart($0) }, signedIn: { engine.status.account != nil }, credential: credential, requests: BoardSharing(),
                                   site: runtime.settings.baseURL)
     }
     #endif
     let requests = SharingRequests(baseURL: runtime.settings.baseURL, credential: credential, online: { engine.status.online }, telemetry: telemetry)
     return RoadmapCover.Sources(follow: { try engine.subscribe($0) }, letGo: { try engine.unsubscribe($0) }, online: { engine.status.reachable },
-                                signedIn: { engine.status.account != nil }, credential: credential, requests: requests, site: runtime.settings.baseURL)
+                                pulled: { engine.pulledSinceStart($0) }, signedIn: { engine.status.account != nil }, credential: credential, requests: requests, site: runtime.settings.baseURL)
   }
 
   static func prepare(_ board: String, model: AppModel) async -> Bool {
@@ -499,7 +499,7 @@ enum RoadmapFixture {
         try await model.signIn(reader)
         sharing.reader = try await phone("roadmap-reader@example.com")
       }
-      model.open(roadmapLink: URL(string: "https://windmill.works/t/\(sail.tree.description)")!)
+      model.open(URL(string: "https://windmill.works/t/\(sail.tree.description)")!)
     } catch {
       NSLog("Roadmap cover fixture failed: %@", String(describing: error))
       model.error = "The roadmap fixture could not be prepared."
@@ -575,11 +575,13 @@ enum RoadmapFixture {
       guard let mine else { return }
       sharing.reader = mine
       try await model.signIn(server.identity(email: "roadmap-fixture@example.com"))
+
       guard board == "roadmap-nested-link" else { return }
       guard let read = sail.steps.first(where: { $0.key == "read" }),
             let link = URL(string: "https://windmill.works/#/app/\(sail.tree.description)?step=\(read.id.description)") else {
         throw AppFailure(message: "Read the wind has no link.")
       }
+
       model.openRoom(.journal)
       model.openYou()
       model.open(link)

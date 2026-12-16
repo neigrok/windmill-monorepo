@@ -424,7 +424,7 @@ enum WorkoutDoor: String { case workout = "open_workout", routines = "start_work
       }
       guard let offer = offer ?? workout.activityOffer() else { open(.workout, surface: surface); return .opened }
       let logged = workout.logActivityOffer(offer, surface: surface)
-      if !logged { OnboardingLaunch.current.doorOpened(); app.openActivityWorkout() }
+      if !logged { OnboardingLaunch.current.doorOpened(); app.open(.workout) }
       await gym.existingWorkoutActivity?.reconcile()
       guard logged else { return .opened }
       app.runtime?.gymEngine.foreground(); Task { await app.start() }
@@ -441,7 +441,7 @@ enum WorkoutDoor: String { case workout = "open_workout", routines = "start_work
     OnboardingLaunch.current.doorOpened()
     guard presented, let model else { waiting = (door, surface); return }
     let opened = door == .routines && model.gym.openSession == nil ? WorkoutDoor.routines : .workout
-    if opened == .routines { model.openRoutines() } else { model.openActivityWorkout() }
+    model.open(opened == .routines ? AppModel.Door.routines : .workout)
     model.telemetry.event("gym_intent_opened", properties: ["intent": opened.rawValue, "surface": surface.rawValue])
   }
 

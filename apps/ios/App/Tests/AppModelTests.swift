@@ -830,6 +830,55 @@ import SyncTesting
     #expect(room.shown?.listed.title == "Learn to sail" && room.path == [.step(wind, by: .link)])
   }
 
+  // A URL the system hands the app opens the door it names: the workout by the app's own scheme, the Roadmap room by an
+  // address on the site. Any other host of the app's own scheme opens nothing and is told, the host never sent.
+  @Test func aURLOpensTheWorkoutByTheAppsSchemeTheRoadmapRoomByTheSiteAndNothingByAnotherHost() async throws {
+    let server = JournalModelTransport(), telemetry = TelemetryRecorder()
+    let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
+    defer { model.gym.stop() }
+    model.switchRoom(.journal)
+
+    model.open(try #require(URL(string: "windmill://elsewhere")))
+    #expect(model.selectedRoom == .journal)
+
+    model.open(try #require(URL(string: "windmill://workout")))
+    #expect(model.selectedRoom == .gym)
+
+    model.open(try #require(URL(string: "https://windmill.works/t/t_00000000000000aa")))
+    #expect(model.selectedRoom == .roadmap && model.pendingDoor == nil)
+    #expect(telemetry.entries.withLock { $0.filter { $0.name == "app_url_refused" }.map(\.properties) } == [[:]])
+  }
+
+  // A roadmap's link that comes while a sign-in's arrival (02c) stands on screen waits for the arrival to open its room,
+  // and is followed then. A door that comes meanwhile takes its place: a quick action opens at once, as it always has,
+  // and the link it overtook is never followed.
+  @Test func aLinkWaitsOutASignInsArrivalAndALaterDoorTakesItsPlace() async throws {
+    let server = JournalModelTransport(), telemetry = TelemetryRecorder()
+    let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
+    defer { model.gym.stop() }
+    let link = try #require(URL(string: "https://windmill.works/t/t_00000000000000aa"))
+    model.switchRoom(.gym)
+
+    model.restore = SignInRestore(method: "email", holdings: ["journal": .init(count: 1, lastWrittenAt: 1)], at: Date())
+    model.open(link)
+    #expect(model.pendingDoor == .roadmapLink(link) && model.selectedRoom == .gym)
+
+    model.restore?.opened = true
+    for _ in 0..<100 where model.pendingDoor != nil { await Task.yield() }
+    #expect(model.pendingDoor == nil && model.selectedRoom == .roadmap)
+
+    model.switchRoom(.gym)
+    model.restore = SignInRestore(method: "email", holdings: ["journal": .init(count: 1, lastWrittenAt: 1)], at: Date())
+    model.open(link)
+    model.open(.quickAction(.write))
+    #expect(model.pendingDoor == nil && model.selectedRoom == .journal)
+
+    model.restore?.opened = true
+    for _ in 0..<20 { await Task.yield() }
+    #expect(model.selectedRoom == .journal)
+    #expect(telemetry.entries.withLock { $0.filter { $0.name == "quick_action" }.map(\.properties) } == [["item": "write"]])
+  }
+
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {
     let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
     let owner = server.identity(email: "gym-lineage@example.com")

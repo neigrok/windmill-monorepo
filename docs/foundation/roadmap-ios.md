@@ -157,21 +157,31 @@ claimed too; the room's other pages there, its list `#/app/roadmaps` among them,
   running.
 - The address Share hands out (§7.4) is the roadmap's share address of the same cases, `/t/<id>`
   on the site.
-- SwiftUI hands a claimed address to the scene's `onOpenURL` as a URL, never as a browsing
-  activity, so the app takes every URL at that one door, the Live Activity's `windmill://workout`
-  and a roadmap's address alike (seen on the simulator against the site's file, 2026-12-16).
-- No link is dropped. One that comes while the app cannot follow it waits and is followed as soon
-  as it can: while the account is changing or a sign-in's arrival (02c) is on screen, and until the
-  person's list has arrived or no connection can bring it. A later link takes the place of one
+- A tapped address comes to the scene's `onOpenURL` as a URL (seen on the simulator against the
+  site's file, 2026-12-16), and one handed over from Safari by Handoff as a browsing activity; both
+  come to the one door a URL opens, as the Live Activity's `windmill://workout` does. Any other
+  address of the app's own scheme opens nothing and is told.
+- No link is dropped. A link waits while the shell cannot follow it, the account changing or a
+  sign-in's arrival (02c) on screen, and is followed as soon as it can. Any door from outside the
+  app that comes meanwhile takes its place, so the latest wins: another link, or the Live
+  Activity's workout, a workout intent or a Home Screen quick action, which open at once as they
+  always have, their rooms read-only while the account changes. In the room a link waits until the
+  person's list has arrived or no connection can bring it, and a later link takes the place of one
   still waiting.
+- An address in the person's own form, `#/app/<id>`, whose roadmap the phone's list does not hold
+  yet, or whose step the roadmap does not, waits while the phone is online for the pull under way
+  to bring it, ten seconds at most, then is followed as the phone then holds it: a roadmap made or a
+  step added elsewhere a moment ago opens as the person's own, not on a cover or on the Board.
 - What stands in front gives way as its own Close or Cancel would close it, natively as a link
   the system hands an app does: Where to start?, the shell's sheet, the buy sheet and the room the
   person was in; in the Roadmap room the cover, the stack back to the Board (a note saved as it
   leaves), a delete question and every sheet the room raised. The step form or the Guide holding
-  the person's words asks *Discard draft?* as its Cancel does and stays until they answer, the link
-  opening beneath it.
+  the person's words, in the room or in a roadmap gone into, asks *Discard draft?* as its Cancel
+  does, once, and stays until they answer, and the link waits for the form to let the words go:
+  followed once they discard, save or cancel, still waiting while they keep editing.
 - The person's own roadmap opens and the link lands once the room shows it: on the page of the
-  step it names, or on its Board where the roadmap holds no such step.
+  step it names, or on its Board where the roadmap holds no such step. Another door that takes
+  the room first, a roadmap chosen, Coach's review bringing one up or a later link, overtakes it.
 - Apple's fetch of the file passes the site's edge: its CDN serves the site's file. The App ID
   carries Associated Domains, which the release's automatic signing turns on with no step in
   Apple's portal. Seen on the owner's phone and on the simulator: iOS hands a tapped link to the
@@ -355,8 +365,8 @@ step page and the step form, and a sheet for its answers.
   and one that could not land, with its rule or code; the list of what could not land opened,
   copied from and discarded from; roadmap's answer to the sign-in and sign-out questions; a link
   opened, by kind of address and whether the roadmap was the person's, and for their own where it
-  landed (its step, its Board for a step it does not hold, or nowhere for a roadmap gone); the
-  Graph opened, with the step count as a bucket.
+  landed (its step, its Board for a step it does not hold, nowhere for a roadmap gone, or nowhere
+  for a door that took the room first); the Graph opened, with the step count as a bucket.
 - **Events of making, sharing and Activity**, under the same rule: New Roadmap opened; a creation
   by its door (blank, a copied plan, a file), with its step count as a bucket; a plan read back, by its source, and cleared; Paste Steps
   read back, added with the count as a bucket, cancelled and undone; Share opened, its switch
