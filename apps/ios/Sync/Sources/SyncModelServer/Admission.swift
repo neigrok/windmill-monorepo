@@ -226,8 +226,12 @@ struct AdmissionRun {
     intentGuards = intent.guards
     try lockScope(for: intent)
     let deltas = try lockIdentities(intent.deltas, in: scope, from: .intent)
-    let replay = intent.command.map { $0.definition.engine == nil && admission.rules.replays($0, in: context()) } ?? false
+    let inverse = intent.command?.definition.inverse == true
+    let replay = intent.command.map { $0.definition.engine == nil && !inverse && admission.rules.replays($0, in: context()) } ?? false
     if !replay { try checkGuards(intent.guards, writtenBy: deltas) }
+    // §6.4: for an inverse a tree its caller cannot read is an absent one, from discovery until the result stands.
+    let unreadable = inverse ? state.takeUnreadableTrees(as: origin.account, registry: registry) : nil
+    defer { unreadable.map { state.putBack($0) } }
     try discoverEffectScopes(command: intent.command)
     let outcome = try runCommand(intent.command)
     state.product = outcome?.product ?? state.product
@@ -454,7 +458,7 @@ struct AdmissionRun {
       }
       let key = operation.key
       let type = registry.type(key.type)!
-      let row: Row? = state.rows[scope]?[key]
+      let row = state.idState(of: key, in: scope, registry: registry).row
       if !order.contains(key) { order.append(key) }
       let written = { () -> PlannedDelta in
         if let delta = deltas[key] { return delta }

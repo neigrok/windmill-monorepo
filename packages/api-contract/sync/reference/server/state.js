@@ -93,6 +93,21 @@ export class ServerState {
     return this.scopes[key];
   }
 
+  // Takes a scope and all it holds out of the state, for `putScope` to put back.
+  takeScope(key) {
+    const held = {};
+    for (const part of ['scopes', 'rows', 'spent', 'revisions']) {
+      if (!Object.hasOwn(this[part], key)) continue;
+      held[part] = this[part][key];
+      delete this[part][key];
+    }
+    return held;
+  }
+
+  putScope(key, held) {
+    for (const [part, value] of Object.entries(held)) this[part][key] = value;
+  }
+
   insertScope(key, fields) {
     this.scopes[key] = { counters: {}, digest: ZERO_DIGEST, seq: 0, state: 'alive', ...fields };
     return this.scopes[key];

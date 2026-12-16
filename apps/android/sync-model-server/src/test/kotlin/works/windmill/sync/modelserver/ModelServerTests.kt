@@ -21,6 +21,27 @@ class ModelServerTests {
         assertEquals(detail, reply.body.member("results").arr().single()["detail"]); assertNull(server.state.json["rows"])
         assertEquals(reply.body.member("results"), server.push(request, c, 0).body.member("results"))
     }
+    // §6.4: no registry keeps a `time` on a keyed type yet, so the probe's day is given one here.
+    @Test fun theTimesARestoreCreatesAndRevivesARecordWithAreClampedPastTheSkewBound() {
+        val document = Json.parse(File(System.getProperty("windmill.contract"), "sync/probe.registry.json").readBytes())
+        val types = document.member("types").arr().map { type ->
+            if (type.member("type") != Json.of("day")) return@map type
+            type.with("fields" to type.member("fields").with("wokeAt" to Json.parse("""{"kind": "time", "writer": "client"}""")))
+        }
+        val operations = { late: Long -> Json.parse("""[
+            {"kind": "createRecord", "t": "run", "id": "run00001", "values": {"f": {"startedAt": 1300000}}},
+            {"kind": "createRecord", "t": "run", "id": "run00002", "values": {"f": {"startedAt": $late}}},
+            {"kind": "field", "t": "day", "id": "2000-01-01", "slot": {"kind": "life"}, "expected": {"kind": "stamp", "stamp": "1000:0:srv"},
+             "before": "alive", "values": {"f": {"wokeAt": 1300000}}},
+            {"kind": "field", "t": "day", "id": "2000-01-02", "slot": {"kind": "life"}, "expected": {"kind": "stamp", "stamp": "1000:0:srv"},
+             "before": "alive", "values": {"f": {"wokeAt": $late}}}]""") }
+        val args = Json.objectOf("expectedEpoch" to Json.of("ep-1"), "operations" to operations(1_300_001))
+        val intent = Json.objectOf("scope" to Json.of("self/probe"), "cmd" to Json.objectOf("name" to Json.of("probe.restore"), "args" to args))
+
+        val checked = IntentShape.check(intent, true, Registry(document.with("types" to Json.Arr(types))), 1_000_000)
+
+        assertEquals(args.with("operations" to operations(1_000_000)), checked.command?.restore?.json)
+    }
     @Test fun faultsRollBackProductRowsAndClockThenPoisonAndContinue() {
         val rules = object : ServerRules {
             override fun check(changes: List<RecordChange>, context: RuleContext): List<PlannedDelta> {

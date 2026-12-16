@@ -9,16 +9,18 @@ use crate::admission::sender::{Admission, Sender};
 use crate::engine::Engine;
 use crate::errors::{CallError, Panic};
 use crate::ports::call::CallAdmits;
+use crate::ports::inverse::Inverses;
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
 use crate::ports::store::{Batch, RequestKey, RequestRepository, Store, WriteTransaction};
 use crate::refusal::{Refusal, RefusalCode};
 
-impl<S, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt>
+impl<S, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt>
 where
     S: Store,
     R: Rules<S::Write>,
     C: Commands<S::Write>,
+    I: Inverses<S::Write>,
     E: Elsewhere<S::Write>,
     P: Projection<S::Write>,
     Rt: Runtime,

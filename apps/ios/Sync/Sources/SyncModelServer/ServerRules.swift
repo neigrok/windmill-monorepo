@@ -122,45 +122,35 @@ public struct RuleContext: Sendable {
     return rows.sorted { $0.key < $1.key }.map(\.value)
   }
 
-  // The epoch the server serves (§10.4), which a restore or an inverse command's evidence names.
-  public var epoch: String { state.epoch }
-
-  // A scope's sequence as stored, nil while it is absent.
-  public func seq(of scope: ScopeKey) -> Int64? { state.scopes[scope]?.seq }
-
-  // A stored row of the intent's scope or of a scope its discovery declared, as stored before this intent.
-  public func stored(_ key: RecordKey, in scope: ScopeKey) throws(AdmissionFault) -> Row? {
-    guard scope == self.scope || declared.contains(scope) else { throw AdmissionFault(description: "undeclared effect read") }
-    return state.rows[scope]?[key]
-  }
-
   // §6.4 the first condition a product inverse command's evidence breaks against the scopes as stored, or nil: another
   // epoch, an owned field another write moved, a created record or a created scope changed since.
-  public func skip(by evidence: Evidence) throws(AdmissionFault) -> String? {
-    try skip(by: evidence) { (key: RecordKey, scope: ScopeKey) throws(AdmissionFault) -> Row? in try stored(key, in: scope) }
-  }
-
-  // The same against rows `row` reads, each in the scope its reference names for this account.
-  func skip(by evidence: Evidence, reading row: (RecordKey, ScopeKey) throws(AdmissionFault) -> Row?) throws(AdmissionFault) -> String? {
-    guard evidence.expectedEpoch.isSameID(as: epoch) else { return "epoch-changed" }
+  public func skip(by evidence: Evidence) -> String? {
+    guard evidence.expectedEpoch.isSameID(as: state.epoch) else { return "epoch-changed" }
     for owned in evidence.ownedFields {
-      let found: Row? = try ScopeKey(owned.target.scope, account: account).flatMap { (key: ScopeKey) throws(AdmissionFault) -> Row? in
-        try row(owned.target.key, key)
-      }
+      let found = stored(owned.target.key, in: owned.target.scope)
       guard found?.version(of: owned.target.slot) == owned.version else { return "version-changed" }
     }
     for created in evidence.unchangedCreatedRecords {
-      let found: Row? = try ScopeKey(created.record.scope, account: account).flatMap { (key: ScopeKey) throws(AdmissionFault) -> Row? in
-        try row(created.record.key, key)
-      }
-      guard let found, found.lattice.life?.isAlive == true, found.seq == created.rowSeq, found.footprint == created.footprint else {
+      guard let found = stored(created.record.key, in: created.record.scope), found.lattice.life?.isAlive == true,
+            found.seq == created.rowSeq, found.footprint == created.footprint else {
         return "record-changed"
       }
     }
-    for created in evidence.unchangedCreatedScopes where ScopeKey(created.scope, account: account).flatMap(seq(of:)) != created.seq {
+    for created in evidence.unchangedCreatedScopes where standing(created.scope).flatMap({ state.scopes[$0]?.seq }) != created.seq {
       return "scope-changed"
     }
     return nil
+  }
+
+  // The scope a reference of the evidence names, while it is alive and the caller reads it (INV-7(e)).
+  private func standing(_ ref: ScopeRef) -> ScopeKey? {
+    guard let scope = ScopeKey(ref, account: account), state.scopes[scope]?.isAlive == true,
+          state.canRead(scope, as: account, registry: registry) else { return nil }
+    return scope
+  }
+
+  private func stored(_ key: RecordKey, in ref: ScopeRef) -> Row? {
+    standing(ref).flatMap { state.idState(of: key, in: $0, registry: registry).row }
   }
 
   // A tree is readable while it is alive and its owner is the caller or it is open (D-4, INV-7(e)).

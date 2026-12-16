@@ -360,42 +360,6 @@ fn a_replay_answers_past_a_stale_guard_and_a_call_that_differs_from_the_first_is
 }
 
 #[test]
-fn an_inverse_declares_the_trees_it_writes_into_so_one_the_caller_cannot_write_refuses_before_its_run()
- {
-    let unbranched = |parent: &str, child: &str| {
-        format!(
-            r#"{{"scope": "self/probe", "cmd": {{"name": "probe.unbranch",
-                "args": {{"input": {{"parent": "{parent}", "child": "{child}", "title": "Plan"}}}}}}}}"#
-        )
-    };
-    let johns = "b_00000004";
-    let calls = [
-        unbranched(johns, "b_00000001"),
-        unbranched(johns, "b_00000002"),
-        unbranched(johns, "b_00000003"),
-        unbranched("b_00000001", johns),
-        unbranched(johns, johns),
-    ];
-
-    let answers = answered(
-        &calls.each_ref().map(String::as_str),
-        &four_trees(),
-        Bounds::new(),
-    );
-
-    assert_eq!(
-        answers,
-        [
-            "answered refused not-found",
-            "answered refused not-found",
-            "answered refused forbidden",
-            "answered refused not-found",
-            "answered refused internal",
-        ]
-    );
-}
-
-#[test]
 fn a_copy_onto_an_id_in_use_still_answers_not_found_for_a_source_the_caller_cannot_read() {
     let copied = |src: &str| {
         format!(
@@ -654,7 +618,7 @@ async fn a_command_takes_as_many_round_trips_beside_many_rows_and_deltas_as_besi
 }
 
 // Lets the first server's commit go once the second server's admission waits for a lock it holds.
-async fn let_go_at_a_lock_wait(pool: &PgPool, held: OwnedMutexGuard<()>) {
+pub(crate) async fn let_go_at_a_lock_wait(pool: &PgPool, held: OwnedMutexGuard<()>) {
     for _ in 0..1000 {
         let waiting: i64 = sqlx::query_scalar(
             "select count(*) from pg_stat_activity
@@ -816,7 +780,6 @@ async fn two_accounts_copying_onto_one_fresh_board_on_two_servers_at_once_make_i
                 "write",
                 "replicas.bind",
                 "scopes.lock",
-                "rows.lock",
                 "meta.find_epoch",
                 "product.find_copy",
                 "rows.lock",

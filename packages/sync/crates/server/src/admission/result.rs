@@ -8,6 +8,7 @@ use sync_core::seq::{IntentNumber, Seq};
 use sync_core::stamp::ServerStamp;
 
 use crate::admission::requests::PartReceipt;
+use crate::ports::inverse::SkipCode;
 use crate::ports::product::{WriteEntry, WriteStamp};
 use crate::ports::store::{Batch, Replica, ResultKey, StoredResult};
 use crate::refusal::{Refusal, RefusalCode};
@@ -110,6 +111,49 @@ pub enum Outcome {
     Intent(Admitted),
     Request(Admitted),
     Fault(IntentResult),
+}
+
+// What became of one operation of a restore, or of an inverse's one effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperationOutcome {
+    Applied,
+    Skipped(SkipCode),
+}
+
+// §6.4's detail of a restore and of an inverse, which the engine alone writes: an outcome an operation,
+// in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InverseDetail {
+    outcomes: Vec<OperationOutcome>,
+}
+
+impl InverseDetail {
+    pub fn new(outcomes: Vec<OperationOutcome>) -> Self {
+        Self { outcomes }
+    }
+
+    // `{inverse: {outcomes: [{index, s: 'applied'} | {index, s: 'skipped', code}]}}`.
+    pub fn to_json(&self) -> Json {
+        let outcomes = self.outcomes.iter().enumerate().map(|(index, outcome)| {
+            let (state, code) = match outcome {
+                OperationOutcome::Applied => ("applied", None),
+                OperationOutcome::Skipped(code) => ("skipped", Some(code.name())),
+            };
+            let code = code.map(|code| (Box::from("code"), Json::String(code.into())));
+            let members = BTreeMap::from([
+                (
+                    Box::from("index"),
+                    Json::Number(Number::count(index as u64)),
+                ),
+                (Box::from("s"), Json::String(state.into())),
+            ]);
+            Json::Object(Object::new(members.into_iter().chain(code).collect()))
+        });
+
+        let outcomes = BTreeMap::from([(Box::from("outcomes"), Json::Array(outcomes.collect()))]);
+        let detail = BTreeMap::from([(Box::from("inverse"), Json::Object(Object::new(outcomes)))]);
+        Json::Object(Object::new(detail))
+    }
 }
 
 // D-20: one entry `{t, id, from?, born?, f?}` per record a command wrote, minted stamps filled in.

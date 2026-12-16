@@ -284,18 +284,29 @@ impl<'t> PgRows<'t> {
 }
 
 impl RowRepository for PgRows<'_> {
+    // Each row once, in scope, type and id byte order.
+    async fn find(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
+        let find = sqlx::query(
+            "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+             from unnest($1::text[], $2::text[], $3::bytea[]) as k(scope, type, id)
+             join sync.rows r
+               on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
+                  and r.type = k.type and r.id = k.id
+             order by k.scope collate \"C\", r.type, r.id",
+        );
+        let found = AddressColumns::new(self.registry, rows)
+            .bind(find)
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        found.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
+    }
+
     // Each row once, locked in scope, type and id byte order.
     async fn lock(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
-        let wanted: BTreeSet<&RowAddress> = rows.iter().collect();
-        let scopes: Vec<&str> = wanted.iter().map(|row| row.scope().as_str()).collect();
-        let types: Vec<&str> = wanted
-            .iter()
-            .map(|row| self.registry.type_decl_by_id(row.key().type_id()).name())
-            .collect();
-        let ids: Vec<&[u8]> =
-            wanted.iter().map(|row| row.key().id().canonical().as_str().as_bytes()).collect();
-
-        let locked = sqlx::query(
+        let lock = sqlx::query(
             "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
                     encode(r.hash, 'hex') as hash, r.rc, r.ru
              from unnest($1::text[], $2::text[], $3::bytea[]) as k(scope, type, id)
@@ -304,13 +315,12 @@ impl RowRepository for PgRows<'_> {
                   and r.type = k.type and r.id = k.id
              order by k.scope collate \"C\", r.type, r.id
              for no key update of r",
-        )
-        .bind(scopes)
-        .bind(types)
-        .bind(ids)
-        .fetch_all(&mut *self.connection)
-        .await
-        .map_err(store_fault)?;
+        );
+        let locked = AddressColumns::new(self.registry, rows)
+            .bind(lock)
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
 
         locked.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
     }
@@ -478,6 +488,39 @@ impl RowRepository for PgRows<'_> {
         .map_err(store_fault)?;
 
         alive.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
+    }
+}
+
+// The rows a statement names, each once, as the arrays of its `unnest`.
+pub struct AddressColumns<'r> {
+    scopes: Vec<&'r str>,
+    types: Vec<&'r str>,
+    ids: Vec<&'r [u8]>,
+}
+
+impl<'r> AddressColumns<'r> {
+    pub fn new(registry: &'r Registry, rows: &'r [RowAddress]) -> Self {
+        let mut columns = Self {
+            scopes: Vec::new(),
+            types: Vec::new(),
+            ids: Vec::new(),
+        };
+
+        let wanted: BTreeSet<&RowAddress> = rows.iter().collect();
+        for row in wanted {
+            columns.scopes.push(row.scope().as_str());
+            columns.types.push(registry.type_decl_by_id(row.key().type_id()).name());
+            columns.ids.push(row.key().id().canonical().as_str().as_bytes());
+        }
+        columns
+    }
+
+    // The three arrays, from the query's first parameter.
+    pub fn bind<'q>(
+        self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        query.bind(self.scopes).bind(self.types).bind(self.ids)
     }
 }
 

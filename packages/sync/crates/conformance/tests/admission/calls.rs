@@ -9,7 +9,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeCommands;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
@@ -30,6 +30,7 @@ struct Caller {
             PgStore,
             ProbeRules,
             ProbeCommands,
+            ProbeInverses,
             ProbeElsewhere,
             ProbeProjection,
             TokioRuntime,

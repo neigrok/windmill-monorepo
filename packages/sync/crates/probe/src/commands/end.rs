@@ -54,7 +54,7 @@ impl<T: ProbeTables> Commands<T> for EndRun {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let run_id = args.id("runId")?;
         let ended_at = args.time("endedAt")?;
         let scope = locked.own_scope();

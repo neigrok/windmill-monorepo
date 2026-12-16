@@ -57,6 +57,19 @@ class ServerState(json: Json = Json.objectOf("epoch" to Json.of("ep-1"), "clock"
         }
     }
     fun canRead(scope: ScopeKey, account: String?, registry: Registry) = access(scope, account, registry) in listOf("absent", "readable", "writable")
+    // The trees `account` cannot read, each with all it holds, taken out of this state for `putBack` to return. No tree holds a global id,
+    // and the record that governs one stays in its product's scope.
+    fun takeUnreadableTrees(account: String, registry: Registry): ServerState {
+        val taken = ServerState()
+        val unreadable = scopes.filter { (scope, record) -> ScopeKey(scope).kind == "tree" && record.owner != account && !canRead(ScopeKey(scope), account, registry) }
+        for ((scope, record) in unreadable) {
+            scopes.remove(scope); taken.scopes[scope] = record
+            rows.remove(scope)?.let { taken.rows[scope] = it }; spent.remove(scope)?.let { taken.spent[scope] = it }
+            revisions.remove(scope)?.let { taken.revisions[scope] = it }
+        }
+        return taken
+    }
+    fun putBack(taken: ServerState) { scopes.putAll(taken.scopes); rows.putAll(taken.rows); spent.putAll(taken.spent); revisions.putAll(taken.revisions) }
     private fun isOpen(tree: String, registry: Registry): Boolean = registry.types.filter { it.scope == "tree" && it.identity == "singleton" }.any { type ->
         val row = rows["tree:$tree"]?.get(RecordKey(type.name, RecordID(type.json.member("singletonId"))))?.let(::Row)
         type.fields.values.any { field -> field.json["opens"]?.arr()?.contains(row?.lattice?.fields?.get(field.name)?.value) == true }

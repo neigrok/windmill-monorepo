@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { CONSTANTS } from '../../core/constants.js';
 import { jcs } from '../../core/jcs.js';
+import { Registry } from '../../core/registry.js';
 import { latticeOf } from '../../core/rows.js';
 import { admit } from '../../server/admit.js';
 import { serverCall } from '../../server/requests.js';
@@ -176,4 +177,26 @@ test('§4.3: a delete onto dead = joins, so two deletes and a revive between the
   for (const order of [[early, late, revive], [late, early, revive], [revive, early, late], [early, revive, late]]) {
     assert.deepEqual(lifeAfter(order), ['dead', '202:0:r_aaaaaaaaaaaa']);
   }
+});
+
+// No registry keeps a `time` on a keyed type yet, so the probe's day is given one here.
+test('§6.4: the times a restore creates and revives a record with are clamped past the skew bound', () => {
+  const document = JSON.parse(readFileSync(new URL('../../../probe.registry.json', import.meta.url), 'utf8'));
+  document.types.find(({ type }) => type === 'day').fields.wokeAt = { kind: 'time', writer: 'client' };
+  const spent = ['2000-01-01', '2000-01-02'].map((id) => ({ t: 'day', id, lifeStamp: '5000:0:srv', seq: 1 }));
+  const state = serverState({ scopes: { 'acct:A/probe': productScope('A', { seq: 1 }) }, spent: { 'acct:A/probe': spent } });
+  const create = (id, startedAt) => ({ kind: 'createRecord', t: 'run', id, values: { f: { startedAt } } });
+  const revive = (id, wokeAt) => ({
+    kind: 'field', t: 'day', id, slot: { kind: 'life' }, expected: { kind: 'stamp', stamp: '5000:0:srv' }, before: 'alive', values: { f: { wokeAt } },
+  });
+  const operations = [create('run00001', 1_300_000), create('run00002', 1_300_001), revive('2000-01-01', 1_300_000), revive('2000-01-02', 1_300_001)];
+  const intent = { scope: 'self/probe', cmd: { name: 'probe.restore', args: { expectedEpoch: 'ep-1', operations } } };
+
+  const outcome = admit({
+    state: new ServerState(state), registry: new Registry(document), product, origin: { kind: 'replica', account: 'A' }, intent, serverNow: 1_000_000,
+  });
+
+  assert.equal(outcome.result.s, 'ok');
+  const times = outcome.state.toJSON().rows['acct:A/probe'].map(({ id, f }) => [id, (f.startedAt ?? f.wokeAt)[0]]);
+  assert.deepEqual(times.sort(), [['2000-01-01', 1_300_000], ['2000-01-02', 1_000_000], ['run00001', 1_300_000], ['run00002', 1_000_000]]);
 });

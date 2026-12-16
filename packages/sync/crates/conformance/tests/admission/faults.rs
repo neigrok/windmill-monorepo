@@ -529,36 +529,3 @@ fn an_exhausted_server_clock_is_a_fault_so_a_server_origin_answers_internal_with
     assert_eq!(admitted, Ok(Admitted::Answered(refused)));
     assert_eq!(engine.dumped().unwrap(), before);
 }
-
-#[test]
-fn a_restore_and_an_inverse_refuse_internal_until_their_node_lands() {
-    let watch = Arc::new(Watch::default());
-    let engine = ProbeEngine::new(
-        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
-        EpochMs::new(1_000_000).unwrap(),
-        &watch,
-        ProbeBinding::new().unwrap().into_binding(),
-        InlineRuntime::new(),
-    )
-    .unwrap();
-    let before = engine.dumped().unwrap();
-
-    let john = AccountId::new("John Doe").unwrap();
-    let card = r#"{"t": "card", "id": "card0001", "born": null, "life": ["alive", null],
-        "f": {"title": ["Big task", null]}}"#;
-
-    let called = |command: &str| {
-        let intent = format!(r#"{{"scope": "self/probe", "d": [{card}], "cmd": {command}}}"#);
-        let intent = Json::parse(intent.as_bytes()).unwrap();
-        finished(engine.admit(&john, &Origin::Server { request: None }, &intent))
-    };
-    let restored = called(r#"{"name": "probe.restore", "args": {}}"#);
-    let reversed = called(
-        r#"{"name": "probe.unbranch", "args": {"input": {"parent": "b_00000001", "child": "b_00000002", "title": "Plan"}}}"#,
-    );
-
-    let refused = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
-    assert_eq!(restored, Ok(Admitted::Answered(refused.clone())));
-    assert_eq!(reversed, Ok(Admitted::Answered(refused)));
-    assert_eq!(engine.dumped().unwrap(), before);
-}

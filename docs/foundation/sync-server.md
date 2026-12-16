@@ -100,16 +100,17 @@ product service's domain crate depends on none of these: only its binding crate 
 packages/sync/
   crates/
     core/src/        json.rs jcs.rs number.rs stamp.rs clock.rs id.rs seq.rs composition.rs
-                     record.rs delta.rs join.rs row.rs digest.rs cursor.rs limits.rs errors.rs
+                     record.rs versions.rs delta.rs join.rs row.rs digest.rs cursor.rs limits.rs errors.rs
                      declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
     server/src/      engine.rs envelope.rs access.rs pages.rs push.rs refusal.rs errors.rs
-                     ports/       store.rs clock.rs product.rs call.rs publisher.rs principal.rs before_pull.rs
+                     ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
+                                  before_pull.rs
                      admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
-                                  identity.rs guards.rs effects.rs command.rs generated.rs locked.rs join.rs
-                                  check.rs serial.rs caps.rs apply.rs lifecycle.rs result.rs
-                                  scoped_receipt.rs working.rs gates.rs
+                                  identity.rs guards.rs effects.rs command.rs restore_shape.rs restore.rs
+                                  evidence.rs generated.rs locked.rs join.rs check.rs serial.rs caps.rs
+                                  apply.rs lifecycle.rs result.rs scoped_receipt.rs working.rs gates.rs
                      actions/     push.rs pull.rs before_pull.rs hello.rs call.rs sweep.rs
                      live/        hub.rs socket.rs access.rs frame.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
@@ -521,10 +522,11 @@ Each is generic over `T`, the store's write transaction, which the product bound
 trait (§6.1):
 
 ```rust
-pub struct Binding<R, C, E, P> {
+pub struct Binding<R, C, I, E, P> {
     registry: Arc<Registry>,
     rules: R,                                       // engine.md §6.1 steps 8 and 10, Appendix A
-    commands: C,                                    // every product command, one dispatching trait
+    commands: C,                                    // every product command but its inverses, one dispatching trait
+    inverses: I,                                    // the commands that undo its acts, K-3
     elsewhere: E,                                   // ids the product holds outside every scope (§4.2)
     projection: P,                                  // product read models in the admitting transaction
 }
@@ -553,6 +555,12 @@ pub trait Commands<T>: Send + Sync {
     fn find_replay<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Option<Replay>, RuleError>> + Send;
     fn declare<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Declared, RuleError>> + Send;
     fn run<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
+}
+
+pub trait Inverses<T>: Send + Sync {
+    fn declare<L: Locked<T>>(&self, call: &InverseCall<'_>, locked: &mut L) -> impl Future<Output = Result<Declared, RuleError>> + Send;
+    fn proves(&self, call: &InverseCall<'_>) -> bool;                            // pure: the evidence names all it undoes
+    fn undo<L: Locked<T>>(&self, call: &InverseCall<'_>, locked: &mut L) -> impl Future<Output = Result<Undo, RuleError>> + Send;
 }
 
 pub trait Elsewhere<T>: Send + Sync {
@@ -604,14 +612,18 @@ pub trait Projection<T>: Send + Sync {
   roadmap keeps a dead record's life. A delta's life and each register carry their own, so a delta
   may mix them. A command replaces a text head with a `TextReplacement` (engine.md §6.4), its text,
   `archiveNonempty` and archive metadata, checked as a text field of the type's own.
-- **Commands.** `Commands` is one dispatching trait. When the binding is built, a `CommandTable`
-  resolves the registry's command ids into the product's own `ProductCommand` enum, refusing a
-  registry command the product leaves unbound and a product command the registry does not declare
-  (`BindingError`), so a dispatch is an exhaustive match.
+- **Commands.** `Commands` and `Inverses` are each one dispatching trait. When a product's part of the
+  binding is built, a `CommandTable` resolves that port's command ids into the product's own
+  `ProductCommand` enum, which says whether it names inverses. It refuses a registry command the product
+  leaves unbound and a product command the registry does not declare there (`BindingError`), so a dispatch
+  is an exhaustive match, and no port meets a command of the other's.
   - **A replay is answered whole, once.** Step 7 asks `find_replay`. A `Replay` holds the scopes its answer
     writes and its full `CommandOutcome`, since a replay may write: `roadmap.createSubtree` revives a dead
     step (Appendix A). It skips the intent's guards and nothing else, so its scopes are locked and its
     effects shaped and joined as a first call's are. `declare` and `run` serve first calls alone.
+  - **A product says it has no inverse.** The binding takes the inverses as a part of their own, with no
+    default, so a product that forgets them does not compile. `NoInverses` stands for none, and
+    `NoInverses::new(&Registry)` refuses a registry that declares one.
   - **Two readings of the arguments.** `CommandCall::args` are engine.md §6.1 step 2's, a time past the
     clock's bound clamped to it, and are what a command writes. `sent_args` are the ones sent, for a product
     whose replay rule compares a call with the one its receipt keeps: a clamped time differs at every send.
@@ -625,12 +637,31 @@ pub trait Projection<T>: Send + Sync {
   library prunes by it in the admitting transaction.
 - **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library. A
   registry that marks a command `engine: capture` or `engine: restore` gets them, so a product writes
-  none of that code. `admission::command` is the one place that chooses: `Runner::new(registry,
-  command)` names who answers a call (the product, a capture, a restore, or a product's inverse behind
-  its evidence), and `IntentCommands` asks that runner for the call's replay, what it declares and what it
-  does. A capture adds nothing to the intent's own deltas and answers write `[]`. An inverse's replay and
-  declared scopes are its product's answers already; its run refuses `internal` until `restore` brings the
-  evidence.
+  none of that code. `admission::command` is the one place that chooses: an `IntentCall` is the product's,
+  a capture, a restore or an inverse, and answers the call's replay, what it declares and what it does. A
+  capture adds nothing to the intent's own deltas and answers write `[]`.
+- **Restores.** Step 2 reads a restore's arguments into a `Restore`, whose one constructor is its parse,
+  so an operation engine.md §6.4 refuses `invalid` is never built. Its records are the intent's own: step 5
+  locks them in the one call it makes for the deltas', whatever their number, and `restore::run` is a pure
+  function of what it locked. A rule declares the scopes a restore reaches as it does for an intent's deltas,
+  from `IntentView::restorable_slots`: the record and the slot each operation writes where its condition
+  holds, a record created or taken back being written at its life. The operations themselves stay the
+  engine's, since some may yet skip: `check` follows `joined`, the only list of what was written, and runs
+  after a command that skipped as after any other.
+- **Inverses.** An inverse's evidence is the engine's to judge and its product's to require. The engine parses
+  it at step 2 (`invalid` without it), locks what it names, and asks in this order: `proves`, and a call whose
+  evidence does not name all it undoes is `invalid`; the evidence's own conditions, and the first one broken
+  is the call's `skipped` outcome; then `undo`. So the shape keeps the rules:
+  - An inverse writes the engine's rows through `undo` alone, which is asked only while every condition
+    holds, so it writes none of them for an act whose evidence is broken. The product's own tables are outside
+    this, as they are outside `ReadScope`'s proof: what `declare`, or an `undo` that answers `Skipped`,
+    writes through `Locked::storage()` commits beside the `skipped` outcome.
+  - It returns no detail. `Undo::Applied` and `Undo::Skipped` become the outcome engine.md §6.4 reports, so an
+    inverse that reports none cannot be written.
+  - An inverse has no replay rule, so it has none to ask: called again, it meets what its first call left.
+  - Evidence of a tree its caller cannot read answers as that of an absent one (INV-7(e)). Admission drops
+    such a tree from its working set once the locks hold, so the conditions, the targets, the receipt and the
+    reads that follow all meet an absent tree.
 
 ## §7 Admission (`sync_server::admission`)
 
@@ -648,7 +679,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.6 | — | advisory locks on fresh global ids, ascending |
 | 5–6 | `identity::apply` | lock the touched rows; find global ids through `rows_global` |
 | 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
-| 8 | `Targets` of what the rules and the replay or the command declare, then the replay's outcome or the command's run, its deltas through `EffectShape` | lock the declared targets' governing ids; lock the declared target scopes ascending, each overlay's tree `FOR KEY SHARE` first; load target rows |
+| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names that its caller owns, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | lock the targets' governing ids; for an inverse, read the scopes its targets and its evidence name without a lock; lock the target scopes ascending, each overlay's tree `FOR KEY SHARE` first and the evidence's that the caller owns `FOR SHARE`; load the evidence's rows, then the target rows |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |
@@ -705,7 +736,8 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    - step 3.5's pass;
    - fresh global ids, ascending;
    - the rows;
-   - step 8's governing ids, then its targets in ascending order, each overlay's tree first;
+   - step 8's governing ids, then its targets in ascending order, each overlay's tree first, and with
+     them the scopes of an inverse's evidence that its caller owns `FOR SHARE`;
    - lifecycle scopes, tree first.
 
 Step 3.5's single ascending pass takes each row in its own mode: the scope row `FOR NO KEY UPDATE`, an

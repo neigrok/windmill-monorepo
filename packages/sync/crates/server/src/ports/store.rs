@@ -79,7 +79,8 @@ pub trait MetaRepository: Send {
 }
 
 pub trait ScopeRepository: Send {
-    // The heads as stored, locking none: a governing id's tree, read for its id state.
+    // The heads as stored, locking none: a governing id's tree, read for its id state, and the scopes an
+    // inverse reads to learn which it may lock.
     fn find(
         &mut self,
         keys: &[ScopeKey],
@@ -99,6 +100,13 @@ pub trait ScopeRepository: Send {
 }
 
 pub trait RowRepository: Send {
+    // The rows at these addresses, present, dead or spent, locking none: an inverse's evidence in a scope
+    // its caller does not own.
+    fn find(
+        &mut self,
+        rows: &[RowAddress],
+    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
+
     // The rows at these addresses, present, dead or spent, locked for the admission.
     fn lock(
         &mut self,
@@ -253,6 +261,11 @@ impl Epoch {
         Self(text.into())
     }
 
+    // As a client names the epoch it read in: a text, never an empty one.
+    pub fn parse(epoch: &Json) -> Option<Self> {
+        epoch.as_str().filter(|epoch| !epoch.is_empty()).map(Self::new)
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -404,6 +417,13 @@ impl ScopeHead {
 
     pub fn state(&self) -> ScopeState {
         self.state
+    }
+
+    pub fn is_alive(&self) -> bool {
+        match self.state {
+            ScopeState::Alive => true,
+            ScopeState::Dead { .. } => false,
+        }
     }
 
     pub fn seq(&self) -> Seq {

@@ -6,6 +6,7 @@ use sync_core::id::{AccountId, ScopeKey, ScopePlace, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_probe::binding::ProbeBinding;
+use sync_probe::commands::dispatch::ProbeInverses;
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_server::errors::RuleError;
@@ -249,6 +250,7 @@ fn asked(at: AskedAt, named: &str, tree: &str) -> String {
         Arc::clone(&registry),
         asking.clone(),
         asking,
+        ProbeInverses::new(&registry).unwrap(),
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),

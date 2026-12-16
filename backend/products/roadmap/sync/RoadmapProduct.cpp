@@ -379,26 +379,6 @@ Json::Value branchTarget(const std::string& tree, const std::string& step) {
   return target;
 }
 
-// What an inverse's evidence reads: a row of a scope the intent declared and that is alive, else nothing, and any
-// scope's sequence.
-EvidenceReader evidenceReader(CommandCtx& ctx) {
-  auto keyOf = [&ctx](const std::string& ref) { return resolve(ctx.registry, ref, ctx.caller.account); };
-  return EvidenceReader{
-      .row = [&ctx, keyOf](const std::string& scope, const std::string& type, const RecordId& id) -> std::optional<Row> {
-        const std::optional<ScopeKey> key = keyOf(scope);
-        if (!key || !ctx.read.declared(*key)) return std::nullopt;
-        const std::optional<ScopeRow> row = ctx.read.scope(*key);
-        if (!row || row->dead) return std::nullopt;
-        return ctx.read.lockIn(*key, type, id).stored;
-      },
-      .seq = [&ctx, keyOf](const std::string& scope) -> std::optional<Seq> {
-        const std::optional<ScopeKey> key = keyOf(scope);
-        const std::optional<ScopeRow> row = key ? ctx.read.scope(*key) : std::nullopt;
-        return row ? std::optional<Seq>(row->seq) : std::nullopt;
-      },
-  };
-}
-
 Seq overlaySeq(CommandCtx& ctx, const std::string& tree) {
   const std::optional<ScopeRow> overlay = ctx.read.scope(ScopeKey::overlay(ctx.caller.account, tree));
   return overlay ? overlay->seq : 0;
@@ -750,7 +730,7 @@ public:
     const bool proves = names(evidence["unchangedCreatedRecords"], "record", record("self/roadmap", "tree", tree)) &&
                         names(evidence["unchangedCreatedScopes"], "scope", Json::Value("tree/" + tree));
     if (!proves) throw Refusal(code::invalid);
-    if (const std::optional<std::string> skip = evidenceSkip(evidenceReader(ctx), evidence, ctx.epoch)) return CommandOutcome{.detail = inverseDetail(skip)};
+    if (ctx.brokenEvidence) return CommandOutcome{.detail = inverseDetail(ctx.brokenEvidence)};
     const std::optional<Row> root = ctx.read.lock("tree", RecordId(tree)).stored;
     if (!valueOf(root, "parent").isNull()) throw Refusal(kNotARoot);
     if (overlaySeq(ctx, tree) > 0 || openedElsewhere(ctx.read, ctx.caller.account, tree))
@@ -784,7 +764,7 @@ public:
                         names(evidence["unchangedCreatedRecords"], "record", record("self/roadmap", "tree", subtree)) &&
                         names(evidence["unchangedCreatedScopes"], "scope", Json::Value("tree/" + subtree));
     if (!proves) throw Refusal(code::invalid);
-    if (const std::optional<std::string> skip = evidenceSkip(evidenceReader(ctx), evidence, ctx.epoch)) return CommandOutcome{.detail = inverseDetail(skip)};
+    if (ctx.brokenEvidence) return CommandOutcome{.detail = inverseDetail(ctx.brokenEvidence)};
     const std::optional<Row> created = ctx.read.lock("tree", RecordId(subtree)).stored;
     if (jcs(valueOf(created, "parent")) != jcs(Place{tree, step}.toJson())) throw Refusal(code::invalid);
     if (overlaySeq(ctx, subtree) > 0 || openedElsewhere(ctx.read, ctx.caller.account, subtree, Place{tree, step}))
@@ -816,7 +796,7 @@ public:
     const Subtree args = Subtree::of(ctx.args["input"]);
     const Json::Value& evidence = ctx.args["evidence"];
     if (!names(evidence["ownedFields"], "target", branchTarget(args.tree, args.step))) throw Refusal(code::invalid);
-    if (const std::optional<std::string> skip = evidenceSkip(evidenceReader(ctx), evidence, ctx.epoch)) return CommandOutcome{.detail = inverseDetail(skip)};
+    if (ctx.brokenEvidence) return CommandOutcome{.detail = inverseDetail(ctx.brokenEvidence)};
     CommandOutcome planted = plant(ctx, args, ctx.read.lockIn(ScopeKey::tree(args.tree), "node", RecordId(args.step)).stored);
     planted.detail = inverseDetail(std::nullopt);
     return planted;

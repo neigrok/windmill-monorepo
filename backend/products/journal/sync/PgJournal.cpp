@@ -82,7 +82,7 @@ std::string PgJournalType::keysetWhere(pqxx::params& params, const ScopeKey& sco
   return where;
 }
 
-std::map<std::string, Row> PgJournalType::lock(SyncTxn& txn, const ScopeKey& scope, const std::vector<RecordId>& ids) {
+std::map<std::string, Row> PgJournalType::rows(SyncTxn& txn, const ScopeKey& scope, const std::vector<RecordId>& ids, RowLock lock) {
   std::map<std::string, Row> rows;
   if (ids.empty()) return rows;
   auto& sql = sqlOf(txn);
@@ -90,7 +90,7 @@ std::map<std::string, Row> PgJournalType::lock(SyncTxn& txn, const ScopeKey& sco
   std::string where = "user_id=$1::uuid and seq is not null";
   if (type_.name == "page") where += " and day::text in (" + idPlaceholders(params, ids, 2) + ")";
   else if (std::none_of(ids.begin(), ids.end(), [](const RecordId& id) { return id.column() == "journalState"; })) return rows;
-  const auto result = sql.exec("select " + select(type_.name) + " from " + table_ + " where " + where + (type_.name == "page" ? " order by day" : "") + " for update", params);
+  const auto result = sql.exec("select " + select(type_.name) + " from " + table_ + " where " + where + (type_.name == "page" ? " order by day" : "") + lockClause(lock), params);
   for (const auto& value : result) {
     Row row = readRow(type_, value);
     rows.emplace(row.id.key(), std::move(row));

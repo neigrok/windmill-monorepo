@@ -8,6 +8,7 @@ use sync_core::seq::IntentNumber;
 use crate::engine::Engine;
 use crate::envelope::{Answer, Envelope, ErrorCode, Received};
 use crate::errors::{ActionFault, Panic, StoreFault};
+use crate::ports::inverse::Inverses;
 use crate::ports::principal::{Credentials, Principal, Session, SessionReplicas};
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
@@ -73,11 +74,12 @@ pub struct Push<'a, E, C, V> {
     limits: PushLimits,
 }
 
-impl<'a, S, R, C, E, P, Rt, Cr, V> Push<'a, Engine<S, R, C, E, P, Rt>, Cr, V>
+impl<'a, S, R, C, I, E, P, Rt, Cr, V> Push<'a, Engine<S, R, C, I, E, P, Rt>, Cr, V>
 where
     S: Store,
     R: Rules<S::Write>,
     C: Commands<S::Write>,
+    I: Inverses<S::Write>,
     E: Elsewhere<S::Write>,
     P: Projection<S::Write>,
     Rt: Runtime,
@@ -85,7 +87,7 @@ where
     V: SessionReplicas,
 {
     pub fn new(
-        engine: &'a Engine<S, R, C, E, P, Rt>,
+        engine: &'a Engine<S, R, C, I, E, P, Rt>,
         credentials: &'a Cr,
         session_replicas: &'a V,
         limits: PushLimits,

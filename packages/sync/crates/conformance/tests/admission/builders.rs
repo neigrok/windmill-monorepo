@@ -9,6 +9,7 @@ use sync_core::id::{AccountId, GestureId, RecordId, ScopeKey, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_probe::binding::ProbeBinding;
+use sync_probe::commands::dispatch::ProbeInverses;
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::result::Admitted;
@@ -241,6 +242,7 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
         Arc::clone(registry),
         ProbeRules::new(registry).unwrap(),
         SilentCommands,
+        ProbeInverses::new(registry).unwrap(),
         ProbeElsewhere::new(),
         Told::new(&Arc::default()),
         ProbeBinding::REVISIONS_KEPT,
@@ -407,6 +409,7 @@ fn a_builder_with_nothing_to_write_advances_and_publishes_nothing_and_its_answer
         Arc::clone(registry),
         ProbeRules::new(registry).unwrap(),
         SilentCommands,
+        ProbeInverses::new(registry).unwrap(),
         ProbeElsewhere::new(),
         Told::new(&committed),
         ProbeBinding::REVISIONS_KEPT,
@@ -585,6 +588,7 @@ fn every_intent_of_a_call_carries_the_calls_gesture_whatever_it_names_itself() {
         Arc::clone(registry),
         ProbeRules::new(registry).unwrap(),
         SilentCommands,
+        ProbeInverses::new(registry).unwrap(),
         ProbeElsewhere::new(),
         Told::new(&committed),
         ProbeBinding::REVISIONS_KEPT,

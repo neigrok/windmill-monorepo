@@ -75,7 +75,7 @@ impl<T: ProbeTables> Commands<T> for CopyBoard {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<Option<Replay>, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let src = args.text("src")?;
         let scope = locked.own_scope();
 
@@ -100,7 +100,7 @@ impl<T: ProbeTables> Commands<T> for CopyBoard {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<Declared, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let dst = args.id("dst")?;
 
         let scope = locked.own_scope();
@@ -117,7 +117,7 @@ impl<T: ProbeTables> Commands<T> for CopyBoard {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let dst = args.id("dst")?;
         let scope = locked.own_scope();
 

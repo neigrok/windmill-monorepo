@@ -11,6 +11,7 @@ use sync_memory::credentials::MemoryCredentials;
 use sync_memory::session_replicas::MemorySessionReplicas;
 use sync_server::actions::push::{Push, PushLimits};
 use sync_server::envelope::Received;
+use sync_server::ports::inverse::Inverses;
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::{Commands, Elsewhere, Projection, Rules};
 use sync_server::ports::runtime::Runtime;
@@ -84,14 +85,15 @@ pub(crate) fn scored_day(replica: u64, n: u64) -> String {
 }
 
 // What a push was answered, as `<status> lastN <n>: <n> <result>, …; retry <n> in <ms>` or its error.
-pub(crate) async fn push<S, R, C, E, P, Rt>(
-    engine: &ProbeEngine<S, R, C, E, P, Rt>,
+pub(crate) async fn push<S, R, C, I, E, P, Rt>(
+    engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
     body: &str,
 ) -> String
 where
     S: Store,
     R: Rules<WatchedWrite<S::Write>>,
     C: Commands<WatchedWrite<S::Write>>,
+    I: Inverses<WatchedWrite<S::Write>>,
     E: Elsewhere<WatchedWrite<S::Write>>,
     P: Projection<WatchedWrite<S::Write>>,
     Rt: Runtime,

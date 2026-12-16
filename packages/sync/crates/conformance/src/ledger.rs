@@ -27,12 +27,11 @@ impl Standing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {
     Admission,
-    Restore,
     DoorsLive,
 }
 
 pub const LEDGER: Ledger = {
-    use Node::{DoorsLive, Restore};
+    use Node::DoorsLive;
     use Standing::{Claimed, Client, Pending, Product};
 
     Ledger::new(&[
@@ -47,7 +46,7 @@ pub const LEDGER: Ledger = {
         ("admit/record-bound.json", Claimed(Runner::Admit)),
         ("admit/references.json", Claimed(Runner::Admit)),
         ("admit/requests.json", Claimed(Runner::Requests)),
-        ("admit/restore.json", Pending(Restore)),
+        ("admit/restore.json", Claimed(Runner::Admit)),
         ("admit/scoped-receipts.json", Claimed(Runner::Admit)),
         ("admit/serial.json", Claimed(Runner::Admit)),
         ("admit/server-stamps.json", Claimed(Runner::Admit)),

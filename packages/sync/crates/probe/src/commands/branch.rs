@@ -57,7 +57,7 @@ impl<T: ProbeTables> Commands<T> for BranchBoard {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<Option<Replay>, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let called = Branch::new(args.text("parent")?, args.text("title")?);
         let scope = locked.own_scope();
 
@@ -83,7 +83,7 @@ impl<T: ProbeTables> Commands<T> for BranchBoard {
         call: &CommandCall<'_>,
         _locked: &mut L,
     ) -> Result<Declared, RuleError> {
-        Ok(Self::titled(&Arguments::new(call))?)
+        Ok(Self::titled(&Arguments::new(call.args()))?)
     }
 
     async fn run<L: Locked<T>>(
@@ -91,7 +91,7 @@ impl<T: ProbeTables> Commands<T> for BranchBoard {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let child = args.id("child")?;
         if args.id("parent")? == child {
             return Err(Arguments::invalid().into());

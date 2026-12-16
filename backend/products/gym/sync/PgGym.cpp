@@ -257,13 +257,13 @@ std::string PgGymType::keysetWhere(pqxx::params& params, const ScopeKey& scope, 
   return where;
 }
 
-std::map<std::string, Row> PgGymType::lock(SyncTxn& txn, const ScopeKey& scope, const std::vector<RecordId>& ids) {
+std::map<std::string, Row> PgGymType::rows(SyncTxn& txn, const ScopeKey& scope, const std::vector<RecordId>& ids, RowLock lock) {
   std::map<std::string, Row> rows;
   if (ids.empty()) return rows;
   pqxx::params params{scope.account().str()};
   std::string where = owner_ + "=$1::uuid and seq is not null";
   if (!id_.empty()) where += " and " + id_ + "::text in (" + idPlaceholders(params, ids, 2) + ")";
-  const auto result = sqlOf(txn).exec("select " + selectColumns(type_, id_) + " from " + table_ + " where " + where + " order by " + (id_.empty() ? "user_id::text" : id_ + "::text") + " collate \"C\" for update", params);
+  const auto result = sqlOf(txn).exec("select " + selectColumns(type_, id_) + " from " + table_ + " where " + where + " order by " + (id_.empty() ? "user_id::text" : id_ + "::text") + " collate \"C\"" + lockClause(lock), params);
   for (const auto& row : result) {
     Row stored = readRow(txn, scope, type_, row);
     rows.emplace(stored.id.key(), std::move(stored));

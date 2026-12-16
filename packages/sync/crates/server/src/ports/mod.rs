@@ -1,6 +1,7 @@
 pub mod before_pull;
 pub mod call;
 pub mod clock;
+pub mod inverse;
 pub mod principal;
 pub mod product;
 pub mod publisher;

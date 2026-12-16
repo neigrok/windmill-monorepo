@@ -10,7 +10,7 @@ import { Registry } from '../core/registry.js';
 import { orderedScopes, receiptRow, scopedResponseBytes } from '../core/receipts.js';
 import { compactRow, compareRecords, isAlive, latticeOf, recordKey, stampsOf, thinRow } from '../core/rows.js';
 import { Stamp } from '../core/stamp.js';
-import { evaluateRestore, evidenceFault, InverseOutcomesError, inverseOutcomes, restoreArgumentsFault } from '../core/restore.js';
+import { evaluateRestore, evidenceFault, evidenceSkip, InverseOutcomesError, inverseOutcomes, restoreArgumentsFault } from '../core/restore.js';
 import { checkArgument, checkFieldValue, checkId, lengthIn } from '../core/values.js';
 import { holdsNul } from '../core/wire.js';
 import { accessOf, scopeKeyOf } from './access.js';
@@ -90,6 +90,7 @@ class Admission {
     this.changed = [];
     this.killed = [];
     this.effectBytes = 0;
+    this.unreadable = new Map();
   }
 
   run() {
@@ -110,7 +111,9 @@ class Admission {
     this.createScopes();
     this.applyOtherScopes();
     this.killScopes();
-    return this.result();
+    const result = this.result();
+    for (const [key, held] of this.unreadable) this.work.putScope(key, held);
+    return result;
   }
 
   // Step 1.
@@ -227,8 +230,16 @@ class Admission {
     }
     const cmd = this.intent.cmd;
     if (!cmd) return;
-    for (const [name, arg] of Object.entries(this.registry.command(cmd.name).args)) {
+    const def = this.registry.command(cmd.name);
+    for (const [name, arg] of Object.entries(def.args)) {
       if (arg.type === 'time' && cmd.args[name] > bound) cmd.args[name] = this.serverNow;
+    }
+    if (def.engine !== 'restore') return;
+    for (const op of cmd.args.operations) {
+      const type = this.registry.type(op.t);
+      for (const [name, value] of Object.entries(op.values?.f ?? {})) {
+        if (type.field(name).kind === 'time' && value > bound) op.values.f[name] = this.serverNow;
+      }
     }
   }
 
@@ -288,8 +299,7 @@ class Admission {
       rowsOf: (t) => work.rowsOf(scopeKey).filter((row) => row.t === t),
       readableTree: (tree) => accessOf(registry, work, { kind: 'tree', key: `tree:${tree}`, tree }, this.origin.account).read === true,
       treeRows: (tree) => work.rowsOf(`tree:${tree}`),
-      epoch: work.epoch,
-      keyOf: (ref) => scopeKeyOf(registry, ref, this.origin.account)?.key ?? null,
+      evidenceSkip: (evidence) => this.evidenceSkip(evidence),
       storedIn: (key, t, id) => {
         if (this.declared && !this.declared.has(key)) throw new Error('undeclared effect read');
         return work.stored(key, t, id);
@@ -297,8 +307,35 @@ class Admission {
     };
   }
 
+  // §6.4: an inverse's evidence against the scopes as stored, the first condition it breaks, or null.
+  evidenceSkip(evidence) {
+    return evidenceSkip({
+      epoch: this.work.epoch,
+      row: (ref, t, id) => this.standing(ref) && this.work.stored(this.standing(ref), t, id),
+      seq: (ref) => this.standing(ref) && this.work.scope(this.standing(ref)).seq,
+    }, evidence);
+  }
+
+  // The key of a scope evidence may name: one that is alive and the caller reads, else null.
+  standing(ref) {
+    const target = scopeKeyOf(this.registry, ref, this.origin.account);
+    if (!target || this.work.scope(target.key)?.state !== 'alive') return null;
+    return accessOf(this.registry, this.work, target, this.origin.account).read ? target.key : null;
+  }
+
+  // §6.4: for an inverse a tree its caller cannot read is an absent one from discovery on, so each is out of the state
+  // until the result stands. No tree holds a global id, and the record that governs one stays in its product's scope.
+  takeUnreadable() {
+    for (const [key, scope] of Object.entries(this.work.scopes)) {
+      if (scope.kind !== 'tree' || scope.owner === this.origin.account) continue;
+      const tree = { kind: 'tree', key, tree: key.slice('tree:'.length) };
+      if (!accessOf(this.registry, this.work, tree, this.origin.account).read) this.unreadable.set(key, this.work.takeScope(key));
+    }
+  }
+
   // Discovery is pure and declares the complete closure before commands or joined checks run.
   discoverEffectScopes() {
+    if (this.command?.inverse) this.takeUnreadable();
     this.declared = new Set([this.scopeKey, ...(this.product.discoverEffectScopes?.(this.context(), this.intent.cmd) ?? [])]);
     this.targets = new Map();
     this.beforeSeqs = new Map(Object.entries(this.work.scopes).filter(([, scope]) => scope.owner === this.origin.account).map(([key, scope]) => [key, scope.seq]));
@@ -386,7 +423,8 @@ class Admission {
   // already carries the stamp this intent writes to it.
   checkGuards() {
     const cmd = this.intent.cmd;
-    if (cmd && this.command.engine === undefined && this.product.isReplay(this.context(), cmd)) return;
+    const replays = cmd && this.command.engine === undefined && !this.command.inverse;
+    if (replays && this.product.isReplay(this.context(), cmd)) return;
     for (const guard of this.intent.guard ?? []) {
       const current = this.work.stored(this.scopeKey, guard.t, guard.id)?.f?.[guard.field];
       const currentStamp = current ? current[1] : null;

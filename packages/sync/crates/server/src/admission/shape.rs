@@ -1,22 +1,23 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use sync_core::clock::EpochMs;
-use sync_core::declarations::commands::{ArgumentKind, CommandDecl};
+use sync_core::clock::{EpochMs, SkewBound};
+use sync_core::declarations::commands::{ArgumentKind, CommandDecl, EngineCommand};
 use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::ScopeKind;
 use sync_core::id::{
-    AccountId, CommandId, GestureId, RecordId, RecordKey, ScopeKey, ScopePlace, ScopeRef, TreeId,
+    AccountId, CommandId, GestureId, RecordId, RecordKey, ScopeKey, ScopeRef, TreeId,
 };
 use sync_core::json::{Json, Object};
-use sync_core::limits::MAX_SKEW;
-use sync_core::number::Number;
 use sync_core::record::ObjectMembers;
 use sync_core::stamp::Stamp;
+use sync_core::versions::Slot;
 
 use crate::admission::delta_shape::DeltaShape;
+use crate::admission::restore_shape::Restore;
 use crate::ports::call::Initial;
+use crate::ports::inverse::Evidence;
 use crate::ports::product::{Guard, IntentDelta, Origin, ServerDelta, WriteStamp};
 use crate::refusal::{Refusal, RefusalCode};
 
@@ -109,33 +110,55 @@ impl Intent {
         self.command.as_ref().is_some_and(|command| command.scoped_effects)
     }
 
-    // Every record the deltas and guards touch in the intent's scope, each once, in key order.
+    pub fn restore(&self) -> Option<&Restore> {
+        self.command.as_ref()?.restore()
+    }
+
+    // Every slot its restore may write, none where it calls none.
+    pub fn restorable_slots(&self) -> &[(RecordKey, Slot)] {
+        self.restore().map_or(&[], Restore::slots)
+    }
+
+    pub fn evidence(&self) -> Option<&Evidence> {
+        self.command.as_ref()?.evidence()
+    }
+
+    // Every record the deltas, guards and a restore touch in the intent's scope, each once, in key order.
     pub fn record_keys(&self) -> BTreeSet<RecordKey> {
         let written = self.deltas.iter().map(|delta| {
             let type_id = delta.type_decl().id();
             RecordKey::new(type_id, delta.id().clone())
         });
         let guarded = self.guards.iter().map(|guard| guard.key().clone());
-        written.chain(guarded).collect()
+        let restored = self.restorable_slots().iter().map(|(key, _)| key.clone());
+        written.chain(guarded).chain(restored).collect()
     }
 }
 
-// A command as the intent calls it: its arguments as sent, and with their late times clamped.
+// A command as the intent calls it, with its arguments as whoever answers it reads them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IntentCommand {
     id: CommandId,
-    sent_args: Json,
-    clamped_args: Option<Json>,
+    arguments: CommandArguments,
     scoped_effects: bool,
 }
 
+// Who answers a command, and from what: the product, or the engine, which alone runs a capture and a
+// restore (§6.4) and asks an inverse of the product behind its evidence (K-3).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CommandArguments {
+    // As sent, and with their late times clamped where any is past the bound.
+    Product { sent: Json, clamped: Option<Json> },
+    Capture,
+    Restore(Restore),
+    Inverse { args: Json, evidence: Evidence },
+}
+
 impl IntentCommand {
-    // `clamped_args` is none where no time argument is past the bound.
-    pub fn new(declared: &CommandDecl, sent_args: Json, clamped_args: Option<Json>) -> Self {
+    pub fn new(declared: &CommandDecl, arguments: CommandArguments) -> Self {
         Self {
             id: declared.id(),
-            sent_args,
-            clamped_args,
+            arguments,
             scoped_effects: declared.scoped_effects(),
         }
     }
@@ -144,16 +167,43 @@ impl IntentCommand {
         self.id
     }
 
-    pub fn args(&self) -> &Json {
-        self.clamped_args.as_ref().unwrap_or(&self.sent_args)
+    pub fn arguments(&self) -> &CommandArguments {
+        &self.arguments
     }
 
-    pub fn sent_args(&self) -> &Json {
-        &self.sent_args
+    // The arguments a product declared, none where the engine typed every one.
+    pub fn args(&self) -> Option<&Json> {
+        match &self.arguments {
+            CommandArguments::Product { sent, clamped } => Some(clamped.as_ref().unwrap_or(sent)),
+            CommandArguments::Inverse { args, .. } => Some(args),
+            CommandArguments::Capture | CommandArguments::Restore(_) => None,
+        }
+    }
+
+    pub fn restore(&self) -> Option<&Restore> {
+        match &self.arguments {
+            CommandArguments::Restore(restore) => Some(restore),
+            CommandArguments::Product { .. }
+            | CommandArguments::Capture
+            | CommandArguments::Inverse { .. } => None,
+        }
+    }
+
+    pub fn evidence(&self) -> Option<&Evidence> {
+        match &self.arguments {
+            CommandArguments::Inverse { evidence, .. } => Some(evidence),
+            CommandArguments::Product { .. }
+            | CommandArguments::Capture
+            | CommandArguments::Restore(_) => None,
+        }
     }
 
     // Every tree an argument of the governing type names, which step 3.5 locks.
     pub fn argument_trees(&self, registry: &Registry) -> BTreeSet<TreeId> {
+        let Some(args) = self.args() else {
+            return BTreeSet::new();
+        };
+
         let arguments = registry.command(self.id).arguments().iter();
         let governing = arguments.filter(|argument| match argument.kind() {
             ArgumentKind::Ref(target) => {
@@ -162,7 +212,7 @@ impl IntentCommand {
             ArgumentKind::Json | ArgumentKind::Time | ArgumentKind::Instant => false,
         });
 
-        let named = governing.filter_map(|argument| self.args().get(argument.name())?.as_str());
+        let named = governing.filter_map(|argument| args.get(argument.name())?.as_str());
         named.filter_map(|tree| TreeId::new(tree).ok()).collect()
     }
 }
@@ -255,13 +305,13 @@ pub fn check(
 // What steps 1 and 2 read every part of an intent against: its scope, its origin and the bound.
 pub struct Shape<'r> {
     registry: &'r Registry,
+    caller: &'r AccountId,
     scope: ScopeKey,
     kind: ScopeKind,
     tree: Option<TreeId>,
     delta_shape: DeltaShape<'r>,
     from_server: bool,
-    server_now: EpochMs,
-    bound: u64,
+    skew: SkewBound,
 }
 
 impl<'r> Shape<'r> {
@@ -287,33 +337,29 @@ impl<'r> Shape<'r> {
     pub fn new(
         registry: &'r Registry,
         scope: &str,
-        caller: &AccountId,
+        caller: &'r AccountId,
         origin: &Origin,
         server_now: EpochMs,
     ) -> Result<Self, Refusal> {
         let reference = ScopeRef::new(scope).map_err(|_| Self::invalid())?;
         let kind = registry.scope_kind(&reference).ok_or_else(Self::invalid)?;
         let scope = ScopeKey::new(&reference, Some(caller)).map_err(|_| Self::invalid())?;
-        let tree = match scope.place() {
-            ScopePlace::Tree(tree) | ScopePlace::Overlay { tree, .. } => Some(tree),
-            ScopePlace::Product { .. } => None,
-        };
+        let tree = scope.place().tree().cloned();
 
         let (from_server, writer) = match origin {
             Origin::Replica { .. } => (false, Writer::Client),
             Origin::Server { .. } => (true, Writer::Server),
         };
-        let skew = u64::try_from(MAX_SKEW.as_millis()).unwrap_or(u64::MAX);
 
         Ok(Self {
             registry,
+            caller,
             scope,
             kind,
             tree,
             delta_shape: DeltaShape::new(registry, kind, writer),
             from_server,
-            server_now,
-            bound: server_now.get().saturating_add(skew),
+            skew: SkewBound::new(server_now),
         })
     }
 
@@ -345,13 +391,11 @@ impl<'r> Shape<'r> {
             let Some(register) = delta.registers().get(&field.id()) else {
                 continue;
             };
-            let beyond = EpochMs::parse(register.value()).is_some_and(|at| at.get() > self.bound);
-            if !beyond {
+            let Some(server_now) = self.skew.clamped(register.value()) else {
                 continue;
-            }
+            };
 
             let stamp = register.stamp();
-            let server_now = Json::Number(Number::count(self.server_now.get()));
             delta = delta.with_register(field, server_now, stamp).map_err(|_| Self::invalid())?;
         }
         Ok(delta)
@@ -385,7 +429,7 @@ impl<'r> Shape<'r> {
         Ok(Guard::new(key, field.id(), stamp))
     }
 
-    // A command of this scope's kind; an instant past the bound is invalid, a time reads serverNow.
+    // A command of this scope's kind, its arguments typed for whoever answers it.
     pub fn command(&self, command: &Json) -> Result<IntentCommand, Refusal> {
         let name = command.get("name").and_then(Json::as_str).ok_or_else(Self::invalid)?;
         let id = self.registry.command_id(name).ok_or_else(Self::invalid)?;
@@ -395,36 +439,75 @@ impl<'r> Shape<'r> {
         }
 
         let args = command.get("args").ok_or_else(Self::invalid)?;
+        let arguments = match declared.engine() {
+            Some(EngineCommand::Restore) => {
+                let restore = Restore::parse(self.registry, declared, args, &self.skew);
+                CommandArguments::Restore(restore.ok_or_else(Self::invalid)?)
+            }
+            Some(EngineCommand::Capture) => {
+                self.clamp_arguments(declared, args)?;
+                CommandArguments::Capture
+            }
+            None if declared.inverse() => self.inverse_arguments(declared, args)?,
+            None => CommandArguments::Product {
+                sent: args.clone(),
+                clamped: self.clamp_arguments(declared, args)?,
+            },
+        };
+        Ok(IntentCommand::new(declared, arguments))
+    }
+
+    // An inverse's arguments: its evidence, which every one carries, and its `input`, whose json holds no
+    // time to clamp.
+    pub fn inverse_arguments(
+        &self,
+        declared: &CommandDecl,
+        args: &Json,
+    ) -> Result<CommandArguments, Refusal> {
         let given = args.as_object().ok_or_else(Self::invalid)?;
-        self.registry.check_arguments(id, args).map_err(|_| Self::invalid())?;
+        let evidence = given.get("evidence").ok_or_else(Self::invalid)?;
+        let evidence = Evidence::parse(self.registry, self.caller, evidence);
+        let evidence = evidence.ok_or_else(Self::invalid)?;
+
+        let own_args = given.members().iter().filter(|(name, _)| **name != *"evidence");
+        let args = Json::Object(Object::new(own_args.cloned().collect()));
+        self.registry.check_arguments(declared.id(), &args).map_err(|_| Self::invalid())?;
+        Ok(CommandArguments::Inverse { args, evidence })
+    }
+
+    // The arguments a command declares, with each time past the bound read as `serverNow`, none where no
+    // time is. An instant past the bound is invalid.
+    pub fn clamp_arguments(
+        &self,
+        declared: &CommandDecl,
+        args: &Json,
+    ) -> Result<Option<Json>, Refusal> {
+        let given = args.as_object().ok_or_else(Self::invalid)?;
+        self.registry.check_arguments(declared.id(), args).map_err(|_| Self::invalid())?;
 
         let mut late_times = Vec::new();
         for (name, value) in given.members() {
-            let beyond = EpochMs::parse(value).is_some_and(|at| at.get() > self.bound);
-            let kind = declared.argument(name).map(|argument| argument.kind());
-            match kind {
-                Some(ArgumentKind::Instant) if beyond => return Err(Self::invalid()),
-                Some(ArgumentKind::Time) if beyond => {
-                    let server_now = Json::Number(Number::count(self.server_now.get()));
-                    late_times.push((name.clone(), server_now));
-                }
-                Some(ArgumentKind::Instant | ArgumentKind::Time | ArgumentKind::Json)
-                | Some(ArgumentKind::Ref(_))
-                | None => {}
+            let Some(server_now) = self.skew.clamped(value) else {
+                continue;
+            };
+
+            match declared.argument(name).map(|argument| argument.kind()) {
+                Some(ArgumentKind::Instant) => return Err(Self::invalid()),
+                Some(ArgumentKind::Time) => late_times.push((name.clone(), server_now)),
+                Some(ArgumentKind::Json | ArgumentKind::Ref(_)) | None => {}
             }
         }
 
-        let clamped_args = (!late_times.is_empty()).then(|| {
+        Ok((!late_times.is_empty()).then(|| {
             let clamped = given.members().iter().cloned().chain(late_times);
             Json::Object(Object::new(clamped.collect()))
-        });
-        Ok(IntentCommand::new(declared, args.clone(), clamped_args))
+        }))
     }
 
     // Step 2's skew bound: a stamp a replica sent past `serverNow + MAX_SKEW_MS`.
     pub fn is_skewed(&self, delta: &IntentDelta) -> bool {
         let beyond = |stamp: WriteStamp| match stamp {
-            WriteStamp::Carried(stamp) => stamp.ms() > self.bound,
+            WriteStamp::Carried(stamp) => self.skew.is_past(stamp.ms()),
             WriteStamp::Minted => false,
         };
 
@@ -440,6 +523,8 @@ impl<'r> Shape<'r> {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::number::Number;
+
     use super::*;
 
     fn probe() -> Registry {
@@ -504,5 +589,31 @@ mod tests {
         assert_eq!(lap.born(), Some(WriteStamp::Minted));
         assert_eq!(at.value(), &Json::Number(Number::count(1_000_000)));
         assert_eq!(at.stamp(), WriteStamp::Minted);
+    }
+
+    #[test]
+    fn an_inverse_reads_its_input_without_the_evidence_and_refuses_one_off_its_domain() {
+        let server = Origin::Server { request: None };
+        let unbranched = |title: &str| {
+            let input =
+                format!(r#"{{"parent": "b_00000001", "child": "b_00000002", "title": "{title}"}}"#);
+            let shaped = checked(
+                &server,
+                &format!(
+                    r#"{{"scope": "self/probe", "cmd": {{"name": "probe.unbranch", "args": {{"input": {input},
+                        "evidence": {{"expectedEpoch": "ep-1", "ownedFields": [], "unchangedCreatedRecords": [],
+                            "unchangedCreatedScopes": []}}}}}}}}"#
+                ),
+            );
+            shaped.map(|shaped| shaped.command().and_then(IntentCommand::args).cloned())
+        };
+
+        let input =
+            r#"{"input": {"parent": "b_00000001", "child": "b_00000002", "title": "Plan"}}"#;
+        assert_eq!(unbranched("Plan"), Ok(Some(intent(input))));
+        assert_eq!(
+            unbranched("A title past its bound"),
+            Err(Refusal::new(RefusalCode::Invalid))
+        );
     }
 }

@@ -33,7 +33,7 @@ public:
   PgTableType(const TypeDef& type, TableMap map);
 
   const TypeDef& def() const override { return type_; }
-  std::map<std::string, Row> lock(SyncTxn&, const ScopeKey& scope, const std::vector<RecordId>& ids) override;
+  std::map<std::string, Row> rows(SyncTxn&, const ScopeKey& scope, const std::vector<RecordId>& ids, RowLock lock) override;
   std::set<std::string> elsewhere(SyncTxn&, const ScopeKey& scope, const std::vector<RecordId>& ids) override;
   void apply(SyncTxn&, const ScopeKey& scope, const std::vector<RowWrite>& writes) override;
   std::vector<Row> feed(SyncTxn&, const ScopeKey& scope, const FeedQuery& query) override;

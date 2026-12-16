@@ -305,19 +305,7 @@ public:
       return item["record"]["scope"] == "self/probe" && item["record"]["t"] == "board" && item["record"]["id"] == child;
     }) && names(evidence["unchangedCreatedScopes"], [&](const Json::Value& item) { return item["scope"] == "tree/" + child; });
     if (!proves || parent == child) throw Refusal(code::invalid);
-    const auto keyOf = [&](const std::string& ref) { return resolve(ctx.registry, ref, ctx.caller.account); };
-    const EvidenceReader read{
-        .row = [&](const std::string& scope, const std::string& type, const RecordId& id) -> std::optional<Row> {
-          const std::optional<ScopeKey> key = keyOf(scope);
-          return key ? ctx.read.lockIn(*key, type, id).stored : std::nullopt;
-        },
-        .seq = [&](const std::string& scope) -> std::optional<Seq> {
-          const std::optional<ScopeKey> key = keyOf(scope);
-          const std::optional<ScopeRow> row = key ? ctx.read.scope(*key) : std::nullopt;
-          return row ? std::optional<Seq>(row->seq) : std::nullopt;
-        },
-    };
-    if (const std::optional<std::string> skip = evidenceSkip(read, evidence, ctx.epoch)) return CommandOutcome{.detail = inverseDetail(skip)};
+    if (ctx.brokenEvidence) return CommandOutcome{.detail = inverseDetail(ctx.brokenEvidence)};
     Delta board{.t = "board", .id = RecordId(child)};
     board.lattice.born = ctx.read.lock("board", RecordId(child)).stored->lattice.born;
     board.lattice.life = Life(LifeState::dead, Stamp{});

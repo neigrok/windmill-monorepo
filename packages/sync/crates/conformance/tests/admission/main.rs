@@ -18,6 +18,7 @@ mod push_races;
 mod push_trips;
 mod pushes;
 mod reads;
+mod restores;
 mod results;
 mod round_trips;
 mod watched;
@@ -49,6 +50,7 @@ use sync_server::engine::{Engine, EngineClock};
 use sync_server::errors::{AdmitError, BindingError, CallError};
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::clock::Clock;
+use sync_server::ports::inverse::Inverses;
 use sync_server::ports::product::{Binding, Commands, Elsewhere, Origin, Projection, Rules};
 use sync_server::ports::publisher::{Frame, Publisher};
 use sync_server::ports::runtime::Runtime;
@@ -64,17 +66,18 @@ pub(crate) enum Unanswered {
 }
 
 // The engine over a watched store seeded with a probe state: in memory, or in a PostgreSQL database.
-pub(crate) struct ProbeEngine<S, R, C, E, P, Rt> {
-    engine: Engine<WatchedStore<S>, R, C, E, P, Rt>,
+pub(crate) struct ProbeEngine<S, R, C, I, E, P, Rt> {
+    engine: Engine<WatchedStore<S>, R, C, I, E, P, Rt>,
     wall: Arc<MemoryClock>,
     publisher: Arc<MemoryPublisher>,
 }
 
-impl<S, R, C, E, P, Rt> ProbeEngine<S, R, C, E, P, Rt>
+impl<S, R, C, I, E, P, Rt> ProbeEngine<S, R, C, I, E, P, Rt>
 where
     S: Store,
     R: Rules<WatchedWrite<S::Write>>,
     C: Commands<WatchedWrite<S::Write>>,
+    I: Inverses<WatchedWrite<S::Write>>,
     E: Elsewhere<WatchedWrite<S::Write>>,
     P: Projection<WatchedWrite<S::Write>>,
     Rt: Runtime,
@@ -84,7 +87,7 @@ where
         store: WatchedStore<S>,
         clock: ServerClock,
         now: EpochMs,
-        binding: Binding<R, C, E, P>,
+        binding: Binding<R, C, I, E, P>,
         runtime: Rt,
     ) -> Result<Self, BindingError> {
         let wall = Arc::new(MemoryClock::new(now));
@@ -136,7 +139,7 @@ where
         }
     }
 
-    pub(crate) fn engine(&self) -> &Engine<WatchedStore<S>, R, C, E, P, Rt> {
+    pub(crate) fn engine(&self) -> &Engine<WatchedStore<S>, R, C, I, E, P, Rt> {
         &self.engine
     }
 
@@ -149,10 +152,11 @@ where
     }
 }
 
-impl<R, C, E, P, Rt> ProbeEngine<MemoryStore<MemoryProbeTables>, R, C, E, P, Rt>
+impl<R, C, I, E, P, Rt> ProbeEngine<MemoryStore<MemoryProbeTables>, R, C, I, E, P, Rt>
 where
     R: Rules<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
     C: Commands<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
+    I: Inverses<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
     E: Elsewhere<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
     P: Projection<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
     Rt: Runtime,
@@ -162,7 +166,7 @@ where
         state: &str,
         now: EpochMs,
         watch: &Arc<Watch>,
-        binding: Binding<R, C, E, P>,
+        binding: Binding<R, C, I, E, P>,
         runtime: Rt,
     ) -> Result<Self, Box<dyn Error>> {
         let state = Json::parse(state.as_bytes())?;
@@ -184,10 +188,11 @@ where
     }
 }
 
-impl<R, C, E, P, Rt> ProbeEngine<PgStore, R, C, E, P, Rt>
+impl<R, C, I, E, P, Rt> ProbeEngine<PgStore, R, C, I, E, P, Rt>
 where
     R: Rules<WatchedWrite<PgWrite>>,
     C: Commands<WatchedWrite<PgWrite>>,
+    I: Inverses<WatchedWrite<PgWrite>>,
     E: Elsewhere<WatchedWrite<PgWrite>>,
     P: Projection<WatchedWrite<PgWrite>>,
     Rt: Runtime,
@@ -198,7 +203,7 @@ where
         state: &str,
         now: EpochMs,
         watch: &Arc<Watch>,
-        binding: Binding<R, C, E, P>,
+        binding: Binding<R, C, I, E, P>,
         runtime: Rt,
     ) -> Result<Self, Box<dyn Error>> {
         let registry = Arc::clone(binding.registry());
@@ -221,7 +226,7 @@ where
         pool: PgPoolOptions,
         now: EpochMs,
         watch: &Arc<Watch>,
-        binding: Binding<R, C, E, P>,
+        binding: Binding<R, C, I, E, P>,
         runtime: Rt,
     ) -> Result<Self, Box<dyn Error>> {
         let registry = Arc::clone(binding.registry());

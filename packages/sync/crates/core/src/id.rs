@@ -347,6 +347,14 @@ impl ScopePlace {
             Self::Tree(_) => None,
         }
     }
+
+    // The tree a scope is, or is an overlay of.
+    pub fn tree(&self) -> Option<&TreeId> {
+        match self {
+            Self::Tree(tree) | Self::Overlay { tree, .. } => Some(tree),
+            Self::Product { .. } => None,
+        }
+    }
 }
 
 impl ScopeKey {

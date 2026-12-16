@@ -337,6 +337,11 @@ impl<R: ScopeRepository> ScopeRepository for Watched<'_, R> {
 }
 
 impl<R: RowRepository> RowRepository for Watched<'_, R> {
+    async fn find(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
+        self.watch.enter("rows.find").await?;
+        self.repository.find(rows).await
+    }
+
     async fn lock(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
         self.watch.enter("rows.lock").await?;
         self.watch.leave(self.repository.lock(rows).await).await

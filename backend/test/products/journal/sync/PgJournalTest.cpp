@@ -127,7 +127,7 @@ Json::Value retentionVector(const Json::Value& input) {
             const Row row(wire);
             expected.emplace(row.id.key(), row);
             type.apply(*txn, scope, {RowWrite{world.catalog().registry().type(name), row.id, row, row, {}}});
-            const auto locked = type.lock(*txn, scope, {row.id});
+            const auto locked = type.rows(*txn, scope, {row.id}, RowLock::update);
             CHECK_EQ(jcs(locked.at(row.id.key()).toJson()), jcs(row.toJson()));
           }
           CHECK_EQ(type.count(*txn, scope, FeedQuery{}), expected.size());

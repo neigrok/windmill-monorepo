@@ -397,7 +397,7 @@ std::optional<std::string> evidenceSkip(const EvidenceReader& read, const Json::
   for (const Json::Value& item : evidence["unchangedCreatedRecords"]) {
     const Json::Value& record = item["record"];
     const std::optional<Row> row = read.row(record["scope"].asString(), record["t"].asString(), RecordId(record["id"]));
-    if (!row || !row->alive() || row->seq != static_cast<Seq>(item["rowSeq"].asLargestInt()) || jcs(footprintOf(*row)) != jcs(item["footprint"])) return "record-changed";
+    if (!row || !row->lattice.life || !row->alive() || row->seq != static_cast<Seq>(item["rowSeq"].asLargestInt()) || jcs(footprintOf(*row)) != jcs(item["footprint"])) return "record-changed";
   }
   for (const Json::Value& item : evidence["unchangedCreatedScopes"]) {
     const std::optional<Seq> seq = read.seq(item["scope"].asString());

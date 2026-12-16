@@ -44,7 +44,10 @@ class Admission(val registry: Registry, val rules: ServerRules, val limits: Serv
             intent.command?.definition?.let { if (it.serverInternal && origin.isReplica || origin.kind !in it.origins) throw Refusal("forbidden") }
             if (intent.deltas.any { origin.kind !in registry.type(it.key.type)!!.json.member("origins").arr().map(Json::str) }) throw Refusal("forbidden")
             val client = lockIdentities(intent.deltas, scope, "intent")
-            if (intent.command?.takeIf { it.definition.engine == null }?.let { rules.replays(it, context()) } != true) checkGuards(client)
+            val inverse = intent.command?.definition?.inverse == true
+            if (intent.command?.takeIf { it.definition.engine == null && !inverse }?.let { rules.replays(it, context()) } != true) checkGuards(client)
+            // §6.4: for an inverse a tree its caller cannot read is an absent one, from discovery until the result stands.
+            val unreadable = if (inverse) state.takeUnreadableTrees(origin.account, registry) else ServerState()
             discoverEffectScopes()
             // `engine: "capture"` runs no product command: the intent's own deltas, checks and consequences are what it receipts.
             val outcome = intent.command?.let { when (it.definition.engine) {
@@ -74,12 +77,13 @@ class Admission(val registry: Registry, val rules: ServerRules, val limits: Serv
             val receipted = result.with("detail" to Json.objectOf("windmillKit" to receipts()).with("command" to outcome?.detail))
             if (receipted.member("detail").member("windmillKit").jcs.encodeToByteArray().size > limits.receiptMaxBytes ||
                 EffectReceipt.responseBytes(receipted, state.epoch, origin.account) > limits.scopedResponseMaxBytes) throw Refusal("too-large")
+            state.putBack(unreadable)
             return receipted
         }
         // §6.4 restore: each operation holds or skips by its own condition against the scope as stored, and what holds writes back its
         // earlier value as the command's own delta, under the stamp step 9 mints.
         private fun restore(args: RestoreArguments): CommandOutcome {
-            val evaluation = args.evaluate(registry, { key -> state.rows[scope.text]?.get(key)?.let(::Row) },
+            val evaluation = args.evaluate(registry, { key -> state.idState(key, scope, registry).row },
                 { key -> state.idState(key, scope, registry).state != "none" }, state.epoch)
             return CommandOutcome(evaluation.deltas.map { IntentShape.effect(it, scope, "command", registry) }, detail = InverseOutcome.detail(evaluation.outcomes), product = state.product)
         }

@@ -165,10 +165,11 @@ public:
   std::optional<ScopeRow> scope(const ScopeKey& key) override {
     if (key == scope()) return scopeRow_;
     if (const auto locked = scopes_.find(key); locked != scopes_.end()) return locked->second;
-    return a_.store_.scope(*txn_, key, RowLock::none);
+    return readScope(key, RowLock::none);
   }
 
   std::vector<Row> scanScope(const ScopeKey& key, const std::string& type, const FeedQuery& query) override {
+    if (missingScopes_.contains(key)) return {};
     return a_.catalog_.store(type).feed(*txn_, key, query);
   }
 
@@ -207,6 +208,7 @@ private:
   const ScopeKey& scope() const { return shaped_->scope; }
   const Intent& intent() const { return shaped_->intent; }
   bool scopedEffects() const { return intent().cmd && registry_.command(intent().cmd->name)->scopedEffects; }
+  bool inverse() const { return intent().cmd && registry_.command(intent().cmd->name)->inverse; }
   SyncStore& store() { return a_.store_; }
   const ReplicaOrigin* replica() const { return std::get_if<ReplicaOrigin>(&origin_); }
   const CallPart* call() const {
@@ -440,7 +442,7 @@ private:
 
   // 7.
   void checkGuardsUnlessReplay() {
-    if (intent().cmd) {
+    if (intent().cmd && !inverse()) {
       CommandCtx ctx = commandCtx();
       if (a_.catalog_.command(intent().cmd->name).isReplay(ctx)) return;
     }
@@ -456,8 +458,9 @@ private:
   void runCommand() {
     if (!intent().cmd) return;
     CommandCtx ctx = commandCtx();
+    if (inverse()) ctx.brokenEvidence = brokenEvidence();
     CommandOutcome outcome = a_.catalog_.command(intent().cmd->name).run(ctx);
-    if (registry_.command(intent().cmd->name)->inverse && !reportsInverseOutcome(outcome.detail)) throw std::logic_error("an inverse command reports no outcome");
+    if (inverse() && !reportsInverseOutcome(outcome.detail)) throw std::logic_error("an inverse command reports no outcome");
     changes_->setWriteMap(std::move(outcome.write));
     detail_ = std::move(outcome.detail);
     Effects effects{{{scope(), std::move(outcome.deltas)}}};
@@ -468,8 +471,77 @@ private:
     admitEffects(effects, Source::command);
   }
 
+  // A scope other than the intent's as the intent reads it. An inverse command reads a tree without a lock before it
+  // locks it, so no lock asks for one its caller cannot read. One read as absent stays so, whatever commits after.
+  std::optional<ScopeRow> readScope(const ScopeKey& key, RowLock lock) {
+    if (!inverse() || key.kind() != ScopeKind::tree) return store().scope(*txn_, key, lock);
+    if (absentTrees_.contains(key)) return std::nullopt;
+    std::optional<ScopeRow> seen = readable(store().scope(*txn_, key, RowLock::none));
+    if (seen && lock != RowLock::none) seen = readable(store().scope(*txn_, key, lock));
+    if (!seen) absentTrees_.insert(key);
+    return seen;
+  }
+
+  // To an inverse command a tree its caller cannot read is an absent one, from discovery on (§6.4, INV-7(e)).
+  std::optional<ScopeRow> readable(std::optional<ScopeRow> tree) const {
+    if (!tree || tree->owner == caller_.account) return tree;
+    const ScopeFacts facts = tree->facts();
+    return accessOf(tree->key, facts, facts, caller_.account).read ? tree : std::nullopt;
+  }
+
+  // The scopes an inverse command's evidence names (§6.4).
+  std::set<ScopeKey> evidenceScopes() const {
+    std::set<ScopeKey> named;
+    if (!inverse()) return named;
+    const Json::Value& evidence = intent().cmd->args["evidence"];
+    const auto name = [&](const Json::Value& ref) {
+      if (const std::optional<ScopeKey> key = resolve(registry_, ref.asString(), caller_.account)) named.insert(*key);
+    };
+    for (const Json::Value& owned : evidence["ownedFields"]) name(owned["target"]["scope"]);
+    for (const Json::Value& created : evidence["unchangedCreatedRecords"]) name(created["record"]["scope"]);
+    for (const Json::Value& created : evidence["unchangedCreatedScopes"]) name(created["scope"]);
+    return named;
+  }
+
+  // The scope a reference of the evidence names, while it is alive and the caller reads it.
+  std::optional<ScopeRow> standing(const std::string& ref) {
+    const std::optional<ScopeKey> key = resolve(registry_, ref, caller_.account);
+    std::optional<ScopeRow> row = key ? scope(*key) : std::nullopt;
+    if (!row || row->dead) return std::nullopt;
+    const std::optional<ScopeRow> tree = key->kind() == ScopeKind::overlay ? scope(key->governingTree()) : row;
+    const std::optional<ScopeFacts> facts = tree ? std::optional(tree->facts()) : std::nullopt;
+    return accessOf(*key, row->facts(), facts, caller_.account).read ? row : std::nullopt;
+  }
+
+  // The first condition an inverse command's evidence breaks against the scopes it names as its caller reads them.
+  // Each statement sees what committed before it, so a scope no lock holds is judged after the row read in it: what
+  // its owner writes once it is closed is never told.
+  std::optional<std::string> brokenEvidence() {
+    const EvidenceReader read{
+        .row = [this](const std::string& ref, const std::string& type, const RecordId& id) -> std::optional<Row> {
+          const std::optional<ScopeKey> key = resolve(registry_, ref, caller_.account);
+          std::optional<Row> row = key ? evidenceRow(*key, *registry_.type(type), id) : std::nullopt;
+          return standing(ref) ? row : std::nullopt;
+        },
+        .seq = [this](const std::string& ref) -> std::optional<Seq> {
+          const std::optional<ScopeRow> named = standing(ref);
+          return named ? std::optional(named->seq) : std::nullopt;
+        },
+    };
+    return evidenceSkip(read, intent().cmd->args["evidence"], *epoch_);
+  }
+
+  // A record an inverse's evidence names, its spent id when no typed row holds it. No row lock is asked for: the lock
+  // on a scope its caller owns holds its rows still, and any other scope's are read as they stand (§6.1 step 8).
+  std::optional<Row> evidenceRow(const ScopeKey& in, const TypeDef& type, const RecordId& id) {
+    std::map<std::string, Row> found = a_.catalog_.store(type.name).rows(*txn_, in, {id}, RowLock::none);
+    if (found.empty() && type.deadRows == DeadRows::spent) found = store().spentIn(*txn_, in, type, {id});
+    return found.empty() ? std::nullopt : std::optional(std::move(found.begin()->second));
+  }
+
   // 8's discovery: the rules of every type the intent's deltas write, and of every type a restore writes back, whose
-  // checks its deltas trigger; then the command's own.
+  // checks its deltas trigger; then the command's own. The scopes an inverse's evidence names join the pass that locks
+  // them where its caller owns them; any other is never locked, nor its governing id, so no owner waits for a stranger.
   void discoverEffectScopes() {
     effectScopes_.insert(scope());
     const CheckCtx ctx{registry_, *scopeRow_, caller_, now_, *this, *txn_, intent()};
@@ -490,6 +562,12 @@ private:
       const auto targets = a_.catalog_.command(intent().cmd->name).discoverEffectScopes(commandCtx());
       effectScopes_.insert(targets.begin(), targets.end());
     }
+    std::set<ScopeKey> pass = effectScopes_;
+    for (const ScopeKey& key : evidenceScopes()) {
+      if (effectScopes_.contains(key)) continue;
+      const std::optional<ScopeRow> seen = readScope(key, RowLock::none);
+      if (seen && seen->owner == caller_.account) pass.insert(key);
+    }
     std::vector<std::pair<std::string, RecordId>> governors;
     const TypeDef* governing = registry_.governingType();
     if (governing && governing->idSpace == IdSpace::global) {
@@ -499,16 +577,22 @@ private:
     }
     lockGlobalIds(governors);
     std::map<ScopeKey, ScopeRow> trees;
-    for (const ScopeKey& key : effectScopes_) {
+    for (const ScopeKey& key : pass) {
       if (key == scope() || key.kind() != ScopeKind::overlay) continue;
-      const auto tree = store().scope(*txn_, key.governingTree(), RowLock::keyShare);
+      // A tree is locked before its overlay, as its death locks them; one only an evidence overlay leads to is not.
+      if (!effectScopes_.contains(key) && !pass.contains(key.governingTree())) continue;
+      const auto tree = readScope(key.governingTree(), RowLock::keyShare);
       if (tree) trees.emplace(tree->key, *tree);
     }
-    for (const ScopeKey& key : effectScopes_) {
+    for (const ScopeKey& key : pass) {
       if (key == scope()) continue;
+      if (!effectScopes_.contains(key)) {
+        if (const auto row = readScope(key, RowLock::share)) scopes_.insert_or_assign(key, *row);
+        continue;
+      }
       if (!resolve(registry_, key.ref(), caller_.account)) throw Refusal(code::invalid);
       if (key.kind() != ScopeKind::tree && key.account() != caller_.account) throw Refusal(code::forbidden);
-      const auto row = store().scope(*txn_, key, RowLock::noKeyUpdate);
+      const auto row = readScope(key, RowLock::noKeyUpdate);
       const std::optional<ScopeFacts> facts = row ? std::optional(row->facts()) : std::nullopt;
       if (key.kind() == ScopeKind::product && row) {
         if (row->owner != caller_.account) throw Refusal(code::forbidden);
@@ -867,7 +951,7 @@ private:
 
   // Step 5 for a group of records of one scope: per type in registry order, ids ascending, the typed rows
   // FOR UPDATE, composed with the engine's tables into each record's id state (§4.2). A global id first
-  // revealed here is locked on demand (§4.2).
+  // revealed here is locked on demand (§4.2). A missing scope holds no record.
   void lockRecords(const ScopeKey& in, const std::vector<std::pair<std::string, RecordId>>& touched) {
     for (const TypeDef& type : registry_.types()) {
       std::set<RecordId> fresh;
@@ -878,14 +962,15 @@ private:
       const std::vector<RecordId> ids(fresh.begin(), fresh.end());
       const bool global = type.idSpace == IdSpace::global;
       const bool spends = type.deadRows == DeadRows::spent;
+      const bool missing = missingScopes_.contains(in);
       if (global) {
         std::vector<std::pair<std::string, RecordId>> named;
         for (const RecordId& id : ids) named.emplace_back(type.name, id);
         lockGlobalIds(named);
       }
       TypeStore& typeStore = a_.catalog_.store(type.name);
-      std::map<std::string, Row> typed = typeStore.lock(*txn_, in, ids);
-      std::map<std::string, Row> spent = spends ? store().spentIn(*txn_, in, type, ids) : std::map<std::string, Row>{};
+      std::map<std::string, Row> typed = missing ? std::map<std::string, Row>{} : typeStore.rows(*txn_, in, ids, RowLock::update);
+      std::map<std::string, Row> spent = spends && !missing ? store().spentIn(*txn_, in, type, ids) : std::map<std::string, Row>{};
       std::set<std::string> elsewhere = global ? typeStore.elsewhere(*txn_, in, ids) : std::set<std::string>{};
       if (global && spends) elsewhere.merge(store().spentElsewhere(*txn_, in, type, ids));
       for (const RecordId& id : ids) {
@@ -933,6 +1018,7 @@ private:
   std::vector<ScopeKey> killed_;
   std::set<ScopeKey> effectScopes_;
   std::set<ScopeKey> missingScopes_;
+  std::set<ScopeKey> absentTrees_;
   std::size_t effectBytes_ = 0;
 };
 

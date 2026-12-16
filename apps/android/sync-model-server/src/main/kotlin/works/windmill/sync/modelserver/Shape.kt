@@ -101,9 +101,20 @@ object IntentShape {
                 "time" -> if (value.long() > bound) Json.of(now) else value
                 "instant" -> { if (value.long() > bound) throw Refusal("invalid"); value }; else -> value
             }
-        }) }
+        }, restore = cmd.restore?.let { restore -> restore.copy(operations = restore.operations.map { clamped(it, registry, bound, now) }) }) }
         CheckedIntent(scope, clamped, guards, checkedCommand)
     } catch (refusal: Refusal) { throw refusal } catch (_: IllegalArgumentException) { throw Refusal("invalid") }
+    // §6.4: the `time` values a restore creates or revives a record with, clamped as an intent's own are.
+    private fun clamped(operation: RestoreOperation, registry: Registry, bound: Long, now: Long): RestoreOperation {
+        fun CreationValues.clamped() = copy(fields = fields.mapValues { (name, value) ->
+            if (registry.type(operation.key.type)?.fields?.get(name)?.kind == "time" && value.long() > bound) Json.of(now) else value
+        })
+        return when (operation) {
+            is RestoreOperation.Field -> operation.copy(values = operation.values?.clamped())
+            is RestoreOperation.CreatedRecord -> operation
+            is RestoreOperation.CreateRecord -> operation.copy(values = operation.values.clamped())
+        }
+    }
     fun effect(json: Json, scope: ScopeKey, source: String, registry: Registry): PlannedDelta = try {
         require(!json.holdsNul)
         val kind = registry.scopeKind(scope.ref) ?: throw Refusal("invalid")

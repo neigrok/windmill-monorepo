@@ -4,7 +4,7 @@ use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId, RecordKey};
 use sync_core::json::Json;
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeCommands;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::errors::StoreFault;
@@ -118,6 +118,7 @@ fn an_intent_its_product_panics_at_is_refused_at_the_third_push_and_lets_the_nex
         Arc::clone(&registry),
         ProbeRules::new(&registry).unwrap(),
         ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
         Panicking,
         ProbeProjection::new(&registry).unwrap(),
         ProbeBinding::REVISIONS_KEPT,

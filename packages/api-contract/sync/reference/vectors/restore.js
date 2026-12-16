@@ -25,8 +25,9 @@ const ALIVE_LINK = row({ t: 'link', id: ['oak', 'elm'], life: ['alive', st(5000)
 
 // A's product scope with a card, A's tree with a tag, a dead tag, a link and a meta, and A's overlay with a
 // mark, all at known stamps and sequences.
-function world(link = ALIVE_LINK) {
+function world(link = ALIVE_LINK, spent = {}) {
   return serverState({
+    spent,
     scopes: { 'acct:A/probe': productScope('A'), [`tree:${BOARD}`]: treeScope('A', BOARD), [`acct:A/overlay/${BOARD}`]: overlayScope('A', BOARD) },
     rows: {
       'acct:A/probe': [
@@ -60,9 +61,10 @@ function fields() {
     restore('self/probe', 'probe.restore', [cardTitle(stamp(4000)),
       { kind: 'field', t: 'card', id: 'card0001', slot: field('body'), expected: stamp(2000), before: 'earlier' }]));
   assert.deepEqual(independent.expect.result.detail.command.inverse.outcomes.map(({ s }) => s), ['skipped', 'applied']);
-  const epoch = admitted('another epoch skips every operation', world(),
-    restore('self/probe', 'probe.restore', [cardTitle(stamp(5000))], 'ep-0'));
-  assert.deepEqual(epoch.expect.result.detail.command.inverse.outcomes, [{ index: 0, s: 'skipped', code: 'epoch-changed' }]);
+  const epoch = admitted('another epoch skips every operation, whether its own condition holds or not', world(),
+    restore('self/probe', 'probe.restore', [cardTitle(stamp(5000)),
+      { kind: 'field', t: 'card', id: 'card0001', slot: field('body'), expected: stamp(1000), before: 'earlier' }], 'ep-0'));
+  assert.deepEqual(epoch.expect.result.detail.command.inverse.outcomes, [0, 1].map((index) => ({ index, s: 'skipped', code: 'epoch-changed' })));
   const emptied = restore(`self/overlay/${BOARD}`, 'probe.restoreOverlay', [{ kind: 'field', t: 'mark', id: 'oak', slot: { kind: 'text', name: 'memo' }, expected: { kind: 'text', revision: 2 }, before: '' }]);
   const text = admitted('a text at its expected revision is replaced, its head archived', world(), emptied);
   assert.equal(text.expect.result.detail.command.inverse.outcomes[0].s, 'applied');
@@ -93,12 +95,48 @@ function creations() {
   assert.equal(absent.expect.result.detail.command.inverse.outcomes[0].s, 'applied');
   const present = admitted('a create of a record that exists skips', world(), recreate('card0001'));
   assert.equal(present.expect.result.detail.command.inverse.outcomes[0].code, 'record-present');
+  const theirs = row({ t: 'card', id: 'card0002', born: st(2000, 0, OTHER), life: ['alive', st(2000, 0, OTHER)], f: { title: ['Theirs', st(2000, 0, OTHER)] }, seq: 1 });
+  const { scopes, rows } = world();
+  const shared = serverState({ scopes: { ...scopes, 'acct:B/probe': productScope('B') }, rows: { ...rows, 'acct:B/probe': [theirs] } });
+  const held = admitted('a create of a global id another account holds skips', shared, recreate('card0002'));
+  assert.deepEqual(held.expect.result.detail.command.inverse.outcomes, [{ index: 0, s: 'skipped', code: 'record-present' }]);
+  const bound = NOW + CONSTANTS.MAX_SKEW_MS;
+  const startedAt = (time) => restore('self/probe', 'probe.restore', [{ kind: 'createRecord', t: 'run', id: 'run00001', values: { f: { startedAt: time } } }]);
+  const timed = [['a create writes the time its values hold, up to the skew bound', bound, bound],
+    ['a create\'s time past the skew bound is clamped to the server\'s now', bound + 1, NOW]].map(([name, sent, written]) => {
+    const sample = admitted(name, world(), startedAt(sent));
+    const run = sample.expect.state.rows['acct:A/probe'].find((stored) => stored.t === 'run');
+    assert.deepEqual(run.f, { startedAt: [written, run.born] }, name);
+    return sample;
+  });
   const unset = (born, name = 'size') => restore('self/probe', 'probe.restore', [{ kind: 'field', t: 'card', id: 'card0001', slot: field(name), expected: { kind: 'absent', born }, before: 2.5 }]);
   const stillUnset = admitted('an absent expectation holds while the field is unset in the same incarnation', world(), unset(st(2000)));
   const otherBirth = admitted('an absent expectation of another incarnation skips', world(), unset(st(1999)));
   const nowSet = admitted('an absent expectation of a field set since skips', world(), restore('self/probe', 'probe.restore', [{ kind: 'field', t: 'card', id: 'card0001', slot: field('title'), expected: { kind: 'absent', born: st(2000) }, before: 'x' }]));
   assert.deepEqual([stillUnset, otherBirth, nowSet].map((sample) => sample.expect.result.detail.command.inverse.outcomes[0].s), ['applied', 'skipped', 'skipped']);
-  return [deleted, rowMoved, changed, absent, present, stillUnset, otherBirth, nowSet];
+  const buried = world(ALIVE_LINK, { 'acct:A/probe': [{ t: 'card', id: 'card0002', born: st(2000), lifeStamp: st(5000), seq: 4 }] });
+  const spent = admitted('a deleted record the scope keeps only as a spent id holds no field to restore, and no id to create', buried,
+    restore('self/probe', 'probe.restore', [{ kind: 'field', t: 'card', id: 'card0002', slot: field('size'), expected: { kind: 'absent', born: st(2000) }, before: 2.5 },
+      { kind: 'createRecord', t: 'card', id: 'card0002', values: { f: { title: 'Again' } } }]));
+  assert.deepEqual(spent.expect.result.detail.command.inverse.outcomes.map(({ code }) => code), ['record-dead', 'record-present']);
+  return [deleted, rowMoved, changed, absent, present, held, ...timed, stillUnset, otherBirth, nowSet, spent];
+}
+
+// Every condition reads the records as stored, so two operations on one record both hold; a create alone also finds
+// present the record an earlier operation wrote.
+function together() {
+  const footprint = [{ slot: { kind: 'born' }, version: stamp(2000) }, { slot: { kind: 'life' }, version: stamp(2000) },
+    { slot: field('body'), version: stamp(2000) }, { slot: field('title'), version: stamp(5000) }];
+  const recreate = (id, title) => ({ kind: 'createRecord', t: 'card', id, values: { f: { title } } });
+  const sample = admitted('operations on one record read it as stored, and a create finds present what an earlier operation wrote', world(),
+    restore('self/probe', 'probe.restore', [cardTitle(stamp(5000)), { kind: 'createdRecord', t: 'card', id: 'card0001', rowSeq: 3, footprint },
+      { kind: 'field', t: 'card', id: 'card0001', slot: field('body'), expected: stamp(2000), before: 'earlier' },
+      recreate('card0002', 'Again'), recreate('card0002', 'Twice')]));
+  assert.deepEqual(sample.expect.result.detail.command.inverse.outcomes, [{ index: 0, s: 'applied' }, { index: 1, s: 'applied' }, { index: 2, s: 'applied' },
+    { index: 3, s: 'applied' }, { index: 4, s: 'skipped', code: 'record-present' }]);
+  const cards = sample.expect.state.rows['acct:A/probe'].filter((stored) => stored.t === 'card');
+  assert.deepEqual(cards.map(({ id, life, f }) => [id, life[0], f]), [['card0002', 'alive', { title: ['Again', cards[0].born] }]]);
+  return [sample];
 }
 
 // A keyed record keeps no field once dead (§6.10 G1): a life operation that brings it back alive carries the values its
@@ -176,14 +214,99 @@ function unbranch() {
   assert.deepEqual(grown.expect.result.detail.command, { inverse: { outcomes: [{ index: 0, s: 'skipped', code: 'scope-changed' }] } });
   const unproved = admitted('an unbranch without proof of the created tree is invalid', branched, call({ ...evidence(), unchangedCreatedScopes: [] }));
   assert.equal(unproved.expect.result.code, 'invalid');
+  const unprovedElsewhere = admitted('an unbranch whose evidence proves too little is invalid though its epoch is another', branched,
+    call({ ...evidence(), expectedEpoch: 'ep-0', unchangedCreatedScopes: [] }));
+  assert.deepEqual(unprovedElsewhere.expect.result, { s: 'refused', code: 'invalid' });
   const effectPlan = { detail: { created: true }, fault: true };
   assert.throws(() => admit({ state: new ServerState(branched), registry, product: new EffectPlanProduct(effectPlan), origin: A, intent: call(evidence()), serverNow: NOW, limits: CONSTANTS }),
     /an inverse command reports no outcome/);
   const silent = vector('an inverse command whose detail reports no outcome is a technical contract fault, and commits nothing',
     { state: branched, origin: A, intent: call(evidence()), serverNow: NOW, effectPlan }, { fault: true, state: branched });
-  return [undone, grown, unproved, silent];
+  return [undone, grown, unproved, unprovedElsewhere, silent, ...standing(branched, evidence(), call)];
+}
+
+// An inverse reads what its caller reads (§6.4, INV-7(e)): a tree the caller cannot read, and one that is dead, is an
+// absent one, in its evidence and among its targets, while any other alive scope the caller reads may prove it.
+function standing(branched, evidence, call) {
+  const THIRD = 'b_00000003';
+  const outcomeOf = (sample) => sample.expect.result.detail.command.inverse.outcomes[0];
+  const withTree = (board, owner, { reach = 'private', state = 'alive' } = {}) => {
+    const scope = treeScope(owner, board, state === 'dead' ? { state, deadAt: 6000 } : {});
+    const product = `acct:${owner}/probe`;
+    const life = [state, state === 'dead' ? st(6000) : st(1000)];
+    return serverState({
+      scopes: { ...branched.scopes, [product]: productScope(owner), [`tree:${board}`]: scope },
+      rows: { ...branched.rows,
+        [product]: [...(branched.rows[product] ?? []).filter((stored) => stored.id !== board), row({ t: 'board', id: board, born: st(1000), life, seq: 3 })],
+        [`tree:${board}`]: [row({ t: 'meta', id: 'meta', f: { visibility: [reach, st(1000)], title: ['Third', st(1000)] }, seq: 7 })] },
+    });
+  };
+  const alsoProves = { ...evidence, unchangedCreatedScopes: [...evidence.unchangedCreatedScopes, { scope: `tree/${THIRD}`, seq: 7 }] };
+  const alsoOwns = { ...evidence, ownedFields: [...evidence.ownedFields,
+    { target: { scope: `tree/${THIRD}`, t: 'meta', id: 'meta', slot: field('title') }, version: stamp(1000) }] };
+  const elsewhere = admitted('evidence of a scope the inverse does not write holds there too, and the receipt names no such scope',
+    withTree(THIRD, 'A'), call(alsoOwns));
+  const open = admitted('evidence of another account\'s open tree holds at its sequence', withTree(THIRD, 'B', { reach: 'public' }), call(alsoProves));
+  assert.deepEqual([elsewhere, open].map(outcomeOf), [{ index: 0, s: 'applied' }, { index: 0, s: 'applied' }]);
+  const scopes = [`tree/${BOARD}`, `tree/${CHILD}`];
+  for (const sample of [elsewhere, open]) assert.deepEqual(sample.expect.result.detail.windmillKit.effects.map(({ scope }) => scope), ['self/probe', ...scopes]);
+
+  const unread = [['a tree no scope holds', branched], ['another account\'s private tree', withTree(THIRD, 'B')],
+    ['another account\'s dead tree', withTree(THIRD, 'B', { reach: 'public', state: 'dead' })], ['its caller\'s dead tree', withTree(THIRD, 'A', { state: 'dead' })]]
+    .flatMap(([what, state]) => [
+      admitted(`evidence of a sequence of ${what} no longer holds`, state, call(alsoProves)),
+      admitted(`evidence of a field of ${what} no longer holds`, state, call(alsoOwns)),
+    ]);
+  assert.deepEqual(unread.map(outcomeOf).map(({ code }) => code), Array(4).fill(['scope-changed', 'version-changed']).flat());
+
+  // The caller's own overlay answers as its tree does: marked while the tree was open, it proves nothing once the tree is
+  // private or dead.
+  const marked = (state) => serverState({
+    scopes: { ...state.scopes, [`acct:A/overlay/${THIRD}`]: overlayScope('A', THIRD) },
+    rows: { ...state.rows, [`acct:A/overlay/${THIRD}`]: [row({ t: 'mark', id: 'oak', f: { done: [true, st(1000)] }, seq: 4 })] },
+  });
+  const provesMark = { ...evidence, unchangedCreatedScopes: [...evidence.unchangedCreatedScopes, { scope: `self/overlay/${THIRD}`, seq: 4 }] };
+  const ownsMark = { ...evidence, ownedFields: [...evidence.ownedFields,
+    { target: { scope: `self/overlay/${THIRD}`, t: 'mark', id: 'oak', slot: field('done') }, version: stamp(1000) }] };
+  const overlays = [['an open tree', withTree(THIRD, 'B', { reach: 'public' })], ['a tree gone private', withTree(THIRD, 'B')]].flatMap(([what, state]) => [
+    admitted(`evidence of a sequence of the caller's own overlay of ${what}`, marked(state), call(provesMark)),
+    admitted(`evidence of a field of the caller's own overlay of ${what}`, marked(state), call(ownsMark)),
+  ]);
+  assert.deepEqual(overlays.map(outcomeOf).map(({ s, code }) => code ?? s), ['applied', 'applied', 'scope-changed', 'version-changed']);
+
+  // A record of a type without life is never created, so evidence that names one as created never holds.
+  const meta = { record: { scope: `tree/${THIRD}`, t: 'meta', id: 'meta' }, rowSeq: 7,
+    footprint: [{ slot: field('title'), version: stamp(1000) }, { slot: field('visibility'), version: stamp(1000) }] };
+  const lifeless = admitted('evidence of a record whose type has no life as a created one never holds', withTree(THIRD, 'A'),
+    call({ ...evidence, unchangedCreatedRecords: [...evidence.unchangedCreatedRecords, meta] }));
+  assert.deepEqual(outcomeOf(lifeless), { index: 0, s: 'skipped', code: 'record-changed' });
+
+  // A spent id keeps its birth and its death, and evidence reads them there.
+  const buried = serverState({ ...branched, spent: { 'acct:A/probe': [{ t: 'card', id: 'card0002', born: st(2000), lifeStamp: st(5000), seq: 4 }] } });
+  const ownsDeath = (at) => ({ ...evidence, ownedFields: [...evidence.ownedFields,
+    { target: { scope: 'self/probe', t: 'card', id: 'card0002', slot: { kind: 'life' } }, version: stamp(at) }] });
+  const deaths = [
+    admitted('evidence of the death of a record the scope keeps only as a spent id holds at its stamp', buried, call(ownsDeath(5000))),
+    admitted('evidence of another death of a spent record no longer holds', buried, call(ownsDeath(4999))),
+  ];
+  assert.deepEqual(deaths.map(outcomeOf), [{ index: 0, s: 'applied' }, { index: 0, s: 'skipped', code: 'version-changed' }]);
+
+  // Both name THIRD as the parent: the created board was never its, so what the inverse undoes is the board alone.
+  const ofThird = { ...call({ ...evidence, ownedFields: [] }).cmd.args, input: { parent: THIRD, child: CHILD, title: 'Root' } };
+  const unbranchOfThird = { scope: 'self/probe', cmd: { name: 'probe.unbranch', args: ofThird } };
+  const absentParent = admitted('a target tree no scope holds, which the inverse leaves as it is, is named in its receipt without a sequence', branched, unbranchOfThird);
+  const privateParent = admitted('a target tree of another account that the caller cannot read answers as an absent one', withTree(THIRD, 'B'), unbranchOfThird);
+  assert.deepEqual(outcomeOf(absentParent), { index: 0, s: 'applied' });
+  assert.deepEqual(privateParent.expect.result, absentParent.expect.result);
+  const openParent = admitted('a target tree the caller reads and does not own is forbidden', withTree(THIRD, 'B', { reach: 'public' }), unbranchOfThird);
+  assert.equal(openParent.expect.result.code, 'forbidden');
+
+  const undone = admit({ state: new ServerState(branched), registry, product, origin: A, intent: call(evidence), serverNow: NOW, limits: CONSTANTS });
+  const again = admitted('an unbranch called again is no replay: it meets the tree its first call killed', undone.state.toJSON(), call(evidence));
+  assert.deepEqual(again.expect.result, { s: 'refused', code: 'scope-dead' });
+  return [elsewhere, open, ...unread, ...overlays, lifeless, ...deaths, absentParent, privateParent, openParent, again];
 }
 
 export function files() {
-  return { 'admit/restore.json': [...fields(), ...creations(), ...keyedRevivals(), ...malformed(), ...unbranch()] };
+  return { 'admit/restore.json': [...fields(), ...creations(), ...together(), ...keyedRevivals(), ...malformed(), ...unbranch()] };
 }

@@ -238,13 +238,9 @@ impl<'h> ScopeColumns<'h> {
         };
 
         let place = key.place();
-        let tree = match &place {
-            ScopePlace::Product { .. } => None,
-            ScopePlace::Tree(tree) | ScopePlace::Overlay { tree, .. } => Some(tree.as_str().into()),
-        };
         self.kinds.push(Some(place.kind_name()));
         self.owners.push(Some(head.owner().as_str()));
-        self.trees.push(tree);
+        self.trees.push(place.tree().map(|tree| tree.as_str().into()));
 
         let governor_type = head
             .governor()

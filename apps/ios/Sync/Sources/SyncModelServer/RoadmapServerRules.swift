@@ -212,15 +212,6 @@ public struct RoadmapServerRules: ServerRules {
     }, product: context.product)
   }
 
-  // A product inverse's evidence against the declared scopes as stored: a row of a scope not declared or not alive reads
-  // absent, so evidence there no longer holds.
-  func skip(by evidence: Evidence, in context: RuleContext) throws -> String? {
-    try context.skip(by: evidence) { (key: RecordKey, scope: ScopeKey) -> Row? in
-      guard context.declared.contains(scope), context.state.scopes[scope]?.isAlive == true else { return nil }
-      return context.state.rows[scope]?[key]
-    }
-  }
-
   // K-3: Undo of creating a roadmap. While its record, its tree scope and its owner's overlay of it are as the creation left
   // them, and no step elsewhere points at it, the roadmap dies as any root dies (§4's consequences): an Undo never deletes a
   // step elsewhere.
@@ -228,7 +219,7 @@ public struct RoadmapServerRules: ServerRules {
     let record = RecordAddress(scope: .product("roadmap"), key: RecordKey("tree", RecordID(tree)))
     guard evidence.unchangedCreatedRecords.contains(where: { $0.record == record }),
           evidence.unchangedCreatedScopes.contains(where: { $0.scope == .tree(tree) }) else { throw Refusal(.invalid) }
-    if let code = try skip(by: evidence, in: context) { return Self.skipped(code, in: context) }
+    if let code = context.skip(by: evidence) { return Self.skipped(code, in: context) }
     let stored = context.storedRow(record.key, in: context.scope)
     if Self.value(stored, "parent") != nil { throw Refusal("not-a-root") }
     if (context.state.scopes[context.overlay(of: tree)]?.seq ?? 0) > 0 { return Self.skipped("scope-changed", in: context) }
@@ -248,7 +239,7 @@ public struct RoadmapServerRules: ServerRules {
     guard evidence.ownedFields.contains(where: { $0.target == place.branch }),
           evidence.unchangedCreatedRecords.contains(where: { $0.record == record }),
           evidence.unchangedCreatedScopes.contains(where: { $0.scope == .tree(subtree) }) else { throw Refusal(.invalid) }
-    if let code = try skip(by: evidence, in: context) { return Self.skipped(code, in: context) }
+    if let code = context.skip(by: evidence) { return Self.skipped(code, in: context) }
     let stored = context.storedRow(record.key, in: context.scope)
     guard Self.value(stored, "parent") == place.json else { throw Refusal(.invalid) }
     if (context.state.scopes[context.overlay(of: subtree)]?.seq ?? 0) > 0 { return Self.skipped("scope-changed", in: context) }
@@ -268,7 +259,7 @@ public struct RoadmapServerRules: ServerRules {
   // createSubtree plants it; otherwise nothing.
   func redoCreateSubtree(_ place: RoadmapPlace, root: String, subtree: String, evidence: Evidence, in context: RuleContext) throws -> CommandOutcome {
     guard evidence.ownedFields.contains(where: { $0.target == place.branch }) else { throw Refusal(.invalid) }
-    if let code = try skip(by: evidence, in: context) { return Self.skipped(code, in: context) }
+    if let code = context.skip(by: evidence) { return Self.skipped(code, in: context) }
     let node = context.storedRow(RecordKey("node", RecordID(place.step)), in: ScopeKey(.tree(place.tree)))
     var planted = try plant(place, root: root, subtree: subtree, node: node, in: context)
     planted.detail = InverseOutcome.detail([InverseOutcome(index: 0)])

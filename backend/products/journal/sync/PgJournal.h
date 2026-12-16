@@ -17,7 +17,7 @@ class PgJournalType final : public sync::TypeStore {
 public:
   explicit PgJournalType(const sync::TypeDef& type);
   const sync::TypeDef& def() const override { return type_; }
-  std::map<std::string, sync::Row> lock(sync::SyncTxn&, const sync::ScopeKey&, const std::vector<sync::RecordId>&) override;
+  std::map<std::string, sync::Row> rows(sync::SyncTxn&, const sync::ScopeKey&, const std::vector<sync::RecordId>&, sync::RowLock lock) override;
   std::set<std::string> elsewhere(sync::SyncTxn&, const sync::ScopeKey&, const std::vector<sync::RecordId>&) override { return {}; }
   void apply(sync::SyncTxn&, const sync::ScopeKey&, const std::vector<sync::RowWrite>&) override;
   std::vector<sync::Row> feed(sync::SyncTxn&, const sync::ScopeKey&, const sync::FeedQuery&) override;
