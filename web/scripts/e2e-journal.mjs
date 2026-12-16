@@ -57,6 +57,18 @@ async function signOutArrived(before) {
 async function check(name, run) {
   await run(); passed++; console.log(`PASS ${name}`);
 }
+// A browser that has answered the journal's ask whether echoes may use an AI service, echoes left off, so each page opens
+// on the journal rather than on the ask (Settings › AI services).
+async function journalContext(options) {
+  const context = await browser.newContext(options);
+  await context.addInitScript(() => {
+    if (localStorage.getItem('windmill:ai-services') !== null) return;
+    const unasked = { answer: 'unasked', answeredAt: null };
+    localStorage.setItem('windmill:ai-services', JSON.stringify({ answers: { coach: unasked, talk: unasked,
+      echoes: { answer: 'off', answeredAt: 1797000000000 } }, pending: null }));
+  });
+  return context;
+}
 async function cookie(context, value = token) {
   await context.addCookies([{ name: 'wm_session', value, url: backend, httpOnly: true, sameSite: 'Lax' }]);
 }
@@ -156,7 +168,7 @@ try {
   browser = await chromium.launch({ channel: 'chromium', headless: true });
   browser.on('disconnected', () => { if (!passed) console.error('Browser disconnected before acceptance completed'); });
   await check('journal write → offline reload → write → reconnect → convergence', async () => {
-    const context = await browser.newContext(); await cookie(context);
+    const context = await journalContext(); await cookie(context);
     try {
       const page = await context.newPage();
       page.on('pageerror', (error) => console.error('Browser script error:', error.name, error.message));
@@ -178,7 +190,7 @@ try {
     } finally { await context.close(); }
   });
   await check('signed out, Settings opens from the ghost seat on the browser\'s copy: none to export, then a written page exported', async () => {
-    const context = await browser.newContext({ acceptDownloads: true });
+    const context = await journalContext({ acceptDownloads: true });
     const exported = () => Number(sql("select count(*) from events where name = 'journal_export' and props->>'outcome' = 'ok' and props->>'seat' = 'signed_out'")
       .toString().match(/\n\s*(\d+)\s*\n/)?.[1] ?? 0);
     const before = exported();
@@ -208,7 +220,7 @@ try {
     } finally { await context.close(); }
   });
   await check('unwritten days disappear locally and erasure reaches another browser and REST', async () => {
-    const first = await browser.newContext(), second = await browser.newContext();
+    const first = await journalContext(), second = await journalContext();
     const id = randomUUID(), secret = randomBytes(24).toString('hex');
     sql(`insert into users(id,email,name) values('${id}','journal-empty-${id}@example.com','Empty journal');
       insert into sessions(token_hash,user_id,expires_ms) values('${hash(secret)}','${id}',99999999999999);`);
@@ -240,7 +252,7 @@ try {
     } finally { await first.close(); await second.close(); }
   });
   await check('erased anonymous writing preserves invitation state and signs in without an empty adoption question', async () => {
-    const context = await browser.newContext();
+    const context = await journalContext();
     try {
       const page = await context.newPage(); await page.goto(`${origin}/app/journal`); await ready(page);
       await page.getByRole('textbox', { name: 'Write today' }).fill('Temporary writing'); await saved(page, 'Temporary writing');
@@ -256,7 +268,7 @@ try {
     } finally { await context.close(); }
   });
   for (const choice of ['Add', 'Discard']) await check(`signed-out draft → occupied account → ${choice}`, async () => {
-    const context = await browser.newContext();
+    const context = await journalContext();
     try {
       const page = await context.newPage(); await page.goto(`${origin}/app/journal`); await ready(page);
       await page.getByRole('textbox', { name: 'Write today' }).fill(`anonymous ${choice}`); await saved(page, `anonymous ${choice}`);
@@ -278,7 +290,7 @@ try {
     } finally { await context.close(); }
   });
   await check('an owed page from before the engine carries into the account as a claim once and converges; its cached copy is left to the pull', async () => {
-    const context = await browser.newContext(); await cookie(context);
+    const context = await journalContext(); await cookie(context);
     try {
       // The account's page of today, read before this browser went offline and written on there: the claim keeps both.
       const held = await context.request.get(`${backend}/v1/journal/page/${today}`);
@@ -299,7 +311,7 @@ try {
     } finally { await context.close(); }
   });
   for (const choice of ['Keep', 'Discard']) await check(`sign out from Settings → Cancel → ${choice} → completed sign-out`, async () => {
-    const context = await browser.newContext();
+    const context = await journalContext();
     let release, page;
     try {
       const fixture = await pendingAccount(context, choice.toLowerCase());
@@ -349,7 +361,7 @@ try {
     }
   });
   await check('two tabs: account A closure refuses B’s replacement cookie and preserves both accounts', async () => {
-    const context = await browser.newContext();
+    const context = await journalContext();
     try {
       const { page, id, email, secret } = await pendingAccount(context, 'cookie-race');
       const settings = page.url();
@@ -411,7 +423,7 @@ try {
     } finally { await context.close(); }
   });
   await check('close account → discard device data without a question → completed sign-out', async () => {
-    const context = await browser.newContext();
+    const context = await journalContext();
     let release, page;
     try {
       const fixture = await pendingAccount(context, 'closing');
