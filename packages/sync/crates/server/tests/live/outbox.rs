@@ -1,4 +1,5 @@
 use std::future::{self, poll_fn};
+use std::net::Ipv4Addr;
 use std::ops::Range;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +14,7 @@ use sync_core::seq::Seq;
 use sync_memory::credentials::MemoryCredentials;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
+use sync_server::client::{Client, ClientAddress};
 use sync_server::envelope::Received;
 use sync_server::live::hub::LiveHub;
 use sync_server::live::inbox::Inbox;
@@ -58,8 +60,9 @@ impl Phone {
         let store = PausedStore::new(Arc::clone(ProbeBinding::new().unwrap().registry()));
         let headers = [("Authorization", b"Bearer john-phone".as_slice())];
         let received = Received::new(Some("6"), &headers, &[]);
+        let nearby = ClientAddress::new(Ipv4Addr::new(192, 0, 2, 10).into());
         let open_live = OpenLive::new(&store, &credentials, &hub);
-        let opened = open_live.run(&received, EpochMs::ZERO).await;
+        let opened = open_live.run(&received, nearby, EpochMs::ZERO).await;
         let Ok(Upgrade::Open(inbox, subscriber, outbox)) = opened else {
             panic!("John's phone is signed in");
         };
@@ -219,8 +222,13 @@ async fn a_revocation_waits_out_the_poll_of_a_write_and_the_publication_that_clo
     begun.recv().unwrap();
 
     let john = AccountId::new("John Doe").unwrap();
-    let session = Session::new(SessionId::new("phone"), john, EpochMs::new(60_000).unwrap());
-    let reconnected = phone.hub.register(Principal::Account(Sessions::new(session))).unwrap();
+    let session = Session::new(
+        SessionId::new("phone"),
+        john.clone(),
+        EpochMs::new(60_000).unwrap(),
+    );
+    let principal = Principal::Account(Sessions::new(session));
+    let reconnected = phone.hub.register(principal, Client::Account(john)).unwrap();
 
     let changes: Vec<Frame> = (1..=257).map(Phone::change).collect();
     phone.hub.publish(&changes);

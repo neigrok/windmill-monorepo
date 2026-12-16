@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
@@ -11,6 +12,7 @@ use sync_core::seq::Seq;
 use sync_memory::clock::MemoryClock;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
+use sync_server::client::ClientAddress;
 use sync_server::envelope::Received;
 use sync_server::live::hub::{LiveHub, LiveLimits};
 use sync_server::live::inbox::Inbox;
@@ -566,8 +568,9 @@ impl Script {
             let lines: Vec<(&str, &[u8])> =
                 headers.iter().map(|(name, value)| (*name, value.as_slice())).collect();
             let received = Received::new(Some("1000"), &lines, &[]);
+            let nearby = ClientAddress::new(Ipv4Addr::new(192, 0, 2, 10).into());
             let open = OpenLive::new(&*store, &*credentials, &hub);
-            open.run(&received, EpochMs::ZERO).await.unwrap()
+            open.run(&received, nearby, EpochMs::ZERO).await.unwrap()
         });
 
         let opening = Opening {

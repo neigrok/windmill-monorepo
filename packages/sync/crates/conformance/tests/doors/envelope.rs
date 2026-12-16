@@ -10,8 +10,11 @@ use sync_core::json::Json;
 use sync_http::actions::Actions;
 use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
+use sync_server::actions::open_live::Upgrade;
+use sync_server::client::ClientAddress;
 use sync_server::envelope::{Answer, Envelope, Received};
 use sync_server::errors::{ActionFault, CredentialsFault};
+use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::principal::Principal;
 
 use crate::{Answered, Sent, Served, probe_in_memory};
@@ -163,6 +166,18 @@ impl Actions for BodyActions {
         let mut body = ObjectWriter::new();
         body.bool("malformed", Json::parse(received.body()).is_err());
         Ok(Answer::ok(body.finish()))
+    }
+
+    async fn open_live(
+        &self,
+        _received: &Received<'_>,
+        _address: ClientAddress,
+    ) -> Result<Upgrade, ActionFault> {
+        unreachable!("a body is sent to pull")
+    }
+
+    async fn carry_out(&self, _subscriber: Subscriber) {
+        unreachable!("a body is sent to pull")
     }
 }
 

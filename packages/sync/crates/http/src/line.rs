@@ -1,8 +1,10 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use sync_core::limits::{ByteCount, PULL_MAX_BYTES, PUSH_MAX_BYTES};
 use sync_server::envelope::Answer;
 
+use crate::live::sockets::SocketEnd;
 use crate::written::Written;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,6 +12,7 @@ pub enum Operation {
     Hello,
     Push,
     Pull,
+    Live,
 }
 
 impl Operation {
@@ -18,13 +21,14 @@ impl Operation {
             Self::Hello => "hello",
             Self::Push => "push",
             Self::Pull => "pull",
+            Self::Live => "live",
         }
     }
 
     // The longest body its action takes.
     pub fn max_bytes(self) -> ByteCount {
         match self {
-            Self::Hello => ByteCount::new(0),
+            Self::Hello | Self::Live => ByteCount::new(0),
             Self::Push => PUSH_MAX_BYTES,
             Self::Pull => PULL_MAX_BYTES,
         }
@@ -77,6 +81,11 @@ impl RequestLine {
         self.status = Some(answer.status().get());
         self.length = answer.body().as_str().len();
     }
+
+    pub fn answer_bare(&mut self, outcome: &'static str, status: u16) {
+        self.outcome = outcome;
+        self.status = Some(status);
+    }
 }
 
 impl Drop for RequestLine {
@@ -93,6 +102,68 @@ impl Drop for RequestLine {
             sent,
             micros = self.began.elapsed().as_micros(),
             "a sync request ended"
+        );
+    }
+}
+
+// The one line a live socket leaves, written as it is let go of: how it ended and the code its client was
+// sent, how long it lasted and what passed on it. One let go of before it ended was cut with its runtime. It
+// names no account, address, scope or token. Its reads and its writes count apart, side by side.
+pub struct SocketLine {
+    began: Instant,
+    end: SocketEnd,
+    sent: AtomicUsize,
+    sent_bytes: AtomicUsize,
+    received: AtomicUsize,
+    ignored: AtomicUsize,
+}
+
+impl SocketLine {
+    pub fn new() -> Self {
+        Self {
+            began: Instant::now(),
+            end: SocketEnd::Cut,
+            sent: AtomicUsize::new(0),
+            sent_bytes: AtomicUsize::new(0),
+            received: AtomicUsize::new(0),
+            ignored: AtomicUsize::new(0),
+        }
+    }
+
+    // One whole text of this many bytes was written.
+    pub fn send(&self, bytes: usize) {
+        self.sent.fetch_add(1, Ordering::Relaxed);
+        self.sent_bytes.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    // What its inbox has taken so far, and ignored of it.
+    pub fn read(&self, received: usize, ignored: usize) {
+        self.received.store(received, Ordering::Relaxed);
+        self.ignored.store(ignored, Ordering::Relaxed);
+    }
+
+    pub fn end(&mut self, end: SocketEnd) {
+        self.end = end;
+    }
+}
+
+impl Default for SocketLine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for SocketLine {
+    fn drop(&mut self) {
+        tracing::info!(
+            reason = self.end.name(),
+            code = self.end.code().map(u16::from),
+            micros = self.began.elapsed().as_micros(),
+            sent = self.sent.load(Ordering::Relaxed),
+            sent_bytes = self.sent_bytes.load(Ordering::Relaxed),
+            received = self.received.load(Ordering::Relaxed),
+            ignored = self.ignored.load(Ordering::Relaxed),
+            "a live socket ended"
         );
     }
 }

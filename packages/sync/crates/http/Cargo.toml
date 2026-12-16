@@ -10,16 +10,23 @@ sync_server = { path = "../server" }
 
 axum = { version = "0.8.9", default-features = false }
 bytes = "1.12.1"
+form_urlencoded = "1.2.2"
+futures-util = { version = "0.3.31", default-features = false, features = ["sink", "std"] }
 http-body = "1.1.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.12.0", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["service", "tokio"] }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "net", "rt", "sync", "time"] }
-tokio-util = { version = "0.7.15", default-features = false }
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
+tokio-util = { version = "0.7.15", default-features = false, features = ["rt"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+sync_memory = { path = "../memory" }
+sync_probe = { path = "../probe" }
+
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "test-util", "time"] }
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 
 [lints]
 workspace = true

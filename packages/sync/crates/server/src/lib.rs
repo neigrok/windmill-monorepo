@@ -1,6 +1,7 @@
 pub mod access;
 pub mod actions;
 pub mod admission;
+pub mod client;
 pub mod engine;
 pub mod envelope;
 pub mod errors;

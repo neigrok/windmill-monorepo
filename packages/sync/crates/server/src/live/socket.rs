@@ -8,8 +8,10 @@ use std::task::{Context, Poll};
 use sync_core::clock::EpochMs;
 use sync_core::id::ScopeKey;
 use tokio::sync::Notify;
+use tokio::time::Instant;
 
 use crate::access::Reader;
+use crate::client::Client;
 use crate::live::frame::{LiveFrame, LiveRequest};
 use crate::live::hub::LiveLimits;
 use crate::live::outbox::CloseReason;
@@ -30,22 +32,23 @@ impl SocketId {
 }
 
 // One live socket between the hub that fills its queue and the door that empties it: whom it is served
-// as, the scopes it follows, the requests it has yet to carry out and the frames it has yet to send. It
-// closes once, for the first reason given, and from then on holds and takes neither.
+// as and counted for, the scopes it follows, the requests it has yet to carry out, the frames it has yet to
+// send and since when nothing whole has passed on it. It closes once, for the first reason given, and from
+// then on holds and takes neither.
 pub struct Socket {
     id: SocketId,
     principal: Principal,
+    client: Client,
     roster: Arc<Roster>,
     limits: LiveLimits,
     state: Mutex<SocketState>,
-    // Held for each poll of a write to the client, and taken with no other lock held.
-    writing: Mutex<()>,
+    // Held for each poll of its connection, a read or a write, and taken with no other lock held.
+    connection: Mutex<()>,
     woken: Notify,
     requested: Notify,
     drained: Notify,
 }
 
-#[derive(Default)]
 struct SocketState {
     closed: Option<CloseReason>,
     following: HashSet<ScopeKey>,
@@ -53,6 +56,8 @@ struct SocketState {
     request_bytes: usize,
     frames: VecDeque<LiveFrame>,
     frame_bytes: usize,
+    quiet_since: Instant,
+    writing: bool,
 }
 
 // What became of a scope a `sub` names.
@@ -67,16 +72,28 @@ impl Socket {
     pub fn new(
         id: SocketId,
         principal: Principal,
+        client: Client,
         roster: Arc<Roster>,
         limits: LiveLimits,
     ) -> Self {
+        let state = SocketState {
+            closed: None,
+            following: HashSet::new(),
+            requests: VecDeque::new(),
+            request_bytes: 0,
+            frames: VecDeque::new(),
+            frame_bytes: 0,
+            quiet_since: Instant::now(),
+            writing: false,
+        };
         Self {
             id,
             principal,
+            client,
             roster,
             limits,
-            state: Mutex::new(SocketState::default()),
-            writing: Mutex::new(()),
+            state: Mutex::new(state),
+            connection: Mutex::new(()),
             woken: Notify::new(),
             requested: Notify::new(),
             drained: Notify::new(),
@@ -89,6 +106,10 @@ impl Socket {
 
     pub fn principal(&self) -> &Principal {
         &self.principal
+    }
+
+    pub fn client(&self) -> &Client {
+        &self.client
     }
 
     pub fn reader(&self) -> Reader<'_> {
@@ -220,17 +241,54 @@ impl Socket {
         Ok(Some(frame))
     }
 
-    // Why it is closed, if it is: one whose session has expired by `now` closes here.
+    // Why it is closed, if it is: one whose session has expired by `now`, or that has gone silent, closes here.
     pub fn closed(&self, now: EpochMs) -> Option<CloseReason> {
         let state = self.state();
         if state.closed.is_some() {
             return state.closed;
         }
 
-        let at = self.expires_at().filter(|at| *at <= now)?;
-        let reason = CloseReason::SessionExpired { at };
+        if let Some(at) = self.expires_at().filter(|at| *at <= now) {
+            let reason = CloseReason::SessionExpired { at };
+            self.close_held(state, reason);
+            return Some(reason);
+        }
+
+        let after = self.limits.silence();
+        if state.quiet_since.elapsed() < after {
+            return None;
+        }
+        let reason = CloseReason::Silent { after };
         self.close_held(state, reason);
         Some(reason)
+    }
+
+    // Something whole came from its client. Unless a text is being written its silence starts over; while one
+    // is, only the text's end counts, so a client that pings keeps no write it does not read alive.
+    pub fn hear(&self) {
+        let mut state = self.state();
+        if !state.writing {
+            state.quiet_since = Instant::now();
+        }
+    }
+
+    // A text begins to be written, and its silence starts over.
+    pub fn begin_write(&self) {
+        let mut state = self.state();
+        state.writing = true;
+        state.quiet_since = Instant::now();
+    }
+
+    // The whole text has passed.
+    pub fn end_write(&self) {
+        let mut state = self.state();
+        state.writing = false;
+        state.quiet_since = Instant::now();
+    }
+
+    // When it goes silent, unless something whole passes first.
+    pub fn silent_at(&self) -> Instant {
+        self.state().quiet_since + self.limits.silence()
     }
 
     pub fn close(&self, reason: CloseReason) {
@@ -240,26 +298,26 @@ impl Socket {
         }
     }
 
-    // Polls a write to its client once, unless the socket is closed by `now`.
-    pub fn poll_write<W: Future>(
+    // Polls its connection once, a read or a write, unless the socket is closed by `now`.
+    pub fn poll_connection<P: Future>(
         &self,
         now: EpochMs,
-        write: Pin<&mut W>,
+        poll: Pin<&mut P>,
         context: &mut Context<'_>,
-    ) -> Result<Poll<W::Output>, CloseReason> {
-        let writing = self.writing();
+    ) -> Result<Poll<P::Output>, CloseReason> {
+        let connection = self.connection();
         if let Some(reason) = self.closed(now) {
             return Err(reason);
         }
 
-        let polled = write.poll(context);
-        drop(writing);
+        let polled = poll.poll(context);
+        drop(connection);
         Ok(polled)
     }
 
-    // Waits out the poll of a write under way. As this returns on a closed socket, no other begins.
-    pub fn finish_write(&self) {
-        drop(self.writing());
+    // Waits out the poll of its connection under way. As this returns on a closed socket, no other begins.
+    pub fn finish_poll(&self) {
+        drop(self.connection());
     }
 
     // Its writer is gone, so no revocation looks for it any more.
@@ -302,8 +360,8 @@ impl Socket {
         self.drained.notify_one();
     }
 
-    fn writing(&self) -> MutexGuard<'_, ()> {
-        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
+    fn connection(&self) -> MutexGuard<'_, ()> {
+        self.connection.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn state(&self) -> MutexGuard<'_, SocketState> {
@@ -313,9 +371,52 @@ impl Socket {
 
 #[cfg(test)]
 mod tests {
+    use std::net::Ipv4Addr;
+    use std::time::Duration;
+
     use sync_core::limits::ByteCount;
+    use tokio::time::sleep;
 
     use super::*;
+    use crate::client::ClientAddress;
+
+    fn nearby() -> Client {
+        Client::Address(ClientAddress::new(Ipv4Addr::new(192, 0, 2, 10).into()))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_socket_goes_silent_once_nothing_whole_passes_and_pings_keep_no_unread_text_alive() {
+        let roster = Arc::new(Roster::new());
+        let limits = LiveLimits::new().with_silence(Duration::from_secs(70));
+        let socket = roster.enter(Principal::Anonymous, nearby(), limits).unwrap();
+        let mut closes = Vec::new();
+
+        for _ in 0..2 {
+            sleep(Duration::from_secs(60)).await;
+            socket.hear();
+        }
+        sleep(Duration::from_secs(60)).await;
+        closes.push(socket.closed(EpochMs::ZERO));
+
+        socket.begin_write();
+        sleep(Duration::from_secs(60)).await;
+        socket.end_write();
+        sleep(Duration::from_secs(60)).await;
+        closes.push(socket.closed(EpochMs::ZERO));
+
+        socket.begin_write();
+        for _ in 0..7 {
+            sleep(Duration::from_secs(10)).await;
+            socket.hear();
+        }
+        closes.push(socket.closed(EpochMs::ZERO));
+
+        let silent = CloseReason::Silent {
+            after: Duration::from_secs(70),
+        };
+        assert_eq!(closes, [None, None, Some(silent)]);
+        assert_eq!(*roster.metrics().closes(), [("silent", 1)].into());
+    }
 
     #[test]
     fn a_socket_closes_once_at_the_byte_its_queue_has_no_room_for_and_frees_what_it_held() {
@@ -323,7 +424,7 @@ mod tests {
         let gone = || LiveFrame::Gone("tree/b_00000001".into());
         let size = gone().size();
         let limits = LiveLimits::new().with_queue(10, ByteCount::new(2 * size));
-        let socket = roster.enter(Principal::Anonymous, limits).unwrap();
+        let socket = roster.enter(Principal::Anonymous, nearby(), limits).unwrap();
 
         let filled = [socket.push(gone()), socket.push(gone())];
         let held = socket.load();
@@ -348,7 +449,7 @@ mod tests {
         let held: Arc<str> = "tree/b_00000001".into();
         let size = request("tree/b_00000001").size();
         let limits = LiveLimits::new().with_request_bytes(ByteCount::new(2 * size));
-        let socket = roster.enter(Principal::Anonymous, limits).unwrap();
+        let socket = roster.enter(Principal::Anonymous, nearby(), limits).unwrap();
 
         let mut given = Vec::new();
         for round in ["tree/b_00000001", "tree/b_00000003"] {
@@ -383,7 +484,7 @@ mod tests {
         let roster = Arc::new(Roster::new());
         let gone = LiveFrame::Gone("tree/b_00000001".into());
         let limits = LiveLimits::new().with_queue(10, ByteCount::new(gone.size()));
-        let socket = roster.enter(Principal::Anonymous, limits).unwrap();
+        let socket = roster.enter(Principal::Anonymous, nearby(), limits).unwrap();
 
         let mut taken = Vec::new();
         for _ in 0..3 {
