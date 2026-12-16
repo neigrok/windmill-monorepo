@@ -187,6 +187,15 @@ impl MemoryProbeTables {
             }
         }
     }
+
+    pub fn purge(&mut self, scopes: &[ScopeKey]) {
+        for scope in scopes {
+            self.receipts.remove(scope);
+            self.copies.remove(scope);
+            self.branches.remove(scope);
+            self.findings.remove(scope);
+        }
+    }
 }
 
 // A book of the probe's tables, named as a server state's product section names it.
@@ -389,6 +398,18 @@ impl ProbeTables for MemoryWrite<MemoryProbeTables> {
         }
 
         self.product_mut().apply(writes);
+        ready(Ok(()))
+    }
+
+    fn purge(
+        &mut self,
+        scopes: &[ScopeKey],
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        if scopes.is_empty() {
+            return ready(Ok(()));
+        }
+
+        self.product_mut().purge(scopes);
         ready(Ok(()))
     }
 }

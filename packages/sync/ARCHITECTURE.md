@@ -134,14 +134,19 @@ links it yet: the C++ server in `backend/platform` serves every product.
     engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (meta, scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
     its queries are verbs (`find`, `find_children`, `find_alive`, `find_holders`, `find_max_serials`,
-    `lock`, `lock_ids`, `lock_governed`). Two writes happen ahead of the commit, insert-then-lock:
-    `ScopeRepository::lock`
-    inserts a `ScopeLocks` entry's head when its scope is absent and answers each `HeldScope` with
-    whether it did, as `ReplicaRepository::bind` answers `Bound`. Every other write goes into the
-    `Batch` `commit` applies: one uniform write per table, a replica's results and their prune as one
-    `ResultWrite`, and each text field's revision prune to its latest n; `rollback` ends a write
-    undone once the store has freed its locks, which every stopped admission attempt awaits before
-    it answers or waits.
+    `lock`, `lock_ids`, `lock_governed`), and a sweep's are `find_seen_before`, `find_started_before`,
+    `find_dead_before`, `lock_all` and `lock_started`. Two writes happen ahead of the commit,
+    insert-then-lock: `ScopeRepository::lock` inserts a `ScopeLocks` entry's head when its scope is
+    absent and answers each `HeldScope` with whether it did, as `ReplicaRepository::bind` answers
+    `Bound`, with the replica `seen` at the push's time: dated again once its date is a day old
+    (`Replica::seen`), and only locked otherwise. Every other write goes into the `Batch` `commit`
+    applies: one uniform write per table, a replica's results and their prune as one `ResultWrite`,
+    and each text field's revision prune to its latest n. `drop_replica` prunes the replica's results
+    with it, and `purge` is the one way a scope loses its rows: it takes a `PurgedHead`, which only a
+    dead scope's head makes, as `ScopeState::Purged`. `count_removals` counts what a batch's deletes and
+    purges take (`Removals`); `apply` writes a batch ahead of its commit, as a sweep does;
+    `rollback` ends a write undone once the store has freed its locks, which every stopped admission
+    attempt awaits before it answers or waits.
     A read transaction answers the heads, the accounts a page header names, the clock floor, the
     pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
     (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
@@ -275,6 +280,18 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `PushLimits` are the only bounds it reads. `open_live` registers a live socket between two proofs of
     its credentials, and answers its three parts or a refusal (`Upgrade`). `before_pull`
     is the engine's side of `BeforePull`: the command called as the scope owner's, with no request.
+  - `retention`: what expires and how it goes (sync-server.md §9.3). A `Retention` is one kind: its name,
+    its retention and its batch, how to `find` keys, how to `lock` and read their entries, when an entry's
+    time began (`kept_since`), and what goes with the expired ones (`remove`). `Horizon::expired` is the one
+    rule of what is expired and the one maker of an `Expired` entry, so no kind removes an entry that was
+    not read under its lock. `ReplicaRetention`, `RequestRetention` and `ScopeRetention` are G3, G4 and G5.
+    `actions::sweep` runs them: a `Sweep` is one pass, and its `run` one turn of it, at most one batch of each
+    kind in a transaction of its own under the store's one sweeper's place (`claim_sweep`). It answers
+    `Swept`, each kind's `SweptBatch`: `Removed` with its `Removals` and whether there is more,
+    `Elsewhere`, or `Failed`, with what it may have removed where its COMMIT was what failed. A `Pass` is
+    one kind's part: its batches go on after the last key found (`Dated`), a failed one's among them, and
+    it ends once a batch has no more behind it, failed before it found a key, or was the
+    `SWEEP_FAILURES`th to fail. The service owns the timer.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
@@ -289,7 +306,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   its `RowWrite` with the peer serials `find_max_serials` reads, each scope's live feed by seq, type
   and id, its boot feed of the rows a boot keeps, its visible rows per type with their `ru`, its
   child ids per type and the parent their writes named, its alive rows, where each id is held, each tree's overlays,
-  and the clock floor. A read walks only the rows it answers
+  the clock floor, and the order a sweep finds its keys in: replicas by when they were seen, requests by when
+  they started, and dead scopes by their death. A read walks only the rows it answers
   with, so dead and spent rows cost a boot and a hello nothing. The
   product's table is one more `Arc` of the product's own type, opaque to the store. `store` holds
   `CommittedTables`, the tables as last committed, which the store and each `MemoryWrite` share
@@ -330,9 +348,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   inside one `exists`, and `tally_visible` counts a type's entries and probes its greatest `ru`, so
   no read walks a dead or spent row it does not answer with; the revisions statement cuts each
   pruned field to its latest n, counting the batch's own puts and drops. The two insert-then-lock
-  writes and the walks one statement cannot make are PL/pgSQL functions of the migrations: `sync.lock_scopes` (keys
-  in byte order, each absent head inserted, then locked in its mode, and answered with its insert's
-  own `found`), `sync.bind_replica`, `sync.lock_request` (an advisory lock on the key, then the row)
+  writes and the walks one statement cannot make are PL/pgSQL functions of the migrations:
+  `sync.lock_scopes` (keys in byte order, each absent head inserted, then locked in its mode, and
+  answered with its insert's own `found`), `sync.bind_replica` (which dates a replica whose date is
+  stale), `sync.lock_request` (an advisory lock on the key, then the row, key share)
   and `sync.read_feed` (a page's rows in feed order from the mark, in chunks of 256 so each scan is
   `rows_boot` for a boot or `rows_feed` for a live page, one query each, bounded by one row
   comparison and a limit the planner sees, fetched row by row to the first past the budget; the
@@ -353,7 +372,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
   default, so a store already holding rows refuses it, and gives `sync.read_feed` its two queries, and
   `0003_children.sql`, which adds `parent` and `rows_children` and refuses a store holding rows for
   the same reason, `0004_alive_rows.sql`, the index `rows_alive`, and `0005_proven_texts.sql`, which
-  hashes the texts of the rows already stored and gives `sync.read_feed` each wire's hash. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
+  hashes the texts of the rows already stored and gives `sync.read_feed` each wire's hash, and
+  `0006_retention.sql`, which gives a replica its `last_seen` (a stored one is seen at the migration's own
+  time), a sweep the index of each kind's keys, a scope the state `purged`, and `row_serials` the index and
+  the foreign key a purge's deletes read by. `PgWrite::claim_sweep` is a transaction advisory lock, with the
+  sweep's timeouts set for that transaction alone. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's transaction over `MemoryProbeTables`, the probe's part of the
@@ -431,7 +454,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   and damage each text a row stores before every reader of it.
   The `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
   memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
-  every step a product may ask, with rules, commands and a builder of its own. `tests/support/database.rs`
+  every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep
+  against a push, a replay, a restore, a pull and another sweeper, and cuts one at every store call;
+  `sweep_failures` fails one kind at a time. The corpus test `sweeps` holds each horizon and the batch's bound
+  on both stores, and breaks each statement of a turn. `tests/support/database.rs`
   gives each test binary its `sync_pg_test_*` database.
   The `live` tests race two threads at a live socket over an engine of either store (`LiveServer`), the
   second starting later each round (`Race`): a `sub` against its tree closing, dying and being created, a
@@ -445,7 +471,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`), `refusal`, `errors` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate` |
 | `sync_http` | to come |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |

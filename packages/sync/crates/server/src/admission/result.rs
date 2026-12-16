@@ -272,6 +272,7 @@ pub enum Counted {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::clock::EpochMs;
     use sync_core::id::{AccountId, ReplicaId};
     use sync_core::jcs::Canonical;
 
@@ -283,6 +284,7 @@ mod tests {
         let replica = Replica::new(
             ReplicaId::new("rp_0000000000000000000000000000000a").unwrap(),
             AccountId::new("John Doe").unwrap(),
+            EpochMs::ZERO,
         );
         let n = IntentNumber::new(5).unwrap();
         let digest = PayloadDigest::new(&Canonical::new(&Json::parse(br#"{"d": []}"#).unwrap()));

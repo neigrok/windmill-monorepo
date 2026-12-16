@@ -11,8 +11,8 @@ use sync_core::seq::Serial;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    Batch, Bound, Epoch, HeldScope, MetaRepository, Replica, ReplicaRepository, Request,
-    RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
+    Batch, Bound, Dated, Epoch, HeldScope, MetaRepository, Removals, Replica, ReplicaRepository,
+    Request, RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
     RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks, ScopeRepository,
     SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
 };
@@ -29,7 +29,7 @@ pub struct Watch {
 }
 
 // A failure at every call by a name, at the next one by it, or at the k-th call of all since cleared. A
-// panic is at every call by its name.
+// panic is at every call by its name. A store goes silent at a call and answers none from there on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Injected {
     Transient(&'static str),
@@ -38,6 +38,7 @@ pub enum Injected {
     FaultOnce(&'static str),
     FaultNth(usize),
     Panic(&'static str),
+    Silent(&'static str),
 }
 
 // Where work is cut off, by its store calls since cleared: before the k-th one, or once it has answered.
@@ -119,7 +120,8 @@ impl Watch {
             Some(Injected::Fault(at) | Injected::FaultOnce(at)) => (false, at == call),
             Some(Injected::FaultNth(k)) => (false, k == nth),
             Some(Injected::Panic(at)) if at == call => panic!("a panic injected at {call}"),
-            Some(Injected::Panic(_)) => (false, false),
+            Some(Injected::Silent(at)) if self.calls().contains(&at) => future::pending().await,
+            Some(Injected::Panic(_) | Injected::Silent(_)) => (false, false),
             None => (false, false),
         };
         if !hit {
@@ -297,6 +299,21 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
         }
     }
 
+    async fn claim_sweep(&mut self, timeout: Duration) -> Result<bool, StoreFault> {
+        self.watch.enter("claim_sweep").await?;
+        self.watch.leave(self.transaction.claim_sweep(timeout).await).await
+    }
+
+    async fn count_removals(&mut self, batch: &Batch) -> Result<Removals, StoreFault> {
+        self.watch.enter("count_removals").await?;
+        self.watch.leave(self.transaction.count_removals(batch).await).await
+    }
+
+    async fn apply(&mut self, batch: Batch) -> Result<(), StoreFault> {
+        self.watch.enter("apply").await?;
+        self.watch.leave(self.transaction.apply(batch).await).await
+    }
+
     async fn commit(self, batch: Batch) -> Result<(), StoreFault> {
         self.watch.enter("commit").await?;
         self.watch.leave(self.transaction.commit(batch).await).await?;
@@ -333,6 +350,16 @@ impl<R: ScopeRepository> ScopeRepository for Watched<'_, R> {
     async fn lock_governed(&mut self, trees: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {
         self.watch.enter("scopes.lock_governed").await?;
         self.watch.leave(self.repository.lock_governed(trees).await).await
+    }
+
+    async fn find_dead_before(
+        &mut self,
+        after: Option<&Dated<ScopeKey>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> Result<Vec<Dated<ScopeKey>>, StoreFault> {
+        self.watch.enter("scopes.find_dead_before").await?;
+        self.watch.leave(self.repository.find_dead_before(after, before, limit).await).await
     }
 }
 
@@ -392,14 +419,30 @@ impl<R: ReplicaRepository> ReplicaRepository for Watched<'_, R> {
         &mut self,
         replica: &ReplicaId,
         account: &AccountId,
+        now: EpochMs,
     ) -> Result<Bound, StoreFault> {
         self.watch.enter("replicas.bind").await?;
-        self.watch.leave(self.repository.bind(replica, account).await).await
+        self.watch.leave(self.repository.bind(replica, account, now).await).await
     }
 
     async fn lock(&mut self, replica: &ReplicaId) -> Result<Option<Replica>, StoreFault> {
         self.watch.enter("replicas.lock").await?;
         self.watch.leave(self.repository.lock(replica).await).await
+    }
+
+    async fn find_seen_before(
+        &mut self,
+        after: Option<&Dated<ReplicaId>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> Result<Vec<Dated<ReplicaId>>, StoreFault> {
+        self.watch.enter("replicas.find_seen_before").await?;
+        self.watch.leave(self.repository.find_seen_before(after, before, limit).await).await
+    }
+
+    async fn lock_all(&mut self, replicas: &[ReplicaId]) -> Result<Vec<Replica>, StoreFault> {
+        self.watch.enter("replicas.lock_all").await?;
+        self.watch.leave(self.repository.lock_all(replicas).await).await
     }
 }
 
@@ -414,6 +457,24 @@ impl<R: RequestRepository> RequestRepository for Watched<'_, R> {
     async fn lock(&mut self, key: &RequestKey) -> Result<Option<Request>, StoreFault> {
         self.watch.enter("requests.lock").await?;
         self.watch.leave(self.repository.lock(key).await).await
+    }
+
+    async fn find_started_before(
+        &mut self,
+        after: Option<&Dated<RequestKey>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> Result<Vec<Dated<RequestKey>>, StoreFault> {
+        self.watch.enter("requests.find_started_before").await?;
+        self.watch.leave(self.repository.find_started_before(after, before, limit).await).await
+    }
+
+    async fn lock_started(
+        &mut self,
+        keys: &[RequestKey],
+    ) -> Result<BTreeMap<RequestKey, EpochMs>, StoreFault> {
+        self.watch.enter("requests.lock_started").await?;
+        self.watch.leave(self.repository.lock_started(keys).await).await
     }
 }
 
@@ -472,5 +533,10 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
     async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {
         self.watch.enter("product.write").await?;
         self.watch.leave(self.transaction.write(writes).await).await
+    }
+
+    async fn purge(&mut self, scopes: &[ScopeKey]) -> Result<(), StoreFault> {
+        self.watch.enter("product.purge").await?;
+        self.watch.leave(self.transaction.purge(scopes).await).await
     }
 }

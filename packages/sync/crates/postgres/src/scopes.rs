@@ -1,8 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{PgConnection, Postgres, Row};
+use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{ScopeKey, ScopePlace};
 use sync_core::jcs::Canonical;
@@ -12,7 +13,7 @@ use sync_core::stamp::{Actor, ServerStamp, Stamp};
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Batch, HeldScope, LockMode, ScopeHead, ScopeLocks, ScopeRepository, ScopeState,
+    Batch, Dated, HeldScope, LockMode, ScopeHead, ScopeLocks, ScopeRepository, ScopeState,
 };
 
 use crate::columns::Column;
@@ -46,7 +47,8 @@ impl<'t> PgScopes<'t> {
     pub async fn find_all(&mut self) -> Result<Vec<ScopeHead>, StoreFault> {
         let rows = sqlx::query(
             "select key, owner, governor_scope, governor_type, seq, counters::text,
-                    encode(digest, 'hex') as digest, open, clock_ms, dead_at
+                    encode(digest, 'hex') as digest, open, clock_ms, state::text as state,
+                    dead_at
              from sync.scopes
              order by key",
         )
@@ -90,6 +92,18 @@ impl<'t> PgScopes<'t> {
 
         Ok(())
     }
+
+    // The interned ids of these keys: a statement over whole scopes is planned for the very ones it
+    // reads, so a small scope beside large ones never costs the table.
+    pub async fn find_ids(&mut self, keys: &BTreeSet<ScopeKey>) -> Result<Vec<i64>, StoreFault> {
+        let keys: Vec<&str> = keys.iter().map(ScopeKey::as_str).collect();
+
+        sqlx::query_scalar("select id from sync.scopes where key = any($1::text[]) order by id")
+            .bind(keys)
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)
+    }
 }
 
 impl ScopeRepository for PgScopes<'_> {
@@ -98,7 +112,8 @@ impl ScopeRepository for PgScopes<'_> {
 
         let rows = sqlx::query(
             "select key, owner, governor_scope, governor_type, seq, counters::text,
-                    encode(digest, 'hex') as digest, open, clock_ms, dead_at
+                    encode(digest, 'hex') as digest, open, clock_ms, state::text as state,
+                    dead_at
              from sync.scopes
              where key = any($1::text[])
              order by key",
@@ -128,7 +143,8 @@ impl ScopeRepository for PgScopes<'_> {
 
         let pass = sqlx::query(
             "select key, owner, governor_scope, governor_type, seq, counters::text,
-                    encode(digest, 'hex') as digest, open, clock_ms, dead_at, inserted
+                    encode(digest, 'hex') as digest, open, clock_ms, state::text as state,
+                    dead_at, inserted
              from (
                select (held.head).*, held.inserted
                from sync.lock_scopes($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
@@ -164,7 +180,8 @@ impl ScopeRepository for PgScopes<'_> {
 
         let rows = sqlx::query(
             "select key, owner, governor_scope, governor_type, seq, counters::text,
-                    encode(digest, 'hex') as digest, open, clock_ms, dead_at
+                    encode(digest, 'hex') as digest, open, clock_ms, state::text as state,
+                    dead_at
              from sync.scopes
              where kind = 'overlay' and tree = any($1::text[])
              order by key
@@ -176,6 +193,38 @@ impl ScopeRepository for PgScopes<'_> {
         .map_err(store_fault)?;
 
         rows.iter().map(|row| ScopeColumns::decode(self.registry, row)).collect()
+    }
+
+    async fn find_dead_before(
+        &mut self,
+        after: Option<&Dated<ScopeKey>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> Result<Vec<Dated<ScopeKey>>, StoreFault> {
+        let rows = sqlx::query(
+            "select key, dead_at from sync.scopes
+             where state = 'dead' and (dead_at, key) > ($1, $2) and dead_at < $3
+             order by dead_at, key
+             limit $4",
+        )
+        .bind(after.map_or(-1, |after| after.since().get().cast_signed()))
+        .bind(after.map_or("", |after| after.key().as_str()))
+        .bind(before.get().cast_signed())
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut found = Vec::new();
+        for row in &rows {
+            let dead_at: i64 = row.try_get("dead_at").map_err(store_fault)?;
+            let key: String = row.try_get("key").map_err(store_fault)?;
+
+            let dead_at = Column::new("sync.scopes.dead_at").epoch_ms(dead_at)?;
+            let key = Column::new("sync.scopes.key").scope_key(&key)?;
+            found.push(Dated::new(dead_at, key));
+        }
+        Ok(found)
     }
 }
 
@@ -257,7 +306,7 @@ impl<'h> ScopeColumns<'h> {
 
         let dead_at = match head.state() {
             ScopeState::Alive => None,
-            ScopeState::Dead { at } => Some(at.get().cast_signed()),
+            ScopeState::Dead { at } | ScopeState::Purged { at } => Some(at.get().cast_signed()),
         };
         self.states.push(Some(head.state().name()));
         self.seqs.push(Some(head.seq().get().cast_signed()));
@@ -300,6 +349,7 @@ impl<'h> ScopeColumns<'h> {
         let digest: String = row.try_get("digest").map_err(store_fault)?;
         let open: bool = row.try_get("open").map_err(store_fault)?;
         let clock_ms: i64 = row.try_get("clock_ms").map_err(store_fault)?;
+        let state: String = row.try_get("state").map_err(store_fault)?;
         let dead_at: Option<i64> = row.try_get("dead_at").map_err(store_fault)?;
 
         let key = Column::new("sync.scopes.key").scope_key(&key)?;
@@ -350,10 +400,14 @@ impl<'h> ScopeColumns<'h> {
         };
         let head = head.with_server_stamp(&stamp);
 
-        let Some(dead_at) = dead_at else {
-            return Ok(head);
-        };
-        let dead_at = Column::new("sync.scopes.dead_at").epoch_ms(dead_at)?;
-        Ok(head.killed(dead_at))
+        let dead_at = dead_at.map(|at| Column::new("sync.scopes.dead_at").epoch_ms(at));
+        match (state.as_str(), dead_at.transpose()?) {
+            ("alive", None) => Ok(head.with_state(ScopeState::Alive)),
+            ("dead", Some(at)) => Ok(head.with_state(ScopeState::Dead { at })),
+            ("purged", Some(at)) => Ok(head.with_state(ScopeState::Purged { at })),
+            (state, dead_at) => {
+                unreachable!("sync.scopes keeps no {state} scope that died at {dead_at:?}")
+            }
+        }
     }
 }

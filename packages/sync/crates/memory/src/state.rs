@@ -385,23 +385,29 @@ impl<P: ProductSection> ServerState<P> {
                 head = head.with_counter(type_id, counters.count(type_name)?);
             }
 
-            let head = match (scope.string("state")?, scope.get("deadAt")) {
-                ("alive", None) => head,
-                ("dead", Some(_)) => head.killed(scope.epoch_ms("deadAt")?),
+            let dead_at = scope.get("deadAt").map(|_| scope.epoch_ms("deadAt")).transpose()?;
+            let state = match (scope.string("state")?, dead_at) {
+                ("alive", None) => ScopeState::Alive,
+                ("dead", Some(at)) => ScopeState::Dead { at },
+                ("purged", Some(at)) => ScopeState::Purged { at },
                 ("alive", Some(_)) => {
                     return Err(scope.fault(StateFault::DeadAt { state: "alive" }));
                 }
                 ("dead", None) => return Err(scope.fault(StateFault::DeadAt { state: "dead" })),
+                ("purged", None) => {
+                    return Err(scope.fault(StateFault::DeadAt { state: "purged" }));
+                }
                 (_, _) => {
                     let found = scope.required("state")?;
                     return Err(StateError::not_a(
                         &scope.at("state"),
-                        "alive or dead",
+                        "alive, dead or purged",
                         found,
                     ));
                 }
             };
 
+            let head = head.with_state(state);
             heads.insert(head.key().clone(), head);
         }
 
@@ -511,7 +517,7 @@ impl<P: ProductSection> ServerState<P> {
 
         match head.state() {
             ScopeState::Alive => {}
-            ScopeState::Dead { at } => {
+            ScopeState::Dead { at } | ScopeState::Purged { at } => {
                 members.insert(Box::from("deadAt"), Json::Number(Number::count(at.get())));
             }
         }
@@ -742,7 +748,7 @@ impl<P: ProductSection> ServerState<P> {
                 unreachable!("a safe count is an intent number");
             };
 
-            batch.put_replica(Replica::new(id, account).with_last_n(last_n));
+            batch.put_replica(Replica::new(id, account, EpochMs::ZERO).with_last_n(last_n));
         }
 
         Ok(())

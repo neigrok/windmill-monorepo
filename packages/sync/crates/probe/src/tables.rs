@@ -51,6 +51,10 @@ pub trait ProbeTables: Send {
         &mut self,
         writes: &[ProbeWrite],
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
+
+    // Everything the tables keep of these scopes, deleted.
+    fn purge(&mut self, scopes: &[ScopeKey])
+    -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
 // Where a branch came from: the board it branched off, and the title it was given.

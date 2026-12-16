@@ -4,6 +4,7 @@ use std::ops;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
@@ -13,12 +14,12 @@ use sync_core::seq::Seq;
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, ReadTransaction, RowAddress,
-    ScopeHead, Store, Tally, WriteTransaction,
+    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, ReadTransaction, Removals,
+    RowAddress, ScopeHead, Store, Tally, WriteTransaction,
 };
 
 use crate::tables::{
-    Inserted, MemoryReplicas, MemoryScopes, MetaTable, RequestTable, ResultTable, RevisionTable,
+    EarlyWrites, MemoryReplicas, MemoryScopes, MetaTable, RequestTable, ResultTable, RevisionTable,
     RowTable, Tables,
 };
 
@@ -105,11 +106,11 @@ impl<P: Clone + Send + Sync + 'static> CommittedTables<P> {
     pub fn commit(
         &self,
         began_at: u64,
-        inserted: &Inserted,
-        batch: &Batch,
+        early: &EarlyWrites,
+        batches: &[Batch],
         product: Option<Arc<P>>,
     ) -> Result<(), StoreFault> {
-        if inserted.is_empty() && batch.is_empty() && product.is_none() {
+        if early.is_empty() && batches.iter().all(Batch::is_empty) && product.is_none() {
             return Ok(());
         }
 
@@ -123,8 +124,10 @@ impl<P: Clone + Send + Sync + 'static> CommittedTables<P> {
             return Err(StoreFault::Transient(TransientCause::Serialization(report)));
         }
 
-        tables.insert(inserted);
-        tables.apply(batch);
+        tables.insert(early);
+        for batch in batches {
+            tables.apply(batch);
+        }
         if let Some(product) = product {
             tables.replace_product(product);
         }
@@ -133,11 +136,13 @@ impl<P: Clone + Send + Sync + 'static> CommittedTables<P> {
     }
 }
 
-// A write transaction over the snapshot it began on, the rows it inserted, and the product's table.
+// A write transaction over the snapshot it began on, what it wrote ahead, and the product's table. A batch it
+// applied waits for the commit, as the others' do: no read of this transaction sees it.
 pub struct MemoryWrite<P> {
     committed: Arc<CommittedTables<P>>,
     tables: Tables<P>,
-    inserted: Inserted,
+    early: EarlyWrites,
+    applied: Vec<Batch>,
     product_written: bool,
 }
 
@@ -146,7 +151,8 @@ impl<P: Clone + Send + Sync + 'static> MemoryWrite<P> {
         Self {
             committed,
             tables,
-            inserted: Inserted::default(),
+            early: EarlyWrites::default(),
+            applied: Vec::new(),
             product_written: false,
         }
     }
@@ -198,7 +204,7 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
     }
 
     fn scopes(&mut self) -> Self::Scopes<'_> {
-        MemoryScopes::new(self.tables.scopes(), &mut self.inserted)
+        MemoryScopes::new(self.tables.scopes(), &mut self.early)
     }
 
     fn rows(&mut self) -> Self::Rows<'_> {
@@ -210,7 +216,7 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
     }
 
     fn replicas(&mut self) -> Self::Replicas<'_> {
-        MemoryReplicas::new(self.tables.replicas(), &mut self.inserted)
+        MemoryReplicas::new(self.tables.replicas(), &mut self.early)
     }
 
     fn results(&mut self) -> Self::Results<'_> {
@@ -221,19 +227,41 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         self.tables.requests()
     }
 
-    // The snapshot goes before the batch applies, so no table is copied for this transaction.
+    // Two sweeps that overlap meet at commit, where the first of any two writers wins.
+    fn claim_sweep(
+        &mut self,
+        _timeout: Duration,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        ready(Ok(true))
+    }
+
+    fn count_removals(
+        &mut self,
+        batch: &Batch,
+    ) -> impl Future<Output = Result<Removals, StoreFault>> + Send {
+        ready(Ok(self.tables.count_removals(batch)))
+    }
+
+    fn apply(&mut self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        self.applied.push(batch);
+        ready(Ok(()))
+    }
+
+    // The snapshot goes before the batches apply, so no table is copied for this transaction.
     fn commit(self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send {
         let began_at = self.tables.commit();
         let product = self.product_written.then(|| Arc::clone(self.tables.shared_product()));
         let Self {
             committed,
             tables,
-            inserted,
+            early,
+            mut applied,
             ..
         } = self;
         drop(tables);
 
-        ready(committed.commit(began_at, &inserted, &batch, product))
+        applied.push(batch);
+        ready(committed.commit(began_at, &early, &applied, product))
     }
 
     // A snapshot holds no lock: its transaction ends undone as it goes.
@@ -559,11 +587,12 @@ mod tests {
         let store = empty_store();
         let replica = ReplicaId::new("rp_0000000000000000000000000000000a").unwrap();
         let account = AccountId::new("John Doe").unwrap();
+        let seen_at = EpochMs::new(1_000).unwrap();
 
         let mut first = finished(store.write()).unwrap();
         let mut second = finished(store.write()).unwrap();
-        let first_bound = finished(first.replicas().bind(&replica, &account)).unwrap();
-        let second_bound = finished(second.replicas().bind(&replica, &account)).unwrap();
+        let first_bound = finished(first.replicas().bind(&replica, &account, seen_at)).unwrap();
+        let second_bound = finished(second.replicas().bind(&replica, &account, seen_at)).unwrap();
 
         let mut batch = Batch::new();
         batch.put_replica(first_bound.replica().clone().with_last_n(IntentNumber::new(1).unwrap()));
@@ -571,13 +600,13 @@ mod tests {
         let second_commit = finished(second.commit(Batch::new()));
 
         let mut retry = finished(store.write()).unwrap();
-        let retried = finished(retry.replicas().bind(&replica, &account)).unwrap();
+        let retried = finished(retry.replicas().bind(&replica, &account, seen_at)).unwrap();
 
         let mut batch = Batch::new();
         batch.drop_replica(replica);
         finished(retry.commit(batch)).unwrap();
         let mut after_drop = finished(store.write()).unwrap();
-        let rebound = finished(after_drop.replicas().bind(&replica, &account)).unwrap();
+        let rebound = finished(after_drop.replicas().bind(&replica, &account, seen_at)).unwrap();
 
         let lost = AdapterReport::new("memory", "a transaction begun at commit 0 met commit 1");
         assert!(first_bound.inserted());

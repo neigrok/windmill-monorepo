@@ -48,11 +48,11 @@
     {"file": "protocol/join.jsonl", "statements": 88},
     {"file": "protocol/live.jsonl", "statements": 140},
     {"file": "protocol/pull.jsonl", "statements": 182},
-    {"file": "protocol/push.jsonl", "statements": 268},
+    {"file": "protocol/push.jsonl", "statements": 269},
     {"file": "protocol/skew.jsonl", "statements": 71},
     {"file": "protocol/whole.jsonl", "statements": 213},
     {"file": "pull/hello.json", "statements": 79},
     {"file": "pull/serve.json", "statements": 642},
-    {"file": "push/serve.json", "statements": 438}
+    {"file": "push/serve.json", "statements": 439}
   ]
 }

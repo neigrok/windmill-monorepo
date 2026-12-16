@@ -33,7 +33,10 @@ impl<'t> PgResults<'t> {
         rows.iter().map(ResultColumns::decode).collect()
     }
 
-    // Each replica's results pruned through its mark, sparing those put, then those written.
+    // Each replica's results pruned through its mark, then those written. The prune spares those by its own
+    // condition, as PostgreSQL leaves open what comes of a row that two parts of one statement change. It looks
+    // each replica up by itself (`offset 0` keeps the planner from joining them) and deletes by place: as a
+    // join it reads the whole table wherever the server has no statistics of it, as after a restore.
     pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
         if batch.results().is_empty() {
             return Ok(());
@@ -46,12 +49,19 @@ impl<'t> PgResults<'t> {
 
         let write = sqlx::query(
             "with pruned as (
-               delete from sync.results r
-               using unnest($1::text[], $2::bigint[]) as p(replica, through)
-               where r.replica = p.replica and r.n <= p.through
-                 and (r.replica, r.n) not in (
+               delete from sync.results
+               where ctid = any(array(
+                 select f.place
+                 from unnest($1::text[], $2::bigint[]) as p(replica, through)
+                 cross join lateral (
+                   select r.ctid as place, r.replica, r.n from sync.results r
+                   where r.replica = p.replica and r.n <= p.through
+                   offset 0
+                 ) f
+                 where (f.replica, f.n) not in (
                    select w.replica, w.n from unnest($3::text[], $4::bigint[]) as w(replica, n)
                  )
+               ))
              )
              insert into sync.results (replica, n, digest, result, faults)
              select w.replica, w.n, decode(w.digest, 'hex'), w.result, w.faults
@@ -63,6 +73,27 @@ impl<'t> PgResults<'t> {
         columns.bind(write).execute(&mut *self.connection).await.map_err(store_fault)?;
 
         Ok(())
+    }
+
+    // Every result these replicas have, each replica looked up by itself as the prune does.
+    pub async fn count(&mut self, replicas: &[&ReplicaId]) -> Result<u64, StoreFault> {
+        let replicas: Vec<&str> = replicas.iter().map(|replica| replica.as_str()).collect();
+
+        let counted: i64 = sqlx::query_scalar(
+            "select count(*)
+             from unnest($1::text[]) as k(replica)
+             cross join lateral (
+               select from sync.results r where r.replica = k.replica
+               offset 0
+             ) f",
+        )
+        .bind(replicas)
+        .persistent(false)
+        .fetch_one(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(Column::new("count(sync.results)").count(counted)?)
     }
 }
 

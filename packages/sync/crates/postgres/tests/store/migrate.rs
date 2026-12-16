@@ -4,7 +4,7 @@ use sync_core::id::RecordId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::seq::Seq;
-use sync_postgres::migrate::migrate;
+use sync_postgres::migrate::{Migration, Migrator, migrate};
 use sync_server::ports::store::{Batch, RowWrite, Store, WriteTransaction};
 
 use crate::database::{probe_registry, probe_scope, row_write, with_store};
@@ -99,6 +99,45 @@ async fn texts_already_stored_are_hashed_as_the_store_hashes_them_and_a_damaged_
 
         let migrated: Vec<String> = sqlx::query_scalar(stored).fetch_all(&pool).await.unwrap();
         assert_eq!(migrated, written);
+    })
+    .await;
+}
+
+// A replica stored before its last bind was kept is as good as seen when the migration comes, so no sweep
+// takes it for a whole retention from then.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_replica_already_stored_is_seen_at_the_time_the_retention_migration_comes() {
+    with_store("dates_replicas", async |_, pool| {
+        let before_retention = Migrator::new(
+            "sync",
+            const {
+                &[
+                    Migration::new(1, "sync", include_str!("../../migrations/0001_sync.sql")),
+                    Migration::new(2, "boot_and_visible", include_str!("../../migrations/0002_boot_and_visible.sql")),
+                    Migration::new(3, "children", include_str!("../../migrations/0003_children.sql")),
+                    Migration::new(4, "alive_rows", include_str!("../../migrations/0004_alive_rows.sql")),
+                    Migration::new(5, "proven_texts", include_str!("../../migrations/0005_proven_texts.sql")),
+                ]
+            },
+        );
+        sqlx::raw_sql("drop schema sync cascade").execute(&pool).await.unwrap();
+        before_retention.run(&pool).await.unwrap();
+        sqlx::raw_sql("insert into sync.replicas (id, account, last_n) values ('rp_0000000000000000000000000000000a', 'John Doe', 2)")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let clock = "select (extract(epoch from clock_timestamp()) * 1000)::bigint";
+        let before: i64 = sqlx::query_scalar(clock).fetch_one(&pool).await.unwrap();
+        migrate(&pool).await.unwrap();
+        let after: i64 = sqlx::query_scalar(clock).fetch_one(&pool).await.unwrap();
+
+        let last_seen: i64 = sqlx::query_scalar("select last_seen from sync.replicas")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!((before - 1..=after).contains(&last_seen), "{before} {last_seen} {after}");
     })
     .await;
 }

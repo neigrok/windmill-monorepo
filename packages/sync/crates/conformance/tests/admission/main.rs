@@ -21,6 +21,10 @@ mod reads;
 mod restores;
 mod results;
 mod round_trips;
+mod sweep_failures;
+mod sweep_races;
+#[path = "../support/swept.rs"]
+mod swept;
 mod watched;
 
 use std::error::Error;

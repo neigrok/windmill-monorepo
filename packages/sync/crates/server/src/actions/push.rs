@@ -140,7 +140,7 @@ where
             return refused(ErrorCode::AccountMismatch);
         }
 
-        let bound = match self.bind(served, request.replica()).await {
+        let bound = match self.bind(served, request.replica(), server_now).await {
             Ok(bound) => bound,
             Err(fault @ StoreFault::Transient(_)) => {
                 tracing::warn!(%fault, "a push took no intent: binding its replica failed");
@@ -223,9 +223,14 @@ where
     }
 
     // Step 3 in a transaction of its own: the replica as its lock reads it, inserted when it is absent.
-    async fn bind(&self, account: &AccountId, replica: &ReplicaId) -> Result<Bound, StoreFault> {
+    async fn bind(
+        &self,
+        account: &AccountId,
+        replica: &ReplicaId,
+        server_now: EpochMs,
+    ) -> Result<Bound, StoreFault> {
         let mut transaction = self.engine.store().write().await?;
-        let bound = transaction.replicas().bind(replica, account).await?;
+        let bound = transaction.replicas().bind(replica, account, server_now).await?;
         transaction.commit(Batch::new()).await?;
         Ok(bound)
     }
@@ -237,7 +242,7 @@ where
         let locked = transaction.replicas().lock(bound.id()).await?;
         transaction.rollback().await?;
 
-        Ok(locked.unwrap_or_else(|| Replica::new(*bound.id(), bound.account().clone())))
+        Ok(locked.unwrap_or_else(|| bound.clone().with_last_n(IntentNumber::ZERO)))
     }
 
     // A binding this push inserted goes with its `409`, under its lock, while no intent was admitted or
@@ -246,7 +251,10 @@ where
         let unbound = async {
             let mut transaction = self.engine.store().write().await?;
             let locked = transaction.replicas().lock(bound.id()).await?;
-            if locked.as_ref() != Some(bound) {
+            let stands = locked.is_some_and(|locked| {
+                locked.account() == bound.account() && locked.last_n() == bound.last_n()
+            });
+            if !stands {
                 return transaction.rollback().await;
             }
             let first = ResultKey::new(*bound.id(), IntentNumber::FIRST);

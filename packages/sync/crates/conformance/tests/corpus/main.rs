@@ -7,6 +7,9 @@ mod damaged_rows;
 mod database;
 mod statement_faults;
 mod states;
+mod sweeps;
+#[path = "../support/swept.rs"]
+mod swept;
 
 use std::path::PathBuf;
 

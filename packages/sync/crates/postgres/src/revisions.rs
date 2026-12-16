@@ -132,6 +132,31 @@ impl<'t> PgRevisions<'t> {
 
         Ok(())
     }
+
+    // Every revision these scopes keep, counted before they are purged.
+    pub async fn count(&mut self, scope_ids: &[i64]) -> Result<u64, StoreFault> {
+        let counted: i64 = sqlx::query_scalar(
+            "select count(*) from sync.text_revisions where scope_id = any($1::bigint[])",
+        )
+        .bind(scope_ids)
+        .persistent(false)
+        .fetch_one(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(Column::new("count(sync.text_revisions)").count(counted)?)
+    }
+
+    pub async fn purge(&mut self, scope_ids: &[i64]) -> Result<(), StoreFault> {
+        sqlx::query("delete from sync.text_revisions where scope_id = any($1::bigint[])")
+            .bind(scope_ids)
+            .persistent(false)
+            .execute(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(())
+    }
 }
 
 impl RevisionRepository for PgRevisions<'_> {

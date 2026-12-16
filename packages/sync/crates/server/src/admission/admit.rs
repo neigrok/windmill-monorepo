@@ -495,7 +495,8 @@ where
             }
         };
 
-        let bound = transaction.replicas().bind(replica, caller).await?;
+        let server_now = admission.server_now();
+        let bound = transaction.replicas().bind(replica, caller, server_now).await?;
         let bound = bound.replica();
         bound.check_account(caller)?;
         bound.check_turn(*n)?;

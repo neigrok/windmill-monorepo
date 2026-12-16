@@ -3,13 +3,14 @@ use std::collections::BTreeMap;
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{PgConnection, Postgres, Row};
+use sync_core::clock::EpochMs;
 use sync_core::id::RequestId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{
-    Batch, Request, RequestKey, RequestPart, RequestRepository, RequestState,
+    Batch, Dated, Request, RequestKey, RequestPart, RequestRepository, RequestState, TableWrite,
 };
 
 use crate::columns::Column;
@@ -40,14 +41,27 @@ impl<'t> PgRequests<'t> {
         rows.iter().map(RequestColumns::decode).collect()
     }
 
+    // The batch's dropped requests deleted, then its put ones written.
     pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
-        if batch.requests().is_empty() {
-            return Ok(());
+        let mut dropped = KeyColumns::new();
+        let mut columns = RequestColumns::new();
+        for (key, write) in batch.requests() {
+            match write {
+                TableWrite::Put(request) => columns.push(request),
+                TableWrite::Delete => dropped.push(key),
+            }
         }
 
-        let mut columns = RequestColumns::new();
-        for request in batch.requests().values() {
-            columns.push(request);
+        if !dropped.is_empty() {
+            let delete = sqlx::query(
+                "delete from sync.requests r
+                 using unnest($1::text[], $2::text[]) as d(account, request_id)
+                 where r.account = d.account and r.request_id = d.request_id",
+            );
+            dropped.bind(delete).execute(&mut *self.connection).await.map_err(store_fault)?;
+        }
+        if columns.is_empty() {
+            return Ok(());
         }
 
         let upsert = sqlx::query(
@@ -83,13 +97,112 @@ impl RequestRepository for PgRequests<'_> {
 
         row.as_ref().map(RequestColumns::decode).transpose()
     }
+
+    async fn find_started_before(
+        &mut self,
+        after: Option<&Dated<RequestKey>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> Result<Vec<Dated<RequestKey>>, StoreFault> {
+        let rows = sqlx::query(
+            "select account, request_id, started_at from sync.requests
+             where (started_at, account, request_id) > ($1, $2, $3) and started_at < $4
+             order by started_at, account, request_id
+             limit $5",
+        )
+        .bind(after.map_or(-1, |after| after.since().get().cast_signed()))
+        .bind(after.map_or("", |after| after.key().account().as_str()))
+        .bind(after.map_or("", |after| after.key().id().as_str()))
+        .bind(before.get().cast_signed())
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(KeyColumns::decode_dated).collect()
+    }
+
+    // Each row locked in key order, without the request's own lock: five hundred of those would take as
+    // many places in the server's lock table, and its writers meet the row's lock all the same.
+    async fn lock_started(
+        &mut self,
+        keys: &[RequestKey],
+    ) -> Result<BTreeMap<RequestKey, EpochMs>, StoreFault> {
+        let mut columns = KeyColumns::new();
+        for key in keys {
+            columns.push(key);
+        }
+
+        let lock = sqlx::query(
+            "select r.account, r.request_id, r.started_at
+             from unnest($1::text[], $2::text[]) as k(account, request_id)
+             join sync.requests r on r.account = k.account and r.request_id = k.request_id
+             order by r.account, r.request_id
+             for update of r",
+        );
+        let rows =
+            columns.bind(lock).fetch_all(&mut *self.connection).await.map_err(store_fault)?;
+
+        let mut started = BTreeMap::new();
+        for row in &rows {
+            let request = KeyColumns::decode_dated(row)?;
+            started.insert(request.key().clone(), request.since());
+        }
+        Ok(started)
+    }
+}
+
+// Requests' keys as the key columns of `sync.requests`, one array each, and read back from them.
+#[derive(Default)]
+pub struct KeyColumns<'r> {
+    accounts: Vec<&'r str>,
+    ids: Vec<&'r str>,
+}
+
+impl<'r> KeyColumns<'r> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, key: &'r RequestKey) {
+        self.accounts.push(key.account().as_str());
+        self.ids.push(key.id().as_str());
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    pub fn bind<'q>(
+        self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        query.bind(self.accounts).bind(self.ids)
+    }
+
+    pub fn decode(row: &PgRow) -> Result<RequestKey, StoreFault> {
+        let account: String = row.try_get("account").map_err(store_fault)?;
+        let id: String = row.try_get("request_id").map_err(store_fault)?;
+
+        let account = Column::new("sync.requests.account").account(&account)?;
+        let id_column = Column::new("sync.requests.request_id");
+        let id = RequestId::new(&id).map_err(|error| id_column.id_error(error))?;
+        Ok(RequestKey::new(account, id))
+    }
+
+    // The key beside its `started_at`.
+    pub fn decode_dated(row: &PgRow) -> Result<Dated<RequestKey>, StoreFault> {
+        let started_at: i64 = row.try_get("started_at").map_err(store_fault)?;
+        let started_at = Column::new("sync.requests.started_at").epoch_ms(started_at)?;
+
+        Ok(Dated::new(started_at, Self::decode(row)?))
+    }
 }
 
 // Requests as `sync.requests`' columns, one array each for an `unnest`, and read back from them.
 #[derive(Default)]
 pub struct RequestColumns<'r> {
-    accounts: Vec<&'r str>,
-    ids: Vec<&'r str>,
+    keys: KeyColumns<'r>,
     digests: Vec<String>,
     states: Vec<&'static str>,
     answers: Vec<Option<String>>,
@@ -100,6 +213,10 @@ pub struct RequestColumns<'r> {
 impl<'r> RequestColumns<'r> {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
     }
 
     // A result as canonical JSON text, since jsonb refuses U+0000; the parts as `[{k, result}]`.
@@ -113,8 +230,7 @@ impl<'r> RequestColumns<'r> {
         });
         let written_parts = Canonical::new(&Json::Array(written_parts.collect()));
 
-        self.accounts.push(request.key().account().as_str());
-        self.ids.push(request.key().id().as_str());
+        self.keys.push(request.key());
         self.digests.push(request.digest().to_string());
         self.started.push(request.started_at().get().cast_signed());
         self.parts.push(written_parts.as_str().to_string());
@@ -136,9 +252,8 @@ impl<'r> RequestColumns<'r> {
         self,
         query: Query<'q, Postgres, PgArguments>,
     ) -> Query<'q, Postgres, PgArguments> {
-        query
-            .bind(self.accounts)
-            .bind(self.ids)
+        self.keys
+            .bind(query)
             .bind(self.digests)
             .bind(self.states)
             .bind(self.answers)
@@ -147,20 +262,15 @@ impl<'r> RequestColumns<'r> {
     }
 
     pub fn decode(row: &PgRow) -> Result<Request, StoreFault> {
-        let account: String = row.try_get("account").map_err(store_fault)?;
-        let id: String = row.try_get("request_id").map_err(store_fault)?;
         let digest: String = row.try_get("digest").map_err(store_fault)?;
         let state: String = row.try_get("state").map_err(store_fault)?;
         let answer: Option<String> = row.try_get("result").map_err(store_fault)?;
         let started_at: i64 = row.try_get("started_at").map_err(store_fault)?;
         let parts: String = row.try_get("parts").map_err(store_fault)?;
 
-        let account = Column::new("sync.requests.account").account(&account)?;
-        let id_column = Column::new("sync.requests.request_id");
-        let id = RequestId::new(&id).map_err(|error| id_column.id_error(error))?;
         let digest = Column::new("sync.requests.digest").payload_digest(&digest)?;
         let started_at = Column::new("sync.requests.started_at").epoch_ms(started_at)?;
-        let mut request = Request::new(RequestKey::new(account, id), digest, started_at);
+        let mut request = Request::new(KeyColumns::decode(row)?, digest, started_at);
 
         let parts_column = Column::new("sync.requests.parts");
         let Json::Array(parts) = parts_column.json(&parts)? else {

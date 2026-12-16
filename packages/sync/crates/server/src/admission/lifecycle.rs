@@ -34,7 +34,7 @@ impl ScopeLife {
         };
         match head.state() {
             ScopeState::Alive => Self::Alive,
-            ScopeState::Dead { .. } => Self::Dead,
+            ScopeState::Dead { .. } | ScopeState::Purged { .. } => Self::Dead,
         }
     }
 
