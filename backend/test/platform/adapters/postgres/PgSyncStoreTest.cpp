@@ -277,3 +277,47 @@ TEST(pg_sync_store_classifies_lock_timeout_and_deadlock_as_transient_and_stateme
            }),
            FaultClass::fault);
 }
+
+TEST(pg_sync_store_locks_global_ids_ascending_whatever_order_names_them_and_a_wait_past_any_timeout_is_transient) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  emptyWorld();
+  PgSyncStore store(pgTestPool(), 200);
+  PgSyncStore patient(pgTestPool(), 5000);
+  const auto advisoryLocks = [](bool granted) {
+    PgLease connection{*pgTestPool()};
+    pqxx::work txn{*connection};
+    return txn.exec("select count(*) from pg_locks where locktype = 'advisory' and granted = $1 and database = (select oid from pg_database where datname = current_database())",
+                    pqxx::params{granted})[0][0].as<int>();
+  };
+  std::unique_ptr<SyncTxn> second = store.begin(TxnMode::write);
+  store.lockIds(*second, {{"card", "cardBBBB"}});
+
+  std::future<int> all = std::async(std::launch::async, [&] {
+    std::unique_ptr<SyncTxn> txn = patient.begin(TxnMode::write);
+    patient.lockIds(*txn, {{"card", "cardCCCC"}, {"card", "cardBBBB"}, {"board", "b_CCCCCCCC"}, {"card", "cardAAAA"}, {"card", "cardBBBB"}});
+    return advisoryLocks(true);
+  });
+  while (advisoryLocks(false) == 0 && all.wait_for(std::chrono::milliseconds(1)) == std::future_status::timeout) continue;
+
+  std::unique_ptr<SyncTxn> last = store.begin(TxnMode::write);
+  store.lockIds(*last, {{"card", "cardCCCC"}});
+  last.reset();
+  for (const std::pair<std::string, std::string>& taken : {std::pair<std::string, std::string>{"board", "b_CCCCCCCC"}, {"card", "cardAAAA"}}) {
+    CHECK_EQ(classOf(store, [&] {
+               std::unique_ptr<SyncTxn> txn = store.begin(TxnMode::write);
+               store.lockIds(*txn, {taken});
+             }),
+             FaultClass::transient);
+  }
+  second.reset();
+  CHECK_EQ(all.get(), 4);
+
+  std::unique_ptr<SyncTxn> holder = store.begin(TxnMode::write);
+  store.lockIds(*holder, {{"card", "cardAAAA"}});
+  CHECK_EQ(classOf(patient, [&] {
+             std::unique_ptr<SyncTxn> txn = patient.begin(TxnMode::write);
+             sqlOf(*txn).exec("set local statement_timeout = '20ms'");
+             patient.lockIds(*txn, {{"card", "cardAAAA"}});
+           }),
+           FaultClass::transient);
+}

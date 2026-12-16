@@ -269,3 +269,79 @@ TEST(gym_apply_receipts_cascade_with_their_account) {
   CHECK_EQ(sqlOf(*txn).exec("select count(*) from gym_proposal_applies where id='proposalPURGE'")[0][0].as<int>(), 0);
   txn->commit();
 }
+
+TEST(gym_an_intent_locks_the_ids_it_claims_and_none_its_scope_holds) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  class CountingStore final : public fake::ForwardingStore {
+  public:
+    using ForwardingStore::ForwardingStore;
+    std::unique_ptr<SyncTxn> begin(TxnMode mode) override {
+      std::unique_ptr<SyncTxn> txn = ForwardingStore::begin(mode);
+      auto& pg = dynamic_cast<PgSyncTxn&>(*txn);
+      pg.beforeCommit([this, &pg] {
+        locksAtCommit = pg.sql().exec("select count(*) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()")[0][0].as<int>();
+      });
+      return txn;
+    }
+    int locksAtCommit = 0;
+  };
+  test::PgWorld world(test::WorldProduct::gym);
+  world.seed(parseJson(R"({"epoch":"ep-1","clock":{"ms":0,"counter":0},"accounts":{"A":{"name":"John Doe"}},"product":{"seeds":{"dip":{"name":"Dip"}}}})"));
+  CountingStore store(world.store());
+  Admission admission(world.catalog(), store, world.feed, world.clock(), world.failures);
+
+  std::vector<std::string> counted;
+  const auto admitted = [&](const std::string& name, Ms serverNow, const std::string& wire) {
+    BlockingThread::Mark blocking;
+    const AdmitOutcome outcome = admission.admit(ServerOrigin{world.account("A"), std::nullopt}, parseJson(wire), serverNow);
+    const Json::Value result = std::get<Admitted>(outcome).result;
+    counted.push_back(name + ": " + (result["s"] == "ok" ? std::to_string(store.locksAtCommit) : result["code"].asString()));
+  };
+  const auto imported = [&](const std::string& session, int hoursAgo, int count) {
+    const Ms startedAt = 1'750'000'000'000 - hoursAgo * 3'600'000;
+    std::string sets;
+    for (int n = 0; n < count; ++n) {
+      sets += (n > 0 ? "," : "") + std::string(R"({"id":")") + session + "_set" + std::to_string(n) +
+          R"(","exerciseId":"dip","weightKg":0,"reps":10,"completedAt":)" + std::to_string(startedAt + n) + "}";
+    }
+    return R"({"scope":"self/gym","cmd":{"name":"gym.importSession","args":{"routineId":"routine0001","id":")" + session + R"(","startedAt":)" +
+        std::to_string(startedAt) + R"(,"finishedAt":)" + std::to_string(startedAt + 1'800'000) + R"(,"sets":[)" + sets + "]}}}";
+  };
+
+  admitted("a routine created", 1'760'000'000'000, R"({"scope":"self/gym","d":[{"t":"routine","id":"routine0001","born":null,"life":["alive",null],
+      "f":{"name":["Push",null],"position":[0,null],"entries":[[{"exerciseId":"dip"}],null]}}]})");
+  for (int n = 1; n < 20; ++n) admitted("a workout of it imported", 1'760'000'000'000, imported("workout" + std::to_string(1000 + n), n, 1));
+  counted.resize(1);
+  admitted("a workout of 20 sets imported", 1'760'000'000'001, imported("workout1020", 20, 20));
+  admitted("the routine 20 workouts carry deleted", 1'760'000'000'002,
+           R"({"scope":"self/gym","d":[{"t":"routine","id":"routine0001","born":"1760000000000:0:srv","life":["dead",null]}]})");
+  admitted("the workout deleted with its 20 sets", 1'760'000'000'003,
+           R"({"scope":"self/gym","d":[{"t":"session","id":"workout1020","born":"1760000000001:0:srv","life":["dead",null]}]})");
+
+  std::string created = R"({"t":"thread","id":"thread00001","born":null,"life":["alive",null],"f":{"title":["Plan",null]}})";
+  std::string dead = R"({"t":"thread","id":"thread00001","born":"1760000000004:0:srv","life":["dead",null]})";
+  for (int n = 0; n < 100; ++n) {
+    const std::string message = R"(,{"t":"message","id":"message)" + std::to_string(1000 + n) + R"(")";
+    const std::string role = n % 2 == 0 ? R"("role":["lifter",null])" : R"("role":["coach",null],"replica":["rp_0000000000000000000000000000000a",null],"state":["completed",null])";
+    created += message + R"(,"born":null,"life":["alive",null],"f":{"threadId":["thread00001",null],"text":["Hello",null],"at":[1000,null],)" + role + "}}";
+    dead += message + R"(,"born":"1760000000004:0:srv","life":["dead",null]})";
+  }
+  admitted("a chat of 50 turns created", 1'760'000'000'004, R"({"scope":"self/gym","d":[)" + created + "]}");
+  admitted("the chat deleted with its 50 turns", 1'760'000'000'005, R"({"scope":"self/gym","d":[)" + dead + "]}");
+  admitted("the chat deleted again", 1'760'000'000'006, R"({"scope":"self/gym","d":[)" + dead + "]}");
+  admitted("a seeded movement created", 1'760'000'000'007, R"({"scope":"self/gym","d":[{"t":"exercise","id":"dip","born":null,"life":["alive",null],
+      "f":{"name":["Dip",null],"pattern":["press",null],"equipment":["bodyweight",null]}}]})");
+
+  const std::vector<std::string> expected = {
+      "a routine created: 1",
+      "a workout of 20 sets imported: 21",
+      "the routine 20 workouts carry deleted: 0",
+      "the workout deleted with its 20 sets: 0",
+      "a chat of 50 turns created: 101",
+      "the chat deleted with its 50 turns: 0",
+      "the chat deleted again: 0",
+      "a seeded movement created: id-taken",
+  };
+  CHECK_EQ(counted, expected);
+  CHECK(world.failures.reports.empty());
+}

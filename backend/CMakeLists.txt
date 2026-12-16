@@ -599,6 +599,7 @@ add_executable(windmill_sync_tests
   test/platform/adapters/postgres/PgSyncCorpusTest.cpp
   test/platform/adapters/postgres/PgSyncStoreTest.cpp
   test/platform/adapters/postgres/PgAdmissionConcurrencyTest.cpp
+  test/platform/adapters/postgres/PgIdClaimsTest.cpp
   test/platform/adapters/postgres/PgPullSnapshotTest.cpp
   test/platform/adapters/postgres/PgDigestResumTest.cpp
   test/products/probe/adapters/postgres/PgProbeTest.cpp

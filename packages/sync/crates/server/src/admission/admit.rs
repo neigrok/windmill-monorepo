@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey};
+use sync_core::id::{AccountId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::limits::ADMISSION_ATTEMPTS;
@@ -294,26 +294,8 @@ where
             .into_iter()
             .map(|key| RowAddress::new(working.intent().scope().clone(), key))
             .collect();
-        let global_keys = identity::global_keys(registry, &addresses);
-        let working = self.hold_global_ids(transaction, working, caller, &global_keys).await?;
-
         let working = self.hold_rows(transaction, working, &addresses).await?;
-        let governed: Vec<ScopeKey> = working
-            .intent()
-            .deltas()
-            .iter()
-            .filter(|delta| delta.type_decl().governs())
-            .filter_map(|delta| {
-                let key = RecordKey::new(delta.type_decl().id(), delta.id().clone());
-                identity::governed_tree(&key)
-            })
-            .collect();
-        let governed_trees = if governed.is_empty() {
-            Vec::new()
-        } else {
-            transaction.scopes().find(&governed).await?
-        };
-        let working = working.with_trees(governed_trees);
+        let working = self.claim_ids(transaction, working, caller, &addresses).await?;
 
         let identified = identity::apply(&working)?;
         let working = working.with_identified(identified);
@@ -537,30 +519,6 @@ where
         }
     }
 
-    // Step 3.6: every touched global id locked in one ascending statement, then its holders in a
-    // scope and outside every scope.
-    async fn hold_global_ids(
-        &self,
-        transaction: &mut S::Write,
-        working: Working,
-        caller: &AccountId,
-        keys: &[RecordKey],
-    ) -> Result<Working, Stop> {
-        if keys.is_empty() {
-            return Ok(working);
-        }
-
-        transaction.rows().lock_ids(keys).await?;
-        let holders = transaction.rows().find_holders(keys).await?;
-        let held_elsewhere = {
-            let no_targets = Targets::default();
-            let elsewhere = self.binding().elsewhere();
-            let mut locked = LockedView::new(transaction, elsewhere, &working, caller, &no_targets);
-            elsewhere.held(keys, &mut locked).await?
-        };
-        Ok(working.with_holders(holders).with_elsewhere(held_elsewhere))
-    }
-
     // Rows locked in one statement, less those the working set holds. A scope no lock found holds none,
     // so nothing under it is asked for: the store answers for an unreadable tree as for an absent one.
     async fn hold_rows(
@@ -579,6 +537,42 @@ where
 
         let rows = transaction.rows().lock(&unheld).await?;
         Ok(working.with_rows(rows)?)
+    }
+
+    // Global ids, locked where no held row has them and only then looked up: in another scope, outside every
+    // scope and as the tree one would govern. A held row's scope is locked, which keeps its writers out.
+    async fn claim_ids(
+        &self,
+        transaction: &mut S::Write,
+        working: Working,
+        caller: &AccountId,
+        addresses: &[RowAddress],
+    ) -> Result<Working, Stop> {
+        let registry = self.binding().registry();
+        let fresh = identity::fresh_global_keys(registry, addresses, &working);
+        if fresh.is_empty() {
+            return Ok(working);
+        }
+
+        transaction.rows().lock_ids(&fresh).await?;
+
+        let holders = transaction.rows().find_holders(&fresh).await?;
+        let held_elsewhere = {
+            let no_targets = Targets::default();
+            let elsewhere = self.binding().elsewhere();
+            let mut locked = LockedView::new(transaction, elsewhere, &working, caller, &no_targets);
+            elsewhere.held(&fresh, &mut locked).await?
+        };
+
+        let governing = fresh.iter().filter(|key| registry.governor() == Some(key.type_id()));
+        let governed: Vec<ScopeKey> = governing.filter_map(identity::governed_tree).collect();
+        let governed_trees = if governed.is_empty() {
+            Vec::new()
+        } else {
+            transaction.scopes().find(&governed).await?
+        };
+
+        Ok(working.with_holders(holders).with_elsewhere(held_elsewhere).with_trees(governed_trees))
     }
 
     // §6.4: what an inverse's evidence and targets name, read before any of it is locked: whose each scope
@@ -635,8 +629,8 @@ where
         Ok(working.without_unreadable_trees(caller))
     }
 
-    // Generated deltas shaped as an intent's own, then through steps 5 and 6: their global ids held,
-    // their rows and governed trees locked, each identified. A scope's refusal is the first in order.
+    // Generated deltas shaped as an intent's own, then through steps 5 and 6: their rows locked, the ids
+    // without one claimed, each identified. A scope's refusal is the first in order.
     async fn append(
         &self,
         transaction: &mut S::Write,
@@ -652,21 +646,8 @@ where
 
         let addresses: Vec<RowAddress> =
             shaped.effects().addresses().filter(|address| working.row(address).is_none()).collect();
-        let global_keys = identity::global_keys(registry, &addresses);
-        let working = self.hold_global_ids(transaction, working, caller, &global_keys).await?;
-
         let working = self.hold_rows(transaction, working, &addresses).await?;
-        let governed: Vec<ScopeKey> = addresses
-            .iter()
-            .filter(|address| registry.governor() == Some(address.key().type_id()))
-            .filter_map(|address| identity::governed_tree(address.key()))
-            .collect();
-        let governed_trees = if governed.is_empty() {
-            Vec::new()
-        } else {
-            transaction.scopes().find(&governed).await?
-        };
-        let working = working.with_trees(governed_trees);
+        let working = self.claim_ids(transaction, working, caller, &addresses).await?;
 
         let appended = identity::apply_effects(&working, shaped.effects())?;
         let working = working.with_appended(appended).with_generated_bytes(shaped.bytes());

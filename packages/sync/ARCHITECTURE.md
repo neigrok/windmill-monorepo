@@ -161,7 +161,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Projection` with its registry. Each is generic over the store's write transaction `T`, which the product
     bounds by its own storage trait, so the library never names a product table and a product's
     writes land in admission's commit. `Locked<T>` is what admission gives a rule, a command or a builder:
-    the locked scopes' heads, rows, stored records, id states and alive rows, `lock_ids`, and `storage()`,
+    the locked scopes' heads, rows, stored records, id states and alive rows, and `storage()`,
     the transaction as the product's storage. Each other read takes a `ReadScope`, the proof only this
     crate can make, for one view alone, that its caller was let into the scope: `own_scope`, a target step 8
     cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and an
@@ -323,7 +323,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `find_rows_by_ids` decode the rows they return, and the corpus dump's `find_all` decodes each row
   once, for its `RowWrite`'s peers, visibility and parent. `columns` reads one column into its domain type
   and names the column in its `ColumnError`; `errors` holds `store_fault`, the one SQLSTATE-to-class
-  map product storage reuses, and `MigrateError`. `migrate` is a forward-only `Migrator` per schema
+  map product storage reuses, `lock_fault`, the same of a statement that only waits for locks, and
+  `MigrateError`. `migrate` is a forward-only `Migrator` per schema
   under a session advisory lock with its ledger in `{schema}.migrations`; `SYNC` carries
   `migrations/0001_sync.sql`, `0002_boot_and_visible.sql`, which adds the two flags without a
   default, so a store already holding rows refuses it, and gives `sync.read_feed` its two queries, and

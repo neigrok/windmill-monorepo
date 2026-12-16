@@ -320,10 +320,7 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
     let attempt = [
         "write",
         "scopes.lock",
-        "rows.lock_ids",
-        "rows.find_holders",
         "rows.lock",
-        "scopes.find",
         "meta.find_epoch",
         "scopes.lock",
         "scopes.lock_governed",

@@ -409,8 +409,9 @@ pub trait Store: Send + Sync + 'static {
   reads them for a page's header.
   - **Global ids.** `rows.find_holders(&[RecordKey])` finds global ids of every type in any scope
     through `rows_global`, in one statement. `rows.lock_ids(&[RecordKey])` takes transaction advisory
-    locks on them in ascending order of their lock keys (engine.md §6.1 step 3.6), so a fresh id
-    stays held while no row holds it yet. Step 8 takes the same locks on its targets' governing ids.
+    locks on them in ascending order of their lock keys. Admission takes them for the ids its scope's
+    rows lack, and only those (engine.md §4.2), so a fresh id stays held while no row holds it yet. Step 8
+    takes the same locks on its targets' governing ids.
   - **Serials.** `rows.find_max_serials(&[SerialGroup])` answers each group's greatest stored serial:
     a group is a scope, a type, a serial field and the JCS of its `serialNext` register values
     (absent registers omitted, null kept). Peers are stored rows whose life is absent or alive, each
@@ -543,7 +544,6 @@ pub trait Locked<T>: Send + Sized {
     fn find_stored(&mut self, scope: &ReadScope<Self>, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, StoreFault>> + Send;
     fn find_id_states(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, StoreFault>> + Send;
     fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
-    fn lock_ids(&mut self, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
 pub trait Rules<T>: Send + Sync {
@@ -597,9 +597,9 @@ pub trait Projection<T>: Send + Sync {
     tree the intent names nowhere, is a technical contract failure (§6.6), never a new lock.
   - `find_alive_rows` answers a whole scope, as `probe.copy` needs: the alive rows stored before the
     intent, not its staged changes.
-  - A fresh global id that a command's arguments or `check` reveal is locked on demand, by
-    `find_id_states` or `lock_ids` (§6.1 step 3.6). `Elsewhere::held` reads under that lock, inside
-    the admitting transaction.
+  - A global id that a command's arguments or `check` reveal goes through `find_id_states`, which locks it
+    where the scope does not hold it (§4.2). `Elsewhere::held` reads under that lock, inside the
+    admitting transaction.
 - **What a product reads and returns.** An `IntentView` carries the intent's scope, caller, `Origin`
   (D-23: a replica's numbered intent, or the server with its request), the server's time, the epoch,
   and its deltas and guards parsed once at step 2 (S-6, D-19). `Effects` are typed deltas by scope: a
@@ -676,8 +676,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.1 | owner gates, the caller's and those an earlier attempt learned, then origin scope mutex (§7.2) | in-process |
 | 3.2–3.3, 4 | the sender's row: a replica's next `n`, or `CallPart::claim` (§9.1) | `BEGIN`; the replica row, or the request lock and its row |
 | 3.4–3.5, 3.7 | `access::refuse`, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `access::refuse` (§9.1) | the overlay's tree `FOR KEY SHARE`; scope rows and argument trees in one ascending pass, each in its own mode (§7.2); what the builder reads under them |
-| 3.6 | — | advisory locks on fresh global ids, ascending |
-| 5–6 | `identity::apply` | lock the touched rows; find global ids through `rows_global` |
+| 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
 | 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
 | 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names that its caller owns, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | lock the targets' governing ids; for an inverse, read the scopes its targets and its evidence name without a lock; lock the target scopes ascending, each overlay's tree `FOR KEY SHARE` first and the evidence's that the caller owns `FOR SHARE`; load the evidence's rows, then the target rows |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
@@ -734,8 +733,8 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    - the replica row, or the request's advisory lock;
    - the overlay's tree `FOR KEY SHARE`;
    - step 3.5's pass;
-   - fresh global ids, ascending;
    - the rows;
+   - the global ids the scope does not hold, ascending;
    - step 8's governing ids, then its targets in ascending order, each overlay's tree first, and with
      them the scopes of an inverse's evidence that its caller owns `FOR SHARE`;
    - lifecycle scopes, tree first.
@@ -782,12 +781,13 @@ so every commit passes through the hub.
 Engine.md §6.6 classifies every failure, and `StoreFault` carries that class from the adapter. The
 library implements §6.6 as written, with no retry of its own:
 - **Transient.** A connection failure, pool exhaustion, a database out of a shared resource, a gate or
-  `lock_timeout` timeout, a serialization failure, a deadlock or shutdown.
+  `lock_timeout` timeout, the id locks' statement past `statement_timeout`, a serialization failure, a
+  deadlock or shutdown.
   - It rolls back, records nothing and stops the request.
   - The push answers the results so far with `retry {n, retryAfterMs: 1000}`.
   - Before the push takes its first intent, the bind included, it answers `503 unavailable` instead, and
     so does a bind that faults.
-- **Fault.** Any other failure, `statement_timeout` and a panic included.
+- **Fault.** Any other failure, any other statement past `statement_timeout` and a panic included.
   - It rolls back, then in a new transaction locks the replica row, re-checks it, and counts
     `faults + 1` on `sync_results`.
   - At `K_POISON` it stores `refused internal` and moves `last_n`.
@@ -817,7 +817,7 @@ one per table in its batch, and `BEGIN` and `COMMIT`. None of these grows with t
 rows, and none reads past its keys: a keyed statement takes its scope id per key (§5.1), so it reads
 its keys' index entries however the store's scopes are sized. Each keyed call takes all its keys, of
 every type, at once: `lock_ids` and `find_holders` for
-every global id the admission names, `find_max_serials` for every serial group, `revisions.find` for
+every global id the scope does not hold, `find_max_serials` for every serial group, `revisions.find` for
 every base. A batch's serial entries ride its rows statement and its revision prunes its revisions
 statement, so a commit stays one statement per table. A command's reads are its own fixed count: each
 finds by key in the product's read model or takes a whole tree at once. A statement is one round trip
@@ -998,7 +998,8 @@ as `actions::sweep`, a task inside the service process:
 - **G3:** delete replicas unseen for `REPLICA_GC`, with their results.
 - **G4:** delete requests older than `REQUEST_RETENTION`.
 - **G5:** a scope dead for `SCOPE_HORIZON` loses its rows, its digest becomes 0, and its scope row
-  stays. In the same transaction it calls the product's `Projection::scope_purged`.
+  stays, locked first (engine.md G2). In the same transaction it calls the product's
+  `Projection::scope_purged`.
 - **G6:** text revisions follow each field's policy (§6.4), pruned in the admitting transaction.
 
 Each sweep is a batch of at most `SWEEP_BATCH` keys in one transaction, under a session advisory lock.
@@ -1011,7 +1012,7 @@ operations keep that copy:
 - **`Engine::put_account(id, name)`** upserts the account. The platform calls it on sign-up and on a
   rename, through the product service's internal door.
 - **`Engine::erase_account(id)`** runs in one transaction:
-  - deletes every scope the account owns, with its rows and revisions;
+  - locks every scope the account owns, then deletes it with its rows and revisions (engine.md G2);
   - deletes every overlay governed by those trees, whoever owns it;
   - deletes the account's replicas, results and requests;
   - calls the product's `Projection::account_erased` hook;

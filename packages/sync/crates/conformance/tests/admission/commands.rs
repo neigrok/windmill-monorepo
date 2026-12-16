@@ -602,10 +602,10 @@ async fn a_command_takes_as_many_round_trips_beside_many_rows_and_deltas_as_besi
     assert_eq!(
         counted[0],
         [
-            "probe.tick answered ok: 14",
+            "probe.tick answered ok: 12",
             "probe.start answered ok runa9001: 15",
             "probe.start answered ok runa9001 from runa9002: 12",
-            "probe.end answered ok runa9001: 13",
+            "probe.end answered ok runa9001: 11",
             "probe.copy answered ok b_a0000002: 26",
             "probe.sprout answered ok b_a0000003: 18",
             "probe.branch answered ok b_a0000004: 17",
