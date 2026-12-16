@@ -127,19 +127,23 @@ Both of a roadmap's addresses open the app (R-4). The app claims exactly these, 
 the site: the sign-in link, the web's other `#/app` pages, its gym and journal rooms and its public
 gallery stay the browser's. iOS takes the first component an address matches, so the gallery opened
 from a share page, whose address keeps the page's path (`/t/<id>#/browse`), is excluded before the
-share address is claimed; the gallery's own address, `/#/browse`, matches no component (R-16).
+share address is claimed; the gallery's own address, `/#/browse`, matches no component (R-16). The
+web moves the person's own roadmap's address in place to the Roadmap room's path,
+`/app/roadmap#/app/<id>`, which is what the browser shows and a person copies, so that form is
+claimed too; the room's other pages there, its list `#/app/roadmaps` among them, stay the browser's.
 
 ```json
 {"applinks": {"details": [{"appIDs": ["<team>.works.windmill.app"], "components": [
   {"/": "/t/*", "#": "/browse*", "exclude": true},
   {"/": "/t/*"},
-  {"/": "/", "#": "/app/t_*"}
+  {"/": "/", "#": "/app/t_*"},
+  {"/": "/app/roadmap", "#": "/app/t_*"}
 ]}]}}
 ```
 
 | Address | Opens |
 |---|---|
-| `/t/<id>` or `/#/app/<id>`, the person's own roadmap | its Board, or the step named |
+| `/t/<id>`, `/#/app/<id>` or `/app/roadmap#/app/<id>`, the person's own roadmap | its Board, or the step named |
 | either, anyone else's roadmap, or signed out | the cover, on the Graph |
 | either, a roadmap the phone can neither read nor hold, with a connection | the cover says it cannot be opened; signed out, it offers sign-in |
 | either, with no connection and not on the phone | the cover says it needs a connection |

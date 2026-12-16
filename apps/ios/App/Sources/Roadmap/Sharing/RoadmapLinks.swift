@@ -3,7 +3,8 @@ import Observation
 import RoadmapDomain
 
 // A roadmap's address on the site that the system handed the app (Roadmap on iOS §4, R-4): the roadmap and step it names,
-// and which of the two claimed forms it came in, the share's `/t/<id>` or the app's `/#/app/<id>`, which its event tells.
+// and which of the two claimed forms it came in, which its event tells: the share's `/t/<id>`, or the app's `#/app/<id>`
+// on the site's root or on the Roadmap room's path, where the web moves it.
 // It names none where its path names no roadmap, or where it stands off the site whose addresses Share hands out: another
 // scheme, host or port, whatever its path.
 struct ClaimedLink: Equatable {

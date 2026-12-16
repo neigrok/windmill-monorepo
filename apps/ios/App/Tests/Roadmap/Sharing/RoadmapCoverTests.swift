@@ -123,6 +123,9 @@ import SyncTesting
     links.follow(try link("/t/\(sail.tree)"), in: model)
     #expect(model.path == [] && links.cover == nil && model.shown?.listed.id == sail.tree.description)
 
+    links.follow(try link("/app/roadmap#/app/\(sail.tree)?step=\(wind)"), in: model)
+    #expect(model.path == [.step(wind, by: .link)])
+
     links.follow(try link("/t/\(other)#?step=wind"), in: model)
     let cover = try #require(links.cover)
     await settle(engine, []) { !sharing.asked.isEmpty }
@@ -140,6 +143,8 @@ import SyncTesting
       "roadmap_link_opened address=app mine=true outcome=ok target=step",
       "roadmap_board_step_open column=upNext door=link surface=document",
       "roadmap_link_opened address=share mine=true outcome=ok target=roadmap",
+      "roadmap_link_opened address=app mine=true outcome=ok target=step",
+      "roadmap_board_step_open column=upNext door=link surface=document",
       "roadmap_link_opened address=share mine=false target=step",
       "roadmap_link_opened address=share mine=false target=roadmap",
       "roadmap_link_opened address=share target=none",
