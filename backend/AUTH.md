@@ -345,6 +345,42 @@ bindings and answers `204`, or `404` if none exist; signed out answers `401`. Th
 door, other providers and sessions remain. Removing Apple does not close an account. A removed door that held a
 refresh token owes Apple its revoke ([Apple's tokens](#apples-tokens)).
 
+### AI services: `GET /v1/me/ai-services`, `PUT /v1/me/ai-services/{feature}`
+
+The account's answers to the asks before Coach, Talk and Echoes use an AI service
+([ai-consent.md](../docs/design/ios/ai-consent.md), "The answers"; `platform/ai_consent/`). Each feature (`coach`,
+`talk`, `echoes`) holds an answer, `unasked`, `on` or `off`, and the time it was given, epoch ms, `null` while
+unasked. Both doors read the caller as `/v1/me` does, and both answer the account's answers whole, `Cache-Control:
+no-store`:
+
+```json
+{"coach":{"answer":"unasked","answeredAt":null},"echoes":{"answer":"off","answeredAt":1797000000000},"talk":{"answer":"on","answeredAt":1797000000000}}
+```
+
+`PUT` takes `{"answer":"on"|"off","answeredAt":<epoch ms>}` for the feature its path names and answers `200` with the
+answers as they stand after it. The last answer given wins: one whose `answeredAt` is no later than the stored one's
+changes nothing, and the reply carries what is stored, which the device adopts. An unasked feature takes any answer. An
+`answeredAt` more than five minutes ahead of the server's clock counts as given at the server's now, so a device clock
+far ahead cannot hold an answer above every later one. The store keeps the same guard under racing writes: a row is
+replaced only by a later answer (`ai_consent`, `PgAiConsent`).
+
+| Refusal | Code | When |
+| --- | --- | --- |
+| `401` | `unauthenticated` | the request's credentials resolve to no signed-in account (`GET` and `PUT`) |
+| `404` | `unknown-feature` | the path names a feature other than `coach`, `talk` or `echoes` |
+| `400` | `malformed` | the body is no JSON object; `answer` is not `on` or `off` (`unasked` is no answer a device can give); `answeredAt` is not a whole number above 0 and below 2^53 |
+
+Each refusal carries its sentence under `error` and writes nothing. A `PUT` is the write `ai.consent.answer`: one line
+per request, `ok`, `unchanged` for an answer that changed nothing, or the refusal's code, labelled with the feature
+and the answer it carried ([OBSERVABILITY.md](OBSERVABILITY.md)).
+
+The backend honours the answers for its own calls to the AI service: `ConsentedAiText` (`platform/ai_service/`) is the
+only way the backend reaches the AI service's text door, and asks nothing for an account whose answer for the
+question's feature is not `on`. Echoes is the backend's only such caller today: a page of an account whose Echoes is
+unasked or off is withheld on the save, the repair pass, the operator's sweep and rejudge and the explain door, and
+turning Echoes on queues the account's own pass at once ([ECHOES.md](products/journal/ECHOES.md)). Coach and Talk run
+on the devices, which honour their own answers. An account's erasure takes its answers (`on delete cascade`).
+
 ### `POST /v1/auth/link` — fold this account into the one the link names
 
 Request `{ "token": "<the secret from an emailed URL>" }`, sent **while holding a session**.

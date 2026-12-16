@@ -55,6 +55,10 @@ target_compile_definitions(utf8proc PUBLIC UTF8PROC_STATIC)
 # --- platform + roadmap domain and application. The adapters (the messy vendor edges) are
 # folded into these same libraries below.
 add_library(windmill_platform
+  platform/ai_consent/AiConsent.cpp
+  platform/ai_consent/AnswerAiFeature.cpp
+  platform/ai_consent/PgAiConsent.cpp
+  platform/ai_consent/AiConsentApi.cpp
   platform/ai_passes/AiPasses.cpp
   platform/ai_passes/AiPassApi.cpp
   platform/ai_service/AiGrantsClient.cpp
@@ -249,6 +253,7 @@ target_link_libraries(windmill_platform PUBLIC Trantor::Trantor JsonCpp::JsonCpp
 add_executable(windmill_domain_tests
   test/main.cpp
   test/platform/domain/IdsTest.cpp
+  test/platform/ai_consent/AiConsentTest.cpp
   test/platform/domain/NfcTest.cpp
   test/platform/domain/sync/JcsTest.cpp
   test/platform/domain/sync/DigestTest.cpp
@@ -635,6 +640,8 @@ add_executable(windmill_adapters_tests
   test/platform/ai_passes/AiPassApiTest.cpp
   test/platform/ai_service/AiGrantsClientTest.cpp
   test/platform/ai_service/AiServiceClientTest.cpp
+  test/platform/ai_consent/AiConsentApiTest.cpp
+  test/platform/ai_consent/PgAiConsentTest.cpp
   test/platform/ai_installations/AiInstallationApiTest.cpp
   test/platform/ai_installations/PgAiInstallationsTest.cpp
   test/platform/subscriptions/FeedFollowerTest.cpp

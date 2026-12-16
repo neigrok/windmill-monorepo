@@ -61,7 +61,7 @@ const std::set<std::string> refusalCodes{
     "rate_limited", "untrusted-origin", "unsupported-media-type",
     "replica-foreign", "request-too-large", "session-deleted", "session-id-taken",
     "session-overlap", "set-id-taken", "share-id-taken", "subscriptions_unavailable", "temporarily_unavailable",
-    "unauthenticated", "unavailable", "unconfigured", "unknown-exercise", "unreachable",
+    "unauthenticated", "unavailable", "unconfigured", "unknown-exercise", "unknown-feature", "unreachable",
     "unsupported_grant_type", "unsupported_response_type", "upgrade-required"
 };
 
