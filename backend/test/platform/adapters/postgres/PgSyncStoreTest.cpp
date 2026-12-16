@@ -262,6 +262,14 @@ TEST(pg_sync_store_classifies_lock_timeout_and_deadlock_as_transient_and_stateme
   CHECK_EQ(firstClass.value_or(FaultClass::transient), FaultClass::transient);
   CHECK_EQ(secondClass.value_or(FaultClass::transient), FaultClass::transient);
 
+  for (const std::string state : {"53200", "53100", "53400"}) {
+    CHECK_EQ(classOf(store, [&] {
+               std::unique_ptr<SyncTxn> txn = store.begin(TxnMode::write);
+               sqlOf(*txn).exec("do $$ begin raise exception 'out of a shared resource' using errcode = '" + state + "'; end $$");
+             }),
+             FaultClass::transient);
+  }
+
   CHECK_EQ(classOf(store, [&] {
              std::unique_ptr<SyncTxn> txn = store.begin(TxnMode::write);
              sqlOf(*txn).exec("set local statement_timeout = '20ms'");

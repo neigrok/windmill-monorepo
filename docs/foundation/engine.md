@@ -1523,7 +1523,8 @@ scope's started at C.6's counts. Only step 13 changes them. The cap check reads 
 
 ### §6.6 Faults and poison
 
-- **Transient:** connection failure, pool exhaustion, a mutex or `lock_timeout` timeout,
+- **Transient:** connection failure, pool exhaustion, a database out of a resource all its sessions
+  share (SQLSTATE class 53: its lock table, memory, disk or connections), a mutex or `lock_timeout` timeout,
   serialization failure, deadlock, contention past `ADMISSION_ATTEMPTS` (§6.1 step 3.1) or shutdown.
   Roll back, record nothing, stop the request, and return the results so far with
   `retry {n, retryAfterMs: 1000}`. A transient failure before the push takes its first intent, in

@@ -28,6 +28,9 @@ pub fn store_fault(error: sqlx::Error) -> StoreFault {
                 class_08 if class_08.starts_with("08") => {
                     StoreFault::Transient(TransientCause::Connection(report))
                 }
+                class_53 if class_53.starts_with("53") => {
+                    StoreFault::Transient(TransientCause::Resources(report))
+                }
                 "57014" => StoreFault::Fault(FaultCause::StatementTimeout(report)),
                 _ => StoreFault::Fault(FaultCause::Adapter(report)),
             }
@@ -231,6 +234,29 @@ mod tests {
         fn kind(&self) -> ErrorKind {
             ErrorKind::Other
         }
+    }
+
+    #[test]
+    fn a_server_out_of_a_resource_its_sessions_share_is_transient() {
+        let errors = [
+            ("53200", "out of shared memory"),
+            ("53100", "could not extend file: No space left on device"),
+        ];
+
+        let faults = errors.map(|(code, message)| {
+            store_fault(sqlx::Error::Database(Box::new(ServerError {
+                code,
+                message,
+            })))
+        });
+
+        assert_eq!(
+            faults.map(|fault| fault.to_string()),
+            [
+                "transient shortage of a shared resource (postgres: 53200 out of shared memory)",
+                "transient shortage of a shared resource (postgres: 53100 could not extend file: No space left on device)",
+            ]
+        );
     }
 
     #[test]
