@@ -1,0 +1,10 @@
+[
+  {"name": "Turn on in an ask turns its feature on", "input": {"ask": {"feature": "coach", "kind": "ask"}, "choice": "turn_on"}, "expect": {"answer": "on"}},
+  {"name": "Not now in an ask records nothing", "input": {"ask": {"feature": "talk", "kind": "ask"}, "choice": "not_now"}, "expect": {"answer": null}},
+  {"name": "an ask dismissed records nothing", "input": {"ask": {"feature": "coach", "kind": "ask"}, "choice": "dismissed"}, "expect": {"answer": null}},
+  {"name": "an ask offers no Leave off", "input": {"ask": {"feature": "talk", "kind": "ask"}, "choice": "leave_off"}, "expect": {"error": true}},
+  {"name": "Turn on in the blocking ask turns echoes on", "input": {"ask": {"feature": "echoes", "kind": "blocking"}, "choice": "turn_on"}, "expect": {"answer": "on"}},
+  {"name": "Leave off in the blocking ask records echoes off", "input": {"ask": {"feature": "echoes", "kind": "blocking"}, "choice": "leave_off"}, "expect": {"answer": "off"}},
+  {"name": "the blocking ask offers no Not now", "input": {"ask": {"feature": "echoes", "kind": "blocking"}, "choice": "not_now"}, "expect": {"error": true}},
+  {"name": "the blocking ask cannot be dismissed", "input": {"ask": {"feature": "echoes", "kind": "blocking"}, "choice": "dismissed"}, "expect": {"error": true}}
+]
