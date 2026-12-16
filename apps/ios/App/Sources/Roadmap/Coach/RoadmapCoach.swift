@@ -31,6 +31,11 @@ import WindmillPlatform
     case foot, step, row, sheet, form
   }
 
+  // The presenters an ask to turn Coach on may stand over, one at a time: the room, the New step form, and Coach's sheet.
+  enum AskPlace {
+    case room, form, sheet
+  }
+
   // What the composer holds where it stands: its words and photo, what they ask about, the conversation they go on with,
   // whether its sheet stands, and the notice in its band slot. The New step form's composer holds its own while the form
   // stands, and the room's comes back as the form closes.
@@ -194,6 +199,9 @@ import WindmillPlatform
   let seat: @MainActor () throws -> Agent.Seat
   let installation: @MainActor () async throws -> Void
   let online: @MainActor () -> Bool
+  // Whether Coach is turned on: nothing leaves the phone while it is not, the allowance's read and the installation's
+  // credential included, and a send asks to turn it on.
+  let services: AiServicesModel
   let freshness: @MainActor () -> SyncFreshness
   weak var room: RoadmapModel?
 
@@ -210,6 +218,9 @@ import WindmillPlatform
   // The running answer's words as the engine hands them over, ahead of its record.
   var live: (message: ID<CoachMessage>, text: String)?
   var notice: Notice?
+  // The ask to turn Coach on a send raised, with the suggestion's words it sends, none for the field's; it stands over
+  // Coach's sheet while the sheet is up, over the New step form while it stands, and over the room otherwise.
+  private(set) var asking: (ask: AiAsk, words: String?)?
   // How many times the room has read its records since Coach opened: what a screen of Coach's draws again by, since it
   // reads the copy through the runner.
   var revision = 0 {
@@ -243,10 +254,10 @@ import WindmillPlatform
   #endif
 
   init(runner: ActionRunner, engine: Engine, profile: CoachProfile, telemetry: any EventTelemetry, seat: @escaping @MainActor () throws -> Agent.Seat,
-       installation: @escaping @MainActor () async throws -> Void, online: @escaping @MainActor () -> Bool,
+       installation: @escaping @MainActor () async throws -> Void, online: @escaping @MainActor () -> Bool, services: AiServicesModel,
        freshness: @escaping @MainActor () -> SyncFreshness) {
     self.runner = runner; self.engine = engine; self.profile = profile; self.telemetry = telemetry; self.seat = seat
-    self.installation = installation; self.online = online; self.freshness = freshness
+    self.installation = installation; self.online = online; self.services = services; self.freshness = freshness
     engine.host.listener = self
   }
 
@@ -323,9 +334,10 @@ import WindmillPlatform
     return About(treeId: treeId, step: record.stepId, stepLabel: label, writes: room?.account.trees.contains { $0.id == treeId } == true)
   }
 
-  // Engine §7: before a question is sent, the allowance says whether one could be asked.
+  // Engine §7: before a question is sent, the allowance says whether one could be asked; while Coach is not turned on, it is
+  // not read.
   func readAllowance() async {
-    guard let seat = try? seat(), notice == nil || notice == .offline else { return }
+    guard services.answers.coach.isOn, let seat = try? seat(), notice == nil || notice == .offline else { return }
     guard let profile = try? profile.profile(seat: seat.kind, about: about?.treeId, writes: about?.writes == true) else { return }
     guard let allowance = try? await engine.client.allowance(profile: profile, seat: seat), let code = try? allowance.member("code").asString() else { return }
     notice = code == "ok" ? nil : Notice(code: code, allowance: AiAllowance(service: allowance), signedIn: seat.kind == .bound)
@@ -338,6 +350,10 @@ import WindmillPlatform
   // where there are words for it (11.21).
   func send(_ words: String? = nil) async {
     guard running == nil, !holds, !TextSpec.isBlank(words ?? field) || (words == nil && picture != nil) else { return }
+    if let ask = services.ask(at: .sendToCoach) {
+      asking = (ask, words)
+      return
+    }
     guard online() else { return refuse(.offline) }
     // An anonymous seat asks on the installation's credential, taken first. The seat is read again after it: a sign-in while
     // it was taken changes the copy the turn writes to, and whether a server settles its Undos.
@@ -416,6 +432,23 @@ import WindmillPlatform
 
   // Coach holds while a turn this replica marked is read back, or the seat changes.
   var holds: Bool { recovering || seatChanges > 0 }
+
+  // Where the ask stands: over Coach's sheet while it is up, over the New step form while it stands, else over the room.
+  func asks(over place: AskPlace) -> AiAsk? {
+    guard let asking else { return nil }
+    let standing: AskPlace = sheet || reviewing != nil ? .sheet : form != nil ? .form : .room
+    return standing == place ? asking.ask : nil
+  }
+
+  // The ask answered: after Turn on the question goes with no second press, the field's or the suggestion's, and the send
+  // is handed back for whoever waits on it; after Not now or a swipe down it stays in the field, unsent.
+  @discardableResult
+  func answered(_ ask: AiAsk, _ answer: AiSwitch?) -> Task<Void, Never>? {
+    let words = asking?.words
+    asking = nil
+    guard answer == .on else { return nil }
+    return Task { await send(words) }
+  }
 
   // A turn ended: given back to the field where it never began, its refusal said where a cap or a door stopped it, with the
   // allowance that refusal came with, its sheet left as it was, and its tool host kept while a receipt of it may still be
@@ -958,7 +991,7 @@ extension RoadmapCoach {
   // Debug launch plays or else the server's origin, under the account signed in or this phone's installation. A model-server
   // launch, whose server answers inside the app, and a build with no server origin ask a closed origin, so no fixture or unit
   // test reaches the AI service.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry) throws -> RoadmapCoach {
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, services: AiServicesModel) throws -> RoadmapCoach {
     let profile = try CoachProfile()
     let seat = { @MainActor () throws -> Agent.Seat in
       guard let account = try runtime.account() else { return Agent.Seat(kind: .anon, key: "installation") }
@@ -985,7 +1018,7 @@ extension RoadmapCoach {
     let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), expired: {}))
     let coach = RoadmapCoach(runner: runtime.roadmapRunner, engine: Engine(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: { if played == nil { _ = try await runtime.installation.credential() } }, online: { engine.status.online },
-                             freshness: { (try? engine.read(CoachThread.scope) { try $0.freshness() }) ?? SyncFreshness() })
+                             services: services, freshness: { (try? engine.read(CoachThread.scope) { try $0.freshness() }) ?? SyncFreshness() })
     #if DEBUG && targetEnvironment(simulator)
     coach.played = played
     #endif

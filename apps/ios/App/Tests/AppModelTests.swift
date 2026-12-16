@@ -14,6 +14,7 @@ import Synchronization
 import SyncReplica
 import SyncSchema
 import SyncTesting
+import WindmillPlatform
 @testable import Windmill
 
 @Suite @MainActor struct AppModelTests {
@@ -797,6 +798,25 @@ import SyncTesting
     #expect(model.account == nil)
     #expect(model.preferences.object(forKey: RoadmapModel.toldNotices) == nil)
     #expect(room.landed.remembered.isEmpty && !room.landed.listOpen && room.landed.told.isEmpty && room.landed.waiting.isEmpty)
+  }
+
+  // The answers about AI services are the person's on this phone (ai-consent.md): signing out, keeping the account's
+  // copy or discarding it, and a launch after, leave them as they stood.
+  @Test(arguments: [SignOutChoice.keep, .discard]) func signOutKeepsThePhonesAnswersAboutAiServices(choice: SignOutChoice) async throws {
+    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    defer { model.gym.stop() }
+    try await model.signIn(server.identity(email: "answers-kept@example.com"))
+    model.aiServices.turn(.coach, on: true)
+    let echoes = try #require(model.aiServices.ask(at: .openJournal))
+    _ = model.aiServices.answer(echoes, with: .leaveOff)
+    let answered = AiServicesModelTests.line(model.aiServices.copy)
+
+    await model.beginSignOut(); await model.finishSignOut(choice)
+    let relaunched = AiServicesModel(preferences: model.preferences)
+
+    #expect(model.account == nil)
+    #expect(answered.replacing(/@\d+/, with: "@t") == "coach=on@t talk=unasked echoes=off@t pending model-answers-kept@example.com: coach,echoes")
+    #expect(AiServicesModelTests.line(model.aiServices.copy) == answered && AiServicesModelTests.line(relaunched.copy) == answered)
   }
 
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {

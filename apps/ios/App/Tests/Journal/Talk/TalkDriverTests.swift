@@ -320,7 +320,7 @@ extension Contract {
   func rig(at start: Int64 = 1_790_856_000_000, offsetSeconds: Int = 0, page: PageDocument? = PageDocument(body: "Up early.\n"),
            mark: TalkMark? = nil, callIds: [String] = ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCCCCCCCCCCCCCC",
                                                        "DDDDDDDDDDDDDDDDDDDDDD"], recoversEndedTakes: Bool = true,
-           preferences: UserDefaults = UserDefaults(suiteName: UUID().uuidString)!) throws -> Rig {
+           preferences: UserDefaults = UserDefaults(suiteName: UUID().uuidString)!, services: AiServicesModel = .answered(on: [.talk])) throws -> Rig {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: start, rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                                deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let replica = InterleavedReplica(engine.replica)
@@ -337,7 +337,7 @@ extension Contract {
     let microphone = TestMicrophone(), foreground = PlayedForeground(), subscription = PlayedSubscription()
     let lent = PlayedBackgroundTime(), room = PlayedRoom()
     let access = TalkAccess(session: { room.session }, pulled: { room.pulled }, subscription: subscription, client: client,
-                            microphone: microphone, telemetry: talk, standings: TalkStandingPreferences(preferences), clock: time)
+                            microphone: microphone, telemetry: talk, standings: TalkStandingPreferences(preferences), services: services, clock: time)
     var minted = callIds[...]
     let driver = try TalkDriver(
       runner: runner, access: access,
@@ -1094,6 +1094,19 @@ extension Contract {
     #expect(rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0 && rig.room.takesBegun == 0)
     #expect(rig.telemetry.all == [Self.ended("refused", open: "quick"), Self.refused("busy", phase: "before", open: "quick")])
     Self.leavesWhole(rig)
+  }
+
+  // Talk not turned on (ai-consent.md): a press opens slow though the last check would open it quick, its microphone never
+  // opens, and its check answers with the ask to turn Talk on, felt as the sign-in door is: by no one.
+  @Test func aPressWhileTalkIsNotOnOpensSlowAndAsksInPlaceOfTheMicrophone() async throws {
+    let rig = try rig(services: AiServicesModel())
+    rig.driver.access.standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
+
+    let quick = rig.driver.access.opensQuick()
+    await rig.driver.press()?.value
+
+    #expect(!quick && rig.driver.refusal == .notTurnedOn && rig.microphone.opened == 0 && rig.driver.felt?.feel == .pressed)
+    #expect(rig.telemetry.all == [Self.refused("notTurnedOn", phase: "before", open: "slow")])
   }
 
   // A quick press its check finds signed out opens the sign-in door, felt as a slow press's is: by no one.

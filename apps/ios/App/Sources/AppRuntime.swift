@@ -86,6 +86,9 @@ struct AppSettings {
   let codeFile: String?
   // A roadmap's address a simulator's Debug launch hands the app (`-roadmap-link`), as the system hands it one the app claims.
   let roadmapLink: URL?
+  // The AI features a simulator's Debug launch leaves unasked (`-ai-services-unasked coach,echoes`), for the ask's own flows;
+  // an automated launch starts with the others on.
+  let aiServicesUnasked: [AiFeature]
   let automated: Bool
   let telemetryInfo: [String: Any]
   // TestFlight offers this build's successor.
@@ -107,9 +110,11 @@ struct AppSettings {
     codeFile = argument("code-file")
     roadmapLink = argument("roadmap-link").flatMap(URL.init(string:))
     playsCoach = arguments.contains("-coach-play")
+    aiServicesUnasked = (argument("ai-services-unasked") ?? "").split(separator: ",").compactMap { AiFeature(rawValue: String($0)) }
     #else
     board = nil; restoreBoard = false; modelServer = false; appleFixture = nil; scenario = nil; report = nil; codeFile = nil; roadmapLink = nil
     playsCoach = false
+    aiServicesUnasked = []
     #endif
     automated = modelServer || scenario != nil
     var info = bundle.infoDictionary ?? [:]
@@ -173,6 +178,8 @@ final class AppRuntime {
   let subscriptionTransport: any SubscriptionTransport
   let allowanceReader: AiAllowanceReader?
   let connectivity: (any Connectivity)?
+  // The phone's clock, a board's standing still: the time a person's answer is given at, as the engine's own reads it.
+  let wall: any WallClock
   var revoking = false
   var lastRevocationAttempt = Date.distantPast
   var revocationOnline = false
@@ -259,6 +266,7 @@ final class AppRuntime {
     let reach: any Connectivity = connectivity ?? PathConnectivity()
     #endif
     self.connectivity = reach
+    self.wall = wall ?? phoneWall
     let shared = try Self.replica(
       .shared, registry: SyncSchema.registry, shared: storageDirectory, keychainBase: keychainService, crashPoints: RoadmapFixture.faults(settings),
       transport: syncTransport ?? transport, config: settings.engineConfig, bindings: [gymBinding, roadmapBinding],
@@ -298,6 +306,7 @@ final class AppRuntime {
     self.telemetry = telemetry
     self.gymBinding = gymBinding
     connectivity = nil
+    wall = SystemClock()
     replicas = SyncReplicas(engine)
     gymEngine = engine; journalEngine = engine; roadmapEngine = engine
     self.settings = settings; self.auth = auth; self.runner = runner

@@ -5,6 +5,7 @@ import GymDomain
 import SyncCore
 import SyncEngine
 import SyncSchema
+import WindmillPlatform
 
 // The conversation the room is on: its messages as the engine holds them, the composer's draft as this phone keeps it, and
 // the one turn the phone runs through Coach. One instance serves the room; History opens another conversation
@@ -18,6 +19,8 @@ import SyncSchema
   var draftReadable = true
   // A send between its admission and its record, while the composer holds still.
   var sending = false
+  // The ask to turn Coach on, raised by a send while Coach is not on; the question waits in the field for its answer.
+  private(set) var ask: AiAsk?
   @ObservationIgnored var messagesView: RecordsView?
   @ObservationIgnored var threadsView: RecordsView?
   @ObservationIgnored var allMessagesView: RecordsView?
@@ -151,10 +154,15 @@ import SyncSchema
   // MARK: - A turn
 
   // Coach §4.1: the question and its picture go to Coach; once the turn is recorded the field clears and this conversation
-  // is the thread the turn opened. A refused send keeps the draft, and Coach's refusal says why.
+  // is the thread the turn opened. A refused send keeps the draft, and Coach's refusal says why. While Coach is not turned
+  // on, a send asks to turn it on first, and nothing leaves the phone.
   func send() {
     guard allowed, draftReadable, !asking, !answeringElsewhere, let coach, tooLongBy == 0, CoachCopy.sendable(saved.text, photo: saved.photo != nil) else { return }
     if closed { return }
+    if let ask = gym.aiServices.ask(at: .sendToCoach) {
+      self.ask = ask
+      return
+    }
     let question = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
     let photo = saved.photo.flatMap { attachment in saved.photoData.map { (attachment, $0) } }
     let picture: CoachPictureRow?
@@ -175,6 +183,13 @@ import SyncSchema
       }
       adopt(turn, from: before)
     }
+  }
+
+  // The ask answered: after Turn on the waiting question goes with no second press (37a); after Not now or a swipe down it
+  // stays in the field, unsent (37b).
+  func answered(_ ask: AiAsk, _ answer: AiSwitch?) {
+    self.ask = nil
+    if answer == .on { send() }
   }
 
   // A turn the AI service refused before it started never happened: the question and its photo return to the field, and a

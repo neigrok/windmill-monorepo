@@ -9,6 +9,7 @@ import SyncReplica
 import SyncSchema
 import SyncStore
 import SyncIOS
+import WindmillPlatform
 
 @Observable @MainActor
 final class JournalModel {
@@ -16,6 +17,8 @@ final class JournalModel {
   let telemetry: any Telemetry
   let preferences: UserDefaults
   let runtime: AppRuntime?
+  // Whether Talk and Echoes may use an AI service: Talk asks at a press while it is not on, the journal asks about Echoes.
+  let aiServices: AiServicesModel
   var echoes: JournalEchoes
   @ObservationIgnored weak var app: AppModel? { didSet { followScreen() } }
   var keepInvitationShown = false
@@ -44,12 +47,16 @@ final class JournalModel {
   // The finger on Talk, from its touch until it lifts or the system takes it (D-6); none while no finger holds Talk.
   private(set) var finger: TalkFinger?
   @ObservationIgnored private var holding: Task<Void, Never>?
-  // A press signed out answered while its finger was still down: the sign-in door opens when it lifts.
-  @ObservationIgnored private var signInOnLift = false
+  // What a press answered while its finger was still down opens when it lifts: the sign-in door signed out, or the ask to
+  // turn Talk on.
+  @ObservationIgnored private var onLift: TalkLift?
+  // Talk's ask, raised by a press while Talk is not on and opened once the finger has lifted.
+  private(set) var talkAsk: AiAsk?
 
-  init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), echoService: (any JournalEchoServing)? = nil) throws {
+  init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), echoService: (any JournalEchoServing)? = nil,
+       aiServices: AiServicesModel = AiServicesModel()) throws {
     self.telemetry = telemetry
-    self.runner = runner; self.preferences = preferences; self.runtime = runtime
+    self.runner = runner; self.preferences = preferences; self.runtime = runtime; self.aiServices = aiServices
     echoes = JournalEchoes(service: echoService ?? JournalEchoREST(runtime: runtime, telemetry: telemetry), preferences: preferences, telemetry: telemetry)
     firstOpenEligible = !preferences.bool(forKey: "journalOpened")
     editorDay = try runner.moment().today
@@ -83,12 +90,32 @@ final class JournalModel {
   }
 
   func automaticallyShowInk() {
-    guard app == nil || app?.selectedRoom == .journal,
+    guard app == nil || app?.selectedRoom == .journal, aiAsk == nil,
           firstOpenEligible, room?.stance == .empty, room?.firstRunKnown == true, room?.days.isEmpty == true,
           !document.isWritten, !readFailed, !editing, !editorReadOnly, sheet == nil,
           !preferences.bool(forKey: "inkShown") else { return }
     firstOpenEligible = false
     preferences.set(true, forKey: "inkShown"); inkVisible = true; screenViewed("ink_notes")
+  }
+
+  // The ask over the journal (ai-consent.md): Talk's, once a press while Talk is not on has lifted, or the journal's own about
+  // Echoes, blocking, whenever the journal stands in front while Echoes is unasked, no account step or sheet is over it and
+  // no read of the account's answers is in flight, since the account may have answered on another device. First open's ink
+  // notes wait for it.
+  var aiAsk: AiAsk? {
+    if let talkAsk { return talkAsk }
+    guard app?.selectedRoom == .journal, app?.welcome == false, sheet == nil, !aiServices.reading else { return nil }
+    return aiServices.ask(at: .openJournal)
+  }
+
+  // The ask over the journal answered: Talk's goes, and the next press is the first take where it turned Talk on; the ink
+  // notes of a first open draw in after the answer about Echoes.
+  func aiAskAnswered(_ ask: AiAsk) {
+    switch ask.feature {
+    case .talk: talkAsk = nil
+    case .echoes: automaticallyShowInk()
+    case .coach: return
+    }
   }
 
   // A board drawn past the first run: the ink notes count as shown, so they open over nothing.
@@ -243,15 +270,23 @@ final class JournalModel {
   func keep() { app?.keep() }
 
   // A press of Talk, by its finger, its activation or Magic Tap, where Talk takes one; one while a press is being checked
-  // joins nothing. Signed out, its answer opens the Shell's sign-in door with Talk's reason, once the finger has lifted.
+  // joins nothing. Signed out, its answer opens the Shell's sign-in door with Talk's reason; while Talk is not on, the ask to
+  // turn it on: each once the finger has lifted.
   func pressTalk() {
     guard let talk, talkPressable, !talk.checking, let press = talk.press() else { return }
     Task { [weak self] in
       await press.value
       guard let self else { return }
       talkAnswers += 1
-      guard talk.refusal == .signedOut else { return }
-      if finger != nil { signInOnLift = true } else { signInForTalk() }
+      guard let lift = TalkLift(talk.refusal) else { return }
+      if finger != nil { onLift = lift } else { open(lift) }
+    }
+  }
+
+  private func open(_ lift: TalkLift) {
+    switch lift {
+    case .signIn: signInForTalk()
+    case .ask: talkAsk = aiServices.ask(at: .pressTalk)
     }
   }
 
@@ -279,12 +314,13 @@ final class JournalModel {
     talk?.pressed(as: .lock)
   }
 
-  // The finger lifted: a hold that has not locked ends its take as Stop does, and a press signed out opens the sign-in door.
+  // The finger lifted: a hold that has not locked ends its take as Stop does, and a press signed out opens the sign-in door,
+  // one while Talk is not on the ask.
   func liftTalkFinger() {
     guard let lifted = letFingerGo() else { return }
-    if signInOnLift {
-      signInOnLift = false
-      signInForTalk()
+    if let onLift {
+      self.onLift = nil
+      open(onLift)
     }
     if lifted.liftEnds { stopTalk() }
   }

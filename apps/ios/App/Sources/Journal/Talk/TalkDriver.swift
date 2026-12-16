@@ -331,7 +331,7 @@ import WindmillPlatform
       if quick { return checked(refused) }
       refusal = refused
       if let refused {
-        if refused != .signedOut { feel(.refused) }
+        if TalkLift(refused) == nil { feel(.refused) }
         return
       }
       guard let session = access.session() else { return refuse(.signedOut) }
@@ -838,7 +838,7 @@ import WindmillPlatform
       access.standings.keep(TalkAccess.Standing(account: seat.key, opensQuick: false))
     }
     // Signed out at a quick open's check, the press opens the sign-in door, felt as a slow press's is: by no one.
-    guard told.checked != .signedOut, let feel = TalkFeel(ending: end.cause, started: take.hasStarted, refused: refusal != nil) else { return }
+    guard TalkLift(told.checked) == nil, let feel = TalkFeel(ending: end.cause, started: take.hasStarted, refused: refusal != nil) else { return }
     self.feel(feel)
   }
 
@@ -988,10 +988,10 @@ extension TalkDriver {
   // time; the app's one hold on the screen's sleep; the system's monotonic clock, which the check waits on too; callIds of
   // 128 random bits; and the system's word that its zone or its clock changed. The runtime's runner dates saves by the
   // system's zone as it is now.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, standings: any TalkStandings, room: any TalkRoom,
-                   transport: (any AiTransport)? = nil) throws -> TalkDriver {
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, standings: any TalkStandings, services: AiServicesModel,
+                   room: any TalkRoom, transport: (any AiTransport)? = nil) throws -> TalkDriver {
     let microphone = TalkFixture.microphone() ?? SystemMicrophone(), clock = AiSystemClock()
-    let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, standings: standings, microphone: microphone,
+    let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, standings: standings, services: services, microphone: microphone,
                                      transport: transport ?? TalkFixture.transport(for: runtime), clock: clock)
     let driver = try TalkDriver(
       runner: runtime.runner, access: access,

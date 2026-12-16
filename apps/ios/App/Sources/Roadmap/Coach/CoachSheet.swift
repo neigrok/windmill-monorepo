@@ -1,6 +1,7 @@
 import SwiftUI
 import DomainKit
 import RoadmapDomain
+import WindmillPlatform
 
 // The conversation (Roadmap · iOS 11.5 to 11.8): a sheet at medium over the live room, which pulls up to large and is large
 // while the keyboard is up; Close, Coach over the conversation's scope, and History and New Chat in one capsule; the thread,
@@ -51,6 +52,8 @@ struct CoachSheet: View {
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
     .onChange(of: coach.focused) { _, focused in if focused { detent = .large } }
+    // A send from the sheet's composer asks to turn Coach on over the sheet itself.
+    .aiServicesAsk(coach.asks(over: .sheet), services: coach.services) { ask, answer in coach.answered(ask, answer) }
   }
 
   // The scope, written only here (11.5): what the conversation is about, the roadmap's name, About the step it started from,
@@ -382,18 +385,21 @@ struct CoachSheets: ViewModifier {
     if let coach = roadmap.coach {
       // One sheet: the conversation, or the review in its place, which gives way to it again on Apply, Reject or Close.
       // While the New step form stands, the conversation is raised over the form, not over the room.
-      content.sheet(isPresented: Binding(get: { coach.form == nil && (coach.sheet || coach.reviewing != nil) }, set: { shown in
-        guard !shown else { return }
-        (coach.sheet, coach.reviewing) = (false, nil)
-      })) {
-        Group {
-          if coach.reviewing != nil {
-            CoachReviewSheet(coach: coach, roadmap: roadmap).presentationDetents([.large])
-          } else {
-            CoachSheet(coach: coach, roadmap: roadmap)
-          }
-        }.environment(app)
-      }
+      // A send from the room's composer asks to turn Coach on over the room.
+      content
+        .sheet(isPresented: Binding(get: { coach.form == nil && (coach.sheet || coach.reviewing != nil) }, set: { shown in
+          guard !shown else { return }
+          (coach.sheet, coach.reviewing) = (false, nil)
+        })) {
+          Group {
+            if coach.reviewing != nil {
+              CoachReviewSheet(coach: coach, roadmap: roadmap).presentationDetents([.large])
+            } else {
+              CoachSheet(coach: coach, roadmap: roadmap)
+            }
+          }.environment(app)
+        }
+        .aiServicesAsk(coach.asks(over: .room), services: coach.services) { ask, answer in coach.answered(ask, answer) }
     } else {
       content
     }

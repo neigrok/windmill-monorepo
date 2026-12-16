@@ -11,14 +11,17 @@ import SyncSchema
 import SyncTesting
 import SyncStore
 import Synchronization
+import WindmillPlatform
 @testable import Windmill
 
 @Suite @MainActor struct JournalModelTests {
-  func fixture(account: String? = nil, telemetry: any Telemetry = NoopTelemetry()) throws -> (Harness, AppModel) {
+  // The app over a fresh store, its AI features turned on past their asks but those left out of `answered`.
+  func fixture(account: String? = nil, telemetry: any Telemetry = NoopTelemetry(), answered: [AiFeature] = AiFeature.allCases) throws -> (Harness, AppModel) {
     let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: account,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                           deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    AiServicesModel.keep(answeredOn: answered, in: preferences)
     return (harness, try AppModel(runner: harness.runner, preferences: preferences, telemetry: telemetry))
   }
 
@@ -50,6 +53,29 @@ import Synchronization
     ])
   }
 
+  // Echoes unasked (ai-consent.md): the journal in front asks, blocking, and the first open's ink notes wait for the answer;
+  // Leave off is told by label alone, the notes draw in after it, and the journal does not ask again.
+  @Test func theJournalAsksAboutEchoesBeforeItsInkNotesAndOnlyOnce() throws {
+    let recorder = TelemetryRecorder()
+    let (_, app) = try fixture(telemetry: recorder, answered: [])
+    app.selectedRoom = .journal
+    app.welcome = false
+
+    app.journal.openJournal()
+    let ask = try #require(app.journal.aiAsk)
+
+    #expect(ask == AiAsk(feature: .echoes, kind: .blocking) && !app.journal.inkVisible)
+
+    let answer = app.aiServices.answer(ask, with: .leaveOff)
+    app.journal.aiAskAnswered(ask)
+
+    #expect(answer == .off && app.journal.aiAsk == nil && app.journal.inkVisible)
+    #expect(recorder.entries.withLock { $0.filter { $0.name.hasPrefix("ai_consent") }.map(\.name) } == ["ai_consent_answered", "ai_consent_changed"])
+    #expect(recorder.entries.withLock { $0.filter { $0.name.hasPrefix("ai_consent") }.map(\.properties) } == [
+      ["feature": "echoes", "answer": "leave_off"], ["feature": "echoes", "to": "off", "where": "ask"]
+    ])
+  }
+
   @Test(arguments: [false, true]) func previouslyOpenedInstallNeverShowsInkWithoutPresentationPreference(clearOpenedMarker: Bool) throws {
     let (harness, _) = try inkFixture()
     let suite = "journal-ink-upgrade-tests.\(UUID())", preferences = UserDefaults(suiteName: suite)!
@@ -70,6 +96,7 @@ import Synchronization
     harness.sync()
     let suite = "journal-ink-auth-entry-tests.\(UUID())", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
+    AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
     let recorder = TelemetryRecorder()
     let app = try AppModel(runner: harness.runner, preferences: preferences, telemetry: recorder)
     let first = app.journal

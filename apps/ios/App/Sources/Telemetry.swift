@@ -8,6 +8,7 @@ import SyncIOS
 import SyncReplica
 import SyncSchema
 import Synchronization
+import WindmillPlatform
 
 nonisolated struct TelemetryMetadata: Sendable {
   let version: String
@@ -67,7 +68,8 @@ nonisolated enum TelemetryPrivacy {
     "journal_talk_recovery_waiting", "journal_talk_cancelled",
     "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed", "subscription_purchase_cancelled",
     "subscription_purchase_failed", "subscription_claim_accepted", "subscription_claim_refused", "subscription_restore_started",
-    "subscription_restore_completed", "subscription_manage_opened"
+    "subscription_restore_completed", "subscription_manage_opened",
+    "ai_consent_shown", "ai_consent_answered", "ai_consent_changed"
   ]
   static let labels: [String: Set<String>] = [
     "room": ["journal", "gym", "roadmap"],
@@ -85,7 +87,7 @@ nonisolated enum TelemetryPrivacy {
                // A save of Talk's that its digest guards, which found the page changed between its read and its save.
                "page_changed",
                // Why Talk could not start (journal-talk.md §4), beside offline, allowanceUsed and busy above.
-               "signedOut", "updateRequired", "noWindmillOne", "notFunded", "microphone", "anotherRequest", "off", "defect",
+               "signedOut", "updateRequired", "noWindmillOne", "notFunded", "microphone", "anotherRequest", "off", "defect", "notTurnedOn",
                // Why a take's mark stands unrecovered: the journal's scope not yet pulled whole, or no session the server takes.
                "scope", "session",
                "storekit", "unverified"],
@@ -97,7 +99,13 @@ nonisolated enum TelemetryPrivacy {
     // A Roadmap Coach turn stopped: by the person's Stop, or by the New step form it was asked from closing. A question Roadmap
     // Coach could not ask for its own wiring: from a composer Coach never opened, or with a profile that cannot be built.
     "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + RecoveryEnd.Cause.allCases.map(\.rawValue)
-                 + ["seat", "person", "form_closed", "unopened", "profile"]),
+                 + ["seat", "person", "form_closed", "unopened", "profile", "not_turned_on"]),
+    // The ask before Coach, Talk or Echoes uses an AI service (ai-consent.md): its feature, the choice that answered it, the
+    // answer a feature was turned to, and where.
+    "feature": Set(AiFeature.allCases.map(\.rawValue)),
+    "answer": Set(AiAskChoice.allCases.map(\.rawValue)),
+    "to": ["on", "off"],
+    "where": ["ask", "settings"],
     // Which way the microphone went from a take it ended: taken by something else, or its device gone.
     "microphone": ["taken", "gone"],
     "seconds": Set(TalkDriver.lengths.map(\.label)),
@@ -246,7 +254,8 @@ nonisolated enum TelemetryPrivacy {
     "operation": ["ai_installation", "gym_coach_turn", "gym_activity_request", "gym_activity_update", "gym_control_update", "gym_read", "gym_action", "gym_flush", "gym_rest", "gym_import_fix", "gym_import_keep", "gym_import_retry", "gym_import_discard", "auth_request_code", "auth_verify_code", "auth_apple", "auth_apple_create", "auth_methods", "auth_apple_remove", "auth_logout", "auth_restore", "app_open", "journal_read", "journal_save", "journal_draft", "journal_choice", "journal_echoes", "roadmap_read", "roadmap_write", "roadmap_layout", "roadmap_canvas", "roadmap_progress", "roadmap_fork", "roadmap_export", "roadmap_subscribe", "auth_sign_in", "auth_sign_out", "auth_adopt", "account_delete", "telemetry_storage", "telemetry_delivery", "telemetry_overflow", "telemetry_rejected", "sync_hello", "sync_push", "sync_pull", "sync_live", "sync_live_send", "sync_live_receive", "sync_digest", "sync_admission", "sync_doubt", "storage_open", "storage_read", "storage_write", "storage_prepare", "storage_fork_guard", "keychain_read", "keychain_save", "keychain_delete", "keychain_accounts", "roadmap_plant", "roadmap_file", "roadmap_landing", "roadmap_kept", "agent-host", "ai-call", "ai-pass", "roadmap-coach-turn", "roadmap-coach-apply", "journal-talk-capture", "subscription_read", "journal-talk-access", "ai-live",
                   "journal-talk-save", "journal-talk-read", "journal-talk-send", "journal-talk-recover", "journal-talk-hand-back",
                   "subscription.storekit", "subscription.read", "subscription.claim", "gym_reissue_workout_proposal", "roadmap-coach-photo",
-                  "roadmap-coach-read", "sync_joined", "sync_kept_work", "sync_refusal", "sync_composition"],
+                  "roadmap-coach-read", "sync_joined", "sync_kept_work", "sync_refusal", "sync_composition",
+                  "ai_services_read", "ai_services_write", "ai_services_store", "ai_consent_answer"],
   ]
 
   // The counts a Coach turn carries (Coach §10.2), an Undo of an act's operations, requests, wait and the targets a

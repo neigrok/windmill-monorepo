@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import RoadmapDomain
 import SyncCore
+import WindmillPlatform
 
 // The step form (Roadmap · iOS 05.1, 05.5, 05.6a, 05.8, 05.10, 07.6): a large sheet with its own stack over one draft. Name
 // and Description, then Kind, Requires, Opens and Roadmap, each pushed inside the sheet and bound to the draft, the links
@@ -115,6 +116,10 @@ struct RoadmapStepForm: View {
         }
         .sheet(isPresented: Binding(get: { roadmap.coach.map { $0.form === draft && $0.sheet } ?? false }, set: { if !$0 { roadmap.coach?.sheet = false } })) {
           if let coach = roadmap.coach { CoachSheet(coach: coach, roadmap: roadmap).environment(app) }
+        }
+        // A send from the form's composer asks to turn Coach on over the form.
+        .aiServicesAsk(roadmap.coach.flatMap { $0.form === draft ? $0.asks(over: .form) : nil }, services: app.aiServices) { ask, answer in
+          roadmap.coach?.answered(ask, answer)
         }
     }.tint(RoadmapPalette.accent).presentationDetents([.large]).presentationDragIndicator(.visible)
       .interactiveDismissDisabled(draft.isChanged)

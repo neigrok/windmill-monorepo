@@ -3,6 +3,7 @@ import UIKit
 import PhotosUI
 import DomainKit
 import GymDomain
+import WindmillPlatform
 
 private enum CoachDestination: Hashable { case history, notes, connectedLog }
 
@@ -52,6 +53,7 @@ struct CoachTab: View {
 
   var body: some View {
     room.modifier(GymPage()).navigationTitle("Coach").accessibilityIdentifier("gym-coach")
+      .aiServicesAsk(coach.ask, services: gym.aiServices) { ask, answer in coach.answered(ask, answer) }
       .toolbar {
         if let close {
           ToolbarItem(placement: .cancellationAction) {

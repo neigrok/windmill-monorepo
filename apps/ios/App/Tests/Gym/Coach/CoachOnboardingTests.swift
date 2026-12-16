@@ -12,8 +12,14 @@ import SyncSchema
   var value: String?
   var unreadable = false
   var unwritable = false
+  // How many times the credential was read, as each request that carries it reads it.
+  private(set) var reads = 0
   init(_ value: String? = nil) { self.value = value }
-  func read() throws -> String? { if unreadable { throw KeychainInstallationError() }; return value }
+  func read() throws -> String? {
+    reads += 1
+    if unreadable { throw KeychainInstallationError() }
+    return value
+  }
   func write(_ credential: String) throws { if unwritable { throw KeychainInstallationError() }; value = credential }
 }
 

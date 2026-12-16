@@ -5,7 +5,7 @@ import CryptoKit
 import SyncReplica
 
 struct AccountSheet: View {
-  enum SettingsDestination: Hashable { case plan, notes, connectedLog, deleteAccount }
+  enum SettingsDestination: Hashable { case plan, notes, connectedLog, aiServices, deleteAccount }
   @State var settingsPath: [SettingsDestination] = []
   @Bindable var model: AppModel
   @FocusState var focusedInput: AppModel.Sheet?
@@ -48,6 +48,7 @@ struct AccountSheet: View {
             case .plan: PlanScreen(subscription: model.subscription) { buyWindmillOne = true }
             case .notes: NotesScreen(gym: model.gym)
             case .connectedLog: ConnectedLogScreen(gym: model.gym)
+            case .aiServices: AiServicesView(services: model.aiServices)
             case .deleteAccount: DeleteAccountScreen(model: model)
             }
           }.environment(\.coachOpenAccount, { settingsPath = []; model.openYou() })
@@ -495,6 +496,10 @@ struct AccountSheet: View {
           .accessibilityIdentifier("settings-notes")
         NavigationLink(value: SettingsDestination.connectedLog) { Text("Connected log").foregroundStyle(ink) }
           .accessibilityIdentifier("settings-connected-log")
+        NavigationLink(value: SettingsDestination.aiServices) {
+          LabeledContent { AiServicesSummary(answers: model.aiServices.answers) } label: { Text("AI services").foregroundStyle(ink) }
+        }
+        .accessibilityIdentifier("settings-ai-services")
         Picker(selection: Binding(get: { model.appearance }, set: { model.chooseAppearance($0) })) {
           ForEach(AppModel.Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
         } label: { Text("Appearance").foregroundStyle(ink) }.pickerStyle(.menu).accessibilityIdentifier("appearance")

@@ -102,7 +102,7 @@ extension Contract {
 
   func rig(_ subscription: PlayedSubscriptionRoute.Reply, _ allowance: PlayedAiDoor.Answer, pass: PlayedAiDoor.Answer? = nil,
            permission: MicrophonePermission = .granted, signedIn: Bool = true, pulled: Bool = true, deadline: TimeInterval = 10,
-           wait: Duration = .seconds(10), server origin: String? = nil) async throws -> Rig {
+           wait: Duration = .seconds(10), server origin: String? = nil, services: AiServicesModel = .answered(on: [.talk])) async throws -> Rig {
     let host = UUID().uuidString.lowercased() + ".invalid"
     let server = JournalModelTransport(), tokens = InMemoryTokenStore(), network = SwitchedConnectivity()
     let store = try Store.inMemory(registry: SyncSchema.registry, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
@@ -131,7 +131,7 @@ extension Contract {
     let reader = SubscriptionREST(runtime: runtime, telemetry: talk, session: URLSession(configuration: configuration), deadline: deadline)
     let access = TalkAccess(session: { TalkAccess.Session(runtime) }, pulled: { pulled }, subscription: reader, client: client,
                             microphone: microphone, telemetry: talk, standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!),
-                            clock: clock, wait: wait)
+                            services: services, clock: clock, wait: wait)
     return Rig(access: access, runtime: runtime, server: server, network: network, door: door, microphone: microphone,
                telemetry: telemetry, host: host)
   }
@@ -201,6 +201,18 @@ extension Contract {
   func signIn(_ rig: Rig, as email: String) async throws {
     let identity = rig.server.identity(email: email)
     _ = try await rig.runtime.journalEngine.signIn(account: identity.account, token: identity.token)
+  }
+
+  // MARK: - Talk not turned on (ai-consent.md)
+
+  // Every row of §4 holds first, signed out with no read; once every read passed, Talk not turned on holds in the place of
+  // the microphone's prompt, which is never asked.
+  @Test func talkNotTurnedOnHoldsAfterEveryCheckAndBeforeTheMicrophone() async throws {
+    let signedOut = try await rig(try active(), try Contract.allowance("one_subscription"), signedIn: false, services: AiServicesModel())
+    let passed = try await rig(try active(), try Contract.allowance("one_subscription"), permission: .undetermined, services: AiServicesModel())
+
+    #expect(try await press(signedOut) == Outcome(answer: .signedOut, reads: 0, ai: [], telemetry: [refused("signedOut")]))
+    #expect(try await press(passed) == Outcome(answer: .notTurnedOn, telemetry: [refused("notTurnedOn")]))
   }
 
   // MARK: - Steps 1 and 2: no read is made
@@ -606,6 +618,10 @@ extension Contract {
     rig.network.set(online: true)
     for _ in 0..<200 where !rig.runtime.journalEngine.status.online { try await Task.sleep(for: .milliseconds(5)) }
     #expect(rig.access.opensQuick())
+    rig.access.services.turn(.talk, on: false)
+    #expect(!rig.access.opensQuick(), "Talk turned off")
+    rig.access.services.turn(.talk, on: true)
+    #expect(rig.access.opensQuick())
     try await signOut(rig)
     try await signIn(rig, as: "another-talk-access@example.com")
     #expect(!rig.access.opensQuick(), "another account")
@@ -772,7 +788,8 @@ extension Contract {
   @Test func theAppsTalkReadsTheShellsSessionAndConnection() async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), signedIn: false)
     let telemetry = TelemetryLog()
-    let access = try TalkAccess.make(runtime: rig.runtime, telemetry: telemetry, standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!), microphone: rig.microphone)
+    let access = try TalkAccess.make(runtime: rig.runtime, telemetry: telemetry, standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!),
+                                     services: .answered(on: [.talk]), microphone: rig.microphone)
     #expect(try await access.check(quick: false) == .signedOut)
     try await signIn(rig, as: "talk-access@example.com")
     try await goOffline(rig)
@@ -786,7 +803,8 @@ extension Contract {
                     ("http://localhost:8089", false), ("http://192.168.1.5:8089", false)])
   func theFactoryAcceptsPlainHTTPOnLoopbackAlone(origin: String, builds: Bool) async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), server: origin)
-    let built = (try? TalkAccess.make(runtime: rig.runtime, telemetry: TelemetryLog(), standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!), microphone: rig.microphone)) != nil
+    let built = (try? TalkAccess.make(runtime: rig.runtime, telemetry: TelemetryLog(), standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!),
+                                      services: .answered(on: [.talk]), microphone: rig.microphone)) != nil
     #expect(built == builds)
   }
 

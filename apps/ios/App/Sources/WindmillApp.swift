@@ -85,6 +85,7 @@ struct WindmillApp: App {
       do {
         let runtime = try WorkoutActivityIntentHandler.model?.runtime ?? OfflineFixture.runtime(settings: settings, telemetry: telemetry) ?? AppRuntime(settings: settings, telemetry: telemetry)
         if !settings.restoreBoard, let suite { preferences.removePersistentDomain(forName: suite) }
+        AiServicesFixture.prepare(settings, preferences: preferences)
         let authenticationTime = settings.appleFixture == "hello-failure" ? Date() : nil
         let created = try WorkoutActivityIntentHandler.model ?? AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime, telemetry: telemetry,
           authRetryNow: { authenticationTime ?? Date() })

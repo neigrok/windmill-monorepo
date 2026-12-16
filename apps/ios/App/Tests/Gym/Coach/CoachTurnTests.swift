@@ -105,12 +105,14 @@ import WindmillPlatform
     let cache: CoachDraftStore
     let connectivity: SwitchedConnectivity
     let transport: JournalModelTransport
+    let installation: InstallationMemoryStore
     var coach: GymCoach { gym.coach! }
   }
 
   // A phone on a fresh engine, signed in for a bound seat or holding an installation credential for an anon seat, whose
-  // Coach asks the scripted service and whose Share door is the test's protocol; the log holds two routines.
-  func phone(seat: String) async throws -> Phone {
+  // Coach asks the scripted service and whose Share door is the test's protocol; the log holds two routines. Coach is turned
+  // on unless `services` says otherwise.
+  func phone(seat: String, services: AiServicesModel = .answered(on: [.coach])) async throws -> Phone {
     let telemetry = TelemetryRecorder(), transport = JournalModelTransport(), connectivity = SwitchedConnectivity()
     let credentials = InstallationMemoryStore(String(repeating: "a", count: 43))
     let installation = AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: credentials, telemetry: telemetry)
@@ -126,7 +128,7 @@ import WindmillPlatform
     let rest = GymRESTClient(runtime: runtime, telemetry: telemetry, session: URLSession(configuration: config))
     let service = ScriptedService()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry, rest: rest,
-                       coach: { try GymCoach.make(gym: $0, runtime: $1, transport: service) })
+                       aiServices: services, coach: { try GymCoach.make(gym: $0, runtime: $1, transport: service) })
     for (id, name) in [("rt_00000001", "Push A"), ("rt_00000002", "Pull A")] {
       var routine = Draft(new: Routine(id: ID(RecordID(id)), name: name, entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
       _ = gym.save(&routine)
@@ -135,7 +137,7 @@ import WindmillPlatform
     let conversation = CoachConversation(gym: gym, store: cache)
     await conversation.activate()
     return Phone(runtime: runtime, gym: gym, conversation: conversation, service: service, telemetry: telemetry, cache: cache, connectivity: connectivity,
-                 transport: transport)
+                 transport: transport, installation: credentials)
   }
 
   func settle(_ condition: () -> Bool) async throws {
@@ -207,7 +209,8 @@ import WindmillPlatform
                                                    credentials: { _ in AiCredentials(installation: String(repeating: "a", count: 43)) }))
     let turn = Turn(host: host, client: client, telemetry: ports, runtime: ids)
     return GymCoach(runner: phone.gym.runner, engine: GymCoach.Engine(turn: turn, client: client, host: host), profile: profile,
-                    telemetry: phone.gym.telemetry, seat: seat, prepare: { _ in }, online: { true }, freshness: { controls.freshness })
+                    telemetry: phone.gym.telemetry, seat: seat, prepare: { _ in }, online: { true }, services: phone.gym.aiServices,
+                    freshness: { controls.freshness })
   }
 
   // A picture's model copy as the conversation keeps it, from a photo added to its draft.
@@ -281,6 +284,38 @@ import WindmillPlatform
     #expect(events(phone, "coach_turn") == [["state": "completed", "seat": "bound", "rounds": "2", "ability_calls": "2", "refusals": "1", "answer_bytes": "14"]])
     #expect(events(phone, "gym_ask_outcome") == [["screen": "coach", "outcome": "answered"]])
     #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // Coach not yet turned on (ai-consent.md): a send asks first and nothing leaves the phone, the installation's credential not
+  // even read; Not now keeps the question in the field, and Turn on sends it with no second press. Coach's own door refuses a
+  // send that never asked, as a defect.
+  @Test func aSendAsksToTurnCoachOnAndNothingLeavesThePhoneBeforeIt() async throws {
+    let phone = try await phone(seat: "anon", services: AiServicesModel())
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try said("Start at 40 kg."))]
+
+    phone.conversation.edit("How heavy should I squat?")
+    phone.conversation.send()
+    let ask = try #require(phone.conversation.ask)
+    phone.conversation.answered(ask, phone.gym.aiServices.answer(ask, with: .notNow))
+
+    #expect(ask == AiAsk(feature: .coach, kind: .ask))
+    #expect(phone.conversation.ask == nil && phone.conversation.saved.text == "How heavy should I squat?")
+    #expect(phone.service.requests.isEmpty && phone.installation.reads == 0)
+
+    let bypassed = await phone.coach.send("How heavy should I squat?", picture: nil, thread: nil) { _ in }
+
+    #expect(bypassed == nil && phone.service.requests.isEmpty && phone.installation.reads == 0)
+    #expect(events(phone, "client_error") == [["operation": "gym_coach_turn", "failure_kind": "unexpected"]])
+
+    phone.conversation.send()
+    let again = try #require(phone.conversation.ask)
+    phone.conversation.answered(again, phone.gym.aiServices.answer(again, with: .turnOn))
+    try await settle { !phone.conversation.sending }
+    try await settle { phone.coach.running == nil }
+
+    #expect(try messages(phone).map(\.text) == ["How heavy should I squat?", "Start at 40 kg."])
+    #expect(phone.service.requests.first?.path == "/v1/ai/passes")
   }
 
   // Signed out, the turn is offered what needs no account, at low effort, and its pass is asked with the installation alone.
