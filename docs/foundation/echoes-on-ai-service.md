@@ -135,14 +135,17 @@ that version names the model and effort. The service answers with a class, not a
 
 - Echoes runs only for an account whose answer to the Echoes ask is on
   ([ai-consent.md](../design/ios/ai-consent.md), "The answers"; `GET`/`PUT /v1/me/ai-services`,
-  [AUTH.md](../../backend/AUTH.md)). For an account whose Echoes is unasked or off, nothing of a page
-  reaches the AI service: `ConsentedAiText`, the one way the backend reaches the service's text door,
-  asks nothing for it on the save, the repair pass, the operator's sweep and rejudge, or the explain
-  door, and the page is withheld, recorded nowhere and left due. An account that never answered is
-  unasked, so Echoes finds nothing for it until it turns Echoes on (R-6).
-- Turning Echoes on derives the account's due pages at once, up to 40 and their inbound pages, on
-  the repair heartbeat's loop, without waiting for the next heartbeat. Turning it off asks nothing
-  after it; a call already with the service finishes, and the echoes found before stay and are shown.
+  [AUTH.md](../../backend/AUTH.md)). For an account whose Echoes is unasked or off, Echoes does no
+  work: the save, the repair pass and the operator's sweep and rejudge give it none, and its pages stay
+  due. `AiServiceClient`, the one way the backend reaches the service's text door, asks nothing for it
+  either, on any path, the explain door included. An account that never answered is unasked, so Echoes
+  finds nothing for it until it turns Echoes on (R-6).
+- Turning Echoes on queues the account's own pass, its newest due pages first, up to 40 and their
+  inbound pages, behind whatever the repair heartbeat's loop is running; it usually runs within
+  seconds. If the service stops it, or a restart drops it, the next repair pass takes the account,
+  since that pass scans every account that turned Echoes on within the last day. Turning it off asks
+  nothing after it; a call already with the service finishes, and the echoes found before stay and are
+  shown.
 - A person's AI allowance is not spent by Echoes, so a free account's allowance lasts longer for
   Coach, and a question to Coach is not refused or slowed because Echoes was running.
 - When an account's background budget for the month is spent, no new echo is derived for it until
@@ -179,11 +182,11 @@ that version names the model and effort. The service answers with a class, not a
   `journal.echo.derive`, a refused pass as `journal.echo.pass_refused`, an unexpected answer as
   `journal.echo.unexpected_answer`. The repair pass is one request; each live derivation is one. A
   deferred page is a log line, never an Issue, unless its cause is the backend's own fault.
-- A page withheld because the account's Echoes is not on (`feature_unasked`, `feature_off`, from
-  `ConsentedAiText`) makes no call and no `ai_text_call` line, records nothing, files nothing, and
-  writes its page's `journal.echo.derive` line only when the page stored spans before the curator
-  was reached. Turning Echoes on writes the answer's `ai.consent.answer` line and runs the account's
-  own pass under `journal.echo.catch_up` ([OBSERVABILITY.md](../../backend/OBSERVABILITY.md)).
+- An account whose Echoes is not on files nothing. A pass that only met such accounts ends its line
+  `withheld`, and the pass's report counts them as `accountsWithheld`. A question the client never let
+  leave (`feature_unasked`, `feature_off`) makes no `ai_text_call` line. Turning Echoes on writes the
+  answer's `ai.consent.answer` line and runs the account's own pass under `journal.echo.catch_up`, a
+  request of its own ([OBSERVABILITY.md](../../backend/OBSERVABILITY.md)).
 - Calls the service has given no answer to for 15 minutes, with none answered between, are reported
   as `ai_service.unreachable`, at most once in five minutes: the service is down or its address is
   wrong. One unanswered call, or a deploy restarting the service, is a log line.

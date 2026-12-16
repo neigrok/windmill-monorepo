@@ -15,11 +15,11 @@ and signs the backend's own server pass, which the door never issues. `platform/
 AI service's text door (`AiText`, `AiServiceClient`): an account's background work under a server pass, which Journal
 Echoes' two model calls use ([echoes-on-ai-service.md](../docs/foundation/echoes-on-ai-service.md)); and of its grants
 door under the funding secret (`AiGrants.h`, `AiGrantsClient`); `AiTiers.h` holds the tier amounts the backend quotes
-to devices, which `test/deploy/ai_infrastructure_test.py` keeps equal to the service's tier table. The client is reached
-only through `ConsentedAiText`, which asks nothing for an account whose answer for the question's feature is not on.
+to devices, which `test/deploy/ai_infrastructure_test.py` keeps equal to the service's tier table. The client asks
+nothing for an account whose answer for the question's feature is not on.
 `platform/ai_consent/` holds those answers: the account's answer to the ask before Coach, Talk and Echoes use an AI
-service, the last one given winning (`AiConsent.h`), the action that takes one and tells the watcher a feature turned
-on (`AnswerAiFeature`, Echoes' sweep the watcher), the `ai_consent` table (`PgAiConsent`) and
+service, the last one given winning (`AiConsent.h`), the action that takes one and tells the feature's watcher when it
+turned on (`AnswerAiFeature`; Echoes' sweep watches `echoes`), the `ai_consent` table (`PgAiConsent`) and
 `GET`/`PUT /v1/me/ai-services` (`AiConsentApi`, AUTH.md).
 `platform/subscriptions/` follows the Windmill One subscription service's feed into `account_entitlements`, the
 backend's own copy of every account's entitlement ([subscriptions.md](../docs/foundation/subscriptions.md) §6.1): the

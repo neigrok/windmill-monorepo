@@ -212,8 +212,9 @@ const bool subscribed = entitlements.hasWindmillOne(caller, email);
 
 `Entitlements` (`platform/application/Entitlements.h`) reads it from the backend's copy of each account's
 entitlement ([subscriptions.md](../../../docs/foundation/subscriptions.md) §6.1). **Talk** is the AI service's: the pass the
-backend signs carries the account, and the service's grants decide ([Voice](#voice)). **Echoes** are automatic for every signed-in writer, serve full passages,
-and are paid from Windmill's background budgets in the AI service, never the writer's allowance.
+backend signs carries the account, and the service's grants decide ([Voice](#voice)). **Echoes** are found for a signed-in writer whose account turned
+Echoes on (`ai_consent`, [ECHOES.md](ECHOES.md)), serve full passages, and are paid from Windmill's background budgets in
+the AI service, never the writer's allowance.
 
 ## HTTP surface
 
@@ -290,8 +291,8 @@ empty; an unset or wrong configured token is 403 `admin token required`. Nudge s
 refused while nudges are enabled`; a nonzero admitted `asOfMs` forces a dry run. Its 200 report is
 `{ran,due,claimed,sent,failed,held,wouldSend,skipped,errors}`. Echo sweep preserves 400 `sinceMs must
 be a millisecond timestamp`, its `sinceMs` account window and `rejudge=1|true`; its 200 report is
-`{usersScanned,pagesDerived,triggersSkippedRefrain,passagesEmbedded,echoesWritten,pagesFailed,
-inboundEnqueued,pagesOverBudget,pagesRefused,unitsDiscarded,accountsStopped,passStoppedBy}`. Echo explain
+`{usersScanned,pagesDerived,triggersSkippedRefrain,passagesEmbedded,echoesWritten,pagesFailed,pagesDeferred,
+inboundEnqueued,pagesOverBudget,pagesRefused,pagesWithheld,unitsDiscarded,accountsStopped,accountsWithheld,passStoppedBy}`. Echo explain
 additionally requires the caller's owner session (401 `sign in as the owner of the page`), rejects
 invalid dates with 400 `bad date`, and keeps the diagnostic 200 response described in `ECHOES.md`.
 
@@ -332,8 +333,10 @@ Two obligations fall out of on-device search:
 - Every vendor edge is chosen there and nowhere else, on the presence of an environment variable:
   `HttpEmbedder` (`JOURNAL_EMBEDDER_URL`) or `NullEmbedder`, `AiServiceCurator` or `NullCurator`,
   `AiServiceSegmenter` or `RuleSegmenter`. The curator and the segmenter share one `AiServiceClient`,
-  built where the pass signer (`AI_PASS_PRIVATE_SEED`) and `AI_SERVICE_URL` are both set. Without the
-  required echo boundaries the echo pass writes nothing.
+  built where the pass signer (`AI_PASS_PRIVATE_SEED`) and `AI_SERVICE_URL` are both set, over the
+  account answers (`PgAiConsent`) it reads before every call. `EchoSweep` reads the same answers and
+  watches Echoes being turned on (`AnswerAiFeature`). Without the required echo boundaries the echo
+  pass writes nothing.
 - `JOURNAL_NUDGE_ADMIN_TOKEN` guards the nudge sweep door and `JOURNAL_ECHO_ADMIN_TOKEN` the echo
   sweep and explain doors. Unset means 403 to everyone.
 - **CMake:** `windmill_journal` (core: `domain/ + application/`) links `windmill_platform`; the
