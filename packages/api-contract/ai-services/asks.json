@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Coach asks at a send while it is unasked",
+    "input": {"answers": {"coach": {"answer": "unasked", "answeredAt": null}, "talk": {"answer": "on", "answeredAt": 1797000000000}, "echoes": {"answer": "on", "answeredAt": 1797000000000}}, "use": "send-to-coach"},
+    "expect": {"ask": {"feature": "coach", "kind": "ask"}}
+  },
+  {
+    "name": "Coach asks at a send while it is off",
+    "input": {"answers": {"coach": {"answer": "off", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "use": "send-to-coach"},
+    "expect": {"ask": {"feature": "coach", "kind": "ask"}}
+  },
+  {
+    "name": "a send goes ahead once Coach is on",
+    "input": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "off", "answeredAt": 1797000000000}, "echoes": {"answer": "unasked", "answeredAt": null}}, "use": "send-to-coach"},
+    "expect": {"ask": null}
+  },
+  {
+    "name": "Talk asks at a press while it is unasked, whatever Coach holds",
+    "input": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "use": "press-talk"},
+    "expect": {"ask": {"feature": "talk", "kind": "ask"}}
+  },
+  {
+    "name": "Talk asks at a press while it is off",
+    "input": {"answers": {"coach": {"answer": "unasked", "answeredAt": null}, "talk": {"answer": "off", "answeredAt": 1797000000000}, "echoes": {"answer": "on", "answeredAt": 1797000000000}}, "use": "press-talk"},
+    "expect": {"ask": {"feature": "talk", "kind": "ask"}}
+  },
+  {
+    "name": "a press goes ahead once Talk is on",
+    "input": {"answers": {"coach": {"answer": "off", "answeredAt": 1797000000000}, "talk": {"answer": "on", "answeredAt": 1797000000000}, "echoes": {"answer": "off", "answeredAt": 1797000000000}}, "use": "press-talk"},
+    "expect": {"ask": null}
+  },
+  {
+    "name": "the journal asks about echoes, blocking, while Echoes is unasked, whatever Coach and Talk hold",
+    "input": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "on", "answeredAt": 1797000000000}, "echoes": {"answer": "unasked", "answeredAt": null}}, "use": "open-journal"},
+    "expect": {"ask": {"feature": "echoes", "kind": "blocking"}}
+  },
+  {
+    "name": "the journal never asks again once Echoes is left off",
+    "input": {"answers": {"coach": {"answer": "unasked", "answeredAt": null}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "off", "answeredAt": 1797000000000}}, "use": "open-journal"},
+    "expect": {"ask": null}
+  },
+  {
+    "name": "the journal opens without asking once Echoes is on",
+    "input": {"answers": {"coach": {"answer": "unasked", "answeredAt": null}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "on", "answeredAt": 1797000000000}}, "use": "open-journal"},
+    "expect": {"ask": null}
+  }
+]

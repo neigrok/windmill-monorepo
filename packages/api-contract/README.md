@@ -17,6 +17,13 @@ fixtures of the entitlement, the feed, both claim doors and `GET /v1/subscriptio
 [subscriptions/README.md](subscriptions/README.md) lists the files, who writes and reads each, their rules,
 and the generator and checker that keep them.
 
+## `ai-services/`
+
+Whether Coach, Talk and Echoes may use an AI service ([ai-consent](../../docs/design/ios/ai-consent.md)): a person's
+answer, the merge at every read of the account's `/v1/me/ai-services`, a write's reply adopted, the ask each use raises
+and the switches Settings draws. [ai-services/README.md](ai-services/README.md) lists the files and their rulings; the
+web and the iPhone claim every file.
+
 ## `gym/catalog-3.json` and `gym/abilities-3/`
 
 `catalog/3`, the gym ability catalog every door shares ([gym_coach.md](../../docs/foundation/mobile/gym_coach.md) §3.1,
