@@ -10,9 +10,16 @@
 
 name: windmill
 
+# The database restarts only when this file changes what it runs: pinned by digest, the image a deploy pulls is this one
+# (README.md, "The database").
+x-postgres: &postgres postgres:16@sha256:dd87c419ad69e8562b03fd781b009f1c3c8bc23e01aa3b95621b7397385691f8
+
 services:
   db:
-    image: postgres:16
+    image: *postgres
+    # One admission may claim an id lock for each record a 2 MB push creates, about 30,000, and four run at once. The
+    # lock table holds about 190,000 at this setting, for 45 MB of shared memory.
+    command: ["postgres", "-c", "max_locks_per_transaction=1024"]
     restart: unless-stopped
     environment:
       POSTGRES_USER: windmill
@@ -49,7 +56,7 @@ services:
   # does; deploy-production.sh reads its outcome and starts neither of the two unless it exited 0.
   # Unset or empty SUBSCRIPTIONS_DB_PASSWORD → it fails and changes nothing; the deploy refuses to render it empty.
   subscriptions-db:
-    image: postgres:16
+    image: *postgres
     restart: "no"
     user: postgres
     init: true
@@ -74,7 +81,7 @@ services:
   # by the script subscriptions-db runs, with AI_DB_PASSWORD and the rules in ai-db/pg_hba.conf. HBA has one writer
   # at a time; subscriptions-db finishes before this one starts.
   ai-db:
-    image: postgres:16
+    image: *postgres
     restart: "no"
     user: postgres
     init: true
@@ -102,7 +109,7 @@ services:
   # exits 3 when only the reader failed, as it does for a zone set that the analytics service would not take, whatever
   # the password. HBA has one writer at a time; ai-db finishes before this one starts.
   analytics-db:
-    image: postgres:16
+    image: *postgres
     restart: "no"
     user: postgres
     init: true

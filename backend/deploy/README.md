@@ -545,7 +545,7 @@ so the deploy decides what to replace from what each image is built from. Four u
 
 | Unit | Its images | Built from |
 | --- | --- | --- |
-| backend | the server's, which `migrate` runs too, and `embedder-<sha>`; every other image its services run, `postgres:16` and `caddy:2` among them, is pulled on every deploy | `backend/` but `deploy/` and `test/deploy/`, though `deploy/sync_compatibility.py` counts; `services/embedder/`; `packages/api-contract/`, which `backend/Dockerfile` copies whole |
+| backend | the server's, which `migrate` runs too, and `embedder-<sha>`; every other image its services run, `caddy:2` among them, is pulled on every deploy, and PostgreSQL's is pinned ("The database") | `backend/` but `deploy/` and `test/deploy/`, though `deploy/sync_compatibility.py` counts; `services/embedder/`; `packages/api-contract/`, which `backend/Dockerfile` copies whole |
 | subscription service | `subscriptions-<sha>` | `services/subscriptions/` |
 | AI service | `ai-<sha>` | `services/ai/` |
 | analytics service, while `ANALYTICS_DB_PASSWORD` is set | `analytics-<sha>` | `services/analytics/` |
@@ -560,7 +560,7 @@ commit, `BACKEND_TAG`. An unchanged unit keeps its pin, and the backend its `BAC
 pinned is pulled for it, and the run prints `NOTE backend: nothing it is built from changed, so it keeps
 its image, built at <sha>`, or `NOTE subscription service: …`, `NOTE AI service: …` and `NOTE analytics service:
 …, sha256:…`. A kept backend still pulls every image of its services that no content ID pins (its embedder's at
-`BACKEND_TAG`, the database's, Caddy's and the one-shots'), so a compose file that names another one
+`BACKEND_TAG`, Caddy's, and PostgreSQL's at its digest), so a compose file that names another one
 finds it. Every other unit is pulled at the commit and pinned to the content ID it was pulled as, and
 the run says why: `NOTE <unit>: pulls this commit's image, since` this commit changes what it is built
 from, the live deployment holds no fingerprint for it (as on the first deploy on a host), pins no
@@ -619,6 +619,16 @@ its log and its failure reports, so the deadline may be raised only
 with the grace period, and the `deploy_stop_grace` check in ctest fails when the grace no longer
 covers both. The first deploy that carries a new `stop_grace_period` stops the old container under
 the grace that container was created with, so a changed value holds from the deploy after.
+
+## The database
+
+`docker-compose.yml` names the PostgreSQL image once, by digest, for `db` and the one-shots beside it. An image
+published under `postgres:16` reaches production only when a pull request changes that digest, and so does a setting of
+the server, in `db`'s `command`. Either one recreates `db` on the deploy that ships it. Every connection closes; the
+backend's server and the subscription, AI and analytics services keep running and open new ones once it answers.
+`.github/workflows/postgres-release.yml` fails once a week while production pins an older 16.x than the newest, and
+prints the digest to pin. It passes while the same 16.x is only rebuilt, as a Debian update does, so a pin moved for
+those fixes is moved by hand. Another major version does not read this volume.
 
 ## Coordinated client cutoff
 
