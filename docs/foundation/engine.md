@@ -1299,8 +1299,11 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
     create, §4.1), so a revived source's copy keeps its life.
 15. **Lifecycle deaths.**
     - A governing death marks `tree:<id>` and every `acct:*/overlay/<id>` dead, with `dead_at`.
-    - An overlay row stores `governed_by = tree:<id>`. These scope rows are locked in this order:
-      `tree:<id>`, then overlays in ascending key order.
+    - An overlay row stores `governed_by = tree:<id>`. An intent's deaths lock their scope rows in one order,
+      whatever order its deltas and the deaths the rules append name them in: every dying `tree:<id>` in
+      ascending key order, then every overlay of all of them in ascending key order, then the kills.
+    - No death depends on another: each marks only its tree and the overlays that name it, and a tree's
+      `governed_by` names its governing record, never another tree.
 16. **Result.** `ok {seq: scope.seq, write?, detail?}`. A command's result always carries `write`,
     its write map, possibly empty. A `scopedEffects` command also captures the committed version
     footprint and watermarks (§6.4), after every scope's seq, row seq, text revision and stamp is

@@ -604,6 +604,7 @@ add_executable(windmill_sync_tests
   test/platform/adapters/postgres/PgAdmissionConcurrencyTest.cpp
   test/platform/adapters/postgres/PgIdClaimsTest.cpp
   test/platform/adapters/postgres/PgStrangersTest.cpp
+  test/platform/adapters/postgres/PgAccountErasureTest.cpp
   test/platform/adapters/postgres/PgPullSnapshotTest.cpp
   test/platform/adapters/postgres/PgDigestResumTest.cpp
   test/products/probe/adapters/postgres/PgProbeTest.cpp

@@ -70,7 +70,7 @@ TEST(pg_sync_store_inserts_reads_saves_and_kills_scopes) {
   row.digest = sha256("rows");
   row.open = true;
   store.saveScope(*txn, row);
-  const std::vector<ScopeKey> killed = store.killTree(*txn, tree, 9000);
+  const std::vector<ScopeKey> killed = store.killTrees(*txn, {tree}, 9000);
   txn->commit();
 
   CHECK_EQ(killed, (std::vector<ScopeKey>{ScopeKey::overlay(ann, "b_0000000a"), ScopeKey::overlay(bob, "b_0000000a"), tree}));
@@ -244,7 +244,7 @@ TEST(pg_sync_store_classifies_lock_timeout_and_deadlock_as_transient_and_stateme
   CHECK_EQ(classOf(store, [&] {
              std::unique_ptr<SyncTxn> waiter = store.begin(TxnMode::write);
              sqlOf(*waiter).exec("set local statement_timeout = '20ms'");
-             store.killTree(*waiter, one, 1'000);
+             store.killTrees(*waiter, {one}, 1'000);
            }),
            FaultClass::transient);
   holder.reset();

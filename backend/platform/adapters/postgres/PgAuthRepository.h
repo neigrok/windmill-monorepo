@@ -14,7 +14,8 @@
 namespace wm {
 
 // One product's share of erasing an account. `statements` are the DELETEs for its rows that no foreign key to users
-// cascades from, each taking the account's id as text in $1, run in order inside the erasing transaction.
+// cascades from, each taking the account's id as text in $1, run in order inside the erasing transaction once it holds
+// every scope it ends.
 // `committed` is told, once that transaction commits, the first column of every row the statements' RETURNING clauses
 // answered, so the product can drop what it holds of them in memory.
 struct AccountErasure {
