@@ -1,121 +1,118 @@
-use sync_core::declarations::commands::EngineCommand;
-use sync_core::declarations::registry::Registry;
-use sync_core::id::CommandId;
+use sync_core::id::AccountId;
 
+use crate::admission::evidence::Proof;
+use crate::admission::restore;
+use crate::admission::restore_shape::Restore;
+use crate::admission::result::{InverseDetail, OperationOutcome};
+use crate::admission::shape::CommandArguments;
+use crate::admission::working::Working;
 use crate::errors::RuleError;
-use crate::ports::product::{CommandCall, CommandOutcome, Commands, Declared, Locked, Replay};
+use crate::ports::inverse::{InverseCall, Inverses, Undo};
+use crate::ports::product::{
+    CommandCall, CommandOutcome, Commands, Declared, Effects, IntentView, Locked, Replay,
+};
+use crate::ports::store::Epoch;
 use crate::refusal::{Refusal, RefusalCode};
 
-// Who answers an intent's command: the product, or the engine, which alone runs a capture (§6.4) and a
-// restore. An inverse (K-3) is the product's to declare, and its run waits behind the engine's evidence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Runner {
-    Product,
+// An intent's command as admission asks it, each question answered by its runner: the product, or the
+// engine, which alone runs a capture and a restore, and asks an inverse only while its evidence holds.
+pub enum IntentCall<'w> {
+    Product(CommandCall<'w>),
     Capture,
-    Restore,
-    Inverse,
+    Restore(&'w Restore),
+    Inverse(InverseCall<'w>),
 }
 
-impl Runner {
-    pub fn new(registry: &Registry, command: CommandId) -> Self {
-        let declared = registry.command(command);
-        match declared.engine() {
-            Some(EngineCommand::Capture) => Self::Capture,
-            Some(EngineCommand::Restore) => Self::Restore,
-            None if declared.inverse() => Self::Inverse,
-            None => Self::Product,
-        }
-    }
-}
-
-// The commands an intent may call, each question of one answered by its runner.
-pub struct IntentCommands<'b, C> {
-    registry: &'b Registry,
-    product: &'b C,
-}
-
-impl<'b, C> IntentCommands<'b, C> {
-    pub fn new(registry: &'b Registry, product: &'b C) -> Self {
-        Self { registry, product }
+impl<'w> IntentCall<'w> {
+    // The intent's command beside the view it was called in, none where it calls none.
+    pub fn new(working: &'w Working, view: IntentView<'w>) -> Option<Self> {
+        let command = working.intent().command()?;
+        let call = match command.arguments() {
+            CommandArguments::Product { sent, clamped } => {
+                let args = clamped.as_ref().unwrap_or(sent);
+                Self::Product(CommandCall::new(view, command.id(), args, sent))
+            }
+            CommandArguments::Capture => Self::Capture,
+            CommandArguments::Restore(restore) => Self::Restore(restore),
+            CommandArguments::Inverse { args, evidence } => {
+                Self::Inverse(InverseCall::new(view, command.id(), args, evidence))
+            }
+        };
+        Some(call)
     }
 
     // Step 7: the answer of a call that replays one already answered, which skips the intent's guards.
-    pub async fn find_replay<T, L>(
+    // Only a command of the product's has a replay rule.
+    pub async fn find_replay<T, C, L>(
         &self,
-        call: &CommandCall<'_>,
+        commands: &C,
         locked: &mut L,
     ) -> Result<Option<Replay>, RuleError>
     where
         C: Commands<T>,
         L: Locked<T>,
     {
-        match Runner::new(self.registry, call.command()) {
-            Runner::Product | Runner::Inverse => self.product.find_replay(call, locked).await,
-            Runner::Capture | Runner::Restore => Ok(None),
+        match self {
+            Self::Product(call) => commands.find_replay(call, locked).await,
+            Self::Capture | Self::Restore(_) | Self::Inverse(_) => Ok(None),
         }
     }
 
     // Step 8: the scopes beyond the intent's own that the command writes.
-    pub async fn declare<T, L>(
+    pub async fn declare<T, C, I, L>(
         &self,
-        call: &CommandCall<'_>,
+        commands: &C,
+        inverses: &I,
         locked: &mut L,
     ) -> Result<Declared, RuleError>
     where
         C: Commands<T>,
+        I: Inverses<T>,
         L: Locked<T>,
     {
-        match Runner::new(self.registry, call.command()) {
-            Runner::Product | Runner::Inverse => self.product.declare(call, locked).await,
-            Runner::Capture | Runner::Restore => Ok(Declared::default()),
+        match self {
+            Self::Product(call) => commands.declare(call, locked).await,
+            Self::Inverse(call) => inverses.declare(call, locked).await,
+            Self::Capture | Self::Restore(_) => Ok(Declared::default()),
         }
     }
 
     // Step 8: a first call's run. A capture adds nothing to the intent's own deltas and answers write `[]`.
-    pub async fn run<T, L>(
+    pub async fn run<T, C, I, L>(
         &self,
-        call: &CommandCall<'_>,
+        commands: &C,
+        inverses: &I,
+        working: &Working,
+        caller: &AccountId,
+        epoch: &Epoch,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError>
     where
         C: Commands<T>,
+        I: Inverses<T>,
         L: Locked<T>,
     {
-        match Runner::new(self.registry, call.command()) {
-            Runner::Product => self.product.run(call, locked).await,
-            Runner::Capture => Ok(CommandOutcome::resolved(None)),
-            Runner::Restore | Runner::Inverse => Err(Refusal::new(RefusalCode::Internal).into()),
+        let call = match self {
+            Self::Product(call) => return commands.run(call, locked).await,
+            Self::Capture => return Ok(CommandOutcome::resolved(None)),
+            Self::Restore(restore) => return restore::run(restore, working, epoch),
+            Self::Inverse(call) => call,
+        };
+
+        if !inverses.proves(call) {
+            return Err(Refusal::new(RefusalCode::Invalid).into());
         }
-    }
-}
 
-#[cfg(test)]
-mod tests {
-    use sync_core::json::Json;
-
-    use super::*;
-
-    #[test]
-    fn the_engine_runs_captures_and_restores_itself_and_an_inverse_behind_its_evidence() {
-        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
-        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
-
-        let called = [
-            "probe.branch",
-            "probe.captureTree",
-            "probe.restore",
-            "probe.unbranch",
-        ];
-        let runners = called.map(|name| Runner::new(&registry, registry.command_id(name).unwrap()));
-
-        assert_eq!(
-            runners,
-            [
-                Runner::Product,
-                Runner::Capture,
-                Runner::Restore,
-                Runner::Inverse
-            ]
-        );
+        let broken = Proof::new(working, caller, epoch).broken_condition(call.evidence());
+        let undo = match broken {
+            Some(code) => Undo::Skipped(code),
+            None => inverses.undo(call, locked).await?,
+        };
+        let (effects, write, outcome) = match undo {
+            Undo::Applied { effects, write } => (effects, write, OperationOutcome::Applied),
+            Undo::Skipped(code) => (Effects::new(), Vec::new(), OperationOutcome::Skipped(code)),
+        };
+        let detail = InverseDetail::new(vec![outcome]).to_json();
+        Ok(CommandOutcome::new(effects, write, Some(detail)))
     }
 }

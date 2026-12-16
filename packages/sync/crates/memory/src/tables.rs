@@ -639,14 +639,22 @@ impl RowTable {
 }
 
 impl RowRepository for &RowTable {
-    fn lock(
+    fn find(
         &mut self,
         rows: &[RowAddress],
     ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send {
         let wanted: BTreeSet<&RowAddress> = rows.iter().collect();
-        let found = wanted.into_iter().filter_map(|address| self.find(address)).cloned().collect();
+        let found = wanted.into_iter().filter_map(|row| RowTable::find(self, row));
 
-        ready(Ok(found))
+        ready(Ok(found.cloned().collect()))
+    }
+
+    // A transaction reads the snapshot it began on, which no other moves: nothing needs a lock.
+    fn lock(
+        &mut self,
+        rows: &[RowAddress],
+    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send {
+        RowRepository::find(self, rows)
     }
 
     fn lock_ids(

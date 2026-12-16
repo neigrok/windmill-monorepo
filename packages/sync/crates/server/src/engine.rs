@@ -14,9 +14,9 @@ use crate::ports::publisher::Publisher;
 use crate::ports::store::Store;
 
 // The engine of one process: its store, bound product, one clock, entropy, gates and blocking runtime.
-pub struct Engine<S, R, C, E, P, Rt> {
+pub struct Engine<S, R, C, I, E, P, Rt> {
     store: S,
-    binding: Binding<R, C, E, P>,
+    binding: Binding<R, C, I, E, P>,
     publisher: Arc<dyn Publisher>,
     runtime: Rt,
     clock: EngineClock,
@@ -25,11 +25,11 @@ pub struct Engine<S, R, C, E, P, Rt> {
     bounds: Bounds,
 }
 
-impl<S: Store, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt> {
+impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
     // The store and the binding hold one load of the registry, which names the types of both.
     pub fn new(
         store: S,
-        binding: Binding<R, C, E, P>,
+        binding: Binding<R, C, I, E, P>,
         clock: EngineClock,
         gates: Gates,
         entropy: Arc<dyn Entropy>,
@@ -64,7 +64,7 @@ impl<S: Store, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt> {
         &self.store
     }
 
-    pub fn binding(&self) -> &Binding<R, C, E, P> {
+    pub fn binding(&self) -> &Binding<R, C, I, E, P> {
         &self.binding
     }
 

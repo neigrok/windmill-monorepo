@@ -85,13 +85,13 @@ bool GymDoor::recordTaken(sync::SyncTxn& txn, const UserId& user, const std::str
   const auto& def = *impl_->catalog->registry().type(type);
   const std::vector<sync::RecordId> ids{sync::RecordId(id)};
   auto& store = impl_->catalog->store(type);
-  if (!store.lock(txn, scope, ids).empty() || !store.elsewhere(txn, scope, ids).empty()) return true;
+  if (!store.rows(txn, scope, ids, sync::RowLock::update).empty() || !store.elsewhere(txn, scope, ids).empty()) return true;
   return !impl_->store.spentIn(txn, scope, def, ids).empty() || !impl_->store.spentElsewhere(txn, scope, def, ids).empty();
 }
 
 std::optional<sync::Row> GymDoor::locked(sync::SyncTxn& txn, const UserId& user, const std::string& type, const std::string& id) {
   const sync::RecordId record(id);
-  auto rows = impl_->catalog->store(type).lock(txn, sync::ScopeKey::product(user, "gym"), {record});
+  auto rows = impl_->catalog->store(type).rows(txn, sync::ScopeKey::product(user, "gym"), {record}, sync::RowLock::update);
   const auto row = rows.find(record.key());
   if (row == rows.end()) return std::nullopt;
   return std::move(row->second);
@@ -121,7 +121,7 @@ Json::Value GymDoor::execute(const UserId& user, const Builder& builder, const s
           if (def.identity != sync::Identity::minted && def.identity != sync::Identity::derived) continue;
           if (d.isMember("life") && d["life"][0] == "alive") continue;
           const sync::RecordId id(d["id"]);
-          auto rows = impl_->catalog->store(def.name).lock(txn, scope, {id});
+          auto rows = impl_->catalog->store(def.name).rows(txn, scope, {id}, sync::RowLock::update);
           if (rows.empty()) rows = impl_->store.spentIn(txn, scope, def, {id});
           const auto row = rows.find(id.key());
           if (row != rows.end() && row->second.lattice.born) d["born"] = toString(*row->second.lattice.born);

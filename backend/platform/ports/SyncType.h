@@ -30,8 +30,9 @@ public:
   virtual ~TypeStore() = default;
 
   virtual const TypeDef& def() const = 0;
-  // Step 5: this scope's typed rows among `ids`, FOR UPDATE, by id key.
-  virtual std::map<std::string, Row> lock(SyncTxn&, const ScopeKey& scope, const std::vector<RecordId>& ids) = 0;
+  // This scope's typed rows among `ids` in `lock`'s mode, by id key: update at step 5, none for what an inverse's
+  // evidence names (§6.4).
+  virtual std::map<std::string, Row> rows(SyncTxn&, const ScopeKey& scope, const std::vector<RecordId>& ids, RowLock lock) = 0;
   // A global id space: which of `ids` a typed row of another scope holds.
   virtual std::set<std::string> elsewhere(SyncTxn&, const ScopeKey& scope, const std::vector<RecordId>& ids) = 0;
   // Step 13: each row exactly as given (a missing `after` deletes it), and the superseded text heads the
@@ -130,7 +131,8 @@ struct CommandCtx {
   SyncReader& read;
   SyncTxn& txn;
   const Json::Value& rawArgs;
-  const std::string& epoch;  // the server's epoch, which a restore and an inverse command's evidence name
+  const std::string& epoch;  // the server's epoch, which a restore names
+  std::optional<std::string> brokenEvidence;  // at step 8, the first condition an inverse command's evidence breaks
 };
 
 // Deltas a command writes into another owned live scope, or one this intent creates.

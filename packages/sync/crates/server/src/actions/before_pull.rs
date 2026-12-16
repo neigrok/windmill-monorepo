@@ -8,17 +8,19 @@ use crate::engine::Engine;
 use crate::errors::CallError;
 use crate::ports::before_pull::BeforePull;
 use crate::ports::call::{FixedIntent, InOrder};
+use crate::ports::inverse::Inverses;
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
 use crate::ports::store::Store;
 
 // engine.md §6.7: the command called with no arguments, as any call of the server's is, with no request
 // to replay: the next pull runs it again.
-impl<S, R, C, E, P, Rt> BeforePull for Engine<S, R, C, E, P, Rt>
+impl<S, R, C, I, E, P, Rt> BeforePull for Engine<S, R, C, I, E, P, Rt>
 where
     S: Store,
     R: Rules<S::Write>,
     C: Commands<S::Write>,
+    I: Inverses<S::Write>,
     E: Elsewhere<S::Write>,
     P: Projection<S::Write>,
     Rt: Runtime,

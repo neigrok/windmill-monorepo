@@ -20,25 +20,28 @@ use sync_core::record::{Born, Lattices, Life, LifeState, ObjectMembers, Part, Re
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Serial};
 use sync_core::stamp::{ServerStamp, Stamp};
+use sync_core::versions::Slot;
 
 use crate::errors::{BindingError, RuleError, StoreFault};
 use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored};
 
 // A product plugged into the engine, each part generic over the transaction the product stores in.
-pub struct Binding<R, C, E, P> {
+pub struct Binding<R, C, I, E, P> {
     registry: Arc<Registry>,
     rules: R,
     commands: C,
+    inverses: I,
     elsewhere: E,
     projection: P,
     revisions_kept: RevisionsKept,
 }
 
-impl<R, C, E, P> Binding<R, C, E, P> {
+impl<R, C, I, E, P> Binding<R, C, I, E, P> {
     pub fn new(
         registry: Arc<Registry>,
         rules: R,
         commands: C,
+        inverses: I,
         elsewhere: E,
         projection: P,
         revisions_kept: RevisionsKept,
@@ -47,6 +50,7 @@ impl<R, C, E, P> Binding<R, C, E, P> {
             registry,
             rules,
             commands,
+            inverses,
             elsewhere,
             projection,
             revisions_kept,
@@ -63,6 +67,10 @@ impl<R, C, E, P> Binding<R, C, E, P> {
 
     pub fn commands(&self) -> &C {
         &self.commands
+    }
+
+    pub fn inverses(&self) -> &I {
+        &self.inverses
     }
 
     pub fn elsewhere(&self) -> &E {
@@ -221,14 +229,17 @@ pub trait Projection<T>: Send + Sync {
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
-// A product's commands as one enum, so a dispatch is an exhaustive match.
+// A product's commands as one enum, so a dispatch is an exhaustive match: those its `Commands` run, or
+// those its `Inverses` answer.
 pub trait ProductCommand: Copy + Debug + Send + Sync + 'static {
     const ALL: &'static [Self];
+    const INVERSE: bool;
 
     fn name(self) -> &'static str;
 }
 
-// The registry's own-product command ids resolved to the product's commands when it binds.
+// The registry's product commands of one port, its ids resolved to the product's enum when that part of
+// the binding is built.
 #[derive(Debug)]
 pub struct CommandTable<K> {
     commands: BTreeMap<CommandId, K>,
@@ -237,25 +248,25 @@ pub struct CommandTable<K> {
 impl<K: ProductCommand> CommandTable<K> {
     pub fn new(registry: &Registry) -> Result<Self, BindingError> {
         let mut commands = BTreeMap::new();
-        for declared in registry.commands().iter().filter(|declared| declared.engine().is_none()) {
-            let command = K::ALL.iter().find(|command| command.name() == declared.name());
-            let Some(command) = command else {
+        let products = registry.commands().iter().filter(|declared| declared.engine().is_none());
+        for declared in products.filter(|declared| declared.inverse() == K::INVERSE) {
+            let Some(command) = K::ALL.iter().find(|command| command.name() == declared.name())
+            else {
                 return Err(BindingError::UnboundCommand(declared.name().into()));
             };
             commands.insert(declared.id(), *command);
         }
 
-        let undeclared = K::ALL
-            .iter()
-            .find(|command| !commands.values().any(|bound| bound.name() == command.name()));
-        if let Some(command) = undeclared {
-            return Err(BindingError::UndeclaredCommand(command.name().into()));
+        let bound: BTreeSet<&str> = commands.values().map(|command| command.name()).collect();
+        let mut named = K::ALL.iter().map(|command| command.name());
+        if let Some(undeclared) = named.find(|name| !bound.contains(name)) {
+            return Err(BindingError::UndeclaredCommand(undeclared.into()));
         }
 
         Ok(Self { commands })
     }
 
-    // The product's command for an id; an engine command's id answers none.
+    // The product's command for an id; one of the engine's or of the other port answers none.
     pub fn command(&self, id: CommandId) -> Option<K> {
         self.commands.get(&id).copied()
     }
@@ -351,7 +362,8 @@ impl Guard {
     }
 }
 
-// An intent as a product sees it: scope, caller, origin, time, epoch, parsed deltas and guards.
+// An intent as a product sees it: scope, caller, origin, time, epoch, parsed deltas and guards, and the
+// slots its restore may write, whose reach its rules declare as they do the deltas'.
 #[derive(Clone, Copy, Debug)]
 pub struct IntentView<'i> {
     scope: &'i ScopeKey,
@@ -361,6 +373,7 @@ pub struct IntentView<'i> {
     epoch: &'i Epoch,
     deltas: &'i [IntentDelta],
     guards: &'i [Guard],
+    restorable_slots: &'i [(RecordKey, Slot)],
 }
 
 impl<'i> IntentView<'i> {
@@ -381,6 +394,14 @@ impl<'i> IntentView<'i> {
             epoch,
             deltas,
             guards,
+            restorable_slots: &[],
+        }
+    }
+
+    pub fn with_restorable_slots(self, restorable_slots: &'i [(RecordKey, Slot)]) -> Self {
+        Self {
+            restorable_slots,
+            ..self
         }
     }
 
@@ -410,6 +431,12 @@ impl<'i> IntentView<'i> {
 
     pub fn guards(&self) -> &'i [Guard] {
         self.guards
+    }
+
+    // What a restore writes where its conditions hold, a whole record being its life: the slots to declare
+    // scopes for. Which of them it wrote is for the joined changes to say.
+    pub fn restorable_slots(&self) -> &'i [(RecordKey, Slot)] {
+        self.restorable_slots
     }
 }
 
@@ -578,14 +605,10 @@ impl Stamped<LifeState> {
         let Some([state, stamp]) = life.as_array() else {
             return Err(RecordError::new("", RecordFault::NotALife(life.clone())));
         };
-        let named = [LifeState::Alive, LifeState::Dead]
-            .into_iter()
-            .find(|named| state.as_str() == Some(named.name()));
-        let Some(named) = named else {
-            let fault = RecordFault::NotALifeState(state.clone());
-            return Err(RecordError::new("", fault));
-        };
-        Ok(Self::new(named, WriteStamp::decode(stamp)?))
+        Ok(Self::new(
+            LifeState::decode(state)?,
+            WriteStamp::decode(stamp)?,
+        ))
     }
 
     pub fn to_json(&self) -> Json {
@@ -899,6 +922,32 @@ impl CommandDelta {
             delta,
             replacements: BTreeMap::new(),
         }
+    }
+
+    pub fn with_life(self, state: LifeState, stamp: WriteStamp) -> Self {
+        Self {
+            delta: self.delta.with_life(state, stamp),
+            ..self
+        }
+    }
+
+    pub fn with_register(
+        self,
+        field: &FieldDecl,
+        value: Json,
+        stamp: WriteStamp,
+    ) -> Result<Self, RecordError> {
+        Ok(Self {
+            delta: self.delta.with_register(field, value, stamp)?,
+            ..self
+        })
+    }
+
+    // A merge into one of the delta's own text fields, in place of any replacement it held there.
+    pub fn with_text(mut self, field: &FieldDecl, write: TextWrite) -> Result<Self, RecordError> {
+        self.delta = self.delta.with_text(field, write)?;
+        self.replacements.remove(&field.id());
+        Ok(self)
     }
 
     // A replacement of one of the delta's own text fields, in place of any write it merged there.
@@ -1227,6 +1276,7 @@ mod tests {
         let command_delta =
             CommandDelta::new(delta.clone()).with_replacement(memo, replacement.clone()).unwrap();
 
+        let merged = command_delta.clone().with_text(memo, write.clone()).unwrap();
         let memo_value = Json::String("Big memo".into());
         let title_value = Json::String("Big task".into());
         let refusals = [
@@ -1243,6 +1293,7 @@ mod tests {
             delta.registers(),
             &BTreeMap::from([(done.id(), Stamped::new(Json::Bool(true), carried))])
         );
+        assert_eq!(merged, CommandDelta::new(delta.clone()));
         assert_eq!(delta.texts(), &BTreeMap::from([(memo.id(), write)]));
         assert_eq!(command_delta.delta().texts(), &BTreeMap::new());
         assert_eq!(

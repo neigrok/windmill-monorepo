@@ -4,7 +4,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 use sync_server::ports::product::{Binding, RevisionsKept};
 
-use crate::commands::dispatch::ProbeCommands;
+use crate::commands::dispatch::{ProbeCommands, ProbeInverses};
 use crate::elsewhere::ProbeElsewhere;
 use crate::errors::ProbeError;
 use crate::projection::ProbeProjection;
@@ -12,7 +12,7 @@ use crate::rules::ProbeRules;
 
 // The probe product bound to the engine, under the corpus's probe registry.
 pub struct ProbeBinding {
-    binding: Binding<ProbeRules, ProbeCommands, ProbeElsewhere, ProbeProjection>,
+    binding: Binding<ProbeRules, ProbeCommands, ProbeInverses, ProbeElsewhere, ProbeProjection>,
 }
 
 impl ProbeBinding {
@@ -22,14 +22,16 @@ impl ProbeBinding {
     pub fn new() -> Result<Self, ProbeError> {
         let document = Json::parse(Self::REGISTRY).map_err(ProbeError::NotJson)?;
         let registry = Registry::load(&document).map_err(ProbeError::Refused)?;
-        let commands = ProbeCommands::new(&registry)?;
         let rules = ProbeRules::new(&registry)?;
+        let commands = ProbeCommands::new(&registry)?;
+        let inverses = ProbeInverses::new(&registry)?;
         let projection = ProbeProjection::new(&registry)?;
 
         let binding = Binding::new(
             Arc::new(registry),
             rules,
             commands,
+            inverses,
             ProbeElsewhere::new(),
             projection,
             Self::REVISIONS_KEPT,
@@ -37,7 +39,9 @@ impl ProbeBinding {
         Ok(Self { binding })
     }
 
-    pub fn binding(&self) -> &Binding<ProbeRules, ProbeCommands, ProbeElsewhere, ProbeProjection> {
+    pub fn binding(
+        &self,
+    ) -> &Binding<ProbeRules, ProbeCommands, ProbeInverses, ProbeElsewhere, ProbeProjection> {
         &self.binding
     }
 
@@ -47,7 +51,7 @@ impl ProbeBinding {
 
     pub fn into_binding(
         self,
-    ) -> Binding<ProbeRules, ProbeCommands, ProbeElsewhere, ProbeProjection> {
+    ) -> Binding<ProbeRules, ProbeCommands, ProbeInverses, ProbeElsewhere, ProbeProjection> {
         self.binding
     }
 }

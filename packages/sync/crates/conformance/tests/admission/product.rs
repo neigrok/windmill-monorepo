@@ -11,7 +11,7 @@ use sync_core::seq::{IntentNumber, Seq};
 use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeCommands;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
@@ -21,10 +21,11 @@ use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::errors::{
     AdmitError, BindingError, FaultCause, FaultCount, RuleError, StoreFault,
 };
+use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed, Declared,
     Effects, Elsewhere, IntentView, Locked, Origin, Projection, Replay, RevisionsKept, Rules,
-    ServerDelta, WriteStamp,
+    ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Epoch;
@@ -159,6 +160,7 @@ fn the_product_sees_the_scopes_an_admission_created_and_its_ids_held_elsewhere_s
         Arc::clone(&registry),
         ProbeRules::new(&registry).unwrap(),
         ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
         HeldElsewhere::new(vec![held_elsewhere]),
         CreatedScopes::new(Arc::clone(&created_scopes)),
         RevisionsKept::Latest(1),
@@ -262,6 +264,7 @@ fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_a
             Some(created_tree.clone()),
         ),
         ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
@@ -322,6 +325,7 @@ fn a_product_reaching_past_what_its_intent_declared_is_a_fault_naming_the_scope(
             Arc::clone(&registry),
             rules,
             ProbeCommands::new(&registry).unwrap(),
+            ProbeInverses::new(&registry).unwrap(),
             ProbeElsewhere::new(),
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
@@ -395,6 +399,7 @@ fn a_rule_building_a_delta_under_another_load_of_the_registry_is_a_fault_naming_
             Some(johns_tree.clone()),
         ),
         ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
@@ -467,6 +472,7 @@ fn a_command_finds_an_id_the_product_holds_elsewhere_taken_before_its_writes_are
         Arc::clone(&registry),
         ProbeRules::new(&registry).unwrap(),
         ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
         HeldElsewhere::new(held_elsewhere.to_vec()),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
@@ -511,6 +517,7 @@ fn the_deltas_a_command_and_a_check_generate_share_one_bound() {
             Arc::clone(&registry),
             ScriptedRules::new(&registry, &[], &[], Some(parent.clone())),
             ProbeCommands::new(&registry).unwrap(),
+            ProbeInverses::new(&registry).unwrap(),
             ProbeElsewhere::new(),
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
@@ -596,6 +603,7 @@ fn a_command_tells_a_call_sent_again_by_its_arguments_as_sent_while_it_writes_th
         RunOnce {
             ran: Mutex::new(None),
         },
+        ProbeInverses::new(&registry).unwrap(),
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
@@ -631,10 +639,32 @@ fn a_command_tells_a_call_sent_again_by_its_arguments_as_sent_while_it_writes_th
     );
 }
 
-// Commands that answer every call as a replay, one that titles a tree it declares.
+// A product that titles a tree it declares: a command by answering every call as a replay, an inverse by
+// what it undoes.
 struct Retitling {
     registry: Arc<Registry>,
     tree: ScopeKey,
+}
+
+impl Retitling {
+    fn titled(&self) -> Effects<CommandDelta> {
+        let meta = self.registry.type_decl("meta").unwrap();
+        let title = Json::String("Big plan".into());
+        let titled = ServerDelta::new(Arc::clone(meta), RecordId::named("meta"));
+        let titled =
+            titled.with_register(meta.field("title").unwrap(), title, WriteStamp::Minted).unwrap();
+
+        let mut effects = Effects::new();
+        effects.push(self.tree.clone(), CommandDelta::new(titled));
+        effects
+    }
+
+    // What its call wrote, as the caller's write map names it.
+    fn write(&self) -> Vec<WriteEntry> {
+        let meta = self.registry.type_decl("meta").unwrap();
+        let written = WriteEntry::new(Arc::clone(meta), RecordId::named("meta"));
+        vec![written.with_field(meta.field("title").unwrap(), WriteStamp::Minted).unwrap()]
+    }
 }
 
 impl<T: Send> Commands<T> for Retitling {
@@ -643,16 +673,8 @@ impl<T: Send> Commands<T> for Retitling {
         _call: &CommandCall<'_>,
         _locked: &mut L,
     ) -> Result<Option<Replay>, RuleError> {
-        let meta = self.registry.type_decl("meta").unwrap();
-        let title = Json::String("Big plan".into());
-        let titled = ServerDelta::new(Arc::clone(meta), RecordId::named("meta"));
-        let titled =
-            titled.with_register(meta.field("title").unwrap(), title, WriteStamp::Minted)?;
-
-        let mut effects = Effects::new();
-        effects.push(self.tree.clone(), CommandDelta::new(titled));
         let declared = Declared::new(BTreeSet::from([self.tree.clone()]));
-        let outcome = CommandOutcome::new(effects, Vec::new(), None);
+        let outcome = CommandOutcome::new(self.titled(), self.write(), None);
         Ok(Some(Replay::new(declared, outcome)))
     }
 
@@ -673,19 +695,46 @@ impl<T: Send> Commands<T> for Retitling {
     }
 }
 
+impl<T: Send> Inverses<T> for Retitling {
+    async fn declare<L: Locked<T>>(
+        &self,
+        _call: &InverseCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        Ok(Declared::new(BTreeSet::from([self.tree.clone()])))
+    }
+
+    fn proves(&self, _call: &InverseCall<'_>) -> bool {
+        true
+    }
+
+    async fn undo<L: Locked<T>>(
+        &self,
+        _call: &InverseCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Undo, RuleError> {
+        Ok(Undo::Applied {
+            effects: self.titled(),
+            write: self.write(),
+        })
+    }
+}
+
 #[test]
-fn a_replay_of_a_command_or_an_inverse_writes_the_deltas_it_answers() {
+fn a_replay_of_a_command_and_an_inverse_write_the_deltas_and_the_write_map_they_answer() {
     let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
     let john = AccountId::new("John Doe").unwrap();
     let tree = ScopeKey::tree(&TreeId::new("b_00000004").unwrap());
-    let title_after = |cmd: &str| {
+    let retitling = || Retitling {
+        registry: Arc::clone(&registry),
+        tree: tree.clone(),
+    };
+    let written_by = |cmd: &str| {
         let binding = Binding::new(
             Arc::clone(&registry),
             ProbeRules::new(&registry).unwrap(),
-            Retitling {
-                registry: Arc::clone(&registry),
-                tree: tree.clone(),
-            },
+            retitling(),
+            retitling(),
             ProbeElsewhere::new(),
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
@@ -702,7 +751,8 @@ fn a_replay_of_a_command_or_an_inverse_writes_the_deltas_it_answers() {
         let intent = format!(r#"{{"scope": "self/probe", "cmd": {cmd}}}"#);
         let intent = Json::parse(intent.as_bytes()).unwrap();
         let admitted = finished(engine.admit(&john, &Origin::Server { request: None }, &intent));
-        assert!(!admitted.unwrap().is_refused());
+        let admitted = admitted.unwrap().to_json();
+        let write_map = Canonical::new(admitted.get("write").unwrap()).as_str().to_string();
 
         let dumped = Json::parse(engine.dumped().unwrap().as_bytes()).unwrap();
         let rows = dumped.get("rows").and_then(|rows| rows.get("tree:b_00000004")).unwrap();
@@ -712,16 +762,22 @@ fn a_replay_of_a_command_or_an_inverse_writes_the_deltas_it_answers() {
             .iter()
             .find(|row| row.get("t").and_then(Json::as_str) == Some("meta"));
         let title = meta.and_then(|row| row.get("f")).and_then(|fields| fields.get("title"));
-        Canonical::new(title.unwrap()).as_str().to_string()
+        (
+            Canonical::new(title.unwrap()).as_str().to_string(),
+            write_map,
+        )
     };
 
-    let command = title_after(
+    let command = written_by(
         r#"{"name": "probe.sprout", "args": {"board": "b_00000004", "tag": "oak", "child": "b_0000000d"}}"#,
     );
-    let inverse = title_after(
-        r#"{"name": "probe.unbranch", "args": {"input": {"parent": "b_00000004", "child": "b_00000004", "title": "Plan"}}}"#,
+    let inverse = written_by(
+        r#"{"name": "probe.unbranch", "args": {"input": {"parent": "b_00000004", "child": "b_00000004", "title": "Plan"},
+            "evidence": {"expectedEpoch": "ep-1", "ownedFields": [], "unchangedCreatedRecords": [], "unchangedCreatedScopes": []}}}"#,
     );
 
-    let titled = r#"["Big plan","1000000:0:srv"]"#;
-    assert_eq!([command.as_str(), inverse.as_str()], [titled, titled]);
+    let title = r#"["Big plan","1000000:0:srv"]"#.to_string();
+    let write_map = r#"[{"f":{"title":"1000000:0:srv"},"id":"meta","t":"meta"}]"#.to_string();
+    let titled = (title, write_map);
+    assert_eq!([&command, &inverse], [&titled, &titled]);
 }

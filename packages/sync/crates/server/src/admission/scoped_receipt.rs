@@ -4,10 +4,9 @@ use sync_core::id::{AccountId, RecordKey, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
-use sync_core::record::{Born, Life, Record};
 use sync_core::row::Row;
 use sync_core::seq::Seq;
-use sync_core::stamp::Stamp;
+use sync_core::versions::SlotVersion;
 
 use crate::admission::apply::Applied;
 use crate::admission::bounds::Bounds;
@@ -40,15 +39,6 @@ pub struct RowReceipt {
     before_row_seq: Option<Seq>,
     row_seq: Seq,
     slots: Vec<SlotVersion>,
-}
-
-// A slot of a record with its version: a born, a life or a field by its stamp, a text by its rev.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SlotVersion {
-    Born(Stamp),
-    Life(Stamp),
-    Field(Box<str>, Stamp),
-    Text(Box<str>, Seq),
 }
 
 impl ScopedReceipt {
@@ -203,108 +193,5 @@ impl RowReceipt {
             (Box::from("slots"), Json::Array(slots)),
         ]);
         Json::Object(Object::new(members))
-    }
-}
-
-impl SlotVersion {
-    // The slots `after` holds otherwise than `before`: born, life, then fields, then texts, by name.
-    pub fn changed(before: Option<&Record>, after: &Record) -> Vec<Self> {
-        let lattices = after.lattices();
-        let before_lattices = before.map(Record::lattices);
-
-        let born = lattices.born();
-        let born = born.filter(|born| before_lattices.and_then(|held| held.born()) != Some(*born));
-        let life = lattices.life();
-        let life = life.filter(|life| before_lattices.and_then(|held| held.life()) != Some(*life));
-
-        let fields = lattices.registers().filter(|(field, register)| {
-            before_lattices.and_then(|held| held.register(field)) != Some(*register)
-        });
-        let texts = after
-            .texts()
-            .filter(|(field, text)| before.and_then(|held| held.text(field)) != Some(*text));
-
-        let born = born.copied().map(Born::stamp).map(Self::Born);
-        let life = life.map(Life::stamp).map(Self::Life);
-        let fields =
-            fields.map(|(field, register)| Self::Field(field.name().into(), register.stamp()));
-        let texts = texts.map(|(field, text)| Self::Text(field.name().into(), text.rev()));
-        born.into_iter().chain(life).chain(fields).chain(texts).collect()
-    }
-
-    // `{slot: {kind, name?}, version: {kind: 'stamp', stamp} | {kind: 'text', revision}}`.
-    pub fn to_json(&self) -> Json {
-        let (kind, name) = match self {
-            Self::Born(_) => ("born", None),
-            Self::Life(_) => ("life", None),
-            Self::Field(name, _) => ("field", Some(name)),
-            Self::Text(name, _) => ("text", Some(name)),
-        };
-        let mut slot = BTreeMap::from([(Box::from("kind"), Json::String(kind.into()))]);
-        if let Some(name) = name {
-            slot.insert(Box::from("name"), Json::String(name.clone()));
-        }
-
-        let version = match self {
-            Self::Born(stamp) | Self::Life(stamp) | Self::Field(_, stamp) => BTreeMap::from([
-                (Box::from("kind"), Json::String("stamp".into())),
-                (Box::from("stamp"), stamp.to_json()),
-            ]),
-            Self::Text(_, rev) => BTreeMap::from([
-                (Box::from("kind"), Json::String("text".into())),
-                (
-                    Box::from("revision"),
-                    Json::Number(Number::count(rev.get())),
-                ),
-            ]),
-        };
-
-        let members = BTreeMap::from([
-            (Box::from("slot"), Json::Object(Object::new(slot))),
-            (Box::from("version"), Json::Object(Object::new(version))),
-        ]);
-        Json::Object(Object::new(members))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use sync_core::declarations::registry::Registry;
-
-    use super::*;
-
-    #[test]
-    fn a_changed_row_names_the_slots_it_holds_otherwise_than_before_and_every_slot_when_new() {
-        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
-        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
-        let mark = |done: &str, memo: u64| {
-            let row = format!(
-                r#"{{"t": "mark", "id": "oak", "f": {{"done": [true, "{done}"]}},
-                    "x": {{"memo": {{"text": "Big memo", "rev": {memo}, "merged": false}}}}, "seq": 5, "rc": 1000, "ru": 1000}}"#
-            );
-            Row::decode(&registry, &Json::parse(row.as_bytes()).unwrap()).unwrap()
-        };
-        let before = mark("1000:0:r_aaaaaaaaaaaa", 1);
-        let ticked = mark("2000:0:r_aaaaaaaaaaaa", 1);
-        let rewritten = mark("1000:0:r_aaaaaaaaaaaa", 5);
-
-        let slots = [
-            SlotVersion::changed(None, before.record()),
-            SlotVersion::changed(Some(before.record()), before.record()),
-            SlotVersion::changed(Some(before.record()), ticked.record()),
-            SlotVersion::changed(Some(before.record()), rewritten.record()),
-        ];
-
-        let done = |stamp: &str| SlotVersion::Field("done".into(), Stamp::parse(stamp).unwrap());
-        let memo = |rev: u64| SlotVersion::Text("memo".into(), Seq::new(rev).unwrap());
-        assert_eq!(
-            slots,
-            [
-                vec![done("1000:0:r_aaaaaaaaaaaa"), memo(1)],
-                Vec::new(),
-                vec![done("2000:0:r_aaaaaaaaaaaa")],
-                vec![memo(5)],
-            ]
-        );
     }
 }

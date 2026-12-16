@@ -177,6 +177,31 @@ extension ServerState {
     }
   }
 
+  // The trees `account` cannot read, each with all it holds, taken out of this state for `putBack` to return. No tree
+  // holds a global id, and the record that governs one stays in its product's scope.
+  mutating func takeUnreadableTrees(as account: String, registry: Registry) -> ServerState {
+    var taken = ServerState(epoch: epoch)
+    let unreadable = scopes.filter { scope, record in
+      guard case .tree = scope.kind, !record.owner.isSameID(as: account) else { return false }
+      return !canRead(scope, as: account, registry: registry)
+    }
+    for (scope, record) in unreadable {
+      scopes[scope] = nil
+      taken.scopes[scope] = record
+      taken.rows[scope] = rows.removeValue(forKey: scope)
+      taken.spent[scope] = spent.removeValue(forKey: scope)
+      taken.revisions[scope] = revisions.removeValue(forKey: scope)
+    }
+    return taken
+  }
+
+  mutating func putBack(_ taken: ServerState) {
+    scopes.merge(taken.scopes) { $1 }
+    rows.merge(taken.rows) { $1 }
+    spent.merge(taken.spent) { $1 }
+    revisions.merge(taken.revisions) { $1 }
+  }
+
   // D-4: a tree is open to every reader while a server-written field of its singleton holds an `opens` value.
   func isOpen(tree: String, registry: Registry) -> Bool {
     let meta = rows[ScopeKey(.tree(tree))] ?? [:]

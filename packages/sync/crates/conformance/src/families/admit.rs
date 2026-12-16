@@ -16,7 +16,7 @@ use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::ServerState;
 use sync_memory::store::MemoryStore;
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeCommands;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
@@ -33,7 +33,7 @@ use sync_server::runtimes::InlineRuntime;
 
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::CorpusError;
-use crate::families::effect_plan::{EffectPlan, PlannedCommands, PlannedRules};
+use crate::families::effect_plan::{EffectPlan, PlannedCommands, PlannedInverses, PlannedRules};
 use crate::names::EntryName;
 
 // `admit/*.json`: the vector's intent admitted over its seeded memory store, as `{result, state}`.
@@ -137,6 +137,9 @@ impl<'v> AdmitVector<'v> {
         let commands = ProbeCommands::new(&registry);
         let commands =
             commands.map_err(|_| file.malformed(vector, "the probe's commands do not bind"))?;
+        let inverses = ProbeInverses::new(&registry);
+        let inverses =
+            inverses.map_err(|_| file.malformed(vector, "the probe's inverses do not bind"))?;
         let plan = EffectPlan::new(self.plan, &registry);
         let plan = plan.map_err(|reason| file.malformed(vector, reason))?;
         let plan = Arc::new(plan);
@@ -146,7 +149,8 @@ impl<'v> AdmitVector<'v> {
         let binding = Binding::new(
             Arc::clone(&registry),
             PlannedRules::new(rules, Arc::clone(&plan)),
-            PlannedCommands::new(commands, plan),
+            PlannedCommands::new(commands, Arc::clone(&plan)),
+            PlannedInverses::new(inverses, plan),
             ProbeElsewhere::new(),
             projection,
             ProbeBinding::REVISIONS_KEPT,

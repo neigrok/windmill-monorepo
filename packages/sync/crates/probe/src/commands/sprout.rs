@@ -48,7 +48,7 @@ impl<T: ProbeTables> Commands<T> for SproutBoard {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<Option<Replay>, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let step = Canonical::new(&Self::step(&args)?);
         let scope = locked.own_scope();
 
@@ -80,7 +80,7 @@ impl<T: ProbeTables> Commands<T> for SproutBoard {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let step = Self::step(&args)?;
         let child = args.id("child")?;
         let scope = locked.own_scope();

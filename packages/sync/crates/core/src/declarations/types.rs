@@ -352,6 +352,12 @@ impl TypeDecl {
         self.dead_rows
     }
 
+    // Whether a write may bring a dead record back: a keyed one, or one of a type declared revivable.
+    pub fn may_return(&self) -> bool {
+        let keyed = self.identity.kind() == IdentityKind::Keyed;
+        self.life && (keyed || self.revivable)
+    }
+
     pub fn revivable(&self) -> bool {
         self.revivable
     }

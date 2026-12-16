@@ -4,7 +4,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sync_core::clock::EpochMs;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeCommands;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
@@ -25,6 +25,7 @@ struct Door {
             PgStore,
             ProbeRules,
             ProbeCommands,
+            ProbeInverses,
             ProbeElsewhere,
             ProbeProjection,
             TokioRuntime,

@@ -38,7 +38,7 @@ impl<T: ProbeTables> Commands<T> for AdoptTag {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<Option<Replay>, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let label = Canonical::new(&Json::String(args.text("label")?.into()));
         let scope = locked.own_scope();
 
@@ -71,7 +71,7 @@ impl<T: ProbeTables> Commands<T> for AdoptTag {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let label = Json::String(args.text("label")?.into());
         let called = args.id("tag")?;
         let scope = locked.own_scope();

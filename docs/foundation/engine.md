@@ -972,8 +972,9 @@ every lattice field, and its text and serial values equal the server's.
 - (d) An entry of another account's lineage is never adopted, and sign-out purges the confirmed
   cache (§7.10).
 - (e) Existence: for a principal without read access, an absent, private or dead scope answers
-  `not-found` identically on push, pull, live and every command that reads another scope, and a
-  `foreign` id answers `id-taken` without its state. (Creating a governing record under a global id
+  `not-found` identically on push, pull, live and every command that reads another scope, an inverse
+  reads each as an absent one, whose evidence no longer holds (§6.4), and a `foreign` id answers
+  `id-taken` without its state. (Creating a governing record under a global id
   reveals that the id is in use.)
 - (f) A tree opens to other readers only through its `opens` field, which is `server`-written
   (§2.4, §4.4).
@@ -1215,7 +1216,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
 6. **Identity.** Apply §4.3 to each delta, and §4.4's const and time rule against the locked
    row.
 7. **Guards.** A command's replay is determined first, by its replay rule (Appendix A) from the
-   locked rows and its stored arguments; a replay skips the guards. Otherwise each guard (D-19) must
+   locked rows and its stored arguments; a replay skips the guards, and an `inverse` has no replay
+   rule (§6.4). Otherwise each guard (D-19) must
    hold, else `stale` with detail `{t, id, field, current}`. A guard also holds when the stored
    register already carries the stamp this intent writes to it (a replay, for example after
    re-identify).
@@ -1231,8 +1233,13 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    an absent target it leaves as it is, which its receipt records as `beforeSeq: null, seq: null,
    rows: []` (§6.4), while any delta there still needs that governing create. A refusal before then
    tells an absent target tree from one the caller cannot read, which INV-7(e) allows: every target
-   tree is named by a global governing id, which may reveal that it is in use. A dead scope is never
-   recreated.
+   tree is named by a global governing id, which may reveal that it is in use. For an `inverse` a tree
+   its caller cannot read is an absent one from discovery on, so it is no refusal and no lock asks for
+   its row. The scopes its evidence names that its caller owns are locked `FOR SHARE` in this same pass.
+   Any other is read without a lock, so no write into it waits for a stranger. Its owner may change it
+   before the inverse commits, and the inverse, which writes nothing there, stands on what it read. Its
+   access is judged after its rows are read, so what its owner writes once it is closed is never told
+   (INV-7(e)). A dead scope is never recreated.
    Run the command once, normalize its local deltas and `into` into `Effects`, and load target
    records only after these locks. Generated deltas pass target registration, domain, writer,
    identity and life rules, then steps 5, 6 and 9. Generated text and text bases reject NUL.
@@ -1477,17 +1484,20 @@ type InverseDetail = { inverse: { outcomes: { index, s: 'applied' | 'skipped', c
   keyed type it brings back alive; version 14 declares them (§2.4). A `createdRecord` or `createRecord` type
   has life, governs no tree and is not whole-put; a footprint lists born, life, fields and texts in that
   order; a create's values, and a revival's, are objects of client `lww`, `fww`, `const` or `time` fields
-  (`f`) and client texts (`x`), on their domains.
+  (`f`) and client texts (`x`), on their domains. A `time` among them is clamped as an intent's own is
+  (§6.1 step 2).
   Anything else, an empty list included, is `invalid` at §6.1 step 2.
-- At step 8 each operation, in order, holds or skips by its own condition, read from the scope as stored
-  and as earlier operations of the command leave it. Another `expectedEpoch` skips every one
+- At step 8 each operation, in order, holds or skips by its own condition, read from the scope as stored:
+  what an earlier operation writes neither breaks nor meets a later one's, except that a `createRecord`
+  finds present a record an earlier operation writes. Another `expectedEpoch` skips every one
   `epoch-changed`. A `field` holds while the slot's version is `expected` (a stamp, or a text's revision),
   or, for `absent`, while the record of that birth exists with the slot unset; otherwise `version-changed`.
   A non-life slot of a dead record of a type neither keyed nor revivable skips `record-dead`. A
   `createdRecord` holds while the record is alive at `rowSeq` with exactly `footprint`; otherwise
   `record-changed`. A `createRecord` holds while the id is wholly absent, no spent id among it; otherwise
   `record-present`.
-- What holds becomes one server delta a record: a `field` writes `before` (a text by a replacement that
+- What holds becomes one server delta a record, in the order their first operations stand, a later write of
+  a register standing over an earlier one's: a `field` writes `before` (a text by a replacement that
   archives the head, §6.4 above), and a keyed record's revival its `values` with its life where the stored
   record is dead, since its death kept no field (§6.10 G1), while a record found alive keeps its own; a
   `createdRecord` writes the record's death, a `createRecord` the
@@ -1508,10 +1518,21 @@ type Evidence = { expectedEpoch: string,
 
 The product decides which evidence it needs and refuses `invalid` without it; its handler answers the same
 `InverseDetail` with one outcome, since its effect is all or nothing. A handler whose detail reports no such
-outcome is a technical contract fault, and the admission commits nothing. It holds while the epoch is the
-server's, every owned field is still at its version, every created record alive at its row sequence with
-its footprint, and every created scope at its seq; otherwise it skips `epoch-changed`, `version-changed`,
-`record-changed` or `scope-changed` and writes nothing. The probe's `probe.unbranch` undoes `probe.branch`.
+outcome is a technical contract fault, and the admission commits nothing. The evidence holds while the epoch
+is the server's, every owned field is still at its version, every created record alive at its row sequence
+with its footprint, and every created scope at its seq; otherwise the command skips `epoch-changed`,
+`version-changed`, `record-changed` or `scope-changed`, the first of them in that order, and writes nothing.
+
+The platform finds the scopes the evidence names itself and reads them as the caller may, each with the lock,
+or with none, that §6.1 step 8 gives it: a scope that is absent, dead, or not the caller's to read holds no
+row and no seq, so evidence there no longer holds, and the answer never tells which it was (INV-7(e)). A scope
+only the evidence names is read, not written: no write access is asked of it and the receipt does not name it.
+A target tree the caller cannot read is likewise an absent one for the whole admission: the receipt records it
+`beforeSeq: null, seq: null, rows: []`, and a delta there is `not-found`, as in any absent target.
+
+An inverse has no replay rule (§6.1 step 7). A push or call delivered again is answered from its stored
+result (§6.2, §6.3); the same inverse called anew meets what its first call changed, and refuses or skips.
+The probe's `probe.unbranch` undoes `probe.branch`.
 
 ### §6.5 Caps
 
@@ -3868,8 +3889,7 @@ Undo of a creation reads them to skip while any stands, so only a delete and a s
   (`progress`, `pointer`, `subtask`, `stepLink`, `stepNote`). A restored node life counts for *reach*, and a
   restored `visibility` for *Visibility*: Undo of a visibility is this generic restore.
 - **Product inverses** (replica origin, `scopedEffects`, `inverse: true`, §6.4). Evidence that does not name
-  what each lists → `invalid`; evidence that no longer holds, a row of a scope not declared or not alive
-  reading absent, skips whole.
+  what each lists → `invalid`; evidence that no longer holds, as the platform reads it (§6.4), skips whole.
   - `roadmap.undoCreateRoadmap {input: {tree}}` (`self/roadmap`, predicts `tree`): evidence proves the created
     record `tree` and the created scope `tree/<tree>`. A place → `not-a-root`; the owner's overlay of it past
     seq 0, or a step its death would kill → skipped `scope-changed`. Then `tree` dies, as a root dies.

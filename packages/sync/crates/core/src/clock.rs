@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use crate::errors::StampError;
 use crate::json::Json;
+use crate::limits::MAX_SKEW;
 use crate::number::Number;
 use crate::stamp::{Actor, ServerStamp, Stamp};
 
@@ -32,6 +33,33 @@ impl EpochMs {
     pub fn after(self, elapsed: Duration) -> Self {
         let elapsed = u64::try_from(elapsed.as_millis()).unwrap_or(Number::MAX_SAFE_COUNT);
         Self(self.0.saturating_add(elapsed).min(Number::MAX_SAFE_COUNT))
+    }
+}
+
+// How far past the server's now a client's stamp or time may read (§6.1 step 2, §10.4).
+#[derive(Clone, Copy, Debug)]
+pub struct SkewBound {
+    server_now: EpochMs,
+    last_ms: u64,
+}
+
+impl SkewBound {
+    pub fn new(server_now: EpochMs) -> Self {
+        let skew = u64::try_from(MAX_SKEW.as_millis()).unwrap_or(u64::MAX);
+        Self {
+            server_now,
+            last_ms: server_now.get().saturating_add(skew),
+        }
+    }
+
+    pub fn is_past(&self, ms: u64) -> bool {
+        ms > self.last_ms
+    }
+
+    // What a time past the bound is stored as, the server's now, and none for one within it.
+    pub fn clamped(&self, time: &Json) -> Option<Json> {
+        let is_late = EpochMs::parse(time).is_some_and(|at| self.is_past(at.get()));
+        is_late.then(|| Json::Number(Number::count(self.server_now.get())))
     }
 }
 

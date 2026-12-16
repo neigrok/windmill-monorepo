@@ -44,6 +44,12 @@ class RuleContext(val registry: Registry, val scope: ScopeKey, val origin: Inten
         val stored = state.rows[scope.text].orEmpty().filterKeys { it.type == type }.mapValues { Row(it.value) }
         return (stored + scopedJoins[scope].orEmpty().filterKeys { it.type == type }).toSortedMap().values.toList()
     }
+    // §6.4 the first condition a product inverse command's evidence breaks against the scopes as stored, or null: a scope that is not alive,
+    // or not the caller's to read, holds no row and no sequence (INV-7(e)).
+    fun evidenceSkip(evidence: Evidence): String? {
+        fun standing(ref: ScopeRef) = ScopeKey.resolve(ref, account)?.takeIf { state.scopes[it.text]?.state == "alive" && state.canRead(it, account, registry) }
+        return evidence.skip({ record -> standing(record.scope)?.let { state.idState(record.key, it, registry).row } }, { ref -> standing(ref)?.let { state.scopes.getValue(it.text).seq } }, state.epoch)
+    }
     fun canRead(tree: String) = state.access(ScopeKey("tree:$tree"), account, registry) in listOf("readable", "writable")
     fun rows(tree: String) = if (canRead(tree)) state.rows["tree:$tree"].orEmpty().toSortedMap().values.map(::Row) else emptyList()
     fun entry(table: String, id: String): Json? = product[table]?.get(scope.text)?.get(id)
@@ -149,8 +155,7 @@ class ProbeServerRules : ServerRules {
                 val evidence = command.evidence!!; val board = RecordKey("board", RecordID(child))
                 if (evidence.unchangedCreatedRecords.none { it.record == RecordAddress(c.scope.ref, board) } || evidence.unchangedCreatedScopes.none { it.scope == ScopeRef.tree(child) } ||
                     parent == child) throw Refusal("invalid")
-                val skip = evidence.skip({ record -> c.scopedRecord(record.key, ScopeKey.resolve(record.scope, c.account)!!) },
-                    { scope -> c.state.scopes[ScopeKey.resolve(scope, c.account)!!.text]?.seq }, c.state.epoch)
+                val skip = c.evidenceSkip(evidence)
                 if (skip != null) CommandOutcome(detail = InverseOutcome.detail(listOf(InverseOutcome(0, skip))), product = c.product)
                 else CommandOutcome(listOf(PlannedDelta.delete(board, c.record(board)?.lattice?.born)), detail = InverseOutcome.detail(listOf(InverseOutcome(0))), product = c.product,
                     into = if (evidence.ownedFields.none { it.target.scope == ScopeRef.tree(parent) && it.target.key.type == "meta" && it.target.slot.name == "title" }) emptyMap()

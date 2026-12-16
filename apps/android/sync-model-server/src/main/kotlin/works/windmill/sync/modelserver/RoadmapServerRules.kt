@@ -118,20 +118,12 @@ class RoadmapServerRules : ServerRules {
             product = context.product)
     }
 
-    // A product inverse's evidence against the declared scopes as stored: a row of a scope not declared or not alive reads absent, so evidence
-    // there no longer holds.
-    private fun evidenceSkip(context: RuleContext, evidence: Evidence): String? {
-        fun readable(key: ScopeKey?) = key != null && key in context.declared && context.state.scopes[key.text]?.state == "alive"
-        return evidence.skip({ address -> ScopeKey.resolve(address.scope, context.account).takeIf(::readable)?.let { context.storedIn(it, address.key.type, address.key.id.string!!) }?.let(::Row) },
-            { scope -> ScopeKey.resolve(scope, context.account)?.let { context.state.scopes[it.text]?.seq } }, context.state.epoch)
-    }
-
     // K-3: Undo of creating a roadmap. While its record, its tree scope and its owner's overlay of it are as the creation left them, and no step
     // elsewhere points at it, the roadmap dies as any root dies (§4's consequences): an Undo never deletes a step elsewhere.
     private fun undoCreateRoadmap(context: RuleContext, tree: String, evidence: Evidence): CommandOutcome {
         if (evidence.unchangedCreatedRecords.none { it.record == RecordAddress(ScopeRef.product("roadmap"), RecordKey("tree", RecordID(tree))) } ||
             evidence.unchangedCreatedScopes.none { it.scope == ScopeRef.tree(tree) }) throw Refusal("invalid")
-        evidenceSkip(context, evidence)?.let { return skipped(context, it) }
+        context.evidenceSkip(evidence)?.let { return skipped(context, it) }
         val record = context.storedIn(context.scope, "tree", tree)!!
         if (valueOf(record, "parent") != null) throw Refusal("not-a-root")
         if ((context.state.scopes[context.overlayOf(tree).text]?.seq ?: 0) > 0) return skipped(context, "scope-changed")
@@ -148,7 +140,7 @@ class RoadmapServerRules : ServerRules {
         if (evidence.ownedFields.none { it.target == branchOf(tree, step) } ||
             evidence.unchangedCreatedRecords.none { it.record == RecordAddress(ScopeRef.product("roadmap"), RecordKey("tree", RecordID(subtree))) } ||
             evidence.unchangedCreatedScopes.none { it.scope == ScopeRef.tree(subtree) }) throw Refusal("invalid")
-        evidenceSkip(context, evidence)?.let { return skipped(context, it) }
+        context.evidenceSkip(evidence)?.let { return skipped(context, it) }
         val record = context.storedIn(context.scope, "tree", subtree)
         if (valueOf(record, "parent") != Json.objectOf("tree" to Json.of(tree), "step" to Json.of(step))) throw Refusal("invalid")
         if ((context.state.scopes[context.overlayOf(subtree).text]?.seq ?: 0) > 0) return skipped(context, "scope-changed")
@@ -164,7 +156,7 @@ class RoadmapServerRules : ServerRules {
     // R-8 Redo: while the step's `branch` is still the one the Undo wrote, a new subtree under a fresh id, planted as createSubtree plants it.
     private fun redoCreateSubtree(context: RuleContext, tree: String, root: String, step: String, subtree: String, evidence: Evidence): CommandOutcome {
         if (evidence.ownedFields.none { it.target == branchOf(tree, step) }) throw Refusal("invalid")
-        evidenceSkip(context, evidence)?.let { return skipped(context, it) }
+        context.evidenceSkip(evidence)?.let { return skipped(context, it) }
         return plant(context, tree, root, step, subtree, context.storedIn(ScopeKey("tree:$tree"), "node", step)).copy(detail = InverseOutcome.detail(listOf(InverseOutcome(0))))
     }
 

@@ -1,5 +1,6 @@
 use sync_core::declarations::registry::Registry;
 use sync_server::errors::RuleError;
+use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     CommandCall, CommandOutcome, CommandTable, Commands, Declared, Locked, ProductCommand, Replay,
 };
@@ -18,7 +19,6 @@ use crate::tables::ProbeTables;
 // The probe's own commands; capture and restore are the engine's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProbeCommand {
-    Unbranch,
     Branch,
     Sprout,
     Adopt,
@@ -30,7 +30,6 @@ pub enum ProbeCommand {
 
 impl ProductCommand for ProbeCommand {
     const ALL: &'static [Self] = &[
-        Self::Unbranch,
         Self::Branch,
         Self::Sprout,
         Self::Adopt,
@@ -39,10 +38,10 @@ impl ProductCommand for ProbeCommand {
         Self::Copy,
         Self::Tick,
     ];
+    const INVERSE: bool = false;
 
     fn name(self) -> &'static str {
         match self {
-            Self::Unbranch => "probe.unbranch",
             Self::Branch => "probe.branch",
             Self::Sprout => "probe.sprout",
             Self::Adopt => "probe.adopt",
@@ -50,6 +49,23 @@ impl ProductCommand for ProbeCommand {
             Self::End => "probe.end",
             Self::Copy => "probe.copy",
             Self::Tick => "probe.tick",
+        }
+    }
+}
+
+// The commands that undo one of the probe's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeInverse {
+    Unbranch,
+}
+
+impl ProductCommand for ProbeInverse {
+    const ALL: &'static [Self] = &[Self::Unbranch];
+    const INVERSE: bool = true;
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Unbranch => "probe.unbranch",
         }
     }
 }
@@ -64,7 +80,6 @@ pub struct ProbeCommands {
     branch: BranchBoard,
     sprout: SproutBoard,
     adopt: AdoptTag,
-    unbranch: UnbranchBoard,
 }
 
 impl ProbeCommands {
@@ -78,14 +93,15 @@ impl ProbeCommands {
             branch: BranchBoard::new(registry)?,
             sprout: SproutBoard::new(registry)?,
             adopt: AdoptTag::new(registry)?,
-            unbranch: UnbranchBoard::new(),
         })
     }
 
     // Admission hands a product only the product's own commands.
     pub fn command(&self, call: &CommandCall<'_>) -> ProbeCommand {
         let Some(command) = self.table.command(call.command()) else {
-            unreachable!("admission runs the engine's own commands itself");
+            unreachable!(
+                "admission runs the engine's own commands itself, and asks an inverse as one"
+            );
         };
         command
     }
@@ -105,7 +121,6 @@ impl<T: ProbeTables> Commands<T> for ProbeCommands {
             ProbeCommand::Branch => self.branch.find_replay(call, locked).await,
             ProbeCommand::Sprout => self.sprout.find_replay(call, locked).await,
             ProbeCommand::Adopt => self.adopt.find_replay(call, locked).await,
-            ProbeCommand::Unbranch => self.unbranch.find_replay(call, locked).await,
         }
     }
 
@@ -122,7 +137,6 @@ impl<T: ProbeTables> Commands<T> for ProbeCommands {
             ProbeCommand::Branch => self.branch.declare(call, locked).await,
             ProbeCommand::Sprout => self.sprout.declare(call, locked).await,
             ProbeCommand::Adopt => self.adopt.declare(call, locked).await,
-            ProbeCommand::Unbranch => self.unbranch.declare(call, locked).await,
         }
     }
 
@@ -139,7 +153,56 @@ impl<T: ProbeTables> Commands<T> for ProbeCommands {
             ProbeCommand::Branch => self.branch.run(call, locked).await,
             ProbeCommand::Sprout => self.sprout.run(call, locked).await,
             ProbeCommand::Adopt => self.adopt.run(call, locked).await,
-            ProbeCommand::Unbranch => self.unbranch.run(call, locked).await,
+        }
+    }
+}
+
+// The probe's inverses bound to its registry, beside its commands.
+pub struct ProbeInverses {
+    table: CommandTable<ProbeInverse>,
+    unbranch: UnbranchBoard,
+}
+
+impl ProbeInverses {
+    pub fn new(registry: &Registry) -> Result<Self, ProbeError> {
+        Ok(Self {
+            table: CommandTable::new(registry).map_err(ProbeError::Binding)?,
+            unbranch: UnbranchBoard::new(registry)?,
+        })
+    }
+
+    pub fn inverse(&self, call: &InverseCall<'_>) -> ProbeInverse {
+        let Some(inverse) = self.table.command(call.command()) else {
+            unreachable!("admission asks no other command as an inverse");
+        };
+        inverse
+    }
+}
+
+impl<T: ProbeTables> Inverses<T> for ProbeInverses {
+    async fn declare<L: Locked<T>>(
+        &self,
+        call: &InverseCall<'_>,
+        locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        match self.inverse(call) {
+            ProbeInverse::Unbranch => self.unbranch.declare(call, locked).await,
+        }
+    }
+
+    fn proves(&self, call: &InverseCall<'_>) -> bool {
+        match self.inverse(call) {
+            ProbeInverse::Unbranch => Inverses::<T>::proves(&self.unbranch, call),
+        }
+    }
+
+    async fn undo<L: Locked<T>>(
+        &self,
+        call: &InverseCall<'_>,
+        locked: &mut L,
+    ) -> Result<Undo, RuleError> {
+        match self.inverse(call) {
+            ProbeInverse::Unbranch => self.unbranch.undo(call, locked).await,
         }
     }
 }
@@ -158,6 +221,7 @@ mod tests {
 
     impl ProductCommand for StartOnly {
         const ALL: &'static [Self] = &[Self::Start];
+        const INVERSE: bool = false;
 
         fn name(self) -> &'static str {
             match self {
@@ -174,7 +238,6 @@ mod tests {
 
     impl ProductCommand for OneTooMany {
         const ALL: &'static [Self] = &[
-            Self::Probe(ProbeCommand::Unbranch),
             Self::Probe(ProbeCommand::Branch),
             Self::Probe(ProbeCommand::Sprout),
             Self::Probe(ProbeCommand::Adopt),
@@ -184,6 +247,7 @@ mod tests {
             Self::Probe(ProbeCommand::Tick),
             Self::Fly,
         ];
+        const INVERSE: bool = false;
 
         fn name(self) -> &'static str {
             match self {
@@ -197,14 +261,20 @@ mod tests {
     fn the_registry_resolves_each_of_the_probes_commands_and_none_of_the_engines() {
         let binding = ProbeBinding::new().unwrap();
         let registry = binding.registry();
-        let table = CommandTable::<ProbeCommand>::new(registry).unwrap();
+        let commands = CommandTable::<ProbeCommand>::new(registry).unwrap();
+        let inverses = CommandTable::<ProbeInverse>::new(registry).unwrap();
 
         let resolved: Vec<String> = registry
             .commands()
             .iter()
-            .map(|declared| match table.command(declared.id()) {
-                Some(command) => format!("{} runs {command:?}", declared.name()),
-                None => format!("{} runs in the engine", declared.name()),
+            .map(|declared| {
+                let command = commands.command(declared.id());
+                match (command, inverses.command(declared.id())) {
+                    (Some(command), None) => format!("{} runs {command:?}", declared.name()),
+                    (None, Some(inverse)) => format!("{} undoes as {inverse:?}", declared.name()),
+                    (None, None) => format!("{} runs in the engine", declared.name()),
+                    (Some(_), Some(_)) => unreachable!("a command is an inverse or it is not"),
+                }
             })
             .collect();
 
@@ -224,7 +294,7 @@ mod tests {
                 "probe.sprout runs Sprout",
                 "probe.start runs Start",
                 "probe.tick runs Tick",
-                "probe.unbranch runs Unbranch",
+                "probe.unbranch undoes as Unbranch",
             ]
         );
     }

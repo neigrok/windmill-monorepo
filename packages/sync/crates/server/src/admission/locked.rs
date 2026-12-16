@@ -17,7 +17,7 @@ use crate::ports::store::{
 use crate::refusal::{Refusal, RefusalCode};
 
 // The admission's locks as a builder, rule or command reads them: its transaction and working set, and
-// the targets step 8 cleared, none before it.
+// the targets step 8 cleared, none before it. A scope no lock found is asked for no rows.
 pub struct LockedView<'a, W, E> {
     transaction: &'a mut W,
     elsewhere: &'a E,
@@ -91,14 +91,15 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         parents: &[(ReadScope<Self>, RecordKey)],
         child_type: TypeId,
     ) -> Result<BTreeMap<RowAddress, Row>, StoreFault> {
+        let parents: Vec<RowAddress> = parents
+            .iter()
+            .filter(|(scope, _)| self.head(scope).is_some())
+            .map(|(scope, parent)| RowAddress::new(scope.key().clone(), parent.clone()))
+            .collect();
         if parents.is_empty() {
             return Ok(BTreeMap::new());
         }
 
-        let parents: Vec<RowAddress> = parents
-            .iter()
-            .map(|(scope, parent)| RowAddress::new(scope.key().clone(), parent.clone()))
-            .collect();
         let stored = self.transaction.rows().find_children(&parents, child_type).await?;
         let mut children = BTreeMap::new();
         for row in &stored {
@@ -119,12 +120,18 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
             .iter()
             .map(|id| RowAddress::new(scope.key().clone(), RecordKey::new(type_id, id.clone())))
             .collect();
-        let unstaged: Vec<RowAddress> = addresses
+        let unheld: Vec<RowAddress> = addresses
             .iter()
             .filter(|address| self.working.records().get(address).is_none())
+            .filter(|address| self.working.row(address).is_none())
+            .filter(|address| self.working.head(address.scope()).is_some())
             .cloned()
             .collect();
-        let locked = self.transaction.rows().lock(&unstaged).await?;
+        let locked = if unheld.is_empty() {
+            Vec::new()
+        } else {
+            self.transaction.rows().lock(&unheld).await?
+        };
         let locked: BTreeMap<&RowAddress, &StoredRow> =
             locked.iter().map(|row| (row.address(), row)).collect();
 
@@ -132,6 +139,10 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         for address in &addresses {
             if let Some(record) = self.working.records().get(address) {
                 stored.push(Stored::Row(self.working.staged_row(record)));
+                continue;
+            }
+            if let Some(held) = self.working.row(address) {
+                stored.push(held.stored().clone());
                 continue;
             }
             if let Some(row) = locked.get(address) {
@@ -193,6 +204,10 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
     }
 
     async fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> Result<Vec<Row>, StoreFault> {
+        if self.head(scope).is_none() {
+            return Ok(Vec::new());
+        }
+
         let stored = self.transaction.rows().find_alive(scope.key()).await?;
         let mut alive = Vec::with_capacity(stored.len());
         for row in &stored {

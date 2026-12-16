@@ -4,7 +4,6 @@
 import { sameJson } from '../core/jcs.js';
 import { isAlive } from '../core/rows.js';
 import { ownValue, setOwn } from '../core/maps.js';
-import { evidenceSkip } from '../core/restore.js';
 import { Refusal } from '../server/admit.js';
 
 export const TICK_AFTER_MS = 600_000;
@@ -110,8 +109,7 @@ export class ProbeProduct {
       && evidence.unchangedCreatedScopes.some(({ scope }) => scope === `tree/${child}`);
     if (!proves || parent === child) throw new Refusal('invalid');
     const outcome = (s, code) => ({ inverse: { outcomes: [{ index: 0, s, ...(code ? { code } : {}) }] } });
-    const skip = evidenceSkip({ epoch: ctx.epoch, row: (scope, t, id) => ctx.storedIn(ctx.keyOf(scope), t, id),
-      seq: (scope) => ctx.scope(ctx.keyOf(scope))?.seq ?? null }, evidence);
+    const skip = ctx.evidenceSkip(evidence);
     if (skip) return { deltas: [], write: [], detail: outcome('skipped', skip) };
     const restoresTitle = evidence.ownedFields.some(({ target }) => target.scope === `tree/${parent}` && target.t === 'meta' && target.slot.name === 'title');
     return {

@@ -181,9 +181,20 @@ void clampTimes(const Registry& registry, Intent& intent, Ms serverNow, Ms bound
     }
   }
   if (!intent.cmd) return;
+  const CommandDef& command = *registry.command(intent.cmd->name);
   Json::Value& args = intent.cmd->args;
-  for (const auto& [name, arg] : registry.command(intent.cmd->name)->args) {
+  for (const auto& [name, arg] : command.args) {
     if (arg.type == ArgType::time && args.isMember(name) && args[name].asDouble() > static_cast<double>(bound)) args[name] = Json::UInt64(serverNow);
+  }
+  if (command.engine != EngineCommand::restore) return;
+  // §6.4: the values a restore writes a record with are the client's too.
+  for (Json::Value& op : args["operations"]) {
+    if (!op.isMember("values") || !op["values"].isMember("f")) continue;
+    const TypeDef& type = *registry.type(op["t"].asString());
+    Json::Value& registers = op["values"]["f"];
+    for (const std::string& name : registers.getMemberNames()) {
+      if (type.field(name)->kind == FieldKind::time && registers[name].asDouble() > static_cast<double>(bound)) registers[name] = Json::UInt64(serverNow);
+    }
   }
 }
 

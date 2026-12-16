@@ -80,6 +80,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     is the one rule of a serial peer: an alive record's set serials, each a `PeerSerial` with its
     group's `serial_next`; `TypeDecl::serial_fields` names the fields step 11 numbers.
     `LifeState::new` is the one alive rule: a record without a life is alive.
+  - `versions`: E-7's versions of a record, one concept for a receipt, a restore and an inverse's
+    evidence (engine.md §6.4). `Slot` is born, life, a field or a text by name, and its order is the one
+    a row's slots are listed in; `SlotVersion` is a slot with the stamp or the text revision it holds,
+    parsed with its slot so a revision never names a register; `Footprint` is a row sequence with every
+    version the row held then. `SlotVersion::held` lists a record's versions, the fields its
+    declaration no longer names included, and `changed` is what one write moved.
   - `delta`: D-12's `Delta`, a partial record of one declaration read through the same `Lattices`
     reader, with a text field's `TextWrite {text, base}`. A delta names only declared fields.
   - `row`: §9.1's `Row`, a record in its place (`id`, `seq`, `rc`, `ru`). `Row::decode` is the one
@@ -151,8 +157,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Request`, and `FeedPage`, the stored wire bytes of one page in feed order up to a byte budget,
     with the mark of its last row and the seq the scan stopped at. A store fills a `FeedPageBuilder`
     row by row and `finish`es it with the last row's key, so a page cannot exist without its mark.
-  - `ports::product`: `Binding` composes a product's `Rules`, `Commands`, `Elsewhere` and `Projection`
-    with its registry. Each is generic over the store's write transaction `T`, which the product
+  - `ports::product`: `Binding` composes a product's `Rules`, `Commands`, `Inverses`, `Elsewhere` and
+    `Projection` with its registry. Each is generic over the store's write transaction `T`, which the product
     bounds by its own storage trait, so the library never names a product table and a product's
     writes land in admission's commit. `Locked<T>` is what admission gives a rule, a command or a builder:
     the locked scopes' heads, rows, stored records, id states and alive rows, `lock_ids`, and `storage()`,
@@ -162,13 +168,24 @@ links it yet: the C++ server in `backend/platform` serves every product.
     absent one `not-found` alike).
     `Commands` answers a replay whole (`find_replay`, a `Replay` of its declared scopes and its
     `CommandOutcome`), so `declare` and `run` serve first calls alone. `CommandTable` resolves the
-    registry's command ids into a product's `ProductCommand` enum once, so a dispatch is an exhaustive
-    match. The data they exchange: `IntentView` (scope, caller, `Origin`, server time, epoch, the parsed
-    `IntentDelta`s and `Guard`s), `CommandCall` (its arguments clamped and as sent), `Declared`, `Effects`
-    of a check's `ServerDelta`s or a command's `CommandDelta`s, `CommandOutcome` with its D-20 `WriteEntry`
-    list, `Change`, `Committed` (a projection's input) and `IdState`. Every stamp a `ServerDelta` or a
-    `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as stored, and a command replaces
-    a text head with a `TextReplacement`.
+    registry's command ids of one port, the commands' or the inverses', into a product's `ProductCommand`
+    enum once, so a dispatch is an exhaustive match. The data they exchange: `IntentView` (scope, caller,
+    `Origin`, server time, epoch, the parsed `IntentDelta`s and `Guard`s, and the slots its restore may
+    write, for a rule to declare their reach), `CommandCall` (its arguments clamped and as sent),
+    `Declared`, `Effects` of a check's `ServerDelta`s or a command's `CommandDelta`s, `CommandOutcome`
+    with its D-20 `WriteEntry` list, `Change`, `Committed` (a projection's input) and `IdState`. Every
+    stamp a `ServerDelta` or a `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as
+    stored, and a command replaces a text head with a `TextReplacement`. A rule's `check` runs after a
+    restore or an inverse that skipped as after any command, so it follows the `Change`s it is given and
+    nothing the intent asked for.
+  - `ports::inverse`: a product's inverse commands. `Inverses` answers three questions: the scopes a
+    call writes (`declare`), whether its `Evidence` names all it undoes (`proves`), and what it writes
+    (`undo`), an `Undo::Applied` of effects or an `Undo::Skipped` for a condition of the product's own.
+    The engine asks `undo` only while the evidence holds, and writes the outcome itself, so an inverse
+    neither writes an engine row past broken evidence nor leaves its outcome unsaid. What it writes to the
+    product's own tables through `Locked::storage()` is outside that, and commits beside a `skipped`
+    outcome. The inverses are a part of the `Binding`, so a product that forgets them does not compile, and
+    `NoInverses`, the part of a product that has none, is made only for a registry that declares none.
   - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with
     its trees (`Initial`) and, under their locks, builds what it writes there (`Built`). `CallAdmits`
     gives a call's first builder and each later one from the results so far. `FixedIntent` is the
@@ -184,13 +201,25 @@ links it yet: the C++ server in `backend/platform` serves every product.
     the `Working` set one admission owns. `delta_shape` is the one rule of what a delta holds, which
     `shape` asks of an intent's deltas at step 2 and `generated` of a command's and a check's at step 8,
     with their declared scopes and the one `EFFECT_MAX_BYTES` budget both passes share. `command` is
-    the one place that chooses who answers a call: its `Runner` is the product, a capture, a restore
-    or a product's inverse, and `IntentCommands` puts each question of a call to it. A restore and an
-    inverse's run refuse `internal` until `restore` brings them; an inverse's replay and scopes are its
-    product's already. `gates` holds the owner gates and the scope mutexes in stripes, each key's by the
-    `KeyHash` it is given, `RandomKeyHash` in a service. `scoped_receipt` builds the receipt of a
-    `scopedEffects` command from the rows as locked and as applied and holds it to its two bounds.
-    `bounds` is the admission's four byte bounds, which a test can only shrink (`Engine::with_bounds`).
+    the one place that chooses who answers a call: an `IntentCall` is the product's, a capture, a restore
+    or an inverse, and answers each step's question of it. `restore_shape` is what an engine restore asks
+    for, typed at step 2: `Restore::parse` is its only constructor, so what engine.md §6.4 calls `invalid`
+    is never built, and nothing after step 2 reads the JSON again. Each `Operation` names its record, and
+    its `OperationKind` a slot's `ExpectedSlot` and `Preimage`, a created record's `Footprint`, or a
+    create's `Values`. `restore` is the pure run of a restore over the records step 5 locked: each
+    operation holds or skips by its own condition, in order, and those that hold make one delta a record.
+    `evidence` holds an inverse's `Evidence` to the scopes and records it holds or has seen (`Proof`),
+    where a scope that is dead, absent or not its caller's to read holds nothing. An inverse reads
+    before it locks: the heads its targets and its evidence name come to `Working::with_seen` without a
+    lock, `without_unreadable_trees` drops the trees its caller cannot read, so its answer, its receipt
+    and its reads are those of an absent tree (INV-7(e)), and `Targets::with_seen` lets into the lock
+    lists only a seen head its caller owns. A scope that only evidence names has no other way in, so no
+    write into it waits for a stranger (engine.md §6.1 step 8); its rows are read with `rows().find`, which
+    locks none, and then its head again. `gates` holds the owner gates and the scope mutexes in stripes,
+    each key's by the `KeyHash` it is given, `RandomKeyHash` in a service. `scoped_receipt` builds the
+    receipt of a `scopedEffects` command from the rows as locked and as applied and holds it to its two
+    bounds. `bounds` is the admission's four byte bounds, which a test can only shrink
+    (`Engine::with_bounds`).
     A panic is caught around an intent's opening and around each transaction of its admission, and is a
     fault there like any other (`FaultCause::Panicked`), so it is counted under the gates and an intent that
     panics each time is refused and frees its replica's queue.
@@ -306,8 +335,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   codec, its books named by `ProbeBook`, and `postgres` for `PgWrite` over `PgProbeTables`, in the
   `probe` schema its own `MIGRATOR` creates. `rules`, `elsewhere` and `projection` each hold one port's
   implementation, and `commands` one file per command behind `dispatch`'s `ProbeCommands`;
-  `unbranch` declares the trees it would write into, and admission runs it only once `restore` brings the
-  evidence it runs behind. `projection`
+  `unbranch` is its one inverse, behind `ProbeInverses`: it asks its evidence for the board and the
+  tree the branch made, and writes the parent's title back where the evidence still owns it. `projection`
   keeps the probe's one read model, the `Finding` a command finds an alive record by: an open run by
   when it started, a board by the step that owns it, a tag by its label. An admission's changes and a
   seeded state's rows project it alike, so the corpus's state JSON does not carry it, and its migration
@@ -336,7 +365,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   role, and a claimed entry that is unanswered, answered twice or answered differently. Claimed:
   `constants.json`, `jcs/`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `derive/`, `registry/`,
   `identity/seeded.json`, `join/`, `digest/`, `text/`, `envelope/`,
-  `admit/` without `restore.json` (pending `Restore`), `pull/serve.json` and `pull/hello.json` (the `pull`
+  `admit/`, `pull/serve.json` and `pull/hello.json` (the `pull`
   and `envelope` families run the actions over the memory store, a served account sent as a live
   session's bearer token and an unresolved credential as a token no session holds; a hello that names
   `composition: 'windmill'` is served under the contract's composition), `admit/requests.json` (the
@@ -348,7 +377,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `CutStore` ends it there, and a push's work bound, which the corpus counts in admissions, is spent by the
   `CutStore` moving the clock the engine reads. The `admit`
   family runs a vector's admissions over the memory store, shrinks `Bounds` where the vector does, and
-  adds the vector's `effectPlan` to the probe's own rules and commands (`effect_plan`). Its tests also
+  adds the vector's `effectPlan` to the probe's own rules and commands (`effect_plan`). An inverse has no
+  detail of its own to plan, so the vector that plans one without outcomes is answered by the fixture as
+  the technical fault it is. Its tests also
   load every `composition.json` under `packages/api-contract` through the registries each lists.
   The `state` family seeds every server state the corpus writes (a vector's `input.state` and
   `expect.state`, a script's `server` and `state`) into the memory store and dumps it back, to equal
@@ -369,12 +400,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
 
 | Crate | State |
 |---|---|
-| `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`), `admission` (restores and the runs of inverses to come), `engine`, `runtimes`, `envelope`, `access`, `pages`, `actions` (`pull`, `hello`, `call`), `refusal`, `errors` |
+| `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `actions` (`pull`, `hello`, `call`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate` |
 | `sync_http` | to come |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors`; the run of `probe.unbranch` to come |
+| `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `pull`, `envelope`, `admit` and `requests` runners, and the `state` round trip |
 
 ## Dependency rule

@@ -6,7 +6,7 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::types::DeadRows;
 use sync_core::delta::{TextBase, TextWrite};
 use sync_core::digest::RowHash;
-use sync_core::id::{AccountId, FieldId, RecordKey, ScopeKey};
+use sync_core::id::{AccountId, FieldId, RecordKey, ScopeKey, ScopePlace};
 use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_core::record::Record;
@@ -14,13 +14,14 @@ use sync_core::row::Row;
 use sync_core::seq::{Seq, Serial};
 use sync_core::stamp::ServerStamp;
 
+use crate::access::Reader;
 use crate::admission::identity::{Identified, Op};
 use crate::admission::result;
 use crate::admission::shape::Intent;
 use crate::errors::StoreFault;
 use crate::ports::product::{
-    Change, CommandCall, CommandDelta, CommandOutcome, Effects, IdState, IntentDelta, IntentView,
-    Origin, ServerDelta, Source, TextReplacement,
+    Change, CommandDelta, CommandOutcome, Effects, IdState, IntentDelta, IntentView, Origin,
+    ServerDelta, Source, TextReplacement,
 };
 use crate::ports::store::{
     Epoch, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead, Stored, StoredRow,
@@ -33,6 +34,7 @@ pub struct Working {
     intent: Intent,
     server_now: EpochMs,
     heads: BTreeMap<ScopeKey, ScopeHead>,
+    seen: BTreeMap<ScopeKey, ScopeHead>,
     created: BTreeSet<ScopeKey>,
     rows: BTreeMap<RowAddress, HeldRow>,
     holders: BTreeSet<RowAddress>,
@@ -55,6 +57,7 @@ impl Working {
             intent,
             server_now,
             heads: BTreeMap::new(),
+            seen: BTreeMap::new(),
             created: BTreeSet::new(),
             rows: BTreeMap::new(),
             holders: BTreeSet::new(),
@@ -85,15 +88,35 @@ impl Working {
         }
     }
 
-    // The scopes a lock pass held; those it inserted are created by this admission.
+    // §6.4: the scopes an inverse read without a lock that holds their rows still, each as last read.
+    pub fn with_seen(mut self, seen: Vec<ScopeHead>) -> Self {
+        self.seen.extend(seen.into_iter().map(|head| (head.key().clone(), head)));
+        self
+    }
+
+    // The scopes a lock pass held, each read again under its lock; those it inserted are created by this
+    // admission.
     pub fn with_locked(mut self, held: Vec<HeldScope>) -> Self {
         for scope in held {
             if scope.inserted() {
                 self.created.insert(scope.head().key().clone());
             }
             let head = scope.into_head();
+            self.seen.remove(head.key());
             self.heads.insert(head.key().clone(), head);
         }
+        self
+    }
+
+    // §6.4: an inverse reads a tree its caller may not read as an absent one, for the whole admission.
+    pub fn without_unreadable_trees(mut self, caller: &AccountId) -> Self {
+        let reader = Reader::new(Some(caller));
+        let is_readable = |scope: &ScopeKey, head: &mut ScopeHead| match scope.place() {
+            ScopePlace::Tree(_) => !reader.hides(head),
+            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => true,
+        };
+        self.heads.retain(is_readable);
+        self.seen.retain(is_readable);
         self
     }
 
@@ -188,8 +211,19 @@ impl Working {
         self.server_now
     }
 
+    // A scope as its lock holds it.
     pub fn head(&self, scope: &ScopeKey) -> Option<&ScopeHead> {
         self.heads.get(scope)
+    }
+
+    // The head of a scope as an inverse last saw it, or else as its lock holds it.
+    pub fn known_head(&self, scope: &ScopeKey) -> Option<&ScopeHead> {
+        self.seen.get(scope).or_else(|| self.head(scope))
+    }
+
+    // The scopes an inverse read and no lock holds still: what its evidence reads, and it writes nothing into.
+    pub fn seen(&self) -> &BTreeMap<ScopeKey, ScopeHead> {
+        &self.seen
     }
 
     // The origin scope as step 3.5 locked it.
@@ -263,11 +297,13 @@ impl Working {
         intent.chain(self.appended.iter().map(Pending::Effect))
     }
 
-    // The `{rev}` bases the next join pass's text writes name, read by key before it merges.
+    // The `{rev}` bases the next join pass's text writes name, read by key before it merges. A scope no
+    // lock found keeps none.
     pub fn pending_revision_bases(&self) -> Vec<RevisionKey> {
         let pending = self.pending();
         let bases = pending.flat_map(|pending| pending.revision_bases(self.intent.scope()));
-        let bases: BTreeSet<RevisionKey> = bases.collect();
+        let held = bases.filter(|base| self.heads.contains_key(base.field().row().scope()));
+        let bases: BTreeSet<RevisionKey> = held.collect();
         bases.into_iter().collect()
     }
 
@@ -297,18 +333,7 @@ impl Working {
             intent.deltas(),
             intent.guards(),
         )
-    }
-
-    // The intent's command as a product reads it, beside the view it was called in.
-    pub fn call<'w>(&'w self, view: IntentView<'w>) -> Option<CommandCall<'w>> {
-        let command = self.intent.command()?;
-        let args = command.args();
-        Some(CommandCall::new(
-            view,
-            command.id(),
-            args,
-            command.sent_args(),
-        ))
+        .with_restorable_slots(intent.restorable_slots())
     }
 
     // The result's own detail: the command's once one ran, else the one a builder gave.
@@ -791,5 +816,60 @@ impl Numbered {
 
     pub fn serial(&self) -> Serial {
         self.serial
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::declarations::registry::Registry;
+    use sync_core::id::{RecordId, ScopeRef, TreeId};
+
+    use super::*;
+    use crate::admission::shape;
+
+    #[test]
+    fn a_text_names_the_revision_it_merges_over_where_a_lock_found_its_scope_alone() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let mark = registry.type_decl("mark").unwrap();
+        let memo = mark.field("memo").unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let server = Origin::Server { request: None };
+        let server_now = EpochMs::new(1_000_000).unwrap();
+        let capture = Json::parse(
+            br#"{"scope": "self/probe", "cmd": {"name": "probe.capture", "args": {}}}"#,
+        )
+        .unwrap();
+        let intent = shape::check(&registry, &john, &server, &capture, server_now).unwrap();
+
+        let held = ScopeHead::overlay(john.clone(), TreeId::new("b_00000001").unwrap());
+        let overlay = |tree: &str| {
+            let overlay = ScopeRef::new(&format!("self/overlay/{tree}")).unwrap();
+            ScopeKey::new(&overlay, Some(&john)).unwrap()
+        };
+        let marked = |scope: ScopeKey| {
+            let write = TextWrite::new("Big memo", TextBase::Rev(Seq::new(1).unwrap()));
+            let delta = ServerDelta::new(Arc::clone(mark), RecordId::named("oak"));
+            let delta = CommandDelta::new(delta.with_text(memo, write).unwrap());
+            Appended::new(
+                scope,
+                Identified::new(Op::Write, IdState::None),
+                Effect::Command(delta),
+            )
+        };
+        let working = Working::new(intent, server_now)
+            .with_locked(vec![HeldScope::new(held, false)])
+            .with_appended(vec![
+                marked(overlay("b_00000001")),
+                marked(overlay("b_00000002")),
+            ]);
+
+        let oak = RecordKey::new(mark.id(), RecordId::named("oak"));
+        let field = TextField::new(RowAddress::new(overlay("b_00000001"), oak), memo.id());
+        assert_eq!(
+            working.pending_revision_bases(),
+            [RevisionKey::new(field, Seq::new(1).unwrap())]
+        );
     }
 }

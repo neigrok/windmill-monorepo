@@ -54,7 +54,7 @@ namespace {
             Row row(wire);
             expected.emplace(row.id.key(), row);
             store.apply(*txn, scope, {RowWrite{world.catalog().registry().type(name), row.id, row, row, {}}});
-            const auto locked = store.lock(*txn, scope, {row.id});
+            const auto locked = store.rows(*txn, scope, {row.id}, RowLock::update);
             CHECK_EQ(jcs(locked.at(row.id.key()).toJson()), jcs(row.toJson()));
           }
           CHECK_EQ(store.count(*txn, scope, FeedQuery{}), expected.size());
@@ -98,7 +98,7 @@ TEST(gym_store_keeps_a_json_register_as_the_json_value_it_holds) {
                             R"("receipt":[)" + held + R"(,"1760000000008:0:r_a"],"calls":[)" + held + R"(,"1760000000008:0:r_a"]}})"));
     auto txn = world.store().begin(TxnMode::write);
     store.apply(*txn, scope, {RowWrite{world.catalog().registry().type("message"), row.id, row, row, {}}});
-    CHECK_EQ(jcs(store.lock(*txn, scope, {row.id}).at(row.id.key()).toJson()), jcs(row.toJson()));
+    CHECK_EQ(jcs(store.rows(*txn, scope, {row.id}, RowLock::update).at(row.id.key()).toJson()), jcs(row.toJson()));
   }
 }
 

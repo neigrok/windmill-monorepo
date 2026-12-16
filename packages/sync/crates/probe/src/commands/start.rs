@@ -40,7 +40,7 @@ impl<T: ProbeTables> Commands<T> for StartRun {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<Option<Replay>, RuleError> {
-        let called = Arguments::new(call).text("id")?;
+        let called = Arguments::new(call.args()).text("id")?;
         let scope = locked.own_scope();
 
         let Some(resolved) = locked.storage().find_receipt(scope.key(), called).await? else {
@@ -71,7 +71,7 @@ impl<T: ProbeTables> Commands<T> for StartRun {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        let args = Arguments::new(call);
+        let args = Arguments::new(call.args());
         let called = args.text("id")?;
         let called_id = RecordId::named(called);
         let scope = locked.own_scope();

@@ -1,6 +1,6 @@
 use sync_core::id::AccountId;
 
-use crate::ports::store::{ScopeHead, ScopeState};
+use crate::ports::store::ScopeHead;
 use crate::refusal::{Refusal, RefusalCode};
 
 // Who reads a tree, for one principal, an account or anonymous, and what one it cannot read answers.
@@ -35,11 +35,7 @@ impl<'p> Reader<'p> {
 
     // Its owner reads an alive tree, and so does everyone, anonymous included, once the tree is open.
     pub fn reads(&self, tree: &ScopeHead) -> bool {
-        let alive = match tree.state() {
-            ScopeState::Alive => true,
-            ScopeState::Dead { .. } => false,
-        };
-        alive && (self.owns(tree) || tree.open())
+        tree.is_alive() && (self.owns(tree) || tree.open())
     }
 
     pub fn principal(&self) -> Option<&'p AccountId> {
@@ -50,16 +46,17 @@ impl<'p> Reader<'p> {
         self.principal == Some(tree.owner())
     }
 
+    // Whether a tree answers as an absent one does: another account's, private or dead.
+    pub fn hides(&self, tree: &ScopeHead) -> bool {
+        !self.owns(tree) && !self.reads(tree)
+    }
+
     pub fn tree<'h>(&self, tree: Option<&'h ScopeHead>) -> Access<&'h ScopeHead> {
         let Some(tree) = tree else {
             return Access::NotFound;
         };
 
-        let dead = match tree.state() {
-            ScopeState::Alive => false,
-            ScopeState::Dead { .. } => true,
-        };
-        if dead && self.owns(tree) {
+        if !tree.is_alive() && self.owns(tree) {
             return Access::Gone;
         }
         if !self.reads(tree) {

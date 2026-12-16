@@ -16,3 +16,4 @@ pub mod row;
 pub mod seq;
 pub mod stamp;
 pub mod text;
+pub mod versions;

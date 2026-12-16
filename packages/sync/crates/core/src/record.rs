@@ -227,6 +227,17 @@ impl LifeState {
         }
     }
 
+    pub fn decode(state: &Json) -> Result<Self, RecordError> {
+        match state.as_str() {
+            Some("alive") => Ok(Self::Alive),
+            Some("dead") => Ok(Self::Dead),
+            Some(_) | None => {
+                let fault = RecordFault::NotALifeState(state.clone());
+                Err(RecordError::new("", fault))
+            }
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Alive => "alive",
@@ -252,14 +263,7 @@ impl Life {
             return Err(RecordError::new("", RecordFault::NotALife(life.clone())));
         };
 
-        let state = match state.as_str() {
-            Some("alive") => LifeState::Alive,
-            Some("dead") => LifeState::Dead,
-            Some(_) | None => {
-                let fault = RecordFault::NotALifeState(state.clone());
-                return Err(RecordError::new("", fault));
-            }
-        };
+        let state = LifeState::decode(state)?;
         let stamp = Stamp::decode(stamp)
             .map_err(|error| RecordError::new("", RecordFault::Stamp(error)))?;
 
@@ -704,6 +708,12 @@ impl Record {
 
     pub fn serial(&self, field: &FieldDecl) -> Option<Serial> {
         self.serials.get(self.type_decl(), field).copied()
+    }
+
+    // A value of a part under a name its type does not declare, kept as received.
+    pub fn undeclared(&self, part: Part, name: &str) -> Option<&Json> {
+        let mut kept = self.undeclared.get(&part)?.iter();
+        kept.find(|(kept, _)| **kept == *name).map(|(_, value)| value)
     }
 
     pub fn is_alive(&self) -> bool {

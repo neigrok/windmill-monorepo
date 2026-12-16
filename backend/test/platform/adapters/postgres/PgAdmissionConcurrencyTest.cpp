@@ -121,6 +121,78 @@ void seedBoard() {
   world().seed(state);
 }
 
+// `owner`'s product scope and its trees, each a tree of its own holding one oak, the `open` ones public.
+void growTrees(Json::Value& state, const std::string& owner, const std::vector<std::string>& trees, const std::set<std::string>& open) {
+  const auto oak = parseJson(R"({"t":"tag","id":"oak","life":["alive","1000:0:srv"],"born":"1000:0:srv","f":{"label":["Oak","1000:0:srv"]},"seq":1,"rc":1000,"ru":1000})");
+  std::vector<Json::Value> boards;
+  for (const std::string& tree : trees) {
+    Json::Value board = parseJson(R"({"t":"board","id":"","life":["alive","1000:0:srv"],"born":"1000:0:srv","seq":1,"rc":1000,"ru":1000})");
+    board["id"] = tree;
+    boards.push_back(board);
+    Json::Value meta = parseJson(R"({"t":"meta","id":"meta","f":{"visibility":["private","1000:0:srv"]},"seq":1,"rc":1000,"ru":1000})");
+    if (open.contains(tree)) meta["f"]["visibility"][0] = "public";
+    state["scopes"]["tree:" + tree] = scopeJson("tree", owner, 1, {meta, oak}, "acct:" + owner + "/probe#board#" + tree);
+    state["rows"]["tree:" + tree] = rowsOf({meta, oak});
+  }
+  state["scopes"]["acct:" + owner + "/probe"] = scopeJson("product", owner, 1, boards);
+  state["rows"]["acct:" + owner + "/probe"] = rowsOf(boards);
+}
+
+// An inverse of `child`'s branch off `parent`, whose evidence owns the oak of one tree and says it created another.
+Json::Value unbranch(const std::string& parent, const std::string& child, const std::string& owned, const std::string& created) {
+  Json::Value intent = parseJson(R"({"scope":"self/probe","cmd":{"name":"probe.unbranch","args":{"input":{"parent":"","child":"","title":"Plan"},
+    "evidence":{"expectedEpoch":"ep-1","ownedFields":[
+      {"target":{"scope":"","t":"tag","id":"oak","slot":{"kind":"field","name":"label"}},"version":{"kind":"stamp","stamp":"1000:0:srv"}}],
+      "unchangedCreatedRecords":[],"unchangedCreatedScopes":[]}}}})");
+  intent["cmd"]["args"]["input"]["parent"] = parent;
+  intent["cmd"]["args"]["input"]["child"] = child;
+  Json::Value& evidence = intent["cmd"]["args"]["evidence"];
+  evidence["ownedFields"][0]["target"]["scope"] = "tree/" + owned;
+  for (const std::string& tree : {created, child}) {
+    Json::Value board = parseJson(R"({"record":{"scope":"self/probe","t":"board","id":""},"rowSeq":1,"footprint":[
+      {"slot":{"kind":"born"},"version":{"kind":"stamp","stamp":"1000:0:srv"}},{"slot":{"kind":"life"},"version":{"kind":"stamp","stamp":"1000:0:srv"}}]})");
+    board["record"]["id"] = tree;
+    evidence["unchangedCreatedRecords"].append(board);
+    evidence["unchangedCreatedScopes"].append(test::object({{"scope", "tree/" + tree}, {"seq", 1}}));
+  }
+  return intent;
+}
+
+// The code an inverse skipped with, or that refused it.
+std::string skipCode(const AdmitOutcome& outcome) {
+  const Json::Value& result = std::get<Admitted>(outcome).result;
+  return result["s"] == "ok" ? result["detail"]["command"]["inverse"]["outcomes"][0]["code"].asString() : result["code"].asString();
+}
+
+// Another server's catalog over the same stores: it shares no mutex with `from`'s.
+void bindAs(const SyncCatalog& from, SyncCatalog& catalog, const std::map<std::string, SyncCommand*>& instead = {}) {
+  for (const auto& type : catalog.registry().types()) catalog.bindType(from.store(type.name), from.rules(type.name));
+  for (const auto& def : catalog.registry().commands()) {
+    if (def.engine) continue;
+    const auto held = instead.find(def.name);
+    catalog.bindCommand(def.name, held == instead.end() ? from.command(def.name) : *held->second);
+  }
+  catalog.seal();
+}
+
+// Runs `act` once, after the `nth` read of one scope that takes no lock.
+class InterruptedStore final : public fake::ForwardingStore {
+public:
+  InterruptedStore(SyncStore& inner, ScopeKey read, int nth, std::function<void()> act)
+      : ForwardingStore(inner), read_(std::move(read)), left_(nth), act_(std::move(act)) {}
+
+  std::optional<ScopeRow> scope(SyncTxn& txn, const ScopeKey& key, RowLock lock) override {
+    std::optional<ScopeRow> row = ForwardingStore::scope(txn, key, lock);
+    if (key == read_ && lock == RowLock::none && --left_ == 0) act_();
+    return row;
+  }
+
+private:
+  ScopeKey read_;
+  int left_;
+  std::function<void()> act_;
+};
+
 std::size_t aliveOverlaysOf(const std::string& tree) {
   PgLease connection{*pgTestPool()};
   pqxx::work txn{*connection};
@@ -662,4 +734,201 @@ TEST(pg_declared_absent_target_keeps_foreign_creation_out_until_authority_is_pro
     REQUIRE_EQ(feed.published.size(), 1u);
     CHECK(pg.failures.reports.empty());
   }
+}
+
+// §6.1 step 8: Ann's inverse names two trees of Bob's in its evidence, one private and one open, and a third, private,
+// as its parent. While it is held open with its evidence judged, Bob writes into two of them, the very rows it names,
+// and kills the other, governing id and all. Of her own, it holds the tree it names until it commits. A tree Bob closes
+// while her inverse waits for its row answers as an absent one, though she read it open before.
+TEST(pg_an_inverse_holds_the_evidence_its_caller_owns_alone_and_a_tree_closed_while_it_waits_is_absent) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::PgWorld pg;
+  Json::Value state = parseJson(R"({"epoch": "ep-1", "accounts": {"A": {"name": "Ann"}, "B": {"name": "Bob"}}})");
+  growTrees(state, "A", {"b_00000004"}, {});
+  growTrees(state, "B", {"b_00000001", "b_00000002", "b_00000003"}, {"b_00000003"});
+  pg.seed(state);
+
+  struct Held final : SyncCommand {
+    explicit Held(SyncCommand& unbranch) : unbranch(unbranch) {}
+    SyncCommand& unbranch;
+    std::promise<void> reached;
+    std::promise<void> release;
+    bool isReplay(CommandCtx&) override { throw std::logic_error("an inverse is asked for its replay rule"); }
+    std::set<ScopeKey> discoverEffectScopes(const CommandCtx& ctx) override { return unbranch.discoverEffectScopes(ctx); }
+    CommandOutcome run(CommandCtx& ctx) override {
+      CommandOutcome outcome = unbranch.run(ctx);
+      reached.set_value();
+      if (release.get_future().wait_for(std::chrono::seconds(10)) != std::future_status::ready) throw std::runtime_error("inverse test timed out");
+      return outcome;
+    }
+  };
+  // The skip code of one such inverse, held while `meanwhile` runs.
+  const auto undoes = [&](const Json::Value& intent, const std::function<void(Held&)>& meanwhile) {
+    Held command(pg.catalog().command("probe.unbranch"));
+    SyncCatalog catalog(pg.catalog().registry());
+    bindAs(pg.catalog(), catalog, {{"probe.unbranch", &command}});
+    fake::RecordingChangeFeed feed;
+    Admission admission(catalog, pg.store(), feed, pg.clock(), pg.failures);
+    auto undo = std::async(std::launch::async, [&] {
+      BlockingThread::Mark blocking;
+      return admission.admit(ServerOrigin{pg.account("A"), std::nullopt}, intent, kNow);
+    });
+    const bool ready = command.reached.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+    if (ready) meanwhile(command);
+    const AdmitOutcome outcome = undo.get();
+    CHECK(ready);
+    return skipCode(outcome);
+  };
+  // Another server of the same store, which shares no mutex with the inverse's.
+  fake::RecordingChangeFeed feed;
+  Admission second(pg.catalog(), pg.store(), feed, pg.clock(), pg.failures);
+  const auto admits = [&](const std::string& account, const std::string& scope, const std::string& delta) {
+    return std::async(std::launch::async, [&, account, scope, delta] {
+      BlockingThread::Mark blocking;
+      return second.admit(ServerOrigin{pg.account(account), std::nullopt}, intentOf(scope, delta), kNow);
+    });
+  };
+  const std::string relabelled = R"({"t":"tag","id":"oak","born":"1000:0:srv","f":{"label":["Old oak",null]}})";
+  const std::string killed = R"({"t":"board","id":"b_00000001","born":"1000:0:srv","life":["dead",null]})";
+
+  std::vector<std::string> bobs;
+  const std::string strangers = undoes(unbranch("b_00000002", "b_0000000b", "b_00000003", "b_00000001"), [&](Held& command) {
+    for (const std::string& tree : {"tree/b_00000002", "tree/b_00000003"}) {
+      const AdmitOutcome written = admits("B", tree, relabelled).get();
+      bobs.push_back(std::holds_alternative<Admitted>(written) ? codeOf(written) : "retry");
+    }
+    const AdmitOutcome dead = admits("B", "self/probe", killed).get();
+    bobs.push_back(std::holds_alternative<Admitted>(dead) ? codeOf(dead) : "retry");
+    command.release.set_value();
+  });
+  CHECK_EQ(strangers, "record-changed");
+  CHECK(bobs == std::vector<std::string>({"ok", "ok", "ok"}));
+
+  bool waited = false;
+  std::string anns;
+  const std::string own = undoes(unbranch("b_0000000a", "b_0000000b", "b_00000004", "b_0000000c"), [&](Held& command) {
+    auto write = admits("A", "tree/b_00000004", relabelled);
+    waited = write.wait_for(std::chrono::milliseconds(300)) == std::future_status::timeout;
+    command.release.set_value();
+    anns = codeOf(write.get());
+  });
+  CHECK_EQ(own, "record-changed");
+  CHECK(waited);
+  CHECK_EQ(anns, "ok");
+
+  GateStore gate(pg.store(), ScopeKey::tree("b_00000003"));
+  Admission first(pg.catalog(), gate, feed, pg.clock(), pg.failures);
+  std::future<void> arrived = gate.arrival();
+  auto closes = std::async(std::launch::async, [&] {
+    BlockingThread::Mark blocking;
+    return codeOf(first.admit(ServerOrigin{pg.account("B"), std::nullopt}, intentOf("tree/b_00000003", R"({"t":"meta","id":"meta","f":{"visibility":["private",null]}})"), kNow));
+  });
+  REQUIRE(arrived.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+  auto intoClosed = std::async(std::launch::async, [&] {
+    BlockingThread::Mark blocking;
+    return skipCode(second.admit(ServerOrigin{pg.account("A"), std::nullopt}, unbranch("b_00000003", "b_0000000b", "b_00000004", "b_0000000c"), kNow));
+  });
+  CHECK(intoClosed.wait_for(std::chrono::milliseconds(300)) == std::future_status::timeout);
+  gate.release();
+  CHECK_EQ(closes.get(), "ok");
+  CHECK_EQ(intoClosed.get(), "version-changed");
+  CHECK(pg.failures.reports.empty());
+}
+
+// Ann's other device writes into a tree of hers that her inverse says it created. The inverse read the tree before that
+// write committed, waits for its lock and judges the sequence the write left.
+TEST(pg_an_inverse_judges_its_callers_tree_as_it_stands_once_it_is_locked) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::PgWorld pg;
+  fake::RecordingChangeFeed feed;
+  Json::Value state = parseJson(R"({"epoch": "ep-1", "accounts": {"A": {"name": "Ann"}}})");
+  growTrees(state, "A", {"b_00000004", "b_00000005", "b_00000006"}, {});
+  pg.seed(state);
+
+  SyncCatalog catalog(pg.catalog().registry());
+  bindAs(pg.catalog(), catalog);
+  GateStore gate(pg.store(), ScopeKey::tree("b_00000004"));
+  Admission laptop(catalog, gate, feed, pg.clock(), pg.failures);
+  Admission phone(pg.catalog(), pg.store(), feed, pg.clock(), pg.failures);
+
+  std::future<void> arrived = gate.arrival();
+  auto write = std::async(std::launch::async, [&] {
+    BlockingThread::Mark blocking;
+    return codeOf(laptop.admit(ServerOrigin{pg.account("A"), std::nullopt}, intentOf("tree/b_00000004", R"({"t":"tag","id":"oak","born":"1000:0:srv","f":{"label":["Old oak",null]}})"), kNow));
+  });
+  REQUIRE(arrived.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+  auto undo = std::async(std::launch::async, [&] {
+    BlockingThread::Mark blocking;
+    return skipCode(phone.admit(ServerOrigin{pg.account("A"), std::nullopt}, unbranch("b_00000005", "b_00000006", "b_00000006", "b_00000004"), kNow));
+  });
+  CHECK(undo.wait_for(std::chrono::milliseconds(300)) == std::future_status::timeout);
+  gate.release();
+
+  CHECK_EQ(write.get(), "ok");
+  CHECK_EQ(undo.get(), "scope-changed");
+  CHECK(pg.failures.reports.empty());
+}
+
+// Bob closes his open tree between two statements of Ann's inverse, whose evidence names its oak, and then relabels the
+// oak in private. Wherever that falls, she is answered as when he closes it and writes nothing more (INV-7(e)).
+TEST(pg_an_inverse_never_tells_what_was_written_into_a_tree_once_it_closed) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  const BlockingThread::Mark blocking;
+  test::PgWorld pg;
+  fake::RecordingChangeFeed feed;
+  const ScopeKey bobs = ScopeKey::tree("b_00000003");
+
+  const auto answered = [&](int read, const std::vector<std::string>& writes) {
+    Json::Value state = parseJson(R"({"epoch": "ep-1", "accounts": {"A": {"name": "Ann"}, "B": {"name": "Bob"}}})");
+    growTrees(state, "B", {"b_00000003"}, {"b_00000003"});
+    pg.seed(state);
+
+    Admission second(pg.catalog(), pg.store(), feed, pg.clock(), pg.failures);
+    std::vector<std::string> written;
+    InterruptedStore interrupted(pg.store(), bobs, read, [&] {
+      for (const std::string& write : writes) written.push_back(codeOf(second.admit(ServerOrigin{pg.account("B"), std::nullopt}, intentOf(bobs.ref(), write), kNow)));
+    });
+    Admission first(pg.catalog(), interrupted, feed, pg.clock(), pg.failures);
+    const std::string answer = skipCode(first.admit(ServerOrigin{pg.account("A"), std::nullopt}, unbranch("b_0000000a", "b_0000000b", "b_00000003", "b_0000000c"), kNow));
+    CHECK(written == std::vector<std::string>(writes.size(), "ok"));
+    return answer;
+  };
+  const std::string closes = R"({"t":"meta","id":"meta","f":{"visibility":["private",null]}})";
+  const std::string relabels = R"({"t":"tag","id":"oak","born":"1000:0:srv","f":{"label":["Old oak",null]}})";
+
+  std::vector<std::string> closed;
+  std::vector<std::string> relabelled;
+  for (const int read : {1, 2}) {
+    closed.push_back(answered(read, {closes}));
+    relabelled.push_back(answered(read, {closes, relabels}));
+  }
+
+  CHECK(closed == std::vector<std::string>({"version-changed", "record-changed"}));
+  CHECK(relabelled == closed);
+  CHECK(pg.failures.reports.empty());
+}
+
+// Bob opens his private tree between two statements of Ann's inverse, which takes it as its parent and owns its oak. She
+// read it as an absent one before, so it stays absent until her inverse answers (§6.4).
+TEST(pg_an_inverse_holds_a_tree_it_found_closed_absent_until_it_answers) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  const BlockingThread::Mark blocking;
+  test::PgWorld pg;
+  fake::RecordingChangeFeed feed;
+  Json::Value state = parseJson(R"({"epoch": "ep-1", "accounts": {"A": {"name": "Ann"}, "B": {"name": "Bob"}}})");
+  growTrees(state, "A", {"b_00000004"}, {});
+  growTrees(state, "B", {"b_00000003"}, {});
+  pg.seed(state);
+
+  const ScopeKey bobs = ScopeKey::tree("b_00000003");
+  Admission second(pg.catalog(), pg.store(), feed, pg.clock(), pg.failures);
+  std::string opened;
+  InterruptedStore interrupted(pg.store(), bobs, 1, [&] {
+    opened = codeOf(second.admit(ServerOrigin{pg.account("B"), std::nullopt}, intentOf(bobs.ref(), R"({"t":"meta","id":"meta","f":{"visibility":["public",null]}})"), kNow));
+  });
+  Admission first(pg.catalog(), interrupted, feed, pg.clock(), pg.failures);
+
+  CHECK_EQ(skipCode(first.admit(ServerOrigin{pg.account("A"), std::nullopt}, unbranch("b_00000003", "b_00000004", "b_00000003", "b_00000004"), kNow)), "version-changed");
+  CHECK_EQ(opened, "ok");
+  CHECK(pg.failures.reports.empty());
 }

@@ -40,6 +40,9 @@ pqxx::transaction_base& sqlOf(SyncTxn& txn);
 // §6.6) instead, so no value is ever stored truncated.
 const std::string& pgText(const std::string& text);
 
+// What a select ends with to lock its rows in `lock`'s mode.
+std::string lockClause(RowLock lock);
+
 // `$first, $first + 1, ...`: one placeholder per id, whose column forms (guarded by pgText) go into `params`.
 std::string idPlaceholders(pqxx::params& params, const std::vector<RecordId>& ids, int first);
 

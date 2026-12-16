@@ -36,17 +36,6 @@ Digest256 digestOf(const std::string& hex) {
   return *digest;
 }
 
-std::string lockClause(RowLock lock) {
-  switch (lock) {
-    case RowLock::none: return "";
-    case RowLock::keyShare: return " for key share";
-    case RowLock::share: return " for share";
-    case RowLock::noKeyUpdate: return " for no key update";
-    case RowLock::update: return " for update";
-  }
-  return "";
-}
-
 std::string kindName(ScopeKind kind) {
   if (kind == ScopeKind::tree) return "tree";
   if (kind == ScopeKind::overlay) return "overlay";
@@ -130,6 +119,17 @@ pqxx::transaction_base& sqlOf(SyncTxn& txn) {
   auto* pg = dynamic_cast<PgSyncTxn*>(&txn);
   if (!pg) throw std::logic_error("a Postgres sync store was handed a transaction of another backend");
   return pg->sql();
+}
+
+std::string lockClause(RowLock lock) {
+  switch (lock) {
+    case RowLock::none: return "";
+    case RowLock::keyShare: return " for key share";
+    case RowLock::share: return " for share";
+    case RowLock::noKeyUpdate: return " for no key update";
+    case RowLock::update: return " for update";
+  }
+  return "";
 }
 
 const std::string& pgText(const std::string& text) {

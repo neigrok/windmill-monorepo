@@ -1,7 +1,6 @@
 use sync_core::clock::EpochMs;
 use sync_core::id::{RecordId, TreeId};
 use sync_core::json::Json;
-use sync_server::ports::product::CommandCall;
 use sync_server::refusal::{Refusal, RefusalCode};
 
 // A call's arguments as its command reads them: step 2 checked each against the registry, so one
@@ -12,8 +11,8 @@ pub struct Arguments<'c> {
 }
 
 impl<'c> Arguments<'c> {
-    pub fn new(call: &CommandCall<'c>) -> Self {
-        Self { args: call.args() }
+    pub fn new(args: &'c Json) -> Self {
+        Self { args }
     }
 
     pub fn invalid() -> Refusal {

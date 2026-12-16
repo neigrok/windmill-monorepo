@@ -200,7 +200,7 @@ public struct ProbeServerRules: ServerRules {
     let proves = evidence.unchangedCreatedRecords.contains { $0.record.scope == .product("probe") && $0.record.key == board }
       && evidence.unchangedCreatedScopes.contains { $0.scope == .tree(child) }
     guard proves, !parent.isSameID(as: child) else { throw Refusal(.invalid) }
-    if let code = try context.skip(by: evidence) {
+    if let code = context.skip(by: evidence) {
       return CommandOutcome(detail: InverseOutcome.detail([InverseOutcome(index: 0, skipped: code)]), product: context.product)
     }
     let restoresTitle = evidence.ownedFields.contains { owned in

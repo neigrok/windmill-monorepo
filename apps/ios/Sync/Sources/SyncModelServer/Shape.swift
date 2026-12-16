@@ -365,9 +365,26 @@ public enum IntentShape {
       for argument in command.definition.args where argument.type == .time {
         args[argument.name] = args[argument.name].map(clamp)
       }
+      if command.definition.engine == .restore, case .array(let operations)? = args["operations"] {
+        args["operations"] = .array(operations.map { clampedValues(of: $0, registry: registry, clamp: clamp) })
+      }
       return CheckedCommand(definition: command.definition, args: args)
     }
     return CheckedIntent(scope: intent.scope, deltas: deltas, guards: intent.guards, command: command)
+  }
+
+  // §6.4: the `time` values a restore creates or revives a record with, clamped as an intent's own are.
+  static func clampedValues(of operation: JSON, registry: Registry, clamp: (JSON) -> JSON) -> JSON {
+    guard case .object(var restored) = operation, case .string(let typeName)? = restored["t"],
+          case .object(var values)? = restored["values"], case .object(var fields)? = values["f"]
+    else { return operation }
+    for name in fields.keys {
+      guard case .time? = registry.type(typeName)?.field(name)?.kind else { continue }
+      fields[name] = fields[name].map(clamp)
+    }
+    values["f"] = .object(fields)
+    restored["values"] = .object(values)
+    return .object(restored)
   }
 
   static func refuseLateInstants(_ command: CheckedCommand?, bound: Int64) throws(Refusal) {

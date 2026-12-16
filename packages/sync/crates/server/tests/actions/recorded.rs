@@ -13,7 +13,7 @@ use sync_memory::gates::MemoryKeyHash;
 use sync_memory::publisher::MemoryPublisher;
 use sync_memory::store::{MemoryStore, finished};
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeCommands;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
@@ -137,6 +137,7 @@ pub struct RecordedProbe {
         RecordedStore<MemoryStore<MemoryProbeTables>>,
         ProbeRules,
         ProbeCommands,
+        ProbeInverses,
         ProbeElsewhere,
         ProbeProjection,
         InlineRuntime,
@@ -186,6 +187,7 @@ impl RecordedProbe {
         RecordedStore<MemoryStore<MemoryProbeTables>>,
         ProbeRules,
         ProbeCommands,
+        ProbeInverses,
         ProbeElsewhere,
         ProbeProjection,
         InlineRuntime,

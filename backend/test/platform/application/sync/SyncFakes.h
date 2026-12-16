@@ -314,7 +314,7 @@ public:
 
   const TypeDef& def() const override { return type_; }
 
-  std::map<std::string, Row> lock(SyncTxn& txn, const ScopeKey& scope, const std::vector<RecordId>& ids) override {
+  std::map<std::string, Row> rows(SyncTxn& txn, const ScopeKey& scope, const std::vector<RecordId>& ids, RowLock) override {
     std::map<std::string, Row> found;
     for (const RecordId& id : ids) {
       if (const auto row = dbOf(txn).rows.find(RecordRef{scope, type_.name, id}); row != dbOf(txn).rows.end()) found.emplace(id.key(), row->second);

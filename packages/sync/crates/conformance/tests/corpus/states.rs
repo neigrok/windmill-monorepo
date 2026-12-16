@@ -189,9 +189,9 @@ async fn every_server_state_in_the_corpus_round_trips_through_postgres() {
         }
 
         assert_eq!(mismatched, Vec::<String>::new());
-        assert_eq!(round_trips, 2121);
-        assert_eq!(visible_tallies, 10328);
-        assert_eq!(findings, 1058);
+        assert_eq!(round_trips, 2175);
+        assert_eq!(visible_tallies, 10580);
+        assert_eq!(findings, 1070);
     })
     .await;
 }

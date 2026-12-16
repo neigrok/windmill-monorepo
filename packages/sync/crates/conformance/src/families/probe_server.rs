@@ -10,7 +10,7 @@ use sync_memory::session_replicas::MemorySessionReplicas;
 use sync_memory::state::ServerState;
 use sync_memory::store::{MemoryStore, finished};
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeCommands;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
@@ -154,6 +154,7 @@ struct StartedProbe {
         CutStore<MemoryStore<MemoryProbeTables>>,
         ProbeRules,
         ProbeCommands,
+        ProbeInverses,
         ProbeElsewhere,
         ProbeProjection,
         InlineRuntime,

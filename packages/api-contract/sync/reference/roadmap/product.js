@@ -7,7 +7,6 @@ import { DEFAULT_KINDS } from '../../../genesis.js';
 import { compareBytes, utf8 } from '../core/encoding.js';
 import { sameJson } from '../core/jcs.js';
 import { recordKey } from '../core/rows.js';
-import { evidenceSkip } from '../core/restore.js';
 import { Refusal } from '../server/admit.js';
 
 export const GENESIS_KINDS = DEFAULT_KINDS.map((kind, index) => ({ ...kind, ord: `a${index}` }));
@@ -357,17 +356,6 @@ export class RoadmapProduct {
     };
   }
 
-  // A product inverse's evidence against the declared scopes as stored: a row of a scope not declared or not alive reads
-  // absent, so evidence there no longer holds.
-  evidenceSkipOf(ctx, evidence) {
-    const readable = (key) => key !== null && ctx.declared(key) && ctx.scope(key)?.state === 'alive';
-    return evidenceSkip({
-      epoch: ctx.epoch,
-      row: (scope, t, id) => (readable(ctx.keyOf(scope)) ? ctx.storedIn(ctx.keyOf(scope), t, id) : undefined),
-      seq: (scope) => ctx.scope(ctx.keyOf(scope))?.seq ?? null,
-    }, evidence);
-  }
-
   // K-3: Undo of creating a roadmap. While its record, its tree scope and its owner's overlay of it are as the creation
   // left them, and no step elsewhere points at it, the roadmap dies as any root dies (§4's consequences): an Undo never
   // deletes a step elsewhere.
@@ -375,7 +363,7 @@ export class RoadmapProduct {
     const proves = evidence.unchangedCreatedRecords.some(({ record }) => sameJson(record, { scope: 'self/roadmap', t: 'tree', id: tree }))
       && evidence.unchangedCreatedScopes.some(({ scope }) => scope === `tree/${tree}`);
     if (!proves) throw new Refusal('invalid');
-    const skip = this.evidenceSkipOf(ctx, evidence);
+    const skip = ctx.evidenceSkip(evidence);
     if (skip) return skipped(skip);
     const record = ctx.stored('tree', tree);
     if (valueOf(record, 'parent') != null) throw new Refusal('not-a-root');
@@ -393,7 +381,7 @@ export class RoadmapProduct {
       && evidence.unchangedCreatedRecords.some(({ record }) => sameJson(record, { scope: 'self/roadmap', t: 'tree', id: subtree }))
       && evidence.unchangedCreatedScopes.some(({ scope }) => scope === `tree/${subtree}`);
     if (!proves) throw new Refusal('invalid');
-    const skip = this.evidenceSkipOf(ctx, evidence);
+    const skip = ctx.evidenceSkip(evidence);
     if (skip) return skipped(skip);
     const record = ctx.stored('tree', subtree);
     if (!sameJson(valueOf(record, 'parent') ?? null, { tree, step })) throw new Refusal('invalid');
@@ -412,7 +400,7 @@ export class RoadmapProduct {
   // createSubtree plants it; otherwise nothing.
   redoCreateSubtree(ctx, { input: { tree, root, step, subtree }, evidence }) {
     if (!evidence.ownedFields.some(({ target }) => sameJson(target, { scope: `tree/${tree}`, t: 'node', id: step, slot: { kind: 'field', name: 'branch' } }))) throw new Refusal('invalid');
-    const skip = this.evidenceSkipOf(ctx, evidence);
+    const skip = ctx.evidenceSkip(evidence);
     if (skip) return skipped(skip);
     return { ...this.plant(ctx, { tree, root, step, subtree, node: ctx.storedIn(`tree:${tree}`, 'node', step) }), detail: inverseDetail('applied') };
   }

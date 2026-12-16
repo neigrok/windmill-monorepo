@@ -95,7 +95,7 @@ TEST(every_probe_table_stores_exactly_the_row_it_is_given) {
     std::unique_ptr<SyncTxn> txn = world().store().begin(TxnMode::write);
     TypeStore& store = world().catalog().store(type);
     const Row first(parseJson(rows.front()));
-    CHECK_EQ(jcs(store.lock(*txn, scopeOf(scope), {first.id}).at(first.id.key()).toJson()), jcs(parseJson(rows.front())));
+    CHECK_EQ(jcs(store.rows(*txn, scopeOf(scope), {first.id}, RowLock::update).at(first.id.key()).toJson()), jcs(parseJson(rows.front())));
     CHECK_EQ(store.count(*txn, scopeOf(scope), FeedQuery{}), rows.size());
     if (store.def().idSpace == IdSpace::global)
       CHECK_EQ(store.elsewhere(*txn, scopeOf("acct:B/probe"), {first.id}), (std::set<std::string>{first.id.key()}));

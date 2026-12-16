@@ -6,10 +6,11 @@ use sync_core::errors::{RecordError, RecordFault};
 use sync_core::id::{RecordId, ScopeKey, TypeId};
 use sync_core::json::{Json, Object};
 use sync_core::stamp::Stamp;
-use sync_probe::commands::dispatch::ProbeCommands;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::rules::ProbeRules;
 use sync_probe::tables::ProbeTables;
-use sync_server::errors::{FaultCause, RuleError, StoreFault};
+use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
+use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Change, CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Effects, IntentView,
     Locked, Replay, Rules, ServerDelta, TextReplacement, WriteStamp,
@@ -125,6 +126,14 @@ impl EffectPlan {
         Ok(command)
     }
 
+    // A command's or an inverse's own effects, and the planned ones after them.
+    pub fn commanded(&self, mut effects: Effects<CommandDelta>) -> Effects<CommandDelta> {
+        for (scope, delta) in &self.command {
+            effects.push(scope.clone(), delta.clone());
+        }
+        effects
+    }
+
     // The scopes a rule local to `local_types` would run in, of which it may name one alone.
     pub fn local_scopes<'c>(
         &self,
@@ -155,10 +164,7 @@ impl PlannedCommands {
     }
 
     pub fn planned(&self, outcome: &CommandOutcome) -> CommandOutcome {
-        let mut effects = outcome.effects().clone();
-        for (scope, delta) in &self.plan.command {
-            effects.push(scope.clone(), delta.clone());
-        }
+        let effects = self.plan.commanded(outcome.effects().clone());
         let detail = self.plan.detail.as_ref().or(outcome.detail()).cloned();
         CommandOutcome::new(effects, outcome.write().to_vec(), detail)
     }
@@ -190,6 +196,52 @@ impl<T: ProbeTables> Commands<T> for PlannedCommands {
     ) -> Result<CommandOutcome, RuleError> {
         let outcome = self.commands.run(call, locked).await?;
         Ok(self.planned(&outcome))
+    }
+}
+
+// The probe's inverses with a vector's plan added. Their port lets a product answer no detail, so a vector
+// that plans one stands as the technical contract fault its wire is.
+pub struct PlannedInverses {
+    inverses: ProbeInverses,
+    plan: Arc<EffectPlan>,
+}
+
+impl PlannedInverses {
+    pub fn new(inverses: ProbeInverses, plan: Arc<EffectPlan>) -> Self {
+        Self { inverses, plan }
+    }
+}
+
+impl<T: ProbeTables> Inverses<T> for PlannedInverses {
+    async fn declare<L: Locked<T>>(
+        &self,
+        call: &InverseCall<'_>,
+        locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        self.inverses.declare(call, locked).await
+    }
+
+    fn proves(&self, call: &InverseCall<'_>) -> bool {
+        Inverses::<T>::proves(&self.inverses, call)
+    }
+
+    async fn undo<L: Locked<T>>(
+        &self,
+        call: &InverseCall<'_>,
+        locked: &mut L,
+    ) -> Result<Undo, RuleError> {
+        if self.plan.detail.is_some() {
+            let report = AdapterReport::new("effectPlan", "an inverse plans a detail of its own");
+            return Err(StoreFault::Fault(FaultCause::Adapter(report)).into());
+        }
+
+        match self.inverses.undo(call, locked).await? {
+            Undo::Applied { effects, write } => Ok(Undo::Applied {
+                effects: self.plan.commanded(effects),
+                write,
+            }),
+            Undo::Skipped(code) => Ok(Undo::Skipped(code)),
+        }
     }
 }
 

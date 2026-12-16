@@ -181,13 +181,13 @@ std::string PgTableType::keysetWhere(pqxx::params& params, const ScopeKey& scope
   return where;
 }
 
-std::map<std::string, Row> PgTableType::lock(SyncTxn& txn, const ScopeKey& scope, const std::vector<RecordId>& ids) {
+std::map<std::string, Row> PgTableType::rows(SyncTxn& txn, const ScopeKey& scope, const std::vector<RecordId>& ids, RowLock lock) {
   std::map<std::string, Row> rows;
   if (ids.empty()) return rows;
   pqxx::params params{scope.text()};
   const std::string list = idPlaceholders(params, ids, 2);
   const pqxx::result result = sqlOf(txn).exec(
-      "select " + columnList_ + " from " + map_.table + " where scope_key = $1 and id in (" + list + ") order by id collate \"C\" for update", params);
+      "select " + columnList_ + " from " + map_.table + " where scope_key = $1 and id in (" + list + ") order by id collate \"C\"" + lockClause(lock), params);
   for (const auto& row : result) {
     Row read = rowOf(row);
     rows.emplace(read.id.key(), std::move(read));
