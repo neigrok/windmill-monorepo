@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { Search, Bell, CalendarRange } from 'lucide-react';
+import { aiServicesOf } from '../../platform/ai-services/aiServices.js';
+import { API_BASE } from '../../shell/apiBase.js';
 import { ProductSwitcher } from '../../shell/ProductSwitcher.jsx';
 import { useAuth } from '../../shell/auth/AuthProvider.jsx';
 import { useSignInDoorHost } from '../../shell/auth/SignInDoor.jsx';
@@ -53,6 +55,14 @@ export function JournalApp({ hash }) {
   // ever name a different one. The edge tabs read `marginDay` instead — they are controls answering a
   // press, and feedback lands at once rather than waiting out a fade.
   const shownPage = echoes.shownDay ? echoes.pageOf(echoes.shownDay) : null;
+
+  // The journal opens on the ask whether Echoes may use an AI service while the person has not answered it (36Wc), the page inert
+  // under it; leaving the journal takes the ask down unanswered.
+  useEffect(() => {
+    const leaving = new AbortController();
+    aiServicesOf(API_BASE).ask('open-journal', { signal: leaving.signal });
+    return () => leaving.abort();
+  }, []);
 
   // ⌘K / Ctrl-K opens search.
   useEffect(() => {

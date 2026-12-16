@@ -21,8 +21,13 @@ belongs to no product. It holds no copy.
 - **An ask** (`ask(use)`) waits for the first read of the account the shell settled, so an answer given elsewhere is
   never asked again, then raises the use's ask where the copy says so. The snapshot's `asking` is the ask standing;
   the shell's dialog closes with the person's choice (`answer(choice)`), and the use goes on where its feature is on.
-  `asksAt(use)` answers the same question at once, from the copy as it stands, for a decision that cannot wait.
-- **Uses**: `send-to-coach` (every Coach send, gym and roadmap, a picture's among them, before any request leaves),
-  `press-talk` (a press of journal Talk, after Talk's own checks) and `open-journal` (the journal's mount).
+  `asksAt(use)` answers the same question at once, from the copy as it stands, for a decision that cannot wait. A use that
+  leaves before the answer aborts the `signal` it passed: its ask is taken down unanswered, and the use hears false.
+- **The dialog** is the shell's: `shell/ai-services/AiServiceAskHost.jsx`, mounted once in `App.jsx`, draws the standing
+  ask with `AiServiceAsk.jsx` and hands the person's choice to `answer(choice)`. A test host mounts it over the store it plays.
+- **Uses**: `send-to-coach` (every Coach send, gym and roadmap, a picture's among them, once no refusal of the send's own
+  stands and before any request leaves), `press-talk` (a press of journal Talk, after Talk's own checks and before the
+  microphone: the press opens no take, and the room asks once the pointer has lifted) and `open-journal` (the journal's
+  mount, withdrawn as it unmounts).
 
 Events and failures are in [OBSERVABILITY.md](../../../OBSERVABILITY.md#ai-services).

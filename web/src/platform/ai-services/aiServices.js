@@ -110,16 +110,25 @@ export class AiServices {
 
   // A use that may need an AI service, asked first where its feature is not on: true once the feature is on, false where the
   // person put it off or left it off. A second use of the feature being asked waits for the same answer; another feature's
-  // use is put off while an ask stands.
-  async ask(use) {
+  // use is put off while an ask stands. A use that leaves before the answer, as the journal does when the person leaves it,
+  // aborts `signal`: its ask is taken down, answered nothing, and the use hears false.
+  async ask(use, { signal = null } = {}) {
     await this.settled();
+    if (signal?.aborted) return false;
     const ask = this.copy.answers.asksAt(use);
     if (ask === null) return true;
     if (this.asking !== null) return this.asking.ask.feature === ask.feature ? this.asking.answered : false;
 
     let resolve;
     const answered = new Promise((done) => { resolve = done; });
-    this.asking = { ask, answered, resolve };
+    const asking = { ask, answered, resolve };
+    this.asking = asking;
+    signal?.addEventListener('abort', () => {
+      if (this.asking !== asking) return;
+      this.asking = null;
+      this.publish();
+      resolve(false);
+    }, { once: true });
     this.track('ai_consent_shown', { feature: ask.feature });
     this.publish();
     return answered;

@@ -150,6 +150,33 @@ test('the journal waits for the account\'s first read and does not ask where the
   assert.deepEqual(browser.events, []);
 });
 
+test('a journal left before its ask is answered takes the ask down, answered nothing, and the next opening asks again', async () => {
+  const browser = page();
+  browser.store.signedInAs(null);
+
+  const leaving = new AbortController();
+  const opened = browser.store.ask('open-journal', { signal: leaving.signal });
+  await browser.idle();
+  const asked = browser.store.getSnapshot().asking?.toJSON();
+  leaving.abort();
+  assert.equal(await opened, false);
+  assert.deepEqual({ asked, asking: browser.store.getSnapshot().asking, kept: browser.kept() },
+    { asked: { feature: 'echoes', kind: 'blocking' }, asking: null, kept: null });
+
+  const left = new AbortController();
+  left.abort();
+  assert.equal(await browser.store.ask('open-journal', { signal: left.signal }), false);
+  assert.equal(browser.store.getSnapshot().asking, null);
+
+  browser.store.ask('open-journal');
+  await browser.idle();
+  assert.deepEqual(browser.store.getSnapshot().asking?.toJSON(), { feature: 'echoes', kind: 'blocking' });
+  assert.deepEqual(browser.events, [
+    { name: 'ai_consent_shown', props: { feature: 'echoes' } },
+    { name: 'ai_consent_shown', props: { feature: 'echoes' } },
+  ]);
+});
+
 test('the answers stand through sign-out, and the next account that never answered takes them', async () => {
   const browser = page();
   browser.store.signedInAs('account-A');

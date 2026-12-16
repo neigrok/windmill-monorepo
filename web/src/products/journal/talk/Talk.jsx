@@ -158,12 +158,19 @@ function useTalkFinger(driver, mode) {
 
 // The rail's last button: Talk at rest; held, in the lamp's border, while a pointer holds a press or a take, with the lock above it
 // once the hold is down HOLD_MIN; Stop once the take goes on hands-free or the browser asks; Talk disabled while a take finishes or
-// another tab's take runs. One button throughout, so the pointer and the focus stay on it as it changes.
+// another tab's take runs. One button throughout, so the pointer and the focus stay on it as it changes. A press that found Talk off
+// asks to turn it on once the pointer that pressed has lifted, so the lift never lands on the dialog, and the focus comes back to Talk.
 export function TalkTool({ talk }) {
   const { driver, snapshot, elsewhere, holdsRail } = talk;
   const resting = !driver || elsewhere || talk.running || Boolean(snapshot?.checking);
   const mode = useRef('talk');
+  const button = useRef(null);
   const { down, handlers } = useTalkFinger(driver, mode);
+  const asksToTurnOn = snapshot?.asksToTurnOn === true;
+  useEffect(() => {
+    if (!asksToTurnOn || down !== null) return;
+    driver.askToTurnOn().then(() => button.current?.focus());
+  }, [asksToTurnOn, down, driver]);
   const held = down !== null && (holdsRail || !down.holds);
   const current = held ? 'held' : holdsRail ? 'stop' : resting ? 'resting' : 'talk';
   mode.current = current === 'held' ? 'talk' : current;
@@ -180,7 +187,7 @@ export function TalkTool({ talk }) {
           {lock.press !== 'lock' && <ChevronUp className="journal-talk-lock-chevron" size={16} strokeWidth={1.9} />}
         </div>
       )}
-      <button type="button" {...handlers}
+      <button ref={button} type="button" {...handlers}
         className={'journal-tool journal-talk-tool' + (stop ? ' is-stop' : '') + (held ? ' is-held' : '') + (elsewhere ? ' is-elsewhere' : '')}
         aria-label={stop ? t('journal.talk.stop') : t('journal.talk.title')}
         aria-description={stop ? microphone?.spoken : t('journal.talk.description')}

@@ -10,6 +10,7 @@
 
 import { AiClient } from '../../../platform/ai/client.js';
 import { HttpAiTransport } from '../../../platform/ai/wire.js';
+import { aiServicesOf } from '../../../platform/ai-services/aiServices.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
 import { API_BASE } from '../../../shell/apiBase.js';
 import { Talk } from '../domain/talk.js';
@@ -206,10 +207,11 @@ export class ScreenAwake {
 // What the room draws: the acting part's phase and page; whether a running take's microphone is open, since when on the take's clock,
 // and the energies it heard last; why the last press opened no take, or the door refused one; how the last take ended, the row of its
 // code and the capture's stop that ended it; whether its Undo is offered and what the last Undo did; when the take must end by; a press
-// checked, waiting for the journal's copy or for the browser's question on the microphone; and the band's day.
+// checked, waiting for the journal's copy or for the browser's question on the microphone; a press that found Talk off, which the room
+// asks to turn on once the pointer has lifted; and the band's day.
 const EMPTY = Object.freeze({ phase: null, page: null, microphoneOpen: false, listeningSince: null, trace: Object.freeze([]), refusal: null,
   ended: null, endedWhy: null, stop: null, offersUndo: false, undone: null, mustEndBy: null, checking: false, waiting: false, asking: false,
-  band: null });
+  asksToTurnOn: false, band: null });
 
 export class TalkDriver {
   constructor({ store, access, capture, client, telemetry, tabs, awake, clock = defaultClock(), mint = mintCallId,
@@ -287,11 +289,12 @@ export class TalkDriver {
 
   // A press of Talk, made in the person's gesture: none while a take runs or still ends, while a press is checked, or while the seat
   // changes. A quick one (D-7) opens its take at the touch, its microphone keeping what it hears, and is let go with that take; a slow
-  // one opens its take once it has passed. Then the room's typing handed over, the journal's copy waited for, the check, the browser's
-  // microphone on a slow open, and the day's lock: a slow press's take opens after them, and a quick one's take hears their answer. A
-  // quick press whose microphone does not open reads no check. A press that is stepped forgets what the last Undo did, so its own end
-  // speaks for it. A press let go tells nothing more: no refusal, no event, and a lock it is granted after is let go. A pointer's press
-  // is `touched`, its wait counted from its touch; a key's, a screen reader's and the band's from now.
+  // one opens its take once it has passed. Then the room's typing handed over, the journal's copy waited for, the check, Talk turned on
+  // (D-7: a slow press that finds it off opens no take and asks the person to turn it on, so the next press is the first take), the
+  // browser's microphone on a slow open, and the day's lock: a slow press's take opens after them, and a quick one's take hears their
+  // answer. A quick press whose microphone does not open reads no check. A press that is stepped forgets what the last Undo did, so its
+  // own end speaks for it. A press let go tells nothing more: no refusal, no event, and a lock it is granted after is let go. A
+  // pointer's press is `touched`, its wait counted from its touch; a key's, a screen reader's and the band's from now.
   press({ touched = false } = {}) {
     if (this.pressing !== null || this.running || this.seatChanging) return;
     this.capture.prepare();
@@ -334,6 +337,10 @@ export class TalkDriver {
       const session = this.store.session();
       if (session === null) return refuse(new TalkRefusal('signedOut'));
       this.seat = session.account;
+      if (!quick && this.access.talkIsOff()) {
+        this.publish({ asksToTurnOn: true });
+        return undefined;
+      }
       if (!quick) {
         this.publish({ asking: true });
         const microphone = await this.capture.acquire();
@@ -380,6 +387,13 @@ export class TalkDriver {
     this.told.checked = new TalkRefusal('busy');
     this.telemetry.refused(this.told.checked, 'before', { quick: this.told.microphoneOpened });
     await this.feed({ kind: 'checked', passed: false });
+  }
+
+  // The ask a press that found Talk off left for the room, once the pointer that pressed has lifted, so its lift never lands on the
+  // dialog: true once the person turned Talk on, for the next press.
+  askToTurnOn() {
+    this.publish({ asksToTurnOn: false });
+    return this.access.turnOn();
   }
 
   // A pointer's touch on Talk, before its press: its instant, the audio context made in the gesture, and whether the browser lets audio
@@ -1083,7 +1097,8 @@ export function talkDriverOf(engine) {
     },
     run: (save, binding) => journalRunner(engine, binding).run(save),
   };
-  driver = new TalkDriver({ store, client, telemetry, access: new TalkAccess({ session, client, telemetry }),
+  const access = new TalkAccess({ session, client, telemetry, aiServices: aiServicesOf(API_BASE) });
+  driver = new TalkDriver({ store, client, telemetry, access,
     capture: new MicrophoneCapture({ report: (step) => telemetry.failure('journal-talk-capture', step) }),
     tabs: new TabLock(), awake: new ScreenAwake() });
   // A change of seat lets everything go, but in a driver that holds nothing of a seat yet, such as a press waiting for the account to

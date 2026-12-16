@@ -53,6 +53,10 @@ after(async () => {
 
 async function journal(context) {
   await ready;
+  // A browser that has answered the journal's ask already, Echoes left off, so the page opens on the journal.
+  await context.addInitScript(() => localStorage.setItem('windmill:ai-services', JSON.stringify({ answers: {
+    coach: { answer: 'unasked', answeredAt: null }, talk: { answer: 'unasked', answeredAt: null }, echoes: { answer: 'off', answeredAt: 1797000000000 },
+  }, pending: null })));
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   await page.goto(`${origin}/app/journal`);

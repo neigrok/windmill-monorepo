@@ -111,23 +111,29 @@ class PlayedCapture {
 }
 
 // §4's check as played: the row it answers, or one a test answers when it likes; whether a press opens quick by this browser's
-// standing; and the standings it kept.
+// standing; the standings it kept; and whether Talk is off, which the shell's ask turns on.
 class PlayedAccess {
-  constructor(refusal = null, { quick = false } = {}) {
+  constructor(refusal = null, { quick = false, off = false } = {}) {
     this.refusal = refusal;
     this.quick = quick;
+    this.off = off;
     this.checks = 0;
     this.kept = [];
     this.standing = { keep: (account, opensQuick) => this.kept.push([account, opensQuick]) };
   }
   opensQuick() { return this.quick; }
+  talkIsOff() { return this.off; }
+  async turnOn() {
+    this.off = false;
+    return true;
+  }
   check() {
     this.checks += 1;
     return typeof this.refusal === 'function' ? this.refusal() : Promise.resolve(this.refusal);
   }
 }
 
-function talking({ body = 'Up early.', refusal = null, quick = false } = {}) {
+function talking({ body = 'Up early.', refusal = null, quick = false, off = false } = {}) {
   const clock = new PlayedClock();
   const store = new PageStore(clock, body);
   const client = new PlayedClient();
@@ -140,13 +146,31 @@ function talking({ body = 'Up early.', refusal = null, quick = false } = {}) {
   const awake = { kept: [], keep(kept) { this.kept.push(kept); } };
   let minted = 0;
   const driver = new TalkDriver({ store, client, telemetry, capture, tabs, awake, clock,
-    access: new PlayedAccess(refusal, { quick }), mint: () => `call-${++minted}-aaaaaaaaaaaaaaa`, offsetSeconds: () => 0 });
+    access: new PlayedAccess(refusal, { quick, off }), mint: () => `call-${++minted}-aaaaaaaaaaaaaaa`, offsetSeconds: () => 0 });
   const room = { settles: 0, began: 0, saved: true, async settle() { this.settles += 1; return this.saved; }, takeBegan() { this.began += 1; } };
   driver.attach(room);
   return { clock, store, client, capture, events, failures, tabs, awake, driver, room };
 }
 
 const named = (events, name) => events.filter(([event]) => event === name).map(([, properties]) => properties);
+
+test('a press that finds Talk off opens no take and no microphone and asks to turn it on; after Turn on the next press is the first take', async () => {
+  const { capture, client, driver, events, tabs } = talking({ off: true });
+  driver.press();
+  await settled();
+  const off = driver.getSnapshot();
+  const found = { asks: off.asksToTurnOn, phase: off.phase, refusal: off.refusal, band: off.band, checking: off.checking, acquired: capture.acquired,
+    held: tabs.held, doors: client.doors.length, events: events.map(([name]) => name) };
+
+  assert.equal(await driver.askToTurnOn(), true);
+  const asked = driver.getSnapshot().asksToTurnOn;
+  driver.press();
+  await settled();
+  assert.deepEqual({ found, asked, acquired: capture.acquired, phase: driver.getSnapshot().phase, doors: client.doors.map((door) => door.use) }, {
+    found: { asks: true, phase: null, refusal: null, band: null, checking: false, acquired: 0, held: 0, doors: 0, events: [] },
+    asked: false, acquired: 1, phase: 'connecting', doors: ['journal.talk/1/talk'],
+  });
+});
 
 test('a take writes what is said on today’s page as it settles, Stop ends it, and Undo takes it back', async () => {
   const { clock, store, client, capture, events, tabs, awake, driver, room } = talking();
@@ -970,7 +994,7 @@ function checkedFor(driver, store, client, { quick = true } = {}) {
   const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) };
   const answers = [];
   client.allowance = async () => ({ capabilities: { transcription: true }, code: 'ok', budgetResetsAt: null });
-  driver.access = new TalkAccess({ session: () => store.session(), client, telemetry: driver.telemetry,
+  driver.access = new TalkAccess({ session: () => store.session(), client, telemetry: driver.telemetry, aiServices: { asksAt: () => null },
     subscription: () => new Promise((answer) => answers.push(answer)), permission: { state: quick ? 'granted' : 'prompt', read: async () => 'granted' },
     standing: new TalkStanding({ storage: () => storage }), connected: () => true });
   return { kept, answer: (subscription) => answers.shift()(subscription), answers };
@@ -1183,7 +1207,7 @@ test('the only thing Talk keeps in the browser’s storage is its standing, and 
   const { store, client, capture, driver } = talking();
   const allowance = { capabilities: { transcription: true }, code: 'ok', budgetResetsAt: null };
   client.allowance = async () => allowance;
-  driver.access = new TalkAccess({ session: () => store.session(), client, telemetry: driver.telemetry,
+  driver.access = new TalkAccess({ session: () => store.session(), client, telemetry: driver.telemetry, aiServices: { asksAt: () => null },
     subscription: async () => ({ answer: { windmillOne: true } }), permission: { state: 'granted', read: async () => 'granted' },
     connected: () => true });
   for (const quick of [false, true]) {
