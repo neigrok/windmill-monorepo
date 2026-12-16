@@ -1,0 +1,454 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use sync_core::id::ScopeKey;
+use sync_core::limits::{
+    ByteCount, LIVE_QUEUE_BYTES, LIVE_QUEUE_FRAMES, LIVE_REQUEST_BYTES, LIVE_SOCKETS,
+    LIVE_SUBSCRIPTIONS,
+};
+
+use crate::envelope::SentCredentials;
+use crate::errors::CredentialsFault;
+use crate::live::audience::Audience;
+use crate::live::frame::LiveFrame;
+use crate::live::inbox::Inbox;
+use crate::live::metrics::LiveMetrics;
+use crate::live::outbox::{CloseReason, Outbox};
+use crate::live::roster::Roster;
+use crate::live::socket::Socket;
+use crate::live::subscriber::Subscriber;
+use crate::ports::clock::Clock;
+use crate::ports::principal::{Credentials, Principal, SessionId};
+use crate::ports::publisher::{Frame, Publisher};
+use crate::ports::store::{Epoch, ScopeHead};
+
+// The hub's bounds, which a test shrinks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveLimits {
+    sockets: usize,
+    subscriptions: usize,
+    request_bytes: ByteCount,
+    queue_frames: usize,
+    queue_bytes: ByteCount,
+}
+
+impl LiveLimits {
+    pub fn new() -> Self {
+        Self {
+            sockets: LIVE_SOCKETS,
+            subscriptions: LIVE_SUBSCRIPTIONS,
+            request_bytes: LIVE_REQUEST_BYTES,
+            queue_frames: LIVE_QUEUE_FRAMES,
+            queue_bytes: LIVE_QUEUE_BYTES,
+        }
+    }
+
+    pub fn with_sockets(self, sockets: usize) -> Self {
+        Self { sockets, ..self }
+    }
+
+    pub fn with_subscriptions(self, subscriptions: usize) -> Self {
+        Self {
+            subscriptions,
+            ..self
+        }
+    }
+
+    pub fn with_request_bytes(self, request_bytes: ByteCount) -> Self {
+        Self {
+            request_bytes,
+            ..self
+        }
+    }
+
+    pub fn with_queue(self, frames: usize, bytes: ByteCount) -> Self {
+        Self {
+            queue_frames: frames,
+            queue_bytes: bytes,
+            ..self
+        }
+    }
+
+    pub fn sockets(&self) -> usize {
+        self.sockets
+    }
+
+    pub fn subscriptions(&self) -> usize {
+        self.subscriptions
+    }
+
+    pub fn request_bytes(&self) -> ByteCount {
+        self.request_bytes
+    }
+
+    pub fn queue_frames(&self) -> usize {
+        self.queue_frames
+    }
+
+    pub fn queue_bytes(&self) -> ByteCount {
+        self.queue_bytes
+    }
+}
+
+impl Default for LiveLimits {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// The process's live sockets and who follows what. Admissions publish into it under their gates, so nothing
+// they reach waits: a lock guards one step of memory, at most one shard's at a time, and under it or alone a
+// socket's state or the roster, always the last taken.
+pub struct LiveHub {
+    shards: Box<[Mutex<HashMap<ScopeKey, Audience>>]>,
+    keys: RandomState,
+    roster: Arc<Roster>,
+    clock: Arc<dyn Clock>,
+    limits: LiveLimits,
+}
+
+impl LiveHub {
+    pub const SHARDS: usize = 256;
+
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            shards: (0..Self::SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
+            keys: RandomState::new(),
+            roster: Arc::new(Roster::new()),
+            clock,
+            limits: LiveLimits::new(),
+        }
+    }
+
+    pub fn with_limits(self, limits: LiveLimits) -> Self {
+        Self { limits, ..self }
+    }
+
+    // A socket for this principal, which every revocation finds from here on though it sends nothing until
+    // it is proven; none once the process holds all it may.
+    pub fn register(self: &Arc<Self>, principal: Principal) -> Option<Registered> {
+        let socket = self.roster.enter(principal, self.limits)?;
+        Some(Registered::new(Arc::clone(self), socket))
+    }
+
+    // Ends every socket opened on the session: as this returns, no write to any of them is being polled or
+    // ever is again, so it is never called from within one. The service deletes the session first, so a
+    // socket opened meanwhile finds it gone as it is proven.
+    pub fn revoke(&self, session: &SessionId) {
+        let sockets = self.roster.find_by_session(session);
+        for socket in &sockets {
+            socket.close(CloseReason::SessionRevoked);
+        }
+        for socket in &sockets {
+            socket.finish_write();
+        }
+    }
+
+    pub fn metrics(&self) -> LiveMetrics {
+        self.roster.metrics()
+    }
+
+    pub(crate) fn ask(&self, scope: &ScopeKey, socket: &Arc<Socket>) {
+        let access_scope = scope.access_scope();
+        let mut shard = self.shard(&access_scope);
+        let audience =
+            shard.entry(access_scope).or_insert_with_key(|scope| Audience::new(scope.clone()));
+        audience.ask(scope, socket);
+    }
+
+    // `trees` are the heads the socket's `sub` read after it asked.
+    pub(crate) fn decide(
+        &self,
+        scope: &ScopeKey,
+        reference: &Arc<str>,
+        trees: &[ScopeHead],
+        socket: &Socket,
+    ) {
+        let access_scope = scope.access_scope();
+        let tree = trees.iter().find(|tree| *tree.key() == access_scope);
+
+        if let Entry::Occupied(mut held) = self.shard(&access_scope).entry(access_scope) {
+            held.get_mut().decide(scope, reference, tree, socket);
+            if held.get().is_empty() {
+                held.remove();
+            }
+        }
+    }
+
+    pub(crate) fn leave(&self, scope: &ScopeKey, socket: &Socket) {
+        let access_scope = scope.access_scope();
+        if let Entry::Occupied(mut held) = self.shard(&access_scope).entry(access_scope) {
+            held.get_mut().leave(scope, socket.id());
+            if held.get().is_empty() {
+                held.remove();
+            }
+        }
+    }
+
+    fn learn(&self, head: &ScopeHead) {
+        if let Some(audience) = self.shard(head.key()).get_mut(head.key()) {
+            audience.learn(head);
+        }
+    }
+
+    // A change no one follows is never written: whoever asks after this look reads it in the store.
+    fn change(&self, head: &ScopeHead, epoch: &Epoch, rows: Option<&str>) {
+        let access_scope = head.key().access_scope();
+        if !self.shard(&access_scope).contains_key(&access_scope) {
+            return;
+        }
+
+        let change = LiveFrame::change(head, epoch, rows);
+        if let Entry::Occupied(mut held) = self.shard(&access_scope).entry(access_scope) {
+            held.get_mut().change(head, &change);
+            if held.get().is_empty() {
+                held.remove();
+            }
+        }
+    }
+
+    fn end(&self, scope: &ScopeKey) {
+        let access_scope = scope.access_scope();
+        if let Entry::Occupied(mut held) = self.shard(&access_scope).entry(access_scope) {
+            held.get_mut().end(scope);
+            if held.get().is_empty() {
+                held.remove();
+            }
+        }
+    }
+
+    // An access decision reads a tree for the tree and for its overlays, so they share their tree's shard.
+    fn shard(&self, access_scope: &ScopeKey) -> MutexGuard<'_, HashMap<ScopeKey, Audience>> {
+        let Ok(shard) = usize::try_from(self.keys.hash_one(access_scope) % Self::SHARDS as u64)
+        else {
+            unreachable!("a remainder below SHARDS fits a usize");
+        };
+        self.shards[shard].lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Publisher for LiveHub {
+    // A publication's deaths are known before its first frame goes out, so a change of a scope that dies with
+    // it reaches the tree's owner alone.
+    fn publish(&self, frames: &[Frame]) {
+        for frame in frames {
+            match frame {
+                Frame::Death { head } => self.learn(head),
+                Frame::Birth { .. } | Frame::Change { .. } => {}
+            }
+        }
+
+        for frame in frames {
+            match frame {
+                Frame::Birth { head } => self.learn(head),
+                Frame::Change { head, epoch, rows } => self.change(head, epoch, rows.as_deref()),
+                Frame::Death { head } => self.end(head.key()),
+            }
+        }
+    }
+}
+
+// A socket in the roster whose credentials are yet to be proven again, the only way to a live one. A session
+// revoked before it entered resolves no more, and one revoked since has closed it.
+pub struct Registered {
+    inbox: Inbox,
+    subscriber: Subscriber,
+    outbox: Outbox,
+}
+
+impl Registered {
+    pub(crate) fn new(hub: Arc<LiveHub>, socket: Arc<Socket>) -> Self {
+        let clock = Arc::clone(&hub.clock);
+        Self {
+            inbox: Inbox::new(Arc::clone(&socket)),
+            subscriber: Subscriber::new(hub, Arc::clone(&socket)),
+            outbox: Outbox::new(socket, clock),
+        }
+    }
+
+    // The socket's three parts, for its door to read into, to run and to write from; none when what the
+    // request sent resolves to anyone else than the socket was registered for.
+    pub async fn prove<C: Credentials>(
+        self,
+        sent: &SentCredentials,
+        credentials: &C,
+    ) -> Result<Option<(Inbox, Subscriber, Outbox)>, CredentialsFault> {
+        let proven = sent.resolve(credentials).await?;
+        if !proven.is_some_and(|proven| proven.is_same(self.subscriber.principal())) {
+            return Ok(None);
+        }
+
+        Ok(Some((self.inbox, self.subscriber, self.outbox)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::clock::EpochMs;
+    use sync_core::declarations::registry::Registry;
+    use sync_core::id::{AccountId, ProductName, TreeId};
+    use sync_core::json::Json;
+    use sync_core::seq::Seq;
+
+    use super::*;
+    use crate::live::socket::Followed;
+    use crate::ports::principal::{Session, Sessions};
+
+    struct StoppedClock;
+
+    impl Clock for StoppedClock {
+        fn now(&self) -> EpochMs {
+            EpochMs::ZERO
+        }
+    }
+
+    #[test]
+    fn a_hub_bounds_its_sockets_and_each_ones_scopes_queue_and_requests() {
+        let limits = LiveLimits::new();
+
+        assert_eq!((limits.sockets(), limits.subscriptions()), (4_096, 4_096));
+        assert_eq!(
+            (limits.queue_frames(), limits.queue_bytes().get()),
+            (256, 4_194_304)
+        );
+        assert_eq!(limits.request_bytes().get(), 1_048_576);
+    }
+
+    #[test]
+    fn a_change_is_written_once_for_every_socket_that_hears_it() {
+        let hub = Arc::new(LiveHub::new(Arc::new(StoppedClock)));
+        let john = AccountId::new("John Doe").unwrap();
+        let head = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
+        let sockets: Vec<Arc<Socket>> = ["phone", "laptop"]
+            .map(|device| {
+                let session = Session::new(
+                    SessionId::new(device),
+                    john.clone(),
+                    EpochMs::new(9_000).unwrap(),
+                );
+                let principal = Principal::Account(Sessions::new(session));
+                hub.roster.enter(principal, hub.limits).unwrap()
+            })
+            .into();
+        for socket in &sockets {
+            assert_eq!(socket.follow(head.key()), Followed::Begun);
+            hub.ask(head.key(), socket);
+            hub.decide(head.key(), &"self/probe".into(), &[], socket);
+        }
+
+        hub.publish(&[Frame::Change {
+            head: head.with_seq(Seq::new(1).unwrap()),
+            epoch: Epoch::new("Epoch one"),
+            rows: None,
+        }]);
+        let heard: Vec<Arc<_>> = sockets
+            .iter()
+            .map(|socket| match socket.take(EpochMs::ZERO) {
+                Ok(Some(LiveFrame::Change(change))) => change,
+                sent => panic!("a change is heard, not {sent:?}"),
+            })
+            .collect();
+
+        assert!(Arc::ptr_eq(&heard[0], &heard[1]));
+    }
+
+    #[test]
+    fn a_session_finds_no_socket_once_its_parts_are_let_go_of() {
+        let hub = Arc::new(LiveHub::new(Arc::new(StoppedClock)));
+        let phone = SessionId::new("phone");
+        let john = AccountId::new("John Doe").unwrap();
+        let session = Session::new(phone.clone(), john, EpochMs::new(9_000).unwrap());
+
+        let registered = hub.register(Principal::Account(Sessions::new(session))).unwrap();
+        let found = hub.roster.find_by_session(&phone).len();
+        drop(registered);
+
+        assert_eq!((found, hub.roster.find_by_session(&phone).len()), (1, 0));
+    }
+
+    // The scopes that have an audience.
+    fn audiences(hub: &LiveHub) -> Vec<String> {
+        let shards = hub.shards.iter().map(|shard| shard.lock().unwrap());
+        let mut held: Vec<String> = shards
+            .flat_map(|shard| shard.keys().map(ScopeKey::to_string).collect::<Vec<_>>())
+            .collect();
+        held.sort();
+        held
+    }
+
+    #[test]
+    fn an_audience_is_forgotten_with_its_last_follower_however_it_goes() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let tree = |id: &str| {
+            let product = ScopeKey::parse("acct:John Doe/probe").unwrap();
+            let governor = registry.governor().unwrap();
+            let tree = TreeId::new(id).unwrap();
+            ScopeHead::tree(tree, john.clone(), product, governor).unwrap().with_open(true)
+        };
+        let [left, closed, dead, refused, unheard, dropped] = [
+            "b_00000001",
+            "b_00000002",
+            "b_00000003",
+            "b_00000004",
+            "b_00000005",
+            "b_00000006",
+        ]
+        .map(tree);
+
+        let hub = Arc::new(LiveHub::new(Arc::new(StoppedClock)));
+        let follow = |heads: &[&ScopeHead]| {
+            let socket = hub.roster.enter(Principal::Anonymous, hub.limits).unwrap();
+            for head in heads {
+                let reference: Arc<str> = head.key().place().reference().to_string().into();
+                let read = (*head).clone().with_open(*head != &refused);
+                socket.follow(head.key());
+                hub.ask(head.key(), &socket);
+                hub.decide(head.key(), &reference, &[read], &socket);
+            }
+            socket
+        };
+        let socket = follow(&[&left, &closed, &dead, &refused, &unheard]);
+        let subscriber = Subscriber::new(Arc::clone(&hub), follow(&[&dropped]));
+        let followed = audiences(&hub);
+
+        hub.leave(left.key(), &socket);
+        let private = closed.with_open(false).with_seq(Seq::new(1).unwrap());
+        let epoch = Epoch::new("Epoch one");
+        hub.publish(&[
+            Frame::Change {
+                head: private,
+                epoch: epoch.clone(),
+                rows: None,
+            },
+            Frame::Death {
+                head: dead.killed(EpochMs::ZERO),
+            },
+        ]);
+        let kept = audiences(&hub);
+
+        drop(subscriber);
+        socket.close(CloseReason::Departed);
+        hub.publish(&[Frame::Change {
+            head: unheard,
+            epoch,
+            rows: None,
+        }]);
+
+        assert_eq!(
+            followed,
+            [
+                "tree:b_00000001",
+                "tree:b_00000002",
+                "tree:b_00000003",
+                "tree:b_00000005",
+                "tree:b_00000006",
+            ]
+        );
+        assert_eq!(kept, ["tree:b_00000005", "tree:b_00000006"]);
+        assert_eq!(audiences(&hub), [""; 0]);
+    }
+}

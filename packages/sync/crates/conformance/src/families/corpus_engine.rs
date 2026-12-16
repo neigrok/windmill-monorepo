@@ -16,6 +16,7 @@ use sync_probe::rules::ProbeRules;
 use sync_server::admission::bounds::Bounds;
 use sync_server::admission::gates::Gates;
 use sync_server::engine::{Engine, EngineClock};
+use sync_server::live::hub::LiveHub;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::product::Binding;
 use sync_server::ports::publisher::{Frame, Publisher};
@@ -25,12 +26,42 @@ use crate::corpus::Vector;
 use crate::families::cut_store::CutStore;
 use crate::stores::CorpusStore;
 
+// What a corpus server publishes to: the hub its devices are live on, beside the record of every frame.
+pub struct RecordedHub {
+    hub: Arc<LiveHub>,
+    record: MemoryPublisher,
+}
+
+impl RecordedHub {
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            hub: Arc::new(LiveHub::new(clock)),
+            record: MemoryPublisher::new(),
+        }
+    }
+
+    pub fn hub(&self) -> &Arc<LiveHub> {
+        &self.hub
+    }
+
+    pub fn frames(&self) -> Vec<Frame> {
+        self.record.frames()
+    }
+}
+
+impl Publisher for RecordedHub {
+    fn publish(&self, frames: &[Frame]) {
+        self.record.publish(frames);
+        self.hub.publish(frames);
+    }
+}
+
 // The probe's engine over a state seeded into a corpus store, its commits cut where a vector says.
 pub struct CorpusEngine<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> {
     stores: &'c C,
     engine: Engine<CutStore<C::Store>, R, Cm, I, ProbeElsewhere, ProbeProjection, InlineRuntime>,
     wall: Arc<MemoryClock>,
-    publisher: Arc<MemoryPublisher>,
+    publisher: Arc<RecordedHub>,
 }
 
 impl<'c, C: CorpusStore<MemoryProbeTables>>
@@ -59,7 +90,7 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
         let store = stores.seed(seeded).await?;
 
         let wall = Arc::new(MemoryClock::new(now));
-        let publisher = Arc::new(MemoryPublisher::new());
+        let publisher = Arc::new(RecordedHub::new(Arc::clone(&wall) as Arc<dyn Clock>));
         let engine = Engine::new(
             CutStore::new(store, Arc::clone(&wall)),
             binding,
@@ -97,6 +128,10 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
 
     pub fn wall(&self) -> &MemoryClock {
         &self.wall
+    }
+
+    pub fn hub(&self) -> &Arc<LiveHub> {
+        self.publisher.hub()
     }
 
     pub fn frames(&self) -> Vec<Frame> {

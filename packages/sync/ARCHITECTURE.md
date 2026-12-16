@@ -22,7 +22,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Canonical::new`, `Canonical::parse`, `Canonical::proven`, which takes a stored text with the
     `RowHash` kept for it, and a top-level `ObjectWriter`'s `finish` make one. The writer
     takes typed values only (`json`, `canonical`, `count`, `str`, `bool`, `stamp`, and nested `object`
-    and `array` writers), and a nested container closes when its opener writes again or finishes.
+    and `array` writers, `members` of another object's text), and a nested container closes when its
+    opener writes again or finishes. `Canonical::shrunk` gives back the writer's spare room, for a text
+    that is held.
     `Canonical::compare_record_ids` is the bytewise order records take by their ids.
   - `limits`: every constant `constants.json` holds, with durations as `std::time::Duration`, sizes as
     `ByteCount` and counts as `usize`, and the library's own bounds. A duration drops the corpus
@@ -39,7 +41,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     ordered by type and then id, which is a scope's row order; the principals and request ids of §9.1
     (`AccountId`, `ReplicaId`, `RequestId`) and the `GestureId` one gesture's intents share; `ScopeRef`
     and the `ScopeKey` it resolves to for the served account. A `ScopeKey` holds its text and the `ScopePlace` it names, orders by the text's
-    bytes, and `ScopeKey::parse` reads a stored key back; D-26's `DeriveRule`, D-8's `SeededId` and
+    bytes, and `ScopeKey::parse` reads a stored key back; `ScopeKey::access_scope` is the scope whose head
+    says who reads it, an overlay's tree or the scope itself; D-26's `DeriveRule`, D-8's `SeededId` and
     `MintRecipe`; and the `TypeId`, `FieldId`, `CommandId` and `ProductId` a registry interns, each
     bounded by its `MAX_COUNT`.
   - `declarations`: the registry of §2.4. `Registry::load` reads a registry document strictly: an
@@ -121,10 +124,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `IdError`; `PatternError`, `RegistryError` and `ValueError`; `CompositionError`; `RecordError` and
     `JoinError`; `ScriptError` and `MergeError`; `DigestError` and `CursorError`. They are plain
     data: the module imports no declaration or stamp, and a bound a refusal names travels in the
-    refusal. A value an error found prints through `FoundText`: whole up to 40 bytes of JCS, past that
-    by its kind.
-- **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, and the
-  actions built so far; the other doors' actions and the live hub come with their nodes.
+    refusal. A value or a name an error found in what it was given prints through `FoundText`: whole up to
+    40 bytes of JCS, past that by its kind. Only a stored scope key that does not read back prints whole.
+- **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, the live hub,
+  and the actions built so far; the other doors' actions come with their nodes.
   - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction` or
     a `ReadTransaction`, each over one snapshot
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
@@ -193,8 +196,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     gives a call's first builder and each later one from the results so far. `FixedIntent` is the
     builder of an intent known whole, and `InOrder` the admits known before the call runs.
   - `ports::clock` (`Clock`, `Entropy`, and `ClockFloor`, which seeds a restarted engine's clock
-    above every stored server stamp), `ports::publisher` (`Publisher` and the committed `Frame`),
-    `ports::principal` (`Principal`, `Session` with its expiry, the secret `SessionToken`, the
+    above every stored server stamp), `ports::publisher` (`Publisher` and the committed
+    `Frame`: a scope's `Change`, a tree's `Birth` without a row, a scope's `Death`),
+    `ports::principal` (`Principal`, every one of its `Sessions`, of one account, `Session` with its
+    expiry, the secret `SessionToken`, the
     `Credentials` port with its own `CredentialsFault`, and `SessionReplicas`, where a service keeps the
     replica each session last pushed as, with its `SessionReplicaFault`), `ports::before_pull`
     (`BeforePull`, the seam a pull runs a scope's `beforePull` commands through, which `Engine`
@@ -236,7 +241,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     answers: readable, `gone` to a dead tree's owner, or `not-found`. A pull answers an `Access` as a
     page kind, and admission through `Access::admitted` as a `Refusal` (`scope-dead`, `not-found`).
   - `pages`: engine.md §6.7's decisions, pure: `PullRequest` (the body's shape and count), `Target`
-    (the scope a reference names, the heads it loads and what its reader reads), `Resume` (a cursor
+    (the scope a reference names, the heads it loads and what its reader reads, for a pull and a live
+    `sub` alike), `Resume` (a cursor
     read against the head, or the `ResetCause` that resets it) and `ScopePage` with its `RowsPage`
     (the next cursor and `more`, written once from stored wire).
   - `push`: engine.md §6.2's decisions, pure: `PushRequest` (the body's shape, then its count, its intents
@@ -250,20 +256,31 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `requests` holds engine.md §6.3's decisions, pure: `CallRequest::look_up` over a request's locked
     row by the call's `Standing` with it (new, resumed or started), `CallPart::claim` over one part of
     it, and the `PartReceipt` that stores that part, or the part and the whole request at a fault.
+  - `live`: sync-server.md §8.2's hub. `hub` is its one door: `LiveHub` publishes into the audiences,
+    registers and revokes sockets and reports `LiveMetrics`, within `LiveLimits`, which a test shrinks;
+    `Registered` is a socket whose credentials are yet to be proven again. `audience` (private) holds who
+    follows a tree and its overlays, or a product scope, the newest head of the tree, and every access
+    decision over them; `roster` (private) the open sockets, by session each one that may still be
+    written to, and the closes by reason; `socket` (private) one socket's scopes, waiting requests, queue and
+    end. `inbox`, `subscriber` and `outbox` are a socket's three parts for its door: what its client sends,
+    which never waits, what it asks, carried out in order, and what it is sent until a `CloseReason`.
+    `frame` writes and reads the texts: `LiveFrame`, whose change is shared by every socket that hears it,
+    and `ClientFrame`, a `ping` or a `LiveRequest`.
   - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull` reads the epoch in a snapshot of its own, checks the
     envelope, then per scope reads access in one snapshot, runs `beforePull` with none open, logging a
     refused or failed run, and reads the head and the page in a fresh one; `hello` reads one snapshot. Each loads through the read
     ports and hands what it read to `pages` or the store's tallies. `push` binds the replica, hands each
     turn of its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads the row a turn it left
     is measured against, and once that answers `200` prunes and records the session's replica; its
-    `PushLimits` are the only bounds it reads. `before_pull`
+    `PushLimits` are the only bounds it reads. `open_live` registers a live socket between two proofs of
+    its credentials, and answers its three parts or a refusal (`Upgrade`). `before_pull`
     is the engine's side of `BeforePull`: the command called as the scope owner's, with no request.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
-    the adapter's `AdapterReport`), `Panic` (what a caught panic said, and `Panic::catch`, the one place
-    that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
+    the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
+    place that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
     `CredentialsFault`, `SessionReplicaFault`, `RuleError`, the pull's `PullRequestError`, the push's
-    `PushRequestError`, `ResetCause` and
+    `PushRequestError`, the live socket's `ClientFrameError`, `ResetCause` and
     `ActionFault` (a store or the sessions failing an endpoint, which its door answers `503`), and why
     an admission or a call gave no answer, `AdmitError` for a replica's intent and `CallError` for a
     call.
@@ -354,7 +371,6 @@ links it yet: the C++ server in `backend/platform` serves every product.
 - **`sync_conformance`** (test-only) holds the corpus ledger and its runners. The ledger gives every
   corpus file one standing (sync-server.md §12.1):
   - claimed by a runner of this crate;
-  - pending, with the build node that claims it;
   - client, for a client-role file;
   - product, for a product's server rules, which that product's own server runs, never the library
     (S-2).
@@ -386,11 +402,14 @@ links it yet: the C++ server in `backend/platform` serves every product.
   and `envelope` families run the actions over a store, a served account sent as a live
   session's bearer token and an unresolved credential as a token no session holds; a hello that names
   `composition: 'windmill'` is served under the contract's composition), `admit/requests.json` (the
-  `requests` family runs each vector's calls over one store), `push/serve.json`, and the server role of
-  `protocol/` without `live.jsonl`, which waits with `live/` for `DoorsLive`. `push`, `pull` and
-  `protocol` send a `SentRequest` to one `ProbeServer`, an engine started over the state, whose every
+  `requests` family runs each vector's calls over one store), `push/serve.json`, `live/`, and the server
+  role of `protocol/`. `push`, `pull` and `protocol` send a `SentRequest` to one `ProbeServer`, an engine started over the state, whose every
   request finds what the last one left in the store; a script's lines are answered in order, every
-  response, canonical as sent, and the state it ends in whole. A pull whose vector expects no state leaves
+  response, canonical as sent, and the state it ends in whole. The engine publishes into a live hub
+  (`RecordedHub`), where a `LiveDevice` follows what a client would: a script's device every scope it pulls,
+  each frame compared whole in its order, a frame lost on the way only where a later one of its scope
+  comes, and none left over at the end; a `live/` vector the scope it names, through the tree's delete
+  admitted over the state before it. A pull whose vector expects no state leaves
   the one it found. Where a vector or a line crashes, fails or faults a commit, a
   `CutStore` ends it there, and a push's work bound, which the corpus counts in admissions, is spent by the
   `CutStore` moving the clock the engine reads. Each family builds its engine as a `CorpusEngine` over the
@@ -413,7 +432,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
   The `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
   memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
   every step a product may ask, with rules, commands and a builder of its own. `tests/support/database.rs`
-  gives both test binaries their `sync_pg_test_*` database. `sync_postgres`'s `tests/support/measured.rs`
+  gives each test binary its `sync_pg_test_*` database.
+  The `live` tests race two threads at a live socket over an engine of either store (`LiveServer`), the
+  second starting later each round (`Race`): a `sub` against its tree closing, dying and being created, a
+  publication against a full queue and a revocation, two commits into one scope, and a write against a
+  revocation. `sync_postgres`'s `tests/support/measured.rs`
   counts a transaction's index entries for its own tests and these, and its tests count their round trips
   through the `Relay`.
 
@@ -422,12 +445,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `actions` (`pull`, `hello`, `call`), `refusal`, `errors` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate` |
 | `sync_http` | to come |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push` and `protocol` runners over either store, the `state` round trip, and `budgets.json` |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, and `budgets.json` |
 
 ## Dependency rule
 
@@ -440,6 +463,10 @@ for the test-only `sync_conformance`, whose relay stands between a store and its
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.
+
+`sync_server`'s `live` tests hold a hub to a plain model of engine.md §6.8 (`model`) through a random script
+of 150 000 steps (`script`), whose store and credentials stop wherever a commit may come between
+(`world`).
 
 The law tests (join, digest) run a thousand deterministic cases each, through
 `TestRunner::new_with_rng(Config::with_cases(1_000), …)`. The join laws draw stamps from two
@@ -458,7 +485,7 @@ cargo test --locked
 ```
 
 The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus, budgets, statement faults,
-races, server calls and builders over `PgStore`) build ignored unless `SYNC_TEST_DATABASE_URL` names a database at
+races, live races, server calls and builders over `PgStore`) build ignored unless `SYNC_TEST_DATABASE_URL` names a database at
 build time; each creates a `sync_pg_test_*` database beside it and drops it after. Locally, for a
 server on the `/tmp` socket:
 

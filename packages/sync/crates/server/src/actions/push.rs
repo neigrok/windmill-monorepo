@@ -111,8 +111,8 @@ where
         let envelope = received.envelope(registry, self.credentials).await?;
         let epoch = self.engine.store().read().await?.find_epoch().await?;
 
-        let session = match envelope {
-            Envelope::Served(Principal::Account(session)) => session,
+        let sessions = match envelope {
+            Envelope::Served(Principal::Account(sessions)) => sessions,
             Envelope::Served(Principal::Anonymous) => {
                 return Ok(Answer::refused(
                     ErrorCode::Unauthenticated,
@@ -122,7 +122,7 @@ where
             }
             Envelope::Refused(code) => return Ok(Answer::refused(code, &epoch, server_now)),
         };
-        let served = session.account();
+        let served = sessions.account();
         let refused = |code| Ok(Answer::error(code, Some(served), &epoch, server_now));
 
         if received.body().len() > self.limits.max_bytes().get() {
@@ -167,7 +167,7 @@ where
         };
 
         self.prune(answer.replica(), request.ack_through()).await;
-        self.record(&session, request.replica()).await;
+        self.record(sessions.served(), request.replica()).await;
         Ok(Answer::ok(answer.body(&epoch, server_now)))
     }
 

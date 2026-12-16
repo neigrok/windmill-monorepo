@@ -18,7 +18,6 @@ use crate::stores::CorpusStore;
 pub enum Standing {
     Claimed(Runner),
     Served(StoreRunner),
-    Pending(Node),
     Client,
     Product,
 }
@@ -27,24 +26,15 @@ impl Standing {
     pub fn roles(self) -> Vec<Role> {
         match self {
             Self::Client => vec![Role::Client],
-            Self::Claimed(_) | Self::Served(_) | Self::Pending(_) | Self::Product => {
-                Role::server_side().to_vec()
-            }
+            Self::Claimed(_) | Self::Served(_) | Self::Product => Role::server_side().to_vec(),
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Node {
-    Admission,
-    DoorsLive,
-}
-
 pub const LEDGER: Ledger = {
-    use Node::DoorsLive;
-    use Standing::{Claimed, Client, Pending, Product, Served};
+    use Standing::{Claimed, Client, Product, Served};
     use StoreRunner::{Script, Vectors};
-    use VectorFamily::{Admit, Hello, Pull, Push, Requests};
+    use VectorFamily::{Admit, Death, Hello, Pull, Push, Requests};
 
     Ledger::new(&[
         ("admit/access.json", Served(Vectors(Admit))),
@@ -109,13 +99,13 @@ pub const LEDGER: Ledger = {
         ("lineage/signin.json", Client),
         ("lineage/signout.json", Client),
         ("lineage/start.json", Client),
-        ("live/death.json", Pending(DoorsLive)),
+        ("live/death.json", Served(Vectors(Death))),
         ("machine/intent.json", Client),
         ("machine/replica.json", Client),
         ("machine/scope.json", Claimed(Runner::MachineScope)),
         ("protocol/hello.jsonl", Served(Script)),
         ("protocol/join.jsonl", Served(Script)),
-        ("protocol/live.jsonl", Pending(DoorsLive)),
+        ("protocol/live.jsonl", Served(Script)),
         ("protocol/pull.jsonl", Served(Script)),
         ("protocol/push.jsonl", Served(Script)),
         ("protocol/skew.jsonl", Served(Script)),
@@ -305,10 +295,10 @@ mod tests {
 
         let ledger = Ledger::new(&[
             ("shared/one.json", Standing::Claimed(Runner::Jcs)),
-            ("shared/two.json", Standing::Pending(Node::Admission)),
+            ("shared/two.json", Standing::Served(StoreRunner::Script)),
             ("shared/two.json", Standing::Client),
-            ("shared/gone.json", Standing::Pending(Node::Admission)),
-            ("devices/one.json", Standing::Pending(Node::Admission)),
+            ("shared/gone.json", Standing::Served(StoreRunner::Script)),
+            ("devices/one.json", Standing::Served(StoreRunner::Script)),
             ("served/one.json", Standing::Client),
             ("loose/one.json", Standing::Client),
         ]);

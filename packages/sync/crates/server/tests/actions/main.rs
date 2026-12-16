@@ -2,6 +2,7 @@
 
 mod call;
 mod hello;
+mod open_live;
 mod pull;
 mod push;
 mod recorded;

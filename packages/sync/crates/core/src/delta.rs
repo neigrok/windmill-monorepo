@@ -133,7 +133,7 @@ impl Delta {
                     type_name: type_decl.name().into(),
                     field: name.clone(),
                 };
-                return Err(RecordError::new(&format!("{}.{name}", part.name()), fault));
+                return Err(RecordError::new(part.name(), fault));
             }
         }
 
@@ -231,9 +231,9 @@ mod tests {
         assert_eq!(
             refusals,
             [
-                "f.shine: the type task declares no field shine",
-                "unknown member v",
-                "x.notes: unknown member foo",
+                r#"f: "shine" is no field the type task declares"#,
+                r#""v" is no member it may hold"#,
+                r#"x.notes: "foo" is no member it may hold"#,
                 "x.notes.base: a base is {rev} or {text}, and this one holds both",
                 "x.notes.base: missing member rev or text",
                 "x.notes.base.rev: -1 is not a seq from 0 to 2^53 - 1",

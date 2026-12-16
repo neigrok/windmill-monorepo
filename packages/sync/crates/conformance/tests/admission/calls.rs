@@ -150,8 +150,9 @@ impl Caller {
     fn published(&self) -> Vec<String> {
         let frames = self.engine.frames();
         let published = frames.iter().map(|frame| match frame {
-            Frame::Change { scope, seq, .. } => format!("{scope} at {}", seq.get()),
-            Frame::Death { scope, .. } => format!("{scope} dead"),
+            Frame::Birth { head } => format!("{} born", head.key()),
+            Frame::Change { head, .. } => format!("{} at {}", head.key(), head.seq().get()),
+            Frame::Death { head } => format!("{} dead", head.key()),
         });
         published.collect()
     }

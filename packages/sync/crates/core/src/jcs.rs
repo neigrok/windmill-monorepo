@@ -330,6 +330,12 @@ impl Canonical {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    // The same text keeping no memory but its bytes, for one that is held: writing leaves room to grow.
+    pub fn shrunk(mut self) -> Self {
+        self.0.shrink_to_fit();
+        self
+    }
 }
 
 // Two containers Canonical::compare walks in step: their items, the index, the bytes after each.
@@ -471,6 +477,19 @@ impl<T: BorrowMut<OpenText>> ObjectWriter<T> {
         text.push('[');
         text.push_str(joined);
         text.push(']');
+    }
+
+    // Every member of another object, in its own order, each after those written here.
+    pub fn members(&mut self, object: &Canonical) {
+        let members = object.as_str().strip_prefix('{').and_then(|text| text.strip_suffix('}'));
+        let Some(members) = members else {
+            unreachable!("an object's canonical text stands between its braces");
+        };
+        if members.is_empty() {
+            return;
+        }
+
+        self.text.borrow_mut().next_value(self.depth).push_str(members);
     }
 
     pub fn count(&mut self, name: &str, count: u64) {
@@ -629,6 +648,25 @@ mod tests {
         });
 
         outcome.unwrap();
+    }
+
+    #[test]
+    fn an_object_takes_anothers_members_after_its_own_and_keeps_only_its_bytes_once_shrunk() {
+        let mut inner = ObjectWriter::new();
+        inner.count("b", 1);
+        inner.str("c", "Big task");
+        let inner = inner.finish().shrunk();
+
+        let mut outer = ObjectWriter::new();
+        outer.null("a");
+        outer.members(&ObjectWriter::new().finish());
+        outer.members(&inner);
+
+        assert_eq!(inner.0.capacity(), inner.as_str().len());
+        assert_eq!(
+            outer.finish().as_str(),
+            r#"{"a":null,"b":1,"c":"Big task"}"#
+        );
     }
 
     #[test]

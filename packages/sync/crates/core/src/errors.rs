@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
 use std::io;
@@ -92,7 +93,8 @@ impl fmt::Display for JsonError {
             Self::RepeatedKey { at, key } => {
                 write!(
                     formatter,
-                    "the key {key:?} at byte {at} repeats in its object"
+                    "{} at byte {at} is a key its object already has",
+                    FoundText::string(key)
                 )
             }
         }
@@ -132,20 +134,29 @@ impl Error for CanonicalError {}
 
 // A value an error found, printed whole as JCS up to MAX_BYTES, and past that by its kind.
 pub struct FoundText<'a> {
-    value: &'a Json,
+    value: Cow<'a, Json>,
 }
 
 impl<'a> FoundText<'a> {
     pub const MAX_BYTES: usize = 40;
 
     pub fn new(value: &'a Json) -> Self {
-        Self { value }
+        Self {
+            value: Cow::Borrowed(value),
+        }
+    }
+
+    // A string that is no value of its own, such as a key.
+    pub fn string(text: &str) -> Self {
+        Self {
+            value: Cow::Owned(Json::String(text.into())),
+        }
     }
 }
 
 impl fmt::Display for FoundText<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let text = Canonical::new(self.value);
+        let text = Canonical::new(&self.value);
         if text.as_str().len() > Self::MAX_BYTES {
             return write!(formatter, "{}", self.value.kind());
         }
@@ -194,28 +205,40 @@ impl fmt::Display for StampError {
             Self::Colons(text) => {
                 write!(
                     formatter,
-                    "the stamp {text:?} lacks the two colons of ms:counter:actor"
+                    "the stamp {} lacks the two colons of ms:counter:actor",
+                    FoundText::string(text)
                 )
             }
             Self::MsNotDecimal(text) => {
                 write!(
                     formatter,
-                    "the stamp {text:?} has an ms that is not plain decimal"
+                    "the stamp {} has an ms that is not plain decimal",
+                    FoundText::string(text)
                 )
             }
             Self::MsBeyondSafe { ms } => {
-                write!(formatter, "a stamp's ms of {ms} is past 2^53 - 1")
+                write!(
+                    formatter,
+                    "a stamp's ms of {} is past 2^53 - 1",
+                    FoundText::string(ms)
+                )
             }
             Self::CounterNotDecimal(text) => write!(
                 formatter,
-                "the stamp {text:?} has a counter that is not plain decimal"
+                "the stamp {} has a counter that is not plain decimal",
+                FoundText::string(text)
             ),
             Self::CounterBeyond { counter } => {
-                write!(formatter, "a stamp's counter of {counter} is past 2^32 - 1")
+                write!(
+                    formatter,
+                    "a stamp's counter of {} is past 2^32 - 1",
+                    FoundText::string(counter)
+                )
             }
             Self::Actor { text, max_bytes } => write!(
                 formatter,
-                "{text:?} holds no actor of 1 to {max_bytes} printable ASCII bytes"
+                "{} holds no actor of 1 to {max_bytes} printable ASCII bytes",
+                FoundText::string(text)
             ),
             Self::PhysicalTimeBeyondSafe { phys_now } => {
                 write!(
@@ -272,36 +295,42 @@ impl fmt::Display for IdError {
             }
             Self::Account(text) => write!(
                 formatter,
-                "{text:?} is no account id: 1 to {} bytes with no control character, quote, backslash or slash",
+                "{} is no account id: 1 to {} bytes with no control character, quote, backslash or slash",
+                FoundText::string(text),
                 ACCOUNT_ID_BYTES.get()
             ),
             Self::Replica(text) => {
                 write!(
                     formatter,
-                    "{text:?} is no replica id: rp_ and 32 lowercase hex digits"
+                    "{} is no replica id: rp_ and 32 lowercase hex digits",
+                    FoundText::string(text)
                 )
             }
             Self::Request(text) => {
                 write!(
                     formatter,
-                    "{text:?} is no requestId: a nonempty string without # or NUL"
+                    "{} is no requestId: a nonempty string without # or NUL",
+                    FoundText::string(text)
                 )
             }
             Self::ProductName(text) => {
                 write!(
                     formatter,
-                    "{text:?} is no product name: a lowercase letter, then lowercase letters and digits"
+                    "{} is no product name: a lowercase letter, then lowercase letters and digits",
+                    FoundText::string(text)
                 )
             }
             Self::Tree(text) => {
                 write!(
                     formatter,
-                    "{text:?} is no tree id: a nonempty id without a slash or NUL"
+                    "{} is no tree id: a nonempty id without a slash or NUL",
+                    FoundText::string(text)
                 )
             }
             Self::ScopeRef(text) => write!(
                 formatter,
-                "{text:?} is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>"
+                "{} is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>",
+                FoundText::string(text)
             ),
             Self::ScopeKey(text) => write!(
                 formatter,
@@ -1191,7 +1220,9 @@ impl fmt::Display for ValueError {
                 write!(formatter, "{items_length} items, more than {max_items}")
             }
             ValueFault::MissingProperty(name) => write!(formatter, "missing property {name}"),
-            ValueFault::UnknownProperty(name) => write!(formatter, "unknown property {name}"),
+            ValueFault::UnknownProperty(name) => {
+                write!(formatter, "unknown property {}", FoundText::string(name))
+            }
             ValueFault::NotTheSingleton(id) => write!(formatter, "not the singleton id {id}"),
             ValueFault::TupleParts(parts) => write!(formatter, "not a {parts}-part key"),
             ValueFault::NulInId => write!(formatter, "an id holds no NUL"),
@@ -1216,7 +1247,11 @@ impl fmt::Display for ValueError {
                 FoundText::new(value)
             ),
             ValueFault::UnknownArgument(name) => {
-                write!(formatter, "the argument {name} is not declared")
+                write!(
+                    formatter,
+                    "the argument {} is not declared",
+                    FoundText::string(name)
+                )
             }
             ValueFault::MissingArgument(name) => {
                 write!(formatter, "the required argument {name} is missing")
@@ -1428,7 +1463,13 @@ impl fmt::Display for RecordError {
 
         match &self.fault {
             RecordFault::NotAnObject(found) => write!(formatter, "{found}, not an object"),
-            RecordFault::UnknownMember(name) => write!(formatter, "unknown member {name}"),
+            RecordFault::UnknownMember(name) => {
+                write!(
+                    formatter,
+                    "{} is no member it may hold",
+                    FoundText::string(name)
+                )
+            }
             RecordFault::MissingMember(name) => write!(formatter, "missing member {name}"),
             RecordFault::EmptyPart(part) => write!(
                 formatter,
@@ -1438,7 +1479,11 @@ impl fmt::Display for RecordError {
                 write!(formatter, "{} is not a type name", FoundText::new(found))
             }
             RecordFault::UndeclaredType(name) => {
-                write!(formatter, "the registry declares no type {name}")
+                write!(
+                    formatter,
+                    "{} is no type the registry declares",
+                    FoundText::string(name)
+                )
             }
             RecordFault::Id(error) => write!(formatter, "{error}"),
             RecordFault::NotASeq(found) => write!(
@@ -1487,7 +1532,11 @@ impl fmt::Display for RecordError {
                 write!(formatter, "a {kind} field is not carried in {part}")
             }
             RecordFault::UndeclaredField { type_name, field } => {
-                write!(formatter, "the type {type_name} declares no field {field}")
+                write!(
+                    formatter,
+                    "{} is no field the type {type_name} declares",
+                    FoundText::string(field)
+                )
             }
             RecordFault::ForeignField { type_name, field } => write!(
                 formatter,
@@ -1617,7 +1666,13 @@ impl fmt::Display for CursorError {
             Self::NotBase64Url(error) => write!(formatter, "not unpadded base64url: {error}"),
             Self::NotJson(error) => write!(formatter, "not JSON: {error}"),
             Self::NotAnObject(found) => write!(formatter, "a cursor is an object, not {found}"),
-            Self::UnknownMember(name) => write!(formatter, "a cursor holds no member {name}"),
+            Self::UnknownMember(name) => {
+                write!(
+                    formatter,
+                    "{} is no member of a cursor",
+                    FoundText::string(name)
+                )
+            }
             Self::MissingMember(name) => write!(formatter, "a cursor lacks its member {name}"),
             Self::NotAnEpoch(found) => {
                 write!(
@@ -1665,3 +1720,82 @@ impl fmt::Display for CursorError {
 }
 
 impl Error for CursorError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::id::{AccountId, RecordId, ReplicaId, RequestId, ScopeRef, TreeId};
+    use crate::stamp::Stamp;
+
+    #[test]
+    fn a_refusal_prints_a_text_it_was_sent_whole_up_to_forty_bytes_and_past_that_by_its_kind() {
+        let refusals = ["a".repeat(38), "a".repeat(39)].map(|sent| {
+            let repeated = format!(r#"{{"{sent}":1,"{sent}":2}}"#);
+            let ids = Json::Array([Json::String(sent.as_str().into()), Json::Null].into());
+            let record = |fault| RecordError::new("f", fault).to_string();
+            let value = |fault| ValueError::new(fault).to_string();
+            let refused_id = format!("{}/", &sent[1..]);
+
+            [
+                Json::parse(repeated.as_bytes()).unwrap_err().to_string(),
+                CursorError::UnknownMember(sent.as_str().into()).to_string(),
+                record(RecordFault::UnknownMember(sent.as_str().into())),
+                record(RecordFault::UndeclaredType(sent.as_str().into())),
+                record(RecordFault::UndeclaredField {
+                    type_name: "task".into(),
+                    field: sent.as_str().into(),
+                }),
+                Stamp::parse(&sent).unwrap_err().to_string(),
+                RecordId::new(&ids).unwrap_err().to_string(),
+                value(ValueFault::UnknownProperty(sent.as_str().into())),
+                value(ValueFault::UnknownArgument(sent.as_str().into())),
+                AccountId::new(&refused_id).unwrap_err().to_string(),
+                ReplicaId::new(&sent).unwrap_err().to_string(),
+                RequestId::new(&format!("{}#", &sent[1..])).unwrap_err().to_string(),
+                TreeId::new(&refused_id).unwrap_err().to_string(),
+                ScopeRef::new(&sent).unwrap_err().to_string(),
+            ]
+        });
+
+        let kept = "a".repeat(38);
+        let refused_id = format!("{}/", "a".repeat(37));
+        let refused_request = format!("{}#", "a".repeat(37));
+        assert_eq!(
+            refusals,
+            [
+                [
+                    format!(r#""{kept}" at byte 44 is a key its object already has"#),
+                    format!(r#""{kept}" is no member of a cursor"#),
+                    format!(r#"f: "{kept}" is no member it may hold"#),
+                    format!(r#"f: "{kept}" is no type the registry declares"#),
+                    format!(r#"f: "{kept}" is no field the type task declares"#),
+                    format!(r#"the stamp "{kept}" lacks the two colons of ms:counter:actor"#),
+                    "an array is neither a string nor a nonempty array of ids".to_string(),
+                    format!(r#"unknown property "{kept}""#),
+                    format!(r#"the argument "{kept}" is not declared"#),
+                    format!(r#""{refused_id}" is no account id: 1 to 64 bytes with no control character, quote, backslash or slash"#),
+                    format!(r#""{kept}" is no replica id: rp_ and 32 lowercase hex digits"#),
+                    format!(r#""{refused_request}" is no requestId: a nonempty string without # or NUL"#),
+                    format!(r#""{refused_id}" is no tree id: a nonempty id without a slash or NUL"#),
+                    format!(r#""{kept}" is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>"#),
+                ],
+                [
+                    "a string at byte 45 is a key its object already has".to_string(),
+                    "a string is no member of a cursor".to_string(),
+                    "f: a string is no member it may hold".to_string(),
+                    "f: a string is no type the registry declares".to_string(),
+                    "f: a string is no field the type task declares".to_string(),
+                    "the stamp a string lacks the two colons of ms:counter:actor".to_string(),
+                    "an array is neither a string nor a nonempty array of ids".to_string(),
+                    "unknown property a string".to_string(),
+                    "the argument a string is not declared".to_string(),
+                    "a string is no account id: 1 to 64 bytes with no control character, quote, backslash or slash".to_string(),
+                    "a string is no replica id: rp_ and 32 lowercase hex digits".to_string(),
+                    "a string is no requestId: a nonempty string without # or NUL".to_string(),
+                    "a string is no tree id: a nonempty id without a slash or NUL".to_string(),
+                    "a string is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>".to_string(),
+                ],
+            ]
+        );
+    }
+}

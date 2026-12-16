@@ -304,10 +304,9 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
         .frames()
         .iter()
         .map(|frame| match frame {
-            Frame::Change { scope, .. } => format!("change {scope}"),
-            Frame::Death { scope, tree_owner } => {
-                format!("death {scope} gone to {}", tree_owner.as_str())
-            }
+            Frame::Birth { head } => format!("birth {}", head.key()),
+            Frame::Change { head, .. } => format!("change {}", head.key()),
+            Frame::Death { head } => format!("death {}", head.key()),
         })
         .collect();
     let ok = |seq: u64| {
@@ -340,8 +339,8 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
         [
             format!("change {janes_overlay}"),
             "change acct:John Doe/probe".to_string(),
-            format!("death {janes_overlay} gone to John Doe"),
-            "death tree:b_00000001 gone to John Doe".to_string(),
+            format!("death {janes_overlay}"),
+            "death tree:b_00000001".to_string(),
         ]
     );
 }

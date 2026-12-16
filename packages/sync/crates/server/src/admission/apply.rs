@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, ScopeKey, ScopePlace};
+use sync_core::id::ScopeKey;
 use sync_core::jcs::Canonical;
 use sync_core::limits::LIVE_INLINE_BYTES;
 use sync_core::seq::Seq;
@@ -90,17 +90,12 @@ impl Applied {
         let origin = working.intent().scope();
         let origin_first = heads.get(origin).into_iter();
         let others = heads.values().filter(|head| head.key() != origin);
-        let frames = origin_first
-            .chain(others)
-            .map(|head| Frame::Change {
-                scope: head.key().clone(),
-                epoch: epoch.clone(),
-                seq: head.seq(),
-                digest: head.digest(),
-                open: head.open(),
-                rows: Self::inline_rows(written.get(head.key()).map_or(&[], Vec::as_slice)),
-            })
-            .collect();
+        let frames = origin_first.chain(others).map(|head| Frame::Change {
+            head: head.clone(),
+            epoch: epoch.clone(),
+            rows: Self::inline_rows(written.get(head.key()).map_or(&[], Vec::as_slice)),
+        });
+        let mut frames: Vec<Frame> = frames.collect();
 
         for created in working.created() {
             if heads.contains_key(created) {
@@ -109,6 +104,7 @@ impl Applied {
             let Some(head) = working.head(created) else {
                 unreachable!("a created scope's head is the one the admission inserted");
             };
+            frames.push(Frame::Birth { head: head.clone() });
             batch.put_scope(head.clone());
         }
         for head in heads.into_values() {
@@ -131,52 +127,29 @@ impl Applied {
         }
     }
 
-    // Step 15: each killed scope over its applied head, its death after every change frame.
+    // Step 15: each killed scope over its applied head, its death after every other frame.
     pub fn with_deaths(mut self, killed: Vec<ScopeHead>) -> Self {
-        let tree_owners: BTreeMap<ScopeKey, AccountId> = killed
-            .iter()
-            .filter(|head| match head.key().place() {
-                ScopePlace::Tree(_) => true,
-                ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
-            })
-            .map(|head| (head.key().clone(), head.owner().clone()))
-            .collect();
-
         for head in killed {
-            let tree = match head.key().place() {
-                ScopePlace::Tree(_) => head.key().clone(),
-                ScopePlace::Overlay { tree, .. } => ScopeKey::tree(&tree),
-                ScopePlace::Product { .. } => {
-                    unreachable!("a death kills trees and overlays alone")
-                }
-            };
-            let Some(tree_owner) = tree_owners.get(&tree) else {
-                unreachable!("an overlay dies with its tree, locked before it");
-            };
-
-            self.frames.push(Frame::Death {
-                scope: head.key().clone(),
-                tree_owner: tree_owner.clone(),
-            });
+            self.frames.push(Frame::Death { head: head.clone() });
             self.batch.put_scope(head);
         }
         self
     }
 
-    // `rows` as a frame inlines them: the jcs array of the rows as stored, given up once past the bound.
+    // `rows` as a frame inlines them: the rows as stored, comma-joined, given up once their jcs array
+    // is past the bound.
     pub fn inline_rows(rows: &[Canonical]) -> Option<Box<str>> {
-        let mut array = String::from("[");
+        let mut joined = String::new();
         for (index, row) in rows.iter().enumerate() {
             if index > 0 {
-                array.push(',');
+                joined.push(',');
             }
-            array.push_str(row.as_str());
-            if array.len() >= LIVE_INLINE_BYTES.get() {
+            joined.push_str(row.as_str());
+            if "[]".len() + joined.len() > LIVE_INLINE_BYTES.get() {
                 return None;
             }
         }
-        array.push(']');
-        Some(array.into())
+        Some(joined.into())
     }
 
     pub fn batch(&self) -> &Batch {
@@ -303,9 +276,9 @@ mod tests {
             .frames()
             .iter()
             .map(|frame| match frame {
-                Frame::Change { scope, seq, .. } => (scope.clone(), seq.get()),
-                Frame::Death { .. } => {
-                    unreachable!("an admission without a tree death sends no death frame")
+                Frame::Change { head, .. } => (head.key().clone(), head.seq().get()),
+                Frame::Birth { .. } | Frame::Death { .. } => {
+                    unreachable!("a change of one product scope creates and kills none")
                 }
             })
             .collect();
@@ -313,5 +286,18 @@ mod tests {
         assert_eq!(rows, [(5, true), (5, false)]);
         assert_eq!(frames, [(scope, 5)]);
         assert_eq!(applied.seq(&working), Seq::new(5).unwrap());
+    }
+
+    #[test]
+    fn rows_go_out_inline_up_to_the_last_byte_their_array_may_take() {
+        let fitting = LIVE_INLINE_BYTES.get() - r#"["Big task",""]"#.len();
+
+        let inlined = [fitting, fitting + 1].map(|length| {
+            let rows = ["Big task".to_string(), "a".repeat(length)];
+            let rows = rows.map(|row| Canonical::new(&Json::String(row.into())));
+            Applied::inline_rows(&rows).map(|rows| format!("[{rows}]").len())
+        });
+
+        assert_eq!(inlined, [Some(65_536), None]);
     }
 }

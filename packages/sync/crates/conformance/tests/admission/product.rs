@@ -295,8 +295,8 @@ fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_a
         .frames()
         .into_iter()
         .map(|frame| match frame {
-            Frame::Change { scope, seq, .. } => (scope, seq.get()),
-            Frame::Death { .. } => unreachable!("no scope dies here"),
+            Frame::Change { head, .. } => (head.key().clone(), head.seq().get()),
+            Frame::Birth { .. } | Frame::Death { .. } => unreachable!("both scopes hold rows"),
         })
         .collect();
     let not_found = IntentResult::Refused(Refusal::new(RefusalCode::NotFound));

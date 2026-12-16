@@ -9,6 +9,7 @@ use sync_server::ports::store::Store;
 use crate::corpus::CorpusFile;
 use crate::errors::CorpusError;
 use crate::families::cut_store::{Cut, Cuts};
+use crate::families::live::LiveDevices;
 use crate::families::probe_server::ProbeServer;
 use crate::families::sent::SentRequest;
 use crate::names::EntryName;
@@ -16,7 +17,8 @@ use crate::runner::{Answer, Run};
 use crate::stores::CorpusStore;
 
 // `protocol/*.jsonl` as its server lives it: seeded from the header, it answers each http line in order,
-// lost or not, takes the state a restore loads, and ends in one state. The other lines are a client's.
+// lost or not, sends each device the frames it is delivered, takes the state a restore loads, and ends in
+// one state with no frame left over. The other lines are a client's.
 pub async fn transcript<C>(file: &CorpusFile, stores: &C) -> Result<Run, CorpusError>
 where
     C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
@@ -29,6 +31,7 @@ where
         return Err(file.malformed_line(1, "the header names no server of the probe"));
     };
 
+    let mut devices = LiveDevices::new(file)?;
     let mut server = ProbeServer::new(stores, state).await;
     let mut answers = Vec::new();
     for (line, entry) in lines {
@@ -42,13 +45,20 @@ where
                     let cuts = injected(file, line, entry)?;
                     server.push(&sent, PushLimits::new(), cuts).await
                 }
-                (Ok(server), Some("pull")) => server.pull(&sent, PullLimits::new()).await,
+                (Ok(server), Some("pull")) => {
+                    devices.follow(server, entry).await.map_err(malformed)?;
+                    server.pull(&sent, PullLimits::new()).await
+                }
                 (Ok(server), Some("hello")) => server.hello(&sent).await,
                 (Ok(_), Some(_) | None) => Err("http names no endpoint"),
             };
             let response = response.map_err(malformed)?;
             let answer = Answer::new(EntryName::line(line, "response"), response);
             answers.push(answer.with_statements(stores.take_statements().await?));
+        }
+        if let Some(frame) = entry.get("frame") {
+            let sent = devices.deliver(entry, frame).map_err(malformed)?;
+            answers.push(Answer::new(EntryName::line(line, "frame"), sent));
         }
         if entry.get("server").and_then(Json::as_str) == Some("load") {
             let Some(state) = entry.get("state") else {
@@ -64,6 +74,12 @@ where
             let state =
                 state.unwrap_or_else(|error| Json::String(format!("refused: {error}").into()));
             answers.push(Answer::new(EntryName::line(line, "server"), state));
+
+            let undelivered = devices.undelivered().map_err(malformed)?;
+            let undelivered = undelivered.into_iter();
+            answers.extend(
+                undelivered.map(|frame| Answer::new(EntryName::line(line, "undelivered"), frame)),
+            );
         }
     }
     Ok(Run::new(answers))

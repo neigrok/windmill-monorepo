@@ -54,17 +54,15 @@ fn an_admission_publishes_its_scope_inlining_rows_up_to_the_bound_and_raises_the
         .frames()
         .into_iter()
         .map(|frame| match frame {
-            Frame::Change {
-                scope,
-                seq,
-                open,
-                rows,
-                ..
-            } => (scope, seq.get(), open, rows),
-            Frame::Death { .. } => unreachable!("no scope dies here"),
+            Frame::Change { head, rows, .. } => {
+                (head.key().clone(), head.seq().get(), head.open(), rows)
+            }
+            Frame::Birth { .. } | Frame::Death { .. } => {
+                unreachable!("the one product scope changes both times")
+            }
         })
         .collect();
-    let big_task_row = r#"[{"born":"1000000:0:srv","f":{"title":["Big task","1000000:0:srv"]},"id":"card0001","life":["alive","1000000:0:srv"],"rc":1000000,"ru":1000000,"seq":1,"t":"card"}]"#;
+    let big_task_row = r#"{"born":"1000000:0:srv","f":{"title":["Big task","1000000:0:srv"]},"id":"card0001","life":["alive","1000000:0:srv"],"rc":1000000,"ru":1000000,"seq":1,"t":"card"}"#;
     assert_eq!(
         published,
         [
@@ -109,9 +107,53 @@ fn a_trees_open_flag_follows_its_opener_both_ways() {
         .frames()
         .into_iter()
         .map(|frame| match frame {
-            Frame::Change { open, .. } => open,
-            Frame::Death { .. } => unreachable!("no scope dies here"),
+            Frame::Change { head, .. } => head.open(),
+            Frame::Birth { .. } | Frame::Death { .. } => {
+                unreachable!("the one tree changes both times")
+            }
         })
         .collect();
     assert_eq!(opens, [true, false]);
+}
+
+#[test]
+fn a_tree_with_no_row_of_its_own_is_published_as_it_is_born_and_as_it_dies() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let origin = Origin::Server { request: None };
+
+    for (born, life) in [("null", "alive"), (r#""1000000:0:srv""#, "dead")] {
+        let intent = format!(
+            r#"{{"scope": "self/probe", "d": [{{"t": "board", "id": "b_00000001", "born": {born}, "life": ["{life}", null]}}]}}"#
+        );
+        let intent = Json::parse(intent.as_bytes()).unwrap();
+        finished(engine.admit(&john, &origin, &intent)).unwrap();
+    }
+
+    let published: Vec<String> = engine
+        .frames()
+        .iter()
+        .map(|frame| match frame {
+            Frame::Birth { head } => format!("{} of {} is born", head.key(), head.owner().as_str()),
+            Frame::Change { head, .. } => format!("{} changes at {}", head.key(), head.seq().get()),
+            Frame::Death { head } => format!("{} of {} dies", head.key(), head.owner().as_str()),
+        })
+        .collect();
+    assert_eq!(
+        published,
+        [
+            "acct:John Doe/probe changes at 1",
+            "tree:b_00000001 of John Doe is born",
+            "acct:John Doe/probe changes at 2",
+            "tree:b_00000001 of John Doe dies",
+        ]
+    );
 }

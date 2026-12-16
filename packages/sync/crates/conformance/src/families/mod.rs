@@ -10,6 +10,7 @@ pub mod hlc;
 pub mod identity;
 pub mod jcs;
 pub mod join;
+pub mod live;
 pub mod machine;
 pub mod probe_server;
 pub mod protocol;

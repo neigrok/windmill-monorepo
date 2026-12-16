@@ -1,0 +1,178 @@
+use std::sync::Arc;
+
+use sync_core::clock::EpochMs;
+use sync_core::json::Json;
+use sync_memory::clock::MemoryClock;
+use sync_probe::binding::ProbeBinding;
+use sync_server::actions::open_live::{OpenLive, Upgrade};
+use sync_server::envelope::Received;
+use sync_server::live::hub::{LiveHub, LiveLimits};
+use sync_server::live::outbox::{CloseReason, Outbox};
+
+use crate::recorded::Log;
+use crate::{body, johns_phone, recorded_store};
+
+fn sent(outbox: &mut Outbox) -> Vec<String> {
+    let mut frames = Vec::new();
+    while let Ok(Some(frame)) = outbox.take() {
+        frames.push(frame.as_str().to_string());
+    }
+    frames
+}
+
+#[test]
+fn a_live_socket_answers_what_a_pull_would_refuse_from_one_snapshot_and_ignores_what_is_no_frame() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let log = Arc::new(Log::default());
+    let state = r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0},
+        "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}},
+        "scopes": {
+          "tree:b_00000001": {"kind": "tree", "owner": "Jane Doe", "state": "alive", "seq": 1, "counters": {},
+            "digest": "00000000000000000000000000000000000000000000000000000000000000aa",
+            "governedBy": "acct:Jane Doe/probe#board#b_00000001"},
+          "tree:b_00000002": {"kind": "tree", "owner": "Jane Doe", "state": "alive", "seq": 1, "counters": {},
+            "digest": "00000000000000000000000000000000000000000000000000000000000000bb",
+            "governedBy": "acct:Jane Doe/probe#board#b_00000002"},
+          "tree:b_00000003": {"kind": "tree", "owner": "John Doe", "state": "dead", "deadAt": 5000, "seq": 1, "counters": {},
+            "digest": "00000000000000000000000000000000000000000000000000000000000000cc",
+            "governedBy": "acct:John Doe/probe#board#b_00000003"}},
+        "rows": {"tree:b_00000001": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "1000:0:srv"]},
+            "seq": 1, "rc": 1000, "ru": 1000}]}}"#;
+    let store = recorded_store(state, &registry, &log).unwrap();
+    let credentials = johns_phone().unwrap();
+    let now = EpochMs::new(1_000_000).unwrap();
+    let hub = Arc::new(LiveHub::new(Arc::new(MemoryClock::new(now))));
+
+    let headers = [("Authorization", b"Bearer john-phone".as_slice())];
+    let received = Received::new(Some("6"), &headers, &[]);
+    let opened = log.record_run(OpenLive::new(&store, &credentials, &hub).run(&received, now));
+    let Ok(Upgrade::Open(mut inbox, subscriber, mut outbox)) = opened else {
+        panic!("John's phone is signed in");
+    };
+
+    let texts = [
+        r#"{"op":"sub","scopes":["self/probe"]}"#,
+        r#"{"op":"sub","scopes":["self/overlay/b_00000001","tree/b_00000001","tree/b_00000002","tree/b_00000003","tree/b_00000004","self/absent"]}"#,
+        r#"{"op":"sub","scopes":["tree/b_00000001"]}"#,
+        r#"{"op":"unsub","scopes":["tree/b_00000001","self/absent"]}"#,
+        r#"{"op":"later"}"#,
+        r#"{"op":"ping"}"#,
+    ];
+    let (frames, follows) = log.record_run(async {
+        for text in texts {
+            inbox.receive(text.as_bytes());
+        }
+
+        let reads = async { (sent(&mut outbox), hub.metrics().subscriptions()) };
+        tokio::select! {
+            biased;
+            () = subscriber.run(&store) => panic!("the socket is open"),
+            read = reads => read,
+        }
+    });
+
+    assert_eq!(
+        frames,
+        [
+            r#"{"op":"pong"}"#,
+            r#"{"as":"John Doe","op":"not-found","scope":"tree/b_00000002"}"#,
+            r#"{"as":"John Doe","op":"gone","scope":"tree/b_00000003"}"#,
+            r#"{"as":"John Doe","op":"not-found","scope":"tree/b_00000004"}"#,
+            r#"{"as":"John Doe","op":"not-found","scope":"self/absent"}"#,
+        ]
+    );
+    assert_eq!(follows, 2);
+    assert_eq!(
+        log.events(),
+        [
+            "INFO a live frame is ignored error=the frame's op is none of sub, unsub and ping",
+            "open",
+            "find_scopes",
+            "close",
+        ]
+    );
+}
+
+#[test]
+fn an_upgrade_is_refused_to_an_ended_session_and_past_the_sockets_the_process_holds() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let log = Arc::new(Log::default());
+    let state = r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0}, "accounts": {}}"#;
+    let store = recorded_store(state, &registry, &log).unwrap();
+    let credentials = johns_phone().unwrap();
+    let now = EpochMs::new(1_000_000).unwrap();
+    let hub = LiveHub::new(Arc::new(MemoryClock::new(now)));
+    let hub = Arc::new(hub.with_limits(LiveLimits::new().with_sockets(1)));
+
+    let mut open = Vec::new();
+    let mut refused = Vec::new();
+    for bearer in [
+        "Bearer an-ended-one",
+        "Bearer john-phone",
+        "Bearer john-phone",
+    ] {
+        let headers = [("Authorization", bearer.as_bytes())];
+        let received = Received::new(Some("6"), &headers, &[]);
+        let open_live = OpenLive::new(&store, &credentials, &hub);
+        match log.record_run(open_live.run(&received, now)).unwrap() {
+            Upgrade::Open(inbox, subscriber, outbox) => open.push((inbox, subscriber, outbox)),
+            Upgrade::Refused(answer) => {
+                refused.push((answer.status().get(), body(&answer).unwrap()));
+            }
+        }
+    }
+
+    assert_eq!(open.len(), 1);
+    let ended =
+        br#"{"as": null, "epoch": "Epoch one", "error": "unauthenticated", "serverTime": 1000000}"#;
+    let full =
+        br#"{"as": "John Doe", "epoch": "Epoch one", "error": "unavailable", "retryAfterMs": 1000,
+        "serverTime": 1000000}"#;
+    assert_eq!(
+        refused,
+        [
+            (401, Json::parse(ended).unwrap()),
+            (503, Json::parse(full).unwrap())
+        ]
+    );
+    assert_eq!(
+        log.events(),
+        [
+            "open",
+            "find_epoch",
+            "close",
+            "WARN an upgrade is refused: the process holds all the live sockets it may",
+            "open",
+            "find_epoch",
+            "close",
+        ]
+    );
+}
+
+#[test]
+fn a_socket_whose_sub_the_store_does_not_answer_closes_for_its_client_to_ask_again() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let log = Arc::new(Log::default());
+    let state = r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0}, "accounts": {}}"#;
+    let store = recorded_store(state, &registry, &log).unwrap().with_lost_read(1);
+    let credentials = johns_phone().unwrap();
+    let now = EpochMs::new(1_000_000).unwrap();
+    let hub = Arc::new(LiveHub::new(Arc::new(MemoryClock::new(now))));
+
+    let received = Received::new(Some("6"), &[], &[]);
+    let opened = log.record_run(OpenLive::new(&store, &credentials, &hub).run(&received, now));
+    let Ok(Upgrade::Open(mut inbox, subscriber, mut outbox)) = opened else {
+        panic!("anyone is served anonymous");
+    };
+    inbox.receive(br#"{"op":"sub","scopes":["self/probe","tree/b_00000001"]}"#);
+    log.record_run(subscriber.run(&store));
+
+    assert_eq!(outbox.take(), Err(CloseReason::Unavailable));
+    assert_eq!(
+        log.events(),
+        [
+            "open",
+            "WARN a live socket closes: the trees its sub names were not read fault=transient connection failure (recorded: the connection is gone)",
+        ]
+    );
+}

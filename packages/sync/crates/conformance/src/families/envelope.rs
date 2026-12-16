@@ -32,8 +32,8 @@ pub fn credentials(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusEr
         let mut answer = ObjectWriter::new();
         let mut principal = answer.object("principal");
         match &resolved {
-            Some(Principal::Account(session)) => {
-                principal.str("account", session.account().as_str())
+            Some(Principal::Account(sessions)) => {
+                principal.str("account", sessions.account().as_str())
             }
             Some(Principal::Anonymous) => principal.str_or_null("account", None),
             None => {

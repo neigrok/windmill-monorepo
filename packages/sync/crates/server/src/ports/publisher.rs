@@ -1,27 +1,31 @@
-use sync_core::digest::Digest;
-use sync_core::id::{AccountId, ScopeKey};
-use sync_core::seq::Seq;
-
-use crate::ports::store::Epoch;
+use crate::ports::store::{Epoch, ScopeHead};
 
 // Where committed frames go, in the order one admission publishes them. Taking a frame never waits.
 pub trait Publisher: Send + Sync {
     fn publish(&self, frames: &[Frame]);
 }
 
-// A committed scope as subscribers learn it: a change, its rows inline within bound, or a death.
+// What one admission committed of a scope, by its head as committed: a scope created with no row of its
+// own, a change, its rows comma-joined within the inline bound, or a death, an overlay's with its tree's.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Frame {
+    Birth {
+        head: ScopeHead,
+    },
     Change {
-        scope: ScopeKey,
+        head: ScopeHead,
         epoch: Epoch,
-        seq: Seq,
-        digest: Digest,
-        open: bool,
         rows: Option<Box<str>>,
     },
     Death {
-        scope: ScopeKey,
-        tree_owner: AccountId,
+        head: ScopeHead,
     },
+}
+
+impl Frame {
+    pub fn head(&self) -> &ScopeHead {
+        match self {
+            Self::Birth { head } | Self::Change { head, .. } | Self::Death { head } => head,
+        }
+    }
 }

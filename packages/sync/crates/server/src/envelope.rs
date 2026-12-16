@@ -9,7 +9,7 @@ use sync_core::limits::TRANSIENT_RETRY;
 use sync_core::number::Number;
 
 use crate::errors::{CredentialsFault, PushRequestError};
-use crate::ports::principal::{Credentials, Principal, SessionToken};
+use crate::ports::principal::{Credentials, Principal, SessionToken, Sessions};
 use crate::ports::store::Epoch;
 
 // A request as its door read it: the version it carries, its header lines as received, every
@@ -163,7 +163,7 @@ impl SentCredentials {
     }
 
     // Anonymous with none sent; the account a live session holds the token for, and with both sent,
-    // the cookie's session when the bearer's names the same account; none, a 401, otherwise.
+    // the one account both tokens' sessions sign in; none, a 401, otherwise.
     pub async fn resolve<C: Credentials>(
         &self,
         credentials: &C,
@@ -178,17 +178,15 @@ impl SentCredentials {
         let Some(session) = credentials.resolve(&SessionToken::new(served)).await? else {
             return Ok(None);
         };
+        let sessions = Sessions::new(session);
         let Some(beside) = beside else {
-            return Ok(Some(Principal::Account(session)));
+            return Ok(Some(Principal::Account(sessions)));
         };
 
-        let Some(other) = credentials.resolve(&SessionToken::new(beside)).await? else {
+        let Some(beside) = credentials.resolve(&SessionToken::new(beside)).await? else {
             return Ok(None);
         };
-        if other.account() != session.account() {
-            return Ok(None);
-        }
-        Ok(Some(Principal::Account(session)))
+        Ok(sessions.with_beside(beside).map(Principal::Account))
     }
 
     // Space and tab, the only whitespace around a field value (RFC 9110) and around a cookie's name

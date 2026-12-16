@@ -5,10 +5,10 @@ use sync_core::id::{AccountId, ReplicaId};
 
 use crate::errors::{CredentialsFault, SessionReplicaFault};
 
-// Who a request is served as: an account through one live session, or anonymous.
+// Who a request is served as: an account through every live session it sent, or anonymous.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Principal {
-    Account(Session),
+    Account(Sessions),
     Anonymous,
 }
 
@@ -16,9 +16,22 @@ impl Principal {
     // The account served, none for anonymous.
     pub fn account(&self) -> Option<&AccountId> {
         match self {
-            Self::Account(session) => Some(session.account()),
+            Self::Account(sessions) => Some(sessions.account()),
             Self::Anonymous => None,
         }
+    }
+
+    pub fn sessions(&self) -> Option<&Sessions> {
+        match self {
+            Self::Account(sessions) => Some(sessions),
+            Self::Anonymous => None,
+        }
+    }
+
+    // Whether both are one account through the same sessions, or anonymous, whenever each session expires.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.account() == other.account()
+            && self.sessions().map(Sessions::ids) == other.sessions().map(Sessions::ids)
     }
 }
 
@@ -65,6 +78,54 @@ impl Session {
     }
 }
 
+// The sessions one request sent, all of one account: its only one, or its cookie's and its bearer's. Each
+// that ends, ends what they serve together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sessions {
+    served: Session,
+    beside: Option<Session>,
+}
+
+impl Sessions {
+    pub fn new(served: Session) -> Self {
+        Self {
+            served,
+            beside: None,
+        }
+    }
+
+    // None when the other session signs in another account.
+    pub fn with_beside(self, beside: Session) -> Option<Self> {
+        if beside.account() != self.account() {
+            return None;
+        }
+
+        Some(Self {
+            beside: Some(beside),
+            ..self
+        })
+    }
+
+    pub fn account(&self) -> &AccountId {
+        self.served.account()
+    }
+
+    // The session a request is counted as: the cookie's, of a cookie's and a bearer's.
+    pub fn served(&self) -> &Session {
+        &self.served
+    }
+
+    pub fn ids(&self) -> Vec<&SessionId> {
+        [&self.served].into_iter().chain(&self.beside).map(Session::id).collect()
+    }
+
+    // When the first of them expires.
+    pub fn expires_at(&self) -> EpochMs {
+        let served = self.served.expires_at();
+        self.beside.as_ref().map_or(served, |beside| beside.expires_at().min(served))
+    }
+}
+
 // A bearer or cookie token as a request sent it. It is a secret, so it prints nowhere.
 pub struct SessionToken(Box<str>);
 
@@ -94,4 +155,44 @@ pub trait SessionReplicas: Send + Sync {
         session: &SessionId,
         replica: &ReplicaId,
     ) -> impl Future<Output = Result<(), SessionReplicaFault>> + Send;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_requests_sessions_are_of_one_account_end_with_the_first_and_stay_the_same_renewed() {
+        let session = |id: &str, name: &str, expires_at: u64| {
+            let account = AccountId::new(name).unwrap();
+            Session::new(
+                SessionId::new(id),
+                account,
+                EpochMs::new(expires_at).unwrap(),
+            )
+        };
+        let cookie = || Sessions::new(session("cookie", "John Doe", 2_000));
+
+        let both = cookie().with_beside(session("bearer", "John Doe", 1_000)).unwrap();
+        let renewed = cookie().with_beside(session("bearer", "John Doe", 9_000)).unwrap();
+        let janes = cookie().with_beside(session("bearer", "Jane Doe", 1_000));
+
+        let expiries = [&both, &renewed].map(|sessions| sessions.expires_at().get());
+        assert_eq!(janes, None);
+        assert_eq!(expiries, [1_000, 2_000]);
+        assert_eq!(
+            both.ids(),
+            [&SessionId::new("cookie"), &SessionId::new("bearer")]
+        );
+        assert_eq!(both.served().id(), &SessionId::new("cookie"));
+
+        let both = Principal::Account(both);
+        let same = [
+            Principal::Account(renewed),
+            Principal::Account(cookie()),
+            Principal::Anonymous,
+        ]
+        .map(|principal| both.is_same(&principal));
+        assert_eq!(same, [true, false, false]);
+    }
 }
