@@ -211,18 +211,23 @@ enum RoadmapFixture {
       guard !engine.status.authPaused, let account = try? runtime.account() else { return nil }
       return runtime.roadmapEngine.tokens.token(for: account)
     }
+    // The engine pulls now: Windmill can be reached, the phone sends a session, and no upgrade or other composition holds it.
+    let pulls = {
+      let status = engine.status
+      return status.reachable && credential() != nil && !status.upgradeRequired && status.compositionStop == nil
+    }
     #if DEBUG && targetEnvironment(simulator)
     if let board = runtime.settings.board, ["roadmap-cover", "roadmap-nested"].contains(where: { board.hasPrefix($0) }) {
       let offline = board == "roadmap-cover-offline" || board == "roadmap-cover-no-connection" || board == "roadmap-nested-offline"
       return RoadmapCover.Sources(follow: { board == "roadmap-cover-no-connection" ? .subscribed : try engine.subscribe($0) },
                                   letGo: { try engine.unsubscribe($0) }, online: { !offline && engine.status.reachable },
-                                  pulled: { engine.pulledSinceStart($0) }, signedIn: { engine.status.account != nil }, credential: credential, requests: BoardSharing(),
+                                  pulls: { !offline && pulls() }, pulled: { engine.pulledSinceStart($0) }, signedIn: { engine.status.account != nil }, credential: credential, requests: BoardSharing(),
                                   site: runtime.settings.baseURL)
     }
     #endif
     let requests = SharingRequests(baseURL: runtime.settings.baseURL, credential: credential, online: { engine.status.online }, telemetry: telemetry)
     return RoadmapCover.Sources(follow: { try engine.subscribe($0) }, letGo: { try engine.unsubscribe($0) }, online: { engine.status.reachable },
-                                pulled: { engine.pulledSinceStart($0) }, signedIn: { engine.status.account != nil }, credential: credential, requests: requests, site: runtime.settings.baseURL)
+                                pulls: pulls, pulled: { engine.pulledSinceStart($0) }, signedIn: { engine.status.account != nil }, credential: credential, requests: requests, site: runtime.settings.baseURL)
   }
 
   static func prepare(_ board: String, model: AppModel) async -> Bool {

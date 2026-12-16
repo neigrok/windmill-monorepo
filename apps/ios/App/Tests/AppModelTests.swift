@@ -831,11 +831,15 @@ import SyncTesting
   }
 
   // A URL the system hands the app opens the door it names: the workout by the app's own scheme, the Roadmap room by an
-  // address on the site. Any other host of the app's own scheme opens nothing and is told, the host never sent.
+  // address on the site. Any other host of the app's own scheme opens nothing and is told, the host never sent. The phone
+  // signed out pulls nothing, so the room follows an address in the person's own form at once: one it does not hold raises
+  // a cover.
   @Test func aURLOpensTheWorkoutByTheAppsSchemeTheRoadmapRoomByTheSiteAndNothingByAnotherHost() async throws {
     let server = JournalModelTransport(), telemetry = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
     defer { model.gym.stop() }
+    let roadmap = try #require(model.roadmap)
+    let links = try #require(roadmap.links)
     model.switchRoom(.journal)
 
     model.open(try #require(URL(string: "windmill://elsewhere")))
@@ -844,18 +848,25 @@ import SyncTesting
     model.open(try #require(URL(string: "windmill://workout")))
     #expect(model.selectedRoom == .gym)
 
-    model.open(try #require(URL(string: "https://windmill.works/t/t_00000000000000aa")))
+    model.open(try #require(URL(string: "https://windmill.works/#/app/t_00000000000000aa")))
+    for _ in 0..<300 where links.pending != nil {
+      try await Task.sleep(for: .milliseconds(10))
+      roadmap.observe()
+    }
     #expect(model.selectedRoom == .roadmap && model.pendingDoor == nil)
+    #expect(links.pending == nil && links.pullWait == nil && links.cover?.address == RoadmapAddress(tree: "t_00000000000000aa", step: nil))
     #expect(telemetry.entries.withLock { $0.filter { $0.name == "app_url_refused" }.map(\.properties) } == [[:]])
   }
 
   // A roadmap's link that comes while a sign-in's arrival (02c) stands on screen waits for the arrival to open its room,
   // and is followed then. A door that comes meanwhile takes its place: a quick action opens at once, as it always has,
-  // and the link it overtook is never followed.
+  // and the link it overtook is told so and never followed.
   @Test func aLinkWaitsOutASignInsArrivalAndALaterDoorTakesItsPlace() async throws {
     let server = JournalModelTransport(), telemetry = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
     defer { model.gym.stop() }
+    let roadmap = try #require(model.roadmap)
+    let links = try #require(roadmap.links)
     let link = try #require(URL(string: "https://windmill.works/t/t_00000000000000aa"))
     model.switchRoom(.gym)
 
@@ -864,8 +875,11 @@ import SyncTesting
     #expect(model.pendingDoor == .roadmapLink(link) && model.selectedRoom == .gym)
 
     model.restore?.opened = true
-    for _ in 0..<100 where model.pendingDoor != nil { await Task.yield() }
-    #expect(model.pendingDoor == nil && model.selectedRoom == .roadmap)
+    for _ in 0..<300 where model.pendingDoor != nil || links.pending != nil {
+      try await Task.sleep(for: .milliseconds(10))
+      roadmap.observe()
+    }
+    #expect(model.pendingDoor == nil && model.selectedRoom == .roadmap && links.cover != nil)
 
     model.switchRoom(.gym)
     model.restore = SignInRestore(method: "email", holdings: ["journal": .init(count: 1, lastWrittenAt: 1)], at: Date())
@@ -877,6 +891,35 @@ import SyncTesting
     for _ in 0..<20 { await Task.yield() }
     #expect(model.selectedRoom == .journal)
     #expect(telemetry.entries.withLock { $0.filter { $0.name == "quick_action" }.map(\.properties) } == [["item": "write"]])
+    #expect(telemetry.entries.withLock { $0.filter { $0.name == "roadmap_link_opened" }.map(\.properties) } == [
+      ["address": "share", "target": "roadmap", "mine": "false"],
+      ["address": "share", "target": "roadmap", "outcome": "overtaken"],
+    ])
+  }
+
+  // A door onto another room overtakes a link the Roadmap room still holds, waiting for the room's first read: the link is
+  // told so, and once the room has read, it is never followed.
+  @Test func aQuickActionOvertakesALinkTheRoadmapRoomHoldsAndItNeverLands() async throws {
+    let server = JournalModelTransport(), telemetry = TelemetryRecorder()
+    let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
+    defer { model.gym.stop() }
+    let roadmap = try #require(model.roadmap)
+    let links = try #require(roadmap.links)
+
+    model.open(try #require(URL(string: "https://windmill.works/t/t_00000000000000aa")))
+    #expect(model.selectedRoom == .roadmap && links.pending != nil)
+
+    model.open(.quickAction(.write))
+    #expect(model.selectedRoom == .journal && links.pending == nil)
+
+    for _ in 0..<50 {
+      try await Task.sleep(for: .milliseconds(10))
+      roadmap.observe()
+    }
+    #expect(links.cover == nil)
+    #expect(telemetry.entries.withLock { $0.filter { $0.name == "roadmap_link_opened" }.map(\.properties) } == [
+      ["address": "share", "target": "roadmap", "outcome": "overtaken"],
+    ])
   }
 
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {

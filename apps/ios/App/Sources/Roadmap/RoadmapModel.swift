@@ -536,7 +536,12 @@ final class RoadmapModel {
   // Paste Steps' sheet stands open on the steps it read back.
   var pasting: PastedSteps?
   // The draft the step form stands open on, New Step's or Edit's.
-  var draft: StepDraft?
+  var draft: StepDraft? {
+    didSet {
+      // The words went, saved or let go: a link that waited on them is followed.
+      if draft == nil, oldValue != nil { root.links?.followPending(in: root) }
+    }
+  }
   // The draft the note's screen stands open on.
   private(set) var note: StepNoteDraft?
   // The Guide sheet stands open over the open roadmap, reading its guide or writing a draft of it.
@@ -821,10 +826,10 @@ final class RoadmapModel {
     root.goOnBringing()
     links?.followPending(in: self)
     // Whether Windmill can be reached is read too: a reader's cover says it needs a connection, and a link waiting for the
-    // person's list is followed once the list cannot come, as soon as it cannot be reached.
+    // person's list is followed once the list cannot come, as soon as the engine pulls no more.
     withObservationTracking {
       for view in views.values { _ = view.state }
-      if case .owner(let links) = role { _ = (sync.notices(), sync.binding(), links?.sources.online()) }
+      if case .owner(let links) = role { _ = (sync.notices(), sync.binding(), links?.sources.pulls()) }
       if case .reader(let shared) = role { _ = shared.sources.online() }
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in

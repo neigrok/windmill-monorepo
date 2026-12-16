@@ -37,14 +37,15 @@ struct ClaimedLink: Equatable {
 
 // What a roadmap's link does to the person's own room (Roadmap on iOS §4), the owner's collaborator
 // (`RoadmapModel.Role.owner`). A link is followed once the room has read the phone's copy and the person's list has
-// arrived, or no connection can bring it, so the list can say whose the roadmap is; a later link takes the place of one
-// still waiting. What the room raised gives way first (`sendSheetsAway`); a form holding the person's words asks once
-// before it lets them go, and the link waits until it does, by Save, Discard or Cancel. An address in the person's own
-// form whose roadmap or step the phone does not hold yet waits, online, for the pull under way to bring it, ten seconds
-// at most. Their own roadmap opens in the room, a subtree of theirs on the roadmap it stands in, and the link lands once
-// the room shows that roadmap (`RoadmapModel.Arrival`): on the page of the step it names, or on its Board where the
-// roadmap holds no such step. Anyone else's raises a cover, closing the one that stands, which stays where it shows that
-// same roadmap; and an address that names no roadmap opens All Roadmaps.
+// arrived, or no pull can bring it now, so the list can say whose the roadmap is. What the room raised gives way first
+// (`sendSheetsAway`); a form holding the person's words asks once before it lets them go, and the link waits until it does,
+// by Save, Discard or Cancel. An address in the person's own form whose roadmap or step the phone does not hold yet waits,
+// while the engine pulls, for the pull under way to bring it, ten seconds at most. Their own roadmap opens in the room, a
+// subtree of theirs on the roadmap it stands in, and the link lands once the room shows that roadmap
+// (`RoadmapModel.Arrival`): on the page of the step it names, or on its Board where the roadmap holds no such step. Anyone
+// else's raises a cover, closing the one that stands, which stays where it shows that same roadmap; and an address that
+// names no roadmap opens All Roadmaps. Any later door, another link or one onto another room, overtakes what a link left
+// waiting or yet to land (`overtake(in:)`).
 @Observable @MainActor
 final class RoadmapLinks {
   // A link waiting to be followed: whether it is told, as one a cover follows again after a sign-in was told already is
@@ -75,7 +76,7 @@ final class RoadmapLinks {
 
   // Where a link to the person's own roadmap came to rest: the step's page, or its Board for a roadmap or a subtree it
   // named; its Board for a step it does not hold; nowhere for a roadmap gone from the list before the room could show it,
-  // or for one another door took the room from first.
+  // or for one another door took the room from first, as for any link a later door overtook while it waited.
   enum Outcome: String {
     case ok
     case unknownStep = "unknown-step"
@@ -91,7 +92,9 @@ final class RoadmapLinks {
   // The cover a shared roadmap's link raised over the room, while it stands.
   var cover: RoadmapCover?
   @ObservationIgnored var pending: Pending?
-  // The wait for the pull a pending link holds for, while it runs.
+  // The wait for the pull a pending link holds for, while it runs: it asks every half second whether the pull has come,
+  // and has the link followed once it has, or once ten seconds have gone; what the pull brings meanwhile has the room
+  // follow it sooner.
   @ObservationIgnored var pullWait: Task<Void, Never>?
 
   init(sources: RoadmapCover.Sources) {
@@ -99,9 +102,8 @@ final class RoadmapLinks {
   }
 
   func follow(_ link: ClaimedLink, in room: RoadmapModel, tells: Bool = true) {
+    overtake(in: room)
     pending = Pending(link: link, tells: tells)
-    pullWait?.cancel()
-    pullWait = nil
     followPending(in: room)
   }
 
@@ -113,7 +115,21 @@ final class RoadmapLinks {
       room.sendSheetsAway()
       return
     }
-    guard next.pullWaited || !awaitsPull(next.link, in: room) else { return waitForPull(in: room) }
+    guard next.pullWaited || !awaitsPull(next.link, in: room) else {
+      guard pullWait == nil else { return }
+      pullWait = Task { [weak self, weak room] in
+        for _ in 0..<Self.pullChecks {
+          guard let wait = room?.wait, (try? await wait(Self.pullCheck)) != nil else { return }
+          guard let self, let room, let next = pending else { return }
+          if !awaitsPull(next.link, in: room) { break }
+        }
+        guard let self, let room else { return }
+        pullWait = nil
+        pending?.pullWaited = true
+        followPending(in: room)
+      }
+      return
+    }
 
     pending = nil
     pullWait?.cancel()
@@ -145,11 +161,12 @@ final class RoadmapLinks {
     room.observe()
   }
 
-  // An address in the person's own form, online, whose roadmap the phone's list does not hold, or whose step the roadmap
-  // does not, before the pull under way has brought the list, or that roadmap, to its head: it may name one made
-  // elsewhere a moment ago. A subtree's step lands on its root's Board, so it waits for nothing.
+  // An address in the person's own form, while the engine pulls (`RoadmapCover.Sources.pulls`), whose roadmap the phone's
+  // list does not hold, or whose step the roadmap does not, before the pull under way has brought the list, or that
+  // roadmap, to its head: it may name one made elsewhere a moment ago. A phone that cannot pull now, signed out among
+  // them, follows it at once. A subtree's step lands on its root's Board, so it waits for nothing.
   func awaitsPull(_ link: ClaimedLink, in room: RoadmapModel) -> Bool {
-    guard link.form == .app, let address = link.address, sources.online() else { return false }
+    guard link.form == .app, let address = link.address, sources.pulls() else { return false }
     guard let root = room.ownRoot(of: address.tree) else { return !sources.pulled(RoadmapEntry.scope) }
     guard let step = address.step, address.tree.utf8.elementsEqual(root.utf8) else { return false }
 
@@ -158,21 +175,20 @@ final class RoadmapLinks {
     return !sources.pulled(ID<RoadmapEntry>(RecordID(root)).tree)
   }
 
-  // The pending link waits for the pull, asking every half second whether it has come, and is followed once it has, or
-  // once ten seconds have gone; what the pull brings meanwhile has the room follow it sooner.
-  func waitForPull(in room: RoadmapModel) {
-    guard pullWait == nil else { return }
-    pullWait = Task { [weak self, weak room] in
-      for _ in 0..<Self.pullChecks {
-        guard let wait = room?.wait, (try? await wait(Self.pullCheck)) != nil else { return }
-        guard let self, let room, let next = pending else { return }
-        if !awaitsPull(next.link, in: room) { break }
-      }
-      guard let self, let room else { return }
-      pullWait = nil
-      pending?.pullWaited = true
-      followPending(in: room)
-    }
+  // Another door came first, a link or a door onto another room: the link left waiting is followed no more, and the person's
+  // own roadmap a link opened does not land once the room shows it, each told overtaken (Roadmap on iOS §4).
+  func overtake(in room: RoadmapModel) {
+    if let pending, pending.tells { tellOvertaken(pending.link, in: room) }
+    pending = nil
+    pullWait?.cancel()
+    pullWait = nil
+    if case .link = room.arrival { room.overtakeArrival() }
+  }
+
+  // A link another door overtook before it was followed, so whose roadmap it names is not told.
+  func tellOvertaken(_ link: ClaimedLink, in room: RoadmapModel) {
+    room.telemetry.event("roadmap_link_opened", properties: ["address": link.form.rawValue, "target": link.address?.target ?? "none",
+                                                             "outcome": Outcome.overtaken.rawValue])
   }
 
   // A fork's copy, answered by the server: the room opens it once its list holds it.
@@ -188,10 +204,10 @@ extension RoadmapAddress {
 }
 
 extension RoadmapModel {
-  // The room has read the phone's copy and the person's list has arrived, or no connection can bring it: what says whose a
-  // roadmap is.
+  // The room has read the phone's copy and the person's list has arrived, or no pull can bring it now, the phone offline or
+  // signed out among them: what says whose a roadmap is.
   var listArrived: Bool {
     if case .unread = phase { return false }
-    return (try? snapshot(RoadmapEntry.scope, RoadmapEntry.type))?.firstPullComplete == true || links?.sources.online() == false
+    return (try? snapshot(RoadmapEntry.scope, RoadmapEntry.type))?.firstPullComplete == true || links?.sources.pulls() == false
   }
 }

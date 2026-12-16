@@ -162,16 +162,19 @@ claimed too; the room's other pages there, its list `#/app/roadmaps` among them,
   come to the one door a URL opens, as the Live Activity's `windmill://workout` does. Any other
   address of the app's own scheme opens nothing and is told.
 - No link is dropped. A link waits while the shell cannot follow it, the account changing or a
-  sign-in's arrival (02c) on screen, and is followed as soon as it can. Any door from outside the
-  app that comes meanwhile takes its place, so the latest wins: another link, or the Live
-  Activity's workout, a workout intent or a Home Screen quick action, which open at once as they
-  always have, their rooms read-only while the account changes. In the room a link waits until the
-  person's list has arrived or no connection can bring it, and a later link takes the place of one
-  still waiting.
+  sign-in's arrival (02c) on screen, and is followed as soon as it can. In the room it waits until
+  the person's list has arrived or no pull can bring it now.
+- The latest door wins. Any door from outside the app overtakes what an earlier link left waiting,
+  in the shell or in the room, and the person's own roadmap a link opened that the room has yet to
+  show: another link, or the Live Activity's workout, a workout intent or a Home Screen quick
+  action, which open at once as they always have, their rooms read-only while the account changes.
+  An overtaken link is told so and never followed.
 - An address in the person's own form, `#/app/<id>`, whose roadmap the phone's list does not hold
-  yet, or whose step the roadmap does not, waits while the phone is online for the pull under way
-  to bring it, ten seconds at most, then is followed as the phone then holds it: a roadmap made or a
-  step added elsewhere a moment ago opens as the person's own, not on a cover or on the Board.
+  yet, or whose step the roadmap does not, waits while the phone pulls (Windmill reachable, signed
+  in with a session it can send, no upgrade or other composition holding it) for the pull under
+  way to bring it, ten seconds at most, then is followed as the phone then holds it: a roadmap made
+  or a step added elsewhere a moment ago opens as the person's own, not on a cover or on the Board.
+  A phone that pulls nothing now, signed out among them, follows it at once.
 - What stands in front gives way as its own Close or Cancel would close it, natively as a link
   the system hands an app does: Where to start?, the shell's sheet, the buy sheet and the room the
   person was in; in the Roadmap room the cover, the stack back to the Board (a note saved as it
@@ -181,7 +184,8 @@ claimed too; the room's other pages there, its list `#/app/roadmaps` among them,
   followed once they discard, save or cancel, still waiting while they keep editing.
 - The person's own roadmap opens and the link lands once the room shows it: on the page of the
   step it names, or on its Board where the roadmap holds no such step. Another door that takes
-  the room first, a roadmap chosen, Coach's review bringing one up or a later link, overtakes it.
+  the room first, a roadmap chosen, Coach's review bringing one up, a later link or a door onto
+  another room, overtakes it.
 - Apple's fetch of the file passes the site's edge: its CDN serves the site's file. The App ID
   carries Associated Domains, which the release's automatic signing turns on with no step in
   Apple's portal. Seen on the owner's phone and on the simulator: iOS hands a tapped link to the

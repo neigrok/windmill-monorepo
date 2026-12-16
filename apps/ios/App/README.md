@@ -565,8 +565,9 @@ iOS](../../../docs/foundation/roadmap-ios.md) §3, §4, §7.3 and §7.4, boards 
 the links the room follows (`RoadmapLinks`), or a reader's, with the read of one roadmap someone else shared
 (`SharedRead`), whose acts all refuse at the model's write door. `WindmillApp` hands every URL the system gives it, by
 `onOpenURL` or as a browsing activity, to `AppModel.open(_:)`, once the model is made where the URL came first, which opens
-it as a door (`AppModel.Door`): a roadmap's link waits while the account changes, any later door taking its place, and
-switches to the Roadmap room,
+it as a door (`AppModel.Door`): a roadmap's link waits while the account changes, and any later door overtakes what an
+earlier link left waiting, in the shell or in the room (`RoadmapLinks.overtake(in:)`); a link that opens switches to the
+Roadmap room,
 and `RoadmapLinks.follow(_:in:)` follows it (a `ClaimedLink` named by the domain's `RoadmapAddress`) once the room has
 read the phone's copy and the person's list has arrived, or no connection can bring it: their own roadmap opens on its
 Board, or with the page of the step it names pushed, and a subtree of theirs on the roadmap it stands in; an address

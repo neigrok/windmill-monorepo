@@ -25,7 +25,12 @@ final class GuideSheet: Identifiable {
   // The roadmap as the sheet last read it: the open one while it stands, and what it held once it is not the open one.
   private(set) var open: RoadmapModel.OpenRoadmap
   // The draft while the sheet writes; none while it reads.
-  private(set) var draft: GuideDraft?
+  private(set) var draft: GuideDraft? {
+    didSet {
+      // The words went, saved or let go: a link that waited on them is followed.
+      if draft == nil, oldValue != nil { room.root.links?.followPending(in: room.root) }
+    }
+  }
   // The guide this sheet has just written, which it reads until the phone's copy is read again and holds it (the note's
   // screen keeps what it opened on the same way while it leaves).
   private var lastWrite: String?
@@ -73,7 +78,7 @@ final class GuideSheet: Identifiable {
   // Save, offered on a changed draft that fits: the draft's one write. Written, the sheet reads what it wrote and the
   // band holds its Undo, and a draft begun from a guide another device has since replaced is told as a conflict, as the
   // web tells it; refused or failed, the draft stays as it was typed, told by why, a roadmap the phone holds deleted
-  // among them. Written, a link that waited on the draft is followed.
+  // among them.
   func save() {
     guard let draft, draft.changed, draft.fits else { return }
     let replaced = draft.base != text
@@ -84,10 +89,7 @@ final class GuideSheet: Identifiable {
       room.telemetry.event("roadmap_guide", properties: ["step": "save", "outcome": cleared ? "cleared" : "saved", "length": draft.lengthBucket])
       if replaced { room.telemetry.event("roadmap_guide", properties: ["step": "conflict"]) }
       room.show(RoadmapModel.Band(.savedGuide(cleared: cleared), of: receipt, act: .step("guide")))
-      room.root.links?.followPending(in: room.root)
-    case .unchanged:
-      self.draft = nil
-      room.root.links?.followPending(in: room.root)
+    case .unchanged: self.draft = nil
     case .refused:
       room.telemetry.event("roadmap_guide", properties: ["step": "save", "outcome": "failed", "length": draft.lengthBucket, "reason": "refused"])
     case .failed:
@@ -97,8 +99,7 @@ final class GuideSheet: Identifiable {
     }
   }
 
-  // Cancel: a changed draft asks once, and an unchanged one goes with nothing written; a link that waited on it is
-  // followed.
+  // Cancel: a changed draft asks once, and an unchanged one goes with nothing written.
   func cancel() {
     guard let draft else { return }
     guard !draft.changed else {
@@ -108,16 +109,14 @@ final class GuideSheet: Identifiable {
     self.draft = nil
     room.telemetry.event("roadmap_guide", properties: ["step": "cancel"])
     if standing == nil { room.guide = nil }
-    room.root.links?.followPending(in: room.root)
   }
 
   // Discard, the question's one answer: the draft goes with nothing written, and the sheet with it where its roadmap is
-  // not the open one; a link that waited on it is followed.
+  // not the open one.
   func discard() {
     draft = nil
     room.telemetry.event("roadmap_guide", properties: ["step": "discard"])
     if standing == nil { room.guide = nil }
-    room.root.links?.followPending(in: room.root)
   }
 
   // The room read the phone's copy anew (Roadmap on the sync engine §6), a guide this sheet wrote included. While the

@@ -35,7 +35,7 @@ import SyncTesting
   }
 
   func room(_ engine: SteppedEngine, _ runner: ActionRunner, _ memory: UserDefaults, phone: Phone, telemetry: TelemetryRecorder) -> RoadmapModel {
-    let sources = RoadmapCover.Sources(follow: { _ in .subscribed }, letGo: { _ in }, online: { phone.online }, pulled: { _ in true }, signedIn: { phone.credential != nil },
+    let sources = RoadmapCover.Sources(follow: { _ in .subscribed }, letGo: { _ in }, online: { phone.online }, pulls: { phone.online }, pulled: { _ in true }, signedIn: { phone.credential != nil },
                                        credential: { phone.credential }, requests: Sharing(), site: URL(string: "https://windmill.works"))
     return RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner, phone: memory,
                         telemetry: telemetry, wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, role: .owner(RoadmapLinks(sources: sources)))

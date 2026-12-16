@@ -18,7 +18,8 @@ import SyncTesting
 // a session whose loader answers each status a test names.
 @Suite(.serialized) @MainActor struct RoadmapCoverTests {
   // What a cover asks of the phone, as the fake records it; the room observes whether it is online, as it does the engine's
-  // status. The pull since the app came to the front has brought every scope to its head unless a test says not.
+  // status. It pulls while online with a session, and the pull since the app came to the front has brought every scope to
+  // its head unless a test says not.
   @Observable final class Phone {
     var followed: [ScopeRef] = []
     var letGo: [ScopeRef] = []
@@ -68,7 +69,8 @@ import SyncTesting
                                          phone.letGo.append(scope)
                                          if following { try engine.unsubscribe(scope) }
                                        },
-                                       online: { phone.online }, pulled: { _ in phone.pulled }, signedIn: { phone.credential != nil },
+                                       online: { phone.online }, pulls: { phone.online && phone.credential != nil },
+                                       pulled: { _ in phone.pulled }, signedIn: { phone.credential != nil },
                                        credential: { phone.credential },
                                        requests: sharing, site: URL(string: "https://windmill.works"))
     return RoadmapModel(records: records ?? { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner,
@@ -365,6 +367,75 @@ import SyncTesting
     #expect(told(telemetry, ["roadmap_link_opened"]) == [
       "roadmap_link_opened address=app mine=true outcome=unknown-step target=step",
       "roadmap_link_opened address=app mine=false target=roadmap",
+    ])
+  }
+
+  // A phone that cannot pull now, here signed out, follows an address in the person's own form at once, with no wait asked:
+  // a roadmap it does not hold raises a cover, and a step their roadmap does not hold opens its Board.
+  @Test func anOwnFormLinkIsFollowedAtOnceOnAPhoneThatCannotPull() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    engine.sync()
+    let other = "t_00000000000000aa"
+
+    let (phone, telemetry, waits) = (Phone(), TelemetryRecorder(), Waits())
+    let model = room(engine, memory, phone: phone, sharing: Sharing(), telemetry: telemetry, wait: { await waits.wait($0) })
+    let links = try #require(model.links)
+    model.roomOpened()
+    await settle(engine, [model]) { model.shown != nil }
+
+    phone.credential = nil
+    phone.pulled = false
+    links.follow(try link("/#/app/\(other)"), in: model)
+    #expect(links.pending == nil && links.cover?.address == RoadmapAddress(tree: other, step: nil))
+
+    model.path = [.roadmaps]
+    links.follow(try link("/#/app/\(sail.tree)?step=fresh"), in: model)
+    #expect(links.pending == nil && model.arrival == nil && links.cover == nil)
+    #expect(model.shown?.listed.title == "Learn to sail" && model.path == [])
+    #expect(waits.asked.withLock { $0 }.isEmpty)
+    #expect(told(telemetry, ["roadmap_link_opened"]) == [
+      "roadmap_link_opened address=app mine=false target=roadmap",
+      "roadmap_link_opened address=app mine=true outcome=unknown-step target=step",
+    ])
+  }
+
+  // Another door overtakes what a link left waiting, each told so: one held for the pull is followed no more, even once the
+  // pull comes, and the person's own roadmap one opened, still being read, opens on no step.
+  @Test func aLinkLeftWaitingIsOvertakenByAnotherDoorAndNeverLands() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    engine.sync()
+    let wind = try #require(sail.steps.first { $0.key == "read" }?.id.description)
+
+    let (phone, telemetry) = (Phone(), TelemetryRecorder())
+    let model = room(engine, memory, phone: phone, sharing: Sharing(), telemetry: telemetry)
+    let links = try #require(model.links)
+    model.roomOpened()
+    await settle(engine, [model]) { model.shown != nil }
+
+    phone.pulled = false
+    model.path = [.roadmaps]
+    links.follow(try link("/#/app/\(sail.tree)?step=fresh"), in: model)
+    links.overtake(in: model)
+    phone.pulled = true
+    model.observe()
+    #expect(links.pending == nil && links.pullWait == nil && model.path == [.roadmaps])
+
+    _ = try RoadmapFixture.plantLearnToSail(runner, titled: "Spanish B1")
+    await engine.settleViews()
+    model.observe()
+    links.follow(try link("/#/app/\(sail.tree)?step=\(wind)"), in: model)
+    #expect(model.arrival != nil)
+
+    links.overtake(in: model)
+    await settle(engine, [model]) { model.roadmaps.count == 2 }
+    #expect(model.arrival == nil && model.shown?.listed.title == "Learn to sail" && model.path == [])
+    #expect(told(telemetry, ["roadmap_link_opened"]) == [
+      "roadmap_link_opened address=app outcome=overtaken target=step",
+      "roadmap_link_opened address=app mine=true outcome=overtaken target=step",
     ])
   }
 
