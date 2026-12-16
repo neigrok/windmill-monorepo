@@ -37,9 +37,9 @@ fn phone(n: u64) -> ReplicaId {
 async fn fill(pool: &PgPool) {
     let seeds = [
         "insert into sync.replicas select 'rp_' || lpad(to_hex(i), 32, '0'), 'John Doe', 2, i * 10 from generate_series(1, 200000) i",
-        "insert into sync.results select 'rp_' || lpad(to_hex(i), 32, '0'), n, sha256(''), 'null', 0
+        "insert into sync.results select 'rp_' || lpad(to_hex(i), 32, '0'), n, sha256(''), 'null', 0, sha256('null')
          from generate_series(1, 200000) i, generate_series(1, 2) n",
-        "insert into sync.requests select 'John Doe', 'request ' || i, sha256(''), 'done', 'null', i * 10, '[]' from generate_series(1, 200000) i",
+        "insert into sync.requests select 'John Doe', 'request ' || i, sha256(''), 'done', 'null', i * 10, '[]', sha256('null'), sha256('[]') from generate_series(1, 200000) i",
         "insert into sync.scopes (key, kind, owner, state, seq, counters, digest, open, clock_ms, dead_at)
          select 'acct:Account ' || i || '/probe', 'product', 'Account ' || i, 'dead', 1, '{}', sha256(''), false, 0, i * 400
          from generate_series(1, 5000) i",
@@ -49,7 +49,7 @@ async fn fill(pool: &PgPool) {
          select s.id, 'lap', convert_to('\"lap' || n || '\"', 'UTF8'), n, 'present', '{}', sha256('{}'), 1, 1, true, true
          from sync.scopes s, lateral generate_series(1, case s.state when 'alive' then 5000 else 3 end) n",
         "insert into sync.row_serials select scope_id, type, id, 'no', sha256(''), seq from sync.rows",
-        "insert into sync.text_revisions select scope_id, type, id, 'memo', 1, 'Big task', '{}' from sync.rows",
+        "insert into sync.text_revisions select scope_id, type, id, 'memo', 1, 'Big task', '{}', sha256('Big task'), sha256('{}') from sync.rows",
     ];
     for table in [
         "replicas",

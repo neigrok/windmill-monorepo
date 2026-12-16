@@ -95,7 +95,7 @@ impl Server {
         let admitted = self.admits(account, intent);
         self.watch.reach_pause().await;
         let held_locks = "select count(*) from pg_locks
-                          where locktype = 'advisory'
+                          where locktype = 'advisory' and mode = 'ExclusiveLock'
                             and database = (select oid from pg_database where datname = current_database())";
         let locks = sqlx::query_scalar(held_locks).fetch_one(pool).await.unwrap();
 

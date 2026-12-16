@@ -83,7 +83,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Record::opens` whether it opens its tree through the registry's opener. `Record::peer_serials`
     is the one rule of a serial peer: an alive record's set serials, each a `PeerSerial` with its
     group's `serial_next`; `TypeDecl::serial_fields` names the fields step 11 numbers.
-    `LifeState::new` is the one alive rule: a record without a life is alive.
+    `LifeState::new` is the one alive rule: a record without a life is alive. `Record::is_visible` follows its
+    type's `Visibility` (`TypeDecl::visibility`: always, while alive, while one of some fields is set, while it
+    holds any register or text, declared or not), and `Record::undeclared_fields` names what it keeps of fields
+    the type does not declare.
   - `versions`: E-7's versions of a record, one concept for a receipt, a restore and an inverse's
     evidence (engine.md §6.4). `Slot` is born, life, a field or a text by name, and its order is the one
     a row's slots are listed in; `SlotVersion` is a slot with the stamp or the text revision it holds,
@@ -114,7 +117,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     whitespace, not Rust's) and `merge` (`MergedText`: the base, the merge and the merged flag,
     tokenizing head and mine once; the cap and the store are admission's).
   - `digest`: §6.12. `RowHash` is the SHA-256 of a text a row stores, an alive row's page form among
-    them; `Digest` is four `u64` limbs that
+    them, and `RowHash::sha256` that of any stored text; `Digest` is four `u64` limbs that
     `add_hash` and `sub_hash` modulo 2^256 and print as 64 lowercase hex characters. `PayloadDigest`
     is the SHA-256 of an intent's or a call's canonical text, which results and requests keep.
   - `cursor`: §9.4's `Cursor`. `Cursor::decode` refuses a text that is not unpadded base64url of one
@@ -362,7 +365,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   comparison and a limit the planner sees, fetched row by row to the first past the budget; the
   store decodes only the last row's key). Each text a row stores has its sha256 beside it, `hash` of the
   wire and `body_hash` of the body, and `RowColumns` proves each text it reads by it: another text is a
-  `RowUnproven` fault naming the row and both hashes, to a page as to a lock. A page reads the wire
+  `RowUnproven` fault naming the row and both hashes, to a page as to a lock. A revision's text and archive,
+  a result, and a request's result and parts are proven the same way (`Column::proven`), by the hashes their
+  own statements write and read: another text is an `Unproven` fault naming the column and both hashes. A page reads the wire
   alone (`RowColumns::decode_wire`), so it costs no body. Digests are taken as stored, and a record id,
   which places a row, is proven canonical. A read
   decodes no record it doesn't answer, and whoever decodes one (`StoredRow::stored`) refuses a text that
@@ -372,7 +377,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   and names the column in its `ColumnError`; `errors` holds `store_fault`, the one SQLSTATE-to-class
   map product storage reuses, `lock_fault`, the same of a statement that only waits for locks, and
   `MigrateError`. `migrate` is a forward-only `Migrator` per schema
-  under a session advisory lock with its ledger in `{schema}.migrations`; `SYNC` carries
+  under a session advisory lock with its ledger in `{schema}.migrations`, which takes the store whole for what
+  is pending; `SYNC` carries
   `migrations/0001_sync.sql`, `0002_boot_and_visible.sql`, which adds the two flags without a
   default, so a store already holding rows refuses it, and gives `sync.read_feed` its two queries, and
   `0003_children.sql`, which adds `parent` and `rows_children` and refuses a store holding rows for
@@ -380,8 +386,35 @@ links it yet: the C++ server in `backend/platform` serves every product.
   hashes the texts of the rows already stored and gives `sync.read_feed` each wire's hash, and
   `0006_retention.sql`, which gives a replica its `last_seen` (a stored one is seen at the migration's own
   time), a sweep the index of each kind's keys, a scope the state `purged`, and `row_serials` the index and
-  the foreign key a purge's deletes read by. `PgWrite::claim_sweep` is a transaction advisory lock, with the
+  the foreign key a purge's deletes read by, and `0007_proven_texts_and_visibility.sql`, which hashes the
+  revisions, results and requests already stored and gives `sync.meta` the rules its flags follow.
+  `PgWrite::claim_sweep` is a transaction advisory lock, with the
   sweep's timeouts set for that transaction alone. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
+
+  The store's tools stand beside the store and reach its tables through the same repositories:
+  - `claims` says who has the store (sync-server.md §9.2). `ServiceClaim` is a service's share of it, on a
+    connection of its own: `new` checks the store's visibility rules against the registry's and records them,
+    `confirm` asks whether the share still stands, and `release` gives it up, both within `LOCK_TIMEOUT`.
+    `PgClaims` is the advisory lock under it, which a tool takes whole and every `PgStore::write` shares from
+    its `BEGIN`.
+  - `scope_sums` holds `ScopeSums`, what a scope's rows come to of all that its head keeps: the digest, the
+    counters, `open` and the least clock. The import checks what it is told by it, and the audit what is stored.
+  - `visibility` holds `VisibilityRules`, the rule of each type as `sync.meta.visibility` keeps it, and
+    `StaleVisibility`, a held type whose rule on record is another than the registry's, or none.
+  - `tools` has one file per tool: `RotateEpoch`, `DigestAudit`, whose every `next` is one slice of scopes with
+    all their rows, and `RebuildVisibility`, whose `new` takes the store whole and whose `run` counts into a
+    `RebuiltVisibility` its caller keeps. `rows.read_slice` walks every row by the primary key and takes no
+    type, as a planner given some may look them up through the whole table for each slice. `database` reads
+    `DATABASE_URL` and a composition for the binaries, `sync-epoch`, `sync-digest` and `sync-visibility`, each a
+    thin `main` whose errors are `CommandError`s with their exit code. A fault that ends the audit or the rebuild
+    is printed after what it found until then.
+  - `import` fills an empty store (sync-server.md §9.6). `form` is the input: `ImportEntry` and its JSON,
+    `ImportLines`, which reads a line and proves it, and `ImportWriter`, which an exporter written in Rust uses.
+    `checks` reads the entries in their order and keeps every fault: `record_rules` holds what a record breaks
+    by itself, `open_scope` what it breaks of its scope and the scope of its head, and `trees` what trees, their
+    records and their overlays break of each other. `errors` holds `ImportRule`, a variant per check. None
+    of them reads the store. `import_store` is the action: it claims the store, renews the epoch and writes what
+    the checks let through, a slice at a time, in the caller's transaction.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's transaction over `MemoryProbeTables`, the probe's part of the
@@ -462,8 +495,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep
   against a push, a replay, a restore, a pull and another sweeper, and cuts one at every store call;
   `sweep_failures` fails one kind at a time. The corpus test `sweeps` holds each horizon and the batch's bound
-  on both stores, and breaks each statement of a turn. `tests/support/database.rs`
-  gives each test binary its `sync_pg_test_*` database.
+  on both stores, and breaks each statement of a turn. `imports` fills a store with random admissions, exports
+  it through `ImportWriter`, imports it beside, and compares the two, columns, pages and answers to more
+  admissions alike. `tests/support/database.rs` gives each test binary its `sync_pg_test_*` database.
   The `live` tests race two threads at a live socket over an engine of either store (`LiveServer`), the
   second starting later each round (`Race`): a `sub` against its tree closing, dying and being created, a
   publication against a full queue and a revocation, two commits into one scope, and a write against a
@@ -477,7 +511,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
 | `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
-| `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate` |
+| `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built for hello, push and pull: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`), `errors`. The live socket is to come |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
@@ -488,9 +522,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
 sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and fails, naming the
 offence, on a crate outside the table, an edge between the crates outside `ALLOWED_EDGES`, a normal
 dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and
-`OUTSIDE_ALLOWED_EDGES` (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` and `tracing` for
-`sync_server`, what serves HTTP/1.1 on tokio for `sync_http`, `sqlx` and `tokio` for the test-only
-`sync_conformance`, whose relay stands between a store and its server).
+`OUTSIDE_ALLOWED_EDGES`
+(`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose binaries start a runtime,
+`tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 on tokio for `sync_http`, `sqlx` and `tokio`
+for the test-only `sync_conformance`, whose relay stands between a store and its server).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.

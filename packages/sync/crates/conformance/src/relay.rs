@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::future;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -35,6 +36,12 @@ impl Sent {
     pub fn trips(&self) -> usize {
         self.trips
     }
+
+    // One trip more, carrying so many statements.
+    fn add_trip(&mut self, statements: usize) {
+        self.trips += 1;
+        self.statements += statements;
+    }
 }
 
 // What passed since the last take, and the statements from there on that are to break.
@@ -42,15 +49,37 @@ impl Sent {
 struct Passage {
     sent: Sent,
     breaks: BTreeMap<usize, Break>,
+    is_silent: bool,
 }
 
 impl Passage {
+    // From here on, breaking these statements.
+    fn new(breaks: BTreeMap<usize, Break>) -> Self {
+        Self {
+            sent: Sent::default(),
+            breaks,
+            is_silent: false,
+        }
+    }
+
+    fn sent(&self) -> Sent {
+        self.sent
+    }
+
+    fn is_silent(&self) -> bool {
+        self.is_silent
+    }
+
+    // Passes nothing on from here.
+    fn fall_silent(&mut self) {
+        self.is_silent = true;
+    }
+
     // One trip more, broken whole where a statement it carries is to break.
     fn pass(&mut self, trip: &Trip) -> Option<Break> {
-        let first = self.sent.statements + 1;
-        let after = first + trip.statements().count();
-        self.sent.trips += 1;
-        self.sent.statements = after - 1;
+        let first = self.sent.statements() + 1;
+        self.sent.add_trip(trip.statements().count());
+        let after = self.sent.statements() + 1;
 
         let (k, _) = self.breaks.range(first..after).next()?;
         let k = *k;
@@ -62,6 +91,7 @@ impl Passage {
 pub struct Relay {
     options: PgConnectOptions,
     passage: Arc<Mutex<Passage>>,
+    farewell_hold: Arc<Mutex<Duration>>,
 }
 
 impl Relay {
@@ -82,16 +112,23 @@ impl Relay {
         let options = PgConnectOptions::from_url(&relayed)?.ssl_mode(PgSslMode::Disable);
 
         let passage = Arc::new(Mutex::new(Passage::default()));
+        let farewell_hold = Arc::new(Mutex::new(Duration::ZERO));
         let upstream = upstream.clone();
         let counted = Arc::clone(&passage);
+        let held = Arc::clone(&farewell_hold);
         tokio::spawn(async move {
             while let Ok((client, _)) = listener.accept().await {
-                let session = Session::new(upstream.clone(), Arc::clone(&counted));
+                let session =
+                    Session::new(upstream.clone(), Arc::clone(&counted), Arc::clone(&held));
                 tokio::spawn(async move { session.relay(client).await });
             }
         });
 
-        Ok(Self { options, passage })
+        Ok(Self {
+            options,
+            passage,
+            farewell_hold,
+        })
     }
 
     // Where a store connects to be counted.
@@ -102,7 +139,7 @@ impl Relay {
     // What was sent since the last take.
     pub fn take(&self) -> Sent {
         let mut passage = self.passage.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut *passage).sent
+        std::mem::take(&mut *passage).sent()
     }
 
     // As `take`, once every connection is idle: one dropped in a transaction rolls back on its way there.
@@ -124,10 +161,19 @@ impl Relay {
     // Breaks the k-th statement from here on.
     pub fn break_at(&self, k: usize, broken: Break) {
         let mut passage = self.passage.lock().unwrap_or_else(PoisonError::into_inner);
-        *passage = Passage {
-            sent: Sent::default(),
-            breaks: BTreeMap::from([(k, broken)]),
-        };
+        *passage = Passage::new(BTreeMap::from([(k, broken)]));
+    }
+
+    // Passes nothing on from here, and tells nobody: so a host that is lost leaves its clients.
+    pub fn fall_silent(&self) {
+        let mut passage = self.passage.lock().unwrap_or_else(PoisonError::into_inner);
+        passage.fall_silent();
+    }
+
+    // Holds each client's farewell back so long from here, its Terminate or the end of its connection: the
+    // server ends a session that much after its client let it go.
+    pub fn hold_farewells(&self, by: Duration) {
+        *self.farewell_hold.lock().unwrap_or_else(PoisonError::into_inner) = by;
     }
 }
 
@@ -135,6 +181,7 @@ impl Relay {
 struct Session {
     upstream: PgConnectOptions,
     passage: Arc<Mutex<Passage>>,
+    farewell_hold: Arc<Mutex<Duration>>,
     process: AtomicI32,
     silent: AtomicBool,
 }
@@ -144,10 +191,15 @@ impl Session {
     const PROCESS: u8 = b'K';
     const READY: u8 = b'Z';
 
-    fn new(upstream: PgConnectOptions, passage: Arc<Mutex<Passage>>) -> Self {
+    fn new(
+        upstream: PgConnectOptions,
+        passage: Arc<Mutex<Passage>>,
+        farewell_hold: Arc<Mutex<Duration>>,
+    ) -> Self {
         Self {
             upstream,
             passage,
+            farewell_hold,
             process: AtomicI32::new(0),
             silent: AtomicBool::new(false),
         }
@@ -196,8 +248,20 @@ impl Session {
         server.write_all(&startup).await?;
 
         loop {
-            let trip = Trip::read(&mut client).await?;
+            let trip = match Trip::read(&mut client).await {
+                Ok(trip) => trip,
+                Err(ended) => {
+                    self.hold_farewell().await;
+                    return Err(ended);
+                }
+            };
+            if self.passage.lock().unwrap_or_else(PoisonError::into_inner).is_silent() {
+                return future::pending().await;
+            }
             if !trip.is_answered() {
+                if trip.is_farewell() {
+                    self.hold_farewell().await;
+                }
                 server.write_all(&trip.bytes()).await?;
                 continue;
             }
@@ -259,6 +323,12 @@ impl Session {
         }
     }
 
+    // Waits as long as the relay holds a farewell back.
+    async fn hold_farewell(&self) {
+        let held = *self.farewell_hold.lock().unwrap_or_else(PoisonError::into_inner);
+        tokio::time::sleep(held).await;
+    }
+
     // Ends the session at the server, as an operator or a failover does.
     async fn end_session(&self) -> Result<(), sqlx::Error> {
         let mut operator = PgConnection::connect_with(&self.upstream).await?;
@@ -280,7 +350,8 @@ impl Trip {
     const QUERY: u8 = b'Q';
     const EXECUTE: u8 = b'E';
     const SYNC: u8 = b'S';
-    const BY_THEMSELVES: [u8; 2] = *b"pX";
+    const TERMINATE: u8 = b'X';
+    const BY_THEMSELVES: [u8; 2] = [b'p', Self::TERMINATE];
 
     async fn read(client: &mut (dyn AsyncRead + Unpin + Send)) -> io::Result<Self> {
         let mut trip = Self { messages: vec![] };
@@ -299,6 +370,11 @@ impl Trip {
     fn is_answered(&self) -> bool {
         let last = self.messages.last();
         last.is_some_and(|last| last.kind == Self::QUERY || last.kind == Self::SYNC)
+    }
+
+    // Whether the client says goodbye: the server ends the session once it reads that.
+    fn is_farewell(&self) -> bool {
+        self.messages.last().is_some_and(|last| last.kind == Self::TERMINATE)
     }
 
     fn statements(&self) -> impl Iterator<Item = &Message> {
@@ -406,16 +482,13 @@ mod tests {
         ];
         let sent: Vec<u8> = sent.iter().flat_map(Message::bytes).collect();
         let mut client = &sent[..];
-        let mut passage = Passage {
-            sent: Sent::default(),
-            breaks: BTreeMap::from([(2, Break::Lost)]),
-        };
+        let mut passage = Passage::new(BTreeMap::from([(2, Break::Lost)]));
 
         let mut passed = Vec::new();
         while !client.is_empty() {
             let trip = Trip::read(&mut client).await.unwrap();
             let broken = passage.pass(&trip);
-            passed.push((broken, passage.sent.statements(), passage.sent.trips()));
+            passed.push((broken, passage.sent().statements(), passage.sent().trips()));
         }
 
         assert_eq!(

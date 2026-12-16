@@ -364,8 +364,9 @@ async fn a_resumed_call_keeps_its_request_from_its_next_part_on_and_is_refused_i
         let sweeper = Process::beside(&options).await;
         let days = ["2001-01-01", "2001-01-02"];
         let stopped_after_one_part =
-            "update sync.requests set started_at = 1, state = 'running', result = null,
-            parts = jsonb_build_array(parts::jsonb -> 0)::text";
+            "update sync.requests r set started_at = 1, state = 'running', result = null,
+            result_hash = null, parts = stopped.parts, parts_hash = sha256(stopped.parts::bytea)
+            from (select jsonb_build_array(parts::jsonb -> 0)::text as parts from sync.requests) stopped";
         tool.calls("request 1", days).await.unwrap();
         run(&pool, stopped_after_one_part).await;
 
@@ -429,8 +430,9 @@ async fn a_sweep_waits_for_a_call_that_has_read_its_request_and_then_leaves_it()
         tool.calls("request 1", days).await.unwrap();
         run(
             &pool,
-            "update sync.requests set started_at = 1, state = 'running', result = null,
-             parts = jsonb_build_array(parts::jsonb -> 0)::text",
+            "update sync.requests r set started_at = 1, state = 'running', result = null, result_hash = null,
+             parts = stopped.parts, parts_hash = sha256(stopped.parts::bytea)
+             from (select jsonb_build_array(parts::jsonb -> 0)::text as parts from sync.requests) stopped",
         )
         .await;
 
@@ -696,13 +698,13 @@ async fn one_sweep_runs_at_a_time_and_another_takes_over_from_a_session_that_die
 
         let ended: Vec<bool> = sqlx::query_scalar(
             "select pg_terminate_backend(pid) from pg_locks
-             where locktype = 'advisory' and database = (select oid from pg_database where datname = current_database())",
+             where locktype = 'advisory' and mode = 'ExclusiveLock' and database = (select oid from pg_database where datname = current_database())",
         )
         .fetch_all(&pool)
         .await
         .unwrap();
         let places = "select pid::text from pg_locks
-                      where locktype = 'advisory' and database = (select oid from pg_database where datname = current_database())";
+                      where locktype = 'advisory' and mode = 'ExclusiveLock' and database = (select oid from pg_database where datname = current_database())";
         while !lines(&pool, places).await.is_empty() {}
         let left = replicas(&pool).await;
         let after_it = second.sweeps().await.unwrap();

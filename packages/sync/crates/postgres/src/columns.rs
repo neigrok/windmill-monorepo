@@ -11,7 +11,7 @@ use sync_core::json::Json;
 use sync_core::number::Number;
 use sync_core::seq::{IntentNumber, Seq, Serial};
 
-use crate::errors::ColumnError;
+use crate::errors::{ColumnError, NamedBy};
 
 // One column of the engine's tables, read back into the engine's values and checked as it is read.
 #[derive(Clone, Copy)]
@@ -121,6 +121,21 @@ impl Column {
         PayloadDigest::parse(hex).map_err(|error| self.digest_error(error))
     }
 
+    // A text as its hash was kept for: cut or altered since, it is none.
+    pub fn proven(self, text: Vec<u8>, kept: &[u8]) -> Result<String, ColumnError> {
+        let kept = self.row_hash(kept)?;
+        let found = RowHash::sha256(&text);
+        if found != kept {
+            return Err(ColumnError::Unproven {
+                column: self.name,
+                found,
+                kept,
+            });
+        }
+
+        self.text(text)
+    }
+
     pub fn text(self, value: Vec<u8>) -> Result<String, ColumnError> {
         String::from_utf8(value).map_err(|error| ColumnError::Utf8 {
             column: self.name,
@@ -133,6 +148,16 @@ impl Column {
             column: self.name,
             found,
             expected,
+        }
+    }
+
+    // A column that holds another value than the one its key, its owner or the registry decides; nothing is a null.
+    pub fn unnamed(self, found: Option<&str>, named: Option<&str>, by: NamedBy) -> ColumnError {
+        ColumnError::Unnamed {
+            column: self.name,
+            found: found.unwrap_or("nothing").into(),
+            named: named.unwrap_or("nothing").into(),
+            by,
         }
     }
 

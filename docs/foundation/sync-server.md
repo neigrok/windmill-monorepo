@@ -60,7 +60,8 @@ registry, its rules, its commands and its projections.
   - `erase_account` (§9.4);
   - `import`, which loads an empty store from another server (§9.6).
 
-  No other process writes a row while the service runs.
+  No other process writes a row while the service runs, and a tool that writes the store runs only while no
+  service does (§9.2).
 - **S-4 Decisions are pure.** Every decision is a pure function of loaded state, the intent and a
   clock reading: shape, access, identity, guards, join, checks, serials, caps, apply, digest and
   paging. I/O happens only at the ports. Over the in-memory store the whole server is deterministic,
@@ -86,7 +87,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 |---|---|---|
 | `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry and compositions, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js` |
 | `sync_server` | admission, push, pull, hello, server-origin calls, engine commands, the live hub, maintenance, the engine runtime, the ports and the product binding | `sync_core`, `tokio`, `tracing` |
-| `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator | `sync_server`, `sync_core`, `sqlx` |
+| `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator, the import, and the store's tools and their binaries | `sync_server`, `sync_core`, `sqlx`, `tokio` (the binaries' runtime) |
 | `sync_http` | the doors `/v1/sync/hello`, `push` and `pull`, what their requests may hold, the connections they come over and the stop; the `live` socket is to come | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `tokio`, `tokio-util`, `tracing` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
@@ -117,9 +118,13 @@ packages/sync/
                      live/        hub.rs audience.rs roster.rs socket.rs inbox.rs subscriber.rs outbox.rs
                                   frame.rs metrics.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
-                     accounts.rs columns.rs errors.rs migrate.rs
+                     accounts.rs columns.rs errors.rs migrate.rs visibility.rs claims.rs scope_sums.rs
+                     import/      form.rs checks.rs open_scope.rs record_rules.rs trees.rs import_store.rs
+                                  errors.rs
+                     tools/       rotate_epoch.rs audit_digests.rs rebuild_visibility.rs database.rs
+                     bin/         sync-epoch.rs sync-digest.rs sync-visibility.rs
                      (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql
-                      0005_proven_texts.sql 0006_retention.sql)
+                      0005_proven_texts.sql 0006_retention.sql 0007_proven_texts_and_visibility.sql)
     http/src/        doors.rs actions.rs head.rs exchange.rs allowance.rs answer.rs line.rs
                      connections.rs deadline.rs written.rs errors.rs
                      routes/      hello.rs push.rs pull.rs
@@ -200,6 +205,7 @@ product's tables live in a schema named after the product, which the engine neve
 create table sync.meta (
   singleton  boolean primary key default true check (singleton),
   epoch      text    not null,
+  visibility text    not null default '{}',       -- the rule each type's `visible` follows, {type: rule}
   created_at timestamptz not null default now()
 );
 
@@ -272,6 +278,8 @@ create table sync.text_revisions (     -- engine.md §6.11 bases with their arch
   rev      bigint not null,
   text     bytea not null,                         -- UTF-8 bytes: text refuses U+0000
   archive  text not null,                          -- canonical JSON text
+  text_hash    bytea not null check (octet_length(text_hash) = 32),     -- sha256 of each
+  archive_hash bytea not null check (octet_length(archive_hash) = 32),
   primary key (scope_id, type, id, field, rev)
 );
 create table sync.replicas (             -- engine.md §2.1
@@ -287,6 +295,7 @@ create table sync.results (              -- (replica, n), with the fault count o
   digest  bytea not null check (octet_length(digest) = 32),
   result  text,                                    -- canonical JSON text; none while it faults
   faults  bigint not null,
+  result_hash bytea check (octet_length(result_hash) = 32),  -- sha256 of result, iff there is one
   primary key (replica, n)
 );
 create table sync.requests (             -- (account, request_id) and its parts
@@ -297,6 +306,8 @@ create table sync.requests (             -- (account, request_id) and its parts
   result     text,                                 -- canonical JSON text, iff done
   started_at bigint not null,
   parts      text not null,                        -- canonical JSON text: [{k, result}]
+  result_hash bytea check (octet_length(result_hash) = 32),  -- sha256 of result, iff there is one
+  parts_hash  bytea not null check (octet_length(parts_hash) = 32),
   primary key (account, request_id)
 );
 create index requests_started on sync.requests (started_at, account, request_id);  -- G4's keys
@@ -359,6 +370,23 @@ create index requests_started on sync.requests (started_at, account, request_id)
 - **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
   = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
   `scope_id` alone and read a whole scope for one key.
+- **Every text is proven as it is read.** A row's `wire` and `body`, a revision's text and archive, a
+  result, and a request's result and parts each have their sha256 beside them, written by the statement
+  that writes the text and read by the one that reads it, so a proof costs no round trip. A text that
+  hashes to another is a `StoreFault::Fault` that names its column and both hashes: a merge takes no
+  altered base, and a resend no altered answer. A read, or a resend of what was answered,
+  faults at each try until an operator has repaired it. An edit has `K_POISON` tries: one that merges over an
+  altered revision is refused `internal` for good at the last (§7.3), and no repair brings it back. The fault
+  of a row names it, that of another text its column alone, and the audit (§9.5) reads the rows alone, so the
+  operator finds the rest so:
+
+  ```sql
+  select scope_id, type, id, field, rev from sync.text_revisions
+   where text_hash <> sha256(text) or archive_hash <> sha256(convert_to(archive, 'UTF8'));
+  select replica, n from sync.results where result_hash <> sha256(convert_to(result, 'UTF8'));
+  select account, request_id from sync.requests
+   where result_hash <> sha256(convert_to(result, 'UTF8')) or parts_hash <> sha256(convert_to(parts, 'UTF8'));
+  ```
 - **No `jsonb` for answers.** A result, a request's result and parts, and a revision's archive are
   canonical JSON in `text`, and a revision's text is its UTF-8 in `bytea`. `jsonb` and `text` refuse
   U+0000, which a string may hold (engine.md §2.4), and `jsonb` would not keep the canonical bytes a
@@ -396,10 +424,15 @@ cascades between them. Purging a scope is an explicit store operation with a pro
 advisory lock, recording them in `sync.migrations`. A product service runs it before its own
 migrations, which own its own schema. The two ledgers never share version numbers.
 
-The process on the old binary stops before `migrate` runs, and the new one starts once it has ended.
+The process on the old binary stops before `migrate` runs, and the new one starts once it has ended. A
+migration that is pending holds them to it: `migrate` takes the store whole for it (§9.2), so while a
+service or a tool has the store it changes nothing and names the version that the store lacks. With nothing
+pending it needs no claim. Of two new processes that start at once, one applies what is pending and the
+other waits for it, and both come up.
+
 A migration may replace what the old binary calls: 0006 gives `sync.bind_replica` another signature
 and `sync.replicas` a column no old insert fills, so a process left running answers every push `503
-unavailable`. No intent is lost, as its replicas send them again. While a migration runs it holds
+unavailable`. No intent is lost, as its replicas send them again. While a migration runs it has the store and
 the tables it alters: a write beside it runs into its lock timeout, and a pull waits for as long as
 the migration takes.
 
@@ -1065,8 +1098,8 @@ gives to `EngineThreads::run`.
   `holdsRecords` and `holdings` are store reads of each product scope's visible rows (`holds_visible`,
   `tally_visible`), never a scan in the service. From `HELLO_COMPOSITION_SCHEMA` it adds `composition`,
   the composition's name (R-9). A row's stored visibility is derived, as it is written, from its type's
-  `visibleWhen` and `life` in the registry; a deployment whose registry changes either for a type it
-  already stores backfills that visibility before it serves.
+  `visibleWhen` and `life` in the registry, so a service serves only a store whose flags follow its own
+  registry's rules (§9.7).
 
 - **A panic outside an admission** that no step above catches, such as one in either bind, the envelope or
   the epoch's read, unwinds through its action. The door catches it, reports it and answers `503
@@ -1222,9 +1255,31 @@ pub trait IntentBuilder<T>: Send + Sync {
 
 ### §9.2 Epoch
 
-`sync.meta.epoch` is drawn from `Entropy` when the schema is created. `sync-epoch rotate --expect
-<epoch>` is the only way to change it (engine.md §7.5). It is a binary in `sync_postgres` that runs
-while the service is stopped, and it refuses unless the stored epoch equals `--expect`.
+`sync.meta.epoch` is drawn from `Entropy` when the store is created. `sync-epoch rotate --expect <epoch>`
+changes it (engine.md §7.5), and only an import (§9.6) changes it besides. It is a binary in `sync_postgres`,
+and it refuses unless the stored epoch equals `--expect`, changing nothing. The database draws the new one,
+122 random bits, so a tool needs no source of randomness of its own. It reads no registry.
+
+**Who has the store.** `claims::ServiceClaim::new(&store)` takes a service's share of the store, on a
+connection of its own, before the service serves; `release()` gives it up once the service has stopped, and
+it ends with its connection besides. Every service shares one advisory lock, and whatever writes
+the store from outside takes that lock whole: `sync-epoch rotate`, `sync-visibility rebuild`, an import and a
+pending migration each answer at once that a service or another tool has the store. A service that starts
+while a tool runs waits `LOCK_TIMEOUT` and then refuses to serve.
+
+**No write lands beside a tool.** Every write transaction shares the same lock too, from its `BEGIN` to its
+end and in the `BEGIN`'s own query, so it costs no round trip. Beside a tool it waits `LOCK_TIMEOUT` and then
+ends transient, as at any lock, and a tool never begins beside one. That holds for a service without a claim
+too. What its claim still does:
+- it keeps a tool out while the service is idle;
+- it ties the service to its rules (§9.7). One without a claim writes on once the tool has ended, its flags by
+  its own registry's rules, whatever the tool made of them. So a service's binary MUST take its claim first;
+- a claim whose connection was lost is gone while the service still runs. `confirm()` asks, and the service
+  calls it on a timer and stops when it fails. It and `release()` end within `LOCK_TIMEOUT`: a connection that
+  does not answer by then is a claim lost.
+
+The claim is its session's, so `DATABASE_URL` leads to PostgreSQL itself or to a pooler that keeps a session
+on one connection, never to one that pools by transaction.
 
 ### §9.3 Retention
 
@@ -1258,7 +1313,8 @@ and runs turns of it while there is more. G6 is not a sweep: text revisions foll
     `409 gap` (engine.md §6.2);
   - a call holds its request's row from its read of it on, in the weakest mode that a delete waits for. It
     gets the whole stored answer, or finds none and runs as new. A sweep that meets a call under way waits
-    for the part it stores, and then finds the lease renewed. A call resumed past the retention whose row
+    for the part it stores, and then finds the lease renewed; past its lock timeout the batch fails, and a
+    later pass takes it. A call resumed past the retention whose row
     goes between two of its parts answers `internal` (engine.md §6.3), and its repeat runs as new;
   - the scope is locked in `LockMode::Update`, which waits for every admission that holds it in any mode,
     one that read a global id there among them (engine.md G2, §4.2). A death is final (INV-13), so no admission
@@ -1323,9 +1379,11 @@ operations keep that copy:
 - **`Engine::put_account(id, name)`** upserts the account. The platform calls it on sign-up and on a
   rename, through the product service's internal door.
 - **`Engine::erase_account(id)`** runs in one transaction:
+  - locks the account's replicas, then its requests, each in the sweep's key order, before any scope: a push
+    holds its replica and a call its request, and each then takes its scopes;
   - locks every scope the account owns, then deletes it with its rows and revisions (engine.md G2);
   - deletes every overlay governed by those trees, whoever owns it;
-  - deletes the account's replicas, results and requests;
+  - deletes those replicas, their results and those requests;
   - calls the product's `Projection::account_erased` hook;
   - closes the account's sockets.
 
@@ -1333,19 +1391,153 @@ operations keep that copy:
 
 ### §9.5 Digest audit
 
-`sync-digest audit` recomputes every scope's digest from its rows in a read snapshot and reports each
-scope whose stored digest differs, and each row that does not decode as it is stored. It is a tool, never a repair path. Engine.md has no repair, and a
-mismatch is a defect to find.
+`sync-digest audit --composition <directory>` holds every scope's head against what its rows come to, and
+every row against what the engine would write for its record. It reports:
+- each head that does not decode, or whose kind, owner or tree is not the one its key names, or for a tree
+  whose governing record is not its owner's;
+- each head whose digest, whose count of a capped type or whose `open` is not what its rows come to, or whose
+  clock is behind a server stamp they hold. `ScopeSums` works these out, for an import (§9.6) as well. Of a
+  scope with a row that does not decode, it compares the digest alone;
+- each row that does not decode, whose text is not the one its hash was kept for or not the one the engine
+  writes for its record, whose `seq`, `rc` or `ru` is not its text's, whose `boot`, `visible` or `parent` is
+  not what its record makes it, or whose seq is past its scope's head's.
+
+It holds `boot`, `visible` and `parent` to the registry it is given, so one whose rules are not those on record
+(§9.7) finds each flag that differs.
+
+It reads one snapshot, so it may run beside a service, in slices of `TOOL_SLICE_SCOPES` heads and of
+`TOOL_SLICE_ROWS` rows or `TOOL_SLICE_BYTES`, so its memory does not grow with the store. A finding never
+stops it: it prints the first `TOOL_FINDINGS`, how many more there are, and how many scopes and rows it read.
+A fault does, such as a slice that runs out of `STATEMENT_TIMEOUT`: it prints what it found and read before it,
+then the fault, and exits 2.
+It is a tool, never a repair path. Engine.md has no repair, and a mismatch is a defect to find.
+
+**A clean audit does not say** that the store is whole. It leaves unread:
+- what is gone: a dead row or a spent id, which no digest covers, and a tree's or an overlay's head without
+  an alive row, deleted. A spent id that is gone can be used again;
+- a head's `seq` ahead of its rows', its clock ahead of theirs, and its `dead_at`;
+- whether a tree, its record and its overlays live and die together, and whether a child's parent is there.
+  An import checks both;
+- `row_serials`, which the next serial is taken from, and a head's count of a type without a cap, which
+  nothing reads;
+- revisions, accounts, replicas, results and requests. A read proves the texts among them (§5.1).
+
+Every binary of `sync_postgres` reads `DATABASE_URL`, and takes the directory of the deployment's
+`composition.json` where it reads rows. Its exit code is 0 when it did what it was asked, 1 when the store's
+state refused it, an audit found anything or a rebuild met a row it cannot read, and 2 when it did not run to
+its end.
 
 ### §9.6 Import
 
-`sync_postgres::import` loads a store that holds no scope from another server's rows. It is the only
-bulk write, and a service runs it once, before it serves.
-- **Input:** scope heads, rows in their page form, spent ids, text revisions and accounts.
-- **Checks:** for every scope, the digest summed from its rows MUST equal its head's digest, and every
-  row's seq MUST lie at or under its head's.
-- **Writes:** everything in one transaction, under a fresh epoch.
-- **Refuses:** a store that holds any scope, before it writes anything.
+`import::ImportStore::new(server_now).run(write, input)` fills a store that holds no scope from another
+server's. It is the only bulk write, and a service's own tool runs it once, before the service serves. It
+writes the engine's part in the transaction it is given and hands it back, so the caller writes the
+product's tables and commits both, or rolls back and has had a rehearsal. One that fails is rolled back. It
+takes the store whole in that transaction (§9.2), so beside a service it is refused, and a second import waits
+at its own `BEGIN` and ends transient.
+
+**The input** is UTF-8 text, one entry a line. A line is the lowercase hex sha256 of the entry's JSON, a
+space, the entry's canonical JSON and `\n`, at most `IMPORT_LINE_BYTES` long. An entry is an object of one
+member. They stand in one order, which the reader holds them to:
+
+| Entry | Holds | Stands |
+|---|---|---|
+| `account` | `{id, name}` | first, by the bytes of the id |
+| `scope` | `{key, state, deadAt?, owner?, seq, clock, open, counters, digest, rows, spent, revisions}`: its head, and how many of each entry below follow | after the accounts, by the bytes of the key |
+| `row` | a row in its full form: `{t, id, life?, born?, f?, x?, v?, seq, rc, ru}` | after its scope, by type and then by the bytes of the id's JCS, the spent ids among the rows |
+| `spent` | a spent id's thin form: `{t, id, life, born?, seq}` | the same |
+| `revision` | `{field, rev, text, archive}`: a superseded head of a text field | after its row, by field and rev |
+| `end` | `{accounts, scopes}`: how many of each there were | last |
+
+- A row stands in its full form, not its page form: a dead row of a revivable type keeps its fields, and no
+  page carries them.
+- `deadAt` stands iff the scope is dead or purged, `owner` iff it is a tree: every other key names its own.
+- A product's governing record is found by the tree's id, so no line names it.
+- `ImportWriter` writes the form, and a test reads back what it writes.
+
+**No replica, result or request** is imported. Under a fresh epoch every client takes a new replica id
+(engine.md §7.5), so nothing would ever ask for them, and none has a date to make up. A client sends again
+what the old server had acknowledged and its new pages do not show. A call of the server's that is repeated
+across the import runs as new.
+
+**The checks.** A digest covers only what a page shows, so an import holds each entry to what an admission
+could have written:
+- **The line:** its sha256, its length, canonical JSON without U+0000, one entry of the shape above, in its
+  place.
+- **The scope:** a key this registry serves, and an owner with an account; a death where its kind may die, its
+  date and its clock at most `MAX_SKEW` past now, the date at most `MAX_SKEW` before the greatest `ru` of its
+  rows, and the clock no lower than a server stamp below it; the
+  digest of its alive rows; as many rows, spent ids and revisions as it tells of, and none if it was purged;
+  a counter for each capped type and for no other, as many as its rows alive; `open` as its opener says.
+- **Any record:** a type this registry declares in this kind of scope; an id its pattern takes; a seq from 1 to
+  its scope's; every stamp set, and it, `rc` and `ru` at most `MAX_SKEW` past now; each
+  field's value in its domain and under its length, and a field the registry does not declare only where it
+  names it retired; each text's rev from 1 to the row's seq; no more than `MAX_RECORD_BYTES`.
+- **An alive record:** a life where its type has one, and `born` where its ids are minted; every client field
+  of a type put whole at its life's stamp; every serial set; a parent in its own scope where its type has one.
+- **A dead one:** a row only where its type keeps its dead, with no field where it never revives, and a spent
+  id only where its type spends them.
+- **A revision:** of a text field, under its length, and older than the text its row holds, or than the row
+  where it holds none.
+- **The store:** one scope for each global id; for each tree its governing record in its owner's scope, alive
+  as long as the tree is, and for each such record alive its tree; for each overlay its tree, dead from the
+  same moment or alive as it is.
+
+**A refusal** names every fault it found, each by its line, its scope, its record and the rule, with the
+values that broke it, and stops at `TOOL_FINDINGS`. Nothing is kept of a refused import, its epoch
+included.
+
+**Not checked,** since the input cannot tell or an admission allows it:
+- whether a field's value is the one the old server held: a value changed together with its line's hash and
+  its scope's digest is another valid store. The exporter proves what it read (a service's copy compares);
+- when a scope died that holds no row: a wrong `deadAt` there has nothing to lose. Where one holds rows, the next
+  sweep would purge them by a date in the wrong unit, so one before their last write is refused. A true death
+  that a clock set back dated so is refused with it: its exporter dates the tree and its overlays at their rows'
+  greatest `ru`, which only puts the purge off;
+- an `rc` past its `ru`, which a write after the clock was set back leaves;
+- a life's stamp against its `born`, which an admission may set apart;
+- a head's seq above its greatest row's, which deletes and purges leave;
+- the actor of the stamp on a field the server writes;
+- a `time` value past now;
+- what only a product's rules say of its records, whether a reference names a record, and whether a child's
+  parent is alive;
+- a count above its cap, which a lowered cap leaves behind;
+- two equal serials of one group, which a command may write;
+- the value and the stamp of a retired field, whose domain is gone from the registry.
+
+**Its cost.** It reads the input once and writes it in slices of `TOOL_SLICE_ROWS` entries or
+`TOOL_SLICE_BYTES`. It holds one slice; of the open scope its counts and the ids of its parents and their
+children; and of the whole store each account's id, each scope's key and 16 bytes for each global id.
+
+### §9.7 Visibility
+
+A row's `visible` flag follows the rule its type had when it was written: `TypeDecl::visibility`, which is
+its `life`, its `visibleWhen`, or that it holds any register or text, whatever its name (engine.md §2.4).
+`sync.meta.visibility` records the rule of each type.
+- **What makes a rule another one** is a `visibleWhen` that lists other fields, and a type that moves between
+  the three. A field added to a type or taken from it is none: without a `visibleWhen` its rule names no field.
+  So a release that adds one serves at once, and so does the one before it if it comes back. Going back to a
+  registry with another `visibleWhen` needs a rebuild, as going forward did.
+- **At its start** a service's claim (§9.2) compares the rules on record with its registry's. A type whose
+  rule differs, or has none on record, refuses the service if the store holds a row of it, and the refusal
+  names the type and both rules. A type the store never held is no mismatch. The claim then records the
+  registry's rules, in the same transaction, so every flag a service writes follows a rule on record. Two
+  services whose rules differ never serve one store at once.
+- **`sync-visibility rebuild --composition <directory>`** derives every flag again by the new registry, of
+  every type, so it also mends a flag that went wrong under a rule on record. It walks the whole store by the
+  primary key in the audit's slices, each committed by itself.
+  It runs while no service does: a hello in its midst would count some rows by the old rule and some by the
+  new. It takes the stale rules off the record first and records the new ones last, so after one that was cut
+  short neither registry's service serves until another has run to its end. One cut short by a fault prints
+  what it found, read and changed before it, then the fault, and exits 2.
+- **A row it cannot read stops nobody else.** It keeps the flag it had, the walk goes on and the new rules are
+  recorded, so every service serves. The rebuild prints the first `TOOL_FINDINGS` such rows and how many more
+  there are, and exits 1. Such a row may be counted by the old rule in a hello until it is repaired and
+  another rebuild has run; every read of the row itself faults. A row of a type the registry does not declare is
+  one of them.
+- **The other derived columns** (`parent`, `boot`, `row_serials`) have no such record. A registry that names
+  another parent field, changes which rows a boot carries, or numbers by other fields needs its stored rows
+  written again. The audit finds the first two.
 
 ## §10 Observability
 
@@ -1446,6 +1638,9 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `SWEEP_SCOPES` | 1 scope a batch | the same; a scope's rows have no bound of their own here, only their caps |
 | `SWEEP_TIMEOUT` | 60 s a statement, twice that a step of a batch | the batch is undone and its place is free |
 | `SWEEP_FAILURES` | 10 failed batches of a kind in a pass | the kind's pass ends; the next one begins at the oldest |
+| `TOOL_SLICE_SCOPES` / `TOOL_SLICE_ROWS` / `TOOL_SLICE_BYTES` | 500 heads / 1 000 rows or entries / 4 MiB | the slice ends there, and the tool or the import goes on with the next |
+| `IMPORT_LINE_BYTES` | 8 MiB | the line is refused |
+| `TOOL_FINDINGS` | 100 | the import is read no further; the audit and the rebuild print no more, and say how many more there are |
 | `LAST_SEEN_STEP` | 1 day | a replica's next bind dates it; G3 keeps it that much longer than `REPLICA_GC` |
 | Owner gate and scope mutex stripes | 4 096 each | — |
 
@@ -1593,6 +1788,21 @@ The sweeps (§9.3) are held to the same, and to the millisecond on both stores:
   statistics, as after a restore, and after a plain `ANALYZE`; a batch reading none of what the one before
   it deleted while an older snapshot is open; and a large scope's purge reading each of its rows once where
   most scopes hold one.
+
+The tools (§9.2, §9.5–§9.7) are held to these:
+- a store of 10,000 random admissions, exported, imported and compared: every column, every page from a
+  cursor and from none, and the answers to 1,000 admissions more;
+- each rule of §9.6 broken alone, each line of an input missing, doubled, moved and altered, and a fault
+  after slices were written, which leaves the store as it was;
+- each binary as a process: its output, its exit code and the store after;
+- a changed `visibleWhen` refused, rebuilt, cut in its midst, rebuilt again and served, with a hello's count, and
+  the same there and back over a row that cannot be read;
+- a head and a derived column altered in each way the audit compares, one at a time;
+- a service and a tool, and two tools, each kept out by the other; a write kept out by a tool and a tool by a
+  write; a service that lost its claim, and one whose connection fell silent; and a pending migration beside a
+  service and beside another new process;
+- a revision, a result and a request's result and parts altered into other JSON: one fault each;
+- a tool's slice reading only its own rows, without statistics, as an import leaves a store, and with them.
 
 The memory store serializes its writers globally instead: of two overlapping commits the first wins
 and the other fails transient, and a transaction that wrote nothing commits without moving the store

@@ -734,6 +734,50 @@ async fn hello_reads_follow_the_memory_store_as_rows_are_written_killed_spent_an
     .await;
 }
 
+// Progress is visible while it holds any register or text, also one of a name that only another release
+// declares. A serial is neither.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_row_that_holds_an_undeclared_field_alone_is_counted_by_both_stores() {
+    let document = include_bytes!("../../../../../api-contract/sync/roadmap.registry.json");
+    let registry = Arc::new(Registry::load(&Json::parse(document).unwrap()).unwrap());
+    with_registry_store("parity_undeclared", Arc::clone(&registry), async |store, _pool| {
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let overlay = ScopeHead::overlay(jane, TreeId::new("t_0000000000000001").unwrap());
+        let overlay = overlay.with_seq(Seq::new(4).unwrap());
+        let progress = registry.type_id("progress").unwrap();
+        let rows = [
+            r#"{"t": "progress", "id": "n_1", "f": {"mark": ["done", "1100:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1100, "ru": 1100}"#,
+            r#"{"t": "progress", "id": "n_2", "f": {"seen": [null, "1200:0:r_aaaaaaaaaaaa"]}, "seq": 2, "rc": 1200, "ru": 1200}"#,
+            r#"{"t": "progress", "id": "n_3", "x": {"seen": {"text": "", "rev": 3, "merged": false}}, "seq": 3, "rc": 1300, "ru": 1300}"#,
+            r#"{"t": "progress", "id": "n_4", "v": {"seen": 7}, "seq": 4, "rc": 1400, "ru": 1400}"#,
+        ];
+        let batches = || {
+            let mut batch = Batch::new();
+            batch.put_scope(overlay.clone());
+            for row in rows {
+                batch.put_row(row_write(&registry, overlay.key(), row));
+            }
+            vec![batch]
+        };
+        let asked = [(overlay.key().clone(), vec![progress])];
+
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let in_memory = hello_reads_after_each(&memory, &registry, batches(), &asked).await;
+        let in_postgres = hello_reads_after_each(&store, &registry, batches(), &asked).await;
+
+        assert_eq!(in_postgres, in_memory);
+        assert_eq!(
+            in_postgres,
+            [[
+                "acct:Jane Doe/overlay/t_0000000000000001: holds true, boots 4",
+                "acct:Jane Doe/overlay/t_0000000000000001 progress: 3 visible, last Some(1300)",
+            ]]
+        );
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_group_whose_next_value_is_long_is_stored_and_found_as_the_memory_store_does() {

@@ -88,7 +88,8 @@ pub trait WriteTransaction: Send {
     ) -> impl Future<Output = Result<Removals, StoreFault>> + Send;
 
     // Writes the batch, which the transaction's commit then keeps. A caller that writes ahead of its commit
-    // has only the COMMIT's own failure to take from it.
+    // has only the COMMIT's own failure to take from it. Once this has failed, only `rollback` is left: a
+    // commit may answer that it stood, and keep nothing.
     fn apply(&mut self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send;
 
     // Applies the batch, then commits. A write that fails undoes it all, every lock free once this returns; a
@@ -951,6 +952,19 @@ impl Spent {
         Self { id, record, seq }
     }
 
+    // The form it is stored and paged in, which holds no time of a row's.
+    pub fn thin_form(&self) -> Canonical {
+        let id = self.id.clone();
+        let row = Row::new(
+            id,
+            self.record.clone(),
+            self.seq,
+            EpochMs::ZERO,
+            EpochMs::ZERO,
+        );
+        row.page_form().canonical().clone()
+    }
+
     pub fn id(&self) -> &RecordId {
         &self.id
     }
@@ -1636,6 +1650,18 @@ impl RowWrite {
             peer_serials: Vec::new(),
             visible: false,
             parent: None,
+        }
+    }
+
+    // A row or a spent id already read, written as it stands.
+    pub fn from_stored(scope: ScopeKey, read: &Stored) -> Self {
+        match read {
+            Stored::Row(row) => Self::new(scope, row),
+            Stored::Spent(spent) => {
+                let type_decl = Arc::clone(spent.record().type_decl());
+                let id = spent.id().clone();
+                Self::spent(scope, type_decl, id, spent.seq(), spent.thin_form())
+            }
         }
     }
 

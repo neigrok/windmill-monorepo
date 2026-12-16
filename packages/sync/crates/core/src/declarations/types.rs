@@ -52,6 +52,16 @@ pub enum DeadRows {
     Spent,
 }
 
+// When a record of a type is visible: whatever it holds, while it is alive, while one of these fields is
+// set, or while it holds any register or text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visibility<'d> {
+    Always,
+    WhileAlive,
+    WhileSet(&'d [FieldId]),
+    WhileHolding,
+}
+
 impl TypeDecl {
     const MEMBERS: &[&str] = &[
         "type",
@@ -427,6 +437,20 @@ impl TypeDecl {
 
     pub fn visible_when(&self) -> &[FieldId] {
         &self.visible_when
+    }
+
+    pub fn visibility(&self) -> Visibility<'_> {
+        if self.identity.kind() == IdentityKind::Singleton {
+            return Visibility::Always;
+        }
+        if self.life {
+            return Visibility::WhileAlive;
+        }
+        if self.visible_when.is_empty() {
+            return Visibility::WhileHolding;
+        }
+
+        Visibility::WhileSet(&self.visible_when)
     }
 
     pub fn primary(&self) -> bool {

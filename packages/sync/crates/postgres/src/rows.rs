@@ -9,7 +9,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::digest::RowHash;
 use sync_core::id::{RecordId, RecordKey, ScopeKey, TypeId};
 use sync_core::jcs::Canonical;
-use sync_core::limits::ByteCount;
+use sync_core::limits::{ByteCount, TOOL_SLICE_BYTES, TOOL_SLICE_ROWS};
 use sync_core::row::Row as SyncRow;
 use sync_core::seq::{Seq, Serial};
 use sync_server::errors::{FaultCause, StoreFault};
@@ -288,6 +288,87 @@ impl<'t> PgRows<'t> {
         Ok(())
     }
 
+    // Of these types, those any scope holds a row of: each one probe of `rows_global`, ordered so that a
+    // planner never looks through the table for a type it does not hold.
+    pub async fn find_held_types(
+        &mut self,
+        type_names: &[&str],
+    ) -> Result<BTreeSet<String>, StoreFault> {
+        let held: Vec<String> = sqlx::query_scalar(
+            "select k.type from unnest($1::text[]) as k(type)
+             cross join lateral (
+               select from sync.rows r where r.type = k.type order by r.type, r.id limit 1
+             ) as held",
+        )
+        .bind(type_names)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(held.into_iter().collect())
+    }
+
+    // The next rows of the whole store after the mark, in primary key order: at most `TOOL_SLICE_ROWS`, and
+    // none past the first that fills `TOOL_SLICE_BYTES`. Of every type, since a planner given some of them
+    // may look them up by type alone, through the whole table for each slice.
+    pub async fn read_slice(
+        &mut self,
+        after: &RowMark,
+        through_scope: i64,
+    ) -> Result<Vec<SlicedRow<'t>>, StoreFault> {
+        let rows = sqlx::query(
+            "select (select s.key from sync.scopes s where s.id = w.scope_id) as scope, w.* from (
+               select n.*, sum(n.bytes) over (order by n.scope_id, n.type, n.id) as through_bytes
+               from (
+                 select r.scope_id, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                        r.hash, r.body_hash, r.rc, r.ru, r.boot, r.visible, r.parent,
+                        octet_length(r.wire) + coalesce(octet_length(r.body), 0) as bytes
+                 from sync.rows r
+                 where (r.scope_id, r.type, r.id) > ($1, $2, $3) and r.scope_id <= $4
+                 order by r.scope_id, r.type, r.id
+                 limit $5
+               ) as n
+             ) as w
+             where w.through_bytes - w.bytes < $6
+             order by w.scope_id, w.type, w.id",
+        )
+        .bind(after.scope_id())
+        .bind(after.type_name())
+        .bind(after.id())
+        .bind(through_scope)
+        .bind(i64::try_from(TOOL_SLICE_ROWS).unwrap_or(i64::MAX))
+        .bind(i64::try_from(TOOL_SLICE_BYTES.get()).unwrap_or(i64::MAX))
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.into_iter().map(|row| SlicedRow::new(self.registry, row)).collect()
+    }
+
+    // The flags of these rows set as given, and how many rows that was.
+    pub async fn put_visible(&mut self, flags: &[(RowMark, bool)]) -> Result<u64, StoreFault> {
+        let scope_ids: Vec<i64> = flags.iter().map(|(mark, _)| mark.scope_id()).collect();
+        let types: Vec<&str> = flags.iter().map(|(mark, _)| mark.type_name()).collect();
+        let ids: Vec<&[u8]> = flags.iter().map(|(mark, _)| mark.id()).collect();
+        let visibles: Vec<bool> = flags.iter().map(|(_, visible)| *visible).collect();
+
+        let changed = sqlx::query(
+            "update sync.rows r set visible = w.visible
+             from unnest($1::bigint[], $2::text[], $3::bytea[], $4::boolean[])
+                  as w(scope_id, type, id, visible)
+             where r.scope_id = w.scope_id and r.type = w.type and r.id = w.id",
+        )
+        .bind(scope_ids)
+        .bind(types)
+        .bind(ids)
+        .bind(visibles)
+        .execute(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(changed.rows_affected())
+    }
+
     // Every row these scopes store, dead ones and spent ids with them, counted before they are purged.
     pub async fn count(&mut self, scope_ids: &[i64]) -> Result<u64, StoreFault> {
         let counted: i64 =
@@ -547,14 +628,15 @@ impl<'r> FoundColumns<'r> {
     // Its first parameter is the scopes asked; `rows` selects the rows, with its own parameters from the second on.
     pub fn select(rows: &str) -> String {
         format!(
-            "select key, owner, governor_scope, governor_type, seq, state::text as state,
-                    counters::text as counters, encode(digest, 'hex') as digest, open, clock_ms,
-                    dead_at, null as scope, null as type, null as id, null as wire, null as body,
-                    null as hash, null as body_hash, null as rc, null as ru
+            "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
+                    state::text as state, counters::text as counters,
+                    encode(digest, 'hex') as digest, open, clock_ms, dead_at, null as scope,
+                    null as type, null as id, null as wire, null as body, null as hash,
+                    null as body_hash, null as rc, null as ru
              from sync.scopes
              where key = any($1::text[])
              union all
-             select null, null, null, null, found.seq, found.state, null, null, null, null, null,
+             select null, null, null, null, null, found.seq, found.state, null, null, null, null, null,
                     found.scope, found.type, found.id, found.wire, found.body, found.hash,
                     found.body_hash, found.rc, found.ru
              from ({rows}) as found"
@@ -581,6 +663,105 @@ impl<'r> FoundColumns<'r> {
             }
         }
         Ok(FoundRows::new(&self.asked, heads, rows))
+    }
+}
+
+// A row's place in the primary key's order, which a tool walks the store by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowMark {
+    scope_id: i64,
+    type_name: String,
+    id: Vec<u8>,
+}
+
+impl RowMark {
+    pub fn new(scope_id: i64, type_name: &str, id: &[u8]) -> Self {
+        Self {
+            scope_id,
+            type_name: type_name.into(),
+            id: id.into(),
+        }
+    }
+
+    pub fn scope_id(&self) -> i64 {
+        self.scope_id
+    }
+
+    pub fn type_name(&self) -> &str {
+        &self.type_name
+    }
+
+    // The id's JCS as stored, whatever it holds by now.
+    pub fn id(&self) -> &[u8] {
+        &self.id
+    }
+}
+
+// A row a tool reads, decoded when it asks, so that one damaged row stops no walk of the others.
+pub struct SlicedRow<'r> {
+    registry: &'r Registry,
+    columns: PgRow,
+    scope: String,
+    mark: RowMark,
+    kept_hash: Option<RowHash>,
+    boot: bool,
+    visible: bool,
+    parent: Option<Vec<u8>>,
+}
+
+impl<'r> SlicedRow<'r> {
+    pub fn new(registry: &'r Registry, columns: PgRow) -> Result<Self, StoreFault> {
+        let scope_id: i64 = columns.try_get("scope_id").map_err(store_fault)?;
+        let type_name: String = columns.try_get("type").map_err(store_fault)?;
+        let id: Vec<u8> = columns.try_get("id").map_err(store_fault)?;
+        let state: String = columns.try_get("state").map_err(store_fault)?;
+        let hash: Vec<u8> = columns.try_get("hash").map_err(store_fault)?;
+
+        let hash = Column::new("sync.rows.hash").row_hash(&hash)?;
+        Ok(Self {
+            registry,
+            scope: columns.try_get("scope").map_err(store_fault)?,
+            mark: RowMark::new(scope_id, &type_name, &id),
+            kept_hash: (state == "present").then_some(hash),
+            boot: columns.try_get("boot").map_err(store_fault)?,
+            visible: columns.try_get("visible").map_err(store_fault)?,
+            parent: columns.try_get("parent").map_err(store_fault)?,
+            columns,
+        })
+    }
+
+    pub fn scope(&self) -> &str {
+        &self.scope
+    }
+
+    pub fn mark(&self) -> &RowMark {
+        &self.mark
+    }
+
+    // What the row adds to its scope's digest by the hash kept for it, whether or not its text still is it.
+    pub fn kept_hash(&self) -> Option<RowHash> {
+        self.kept_hash
+    }
+
+    pub fn visible(&self) -> bool {
+        self.visible
+    }
+
+    pub fn stored(&self) -> Result<StoredRow, StoreFault> {
+        RowColumns::decode(self.registry, &self.columns)
+    }
+
+    // The first column beside the row's own that this write of it would leave otherwise.
+    pub fn find_other_column(&self, written: &RowWrite) -> Option<&'static str> {
+        if self.boot != Feed::Boot.keeps(written.stored_row()) {
+            return Some("boot");
+        }
+        if self.visible != written.visible() {
+            return Some("visible");
+        }
+
+        let parent = written.parent().map(|parent| parent.canonical().as_str().as_bytes());
+        (self.parent.as_deref() != parent).then_some("parent")
     }
 }
 

@@ -11,6 +11,7 @@ mod database;
 mod faults;
 mod findings;
 mod guarded;
+mod imports;
 #[path = "../../../postgres/tests/support/measured.rs"]
 mod measured;
 mod product;

@@ -4,6 +4,7 @@ use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{PgConnection, Postgres, Row};
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RowHash;
 use sync_core::id::RecordKey;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -32,7 +33,8 @@ impl<'t> PgRevisions<'t> {
     // Every kept revision, by field and rev, as a server state writes them.
     pub async fn find_all(&mut self) -> Result<Vec<Revision>, StoreFault> {
         let rows = sqlx::query(
-            "select s.key as scope, v.type, v.id, v.field, v.rev, v.text, v.archive
+            "select s.key as scope, v.type, v.id, v.field, v.rev, v.text, v.text_hash,
+                    v.archive, v.archive_hash
              from sync.text_revisions v
              join sync.scopes s on s.id = v.scope_id
              order by s.key, v.type, v.id, v.field, v.rev",
@@ -65,12 +67,12 @@ impl<'t> PgRevisions<'t> {
             "with written as (
                select *
                from unnest($1::text[], $2::text[], $3::bytea[], $4::text[], $5::bigint[],
-                           $6::bytea[], $7::text[])
-                    as w(scope, type, id, field, rev, text, archive)
+                           $6::bytea[], $7::bytea[], $8::text[], $9::bytea[])
+                    as w(scope, type, id, field, rev, text, text_hash, archive, archive_hash)
              ),
              pruned as (
                select *
-               from unnest($8::text[], $9::text[], $10::bytea[], $11::text[], $12::bigint[])
+               from unnest($10::text[], $11::text[], $12::bytea[], $13::text[], $14::bigint[])
                     as p(scope, type, id, field, latest)
              ),
              landed as (
@@ -113,9 +115,10 @@ impl<'t> PgRevisions<'t> {
                where v.scope_id = (select s.id from sync.scopes s where s.key = d.scope)
                  and v.type = d.type and v.id = d.id and v.field = d.field and v.rev = d.rev
              )
-             insert into sync.text_revisions (scope_id, type, id, field, rev, text, archive)
+             insert into sync.text_revisions (scope_id, type, id, field, rev, text, text_hash,
+                                              archive, archive_hash)
              select (select s.id from sync.scopes s where s.key = w.scope), w.type, w.id, w.field,
-                    w.rev, w.text, w.archive
+                    w.rev, w.text, w.text_hash, w.archive, w.archive_hash
              from written w
              where w.text is not null
                and not exists (
@@ -124,7 +127,8 @@ impl<'t> PgRevisions<'t> {
                        = (w.scope, w.type, w.id, w.field, w.rev)
                )
              on conflict (scope_id, type, id, field, rev) do update set
-               text = excluded.text, archive = excluded.archive",
+               text = excluded.text, text_hash = excluded.text_hash,
+               archive = excluded.archive, archive_hash = excluded.archive_hash",
         );
         let write = columns.bind(write);
         let write = pruned.bind(write).bind(latest);
@@ -171,7 +175,8 @@ impl RevisionRepository for PgRevisions<'_> {
         }
 
         let find = sqlx::query(
-            "select k.scope, v.type, v.id, v.field, v.rev, v.text, v.archive
+            "select k.scope, v.type, v.id, v.field, v.rev, v.text, v.text_hash,
+                    v.archive, v.archive_hash
              from unnest($1::text[], $2::text[], $3::bytea[], $4::text[], $5::bigint[])
                   with ordinality as k(scope, type, id, field, rev, at)
              join sync.text_revisions v
@@ -233,7 +238,9 @@ pub struct RevisionColumns<'k> {
     fields: TextFieldColumns<'k>,
     revs: Vec<i64>,
     texts: Vec<Option<&'k [u8]>>,
+    text_hashes: Vec<Option<[u8; 32]>>,
     archives: Vec<Option<String>>,
+    archive_hashes: Vec<Option<[u8; 32]>>,
 }
 
 impl<'k> RevisionColumns<'k> {
@@ -242,36 +249,51 @@ impl<'k> RevisionColumns<'k> {
             fields: TextFieldColumns::new(registry),
             revs: Vec::new(),
             texts: Vec::new(),
+            text_hashes: Vec::new(),
             archives: Vec::new(),
+            archive_hashes: Vec::new(),
         }
     }
 
-    // A kept revision's text as UTF-8 bytes, since a text column refuses U+0000.
+    // A kept revision's text as UTF-8 bytes, since a text column refuses U+0000, each text with its hash.
     pub fn push(&mut self, key: &'k RevisionKey, write: &'k TableWrite<Revision>) {
         self.fields.push(key.field());
         self.revs.push(key.rev().get().cast_signed());
 
         match write {
             TableWrite::Put(revision) => {
+                let text = revision.text().as_bytes();
+                self.texts.push(Some(text));
+                self.text_hashes.push(Some(*RowHash::sha256(text).bytes()));
+
                 let archive = Canonical::new(&Json::Object(revision.archive().clone()));
-                self.texts.push(Some(revision.text().as_bytes()));
                 self.archives.push(Some(archive.as_str().to_string()));
+                self.archive_hashes.push(Some(*RowHash::new(&archive).bytes()));
             }
             TableWrite::Delete => {
                 self.texts.push(None);
+                self.text_hashes.push(None);
                 self.archives.push(None);
+                self.archive_hashes.push(None);
             }
         }
     }
 
-    // The seven arrays in the column order of `sync.text_revisions`, from the query's first one.
+    // The nine arrays in the column order of `sync.text_revisions`, from the query's first one.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,
     ) -> Query<'q, Postgres, PgArguments> {
-        self.fields.bind(query).bind(self.revs).bind(self.texts).bind(self.archives)
+        self.fields
+            .bind(query)
+            .bind(self.revs)
+            .bind(self.texts)
+            .bind(self.text_hashes)
+            .bind(self.archives)
+            .bind(self.archive_hashes)
     }
 
+    // A revision as it was kept, its text and its archive each proven.
     pub fn decode(registry: &Registry, row: &PgRow) -> Result<Revision, StoreFault> {
         let scope: String = row.try_get("scope").map_err(store_fault)?;
         let type_name: String = row.try_get("type").map_err(store_fault)?;
@@ -279,7 +301,9 @@ impl<'k> RevisionColumns<'k> {
         let field: String = row.try_get("field").map_err(store_fault)?;
         let rev: i64 = row.try_get("rev").map_err(store_fault)?;
         let text: Vec<u8> = row.try_get("text").map_err(store_fault)?;
+        let text_hash: Vec<u8> = row.try_get("text_hash").map_err(store_fault)?;
         let archive: String = row.try_get("archive").map_err(store_fault)?;
+        let archive_hash: Vec<u8> = row.try_get("archive_hash").map_err(store_fault)?;
 
         let scope = Column::new("sync.scopes.key").scope_key(&scope)?;
         let type_decl = Column::new("sync.text_revisions.type").type_decl(registry, &type_name)?;
@@ -293,9 +317,10 @@ impl<'k> RevisionColumns<'k> {
             .into());
         };
         let rev = Column::new("sync.text_revisions.rev").seq(rev)?;
-        let text = Column::new("sync.text_revisions.text").text(text)?;
+        let text = Column::new("sync.text_revisions.text").proven(text, &text_hash)?;
 
         let archive_column = Column::new("sync.text_revisions.archive");
+        let archive = archive_column.proven(archive.into_bytes(), &archive_hash)?;
         let Json::Object(archive) = archive_column.json(&archive)? else {
             return Err(archive_column.unexpected(archive, "an object").into());
         };

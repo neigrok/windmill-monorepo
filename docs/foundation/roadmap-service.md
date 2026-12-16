@@ -494,7 +494,10 @@ The roadmap service calls these doors on the C++ backend:
    epoch, and the product's tables through `storage`'s repositories, in one transaction. No replica,
    result or request is copied: the devices start new replicas.
 6. **Verify:**
-   - `sync-digest audit` is clean;
+   - `sync-digest audit` is clean: each head's digest, counts, `open`, clock and owner are what its rows and
+     its key say, and each row is what the engine would write. It says nothing of dead rows, spent ids,
+     revisions, dates of death or a tree's overlays (sync-server.md §9.5); those rest on the import's checks and
+     on the counts below;
    - each scope's row counts by type equal the source's;
    - for every roadmap, the service's `get_tree` with all fields equals the C++ server's, after the
      documented changes are applied to the C++ answer.

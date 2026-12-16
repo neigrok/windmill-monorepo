@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use sqlx::{AssertSqlSafe, Connection, PgPool, Row};
 
+use crate::claims::PgClaims;
 use crate::errors::MigrateError;
 
 // The engine's schema: its tables, and the functions a lock pass, a bind and a feed page run.
@@ -33,6 +34,11 @@ pub const SYNC: Migrator = Migrator::new(
             6,
             "retention",
             include_str!("../migrations/0006_retention.sql"),
+        ),
+        Migration::new(
+            7,
+            "proven_texts_and_visibility",
+            include_str!("../migrations/0007_proven_texts_and_visibility.sql"),
         ),
     ],
 );
@@ -66,7 +72,8 @@ impl Migrator {
         Self { schema, migrations }
     }
 
-    // The lock is the migrating session's own, so a failure that drops the session releases it.
+    // Its locks are the migrating session's own, so a failure that drops the session releases them. One
+    // migrator at a time finds what is pending, and applies it only while it has the store to itself.
     pub async fn run(&self, pool: &PgPool) -> Result<(), MigrateError> {
         let mut session = pool.acquire().await?.detach();
 
@@ -112,10 +119,20 @@ impl Migrator {
             applied_versions.insert(version);
         }
 
-        let pending = self
+        let pending: Vec<&Migration> = self
             .migrations
             .iter()
-            .filter(|migration| !applied_versions.contains(&migration.version));
+            .filter(|migration| !applied_versions.contains(&migration.version))
+            .collect();
+        let Some(first_pending) = pending.first() else {
+            session.close().await?;
+            return Ok(());
+        };
+        if !PgClaims::new(&mut session).take().await? {
+            let version = first_pending.version;
+            return Err(MigrateError::Claimed { schema, version });
+        }
+
         for migration in pending {
             let mut transaction = session.begin().await?;
 
@@ -131,6 +148,7 @@ impl Migrator {
             transaction.commit().await?;
         }
 
+        PgClaims::new(&mut session).give_up().await?;
         session.close().await?;
         Ok(())
     }
