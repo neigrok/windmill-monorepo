@@ -1,0 +1,164 @@
+use std::error::Error;
+use std::fmt;
+
+use sync_core::limits::ByteCount;
+use sync_server::envelope::ErrorCode;
+use sync_server::errors::{ActionFault, CredentialsFault, EngineRefusal, Panic};
+
+use crate::allowance::Allowance;
+use crate::line::Operation;
+
+// What an exchange may not take, by whose bound it meets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareRefusal {
+    ClientExchanges,
+    ClientHeld { asked: ByteCount },
+    DoorsHeld { asked: ByteCount, bound: ByteCount },
+}
+
+impl ShareRefusal {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ClientExchanges => "client-exchanges",
+            Self::ClientHeld { .. } => "client-held",
+            Self::DoorsHeld { .. } => "doors-held",
+        }
+    }
+}
+
+impl fmt::Display for ShareRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ClientExchanges => write!(
+                formatter,
+                "its client has {} exchanges under way already",
+                Allowance::CLIENT_EXCHANGES
+            ),
+            Self::ClientHeld { asked } => write!(
+                formatter,
+                "its client would hold {} bytes of the {} it may",
+                asked.get(),
+                Allowance::CLIENT_HELD.get()
+            ),
+            Self::DoorsHeld { asked, bound } => write!(
+                formatter,
+                "the doors would hold {} bytes of the {} they may",
+                asked.get(),
+                bound.get()
+            ),
+        }
+    }
+}
+
+impl Error for ShareRefusal {}
+
+// Why a door answers a request itself: its head is refused before its body is read, or its action did not
+// run or gave no answer.
+#[derive(Debug)]
+pub enum Unserved {
+    Refused(ErrorCode),
+    Share(ShareRefusal),
+    Engine(EngineRefusal),
+    Fault(ActionFault),
+    // A fault whose line is written, by the outcome the request's own line gives it.
+    Logged(&'static str),
+    Body(axum::Error),
+}
+
+impl Unserved {
+    // Writes the line of a fault, once, where it came to light. Nothing else has one.
+    pub fn logged(self, operation: Operation) -> Self {
+        let outcome = self.name();
+        let Self::Fault(fault) = self else {
+            return self;
+        };
+
+        let operation = operation.name();
+        if fault.is_transient() {
+            tracing::warn!(operation, %fault, "a request has no answer");
+        } else {
+            tracing::error!(operation, %fault, "a request has no answer");
+        }
+        Self::Logged(outcome)
+    }
+
+    // A body that broke off is asked for again, never called malformed: a client drops a push so answered.
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Refused(code) => *code,
+            Self::Share(_) | Self::Engine(_) | Self::Fault(_) | Self::Logged(_) | Self::Body(_) => {
+                ErrorCode::Unavailable
+            }
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Refused(code) => code.name(),
+            Self::Share(refusal) => refusal.name(),
+            Self::Engine(EngineRefusal::QueueFull) => "queue-full",
+            Self::Engine(EngineRefusal::Closed) => "stopping",
+            Self::Fault(ActionFault::Store(_) | ActionFault::Credentials(_)) => "faulted",
+            Self::Fault(ActionFault::Panicked(_)) => "panicked",
+            Self::Logged(outcome) => outcome,
+            Self::Body(_) => "broken-body",
+        }
+    }
+}
+
+impl From<ErrorCode> for Unserved {
+    fn from(code: ErrorCode) -> Self {
+        Self::Refused(code)
+    }
+}
+
+impl From<ShareRefusal> for Unserved {
+    fn from(refusal: ShareRefusal) -> Self {
+        Self::Share(refusal)
+    }
+}
+
+impl From<EngineRefusal> for Unserved {
+    fn from(refusal: EngineRefusal) -> Self {
+        Self::Engine(refusal)
+    }
+}
+
+impl From<ActionFault> for Unserved {
+    fn from(fault: ActionFault) -> Self {
+        Self::Fault(fault)
+    }
+}
+
+impl From<CredentialsFault> for Unserved {
+    fn from(fault: CredentialsFault) -> Self {
+        Self::Fault(ActionFault::Credentials(fault))
+    }
+}
+
+impl From<Panic> for Unserved {
+    fn from(panic: Panic) -> Self {
+        Self::Fault(ActionFault::Panicked(panic))
+    }
+}
+
+impl From<axum::Error> for Unserved {
+    fn from(error: axum::Error) -> Self {
+        Self::Body(error)
+    }
+}
+
+impl fmt::Display for Unserved {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(code) => write!(formatter, "the request is refused: {}", code.name()),
+            Self::Share(refusal) => write!(formatter, "{refusal}"),
+            Self::Engine(refusal) => write!(formatter, "{refusal}"),
+            Self::Fault(fault) => write!(formatter, "{fault}"),
+            Self::Logged(outcome) => write!(formatter, "the request ended {outcome}"),
+            Self::Body(error) => write!(formatter, "the body broke off: {error}"),
+        }
+    }
+}
+
+impl Error for Unserved {}

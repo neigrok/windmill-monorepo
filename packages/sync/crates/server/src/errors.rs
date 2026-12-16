@@ -11,6 +11,7 @@ use sync_core::errors::{
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
+use sync_core::limits::ENGINE_QUEUE;
 use sync_core::seq::{IntentNumber, Seq};
 
 use crate::admission::lifecycle::{ScopeEvent, ScopeLife};
@@ -320,29 +321,30 @@ impl fmt::Display for StoreFault {
 
 impl Error for StoreFault {}
 
-// The service's sessions failed to answer, so a request cannot learn who it is served as.
+// The service's sessions failed to answer, so a request cannot learn who it is served as: transient, as while
+// what keeps them restarts or is out of reach, or a fault.
 #[derive(Debug, PartialEq)]
-pub struct CredentialsFault {
-    report: AdapterReport,
-}
-
-impl CredentialsFault {
-    pub fn new(report: AdapterReport) -> Self {
-        Self { report }
-    }
-
-    pub fn report(&self) -> &AdapterReport {
-        &self.report
-    }
+pub enum CredentialsFault {
+    Transient(AdapterReport),
+    Fault(AdapterReport),
 }
 
 impl fmt::Display for CredentialsFault {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "the sessions did not resolve a token ({})",
-            self.report
-        )
+        match self {
+            Self::Transient(report) => {
+                write!(
+                    formatter,
+                    "transient: the sessions did not resolve a token ({report})"
+                )
+            }
+            Self::Fault(report) => {
+                write!(
+                    formatter,
+                    "fault: the sessions did not resolve a token ({report})"
+                )
+            }
+        }
     }
 }
 
@@ -533,11 +535,26 @@ impl fmt::Display for ResetCause {
 
 impl Error for ResetCause {}
 
-// Why an endpoint gave no answer: a store or the sessions failed it, which its door answers `503`.
+// Why an endpoint gave no answer: a store or the sessions failed it, or it panicked, which its door
+// answers `503`.
 #[derive(Debug, PartialEq)]
 pub enum ActionFault {
     Store(StoreFault),
     Credentials(CredentialsFault),
+    Panicked(Panic),
+}
+
+impl ActionFault {
+    // Whether the same request may be served in a moment, with nothing to mend first.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::Store(StoreFault::Transient(_))
+            | Self::Credentials(CredentialsFault::Transient(_)) => true,
+            Self::Store(StoreFault::Fault(_))
+            | Self::Credentials(CredentialsFault::Fault(_))
+            | Self::Panicked(_) => false,
+        }
+    }
 }
 
 impl From<StoreFault> for ActionFault {
@@ -552,16 +569,46 @@ impl From<CredentialsFault> for ActionFault {
     }
 }
 
+impl From<Panic> for ActionFault {
+    fn from(panic: Panic) -> Self {
+        Self::Panicked(panic)
+    }
+}
+
 impl fmt::Display for ActionFault {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Store(fault) => write!(formatter, "the store failed the request: {fault}"),
             Self::Credentials(fault) => write!(formatter, "{fault}"),
+            Self::Panicked(panic) => write!(formatter, "the request ended in {panic}"),
         }
     }
 }
 
 impl Error for ActionFault {}
+
+// Work the engine's threads never began: as many wait for a turn as may, or the threads are closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineRefusal {
+    QueueFull,
+    Closed,
+}
+
+impl fmt::Display for EngineRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::QueueFull => {
+                write!(
+                    formatter,
+                    "{ENGINE_QUEUE} already wait for the engine's threads"
+                )
+            }
+            Self::Closed => formatter.write_str("the engine's threads are closed"),
+        }
+    }
+}
+
+impl Error for EngineRefusal {}
 
 // A product whose commands and registry disagree, found when its binding is built.
 #[derive(Clone, Debug, PartialEq, Eq)]

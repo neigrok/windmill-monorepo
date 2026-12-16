@@ -3327,7 +3327,7 @@ page) → none (`gone` or `not-found`).
 ### §9.1 Encodings
 
 JSON over HTTPS and WebSocket. Every response carries `serverTime` and `epoch`, except a transport's own
-`400`, `413` or `501` (below). Every request carries the registry version, on every surface: hello, push
+`400`, `413`, `414`, `431` or `501` (below). Every request carries the registry version, on every surface: hello, push
 and pull in the header `Sync-Schema`, and the live socket's upgrade request, to which a browser
 `WebSocket` cannot add headers, in the query parameter `schema` (`/v1/sync/live?schema=<version>`).
 The server reads each request's version from that carrier only, as its HTTP framework presents it. A
@@ -3360,8 +3360,8 @@ MUST NOT serve such a request as anonymous, or under any single one of its crede
 that sends no credential is anonymous: its push answers `401`, its hello carries no `holdsRecords`
 (§9.2), its pull answers `not-found` for every `self/…` scope (§6.7), and its live socket serves
 only the trees it can read (§6.8). A conforming deployment passes these cases
-(`envelope/credentials`, §11.1) both against the origin directly and through its edge, over HTTP/1.1
-and HTTP/2.
+(`envelope/credentials`, §11.1) both against the origin directly and through its edge, over every
+version of HTTP each of them speaks.
 
 **Session cookie scopes.** The deployment keeps the list of every scope it has set the session
 cookie in: host-only, and each `Domain` it has configured, the current one and every earlier one. A
@@ -3426,6 +3426,11 @@ An HTTP request is checked in this order, and the first failing check answers:
 
 The HTTP transport MAY answer a body over its own limit, which is above every endpoint's bound, with a
 bare `413` before these checks. A client never sends such a body.
+It MAY refuse a head past a bound of its own the same way: a bare `414` for the request line, a bare
+`431` or `400` for the header lines. That bound is never under 64 KiB of text nor under 1 024 lines. A
+client never sends such a head. One whose edge added to it backs off from a `414` or a `431`, as from any
+status §9.6 does not list, but takes a `400` as `malformed` and gives up a push of one intent (§7.4), so
+an origin SHOULD answer `431`.
 The transport and the edge MAY refuse a request that is not valid HTTP before these checks. Over
 HTTP/1.1 (RFC 9112 §5, §6.1, §6.3) that is a field name that is not a token or is followed by
 whitespace, a field line with no colon, a folded line, a bare CR or LF, `Content-Length` sent twice or

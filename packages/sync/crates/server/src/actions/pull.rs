@@ -7,7 +7,7 @@ use sync_core::limits::{ByteCount, PULL_MAX_BYTES, PULL_MAX_SCOPES, PULL_PAGE_BY
 use sync_core::seq::Seq;
 
 use crate::access::{Access, Reader};
-use crate::envelope::{Answer, Envelope, ErrorCode, Received};
+use crate::envelope::{Answer, ErrorCode, Received};
 use crate::errors::{ActionFault, StoreFault};
 use crate::pages::{PullRequest, Resume, RowsPage, ScopePage, Target, WantedScope};
 use crate::ports::before_pull::BeforePull;
@@ -86,9 +86,9 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
         let envelope = received.envelope(self.store.registry(), self.credentials).await?;
         let epoch = self.store.read().await?.find_epoch().await?;
 
-        let principal = match envelope {
-            Envelope::Served(principal) => principal,
-            Envelope::Refused(code) => return Ok(Answer::refused(code, &epoch, server_now)),
+        let principal = match envelope.principal() {
+            Ok(principal) => principal,
+            Err(code) => return Ok(Answer::refused(code, &epoch, server_now)),
         };
         let served = principal.account();
 

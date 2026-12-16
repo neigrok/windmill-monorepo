@@ -476,9 +476,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate` |
-| `sync_http` | to come |
+| `sync_http` | built for hello, push and pull: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`), `errors`. The live socket is to come |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, and `budgets.json` |
@@ -486,11 +486,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
 ## Dependency rule
 
 sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and fails, naming the
-offence, on a crate outside the table, a crate of the table still listed as to come, an edge between
-the crates outside `ALLOWED_EDGES`, a normal dependency of `sync_core` outside
-`CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and `OUTSIDE_ALLOWED_EDGES`
-(`sqlx` for `sync_postgres` and `sync_probe`, `tokio` and `tracing` for `sync_server`, `sqlx` and `tokio`
-for the test-only `sync_conformance`, whose relay stands between a store and its server).
+offence, on a crate outside the table, an edge between the crates outside `ALLOWED_EDGES`, a normal
+dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and
+`OUTSIDE_ALLOWED_EDGES` (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` and `tracing` for
+`sync_server`, what serves HTTP/1.1 on tokio for `sync_http`, `sqlx` and `tokio` for the test-only
+`sync_conformance`, whose relay stands between a store and its server).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.
@@ -498,6 +498,12 @@ over either store is `sync_conformance`'s to test, as it already depends on ever
 `sync_server`'s `live` tests hold a hub to a plain model of engine.md §6.8 (`model`) through a random script
 of 150 000 steps (`script`), whose store and credentials stop wherever a commit may come between
 (`world`).
+
+`sync_http`'s own tests run its doors on a real port over actions that do what a request tells them: the
+bodies, shares, deadlines, log lines and stop that no real engine would reach on time. `sync_conformance`'s
+`doors` tests serve the probe's engine through the same doors and hold them to the corpus over HTTP: the
+`envelope` vectors, the credentials over HTTP/2 too, every `protocol` transcript, and a hello beside an
+engine with no connection left.
 
 The law tests (join, digest) run a thousand deterministic cases each, through
 `TestRunner::new_with_rng(Config::with_cases(1_000), …)`. The join laws draw stamps from two
@@ -516,7 +522,7 @@ cargo test --locked
 ```
 
 The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus, budgets, statement faults,
-races, live races, server calls and builders over `PgStore`) build ignored unless `SYNC_TEST_DATABASE_URL` names a database at
+races, live races, server calls, builders and doors over `PgStore`) build ignored unless `SYNC_TEST_DATABASE_URL` names a database at
 build time; each creates a `sync_pg_test_*` database beside it and drops it after. Locally, for a
 server on the `/tmp` socket:
 

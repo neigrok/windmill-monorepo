@@ -86,7 +86,7 @@ where
 }
 
 // `inject: {budget?, fault?: [n]}` of a push line.
-fn injected(file: &CorpusFile, line: usize, entry: &Json) -> Result<Cuts, CorpusError> {
+pub fn injected(file: &CorpusFile, line: usize, entry: &Json) -> Result<Cuts, CorpusError> {
     let injected = entry.get("inject");
     let mut cuts = Cuts::new();
 
