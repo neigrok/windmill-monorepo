@@ -273,10 +273,13 @@ links it yet: the C++ server in `backend/platform` serves every product.
     registers and revokes sockets and reports `LiveMetrics`, within `LiveLimits`, which a test shrinks;
     `Registered` is a socket whose credentials are yet to be proven again. `audience` (private) holds who
     follows a tree and its overlays, or a product scope, the newest head of the tree, and every access
-    decision over them; `roster` (private) the open sockets, by session each one that may still be
-    written to, and the closes by reason; `socket` (private) one socket's scopes, waiting requests, queue and
-    end. `inbox`, `subscriber` and `outbox` are a socket's three parts for its door: what its client sends,
-    which never waits, what it asks, carried out in order, and what it is sent until a `CloseReason`.
+    decision over them; `roster` (private) the open sockets, by session each one whose connection may still
+    be polled, how many each `Client` holds and anonymous ones together, and the closes by reason; `socket`
+    (private) one socket's scopes, waiting requests, queue, silence, end and the one lock every poll of its
+    connection takes. `inbox`, `subscriber` and `outbox` are a socket's three parts for its door: what its
+    client sends, which never waits, what it asks, carried out in order, and what it is sent until a
+    `CloseReason`. `Inbox::while_open` and `Outbox::while_open` run a read and a write of the connection under
+    that lock for as long as the socket is open.
     `frame` writes and reads the texts: `LiveFrame`, whose change is shared by every socket that hears it,
     and `ClientFrame`, a `ping` or a `LiveRequest`.
   - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull` reads the epoch in a snapshot of its own, checks the
@@ -288,6 +291,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `PushLimits` are the only bounds it reads. `open_live` registers a live socket between two proofs of
     its credentials, and answers its three parts or a refusal (`Upgrade`). `before_pull`
     is the engine's side of `BeforePull`: the command called as the scope owner's, with no request.
+  - `client`: who the doors and the hub count a request or a socket as, `Client`: its account, or the
+    `ClientAddress` of an anonymous one, an IPv4 address or an IPv6 /64.
   - `retention`: what expires and how it goes (sync-server.md §9.3). A `Retention` is one kind: its name,
     its retention and its batch, how to `find` keys, how to `lock` and read their entries, when an entry's
     time began (`kept_since`), and what goes with the expired ones (`remove`). `Horizon::expired` is the one
@@ -500,7 +505,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   admissions alike. `tests/support/database.rs` gives each test binary its `sync_pg_test_*` database.
   The `live` tests race two threads at a live socket over an engine of either store (`LiveServer`), the
   second starting later each round (`Race`): a `sub` against its tree closing, dying and being created, a
-  publication against a full queue and a revocation, two commits into one scope, and a write against a
+  publication against a full queue and a revocation, two commits into one scope, and a read or a write against a
   revocation. `sync_postgres`'s `tests/support/measured.rs`
   counts a transaction's index entries for its own tests and these, and its tests count their round trips
   through the `Relay`.
@@ -512,7 +517,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
 | `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
-| `sync_http` | built for hello, push and pull: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`), `errors`. The live socket is to come |
+| `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, and `budgets.json` |
@@ -522,10 +527,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
 sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and fails, naming the
 offence, on a crate outside the table, an edge between the crates outside `ALLOWED_EDGES`, a normal
 dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and
-`OUTSIDE_ALLOWED_EDGES`
-(`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose binaries start a runtime,
-`tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 on tokio for `sync_http`, `sqlx` and `tokio`
-for the test-only `sync_conformance`, whose relay stands between a store and its server).
+`OUTSIDE_ALLOWED_EDGES` (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose
+binaries start a runtime, `tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on
+tokio for `sync_http`, `sqlx` and `tokio` for the test-only `sync_conformance`, whose relay stands between a
+store and its server).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.
@@ -535,10 +540,18 @@ of 150 000 steps (`script`), whose store and credentials stop wherever a commit 
 (`world`).
 
 `sync_http`'s own tests run its doors on a real port over actions that do what a request tells them: the
-bodies, shares, deadlines, log lines and stop that no real engine would reach on time. `sync_conformance`'s
-`doors` tests serve the probe's engine through the same doors and hold them to the corpus over HTTP: the
-`envelope` vectors, the credentials over HTTP/2 too, every `protocol` transcript, and a hello beside an
-engine with no connection left.
+bodies, shares, deadlines, log lines and stop that no real engine would reach on time, and live sockets on
+a hub of their own over the probe in memory: each refusal of an upgrade, the bounds of a client and of
+anonymous ones, a full engine queue, a stop in the middle of a `sub`, hostile clients, after each of which
+no socket or task is left, a socket kept open by protocol pings alone, a client that reads late and sends on
+as it is revoked, which still reads every text and its close, and a panic in a socket, which ends it alone;
+the hub's closes are read whole, under the names the socket's lines give. `sync_conformance`'s `doors` tests
+serve the probe's engine through the same doors and hold them to the corpus over HTTP: the `envelope`
+vectors, the credentials over HTTP/2 too, every `protocol` transcript, its frames sent over real live
+sockets, and a hello beside an engine with no connection left. `live` records every byte a socket writes under hyper: after a revocation no byte of a text begins,
+though the client's pings arrive while a text is stuck, and none at all follows one made from another thread
+with a pong or a close reply owed or the stop's close under way, but an idle socket's own `1008`, and a
+client with unread texts still gets its close.
 
 The law tests (join, digest) run a thousand deterministic cases each, through
 `TestRunner::new_with_rng(Config::with_cases(1_000), …)`. The join laws draw stamps from two

@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
+use std::net::Ipv4Addr;
+
 use sync_core::clock::EpochMs;
 use sync_core::json::Json;
 use sync_memory::clock::MemoryClock;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
+use sync_server::client::ClientAddress;
 use sync_server::envelope::Received;
 use sync_server::live::hub::{LiveHub, LiveLimits};
 use sync_server::live::outbox::{CloseReason, Outbox};
@@ -45,7 +48,9 @@ fn a_live_socket_answers_what_a_pull_would_refuse_from_one_snapshot_and_ignores_
 
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
     let received = Received::new(Some("6"), &headers, &[]);
-    let opened = log.record_run(OpenLive::new(&store, &credentials, &hub).run(&received, now));
+    let nearby = ClientAddress::new(Ipv4Addr::new(192, 0, 2, 10).into());
+    let open_live = OpenLive::new(&store, &credentials, &hub);
+    let opened = log.record_run(open_live.run(&received, nearby, now));
     let Ok(Upgrade::Open(mut inbox, subscriber, mut outbox)) = opened else {
         panic!("John's phone is signed in");
     };
@@ -57,11 +62,14 @@ fn a_live_socket_answers_what_a_pull_would_refuse_from_one_snapshot_and_ignores_
         r#"{"op":"unsub","scopes":["tree/b_00000001","self/absent"]}"#,
         r#"{"op":"later"}"#,
         r#"{"op":"ping"}"#,
+        "John Doe's note",
     ];
     let (frames, follows) = log.record_run(async {
         for text in texts {
             inbox.receive(text.as_bytes());
         }
+
+        inbox.receive_binary();
 
         let reads = async { (sent(&mut outbox), hub.metrics().subscriptions()) };
         tokio::select! {
@@ -82,10 +90,11 @@ fn a_live_socket_answers_what_a_pull_would_refuse_from_one_snapshot_and_ignores_
         ]
     );
     assert_eq!(follows, 2);
+    assert_eq!((inbox.received(), inbox.ignored()), (8, 3));
     assert_eq!(
         log.events(),
         [
-            "INFO a live frame is ignored error=the frame's op is none of sub, unsub and ping",
+            "INFO a live socket's first message that is no frame is ignored error=the frame's op is none of sub, unsub and ping",
             "open",
             "find_scopes",
             "close",
@@ -94,7 +103,8 @@ fn a_live_socket_answers_what_a_pull_would_refuse_from_one_snapshot_and_ignores_
 }
 
 #[test]
-fn an_upgrade_is_refused_to_an_ended_session_and_past_the_sockets_the_process_holds() {
+fn an_upgrade_is_refused_to_an_ended_session_and_past_the_sockets_its_client_or_the_process_holds()
+{
     let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
     let log = Arc::new(Log::default());
     let state = r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0}, "accounts": {}}"#;
@@ -102,19 +112,28 @@ fn an_upgrade_is_refused_to_an_ended_session_and_past_the_sockets_the_process_ho
     let credentials = johns_phone().unwrap();
     let now = EpochMs::new(1_000_000).unwrap();
     let hub = LiveHub::new(Arc::new(MemoryClock::new(now)));
-    let hub = Arc::new(hub.with_limits(LiveLimits::new().with_sockets(1)));
+    let limits = LiveLimits::new().with_sockets(2).with_client_sockets(1, 2);
+    let hub = Arc::new(hub.with_limits(limits));
 
     let mut open = Vec::new();
     let mut refused = Vec::new();
-    for bearer in [
-        "Bearer an-ended-one",
-        "Bearer john-phone",
-        "Bearer john-phone",
+    for (bearer, address) in [
+        ("Bearer an-ended-one", [192, 0, 2, 10]),
+        ("Bearer john-phone", [192, 0, 2, 10]),
+        ("Bearer john-phone", [192, 0, 2, 20]),
+        ("", [192, 0, 2, 10]),
+        ("", [192, 0, 2, 20]),
     ] {
         let headers = [("Authorization", bearer.as_bytes())];
-        let received = Received::new(Some("6"), &headers, &[]);
+        let sent = if bearer.is_empty() {
+            &[][..]
+        } else {
+            &headers[..]
+        };
+        let received = Received::new(Some("6"), sent, &[]);
+        let address = ClientAddress::new(Ipv4Addr::from(address).into());
         let open_live = OpenLive::new(&store, &credentials, &hub);
-        match log.record_run(open_live.run(&received, now)).unwrap() {
+        match log.record_run(open_live.run(&received, address, now)).unwrap() {
             Upgrade::Open(inbox, subscriber, outbox) => open.push((inbox, subscriber, outbox)),
             Upgrade::Refused(answer) => {
                 refused.push((answer.status().get(), body(&answer).unwrap()));
@@ -122,17 +141,21 @@ fn an_upgrade_is_refused_to_an_ended_session_and_past_the_sockets_the_process_ho
         }
     }
 
-    assert_eq!(open.len(), 1);
+    assert_eq!(open.len(), 2);
     let ended =
         br#"{"as": null, "epoch": "Epoch one", "error": "unauthenticated", "serverTime": 1000000}"#;
-    let full =
+    let johns =
         br#"{"as": "John Doe", "epoch": "Epoch one", "error": "unavailable", "retryAfterMs": 1000,
+        "serverTime": 1000000}"#;
+    let anonymous =
+        br#"{"as": null, "epoch": "Epoch one", "error": "unavailable", "retryAfterMs": 1000,
         "serverTime": 1000000}"#;
     assert_eq!(
         refused,
         [
             (401, Json::parse(ended).unwrap()),
-            (503, Json::parse(full).unwrap())
+            (503, Json::parse(johns).unwrap()),
+            (503, Json::parse(anonymous).unwrap())
         ]
     );
     assert_eq!(
@@ -141,7 +164,11 @@ fn an_upgrade_is_refused_to_an_ended_session_and_past_the_sockets_the_process_ho
             "open",
             "find_epoch",
             "close",
-            "WARN an upgrade is refused: the process holds all the live sockets it may",
+            "INFO an upgrade is refused refusal=its client holds 1 live sockets, as many as one may",
+            "open",
+            "find_epoch",
+            "close",
+            "WARN an upgrade is refused refusal=the process holds 2 live sockets, as many as it may",
             "open",
             "find_epoch",
             "close",
@@ -160,7 +187,9 @@ fn a_socket_whose_sub_the_store_does_not_answer_closes_for_its_client_to_ask_aga
     let hub = Arc::new(LiveHub::new(Arc::new(MemoryClock::new(now))));
 
     let received = Received::new(Some("6"), &[], &[]);
-    let opened = log.record_run(OpenLive::new(&store, &credentials, &hub).run(&received, now));
+    let nearby = ClientAddress::new(Ipv4Addr::new(192, 0, 2, 10).into());
+    let open_live = OpenLive::new(&store, &credentials, &hub);
+    let opened = log.record_run(open_live.run(&received, nearby, now));
     let Ok(Upgrade::Open(mut inbox, subscriber, mut outbox)) = opened else {
         panic!("anyone is served anonymous");
     };

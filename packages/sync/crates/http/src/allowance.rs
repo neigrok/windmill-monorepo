@@ -2,29 +2,11 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use sync_core::id::AccountId;
 use sync_core::limits::{ByteCount, SCOPED_RESPONSE_MAX_BYTES};
-use sync_server::ports::principal::Principal;
+use sync_server::client::Client;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::errors::ShareRefusal;
-use crate::head::ClientAddress;
-
-// Whose share an exchange takes: the account's it is served as, or, anonymous or refused, its address's.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Client {
-    Account(AccountId),
-    Address(ClientAddress),
-}
-
-impl Client {
-    pub fn new(principal: &Principal, address: ClientAddress) -> Self {
-        match principal.account() {
-            Some(account) => Self::Account(account.clone()),
-            None => Self::Address(address),
-        }
-    }
-}
 
 // What the exchanges under way hold in memory, the bodies they were sent and the answers not yet sent, and
 // what one client may have of it and of the engine's turns, so no client takes the doors from the others.
@@ -163,6 +145,9 @@ impl Drop for Share {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::id::AccountId;
+    use sync_server::client::ClientAddress;
+
     use super::*;
 
     #[test]

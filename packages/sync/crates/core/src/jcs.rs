@@ -331,6 +331,10 @@ impl Canonical {
         &self.0
     }
 
+    pub fn into_string(self) -> String {
+        self.0
+    }
+
     // The same text keeping no memory but its bytes, for one that is held: writing leaves room to grow.
     pub fn shrunk(mut self) -> Self {
         self.0.shrink_to_fit();

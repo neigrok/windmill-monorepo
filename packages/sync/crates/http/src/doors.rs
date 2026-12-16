@@ -7,31 +7,38 @@ use sync_server::errors::{ActionFault, EngineRefusal, Panic};
 use sync_server::ports::store::Epoch;
 use sync_server::threads::EngineThreads;
 
+use sync_server::client::Client;
+
 use crate::actions::Actions;
-use crate::allowance::{Allowance, Client, Share};
+use crate::allowance::{Allowance, Share};
 use crate::answer::HeldAnswer;
 use crate::errors::Unserved;
 use crate::exchange::Exchange;
 use crate::head::{AddressSource, RequestHead};
 use crate::line::Operation;
+use crate::live::handshake::Origins;
 
-// What the doors share: the actions, the threads pushes and pulls run on, and what their exchanges may hold.
+// What the doors share: the actions, the threads pushes and pulls run on, what their exchanges may hold, and
+// whom they trust for an address and a live socket's origin.
 pub struct Doors<A> {
     actions: Arc<A>,
     engine: Arc<EngineThreads>,
     allowance: Arc<Allowance>,
     addresses: AddressSource,
+    origins: Origins,
     epoch: Epoch,
 }
 
 impl<A: Actions> Doors<A> {
-    // `held` is what its exchanges may hold in memory, which the service knows its room for, and `epoch`
-    // the store's as the service started: it changes only while no service runs.
+    // `held` is what its exchanges may hold in memory, which the service knows its room for, `origins` the
+    // pages a browser may open a live socket from, and `epoch` the store's as the service started: it
+    // changes only while no service runs.
     pub fn new(
         actions: A,
         engine: Arc<EngineThreads>,
         held: ByteCount,
         addresses: AddressSource,
+        origins: Origins,
         epoch: Epoch,
     ) -> Self {
         let allowance = Allowance::new(held, engine.workers());
@@ -40,6 +47,7 @@ impl<A: Actions> Doors<A> {
             engine,
             allowance: Arc::new(allowance),
             addresses,
+            origins,
             epoch,
         }
     }
@@ -54,6 +62,10 @@ impl<A: Actions> Doors<A> {
 
     pub fn addresses(&self) -> &AddressSource {
         &self.addresses
+    }
+
+    pub fn origins(&self) -> &Origins {
+        &self.origins
     }
 
     // Whom a head is served as. Its refusal is final, so a body is only read for an account or for the

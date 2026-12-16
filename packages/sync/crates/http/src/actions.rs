@@ -3,19 +3,23 @@ use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
 use sync_server::actions::hello::Hello;
+use sync_server::actions::open_live::{OpenLive, Upgrade};
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::actions::push::{Push, PushLimits};
+use sync_server::client::ClientAddress;
 use sync_server::engine::Engine;
 use sync_server::envelope::{Answer, Envelope, Received};
 use sync_server::errors::{ActionFault, BindingError, CredentialsFault};
+use sync_server::live::hub::LiveHub;
+use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::inverse::Inverses;
 use sync_server::ports::principal::{Credentials, SessionReplicas};
 use sync_server::ports::product::{Commands, Elsewhere, Projection, Rules};
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
 
-// What the doors ask of the engine behind them. `envelope` and `hello` run where the doors do, `push` and
-// `pull` on the engine's threads.
+// What the doors ask of the engine behind them. `envelope`, `hello` and what a live socket asks run where the
+// doors do, `push` and `pull` on the engine's threads.
 pub trait Actions: Send + Sync + 'static {
     fn server_now(&self) -> EpochMs;
 
@@ -39,15 +43,27 @@ pub trait Actions: Send + Sync + 'static {
         &self,
         received: &Received<'_>,
     ) -> impl Future<Output = Result<Answer, ActionFault>> + Send;
+
+    // A live socket for whoever an upgrade is served as, counted as its client's: `address` counts an
+    // anonymous one.
+    fn open_live(
+        &self,
+        received: &Received<'_>,
+        address: ClientAddress,
+    ) -> impl Future<Output = Result<Upgrade, ActionFault>> + Send;
+
+    // Carries out what a live socket's client asks, until the socket closes.
+    fn carry_out(&self, subscriber: Subscriber) -> impl Future<Output = ()> + Send;
 }
 
-// A service's engine, its sessions, and a store of the doors' own beside the engine's: hello reads through
-// it, so no admission's connection is waited for.
+// A service's engine, its sessions, the hub its engine publishes to, and a store of the doors' own beside the
+// engine's: hello, an upgrade and a `sub` read through it, so no admission's connection is waited for.
 pub struct EngineActions<Rd, E, Cr, V> {
     reads: Rd,
     engine: Arc<E>,
     credentials: Arc<Cr>,
     session_replicas: V,
+    hub: Arc<LiveHub>,
 }
 
 impl<Rd: Store, S: Store, R, C, I, E, P, Rt, Cr, V>
@@ -59,6 +75,7 @@ impl<Rd: Store, S: Store, R, C, I, E, P, Rt, Cr, V>
         engine: Arc<Engine<S, R, C, I, E, P, Rt>>,
         credentials: Arc<Cr>,
         session_replicas: V,
+        hub: Arc<LiveHub>,
     ) -> Result<Self, BindingError> {
         let bound = engine.binding().registry();
         if !Arc::ptr_eq(reads.registry(), bound) {
@@ -73,6 +90,7 @@ impl<Rd: Store, S: Store, R, C, I, E, P, Rt, Cr, V>
             engine,
             credentials,
             session_replicas,
+            hub,
         })
     }
 }
@@ -123,5 +141,18 @@ where
             PullLimits::new(),
         );
         pull.run(received, self.server_now()).await
+    }
+
+    async fn open_live(
+        &self,
+        received: &Received<'_>,
+        address: ClientAddress,
+    ) -> Result<Upgrade, ActionFault> {
+        let open_live = OpenLive::new(&self.reads, &*self.credentials, &self.hub);
+        open_live.run(received, address, self.server_now()).await
+    }
+
+    async fn carry_out(&self, subscriber: Subscriber) {
+        subscriber.run(&self.reads).await;
     }
 }

@@ -1,5 +1,6 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
@@ -13,6 +14,7 @@ use sync_probe::memory::MemoryProbeTables;
 use sync_probe::tables::ProbeTables;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
 use sync_server::actions::push::PushLimits;
+use sync_server::client::ClientAddress;
 use sync_server::envelope::Received;
 use sync_server::live::hub::LiveHub;
 use sync_server::live::inbox::Inbox;
@@ -55,7 +57,9 @@ impl LiveDevice {
         let version = store.registry().version().to_string();
         let headers = [("Authorization", Self::BEARER)];
         let received = Received::new(Some(&version), &headers, &[]);
-        let opened = OpenLive::new(store, &credentials, hub).run(&received, EpochMs::ZERO).await;
+        let nearby = ClientAddress::new(Ipv4Addr::LOCALHOST.into());
+        let open_live = OpenLive::new(store, &credentials, hub);
+        let opened = open_live.run(&received, nearby, EpochMs::ZERO).await;
 
         match opened {
             Ok(Upgrade::Open(inbox, subscriber, outbox)) => Ok(Self {

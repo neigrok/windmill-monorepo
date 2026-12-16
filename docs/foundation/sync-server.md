@@ -88,7 +88,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry and compositions, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js` |
 | `sync_server` | admission, push, pull, hello, server-origin calls, engine commands, the live hub, maintenance, the engine runtime, the ports and the product binding | `sync_core`, `tokio`, `tracing` |
 | `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator, the import, and the store's tools and their binaries | `sync_server`, `sync_core`, `sqlx`, `tokio` (the binaries' runtime) |
-| `sync_http` | the doors `/v1/sync/hello`, `push` and `pull`, what their requests may hold, the connections they come over and the stop; the `live` socket is to come | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `tokio`, `tokio-util`, `tracing` |
+| `sync_http` | the doors `/v1/sync/hello`, `push`, `pull` and `live`, what their requests may hold, the connections they come over, the live sockets upgraded from them and the stop | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `form_urlencoded`, `futures-util`, `tokio`, `tokio-tungstenite`, `tokio-util`, `tracing` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
 | `sync_conformance` | the corpus runner, the differential driver against the JS reference and the statement-budget harness (test-only) | every crate above, `sqlx`, `tokio` |
@@ -106,7 +106,7 @@ packages/sync/
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
     server/src/      engine.rs envelope.rs access.rs pages.rs push.rs retention.rs refusal.rs threads.rs
-                     errors.rs
+                     client.rs errors.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
                                   before_pull.rs
                      admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
@@ -127,7 +127,8 @@ packages/sync/
                       0005_proven_texts.sql 0006_retention.sql 0007_proven_texts_and_visibility.sql)
     http/src/        doors.rs actions.rs head.rs exchange.rs allowance.rs answer.rs line.rs
                      connections.rs deadline.rs written.rs errors.rs
-                     routes/      hello.rs push.rs pull.rs
+                     routes/      hello.rs push.rs pull.rs live.rs
+                     live/        handshake.rs socket.rs sockets.rs
     memory/src/      store.rs tables.rs state.rs gates.rs clock.rs publisher.rs credentials.rs
                      session_replicas.rs errors.rs
     probe/src/       binding.rs tables.rs memory.rs postgres.rs rules.rs elsewhere.rs projection.rs fields.rs
@@ -155,7 +156,9 @@ packages/sync/
   different orders, and each has its own named function and its own test.
 - Numbers serialize the ECMAScript way (`ryu-js`), so a stored row, its hash and every implementation
   agree on every byte.
-- The encoder writes into one caller-owned `String` and builds no intermediate strings.
+- The encoder writes into one caller-owned `String` and builds no intermediate strings. A `Canonical`
+  gives its `String` up whole (`into_string`) to a writer that takes it, such as a live socket's, so no text
+  is copied on its way out.
 
 ### §4.2 Stamps, ids and the registry
 
@@ -967,7 +970,8 @@ by the `seq` column and decodes none, so there only the audit (§9.5) finds that
 Engine.md §6 requires push, pull and server-origin admission to run off the HTTP and socket I/O loops.
 The service runs two tokio runtimes:
 - **The doors' runtime** accepts connections, reads bodies and writes answers. It also checks each
-  request's envelope and runs hello, which is one short snapshot.
+  request's envelope and runs hello, which is one short snapshot, and every live socket: its upgrade, its
+  reads and writes and its `sub`s, each of which reads one snapshot.
 - **The engine's runtime**, `EngineThreads`, has its own worker threads and runs every push and pull. A
   CPU-bound stage, such as a text merge of up to `MERGE_WORK_CELLS`, runs on the engine's blocking pool,
   so it never stalls another admission's I/O.
@@ -986,8 +990,8 @@ place in the queue meanwhile, so one client's largest pulls leave the other work
 **Two pools.** Each runtime has a store of its own over one pool of connections, both under one load of
 the registry:
 - **The engine's** holds a connection for each worker, as a push or a pull uses one at a time.
-- **The doors'** holds a few, as a hello is one short snapshot. With one pool for both, a hello would wait
-  behind every admission that waits for a lock.
+- **The doors'** holds a few, as a hello, an upgrade and a `sub` are each one short snapshot. With one pool
+  for both, they would wait behind every admission that waits for a lock.
 
 A connection belongs to the runtime it was opened on, so a service opens the engine's pool from work it
 gives to `EngineThreads::run`.
@@ -1127,6 +1131,15 @@ frame is written.
 - **Sockets.** A socket holds its principal, the scopes it follows, at most `LIVE_SUBSCRIPTIONS`, the
   requests it has yet to carry out, at most `LIVE_REQUEST_BYTES` of them, and a queue of at most
   `LIVE_QUEUE_FRAMES` frames or `LIVE_QUEUE_BYTES` bytes.
+- **Clients.** The roster counts each socket as its `Client`'s: its account, or for an anonymous one its
+  `ClientAddress`, an IPv4 address or an IPv6 /64, as the doors count a client's exchanges. A client holds
+  at most `LIVE_CLIENT_SOCKETS`, and anonymous clients together at most `LIVE_ANONYMOUS_SOCKETS`, half of
+  `LIVE_SOCKETS`: a /48 of IPv6 is 65 536 clients, and so could otherwise fill the process, while each
+  signed-in socket is an account the platform issued. Past either bound `register` refuses, as past
+  `LIVE_SOCKETS` (`LiveRefusal`).
+- **Silence.** A socket on which nothing whole passed either way for `LIVE_SILENCE`, twice a ping's interval
+  and its wait for the pong, closes (`Silent`). A text, a ping, a pong or a close frame read counts, and a
+  text written whole; a text that is being written does not, so a client that reads nothing ends silent too.
 - **Audiences.** An access decision reads a tree for the tree itself and for its overlays. The hub
   therefore keeps one `Audience` for each scope that decides access (`ScopeKey::access_scope`: an
   overlay's tree, every other scope itself), with the followers of every scope it decides for and the
@@ -1134,9 +1147,10 @@ frame is written.
   is one step under one lock. Sharding by each scope's own key would split a decision over two locks. An
   audience is forgotten with its last follower.
 - **Locks.** At most one shard's lock is held at a time. A socket's state or the roster is locked under it
-  or alone, always last and never both. A socket's write lock comes before those two and is never held with
-  a shard's: only the socket's `Outbox` takes it, for one poll of a write, and a revocation, which holds
-  nothing else. So the locks close no cycle, and no admission waits for a write.
+  or alone, always last and never both. A socket's connection lock comes before those two and is never held
+  with a shard's: only the socket's `Outbox` and `Inbox` take it, for one poll of a write or a read
+  (`while_open`), and a revocation, which holds nothing else. So the locks close no cycle, and no admission
+  waits for a connection.
 - **A `sub`.** It is answered as a pull would be, at most `PULL_MAX_SCOPES` scopes at a time. It first
   asks to follow each scope, then reads the trees' heads in one snapshot, then decides each scope by
   the newer of the head it read and the one published. Asking and deciding are one value
@@ -1149,10 +1163,12 @@ frame is written.
   - the owner of a dying tree alone gets its final change, then `gone`;
   - a former reader gets only `not-found`, also when that final change made the tree private.
 - **Closing.** A socket closes once, for one `CloseReason`: a slow reader, too many requests or
-  subscriptions, a session revoked or expired, a store that did not answer its `sub`, or a door that let go
-  of it. It frees all that waits in it and counts among the live sockets no more from that step on, and its
-  `Outbox` gives the reason in place of any later frame, for the door to choose the close code and the log
-  line. `not-found` is never how a bound answers: a replica forgets a scope so answered (engine.md §7.5).
+  subscriptions, a session revoked or expired, silence, a store that did not answer its `sub`, the doors'
+  stop, its client's fault (a message too long, a text that is not UTF-8, a broken protocol), or a door that
+  let go of it with no reason of its own. It frees all that waits in it and counts among the live sockets no
+  more from that step on, and its `Outbox` gives the reason in place of any later frame, for the door to
+  choose the close code. The roster counts each close under its reason's name, the name the socket's line
+  gives too (§10). `not-found` is never how a bound answers: a replica forgets a scope so answered (engine.md §7.5).
 - **Erasure.** `erase_account` sends every other reader of the account's trees `not-found`, through the
   `Death` of each tree, then closes the account's own sockets. Its place is beside `LiveHub::revoke`: the
   roster holds each socket's principal. The deaths of a tree's overlays come before the tree's own, as an
@@ -1177,11 +1193,14 @@ frame is written.
 ### §8.4 Credentials ending
 
 - **Revocation.** `LiveHub::revoke(session)` closes every socket opened on that session, as its cookie's
-  or its bearer's, before it returns. From then on no write to any of them is being polled and none is
-  polled again: it waits out the one poll that may be under way, which is a call to the connection and
-  never a client's reading. That holds for a socket closed before it too, which a full queue may have done
-  in the middle of a write: its session finds it until its `Outbox` is let go of. It is the one revocation
-  path engine.md §6.8 requires. The service
+  or its bearer's, before it returns. From then on no poll of their connections that may write a text is
+  under way, and none begins again, a read as much as a write: a read flushes the pong it owes, and with it
+  the rest of a text that a writer gave up. It waits out the one such poll that may be under way, which is a
+  call to the connection and never a client's reading. That holds for a socket closed before it too, which a
+  full queue may have done in the middle of a write: its session finds it until its `Outbox` is let go of.
+  Only a socket that was writing no text is still sent its close frame, `1008`, and has its client's reply
+  read, through no gate: nothing of a text is left in its connection to follow them (§8.5). It is the one
+  revocation path engine.md §6.8 requires. The service
   calls it from its internal door when the platform deletes a session for any reason: sign-out,
   revocation, account deletion or the expiry sweep (roadmap-service.md §8.5). It first deletes the
   session and drops its cached resolution, so an upgrade under way finds neither.
@@ -1196,7 +1215,58 @@ frame is written.
 - **Keepalive.** `ping` is answered with `pong` as it is read, whatever the socket is carrying out, through
   the queue every frame goes through. A client that sends more than `LIVE_QUEUE_FRAMES` pings and reads no
   answer is closed as any slow reader is; one that reads them keeps only its own connection busy. An idle
-  socket stays open for at least `LIVE_PING_MS + LIVE_PONG_MS`.
+  socket stays open for `LIVE_SILENCE`, twice `LIVE_PING_MS + LIVE_PONG_MS`, so a client that pings on time
+  is never closed silent.
+
+### §8.5 The live door (`sync_http::live`)
+
+`GET /v1/sync/live?schema=<version>` is served over HTTP/1.1 alone: on HTTP/2 a socket would ride a stream
+whose buffers no gate reaches. Every refusal is an HTTP answer given before the connection switches, never
+a socket that opens and closes.
+
+- **The upgrade.** `Handshake::new` refuses, in this order, a page from an origin the service does not name
+  (`403`, `untrusted-origin`), a request over another version than HTTP/1.1 (`400`, `not-http1`), and one that
+  is no upgrade to a WebSocket version 13 with a key (`400`, `not-an-upgrade`, `not-version-13`, `no-key`).
+  `Origins` are the service's, given as the doors are made: each `Origin` a request names must be one of them
+  byte for byte, and one that names none, or an empty one, as the phones send, passes. Only then is the
+  envelope read, the version from the query's last `schema` (`RequestHead::with_query_schema`), and
+  `OpenLive` run, whose refusal is its own answer: `401`, or `503` past a bound. A fault resolving the
+  credentials is answered and logged once by its level, as at every door. The upgrade takes a share of its
+  client's exchanges while it is answered, and its connection leaves `Connections::OPEN` once it switches.
+- **The socket.** `LiveSocket::run` is one task on the doors' runtime, in `LiveSockets`, beside the
+  subscriber that carries out what its client asks. It reads each message whole through `Inbox::while_open`
+  and writes each text through `Outbox::while_open`, so every poll of the connection that may write a text
+  takes the socket's one lock. A text is taken by `Inbox::receive`, a binary message is counted and ignored
+  (`NotText`), and a ping, a pong or a close frame of the WebSocket's own is heard; the reader yields after
+  each, so a flood leaves the writer its turn. The connection reads `LiveSocket::READ_BUFFER` at a time and holds at most
+  `LiveSocket::WRITE_BUFFER` unwritten: a whole text beside a pong and a close frame.
+- **Its end.** `LiveSocket::run` ends for one `Ending`, which names its close code as the clients read it: a
+  phone ends quietly on `1000` and `1001`, records a refusal on `1008` and a fault on the others, and every
+  client opens again after its backoff. Its task ends for one `SocketEnd`: that `Ending`, or `cut` or
+  `panicked`.
+
+  | Ending | Close |
+  |---|---|
+  | `Closed`: the hub closed it while no text was written: `session-revoked`, `session-expired` | `1008`, through no gate, then the client's reply waited for |
+  | the same: `slow-reader`, `too-many-requests`, `too-many-subscriptions`, `unavailable` | `1013`, the same |
+  | the same: `silent`, `departed` | `1001`, the same |
+  | `Closing`: its client sent a message past `LIVE_FRAME_BYTES` (`too-long`), a text that is not UTF-8 (`not-utf8`), or broke the protocol (`broken`) | `1009`, `1007`, `1002`, through the gate behind the rest of a text under way, so a revocation still wins |
+  | the same: the doors stop (`stopping`) | `1001`, the same |
+  | `GivenUp`: the hub, a failed connection or a client that read nothing for `CLOSE` ended it in the middle of a text or of the door's close frame | none: the connection is dropped, as part of either may have left |
+  | `Lost`: its connection ended, failed, or its client closed it (`departed`) | none |
+  | the stop's bound passed (`cut`), or a panic ended it (`panicked`) | none |
+
+  Each name is the `CloseReason` the hub counts the close under, so the socket's line and
+  `LiveHub::metrics` read alike. A door that closes a socket itself ends it in the hub for its reason
+  (`Outbox::leave`) once its close frame has passed, or was given up: a closed socket's gate refuses the
+  frame, so it cannot end it before. Once the frame has passed the connection writes nothing more, not even a
+  pong, so the client's reply is read through no gate. A socket the stop cut or a panic unwound is let go
+  of `departed`, as one whose connection was lost. A close frame and its reply have `LiveSocket::CLOSE`.
+  Dropped at once, a connection whose client has unread texts and sends on could be reset and the code
+  lost.
+- **The stop.** `Connections::serve` stops its sockets with its connections: each finishes the text it
+  writes and closes with `1001` inside `Connections::STOP`, and what is left then is cut. A panic in a
+  socket ends that socket alone.
 
 ## §9 Server-origin calls and maintenance
 
@@ -1564,6 +1634,13 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   `addressed` is false where the service's edge named no one address for the client: on every line, it means
   that the edge or the header's name is set up wrong. The line names no account, address, scope or token.
   A request its door has no answer to leaves one line more, and none leaves a third of the door's own.
+  An upgrade leaves its line as any request does, its `outcome` `upgraded` with `status` `101`, or why its
+  head was refused: `untrusted-origin`, `not-http1`, `not-an-upgrade`, `not-version-13`, `no-key`.
+- **The socket's line.** Every live socket leaves one `info` line as it is let go of: its `reason`, by the
+  name the hub counts its close under, the `code` of its close frame where it sent one, `micros`, the texts
+  it `sent` and their `sent_bytes`, and the messages it `received` and `ignored`. A socket the stop cut ends
+  `cut`, and one a panic ended `panicked`.
+  It names no account, address, scope or token.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
   made it. A text a client sent is printed whole up to 40 bytes and past that by its kind (`FoundText`),
   and a panic's message up to `Panic::MAX_CHARS`, so no client sets the length of a line:
@@ -1589,7 +1666,11 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   - a stopped admission whose rollback failed: `warn`, the `StoreFault`;
   - a live frame that is none of `sub`, `unsub` and `ping`, or misshapen: `info`, the `ClientFrameError`;
   - a live socket closed because its `sub` could not read the trees it names: `warn`, the `StoreFault`;
-  - a live upgrade refused at `LIVE_SOCKETS`: `warn`;
+  - a live upgrade refused at `LIVE_SOCKETS` or `LIVE_ANONYMOUS_SOCKETS`: `warn`; at
+    `LIVE_CLIENT_SOCKETS`, which one client reaches alone: `info`. The `LiveRefusal` names the bound;
+  - a live socket's first message that is no frame: `info`, the `ClientFrameError`. The rest are counted on
+    its line;
+  - a live socket that panicked: `error`, the `Panic`;
   - a batch of a sweep: `info`, its kind, how many replicas, results, requests, scopes, rows and revisions
     it deleted, and whether more is left; `info` where another sweeper holds the place; and where it failed
     the `StoreFault`, `warn` where it is transient and `error` where it is a fault, with whether the pass
@@ -1629,6 +1710,11 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `LIVE_QUEUE_FRAMES` / `LIVE_QUEUE_BYTES` | 256 / 4 MiB per socket | the socket is closed |
 | `LIVE_REQUEST_BYTES` | 1 MiB of requests waiting their turn per socket; to leave 4 096 scopes and follow as many takes a third of it | the socket is closed |
 | `LIVE_SOCKETS` | 4 096 per process | the upgrade answers `503` |
+| `LIVE_CLIENT_SOCKETS` | 32 for an account or an address: a household's devices, each with a few tabs | the upgrade answers `503`, and the client sees changes at its next pull |
+| `LIVE_ANONYMOUS_SOCKETS` | 2 048 for every anonymous client together, half of `LIVE_SOCKETS` | the upgrade answers `503`: past 2 048 readers of public trees at once, each further one sees changes by its pulls, at most `BACKOFF_LIVE_CEILING` apart |
+| `LIVE_SILENCE` | 70 s with nothing whole either way, twice a ping and its pong | the socket closes with `1001` |
+| `LiveSocket::CLOSE` | 5 s for a close frame and its reply | the connection is dropped |
+| `LiveSocket::READ_BUFFER` / `WRITE_BUFFER` | 4 KiB read at once / 256 KiB unwritten, a whole text beside a pong and a close | — / the socket ends |
 | `LIVE_SUBSCRIPTIONS` | 4 096 scopes per socket: a product scope and 2 047 trees with their overlays | the socket is closed. An account that follows 2 048 trees with their overlays is closed at every connection, and lives on its pulls |
 | `ClientFrame::MAX_SCOPE_BYTES` | 16 384, whose answer fits `LIVE_FRAME_BYTES` with every byte escaped | the client's frame is ignored |
 | `LiveHub::SHARDS` | 256 | — |

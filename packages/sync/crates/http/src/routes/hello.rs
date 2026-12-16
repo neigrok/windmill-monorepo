@@ -3,11 +3,11 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::extract::{Request, State};
 use axum::response::Response;
+use sync_server::client::Client;
 use sync_server::envelope::Received;
 use sync_server::errors::Panic;
 
 use crate::actions::Actions;
-use crate::allowance::Client;
 use crate::answer::HeldAnswer;
 use crate::doors::Doors;
 use crate::errors::Unserved;

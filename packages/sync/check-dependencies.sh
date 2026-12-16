@@ -30,8 +30,9 @@ sync_http -> sync_server
 sync_http -> sync_core'
 
 # Crates outside the workspace each crate but sync_core may depend on, one `crate -> dependency`
-# per line. The design allows sync_server tokio and tracing, sync_http what serves HTTP/1.1 on tokio, and
-# the test-only sync_conformance what its relay between a store and its PostgreSQL server needs.
+# per line. The design allows sync_server tokio and tracing, sync_http what serves HTTP/1.1 and its
+# WebSocket on tokio, and the test-only sync_conformance what its relay between a store and its PostgreSQL
+# server needs.
 OUTSIDE_ALLOWED_EDGES='sync_postgres -> sqlx
 sync_postgres -> tokio
 sync_probe -> sqlx
@@ -41,11 +42,14 @@ sync_conformance -> sqlx
 sync_conformance -> tokio
 sync_http -> axum
 sync_http -> bytes
+sync_http -> form_urlencoded
+sync_http -> futures-util
 sync_http -> http-body
 sync_http -> http-body-util
 sync_http -> hyper
 sync_http -> hyper-util
 sync_http -> tokio
+sync_http -> tokio-tungstenite
 sync_http -> tokio-util
 sync_http -> tracing'
 

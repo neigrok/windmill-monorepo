@@ -2,15 +2,17 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use sync_core::id::ScopeKey;
 use sync_core::limits::{
-    ByteCount, LIVE_QUEUE_BYTES, LIVE_QUEUE_FRAMES, LIVE_REQUEST_BYTES, LIVE_SOCKETS,
-    LIVE_SUBSCRIPTIONS,
+    ByteCount, LIVE_ANONYMOUS_SOCKETS, LIVE_CLIENT_SOCKETS, LIVE_QUEUE_BYTES, LIVE_QUEUE_FRAMES,
+    LIVE_REQUEST_BYTES, LIVE_SILENCE, LIVE_SOCKETS, LIVE_SUBSCRIPTIONS,
 };
 
+use crate::client::Client;
 use crate::envelope::SentCredentials;
-use crate::errors::CredentialsFault;
+use crate::errors::{CredentialsFault, LiveRefusal};
 use crate::live::audience::Audience;
 use crate::live::frame::LiveFrame;
 use crate::live::inbox::Inbox;
@@ -28,6 +30,9 @@ use crate::ports::store::{Epoch, ScopeHead};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveLimits {
     sockets: usize,
+    client_sockets: usize,
+    anonymous_sockets: usize,
+    silence: Duration,
     subscriptions: usize,
     request_bytes: ByteCount,
     queue_frames: usize,
@@ -38,6 +43,9 @@ impl LiveLimits {
     pub fn new() -> Self {
         Self {
             sockets: LIVE_SOCKETS,
+            client_sockets: LIVE_CLIENT_SOCKETS,
+            anonymous_sockets: LIVE_ANONYMOUS_SOCKETS,
+            silence: LIVE_SILENCE,
             subscriptions: LIVE_SUBSCRIPTIONS,
             request_bytes: LIVE_REQUEST_BYTES,
             queue_frames: LIVE_QUEUE_FRAMES,
@@ -47,6 +55,19 @@ impl LiveLimits {
 
     pub fn with_sockets(self, sockets: usize) -> Self {
         Self { sockets, ..self }
+    }
+
+    // What one client may hold, and the anonymous ones together.
+    pub fn with_client_sockets(self, client_sockets: usize, anonymous_sockets: usize) -> Self {
+        Self {
+            client_sockets,
+            anonymous_sockets,
+            ..self
+        }
+    }
+
+    pub fn with_silence(self, silence: Duration) -> Self {
+        Self { silence, ..self }
     }
 
     pub fn with_subscriptions(self, subscriptions: usize) -> Self {
@@ -73,6 +94,18 @@ impl LiveLimits {
 
     pub fn sockets(&self) -> usize {
         self.sockets
+    }
+
+    pub fn client_sockets(&self) -> usize {
+        self.client_sockets
+    }
+
+    pub fn anonymous_sockets(&self) -> usize {
+        self.anonymous_sockets
+    }
+
+    pub fn silence(&self) -> Duration {
+        self.silence
     }
 
     pub fn subscriptions(&self) -> usize {
@@ -126,23 +159,28 @@ impl LiveHub {
         Self { limits, ..self }
     }
 
-    // A socket for this principal, which every revocation finds from here on though it sends nothing until
-    // it is proven; none once the process holds all it may.
-    pub fn register(self: &Arc<Self>, principal: Principal) -> Option<Registered> {
-        let socket = self.roster.enter(principal, self.limits)?;
-        Some(Registered::new(Arc::clone(self), socket))
+    // A socket for this principal, counted as its client's, which every revocation finds from here on though
+    // it sends nothing until it is proven.
+    pub fn register(
+        self: &Arc<Self>,
+        principal: Principal,
+        client: Client,
+    ) -> Result<Registered, LiveRefusal> {
+        let socket = self.roster.enter(principal, client, self.limits)?;
+        Ok(Registered::new(Arc::clone(self), socket))
     }
 
-    // Ends every socket opened on the session: as this returns, no write to any of them is being polled or
-    // ever is again, so it is never called from within one. The service deletes the session first, so a
-    // socket opened meanwhile finds it gone as it is proven.
+    // Ends every socket opened on the session: as this returns, no poll of their connections that may write a
+    // text is under way or ever begins again, so no byte of a text follows, and only one that was writing none
+    // is sent its close frame. It is never called from within such a poll. The service deletes the session
+    // first, so a socket opened meanwhile finds it gone as it is proven.
     pub fn revoke(&self, session: &SessionId) {
         let sockets = self.roster.find_by_session(session);
         for socket in &sockets {
             socket.close(CloseReason::SessionRevoked);
         }
         for socket in &sockets {
-            socket.finish_write();
+            socket.finish_poll();
         }
     }
 
@@ -262,7 +300,7 @@ impl Registered {
     pub(crate) fn new(hub: Arc<LiveHub>, socket: Arc<Socket>) -> Self {
         let clock = Arc::clone(&hub.clock);
         Self {
-            inbox: Inbox::new(Arc::clone(&socket)),
+            inbox: Inbox::new(Arc::clone(&socket), Arc::clone(&clock)),
             subscriber: Subscriber::new(hub, Arc::clone(&socket)),
             outbox: Outbox::new(socket, clock),
         }
@@ -305,10 +343,16 @@ mod tests {
     }
 
     #[test]
-    fn a_hub_bounds_its_sockets_and_each_ones_scopes_queue_and_requests() {
+    fn a_hub_bounds_its_sockets_those_of_a_client_and_each_ones_silence_scopes_queue_and_requests()
+    {
         let limits = LiveLimits::new();
 
         assert_eq!((limits.sockets(), limits.subscriptions()), (4_096, 4_096));
+        assert_eq!(
+            (limits.client_sockets(), limits.anonymous_sockets()),
+            (32, 2_048)
+        );
+        assert_eq!(limits.silence(), Duration::from_secs(70));
         assert_eq!(
             (limits.queue_frames(), limits.queue_bytes().get()),
             (256, 4_194_304)
@@ -329,7 +373,8 @@ mod tests {
                     EpochMs::new(9_000).unwrap(),
                 );
                 let principal = Principal::Account(Sessions::new(session));
-                hub.roster.enter(principal, hub.limits).unwrap()
+                let client = Client::Account(john.clone());
+                hub.roster.enter(principal, client, hub.limits).unwrap()
             })
             .into();
         for socket in &sockets {
@@ -359,9 +404,10 @@ mod tests {
         let hub = Arc::new(LiveHub::new(Arc::new(StoppedClock)));
         let phone = SessionId::new("phone");
         let john = AccountId::new("John Doe").unwrap();
-        let session = Session::new(phone.clone(), john, EpochMs::new(9_000).unwrap());
+        let session = Session::new(phone.clone(), john.clone(), EpochMs::new(9_000).unwrap());
 
-        let registered = hub.register(Principal::Account(Sessions::new(session))).unwrap();
+        let principal = Principal::Account(Sessions::new(session));
+        let registered = hub.register(principal, Client::Account(john)).unwrap();
         let found = hub.roster.find_by_session(&phone).len();
         drop(registered);
 
@@ -401,7 +447,8 @@ mod tests {
 
         let hub = Arc::new(LiveHub::new(Arc::new(StoppedClock)));
         let follow = |heads: &[&ScopeHead]| {
-            let socket = hub.roster.enter(Principal::Anonymous, hub.limits).unwrap();
+            let john = Client::Account(john.clone());
+            let socket = hub.roster.enter(Principal::Anonymous, john, hub.limits).unwrap();
             for head in heads {
                 let reference: Arc<str> = head.key().place().reference().to_string().into();
                 let read = (*head).clone().with_open(*head != &refused);

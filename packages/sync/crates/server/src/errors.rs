@@ -431,9 +431,10 @@ impl fmt::Display for PullRequestError {
 
 impl Error for PullRequestError {}
 
-// Why a text a live socket sent is no frame of a client, so it is ignored.
+// Why a message a live socket's client sent is no frame of a client, so it is ignored.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientFrameError {
+    NotText,
     NotJson(JsonError),
     NoOp,
     NotScopes,
@@ -443,6 +444,7 @@ pub enum ClientFrameError {
 impl fmt::Display for ClientFrameError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NotText => formatter.write_str("the message is binary, and a frame is a text"),
             Self::NotJson(error) => write!(formatter, "the frame is not JSON: {error}"),
             Self::NoOp => formatter.write_str("the frame's op is none of sub, unsub and ping"),
             Self::NotScopes => {
@@ -457,6 +459,39 @@ impl fmt::Display for ClientFrameError {
 }
 
 impl Error for ClientFrameError {}
+
+// Why the hub opens no more live sockets for a client, by whose bound it meets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiveRefusal {
+    Process { max: usize },
+    Client { max: usize },
+    Anonymous { max: usize },
+}
+
+impl fmt::Display for LiveRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Process { max } => {
+                write!(
+                    formatter,
+                    "the process holds {max} live sockets, as many as it may"
+                )
+            }
+            Self::Client { max } => {
+                write!(
+                    formatter,
+                    "its client holds {max} live sockets, as many as one may"
+                )
+            }
+            Self::Anonymous { max } => write!(
+                formatter,
+                "anonymous clients hold {max} live sockets, as many as they may together"
+            ),
+        }
+    }
+}
+
+impl Error for LiveRefusal {}
 
 // Why a push body is not a push request: over its count of intents, `413`, or misshapen, `400 malformed`.
 #[derive(Clone, Debug, PartialEq)]

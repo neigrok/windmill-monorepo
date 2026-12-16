@@ -2,12 +2,15 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
+use axum::http::StatusCode;
+use axum::response::Response;
 use bytes::Bytes;
 use http_body_util::BodyExt;
+use sync_server::client::ClientAddress;
 
 use crate::allowance::Share;
 use crate::errors::Unserved;
-use crate::head::{AddressSource, ClientAddress, Peer, RequestHead};
+use crate::head::{AddressSource, Peer, RequestHead};
 use crate::line::{Operation, RequestLine};
 
 // One request from its head to its answer. Its body stays in the connection until it is read. One whose edge
@@ -29,6 +32,10 @@ impl Exchange {
     ) -> Self {
         let (parts, body) = request.into_parts();
         let head = RequestHead::new(parts.headers);
+        let head = match operation {
+            Operation::Hello | Operation::Push | Operation::Pull => head,
+            Operation::Live => head.with_query_schema(parts.uri.query()),
+        };
         let named = addresses.address(peer, &head);
 
         Self {
@@ -59,6 +66,16 @@ impl Exchange {
 
     pub fn into_line(self) -> RequestLine {
         self.line
+    }
+
+    // An answer of the door's own with no body, its line written as it is given.
+    pub fn answer_bare(self, status: StatusCode, outcome: &'static str) -> Response {
+        let mut line = self.line;
+        line.answer_bare(outcome, status.as_u16());
+
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = status;
+        response
     }
 
     // The body, counted as it comes whatever its head says of it, and held in the share. One past its
