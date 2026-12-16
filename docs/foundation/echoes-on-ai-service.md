@@ -133,6 +133,16 @@ that version names the model and effort. The service answers with a class, not a
 
 ## §7 What a person notices
 
+- Echoes runs only for an account whose answer to the Echoes ask is on
+  ([ai-consent.md](../design/ios/ai-consent.md), "The answers"; `GET`/`PUT /v1/me/ai-services`,
+  [AUTH.md](../../backend/AUTH.md)). For an account whose Echoes is unasked or off, nothing of a page
+  reaches the AI service: `ConsentedAiText`, the one way the backend reaches the service's text door,
+  asks nothing for it on the save, the repair pass, the operator's sweep and rejudge, or the explain
+  door, and the page is withheld, recorded nowhere and left due. An account that never answered is
+  unasked, so Echoes finds nothing for it until it turns Echoes on (R-6).
+- Turning Echoes on derives the account's due pages at once, up to 40 and their inbound pages, on
+  the repair heartbeat's loop, without waiting for the next heartbeat. Turning it off asks nothing
+  after it; a call already with the service finishes, and the echoes found before stay and are shown.
 - A person's AI allowance is not spent by Echoes, so a free account's allowance lasts longer for
   Coach, and a question to Coach is not refused or slowed because Echoes was running.
 - When an account's background budget for the month is spent, no new echo is derived for it until
@@ -169,6 +179,11 @@ that version names the model and effort. The service answers with a class, not a
   `journal.echo.derive`, a refused pass as `journal.echo.pass_refused`, an unexpected answer as
   `journal.echo.unexpected_answer`. The repair pass is one request; each live derivation is one. A
   deferred page is a log line, never an Issue, unless its cause is the backend's own fault.
+- A page withheld because the account's Echoes is not on (`feature_unasked`, `feature_off`, from
+  `ConsentedAiText`) makes no call and no `ai_text_call` line, records nothing, files nothing, and
+  writes its page's `journal.echo.derive` line only when the page stored spans before the curator
+  was reached. Turning Echoes on writes the answer's `ai.consent.answer` line and runs the account's
+  own pass under `journal.echo.catch_up` ([OBSERVABILITY.md](../../backend/OBSERVABILITY.md)).
 - Calls the service has given no answer to for 15 minutes, with none answered between, are reported
   as `ai_service.unreachable`, at most once in five minutes: the service is down or its address is
   wrong. One unanswered call, or a deploy restarting the service, is a log line.
@@ -220,3 +235,4 @@ Left as they were before the move (R-5):
 | R-3 | Whether Echoes shares a person's call in flight | It does not. Background work has a slot of its own. (2026-11-17) |
 | R-4 | The amounts: for one account a month, across all accounts a month and a day, and an hour | $2 an account a UTC calendar month; $30 a month and $3 a day across all accounts; $1 an hour. (2026-11-23) |
 | R-5 | What the move changes besides the route | Nothing: the calls are repointed and Echoes' spend path in the backend is deleted, with no measurement, no change to the queue or the bound on attempts, no recovery of a call in flight, the cache off for both steps and no `minTokens`. The owner plans to rework Echoes. (2026-11-23) |
+| R-6 | What Echoes does for an account that never answered the Echoes ask | Nothing: no answer is unasked, and Echoes asks the AI service nothing for an account whose Echoes is not on. (2026-12-16) |

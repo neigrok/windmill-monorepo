@@ -1,9 +1,11 @@
 # Echoes
 
 An echo pairs a saved journal page with older passages from the same writer. It shows the original
-text and the time between the two pages. Echoes are automatic for signed-in writers. Their two model
-calls go to the [AI service](../../../docs/foundation/ai-service.md) as the writer's background work,
-paid from Windmill's own background budgets and never from the writer's AI allowance
+text and the time between the two pages. Echoes are found for a signed-in writer whose account has
+turned Echoes on ([AUTH.md](../../AUTH.md), AI services); for an account whose Echoes is unasked or
+off, nothing of a page reaches the AI service and no echo is found. Their two model calls go to the
+[AI service](../../../docs/foundation/ai-service.md) as the writer's background work, paid from
+Windmill's own background budgets and never from the writer's AI allowance
 ([Echoes on the AI service](../../../docs/foundation/echoes-on-ai-service.md)).
 
 ## Product contract
@@ -34,14 +36,36 @@ The ports are `Segmenter`, `Embedder`, `Curator` and `EchoRepository`. The domai
 boundaries, identity reconciliation and selection. Adapters own vendor calls and Postgres.
 
 `AiServiceSegmenter` and `AiServiceCurator` ask the AI service's text door through
-`platform/ai_service/AiServiceClient`, under a pass the backend signs for the writer's account: the
-class `medium` at effort `low`, up to 16,000 output tokens, uncached, labelled `echoes`
-(`adapters/llm/EchoModel.h`). Each step sends its prompt as the system text and the page as the one
-user message, and reads its answer against the step's JSON schema. Without the pass signer
+`platform/ai_service/ConsentedAiText` and the `AiServiceClient` inside it, under a pass the backend
+signs for the writer's account: the class `medium` at effort `low`, up to 16,000 output tokens,
+uncached, for the feature `echoes`, which is also the call's label (`adapters/llm/EchoModel.h`). Each
+step sends its prompt as the system text and the page as the one user message, and reads its answer
+against the step's JSON schema. Without the pass signer
 (`AI_PASS_PRIVATE_SEED`, `AI_PASS_KID`) or `AI_SERVICE_URL`, the root supplies `RuleSegmenter` and an
 unconfigured curator; no echo pass runs. The embedder is the self-hosted multilingual sidecar described in
 [its runbook](../../../services/embedder/README.md). Browser search maintains a separate index.
 All three ports must be configured for a pass to run.
+
+### The writer's answer
+
+The account's answer for `echoes` (`GET`/`PUT /v1/me/ai-services`, [AUTH.md](../../AUTH.md)) is
+honoured at one point every path passes: `ConsentedAiText`, the only way the backend reaches the AI
+service. A question for an account whose Echoes is unasked or off never leaves the backend and ends
+`feature_unasked` or `feature_off`. Whatever asked it — the save, the repair pass, the operator's
+sweep and rejudge, or the explain door — meets the same gate, so a new path cannot pass around it.
+
+- The sweep withholds the page: no curation row is written, no attempt counted, and the page stays
+  due. The account's part of the pass ends there, as on its own budget refusal, so a pass asks one
+  page of such an account at most. The explain door reports the word as its `error` or
+  `curationFailure`.
+- Turning Echoes on (`AnswerAiFeature`, which tells `EchoSweep::turnedOn`) queues the account's own
+  pass onto the repair heartbeat's loop: the pages it is due, up to 40, and their inbound pages, at
+  once rather than at the next heartbeat. Pages past the 40 wait for the account's next save.
+- Turning it off stops every question asked after it; a call already with the service finishes and
+  its page lands as usual. Echoes found before stay stored and are read as before.
+- A page so short the rule cuts it with no call (one short atom, see below) is still embedded by the
+  self-hosted embedder before the curator is reached, and one that finds nothing to reach back to
+  settles `empty_ok` with nothing asked of the AI service, as it would for an account that is on.
 
 ### Segmentation and identity
 
@@ -126,11 +150,14 @@ fails lands the page where `EchoSweep::fateOf` puts the word it failed with
 | `background_exhausted`, `busy`, `paused`, `accounting_unavailable`, `provider_unavailable`: the service's own; no answer at all | `budget_limited`: deferred, no attempt counted | ends | |
 | a `pass_` code (a `pass_expired` the client met twice) | `budget_limited`: deferred, no attempt counted | ends | `journal.echo.pass_refused` |
 | `free_month_exhausted`, `free_day_exhausted`, or any other code | `budget_limited`: deferred, no attempt counted | ends | `journal.echo.unexpected_answer` |
+| nothing: `ConsentedAiText` answers `feature_unasked` or `feature_off` for an account whose Echoes is not on | `withheld`: nothing recorded, no attempt counted, stays due | the account's part ends | |
 
 "The pass" is the repair pass: a page a stopped pass did not ask stays due with no attempt counted, and
 a live derivation, one saved page, stops nothing past itself. The repair pass is one request, so
-Sentry hears at most its first told page; each live derivation is a request of its own. Calls the AI service
-has given no answer to for 15 minutes are reported as `ai_service.unreachable`.
+Sentry hears at most its first told page; so is one account's catch-up when it turns Echoes on
+(`journal.echo.catch_up`), and each live derivation is a request of its own. A withheld page tells
+Sentry nothing. Calls the AI service has given no answer to for 15 minutes are reported as
+`ai_service.unreachable`.
 
 A refusal reopens only on a body edit or pipeline version change, not corpus movement. Version claims
 are recorded after the corresponding spans are stored. `attempts` counts unsettled passes in a row,
@@ -152,8 +179,10 @@ accounts. The queue drains every second. `LiveDerivationRules` defaults are:
 | Derivations per account per rolling day | 40 |
 | Pending pages per account | 5 |
 
-Deferred and unqueued pages remain due. A six-hour repair heartbeat scans accounts active in the
-last 24 hours, with 40 pages per account, 20 inbound pages per changed page and ten echoes per page.
+Deferred, withheld and unqueued pages remain due. A six-hour repair heartbeat scans accounts active
+in the last 24 hours, with 40 pages per account, 20 inbound pages per changed page and ten echoes per
+page. Turning Echoes on runs the same pass for that one account at once, on the heartbeat's loop
+(`journal.echo.catch_up`).
 
 The AI service admits each call as background work: it draws on the account's background month and
 the shared background month and day, under an hourly ceiling, with one call in flight an account and
