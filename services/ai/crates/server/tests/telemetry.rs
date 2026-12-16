@@ -9,7 +9,7 @@ use ai_server::{
     now, public_router,
     telemetry::{self, Failure, LedgerOperation, ProviderHealth, Warning, report_events},
 };
-use ai_storage::Ledger;
+use ai_storage::{Ledger, LockClaim};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -412,7 +412,7 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
         let ledger = Ledger::connect(proxied.as_str(), policy.tiers, policy.prices)
             .await
             .unwrap();
-        assert!(ledger.acquire_lock().await.unwrap());
+        assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
         ledger
     });
     let events = sentry::test::with_captured_events(|| {

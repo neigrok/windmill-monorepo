@@ -488,7 +488,8 @@ than serve.
 
 The service holds a database advisory lock for as long as it runs and takes it before its first
 sweep, so two processes never serve at once and a starting process never ends calls a live one owns.
-A service that loses the lock's session stops admitting until it holds the lock again.
+A service that loses the lock's session stops admitting until it holds the lock again. It tries to take
+it back every second, and sweeps as soon as it has.
 
 ## §6 Doors
 

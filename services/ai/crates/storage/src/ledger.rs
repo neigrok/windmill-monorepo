@@ -6,7 +6,7 @@ use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions, PgRow},
 };
 use std::{str::FromStr, sync::Arc, time::Duration};
-use tokio::sync::Mutex;
+use tokio::{sync::Mutex, time::Instant};
 
 const SERVICE_LOCK: i64 = 6_291_402_738_116_021;
 const RETENTION_MS: i64 = 90 * 86_400_000;
@@ -16,23 +16,52 @@ pub const STATEMENT_TIMEOUT: Duration = Duration::from_millis(4500);
 struct Session {
     connection: PoolConnection<Postgres>,
     abandoned: bool,
+    unanswered_since: Option<Instant>,
 }
 
 impl Session {
-    async fn alive(&mut self) -> bool {
-        for _ in 0..ABANDONED_REPLIES {
-            if self.connection.ping().await.is_ok() {
-                if self.abandoned {
-                    self.abandoned = sqlx::raw_sql("ROLLBACK")
-                        .execute(&mut *self.connection)
-                        .await
-                        .is_err();
-                }
-                return !self.abandoned;
-            }
+    fn new(connection: PoolConnection<Postgres>) -> Self {
+        Self {
+            connection,
+            abandoned: false,
+            unanswered_since: None,
         }
-        false
     }
+
+    // Whether it answers within the timeout of the first question it left open. A caller cut off before that leaves the
+    // next one what remains of it, so however callers come and go a silent session is given up, and a slow one is not.
+    async fn alive(&mut self) -> bool {
+        let asked_at = *self.unanswered_since.get_or_insert_with(Instant::now);
+        let answer = async {
+            for _ in 0..ABANDONED_REPLIES {
+                if self.connection.ping().await.is_ok() {
+                    if self.abandoned {
+                        self.abandoned = sqlx::raw_sql("ROLLBACK")
+                            .execute(&mut *self.connection)
+                            .await
+                            .is_err();
+                    }
+                    return !self.abandoned;
+                }
+            }
+            false
+        };
+        let alive = tokio::time::timeout_at(asked_at + STATEMENT_TIMEOUT, answer)
+            .await
+            .unwrap_or(false);
+
+        if alive {
+            self.unanswered_since = None;
+        }
+        alive
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockClaim {
+    Kept,
+    Taken,
+    HeldElsewhere,
 }
 
 #[derive(Clone)]
@@ -82,27 +111,25 @@ impl Ledger {
         })
     }
 
-    pub async fn acquire_lock(&self) -> Result<bool, LedgerError> {
+    pub async fn acquire_lock(&self) -> Result<LockClaim, LedgerError> {
         let mut writer = self.writer.lock().await;
         if let Some(session) = writer.as_mut()
             && session.alive().await
         {
-            return Ok(true);
+            return Ok(LockClaim::Kept);
         }
         *writer = None;
         let mut connection = self.pool.acquire().await?;
-        let held: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        let taken: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
             .bind(SERVICE_LOCK)
             .fetch_one(&mut *connection)
             .await?;
-        if held {
-            connection.close_on_drop();
-            *writer = Some(Session {
-                connection,
-                abandoned: false,
-            });
+        if !taken {
+            return Ok(LockClaim::HeldElsewhere);
         }
-        Ok(held)
+        connection.close_on_drop();
+        *writer = Some(Session::new(connection));
+        Ok(LockClaim::Taken)
     }
 
     pub async fn lock_alive(&self) -> bool {
@@ -129,7 +156,10 @@ impl Ledger {
         }
         session.abandoned = true;
         let result = operation(&mut session.connection).await;
-        session.abandoned = session.connection.ping().await.is_err();
+        if session.connection.ping().await.is_ok() {
+            session.abandoned = false;
+            session.unanswered_since = None;
+        }
         result
     }
 

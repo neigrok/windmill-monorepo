@@ -1,5 +1,5 @@
 use ai_domain::*;
-use ai_storage::{Cause, Ledger, LedgerError};
+use ai_storage::{Cause, Ledger, LedgerError, LockClaim};
 
 struct Database {
     url: String,
@@ -371,7 +371,7 @@ async fn admission_is_atomic_and_dispatch_is_once() {
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let identity = Identity {
         principal: Principal::Account(uuid::Uuid::new_v4().to_string()),
         plan: Plan::None,
@@ -457,7 +457,7 @@ async fn concurrent_different_calls_cannot_oversubscribe_and_pins_survive_rollov
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let identity = account("concurrent", Plan::None);
     let now = Period::month(1_794_700_800_000).unwrap().end - 1;
     let (left, right) = tokio::join!(
@@ -504,7 +504,7 @@ async fn grants_replay_close_reopen_owner_cap_and_draw_beside_an_owner_grant() {
     let ledger = Ledger::connect(&database.url, table, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let (day, now) = (86_400_000, 1_794_700_800_000);
     let month = Period::month(now).unwrap();
     let mut owner = account("owner", Plan::One);
@@ -620,7 +620,7 @@ async fn every_grant_operation_answers_and_stores_what_the_shared_sequences_say(
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let vectors: serde_json::Value = serde_json::from_str(include_str!(
         "../../../packages/api-contract/ai/grants/allocation.json"
@@ -744,7 +744,7 @@ async fn every_draw_and_allowance_the_ledger_makes_is_what_the_shared_allocation
         }
     }
     let ledger = Ledger::connect(&database.url, table, book).await.unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let vectors: serde_json::Value = serde_json::from_str(include_str!(
         "../../../packages/api-contract/ai/grants/allocation.json"
@@ -962,7 +962,7 @@ async fn rows_written_before_0004_are_in_force_from_their_stored_start_until_the
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let columns = async || {
         sqlx::query_as::<_, (String, Option<i64>, i64, i64)>(
             "SELECT g.reference,g.requested_start,g.period_start,b.period_start FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id ORDER BY g.id",
@@ -1101,7 +1101,7 @@ async fn a_call_fills_the_soonest_expiring_grant_first_and_keeps_what_it_drew_th
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let day = 86_400_000;
     let (november, november_15, december, december_15) = (
@@ -1301,7 +1301,7 @@ async fn a_call_neither_grant_holds_alone_draws_across_both_and_settles_in_the_o
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (november, november_15, december, december_15) = (
         1_793_491_200_000,
@@ -1428,7 +1428,7 @@ async fn an_assumed_call_capped_by_what_two_grants_hold_together_is_corrected_th
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (november, november_15, december, december_15) = (
         1_793_491_200_000,
@@ -1545,7 +1545,7 @@ async fn a_live_slice_the_soonest_grant_holds_only_part_of_spans_it_and_the_next
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (november, november_15, december, december_15) = (
         1_793_491_200_000,
@@ -1680,7 +1680,7 @@ async fn a_session_that_returns_to_a_sooner_grant_gives_the_later_grant_two_legs
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (november, november_15, december, december_15) = (
         1_793_491_200_000,
@@ -1852,7 +1852,7 @@ async fn a_grant_closed_while_a_call_holds_on_it_keeps_its_share_of_the_settleme
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (november, november_15, december, december_15) = (
         1_793_491_200_000,
@@ -1980,7 +1980,7 @@ async fn random_grant_histories_draw_in_expiry_order_keep_every_paid_instant_in_
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (hour, day, november) = (3_600_000, 86_400_000, 1_793_491_200_000_i64);
     let slice = 17_000_000;
@@ -2383,7 +2383,7 @@ async fn racing_grant_operations_of_one_account_store_a_reference_once_and_each_
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let (november, november_10, november_15, charged, december, december_15, renewal_end) = (
         1_793_491_200_000,
         1_794_268_800_000,
@@ -2533,7 +2533,7 @@ async fn bindings_share_in_flight_and_keep_monthly_contributions_after_retention
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let installation = Identity {
         principal: Principal::Installation("device".to_owned()),
@@ -2658,7 +2658,7 @@ async fn live_slices_are_retry_safe_and_final_cost_is_not_charged_twice() {
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let identity = account("speaker", Plan::One);
     ledger
@@ -2824,7 +2824,7 @@ async fn a_live_session_takes_each_slice_from_the_grant_in_force_when_the_slice_
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let (november, december, renewal_end) =
         (1_793_491_200_000, 1_796_083_200_000, 1_798_660_800_000);
     for (reference, start, end) in [
@@ -2976,7 +2976,7 @@ async fn an_owner_grant_beside_a_subscription_shows_the_reset_the_subscription_b
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (december, december_10, december_20, january, january_10, february) = (
         1_796_083_200_000,
@@ -3060,7 +3060,7 @@ async fn a_swept_session_that_crossed_grants_releases_each_legs_hold_and_reports
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (november, december, renewal_end) =
         (1_793_491_200_000, 1_796_083_200_000, 1_798_660_800_000);
@@ -3176,7 +3176,7 @@ async fn a_slice_abandoned_as_it_crosses_grants_writes_no_leg_and_the_next_write
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (november, december, renewal_end) =
         (1_793_491_200_000, 1_796_083_200_000, 1_798_660_800_000);
@@ -3292,7 +3292,7 @@ async fn a_withdrawn_admission_gives_back_the_hold_of_the_grant_it_drew_on_and_n
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let (november, november_15, december, december_15) = (
         1_793_491_200_000,
@@ -3383,7 +3383,7 @@ async fn thresholds_cross_once_and_excess_is_fully_spent() {
     let ledger = Ledger::connect(&database.url, table, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let identity = account("thresholds", Plan::None);
     let call = admitted(
@@ -3464,7 +3464,7 @@ async fn corrections_keep_original_charge_and_cannot_clear_a_new_hour_fuse() {
     let ledger = Ledger::connect(&database.url, table, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let identity = account("correction", Plan::None);
     let old = admitted(
@@ -3550,7 +3550,7 @@ async fn background_work_draws_only_on_windmills_budgets_with_a_slot_of_its_own(
     let ledger = Ledger::connect(&database.url, table, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let work = |name: &str| Identity {
         client: Client::Server,
@@ -3758,7 +3758,7 @@ async fn a_changed_limit_decides_and_shows_at_once_and_never_reaches_a_grant() {
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     ledger
         .fund(
             Fund {
@@ -3842,7 +3842,7 @@ async fn a_changed_limit_decides_and_shows_at_once_and_never_reaches_a_grant() {
         ledger = Ledger::connect(&database.url, table, prices())
             .await
             .unwrap();
-        assert!(ledger.acquire_lock().await.unwrap());
+        assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
         let identity = |name: &str| {
             if name == "other" {
                 return account(name, Plan::None);
@@ -3893,7 +3893,7 @@ async fn a_changed_limit_decides_and_shows_at_once_and_never_reaches_a_grant() {
     let ledger = Ledger::connect(&database.url, raised, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let pools = async || {
         ledger
             .shared(now + 2)
@@ -3938,7 +3938,7 @@ async fn a_limit_lowered_below_what_a_budget_spent_refuses_shows_and_judges_at_o
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let spent = admitted(
         ledger
             .admit(text(&device, "spent", 0, 1), now)
@@ -3976,7 +3976,7 @@ async fn a_limit_lowered_below_what_a_budget_spent_refuses_shows_and_judges_at_o
         ledger = Ledger::connect(&database.url, table, prices())
             .await
             .unwrap();
-        assert!(ledger.acquire_lock().await.unwrap());
+        assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
         let device_again = ledger
             .admit(text(&device, "again", 0, 1), now + 2)
             .await
@@ -4102,7 +4102,7 @@ async fn a_closed_periods_budget_shows_the_limit_it_last_admitted_under_and_an_o
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let person = account("closed", Plan::None);
     let call = admitted(
         ledger
@@ -4129,7 +4129,7 @@ async fn a_closed_periods_budget_shows_the_limit_it_last_admitted_under_and_an_o
     let ledger = Ledger::connect(&database.url, changed, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let mut shown = vec![];
     for at in [now + 2, month.end + 1] {
         let day = ledger
@@ -4184,7 +4184,7 @@ async fn a_call_settling_after_its_day_judges_its_closed_pool_under_the_limit_it
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let spent = admitted(
         ledger
             .admit(text(&account("spent", Plan::None), "spent", 0, 1), now)
@@ -4226,7 +4226,7 @@ async fn a_call_settling_after_its_day_judges_its_closed_pool_under_the_limit_it
     let ledger = Ledger::connect(&database.url, lowered, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let settled = ledger
         .settle(late.id, settlement(Charge::Assumed), tomorrow)
         .await
@@ -4318,7 +4318,7 @@ async fn a_raised_limit_warns_again_at_each_crossing_before_the_pool_runs_out() 
     let ledger = Ledger::connect(&database.url, day_limit(140_000), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     spend(&ledger, "one", now).await.unwrap();
     spend(&ledger, "two", now + 2).await.unwrap();
     let before = crossings(ledger.drain_events().await.unwrap());
@@ -4327,7 +4327,7 @@ async fn a_raised_limit_warns_again_at_each_crossing_before_the_pool_runs_out() 
     let ledger = Ledger::connect(&database.url, day_limit(280_000), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     spend(&ledger, "three", now + 4).await.unwrap();
     let raised = crossings(ledger.drain_events().await.unwrap());
     spend(&ledger, "four", now + 6).await.unwrap();
@@ -4402,7 +4402,7 @@ async fn crossings_recorded_before_0005_keep_the_limit_they_were_reached_under()
     let ledger = Ledger::connect(&database.url, table, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let migrated: Vec<(i64, i16)> =
         sqlx::query_as("SELECT limit_nanos,percent FROM ai_threshold_outbox")
             .fetch_all(&pool)
@@ -4445,7 +4445,7 @@ async fn a_shared_budget_key_that_does_not_parse_keeps_its_stored_limit() {
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     sqlx::query("INSERT INTO ai_budgets(budget_key,kind,period_start,period_end,limit_nanos) VALUES('shared','free_month',1793491200000,1796083200000,1)")
         .execute(&control)
         .await
@@ -4470,7 +4470,7 @@ async fn an_allowance_read_writes_nothing_and_counts_a_budget_not_yet_stored_as_
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let installation = Identity {
         principal: Principal::Installation("unstored-installation".to_owned()),
         ..account("unused", Plan::None)
@@ -4544,7 +4544,7 @@ async fn an_unreadable_crossing_reports_without_losing_the_others() {
     let ledger = Ledger::connect(&database.url, table, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     admitted(
         ledger
             .admit(
@@ -4587,11 +4587,14 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let second = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(!second.acquire_lock().await.unwrap());
+    assert_eq!(
+        second.acquire_lock().await.unwrap(),
+        LockClaim::HeldElsewhere
+    );
     let now = 1_794_700_800_000;
     let first_identity = account("first", Plan::None);
     let second_identity = account("second", Plan::None);
@@ -4626,7 +4629,7 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
             .await,
         Err(LedgerError::Unavailable(Cause::LockNotHeld))
     ));
-    assert!(second.acquire_lock().await.unwrap());
+    assert_eq!(second.acquire_lock().await.unwrap(), LockClaim::Taken);
     let sweep = second
         .sweep(&[reserved.id, dispatched.id], now + 2)
         .await
@@ -4661,7 +4664,10 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
             .reserved,
         NanoUsd::ZERO
     );
-    assert!(!ledger.acquire_lock().await.unwrap());
+    assert_eq!(
+        ledger.acquire_lock().await.unwrap(),
+        LockClaim::HeldElsewhere
+    );
     control.close().await;
     drop(ledger);
     database.finish(second).await;
@@ -4673,7 +4679,7 @@ async fn the_sweep_ends_every_ownerless_call_it_can_read_and_reports_the_one_it_
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let mut calls = vec![];
     for name in ["reserved", "unreadable", "dispatched"] {
@@ -4755,7 +4761,7 @@ async fn a_sweep_cut_by_its_deadline_reports_every_end_it_committed_exactly_once
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let mut orphans = vec![];
     for index in 0..6 {
@@ -4820,7 +4826,7 @@ async fn a_sweep_whose_session_dies_stops_at_once_and_answers_the_cause() {
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let mut orphans = vec![];
     for index in 0..6 {
@@ -4854,7 +4860,7 @@ async fn a_sweep_whose_session_dies_stops_at_once_and_answers_the_cause() {
     let second = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(second.acquire_lock().await.unwrap());
+    assert_eq!(second.acquire_lock().await.unwrap(), LockClaim::Taken);
     let before_the_death = second.drain_events().await.unwrap().len();
     let next = second.sweep(&[], now + 2).await.unwrap();
     let mut ended = second.drain_events().await.unwrap();
@@ -4889,7 +4895,7 @@ async fn a_withdrawal_ends_only_the_call_its_own_attempt_admitted() {
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let identity = account("attempts", Plan::None);
     let owned = admitted(
@@ -4928,7 +4934,7 @@ async fn a_sweep_row_that_fails_leaves_the_writer_idle_and_the_row_unlocked() {
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let stuck = admitted(
         ledger
@@ -5012,7 +5018,7 @@ async fn a_write_abandoned_while_its_transaction_opened_leaves_none_open_for_the
     let ledger = Ledger::connect(proxied.as_str(), tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let call = admitted(
         ledger
@@ -5065,7 +5071,7 @@ async fn a_settled_call_whose_price_row_is_gone_still_replays_and_a_reserved_one
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let identity = account(&uuid::Uuid::new_v4().to_string(), Plan::None);
     let now = 1_794_700_800_000;
     let usage = Charge::Usage(TokenUsage {
@@ -5131,7 +5137,7 @@ async fn settlement_transaction_failure_rolls_back_money_and_retries_once() {
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let identity = account("failure", Plan::None);
     let call = admitted(
@@ -5214,7 +5220,7 @@ async fn settlement_uses_immutable_rates_when_a_new_process_loads_another_book()
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let identity = account("price_pin", Plan::None);
     let call = admitted(
@@ -5238,7 +5244,7 @@ async fn settlement_uses_immutable_rates_when_a_new_process_loads_another_book()
     let next = Ledger::connect(&database.url, tiers(), changed)
         .await
         .unwrap();
-    assert!(next.acquire_lock().await.unwrap());
+    assert_eq!(next.acquire_lock().await.unwrap(), LockClaim::Taken);
     let result = next
         .settle(
             call.id,
@@ -5274,7 +5280,7 @@ async fn a_tier_transition_cannot_dispatch_a_different_model_than_the_counted_re
     let ledger = Ledger::connect(&database.url, table, prices())
         .await
         .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
+    assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
     let now = 1_794_700_800_000;
     let identity = account("transition", Plan::One);
     assert_eq!(

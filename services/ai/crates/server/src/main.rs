@@ -1,20 +1,22 @@
 use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
-    config::{CALLS_IN_FLIGHT_MAX, Config, DRAIN, LIVE_SESSIONS_MAX, SWEEP_EVERY},
+    config::{CALLS_IN_FLIGHT_MAX, Config, DRAIN, LIVE_SESSIONS_MAX},
     internal_router,
-    ledger::{database, ledger_ready, lifecycle},
-    listeners, now,
+    ledger::database,
+    listeners,
+    maintenance::Maintenance,
+    now,
     policy::Policy,
     public_router,
     telemetry::{self, Failure, LedgerOperation, report_events},
 };
-use ai_storage::Ledger;
+use ai_storage::{Ledger, LockClaim};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, time::MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 const HOUSEKEEPING_EVERY: Duration = Duration::from_secs(1);
@@ -54,11 +56,12 @@ async fn run() -> Result<(), &'static str> {
     )
     .await
     .map_err(|_| "database_unavailable")?;
-    if !database(LedgerOperation::AcquireLock, ledger.acquire_lock())
+    let claim = database(LedgerOperation::AcquireLock, ledger.acquire_lock())
         .await
-        .map_err(|_| "lock_unavailable")?
-    {
-        return Err("already_running");
+        .map_err(|_| "lock_unavailable")?;
+    match claim {
+        LockClaim::Kept | LockClaim::Taken => {}
+        LockClaim::HeldElsewhere => return Err("already_running"),
     }
     let sweep_start = Instant::now();
     report_events(
@@ -142,54 +145,15 @@ async fn run() -> Result<(), &'static str> {
             }
         }
     });
-    let maintenance_service = service.clone();
+    let mut maintenance = Maintenance::new(service.clone());
     let maintenance_stop = stop.clone();
     let maintenance = tokio::spawn(async move {
         let mut tick = tokio::time::interval(HOUSEKEEPING_EVERY);
-        let mut sweep = Instant::now();
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 _ = maintenance_stop.cancelled() => break,
-                _ = tick.tick() => {
-                    if sweep.elapsed() >= SWEEP_EVERY {
-                        sweep = Instant::now();
-                        let ready = ledger_ready(&maintenance_service.ledger).await;
-                        if !ready {
-                            let _ = database(
-                                LedgerOperation::AcquireLock,
-                                maintenance_service.ledger.acquire_lock(),
-                            ).await;
-                        }
-                        if ready || ledger_ready(&maintenance_service.ledger).await {
-                            let _lifecycle = match lifecycle(&maintenance_service).await {
-                                Ok(guard) => guard,
-                                Err(_) => continue,
-                            };
-                            let active = maintenance_service.active.lock()
-                                .unwrap_or_else(|error| error.into_inner())
-                                .iter().copied().collect::<Vec<_>>();
-                            let sweep_start = Instant::now();
-                            if let Ok(outcome) = database(
-                                LedgerOperation::Sweep,
-                                maintenance_service.ledger.sweep(&active, maintenance_service.now()),
-                            ).await {
-                                report_events(outcome.failures, sweep_start.elapsed());
-                            }
-                        }
-                    }
-                    let events_start = Instant::now();
-                    if let Ok(events) = database(
-                        LedgerOperation::DrainEvents,
-                        maintenance_service.ledger.drain_events(),
-                    ).await {
-                        for event in &events {
-                            if let ai_domain::LedgerEvent::SweepEnd { call_id, .. } = event {
-                                maintenance_service.results.remove(&call_id.to_string());
-                            }
-                        }
-                        report_events(events, events_start.elapsed());
-                    }
-                }
+                _ = tick.tick() => maintenance.run().await,
             }
         }
     });

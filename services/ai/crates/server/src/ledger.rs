@@ -64,13 +64,17 @@ pub async fn ledger_ready(ledger: &Ledger) -> bool {
         .await
         .unwrap_or(false);
     if !ready {
-        telemetry::report_failure(
-            LedgerOperation::Lock,
-            StaticCode::AccountingUnavailable.as_str(),
-            Some(Cause::LockNotHeld.as_str()),
-        );
+        report_lock_lost();
     }
     ready
+}
+
+pub fn report_lock_lost() {
+    telemetry::report_failure(
+        LedgerOperation::Lock,
+        StaticCode::AccountingUnavailable.as_str(),
+        Some(Cause::LockNotHeld.as_str()),
+    );
 }
 
 pub async fn prepare(service: &Service, identity: &Identity) -> Result<(), StaticCode> {

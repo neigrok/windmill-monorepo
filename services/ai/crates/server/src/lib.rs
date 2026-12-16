@@ -5,6 +5,7 @@ pub mod guards;
 pub mod ledger;
 pub mod listeners;
 pub mod live;
+pub mod maintenance;
 pub mod pass;
 pub mod pictures;
 pub mod policy;

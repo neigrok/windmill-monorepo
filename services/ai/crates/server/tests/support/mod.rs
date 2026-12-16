@@ -4,7 +4,7 @@ pub mod capture;
 
 use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{Service, config::Config, policy::Policy};
-use ai_storage::Ledger;
+use ai_storage::{Ledger, LockClaim};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::Value;
@@ -58,7 +58,7 @@ impl Database {
         let ledger = Ledger::connect(&self.url, policy.tiers.clone(), policy.prices.clone())
             .await
             .unwrap();
-        assert!(ledger.acquire_lock().await.unwrap());
+        assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
         ledger
     }
 
