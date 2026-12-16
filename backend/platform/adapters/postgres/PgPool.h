@@ -22,7 +22,7 @@ struct PgPoolExhausted : std::runtime_error {
 // Every Postgres connection this process opens comes from here, never more than `maxConnections`
 // alive at once. Borrow through PgLease, never by hand: a connection opened per unit of work
 // strands a TCP ephemeral port in TIME_WAIT. Connections open lazily, a returned one stays open for
-// the next borrower, and one that comes back broken is dropped.
+// the next borrower, and one that comes back broken, or that the server ended while it sat idle, is dropped.
 class PgPool {
 public:
   // The most connections this process holds. main.cpp sizes the pool as the smaller of this and its
