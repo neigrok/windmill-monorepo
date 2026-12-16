@@ -178,10 +178,11 @@ export class MicrophonePermission {
 }
 
 // The check a press runs (§4): who is signed in, the connection, Windmill One and the allowance read together, and the microphone's
-// standing where the browser tells it; and whether the person has turned Talk on (`aiServices`, platform/ai-services). Nil when a take may open, else the first row that holds. A press made while another's check
+// standing where the browser tells it. Nil when a take may open, else the first row that holds. A press made while another's check
 // runs waits for that check's answer: one set of reads, one event, which names how the first press opened. What both reads found for
 // the account is kept as its standing, which decides whether its next press opens quick (D-7). A check no press waits on any longer
-// stops at its next step and tells, keeps and reads nothing more.
+// stops at its next step and tells, keeps and reads nothing more. Whether the person has turned Talk on is asked of the page's
+// answers (`aiServices`, platform/ai-services) after the check, and a quick open needs it too.
 export class TalkAccess {
   // `session()` answers who is signed in and whether the server refused that session, or null signed out; `permission` the browser's
   // word on the microphone; `standing` where this browser keeps the last check's standing; `aiServices` the page's answers to whether

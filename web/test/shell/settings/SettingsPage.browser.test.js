@@ -27,6 +27,10 @@ window.mount = () => createRoot(document.getElementById('root')).render(React.cr
 window.entryReady = true;
 `;
 const auth = `
+import { aiServicesOf } from '/src/platform/ai-services/aiServices.js';
+import { API_BASE } from '/src/shell/apiBase.js';
+// The account as the provider settles it, which the page's answers to the AI services follow.
+aiServicesOf(API_BASE).signedInAs('account-A');
 const auth = {
   status: 'signed-in', user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, roomChanging: false,
   refresh: async () => {},
@@ -110,12 +114,15 @@ const FREE = { windmillOne: false, environment: 'production', allowlisted: false
 // 400; `lapsed` writes answer 401. `unread` names the lists it answers 500 to until the test takes them out (`keys`).
 // `slow` holds every account read that many milliseconds, so the sections draw late. `methods` is what `/v1/me` says of
 // how the account signs in, and `subscription` what `/v1/subscription` answers. Each write it takes is in `writes`, and each
-// request of the allowance's doors in `ai`.
+// request of the allowance's doors in `ai`. `answers` is what the account answered to Coach, Talk and Echoes using an AI
+// service: Coach on, Talk off, Echoes never asked.
 function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0, methods = [{ kind: 'email', email: 'sam@example.com' }], subscription = FREE } = {}) {
   const now = Date.now();
   const state = {
     writes: [],
     ai: [],
+    answers: { coach: { answer: 'on', answeredAt: 1797000000000 }, talk: { answer: 'off', answeredAt: 1797000000000 },
+      echoes: { answer: 'unasked', answeredAt: null } },
     grants: [
       { clientId: 'client-claude', name: 'Claude', scope: 'roadmap:read roadmap:write gym:read', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 120 * MINUTE },
       { clientId: 'client-cursor', name: 'Cursor', scope: '', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 3 * 1440 * MINUTE },
@@ -154,6 +161,13 @@ function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0,
       return answer(route, 200, { tier: 'free', period: 'calendar_month_utc', limit: '0.5', used: '0.18', reserved: '0', remaining: '0.32',
         resetsAt: Date.UTC(2027, 0, 1), budgetResetsAt: null, code: 'ok',
         capabilities: { text: { large: 'large', medium: 'medium', small: 'small' }, transcription: false } });
+    }
+    if (read === 'GET /v1/me/ai-services') return answer(route, 200, state.answers);
+    if (request.method() === 'PUT' && pathname.startsWith('/v1/me/ai-services/')) {
+      return write(route, 'ai-services', () => {
+        state.answers = { ...state.answers, [pathname.split('/').at(-1)]: request.postDataJSON() };
+        return answer(route, 200, state.answers);
+      });
     }
     if (read === 'GET /v1/oauth/grants') return answer(route, 200, { grants: state.grants });
     if (read === 'GET /v1/mcp-keys') return unread.includes('keys') ? answer(route, 500, { error: 'Request failed' }) : answer(route, 200, { keys: state.keys });
@@ -229,7 +243,7 @@ test('the page reads top to bottom as the boards draw it: the rail\'s sections i
   assert.deepEqual((await page.locator('.wm-settings-section-head').allInnerTexts()).map(lines), [
     'Account\nWho you are here and how you sign in.',
     'Stand-in\nA product stand-in.',
-    'AI & connections\nYour AI allowance and the tools that reach your account.',
+    'AI & connections\nYour AI allowance, the AI services Coach, Talk and Echoes use, and the tools that reach your account.',
     'Danger\nClosing your account. Export what you want first.',
   ]);
   assert.deepEqual(await page.locator('#account .wm-settings-row').allInnerTexts(), [
@@ -245,7 +259,13 @@ test('the page reads top to bottom as the boards draw it: the rail\'s sections i
     { read: 'POST /v1/ai/passes', use: { client: 'web', use: 'gym.coach', version: 1 } },
     { read: 'GET /v1/allowance', authorization: 'Bearer played-pass' },
   ]);
-  assert.deepEqual(await page.locator('#ai h3').allInnerTexts(), ['Connected tools\n2', 'API keys\n2']);
+  assert.deepEqual(await page.locator('#ai h3').allInnerTexts(), ['AI services', 'Connected tools\n2', 'API keys\n2']);
+  await page.getByRole('switch', { name: 'Coach', exact: true }).and(page.locator(':checked')).waitFor({ state: 'attached' });
+  assert.deepEqual(await page.locator('#ai li:has([role="switch"])').evaluateAll((rows) => rows.map((row) => `${row.innerText} · ${row.querySelector('[role="switch"]').checked ? 'on' : 'off'}`)), [
+    'Coach\nChats and photos, with the roadmap, log or notes they’re about · on',
+    'Talk\nYour voice, as you speak · off',
+    'Echoes\nJournal pages, after you save · off',
+  ]);
   assert.deepEqual(await rowOf(page, 'Claude').innerText(), 'Claude\nroadmaps: read, write · training log: read · Used 2h ago\nRevoke');
   assert.deepEqual(await rowOf(page, 'Build server').locator('.wm-settings-description').innerText(), 'Roadmaps and training log, through MCP · Created '
     + await page.evaluate(() => new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(Date.now() - 5 * 86400000)) + ' · Never used');
@@ -329,6 +349,20 @@ test('saving the name says Saved in its row, or why not, and tells profile_save,
     await rowOf(page, 'Name').getByText(line, { exact: true }).waitFor();
     assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['profile'], events: [{ name: 'profile_save', props: { outcome } }] });
   }
+});
+
+test('a switch in AI services turns its feature on for the account at once and tells it, never what the feature holds', async (t) => {
+  const server = account();
+  const page = await settings(t, server);
+  const talk = page.getByRole('switch', { name: 'Talk', exact: true });
+  await page.getByRole('switch', { name: 'Coach', exact: true }).and(page.locator(':checked')).waitFor({ state: 'attached' });
+
+  const written = page.waitForResponse((response) => new URL(response.url()).pathname === '/v1/me/ai-services/talk');
+  await talk.locator('xpath=..').click();
+  await written;
+  assert.deepEqual({ checked: await talk.isChecked(), writes: server.state.writes, talk: server.state.answers.talk.answer, events: await events(page) }, {
+    checked: true, writes: ['ai-services'], talk: 'on', events: [{ name: 'ai_consent_changed', props: { feature: 'talk', to: 'on', where: 'settings' } }],
+  });
 });
 
 test('Appearance sets the device\'s look from its row, the account menu\'s store, and tells which', async (t) => {

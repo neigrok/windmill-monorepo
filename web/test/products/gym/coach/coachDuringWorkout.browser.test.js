@@ -205,6 +205,11 @@ async function visit(t, phone, { hash = '#/gym/workout', width = 1440, height = 
     const path = new URL(request.url()).pathname;
     const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (path === '/v1/me') return json(200, { user: { id: 'A', name: 'Ann' } });
+    // The account turned Coach on before, so a question goes with no ask (Settings › AI services).
+    if (path === '/v1/me/ai-services') {
+      return json(200, { coach: { answer: 'on', answeredAt: 1797000000000 }, talk: { answer: 'unasked', answeredAt: null },
+        echoes: { answer: 'unasked', answeredAt: null } });
+    }
     if (path === '/v1/sync/hello') {
       const answered = hello({ state: phone.world.server, registry, account: 'A', serverTime: Date.now() });
       return json(answered.status, answered.body);
