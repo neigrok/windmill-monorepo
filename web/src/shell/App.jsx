@@ -10,8 +10,7 @@ import { ProductSessions } from './ProductSessions.jsx';
 import { PageFrame } from './PageFrame.jsx';
 import { navigate, readNavigation, subscribeNavigation, replaceLocation } from './navigation.js';
 import { arrivedPage } from './arrival.jsx';
-import { API_BASE } from './apiBase.js';
-import { aiServicesOf } from '../platform/ai-services/aiServices.js';
+import { AiServiceAskHost } from './ai-services/AiServiceAskHost.jsx';
 
 const Showcase = lazy(() => import('../showcase/Showcase.jsx'));
 const AuthLanding = lazy(() => import('./auth/AuthLanding.jsx').then((m) => ({ default: m.AuthLanding })));
@@ -21,7 +20,6 @@ const SettingsPage = lazy(() => import('./settings/SettingsPage.jsx').then((m) =
 const importShell = () => import('./chrome/Shell.jsx').then((m) => ({ default: m.Shell }));
 const Shell = lazy(importShell);
 const importProductLanding = () => import('./marketing/ProductLanding.jsx');
-const AiServiceAsk = lazy(() => import('./ai-services/AiServiceAsk.jsx').then((m) => ({ default: m.AiServiceAsk })));
 
 // Each product's landing: the shell's page, drawn from the words and pictures the product supplies.
 const LANDINGS = new Map(PRODUCTS.map((product) => [product.id, lazy(() => Promise.all([importProductLanding(), product.landing.page()])
@@ -217,15 +215,6 @@ function AppRoutes() {
 function AppSession() {
   const { dataScope } = useAuth();
   return <Suspense fallback={<RouteFallback />}><ProductSessions products={PRODUCTS} dataScope={dataScope}><AppRoutes /></ProductSessions></Suspense>;
-}
-
-// The ask a use raised before Coach, Talk or Echoes uses an AI service, over whichever page raised it: one at a time, its
-// dialog loaded when the first one stands.
-function AiServiceAskHost() {
-  const services = aiServicesOf(API_BASE);
-  const { asking } = React.useSyncExternalStore(services.subscribe, services.getSnapshot, services.getSnapshot);
-  if (asking === null) return null;
-  return <Suspense fallback={null}><AiServiceAsk key={asking.feature} ask={asking} onAnswer={(choice) => services.answer(choice)} /></Suspense>;
 }
 
 export default function App({ replicas }) {

@@ -335,6 +335,7 @@ function Notice({ snapshot, onRetry }) {
 // busy, said above the field, and stays in it. Over a workout the field is the board's filled one with a quiet Send (WD7.1).
 function Composer({ turns, snapshot, threadId, resend, onOpened }) {
   const form = useContext(CoachForm);
+  const field = useRef(null);
   const picker = useRef(null);
   const [picture, setPicture] = useState(null);
   const [preparing, setPreparing] = useState(false);
@@ -348,7 +349,12 @@ function Composer({ turns, snapshot, threadId, resend, onOpened }) {
     const sent = picture;
     setPicture(null);
     const turn = await turns.send({ question: draft.trim(), picture: sent, thread: threadId ? new Id(threadId, CoachThread) : null });
-    if (!turn) { setPicture(sent); return; }
+    if (!turn) {
+      // A question refused or put off stays in the field, which takes the focus back from Send or the ask's dialog.
+      setPicture(sent);
+      field.current?.focus();
+      return;
+    }
     if (!threadId) onOpened(turn.thread.record);
   };
   resend.current = send;
@@ -373,7 +379,7 @@ function Composer({ turns, snapshot, threadId, resend, onOpened }) {
         }} />
       <button type="button" className="gym-coach-add-photo" aria-label={t('gym.coach.photo.add')} disabled={closed || preparing || Boolean(picture)}
         onClick={() => picker.current?.click()}><ImagePlus size={20} aria-hidden="true" /></button>
-      <textarea className="gym-coach-input" value={draft} rows={1} placeholder={t('gym.coach.placeholder')} aria-label={t('gym.coach.placeholder')}
+      <textarea ref={field} className="gym-coach-input" value={draft} rows={1} placeholder={t('gym.coach.placeholder')} aria-label={t('gym.coach.placeholder')}
         disabled={closed} onChange={(event) => turns?.setDraft(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing) { event.preventDefault(); send(); }

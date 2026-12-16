@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { called, coachOver, committed, done, messageOf, openRoom, sailing, settle, until } from './coachRig.js';
 
-const { installationOf } = await import('../../../../src/platform/ai/installation.js');
+const { Installation, installationOf } = await import('../../../../src/platform/ai/installation.js');
+const { AiServices } = await import('../../../../src/platform/ai-services/aiServices.js');
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
 const { API_BASE } = await import('../../../../src/shell/apiBase.js');
 const { coachRowsToForget, coachSeatWillChange, coachSignOutBegins, roadmapCoachOf } = await import('../../../../src/products/roadmap/coach/roadmapCoach.js');
@@ -461,6 +462,51 @@ test('the page\'s Coach tells its AI transport the seat that asks: signed out th
   ] });
   const { a } = await sailing(t);
   assert.equal(roadmapCoachOf(a.engine).ai.client.transport.installation, installationOf(API_BASE).credential);
+});
+
+test('signed out, a question to a Coach that is not on asks first, and nothing leaves the browser, the installation\'s issue included, until the person turns Coach on', async (t) => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true, locks: { request: (name, options, body) => body({ name }) } } });
+  const fetched = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    asked.push(new URL(url, 'http://windmill.test').pathname);
+    return new Response(null, { status: 404 });
+  };
+  t.after(() => {
+    globalThis.fetch = fetched;
+    if (had) Object.defineProperty(globalThis, 'navigator', had); else delete globalThis.navigator;
+  });
+  const { a, tree } = await sailing(t, { anonymous: true });
+  const room = await openRoom(t, a, tree);
+
+  const answers = new Map();
+  const aiServices = new AiServices({ door: { read: async () => assert.fail('signed out, no account is read') }, events: null,
+    storage: { getItem: (key) => answers.get(key) ?? null, setItem: (key, value) => answers.set(key, value) }, clock: () => 1797000000000,
+    track() {}, report: (...args) => assert.fail(`reported ${args}`) });
+  aiServices.signedInAs(null);
+  const credentials = new Map();
+  const installation = new Installation({ storage: { getItem: (key) => credentials.get(key) ?? null, setItem: (key, value) => credentials.set(key, value),
+    removeItem: (key) => credentials.delete(key) }, locks: null, telemetry: { failure() {} } });
+  const coach = roadmapCoachOf(a.engine, { installation: installation.credential, aiServices });
+  coach.enterRoom(room);
+  coach.setDraft('Where do I start?');
+
+  const putOff = coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  await until(() => aiServices.getSnapshot().asking !== null, 'the ask');
+  aiServices.answer('not_now');
+  assert.equal(await putOff, null);
+  const before = { asked: [...asked], draft: coach.getSnapshot().draft, refusal: coach.getSnapshot().refusal, messages: a.drawn(CoachMessage).length };
+
+  const sent = coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  await until(() => aiServices.getSnapshot().asking !== null, 'the second ask');
+  aiServices.answer('turn_on');
+  await sent;
+  await settle(coach);
+  assert.deepEqual({ before, after: asked }, {
+    before: { asked: [], draft: 'Where do I start?', refusal: null, messages: 0 },
+    after: ['/v1/ai/installations'],
+  });
 });
 
 test('a conversation a turn of this browser still answers is busy in every tab, while another tab asks in another conversation; signed out with no credential to ask with, the question comes back in the sign-in state, which stands while the pass door answers so', async (t) => {

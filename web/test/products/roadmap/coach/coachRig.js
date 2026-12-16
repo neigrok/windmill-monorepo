@@ -50,8 +50,8 @@ export async function openRoom(t, a, treeId, { owner = true } = {}) {
   return { treeId, owner, reading, session: () => handles.sessionRef.current, held: () => [], marks: () => null, activity: (row, options) => rows.push([row, options]), rows };
 }
 
-// The page's Coach over the phone's engine, with what it tells and reports kept. It holds the locks of a browser of its
-// own unless `runtime` names a tab of one several pages share.
+// The page's Coach over the phone's engine, with what it tells and reports kept, Coach turned on. It holds the locks of a
+// browser of its own unless `runtime` names a tab of one several pages share.
 export function coachOver(a, ai, options = {}) {
   const told = { events: [], reports: [] };
   const profile = new RoadmapProfile();
@@ -59,7 +59,8 @@ export function coachOver(a, ai, options = {}) {
   let coach = null;
   const telemetry = new RoadmapTurnTelemetry({ catalog: profile.catalog, outcomes: Object.keys(profile.words.refusals), truncated: () => coach.host.lastEnd?.truncated === true,
     event: track, capture: (...args) => told.reports.push(args) });
-  coach = new RoadmapCoach({ engine: a.engine, ai, runtime: browserLocks().tab('page'), profile, telemetry, online: () => true, now: () => 0, textEvery: 0,
+  coach = new RoadmapCoach({ engine: a.engine, ai, aiServices: { ask: async () => true }, runtime: browserLocks().tab('page'), profile, telemetry,
+    online: () => true, now: () => 0, textEvery: 0,
     timers: quietTimers, track, ...options });
   return { coach, told, profile };
 }

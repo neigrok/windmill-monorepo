@@ -81,6 +81,7 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
       ...(chat.thread === null ? { about: { treeId: coach.treeId, stepId: stepOfChat } } : { thread: new Id(chat.thread, CoachThread) }) });
     if (turn === null) setPicture(sent);
     else if (chat.thread === null) coach.show(turn.thread.record);
+    return turn;
   };
 
   const step = {
@@ -258,7 +259,8 @@ function Notice({ snapshot, elsewhere, photoFault, signedIn, onRetry, onSignIn }
 
 // The field (07.1, 08.1): attach one picture, ask with Enter and break a line with Shift-Enter, Stop in Send's place
 // while this conversation's turn runs here, with the turn's step line in the field's. The Enter that commits an input
-// method's composition asks nothing. The draft is the page's Coach's.
+// method's composition asks nothing. The draft is the page's Coach's. A question refused or put off stays in the field,
+// which takes the focus back from Send or the ask's dialog.
 function Composer({ coach, snapshot, picture, running, closed, placeholder, onAsk, onPicture, onPhotoFault }) {
   const { turns, frame } = coach;
   const field = useRef(null);
@@ -272,6 +274,10 @@ function Composer({ coach, snapshot, picture, running, closed, placeholder, onAs
     field.current.style.height = 'auto';
     field.current.style.height = `${field.current.scrollHeight}px`;
   }, [draft, placeholder]);
+
+  const askHere = async (question) => {
+    if (await onAsk(question) === null) field.current?.focus({ preventScroll: true });
+  };
 
   const attach = async (event) => {
     const file = event.target.files?.[0];
@@ -292,7 +298,7 @@ function Composer({ coach, snapshot, picture, running, closed, placeholder, onAs
   };
 
   return (
-    <form className="st-coach-composer" onSubmit={(event) => { event.preventDefault(); onAsk(draft.trim()); }}>
+    <form className="st-coach-composer" onSubmit={(event) => { event.preventDefault(); askHere(draft.trim()); }}>
       <div className={`st-coach-field${closed ? ' is-closed' : ''}`}>
         {picture && (
           <div className="st-coach-draft-picture">
@@ -312,7 +318,7 @@ function Composer({ coach, snapshot, picture, running, closed, placeholder, onAs
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
-            if (!running) onAsk(draft.trim());
+            if (!running) askHere(draft.trim());
           }} />
         {running
           ? <button type="button" className="st-coach-send" aria-label={t('roadmap.coach.stop')} disabled={snapshot.stopping} onClick={() => turns.stop()}>
