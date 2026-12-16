@@ -153,9 +153,25 @@ share address is claimed; the gallery's own address, `/#/browse`, matches no com
   running.
 - The address Share hands out (§7.4) is the roadmap's share address of the same cases, `/t/<id>`
   on the site.
+- SwiftUI hands a claimed address to the scene's `onOpenURL` as a URL, never as a browsing
+  activity, so the app takes every URL at that one door, the Live Activity's `windmill://workout`
+  and a roadmap's address alike (seen on the simulator against the site's file, 2026-12-16).
+- No link is dropped. One that comes while the app cannot follow it waits and is followed as soon
+  as it can: while the account is changing or a sign-in's arrival (02c) is on screen, and until the
+  person's list has arrived or no connection can bring it. A later link takes the place of one
+  still waiting.
+- What stands in front gives way as its own Close or Cancel would close it, natively as a link
+  the system hands an app does: Where to start?, the shell's sheet, the buy sheet and the room the
+  person was in; in the Roadmap room the cover, the stack back to the Board (a note saved as it
+  leaves), a delete question and every sheet the room raised. The step form or the Guide holding
+  the person's words asks *Discard draft?* as its Cancel does and stays until they answer, the link
+  opening beneath it.
+- The person's own roadmap opens and the link lands once the room shows it: on the page of the
+  step it names, or on its Board where the roadmap holds no such step.
 - Apple's fetch of the file passes the site's edge: its CDN serves the site's file. The App ID
   carries Associated Domains, which the release's automatic signing turns on with no step in
-  Apple's portal. Not known until it is tried on a device: that iOS hands a tapped link to the app.
+  Apple's portal. Seen on the owner's phone and on the simulator: iOS hands a tapped link to the
+  app (2026-12-16).
 
 ## §5 The Graph
 
@@ -334,8 +350,9 @@ step page and the step form, and a sheet for its answers.
   attach, change and detach; a guide read and edited; a fork; a change that met one made elsewhere,
   and one that could not land, with its rule or code; the list of what could not land opened,
   copied from and discarded from; roadmap's answer to the sign-in and sign-out questions; a link
-  opened, by kind of address and whether the roadmap was the person's; the Graph opened, with the
-  step count as a bucket.
+  opened, by kind of address and whether the roadmap was the person's, and for their own where it
+  landed (its step, its Board for a step it does not hold, or nowhere for a roadmap gone); the
+  Graph opened, with the step count as a bucket.
 - **Events of making, sharing and Activity**, under the same rule: New Roadmap opened; a creation
   by its door (blank, a copied plan, a file), with its step count as a bucket; a plan read back, by its source, and cleared; Paste Steps
   read back, added with the count as a bucket, cancelled and undone; Share opened, its switch

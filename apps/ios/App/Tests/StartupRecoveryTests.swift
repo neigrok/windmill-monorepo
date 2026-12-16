@@ -89,7 +89,7 @@ import Synchronization
     let start = Task { await model.start() }
     try await waiting(transport)
     if close {
-      model.cancelAuthentication(); model.sheet = nil
+      model.closeSheet()
       await start.value
       #expect(model.signInDeferred && !model.editorReadOnly && !model.accountTransition)
       #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == identity.account)

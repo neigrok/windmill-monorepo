@@ -33,11 +33,12 @@ struct ClaimedLink: Equatable {
 
 // What a roadmap's link does to the person's own room (Roadmap on iOS §4), the owner's collaborator
 // (`RoadmapModel.Role.owner`). A link is followed once the room has read the phone's copy and the person's list has
-// arrived, or no connection can bring it, so the list can say whose the roadmap is. Their own roadmap opens in the room, on
-// its Board or with the page of the step the address names, and a subtree of theirs on the roadmap it stands in; anyone
-// else's raises a cover, closing the one that stands, which stays where it shows that same roadmap; and an address that
-// names no roadmap opens All Roadmaps. A fork's copy opens with its band once the room's list holds it, and closes the
-// cover that forked it.
+// arrived, or no connection can bring it, so the list can say whose the roadmap is; a later link takes the place of one
+// still waiting or still opening. What the room raised gives way first (`sendSheetsAway`). Their own roadmap opens in
+// the room, a subtree of theirs on the roadmap it stands in, and the link lands once the room shows that roadmap: on the
+// page of the step it names, or on its Board where the roadmap holds no such step. Anyone else's raises a cover, closing
+// the one that stands, which stays where it shows that same roadmap; and an address that names no roadmap opens All
+// Roadmaps. A fork's copy opens with its band once the room's list holds it, and closes the cover that forked it.
 @Observable @MainActor
 final class RoadmapLinks {
   let sources: RoadmapCover.Sources
@@ -45,6 +46,8 @@ final class RoadmapLinks {
   var cover: RoadmapCover?
   // The link waiting to be followed, and whether it is told: one a cover follows again after a sign-in was told already.
   @ObservationIgnored var pending: (link: ClaimedLink, tells: Bool)?
+  // The link followed to the person's own roadmap, until the room shows the roadmap it opens, the root it stands in.
+  @ObservationIgnored var opening: (link: ClaimedLink, root: String, tells: Bool)?
   // The copy a fork made, which the room opens with the band once its list holds it; let go once another roadmap opens.
   @ObservationIgnored var forkArriving: String?
 
@@ -60,18 +63,20 @@ final class RoadmapLinks {
   func followPending(in room: RoadmapModel) {
     guard let (link, tells) = pending, room.listArrived else { return }
     pending = nil
-    let target = link.address.map { $0.step == nil ? "roadmap" : "step" } ?? "none"
+    opening = nil
+    room.sendSheetsAway()
+
     guard let address = link.address else {
-      if tells { room.telemetry.event("roadmap_link_opened", properties: ["address": link.form.rawValue, "target": target]) }
+      if tells { room.telemetry.event("roadmap_link_opened", properties: ["address": link.form.rawValue, "target": "none"]) }
       cover?.close(.replaced)
       room.path = [.roadmaps]
       return
     }
-    let root = room.ownRoot(of: address.tree)
-    if tells {
-      room.telemetry.event("roadmap_link_opened", properties: ["address": link.form.rawValue, "target": target, "mine": root == nil ? "false" : "true"])
-    }
-    guard let root else {
+
+    guard let root = room.ownRoot(of: address.tree) else {
+      if tells {
+        room.telemetry.event("roadmap_link_opened", properties: ["address": link.form.rawValue, "target": address.target, "mine": "false"])
+      }
       if let cover, cover.address.tree.utf8.elementsEqual(address.tree.utf8) { return cover.followedAgain() }
       cover?.close(.replaced)
       let raised = RoadmapCover(link, over: room, links: self)
@@ -79,12 +84,34 @@ final class RoadmapLinks {
       raised.open()
       return
     }
+
     cover?.close(.replaced)
+    opening = (link, root, tells)
+    forkArriving = nil
     room.path = []
     room.arriving = nil
     room.phone.set(root, forKey: RoadmapModel.lastOpen)
     room.observe()
-    if let step = address.step, root.utf8.elementsEqual(address.tree.utf8), room.shown?.step(step) != nil { room.path = [.step(step, by: .link)] }
+  }
+
+  // The room showed a roadmap it read, where the link followed to the person's own roadmap lands, told with what it came
+  // to: the page of the step it names is pushed where the roadmap holds that step, its Board stays where it holds none or
+  // the link named a subtree's, and a link whose roadmap went before the room could show it lands nowhere.
+  func land(on open: RoadmapModel.OpenRoadmap, in room: RoadmapModel) {
+    guard let (link, root, tells) = opening, let address = link.address else { return }
+    opening = nil
+    let told = { (outcome: String) in
+      guard tells else { return }
+      room.telemetry.event("roadmap_link_opened",
+                           properties: ["address": link.form.rawValue, "target": address.target, "mine": "true", "outcome": outcome])
+    }
+
+    guard open.listed.id.utf8.elementsEqual(root.utf8) else { return told("unknown-roadmap") }
+    guard let step = address.step, address.tree.utf8.elementsEqual(root.utf8) else { return told("ok") }
+    guard let row = open.step(step) else { return told("unknown-step") }
+
+    told("ok")
+    room.path = [.step(row.id, by: .link)]
   }
 
   // A fork's copy, answered by the server: the room opens it once its list holds it.
@@ -101,6 +128,11 @@ final class RoadmapLinks {
     cover?.close(.forked)
     return true
   }
+}
+
+extension RoadmapAddress {
+  // What the address names, as a link's event tells it: a roadmap, or a step of one.
+  var target: String { step == nil ? "roadmap" : "step" }
 }
 
 extension RoadmapModel {

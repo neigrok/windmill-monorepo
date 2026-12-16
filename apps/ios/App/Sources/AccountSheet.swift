@@ -170,7 +170,7 @@ struct AccountSheet: View {
     ToolbarItem(placement: .cancellationAction) { backOrClose }
     ToolbarItem(placement: .confirmationAction) {
       if [.you, .adoption, .discardAdoption].contains(model.sheet) {
-        Button("Done") { model.cancelAuthentication(); model.choose("close", screen: "you"); model.sheet = nil }.tint(brand)
+        Button("Done") { model.choose("close", screen: "you"); model.closeSheet() }.tint(brand)
       } else if inputStep {
         Button("Close", role: .cancel, action: closeSignIn)
       }
@@ -184,7 +184,7 @@ struct AccountSheet: View {
       } else if model.sheet == .keep {
         Button("Close") { model.cancelAuthentication(); model.closeKeep() }
       } else if model.sheet == .roomSignIn {
-        Button("Close") { model.closeRoomSignIn() }
+        Button("Close") { model.closeSheet() }
       } else if compact {
         Button("Close") { model.cancelAuthentication(); model.closeAppleStep() }
       }

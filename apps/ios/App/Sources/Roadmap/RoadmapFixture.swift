@@ -36,11 +36,12 @@ import SyncStore
 // *Coastal navigation handbook* beside them and the link to another account's public *Reefing course* copied;
 // roadmap-nested-offline, the same with no connection for its requests (07.12a); roadmap-nested-signed-out, the same planted
 // on a phone never signed in (07.12b); roadmap-nested-done, the same with every step of *Learn to sail* done (07.4);
-// roadmap-nested-unattached, the same whose *Learn to sail* opens no roadmap yet (07.8 to 07.10); roadmap-nested-odd, the
-// variation whose Up next steps open a roadmap that loops back, one with no steps and one that cannot be found (07.5a to
-// 07.5d); roadmap-nested-subtree, the variation whose *Night passage* owns a subtree (07.11, 07.11b); and the boards of a
-// subtree opened from steps of two other roadmaps, roadmap-nested-many and its variations (14.1 to 14.13,
-// `plantManyPlaces`). Section 10's (`prepareSync`): roadmap-sync-offline, a step made with no connection (10.1);
+// roadmap-nested-unattached, the same whose *Learn to sail* opens no roadmap yet (07.8 to 07.10); roadmap-nested-link, the
+// same with You over the journal when *Read the wind*'s link to its page in *Learn to sail* is handed to the app (§4);
+// roadmap-nested-odd, the variation whose Up next steps open a roadmap that loops back, one with no steps and one that
+// cannot be found (07.5a to 07.5d); roadmap-nested-subtree, the variation whose *Night passage* owns a subtree (07.11,
+// 07.11b); and the boards of a subtree opened from steps of two other roadmaps, roadmap-nested-many and its variations
+// (14.1 to 14.13, `plantManyPlaces`). Section 10's (`prepareSync`): roadmap-sync-offline, a step made with no connection (10.1);
 // roadmap-sync-landed, one that lands following past a step deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a
 // step an edit brought back (10.4); and roadmap-sync-set-aside, two changes to a roadmap deleted elsewhere (10.5a to
 // 10.5c). A launch can also name where the Graph's measures go and past how many steps in view a pinch holds its
@@ -574,6 +575,14 @@ enum RoadmapFixture {
       guard let mine else { return }
       sharing.reader = mine
       try await model.signIn(server.identity(email: "roadmap-fixture@example.com"))
+      guard board == "roadmap-nested-link" else { return }
+      guard let read = sail.steps.first(where: { $0.key == "read" }),
+            let link = URL(string: "https://windmill.works/#/app/\(sail.tree.description)?step=\(read.id.description)") else {
+        throw AppFailure(message: "Read the wind has no link.")
+      }
+      model.openRoom(.journal)
+      model.openYou()
+      model.open(link)
     } catch {
       NSLog("Roadmap nested fixture failed: %@", String(describing: error))
       model.error = "The roadmap fixture could not be prepared."

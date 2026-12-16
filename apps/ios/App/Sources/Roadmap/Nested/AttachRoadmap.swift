@@ -474,7 +474,7 @@ struct ForkFirst: ViewModifier {
     }
     .onAppear { app?.roomSheetUp = true }
     .onDisappear { app?.roomSheetUp = false }
-    .sheet(isPresented: Binding(get: { app?.sheet != nil }, set: { if !$0 { app?.cancelAuthentication(); app?.sheet = nil } }),
+    .sheet(isPresented: Binding(get: { app?.sheet != nil }, set: { if !$0 { app?.closeSheet() } }),
            onDismiss: { app?.dismissSheet() }) { if let app { AccountSheet(model: app) } }
     .onChange(of: pasted?.signingIn) { _, asked in if asked == true { app?.signIn(for: .fork) } }
     .onChange(of: app?.sheet == nil) { _, closed in if closed { pasted?.signInEnded() } }

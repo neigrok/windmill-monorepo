@@ -41,7 +41,7 @@ struct RoadmapCoverScreen: View {
     // The shell's sign-in, which Fork and Sign In open signed out, stands over the cover while the room's waits.
     .onAppear { app.roomSheetUp = true }
     .onDisappear { app.roomSheetUp = false }
-    .sheet(isPresented: Binding(get: { app.sheet != nil }, set: { if !$0 { app.cancelAuthentication(); app.sheet = nil } }),
+    .sheet(isPresented: Binding(get: { app.sheet != nil }, set: { if !$0 { app.closeSheet() } }),
            onDismiss: { app.dismissSheet() }) { AccountSheet(model: app) }
     .onChange(of: cover.signingIn) { _, asked in
       if let asked { app.signIn(for: asked == .fork ? .fork : .link) }

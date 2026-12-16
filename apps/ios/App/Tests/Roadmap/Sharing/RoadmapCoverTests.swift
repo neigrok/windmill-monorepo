@@ -137,27 +137,109 @@ import SyncTesting
     #expect(phone.letGo == [ID<RoadmapEntry>(RecordID(other)).tree])
     #expect(told(telemetry, ["roadmap_cover"]).last == "roadmap_cover reason=replaced step=close")
     #expect(told(telemetry, ["roadmap_link_opened", "roadmap_board_step_open"]) == [
-      "roadmap_link_opened address=app mine=true target=step",
+      "roadmap_link_opened address=app mine=true outcome=ok target=step",
       "roadmap_board_step_open column=upNext door=link surface=document",
-      "roadmap_link_opened address=share mine=true target=roadmap",
+      "roadmap_link_opened address=share mine=true outcome=ok target=roadmap",
       "roadmap_link_opened address=share mine=false target=step",
       "roadmap_link_opened address=share mine=false target=roadmap",
       "roadmap_link_opened address=share target=none",
     ])
   }
 
-  @Test func aLinkThatComesBeforeTheFirstReadIsFollowedOnceTheRoomHasReadThePhonesCopy() async throws {
+  // A link handed before the room's first read waits for the person's list, then opens the roadmap it names, which is not
+  // the one the room opens on, with its step's page.
+  @Test func aLinkThatComesBeforeTheFirstReadOpensItsStepOnceTheRoomHasReadThePhonesCopy() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    _ = try RoadmapFixture.plantLearnToSail(runner, titled: "Reefing course")
+    engine.sync()
+    let wind = try #require(sail.steps.first { $0.key == "read" }?.id.description)
+
+    let model = room(engine, memory, phone: Phone(), sharing: Sharing(), telemetry: TelemetryRecorder())
+    let links = try #require(model.links)
+    links.follow(try link("/#/app/\(sail.tree)?step=\(wind)"), in: model)
+    #expect(links.pending != nil)
+
+    model.roomOpened()
+    await settle(engine, [model]) { links.pending == nil }
+    #expect(model.shown?.listed.title == "Learn to sail" && model.path == [.step(wind, by: .link)] && links.cover == nil)
+  }
+
+  // A link to another of the person's roadmaps, followed while a roadmap that just arrived in their list is still being
+  // read, waits for the room to show the roadmap it opens and lands on its step there, never on the roadmap the room
+  // showed before. A link whose step the roadmap does not hold opens its Board.
+  @Test func aLinkToAnotherOfThePersonsRoadmapsLandsOnItsStepOnceTheRoomShowsIt() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    let reefing = try RoadmapFixture.plantLearnToSail(runner, titled: "Reefing course")
+    engine.sync()
+    let wind = try #require(sail.steps.first { $0.key == "read" }?.id.description)
+
+    let telemetry = TelemetryRecorder()
+    let model = room(engine, memory, phone: Phone(), sharing: Sharing(), telemetry: telemetry)
+    let links = try #require(model.links)
+    model.roomOpened()
+    await settle(engine, [model]) { model.shown != nil }
+    #expect(model.shown?.listed.title == "Reefing course")
+
+    _ = try RoadmapFixture.plantLearnToSail(runner, titled: "Spanish B1")
+    await engine.settleViews()
+    model.observe()
+    links.follow(try link("/#/app/\(sail.tree)?step=\(wind)"), in: model)
+    #expect(model.shown?.listed.title == "Reefing course" && model.path == [])
+
+    await settle(engine, [model]) { !model.path.isEmpty }
+    #expect(model.shown?.listed.title == "Learn to sail" && model.path == [.step(wind, by: .link)])
+
+    links.follow(try link("/#/app/\(reefing.tree)?step=gone"), in: model)
+    #expect(model.shown?.listed.title == "Reefing course" && model.path == [])
+    #expect(told(telemetry, ["roadmap_link_opened", "roadmap_board_step_open"]) == [
+      "roadmap_link_opened address=app mine=true outcome=ok target=step",
+      "roadmap_board_step_open column=upNext door=link surface=document",
+      "roadmap_link_opened address=app mine=true outcome=unknown-step target=step",
+    ])
+  }
+
+  // A link followed sends away what the room raised, as each one's own Cancel or Close does: Share goes, and so does a form
+  // holding nothing of the person's, while a form holding their words asks before it lets them go and stays over the
+  // room until they answer; the link opens its step beneath it.
+  @Test func aLinkSendsAwayWhatTheRoomRaisedAndAFormHoldingWordsAsksFirst() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let sail = try RoadmapFixture.plantLearnToSail(runner)
     engine.sync()
-    let model = room(engine, memory, phone: Phone(), sharing: Sharing(), telemetry: TelemetryRecorder())
+    let wind = try #require(sail.steps.first { $0.key == "read" }?.id.description)
+    let tie = try #require(sail.steps.first { $0.key == "tie" }?.id.description)
+
+    let telemetry = TelemetryRecorder()
+    let model = room(engine, memory, phone: Phone(), sharing: Sharing(), telemetry: telemetry)
     let links = try #require(model.links)
-    links.follow(try link("/t/\(sail.tree)"), in: model)
-    #expect(links.pending != nil)
     model.roomOpened()
-    await settle(engine, [model]) { links.pending == nil }
-    #expect(model.shown?.listed.id == sail.tree.description && links.cover == nil)
+    await settle(engine, [model]) { model.shown != nil }
+
+    model.path = [.step(tie, by: .card)]
+    model.openShare()
+    links.follow(try link("/#/app/\(sail.tree)?step=\(wind)"), in: model)
+    #expect(model.share == nil && !model.raisesSheet && model.path == [.step(wind, by: .link)])
+
+    model.edit(try #require(model.shown?.page(of: tie)))
+    links.follow(try link("/#/app/\(sail.tree)"), in: model)
+    #expect(model.draft == nil && model.path == [])
+
+    model.edit(try #require(model.shown?.page(of: tie)))
+    model.draft?.name = "Tie a bowline twice"
+    links.follow(try link("/#/app/\(sail.tree)?step=\(wind)"), in: model)
+    #expect(model.draft?.name == "Tie a bowline twice" && model.draft?.asksDiscard == true)
+    #expect(model.path == [.step(wind, by: .link)])
+
+    #expect(told(telemetry, ["roadmap_verb", "roadmap_step_edit"]) == [
+      "roadmap_verb step=open verb=share",
+      "roadmap_step_edit door=page step=open",
+      "roadmap_step_edit door=page step=cancel",
+      "roadmap_step_edit door=page step=open",
+    ])
   }
 
   // A link is the site's only on the site's own origin: one of another host, scheme or port names no roadmap, whatever its

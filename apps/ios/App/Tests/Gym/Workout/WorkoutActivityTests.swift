@@ -316,7 +316,7 @@ import SyncTesting
     await #expect(throws: EngineError.unreachable) { try await runtime.gymEngine.signIn(account: identity.account, token: identity.token) }
 
     let app = try AppModel(runner: initial.runner, preferences: initial.preferences, runtime: runtime, telemetry: recorder)
-    if deferred { app.cancelAuthentication(); app.sheet = nil }
+    if deferred { app.closeSheet() }
     let workout = app.gym.workout, record = try #require(try workout.activityRecord())
     #expect(app.pendingSignIn != nil && app.signInDeferred == deferred && app.editorReadOnly == !deferred)
     #expect(!app.gym.accountTransition && app.gym.workoutHidden && !workout.isPresented)
@@ -575,7 +575,7 @@ import SyncTesting
     let original = workout.sets, stale = try #require(workout.activityOffer())
     try await local.signIn(server.identity(email: identity.email))
     #expect(local.pendingAdoptions.map(\.product) == ["gym"])
-    if deferred { local.cancelAuthentication(); local.sheet = nil }
+    if deferred { local.closeSheet() }
     connectivity.set(online: false)
     workout.reconcile()
     #expect(!local.gym.accountTransition && workout.canLog)

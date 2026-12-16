@@ -414,7 +414,7 @@ import Synchronization
     model.journal.type("A"); model.journal.save(); model.journal.done()
     #expect(model.journal.keepDue)
     model.signIn(for: .fork); #expect(model.sheet == .roomSignIn && model.signInFor == .fork)
-    model.closeRoomSignIn(); model.dismissSheet()
+    model.closeSheet(); model.dismissSheet()
     #expect(model.sheet == nil && model.signInFor == nil && model.journal.keepDue && !model.keepDismissed)
     #expect(!telemetry.entries.withLock { $0.contains { $0.name == "first_run_choice" && $0.properties["screen"] == "keep" } })
   }

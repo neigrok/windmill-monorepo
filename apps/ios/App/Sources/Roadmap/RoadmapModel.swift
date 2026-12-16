@@ -699,6 +699,25 @@ final class RoadmapModel {
       || rooms.contains { $0.pasting != nil || $0.draft != nil || $0.kinds != nil || $0.guide != nil || $0.exporting != nil }
   }
 
+  // A link followed (Roadmap on iOS §4): what the room raised goes as its own Cancel or Close sends it away, a delete
+  // question with it, so the step form or the Guide holding the person's words asks before it lets them go and stays
+  // until they answer. The cover is the link's to close or keep.
+  func sendSheetsAway() {
+    newRoadmap?.cancel()
+    share = nil
+    landed.listOpen = false
+    coach?.sheet = false
+    coach?.reviewing = nil
+    for room in rooms {
+      room.answer(delete: false)
+      room.pasting?.cancel()
+      room.draft?.cancel()
+      room.closeKinds()
+      if room.guide?.draft?.changed == true { room.guide?.cancel() } else { room.closeGuide() }
+      room.exported(nil)
+    }
+  }
+
   // The bar's subtitle: the roadmap's progress, and Offline joined to it while Windmill cannot be reached (10.1), the
   // one sign of it, since every change is written on the phone first.
   func subtitle(of open: OpenRoadmap) -> String {
@@ -806,6 +825,7 @@ final class RoadmapModel {
     }
     if !listed.id.utf8.elementsEqual(last.utf8) { phone.set(listed.id, forKey: Self.lastOpen) }
     present(open, in: (phone.dictionary(forKey: Self.lastLens)?[listed.id] as? String).flatMap { Lens(rawValue: $0) } ?? .board)
+    links?.land(on: open, in: self)
     if links?.arrived(listed.id) == true {
       path = []
       show(Band(forked: open.board.overall.total))
@@ -1143,6 +1163,7 @@ final class RoadmapModel {
     guard roadmaps.contains(where: { $0.id.utf8.elementsEqual(roadmap.utf8) }) else { return }
     arriving = nil
     links?.forkArriving = nil
+    links?.opening = nil
     phone.set(roadmap, forKey: Self.lastOpen)
     telemetry.event("roadmap_sheet", properties: ["step": "switch", "door": place.rawValue])
     observe()

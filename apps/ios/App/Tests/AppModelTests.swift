@@ -50,7 +50,7 @@ import SyncTesting
   @Test func adoptionCanBeDeferredWithoutDiscardingLocalWork() async throws {
     let (_, _, model, _) = try await twoRooms()
     let session = try #require(model.signInSession)
-    model.cancelAuthentication(); model.sheet = nil
+    model.closeSheet()
     #expect(!model.editorReadOnly && !model.gym.accountTransition && model.account == nil)
     model.journal.type("Written while sign-in is deferred"); model.journal.done()
     #expect(model.journal.document.body == "Written while sign-in is deferred" && !model.journal.dirty)
@@ -85,7 +85,7 @@ import SyncTesting
     let request = Task { await model.verifyCode() }
     model.authTask = request
     await transport.gate.untilWaiting()
-    model.cancelAuthentication(); model.sheet = nil
+    model.closeSheet()
     #expect(!model.editorReadOnly && model.signInDeferred)
     model.journal.type("Still local after cancel"); model.journal.done()
     await transport.gate.release(); await request.value
@@ -797,6 +797,37 @@ import SyncTesting
     #expect(model.account == nil)
     #expect(model.preferences.object(forKey: RoadmapModel.toldNotices) == nil)
     #expect(room.landed.remembered.isEmpty && !room.landed.listOpen && room.landed.told.isEmpty && room.landed.waiting.isEmpty)
+  }
+
+  // Roadmap on iOS §4: a roadmap's address the system hands the app while the account is changing waits for the change to
+  // end. Then You, standing over the journal, closes, the Roadmap room comes to the front, and the step's page opens on the
+  // roadmap the address names, not on the one the room last showed.
+  @Test func aRoadmapLinkWaitsOutAnAccountChangeThenClosesYouAndOpensItsStepInTheRoadmapRoom() async throws {
+    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    defer { model.gym.stop() }
+    try await model.signIn(server.identity(email: "roadmap-link@example.com"))
+    let runner = try #require(model.runtime).roadmapRunner
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    let reefing = try RoadmapFixture.plantLearnToSail(runner, titled: "Reefing course")
+    let wind = try #require(sail.steps.first { $0.key == "read" }?.id.description)
+    model.preferences.set(reefing.tree.description, forKey: RoadmapModel.lastOpen)
+
+    await model.runtime?.replicas.start()
+    let room = try #require(model.roadmap)
+    room.roomOpened()
+    for _ in 0..<800 where !room.listArrived || room.shown == nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(room.shown?.listed.title == "Reefing course")
+
+    model.switchRoom(.journal)
+    model.openYou()
+    model.accountTransition = true
+    model.open(try #require(URL(string: "https://windmill.works/#/app/\(sail.tree)?step=\(wind)")))
+    #expect(model.selectedRoom == .journal && model.sheet == .you && room.path == [])
+
+    model.accountTransition = false
+    for _ in 0..<100 where model.sheet != nil { await Task.yield() }
+    #expect(model.selectedRoom == .roadmap && model.sheet == nil && !model.welcome)
+    #expect(room.shown?.listed.title == "Learn to sail" && room.path == [.step(wind, by: .link)])
   }
 
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {
