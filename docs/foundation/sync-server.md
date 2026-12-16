@@ -749,8 +749,8 @@ so every commit passes through the hub.
 
 Engine.md §6.6 classifies every failure, and `StoreFault` carries that class from the adapter. The
 library implements §6.6 as written, with no retry of its own:
-- **Transient.** A connection failure, pool exhaustion, a gate or `lock_timeout` timeout, a
-  serialization failure, a deadlock or shutdown.
+- **Transient.** A connection failure, pool exhaustion, a database out of a shared resource, a gate or
+  `lock_timeout` timeout, a serialization failure, a deadlock or shutdown.
   - It rolls back, records nothing and stops the request.
   - The push answers the results so far with `retry {n, retryAfterMs: 1000}`.
   - Before the push takes its first intent, the bind included, it answers `503 unavailable` instead, and

@@ -29,6 +29,7 @@ pub enum TransientCause {
     LockTimeout(AdapterReport),
     Connection(AdapterReport),
     Pool(AdapterReport),
+    Resources(AdapterReport),
     Shutdown(AdapterReport),
     Contended { contended: Vec<AccountId> },
 }
@@ -167,6 +168,12 @@ impl fmt::Display for StoreFault {
             }
             Self::Transient(TransientCause::Pool(report)) => {
                 write!(formatter, "transient pool exhaustion ({report})")
+            }
+            Self::Transient(TransientCause::Resources(report)) => {
+                write!(
+                    formatter,
+                    "transient shortage of a shared resource ({report})"
+                )
             }
             Self::Transient(TransientCause::Shutdown(report)) => {
                 write!(formatter, "transient shutdown ({report})")

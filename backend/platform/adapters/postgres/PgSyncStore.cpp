@@ -188,7 +188,7 @@ FaultClass PgSyncStore::classify(const std::exception& error) const {
   if (dynamic_cast<const pqxx::broken_connection*>(&error) || dynamic_cast<const PgPoolExhausted*>(&error)) return FaultClass::transient;
   if (const auto* sql = dynamic_cast<const pqxx::sql_error*>(&error)) {
     const std::string state{sql->sqlstate()};
-    if (state == "40001" || state == "40P01" || state == "55P03" || state == "57P01") return FaultClass::transient;
+    if (state == "40001" || state == "40P01" || state == "55P03" || state == "57P01" || state.starts_with("53")) return FaultClass::transient;
   }
   return FaultClass::fault;
 }
