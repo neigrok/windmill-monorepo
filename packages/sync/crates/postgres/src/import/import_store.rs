@@ -56,9 +56,10 @@ impl ImportStore {
         }
         let registry = Arc::clone(write.registry());
         let epoch = write.meta().renew(&VisibilityRules::new(&registry)).await?;
+        let erased = write.erased_accounts().find_all().await?;
 
         let mut lines = ImportLines::new(input);
-        let mut checks = ImportChecks::new(&registry, self.server_now);
+        let mut checks = ImportChecks::new(&registry, self.server_now, erased);
         let mut slice = ImportSlice::new();
         while !checks.is_full()
             && let Some(line) = lines.read().map_err(ImportError::Input)?

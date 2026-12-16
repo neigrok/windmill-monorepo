@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+mod accounts;
 mod database;
 mod faults;
 mod feed;

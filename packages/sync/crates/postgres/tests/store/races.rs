@@ -18,8 +18,8 @@ async fn two_binds_of_one_new_replica_insert_it_once_neither_faults_and_the_last
         let john = AccountId::new("John Doe").unwrap();
         let seen_at = EpochMs::new(1_000).unwrap();
 
-        let mut first = store.write().await.unwrap();
-        let mut second = store.write().await.unwrap();
+        let mut first = store.maintain().await.unwrap();
+        let mut second = store.maintain().await.unwrap();
         let first_bound = first.replicas().bind(&replica, &john, seen_at).await.unwrap();
 
         let mut batch = Batch::new();
@@ -57,8 +57,8 @@ async fn two_lock_passes_creating_one_scope_insert_one_head_and_the_later_locks_
         let mut locks = ScopeLocks::new();
         locks.create(&writable(&created), LockMode::NoKeyUpdate);
 
-        let mut first = store.write().await.unwrap();
-        let mut second = store.write().await.unwrap();
+        let mut first = store.maintain().await.unwrap();
+        let mut second = store.maintain().await.unwrap();
         let first_locked = first.scopes().lock(&locks).await.unwrap();
 
         let written = created.clone().with_seq(Seq::new(1).unwrap());
@@ -120,7 +120,7 @@ async fn writers_locking_many_ids_in_opposite_orders_queue_rather_than_deadlock(
             async move {
                 let mut faults = Vec::new();
                 for _ in 0..15 {
-                    let mut write = store.write().await.unwrap();
+                    let mut write = store.maintain().await.unwrap();
                     let locked = write.rows().lock_ids(order).await;
                     let committed = write.commit(Batch::new()).await;
                     if let Err(fault) = locked.and(committed) {

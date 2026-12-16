@@ -70,20 +70,20 @@ impl Kept {
         batch.put_replica(Replica::new(*self.result.replica(), john, now));
         batch.put_result(StoredResult::new(self.result, digest, Some(answer), 0));
         batch.put_request(request);
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
     }
 
     // What a merge, a resend and a retried call each read.
     async fn read(&self, store: &PgStore) -> [String; 3] {
-        let mut merge = store.write().await.unwrap();
+        let mut merge = store.maintain().await.unwrap();
         let revision = merge.revisions().find(slice::from_ref(&self.revision)).await;
         merge.rollback().await.unwrap();
 
-        let mut resend = store.write().await.unwrap();
+        let mut resend = store.maintain().await.unwrap();
         let result = resend.results().find(&[self.result]).await;
         resend.rollback().await.unwrap();
 
-        let mut retry = store.write().await.unwrap();
+        let mut retry = store.maintain().await.unwrap();
         let request = retry.requests().lock(&self.request).await;
         retry.rollback().await.unwrap();
 

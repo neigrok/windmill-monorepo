@@ -5,7 +5,7 @@ use sqlx::query::Query;
 use sqlx::{PgConnection, Postgres, Row};
 use sync_core::clock::EpochMs;
 use sync_core::digest::RowHash;
-use sync_core::id::RequestId;
+use sync_core::id::{AccountId, RequestId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
@@ -15,7 +15,7 @@ use sync_server::ports::store::{
 };
 
 use crate::columns::Column;
-use crate::errors::store_fault;
+use crate::errors::{lock_fault, store_fault};
 
 // Server-origin calls by account and requestId, with their parts, in `sync.requests`.
 pub struct PgRequests<'t> {
@@ -153,6 +153,22 @@ impl RequestRepository for PgRequests<'_> {
             started.insert(request.key().clone(), request.since());
         }
         Ok(started)
+    }
+
+    async fn lock_owned(&mut self, account: &AccountId) -> Result<Vec<RequestKey>, StoreFault> {
+        let rows = sqlx::query(
+            "select account, request_id, started_at from sync.requests
+             where account = $1
+             order by account, request_id
+             for update",
+        )
+        .bind(account.as_str())
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(lock_fault)?;
+
+        let requests = rows.iter().map(KeyColumns::decode_dated);
+        requests.map(|request| Ok(request?.key().clone())).collect()
     }
 }
 

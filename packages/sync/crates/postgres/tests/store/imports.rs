@@ -3,13 +3,17 @@ use std::io::BufReader;
 use sqlx::{Executor, PgPool};
 use sync_core::clock::EpochMs;
 use sync_core::digest::{Digest, RowHash};
+use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::import::errors::ImportError;
 use sync_postgres::import::import_store::{ImportStore, Imported};
 use sync_postgres::store::PgStore;
-use sync_server::ports::store::{Batch, Store, WriteTransaction};
+use sync_server::errors::OpenError;
+use sync_server::ports::store::{
+    AccountRepository, Batch, ReadTransaction, Store, WriteTransaction,
+};
 
 use crate::database::with_store;
 
@@ -50,7 +54,7 @@ fn input(cards: u64, misdated: Option<u64>) -> String {
 // An import committed as its caller commits it.
 async fn import(store: &PgStore, input: &str) -> Result<Imported, ImportError> {
     let import = ImportStore::new(EpochMs::new(1_000_000).unwrap());
-    let write = store.write().await.unwrap();
+    let write = store.maintain().await.unwrap();
     let (write, imported) = import.run(write, &mut BufReader::new(input.as_bytes())).await?;
     write.commit(Batch::new()).await.unwrap();
     Ok(imported)
@@ -114,10 +118,10 @@ async fn an_import_keeps_another_and_a_service_out_until_it_is_committed() {
     with_store("two_imports", async |store, pool| {
         let input = input(1, None);
         let first = ImportStore::new(EpochMs::new(1_000_000).unwrap());
-        let write = store.write().await.unwrap();
+        let write = store.maintain().await.unwrap();
         let (write, _) = first.run(write, &mut BufReader::new(input.as_bytes())).await.unwrap();
 
-        let second = store.write().await.err().unwrap().to_string();
+        let second = store.maintain().await.err().unwrap().to_string();
         let service = ServiceClaim::new(&store).await.err().unwrap().to_string();
         assert_eq!(
             [second.as_str(), service.as_str()],
@@ -136,7 +140,7 @@ async fn an_import_keeps_another_and_a_service_out_until_it_is_committed() {
         assert_eq!(held[2..], ["accounts 1", "scopes 1", "visible rows 1"]);
 
         // A write under way shares the store, as the import's own transaction does.
-        let write = store.write().await.unwrap();
+        let write = store.maintain().await.unwrap();
         let beside_it = import(&store, &input).await.unwrap_err().to_string();
         write.rollback().await.unwrap();
         let after_it = import(&store, &input).await.unwrap_err().to_string();
@@ -147,6 +151,43 @@ async fn an_import_keeps_another_and_a_service_out_until_it_is_committed() {
                 "the store holds a scope; an import fills one that holds none"
             ]
         );
+    })
+    .await;
+}
+
+// An erasure that came before the import, of an account the import's source still holds: the import is
+// refused, naming the account's line, and writes nothing, so the account stays erased and nothing of it
+// comes back beside its mark. Its operator copies again from a source taken after the erasure.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_import_of_an_account_the_store_erased_is_refused_and_writes_nothing() {
+    with_store("import_erased", async |store, pool| {
+        pool.execute("insert into sync.meta (epoch) values ('ep-1')").await.unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+
+        let mut erasure = store.maintain().await.unwrap();
+        erasure.accounts().lock(&john).await.unwrap();
+        let mut batch = Batch::new();
+        batch.erase_account(john.clone());
+        erasure.commit(batch).await.unwrap();
+
+        let refused = import(&store, &input(3, None)).await.unwrap_err().to_string();
+        let opened = match store.write(&john).await {
+            Ok(_) => "opens".to_string(),
+            Err(OpenError::Erased) => "refused as erased".to_string(),
+            Err(OpenError::Store(fault)) => fault.to_string(),
+        };
+        let is_erased = store.read().await.unwrap().is_erased(&john).await.unwrap();
+
+        assert_eq!(
+            refused,
+            "the import has 1 faults\nline 1: account John Doe is erased in this store"
+        );
+        assert_eq!(
+            held(&pool).await,
+            ["ep-1", "{}", "accounts 0", "scopes 0", "visible rows 0"]
+        );
+        assert_eq!((opened.as_str(), is_erased), ("refused as erased", true));
     })
     .await;
 }

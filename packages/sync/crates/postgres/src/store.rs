@@ -1,14 +1,15 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Duration;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Row as _, Transaction};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::AccountMark;
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, TypeId};
-use sync_core::limits::{ByteCount, LOCK_TIMEOUT, STATEMENT_TIMEOUT};
+use sync_core::limits::{ByteCount, LOCK_TIMEOUT, STATEMENT_TIMEOUT, SWEEP_TIMEOUT};
 use sync_core::row::Row;
 use sync_core::seq::Seq;
-use sync_server::errors::StoreFault;
+use sync_server::errors::{OpenError, StoreFault};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
     Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, MetaRepository, ReadTransaction,
@@ -17,7 +18,8 @@ use sync_server::ports::store::{
 
 use crate::accounts::PgAccounts;
 use crate::claims::PgClaims;
-use crate::errors::store_fault;
+use crate::erased_accounts::PgErasedAccounts;
+use crate::errors::{open_error, store_fault};
 use crate::meta::PgMeta;
 use crate::replicas::PgReplicas;
 use crate::requests::PgRequests;
@@ -62,14 +64,39 @@ impl Store for PgStore {
     }
 
     // A write locks under read committed. It waits for one holder at most LOCK_TIMEOUT, and for one after
-    // another at most STATEMENT_TIMEOUT, and shares the store with the services: all in its BEGIN's query.
-    async fn write(&self) -> Result<PgWrite, StoreFault> {
+    // another at most STATEMENT_TIMEOUT, shares the store with the services, then shares its account, and
+    // is refused if the account is erased: all in its BEGIN's query. The refusal is a statement of its own,
+    // whose snapshot is taken once the account's lock is held: within the lock's statement, a snapshot taken
+    // before its wait would miss the mark of the erasure it waited for. The mark is decoded from hex, which
+    // reads the same whatever `standard_conforming_strings` says.
+    async fn write(&self, account: &AccountId) -> Result<PgWrite, OpenError> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
         let statement_timeout = STATEMENT_TIMEOUT.as_millis();
         let share = PgClaims::SHARE_FOR_WRITE;
+        let mark = AccountMark::new(account);
+        let account_key = mark.lock_key();
+        let account_mark = mark.to_string();
         let begin = format!(
             "begin isolation level read committed; set local lock_timeout = {lock_timeout};
-             set local statement_timeout = {statement_timeout}; {share}"
+             set local statement_timeout = {statement_timeout}; {share};
+             select pg_advisory_xact_lock_shared({account_key});
+             select sync.refuse_erased(decode('{account_mark}', 'hex'))"
+        );
+
+        let transaction = self.pool.begin_with(AssertSqlSafe(begin)).await.map_err(open_error)?;
+        Ok(PgWrite::new(transaction, Arc::clone(&self.registry)))
+    }
+
+    // A write of no account's locks as another does, and shares the store with the services. Each statement,
+    // and each silence between two, may take SWEEP_TIMEOUT, past which the server ends the session undone.
+    async fn maintain(&self) -> Result<PgWrite, StoreFault> {
+        let lock_timeout = LOCK_TIMEOUT.as_millis();
+        let sweep_timeout = SWEEP_TIMEOUT.as_millis();
+        let share = PgClaims::SHARE_FOR_WRITE;
+        let begin = format!(
+            "begin isolation level read committed; set local lock_timeout = {lock_timeout};
+             set local statement_timeout = {sweep_timeout};
+             set local idle_in_transaction_session_timeout = {sweep_timeout}; {share}"
         );
 
         let transaction = self.pool.begin_with(AssertSqlSafe(begin)).await.map_err(store_fault)?;
@@ -112,13 +139,14 @@ impl PgWrite {
         &mut self.transaction
     }
 
-    pub fn accounts(&mut self) -> PgAccounts<'_> {
-        PgAccounts::new(&mut self.transaction)
+    pub fn erased_accounts(&mut self) -> PgErasedAccounts<'_> {
+        PgErasedAccounts::new(&mut self.transaction)
     }
 }
 
 impl WriteTransaction for PgWrite {
     type Meta<'t> = PgMeta<'t>;
+    type Accounts<'t> = PgAccounts<'t>;
     type Scopes<'t> = PgScopes<'t>;
     type Rows<'t> = PgRows<'t>;
     type Revisions<'t> = PgRevisions<'t>;
@@ -128,6 +156,10 @@ impl WriteTransaction for PgWrite {
 
     fn meta(&mut self) -> PgMeta<'_> {
         PgMeta::new(&mut self.transaction)
+    }
+
+    fn accounts(&mut self) -> PgAccounts<'_> {
+        PgAccounts::new(&mut self.transaction)
     }
 
     fn scopes(&mut self) -> PgScopes<'_> {
@@ -156,18 +188,11 @@ impl WriteTransaction for PgWrite {
 
     // The advisory lock is the transaction's, so it ends with the deletes it guards, however that comes:
     // a session that died gives it up with its work undone, and one gone silent is ended by the server.
-    async fn claim_sweep(&mut self, timeout: Duration) -> Result<bool, StoreFault> {
-        let claim = sqlx::query(
-            "select pg_try_advisory_xact_lock(hashtext('sweep'), hashtext('sync')) as claimed,
-                    set_config('idle_in_transaction_session_timeout', $1, true),
-                    set_config('statement_timeout', $1, true)",
-        )
-        .bind(timeout.as_millis().to_string())
-        .fetch_one(&mut *self.transaction)
-        .await
-        .map_err(store_fault)?;
-
-        claim.try_get("claimed").map_err(store_fault)
+    async fn claim_sweep(&mut self) -> Result<bool, StoreFault> {
+        sqlx::query_scalar("select pg_try_advisory_xact_lock(hashtext('sweep'), hashtext('sync'))")
+            .fetch_one(&mut *self.transaction)
+            .await
+            .map_err(store_fault)
     }
 
     async fn count_removals(&mut self, batch: &Batch) -> Result<Removals, StoreFault> {
@@ -180,7 +205,8 @@ impl WriteTransaction for PgWrite {
         }
 
         if !batch.purges().is_empty() {
-            let purged = self.scopes().find_ids(batch.purges()).await?;
+            let purged: BTreeSet<ScopeKey> = batch.purges().keys().cloned().collect();
+            let purged = self.scopes().find_ids(&purged).await?;
             removals = removals
                 .with_rows(self.rows().count(&purged).await?)
                 .with_revisions(self.revisions().count(&purged).await?);
@@ -189,15 +215,20 @@ impl WriteTransaction for PgWrite {
         Ok(removals)
     }
 
-    // A purge first, then one statement per table the batch touches, scopes first for the rows.
+    // A purge first, then one statement per table the batch touches, scopes first for the rows, and the heads
+    // that go with their rows once those are gone.
     async fn apply(&mut self, batch: Batch) -> Result<(), StoreFault> {
         if !batch.purges().is_empty() {
-            let purged = self.scopes().find_ids(batch.purges()).await?;
+            let purged: BTreeSet<ScopeKey> = batch.purges().keys().cloned().collect();
+            let purged = self.scopes().find_ids(&purged).await?;
             self.revisions().purge(&purged).await?;
             self.rows().purge(&purged).await?;
         }
 
+        self.accounts().write(&batch).await?;
+        self.erased_accounts().write(&batch).await?;
         self.scopes().write(&batch).await?;
+        self.scopes().delete_erased(&batch).await?;
         self.rows().write(&batch).await?;
         self.revisions().write(&batch).await?;
         self.replicas().write(&batch).await?;
@@ -284,6 +315,10 @@ impl ReadTransaction for PgRead {
 
     async fn find_accounts(&mut self, ids: &[AccountId]) -> Result<Vec<Account>, StoreFault> {
         PgAccounts::new(&mut self.transaction).find(ids).await
+    }
+
+    async fn is_erased(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        PgErasedAccounts::new(&mut self.transaction).is_erased(account).await
     }
 
     async fn find_scopes(&mut self, keys: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {

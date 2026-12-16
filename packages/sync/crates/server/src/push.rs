@@ -241,6 +241,7 @@ impl PushAnswer {
             AdmitError::ReplicaForeign { .. } => Err(ErrorCode::ReplicaForeign),
             AdmitError::Forked { .. } => Err(ErrorCode::ReplicaForked),
             AdmitError::Gap { .. } => Err(ErrorCode::Gap),
+            AdmitError::Erased => Err(ErrorCode::Unauthenticated),
             AdmitError::Faulted {
                 count: FaultCount::Counted(_),
                 ..

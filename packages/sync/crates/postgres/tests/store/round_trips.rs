@@ -1,12 +1,11 @@
 use std::slice;
 use std::sync::Arc;
-use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::relay::Relay;
 use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, RequestId, TreeId};
+use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId, RequestId, TreeId};
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
@@ -95,9 +94,9 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         batch.put_result(StoredResult::new(result_key, digest, Some(Json::Null), 0));
         batch.put_request(Request::new(request_key.clone(), digest, started_at));
 
-        let mut seeding = store.write().await.unwrap();
+        let mut seeding = store.maintain().await.unwrap();
         seeding.meta().insert(&Epoch::new("ep-1")).await.unwrap();
-        seeding.accounts().put(&[Account::new(john.clone(), "John Doe")]).await.unwrap();
+        seeding.accounts().put(&[Account::new(john.clone(), AccountName::new("John Doe").unwrap())]).await.unwrap();
         seeding.commit(batch).await.unwrap();
 
         let relay = Relay::new(&pool.connect_options()).await.unwrap();
@@ -120,7 +119,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         for _ in 0..2 {
             let mut counted = Vec::new();
 
-            let mut write = counted_store.write().await.unwrap();
+            let mut write = counted_store.maintain().await.unwrap();
             counted.push(format!("begin a write: {}", relay.take().trips()));
 
             write.scopes().lock(&locks).await.unwrap();
@@ -186,21 +185,21 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             let released = relay.take_once_idle(&counted_pool).await.unwrap().trips();
             counted.push(format!("return the connection: {released}"));
 
-            let untouched = counted_store.write().await.unwrap();
+            let untouched = counted_store.maintain().await.unwrap();
             untouched.commit(Batch::new()).await.unwrap();
             counted.push(format!("begin and commit nothing: {}", relay.take().trips()));
             let released = relay.take_once_idle(&counted_pool).await.unwrap().trips();
             counted.push(format!("return the connection: {released}"));
 
-            let undone = counted_store.write().await.unwrap();
+            let undone = counted_store.maintain().await.unwrap();
             undone.rollback().await.unwrap();
             counted.push(format!("begin and roll back: {}", relay.take().trips()));
             let released = relay.take_once_idle(&counted_pool).await.unwrap().trips();
             counted.push(format!("return the connection: {released}"));
 
-            let mut sweep = counted_store.write().await.unwrap();
+            let mut sweep = counted_store.maintain().await.unwrap();
             relay.take();
-            sweep.claim_sweep(Duration::from_secs(60)).await.unwrap();
+            sweep.claim_sweep().await.unwrap();
             counted.push(format!("claim the sweep's place: {}", relay.take().trips()));
 
             sweep.replicas().find_seen_before(None, expired, 500).await.unwrap();

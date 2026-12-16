@@ -35,11 +35,11 @@ where
 
     let mut found = Vec::new();
     for writes in batches {
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         ProbeTables::write(&mut write, writes).await.unwrap();
         write.commit(Batch::new()).await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         for scope in scopes {
             let open = write.find_open_run(scope).await.unwrap();
             let started = write.find_runs_started_by(scope, started_by).await.unwrap();
@@ -85,7 +85,7 @@ async fn found_beside(pool: &PgPool, store: &PgStore, scopes: i32, each: i32) ->
     .unwrap();
     sqlx::raw_sql("analyze").execute(pool).await.unwrap();
 
-    let mut write = store.write().await.unwrap();
+    let mut write = store.maintain().await.unwrap();
     let mut reads = Vec::new();
 
     let before = IndexReads::new(write.connection(), "probe", &["findings"]).await;

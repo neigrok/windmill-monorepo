@@ -146,12 +146,21 @@ links it yet: the C++ server in `backend/platform` serves every product.
     (`Replica::seen`), and only locked otherwise. Every other write goes into the `Batch` `commit`
     applies: one uniform write per table, a replica's results and their prune as one `ResultWrite`,
     and each text field's revision prune to its latest n. `drop_replica` prunes the replica's results
-    with it, and `purge` is the one way a scope loses its rows: it takes a `PurgedHead`, which only a
-    dead scope's head makes, as `ScopeState::Purged`. `count_removals` counts what a batch's deletes and
+    with it, and `purge` is the one way a scope loses its rows: it takes a `PurgedScope`, a head with how
+    its purge ends, `PurgeEnd::Stays` as `ScopeState::Purged`, which only a dead scope's head makes, or
+    `PurgeEnd::Goes`, deleted with its rows, which only an erasure makes of a scope no reader follows
+    alive: `ScopeHead::erased` takes the `ClosedAccount` only act 1 makes. `put_account` and
+    `erase_account` write the accounts; the latter deletes the account's row and keeps its erasure
+    (`Batch::erasures`), which a store writes as its mark. `count_removals` counts what a batch's deletes and
     purges take (`Removals`); `apply` writes a batch ahead of its commit, as a sweep does;
     `rollback` ends a write undone once the store has freed its locks, which every stopped admission
     attempt awaits before it answers or waits.
-    A read transaction answers the heads, the accounts a page header names, the clock floor, the
+    A store opens a write as an account's, `write(&AccountId)`, refused `OpenError::Erased` once the
+    account is erased, or as no account's, `maintain()`, for a sweep, an erasure, an import or a seed. An
+    erasure's queries are `scopes.find_owned`, `scopes.lock_with_overlays`, `replicas.lock_owned`,
+    `requests.lock_owned` and `accounts.lock`.
+    A read transaction answers the heads, the accounts a page header names, whether an account is erased,
+    the clock floor, the
     pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
     (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
     a `Tally` of count and greatest `ru`), and decoded rows by type or id. Its data: `ScopeHead`
@@ -305,6 +314,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     one kind's part: its batches go on after the last key found (`Dated`), a failed one's among them, and
     it ends once a batch has no more behind it, failed before it found a key, or was the
     `SWEEP_FAILURES`th to fail. The service owns the timer.
+  - `erasure`: what an account's erasure decides, pure (sync-server.md §9.4). `Erasure::close` is act 1's
+    batch, the account's replicas, requests and row, with the `ClosedAccount` it makes; `kill` the heads of a
+    tree and every overlay of it that die with it; `deaths` their frames, overlays first; and
+    `ClosedAccount::purge` one scope's batch, a tree with every overlay of it, each `PurgeEnd::Goes`, which
+    only the closed account's proof makes. `actions::erase_account` runs the three acts over it, each tree in
+    a transaction of its own, and `actions::put_account` names an account.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
@@ -393,8 +408,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
   time), a sweep the index of each kind's keys, a scope the state `purged`, and `row_serials` the index and
   the foreign key a purge's deletes read by, and `0007_proven_texts_and_visibility.sql`, which hashes the
   revisions, results and requests already stored and gives `sync.meta` the rules its flags follow.
-  `PgWrite::claim_sweep` is a transaction advisory lock, with the
-  sweep's timeouts set for that transaction alone. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
+  `0008_erased_accounts.sql` adds `sync.erased_accounts`, the mark each erased account keeps, which
+  `PgErasedAccounts` writes and reads, an import's checks among its readers,
+  `sync.refuse_erased`, which a write's BEGIN calls last, and the indexes an erasure finds an account's
+  scopes and replicas by. `PgStore::write(account)` and `maintain()` write the one BEGIN query, so its bounds
+  live in one place. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's
+  timeouts. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
 
   The store's tools stand beside the store and reach its tables through the same repositories:
   - `claims` says who has the store (sync-server.md §9.2). `ServiceClaim` is a service's share of it, on a
@@ -499,7 +518,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
   every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep
   against a push, a replay, a restore, a pull and another sweeper, and cuts one at every store call;
-  `sweep_failures` fails one kind at a time. The corpus test `sweeps` holds each horizon and the batch's bound
+  `sweep_failures` fails one kind at a time. `erasures` runs two erasures against an account's first push,
+  call and its resumption, pull, another's overlay write and claim of its global id, and a sweep, and cuts
+  one at every store call; the corpus test `erasures` holds what is left on both stores, what is listed once
+  the account is closed, and breaks each statement of an erasure. The corpus test `sweeps` holds each horizon and the batch's bound
   on both stores, and breaks each statement of a turn. `imports` fills a store with random admissions, exports
   it through `ImportWriter`, imports it beside, and compares the two, columns, pages and answers to more
   admissions alike. `tests/support/database.rs` gives each test binary its `sync_pg_test_*` database.
@@ -515,8 +537,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
-| `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `erasure`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
+| `sync_postgres` | built: `store`, `meta`, `accounts`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |

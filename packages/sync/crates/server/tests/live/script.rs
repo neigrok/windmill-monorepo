@@ -617,10 +617,16 @@ impl Script {
         let (mut upgrade, mut opening) = self.clients.get_mut(&id).unwrap().upgrade.take().unwrap();
         let finished = upgrade.step();
 
-        // The first step only reaches the first lookup; each one after it answers the one before.
+        // The first step only reaches the first lookup; each one after it answers the one before. An account's
+        // upgrade then reads whether the account is erased: two steps more, its snapshot opened and closed.
         let sent = opening.sessions.len();
+        let mark_read = match self.clients[&id].account {
+            Some(_) => 2,
+            None => 0,
+        };
         let live = match opening.lookups {
             0 => true,
+            lookup if lookup > 2 * sent => true,
             lookup => self.live_sessions.contains_key(&opening.sessions[(lookup - 1) % sent]),
         };
         let mut refused = !live;
@@ -636,7 +642,7 @@ impl Script {
             return;
         }
 
-        let opened = opening.lookups == 2 * sent;
+        let opened = opening.lookups == 2 * sent + mark_read;
         opening.lookups += 1;
         let client = self.clients.get_mut(&id).unwrap();
         match finished {

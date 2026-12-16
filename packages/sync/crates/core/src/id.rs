@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use crate::errors::{FoundText, IdError};
+use crate::errors::{AccountNameError, FoundText, IdError};
 use crate::jcs::Canonical;
 use crate::json::Json;
 use crate::limits::{ACCOUNT_ID_BYTES, REQUEST_ID_MAX_BYTES};
@@ -146,6 +146,30 @@ impl AccountId {
         let refused = text.bytes().any(|byte| byte < 0x20 || matches!(byte, b'"' | b'\\' | b'/'));
         if text.is_empty() || text.len() > ACCOUNT_ID_BYTES.get() || refused {
             return Err(IdError::Account(text.into()));
+        }
+
+        Ok(Self(text.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+// What a tree page's header calls its owner: any text PostgreSQL stores, empty included, within a bound
+// that holds 80 characters of any script.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountName(Box<str>);
+
+impl AccountName {
+    pub const MAX_BYTES: usize = 320;
+
+    pub fn new(text: &str) -> Result<Self, AccountNameError> {
+        if text.contains('\0') {
+            return Err(AccountNameError::Nul);
+        }
+        if text.len() > Self::MAX_BYTES {
+            return Err(AccountNameError::TooLong { bytes: text.len() });
         }
 
         Ok(Self(text.into()))
@@ -671,6 +695,38 @@ impl MintRecipe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A name is any text PostgreSQL stores, empty too, of 320 bytes at most: an emoji counts four.
+    #[test]
+    fn an_account_name_holds_no_nul_and_at_most_320_bytes() {
+        let longest = format!("{}{}", "J".repeat(316), "\u{1F600}");
+        let names = [
+            "",
+            "John Doe",
+            longest.as_str(),
+            &format!("{longest}e"),
+            "John\0Doe",
+        ];
+
+        let named: Vec<String> = names
+            .iter()
+            .map(|name| match AccountName::new(name) {
+                Ok(name) => format!("{} bytes", name.as_str().len()),
+                Err(error) => error.to_string(),
+            })
+            .collect();
+
+        assert_eq!(
+            named,
+            [
+                "0 bytes",
+                "8 bytes",
+                "320 bytes",
+                "an account name of 321 bytes is longer than 320",
+                "an account name holds U+0000, which PostgreSQL cannot store",
+            ]
+        );
+    }
 
     #[test]
     fn a_record_id_is_a_string_or_a_nonempty_array_of_ids_ordered_by_its_jcs_bytes() {

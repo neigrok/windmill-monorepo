@@ -87,6 +87,14 @@ impl<T: Send> Projection<T> for CreatedScopes {
     ) -> Result<(), StoreFault> {
         Ok(())
     }
+
+    async fn account_erased(
+        &self,
+        _account: &AccountId,
+        _storage: &mut T,
+    ) -> Result<(), StoreFault> {
+        Ok(())
+    }
 }
 
 // Rules that declare some scopes, ask to read others, and title the meta of one scope.
@@ -304,7 +312,9 @@ fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_a
         .into_iter()
         .map(|frame| match frame {
             Frame::Change { head, .. } => (head.key().clone(), head.seq().get()),
-            Frame::Birth { .. } | Frame::Death { .. } => unreachable!("both scopes hold rows"),
+            Frame::Birth { .. } | Frame::Death { .. } | Frame::Erased { .. } => {
+                unreachable!("both scopes hold rows")
+            }
         })
         .collect();
     let not_found = IntentResult::Refused(Refusal::new(RefusalCode::NotFound));

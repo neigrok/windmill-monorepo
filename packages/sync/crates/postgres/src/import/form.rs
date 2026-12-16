@@ -5,7 +5,7 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::{Digest, RowHash};
 use sync_core::errors::{RecordError, RecordFault};
-use sync_core::id::{AccountId, RecordId, ScopeKey, ScopePlace};
+use sync_core::id::{AccountId, AccountName, RecordId, ScopeKey, ScopePlace};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, Object};
 use sync_core::limits::IMPORT_LINE_BYTES;
@@ -55,7 +55,8 @@ impl ImportEntry {
 
     pub fn decode_account(entry: &Json) -> Result<Account, ImportRule> {
         let members = EntryMembers::new(entry, &["id", "name"])?;
-        Ok(Account::new(members.account("id")?, members.text("name")?))
+        let name = AccountName::new(members.text("name")?).map_err(ImportRule::AccountName)?;
+        Ok(Account::new(members.account("id")?, name))
     }
 
     // A thin form, which names no time: `{born?, id, life, seq, t}`.
@@ -613,7 +614,7 @@ mod tests {
 
         let held = HeldCounts::new().with_rows(1).with_spent(1);
         let entries = [
-            ImportEntry::Account(Account::new(john, "John")),
+            ImportEntry::Account(Account::new(john, AccountName::new("John").unwrap())),
             ImportEntry::Scope(ImportedScope::new(probe_scope, held)),
             ImportEntry::Record(Stored::Row(
                 Row::decode(&registry, &Json::parse(row).unwrap()).unwrap(),
@@ -650,7 +651,10 @@ mod tests {
     #[test]
     fn a_line_with_any_of_its_bytes_changed_or_cut_off_holds_no_entry() {
         let registry = probe();
-        let john = Account::new(AccountId::new("John Doe").unwrap(), "John");
+        let john = Account::new(
+            AccountId::new("John Doe").unwrap(),
+            AccountName::new("John").unwrap(),
+        );
         let mut writer = ImportWriter::new(Vec::new(), &registry);
         writer.write(&ImportEntry::Account(john)).unwrap();
         let written = writer.finish().unwrap();

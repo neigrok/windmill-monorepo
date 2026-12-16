@@ -7,7 +7,7 @@ use crate::admission::requests::{CallPart, CallRequest, Lookup};
 use crate::admission::result::{Admitted, IntentResult, Outcome};
 use crate::admission::sender::{Admission, Sender};
 use crate::engine::Engine;
-use crate::errors::{CallError, Panic};
+use crate::errors::{AdmitError, CallError, OpenError, Panic};
 use crate::ports::call::CallAdmits;
 use crate::ports::inverse::Inverses;
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
@@ -66,17 +66,22 @@ where
             };
             let admission = Admission::new(caller, sender, self.clock().server_now());
 
-            let admitted =
-                match self.admit_built(&admission, &builder).await.map_err(CallError::new)? {
-                    Outcome::Intent(admitted) => admitted,
-                    Outcome::Request(answer) => {
-                        let code = answer.code();
-                        let stored = answer.is_stored();
-                        tracing::info!(tool, k, code, stored, "a call is answered by its request");
-                        return Ok(answer);
-                    }
-                    Outcome::Fault(refused) => return Ok(Admitted::Answered(refused)),
-                };
+            let admitted = match self.admit_built(&admission, &builder).await {
+                Ok(Outcome::Intent(admitted)) => admitted,
+                Ok(Outcome::Request(answer)) => {
+                    let code = answer.code();
+                    let stored = answer.is_stored();
+                    tracing::info!(tool, k, code, stored, "a call is answered by its request");
+                    return Ok(answer);
+                }
+                Ok(Outcome::Fault(refused)) => return Ok(Admitted::Answered(refused)),
+                Err(AdmitError::Erased) => {
+                    tracing::info!(tool, k, "a call is refused: its account is erased");
+                    let internal = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
+                    return Ok(Admitted::Answered(internal));
+                }
+                Err(error) => return Err(CallError::new(error)),
+            };
             request = match &admitted {
                 Admitted::Answered(_) => request.map(CallRequest::started),
                 Admitted::Stored(_) => request.map(CallRequest::resumed),
@@ -104,7 +109,17 @@ where
     async fn finish(&self, request: &CallRequest, tool: &str, result: &Admitted) {
         let server_now = self.clock().server_now();
         let finished = async {
-            let mut transaction = self.store().write().await?;
+            let mut transaction = match self.store().write(request.key().account()).await {
+                Ok(transaction) => transaction,
+                Err(OpenError::Erased) => {
+                    tracing::info!(
+                        tool,
+                        "a call's result is not written: its account is erased"
+                    );
+                    return Ok(());
+                }
+                Err(OpenError::Store(fault)) => return Err(fault),
+            };
             let stored = transaction.requests().lock(request.key()).await;
             let open = match stored.map(|stored| request.look_up(stored, server_now)) {
                 Ok(Lookup::Open(open)) => open,

@@ -478,7 +478,7 @@ async fn bury(process: &Process, round: u64) {
         batch.put_row(RowWrite::new(head.key().clone(), &row));
         batch.put_scope(head.killed(EpochMs::new(1).unwrap()));
     }
-    process.engine.engine().store().write().await.unwrap().commit(batch).await.unwrap();
+    process.engine.engine().store().maintain().await.unwrap().commit(batch).await.unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -607,7 +607,7 @@ async fn a_purge_waits_for_a_transaction_that_holds_its_scope_in_the_lightest_mo
 
         let mut locks = ScopeLocks::new();
         locks.guard(&guarded);
-        let mut holds = server.engine.engine().store().write().await.unwrap();
+        let mut holds = server.engine.engine().store().maintain().await.unwrap();
         holds.scopes().lock(&locks).await.unwrap();
 
         let swept = sweeper.sweeps();
@@ -716,7 +716,7 @@ async fn one_sweep_runs_at_a_time_and_another_takes_over_from_a_session_that_die
             ["replicas: elsewhere", "requests: elsewhere", "scopes: elsewhere"]
         );
         assert_eq!((beside_it.has_more(), told(&goes_on)), (false, Vec::<String>::new()));
-        assert_eq!(calls_beside_it, ["write", "claim_sweep", "rollback"].repeat(3));
+        assert_eq!(calls_beside_it, ["maintain", "claim_sweep", "rollback"].repeat(3));
         assert_eq!(ended, [true]);
         assert_eq!(left, ["1 at 2 with 1 2"]);
         assert_eq!(

@@ -307,6 +307,7 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
             Frame::Birth { head } => format!("birth {}", head.key()),
             Frame::Change { head, .. } => format!("change {}", head.key()),
             Frame::Death { head } => format!("death {}", head.key()),
+            Frame::Erased { account } => format!("erasure of {}", account.as_str()),
         })
         .collect();
     let ok = |seq: u64| {

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use sqlx::{PgConnection, Row};
 use sync_core::clock::EpochMs;
-use sync_core::id::{RecordId, ScopeKey};
+use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_postgres::columns::Column;
 use sync_postgres::errors::store_fault;
@@ -257,6 +257,30 @@ impl<'t> PgProbeTables<'t> {
         Ok(())
     }
 
+    // Every key that names the account lies from `acct:<id>/` up to `acct:<id>0`, `0` being the byte after
+    // `/`, which no account id holds: one range of each table's key.
+    pub async fn forget(&mut self, account: &AccountId) -> Result<(), StoreFault> {
+        let first = format!("acct:{}/", account.as_str());
+        let past = format!("acct:{}0", account.as_str());
+
+        let deletes = [
+            "delete from probe.receipts where scope >= $1 and scope < $2",
+            "delete from probe.copies where scope >= $1 and scope < $2",
+            "delete from probe.branches where scope >= $1 and scope < $2",
+            "delete from probe.findings where scope >= $1 and scope < $2",
+        ];
+        for delete in deletes {
+            sqlx::query(delete)
+                .bind(&first)
+                .bind(&past)
+                .execute(&mut *self.connection)
+                .await
+                .map_err(store_fault)?;
+        }
+
+        Ok(())
+    }
+
     // One upsert per book the writes touch, and one delete of the findings they end; of two writes
     // to one key the later stands.
     pub async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {
@@ -490,5 +514,9 @@ impl ProbeTables for PgWrite {
 
     async fn purge(&mut self, scopes: &[ScopeKey]) -> Result<(), StoreFault> {
         PgProbeTables::new(self.connection()).purge(scopes).await
+    }
+
+    async fn forget(&mut self, account: &AccountId) -> Result<(), StoreFault> {
+        PgProbeTables::new(self.connection()).forget(account).await
     }
 }

@@ -85,7 +85,7 @@ async fn row_serials_hold_the_set_serials_of_alive_rows_as_rows_are_renumbered_k
             for row in rows {
                 batch.put_row(row);
             }
-            store.write().await.unwrap().commit(batch).await.unwrap();
+            store.maintain().await.unwrap().commit(batch).await.unwrap();
 
             let groups = [r#"{"runId":"run00001"}"#, r#"{"runId":"run00002"}"#];
             let entries = row_serials_table(&pool, &groups).await;
@@ -128,7 +128,7 @@ async fn a_memory_store_built_from_a_dump_finds_the_serials_the_children_and_the
             let mut batch = Batch::new();
             batch.put_scope(john.clone());
             batch.put_row(RowWrite::new(john.key().clone(), lap));
-            store.write().await.unwrap().commit(batch).await.unwrap();
+            store.maintain().await.unwrap().commit(batch).await.unwrap();
         }
 
         let dump = store.read().await.unwrap().find_all().await.unwrap();
@@ -152,12 +152,12 @@ async fn a_memory_store_built_from_a_dump_finds_the_serials_the_children_and_the
         // Analyzed, so few rows stored out of order are read through no index: each answer orders them.
         sqlx::raw_sql("analyze sync.rows").execute(&pool).await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let serials_in_postgres = write.rows().find_max_serials(&groups).await.unwrap();
         let children_in_postgres = write.rows().find_children(&runs, lap_type).await.unwrap();
         let alive_in_postgres = write.rows().find_alive(john.key()).await.unwrap();
 
-        let mut write = memory.write().await.unwrap();
+        let mut write = memory.maintain().await.unwrap();
         let serials_in_memory = write.rows().find_max_serials(&groups).await.unwrap();
         let children_in_memory = write.rows().find_children(&runs, lap_type).await.unwrap();
         let alive_in_memory = write.rows().find_alive(john.key()).await.unwrap();
@@ -210,7 +210,7 @@ async fn a_groups_greatest_serial_is_one_probe_of_the_groups_index_however_many_
             }
             batch.put_scope(other);
         }
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
         sqlx::query("analyze sync.scopes, sync.rows, sync.row_serials")
             .execute(&pool)
             .await
@@ -225,7 +225,7 @@ async fn a_groups_greatest_serial_is_one_probe_of_the_groups_index_however_many_
                    pg_stat_get_xact_tuples_returned('sync.row_serials_groups'::regclass)
                      as entries,
                    pg_stat_get_xact_numscans('sync.row_serials'::regclass) as scans";
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let before = sqlx::query(counters).fetch_one(write.connection()).await.unwrap();
         let greatest = write.rows().find_max_serials(&groups).await.unwrap();
         let after = sqlx::query(counters).fetch_one(write.connection()).await.unwrap();

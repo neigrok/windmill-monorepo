@@ -89,11 +89,11 @@ impl Target {
         let page = read.read_live_page(self.row.scope(), &start, ByteCount::new(4_096)).await;
         drop(read);
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let locked = write.rows().lock(row).await;
         write.rollback().await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let found = write.rows().find(row).await;
         write.rollback().await.unwrap();
 

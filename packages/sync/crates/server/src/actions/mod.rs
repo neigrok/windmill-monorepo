@@ -1,7 +1,9 @@
 pub mod before_pull;
 pub mod call;
+pub mod erase_account;
 pub mod hello;
 pub mod open_live;
 pub mod pull;
 pub mod push;
+pub mod put_account;
 pub mod sweep;

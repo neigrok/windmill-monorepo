@@ -94,7 +94,7 @@ impl LiveServer<PgStore> {
         MIGRATOR.run(store.pool()).await.unwrap();
 
         let accounts = Self::accounts(&binding).store().snapshot().unwrap();
-        InPostgres::fill(store.write().await.unwrap(), &accounts).await.unwrap();
+        InPostgres::fill(store.maintain().await.unwrap(), &accounts).await.unwrap();
         Self::over(store, binding, limits)
     }
 }

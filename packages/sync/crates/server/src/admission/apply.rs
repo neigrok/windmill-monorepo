@@ -277,7 +277,7 @@ mod tests {
             .iter()
             .map(|frame| match frame {
                 Frame::Change { head, .. } => (head.key().clone(), head.seq().get()),
-                Frame::Birth { .. } | Frame::Death { .. } => {
+                Frame::Birth { .. } | Frame::Death { .. } | Frame::Erased { .. } => {
                     unreachable!("a change of one product scope creates and kills none")
                 }
             })

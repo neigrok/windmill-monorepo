@@ -4,16 +4,15 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
-use std::time::Duration;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{RecordId, ScopeKey};
+use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::limits::PUSH_WORK;
 use sync_memory::clock::MemoryClock;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
-use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
+use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::Clock;
 use sync_server::ports::store::{
     Batch, Removals, RequestPart, RequestState, Store, TableWrite, WriteTransaction,
@@ -126,9 +125,18 @@ impl<S: Store> Store for CutStore<S> {
         self.store.registry()
     }
 
-    async fn write(&self) -> Result<Self::Write, StoreFault> {
+    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
         Ok(CutWrite {
-            transaction: self.store.write().await?,
+            transaction: self.store.write(account).await?,
+            cuts: Arc::clone(&self.cuts),
+            crashed: Arc::clone(&self.crashed),
+            wall: Arc::clone(&self.wall),
+        })
+    }
+
+    async fn maintain(&self) -> Result<Self::Write, StoreFault> {
+        Ok(CutWrite {
+            transaction: self.store.maintain().await?,
             cuts: Arc::clone(&self.cuts),
             crashed: Arc::clone(&self.crashed),
             wall: Arc::clone(&self.wall),
@@ -150,6 +158,10 @@ pub struct CutWrite<W> {
 impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
     type Meta<'t>
         = W::Meta<'t>
+    where
+        Self: 't;
+    type Accounts<'t>
+        = W::Accounts<'t>
     where
         Self: 't;
     type Scopes<'t>
@@ -181,6 +193,10 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
         self.transaction.meta()
     }
 
+    fn accounts(&mut self) -> Self::Accounts<'_> {
+        self.transaction.accounts()
+    }
+
     fn scopes(&mut self) -> Self::Scopes<'_> {
         self.transaction.scopes()
     }
@@ -205,8 +221,8 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
         self.transaction.requests()
     }
 
-    async fn claim_sweep(&mut self, timeout: Duration) -> Result<bool, StoreFault> {
-        self.transaction.claim_sweep(timeout).await
+    async fn claim_sweep(&mut self) -> Result<bool, StoreFault> {
+        self.transaction.claim_sweep().await
     }
 
     async fn count_removals(&mut self, batch: &Batch) -> Result<Removals, StoreFault> {
@@ -302,5 +318,9 @@ impl<W: ProbeTables> ProbeTables for CutWrite<W> {
 
     async fn purge(&mut self, scopes: &[ScopeKey]) -> Result<(), StoreFault> {
         self.transaction.purge(scopes).await
+    }
+
+    async fn forget(&mut self, account: &AccountId) -> Result<(), StoreFault> {
+        self.transaction.forget(account).await
     }
 }

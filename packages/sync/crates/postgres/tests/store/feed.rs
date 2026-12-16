@@ -53,7 +53,7 @@ async fn a_page_runs_in_feed_order_within_its_budget_and_a_boot_keeps_only_deriv
             thin,
         );
         batch.put_row(spent);
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let meta = r#"{"f":{"title":["Plan","1000:0:r_aaaaaaaaaaaa"]},"id":"meta","rc":1000,"ru":1000,"seq":1,"t":"meta"}"#;
         let ash = r#"{"born":"1500:0:r_aaaaaaaaaaaa","f":{"label":["Ash","1500:0:r_aaaaaaaaaaaa"]},"id":"ash","life":["alive","1500:0:r_aaaaaaaaaaaa"],"rc":1500,"ru":1500,"seq":2,"t":"tag"}"#;
@@ -116,11 +116,11 @@ async fn a_rewritten_row_leaves_its_old_place_in_the_feed() {
         let mut batch = Batch::new();
         batch.put_scope(head);
         batch.put_row(row_write(&registry, &scope, written));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let mut batch = Batch::new();
         batch.put_row(row_write(&registry, &scope, rewritten));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let mut read = store.read().await.unwrap();
         let from_start = FeedMark::new(Seq::ZERO, None);
@@ -148,7 +148,7 @@ async fn a_page_reads_one_row_past_its_budget_and_no_further() {
             );
             batch.put_row(row_write(&registry, &scope, &row));
         }
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let returned: i64 = sqlx::query_scalar(
             "select count(*) from sync.read_feed($1, null, null, null, null, false, 1)",
@@ -190,7 +190,7 @@ async fn a_page_scans_the_feed_index_from_its_mark_in_chunks_however_deep_the_ma
             }
             batch.put_scope(other);
         }
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
         sqlx::query("analyze sync.rows").execute(&pool).await.unwrap();
 
         // A backend's counters hold its earlier transactions' until it reports them: count a delta.

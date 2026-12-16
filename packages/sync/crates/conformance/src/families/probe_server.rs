@@ -106,7 +106,7 @@ where
         let mut events = published.array("live");
         for frame in &self.started.frames() {
             match frame {
-                Frame::Birth { .. } => {}
+                Frame::Birth { .. } | Frame::Erased { .. } => {}
                 Frame::Change { head, epoch, rows } => {
                     let change = LiveFrame::change_members(head, epoch, rows.as_deref());
                     let mut event = events.object();

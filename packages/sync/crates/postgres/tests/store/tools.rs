@@ -78,7 +78,7 @@ async fn fill(store: &PgStore) {
     for write in writes {
         batch.put_row(write);
     }
-    store.write().await.unwrap().commit(batch).await.unwrap();
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
 }
 
 // John's board with its open tree, a dead one, a card, a run with its lap, and Jane's mark over the tree.
@@ -143,7 +143,7 @@ async fn fill_tree(store: &PgStore) {
             batch.put_row(write);
         }
     }
-    store.write().await.unwrap().commit(batch).await.unwrap();
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]

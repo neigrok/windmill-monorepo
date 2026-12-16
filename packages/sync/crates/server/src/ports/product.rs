@@ -230,6 +230,15 @@ pub trait Projection<T>: Send + Sync {
         scopes: &[ScopeKey],
         storage: &mut T,
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
+
+    // What the product keeps of an account goes in the commit that closes it, the listings of its trees
+    // among it, so none shows them while their rows wait for their purge. A closing that failed runs again,
+    // so this finds its own work done.
+    fn account_erased(
+        &self,
+        account: &AccountId,
+        storage: &mut T,
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
 // A product's commands as one enum, so a dispatch is an exhaustive match: those its `Commands` run, or

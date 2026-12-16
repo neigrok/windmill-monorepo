@@ -21,7 +21,9 @@ use sync_probe::rules::ProbeRules;
 use sync_server::admission::gates::Gates;
 use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::engine::{Engine, EngineClock};
-use sync_server::errors::{AdapterReport, CallError, FaultCause, StoreFault, TransientCause};
+use sync_server::errors::{
+    AdapterReport, CallError, FaultCause, OpenError, StoreFault, TransientCause,
+};
 use sync_server::ports::before_pull::BeforePull;
 use sync_server::ports::clock::{Clock, ClockFloor};
 use sync_server::ports::publisher::Publisher;
@@ -104,17 +106,9 @@ impl<S> RecordedStore<S> {
             ..self
         }
     }
-}
 
-impl<S: Store> Store for RecordedStore<S> {
-    type Write = S::Write;
-    type Read = RecordedRead<S::Read>;
-
-    fn registry(&self) -> &Arc<Registry> {
-        self.store.registry()
-    }
-
-    async fn write(&self) -> Result<Self::Write, StoreFault> {
+    // A write transaction opening, the account's or no account's, counted from its first: it fails as told.
+    pub fn open_write(&self) -> Result<(), StoreFault> {
         self.log.record_opening("write");
         let writes = self.log.events().iter().filter(|event| *event == "write").count();
         match self.failed_write {
@@ -130,8 +124,27 @@ impl<S: Store> Store for RecordedStore<S> {
                 panic!("write {k} is past the end of the pool")
             }
             Some(FailedWrite::Lost(_) | FailedWrite::Faulted(_) | FailedWrite::Panicked(_))
-            | None => self.store.write().await,
+            | None => Ok(()),
         }
+    }
+}
+
+impl<S: Store> Store for RecordedStore<S> {
+    type Write = S::Write;
+    type Read = RecordedRead<S::Read>;
+
+    fn registry(&self) -> &Arc<Registry> {
+        self.store.registry()
+    }
+
+    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
+        self.open_write()?;
+        self.store.write(account).await
+    }
+
+    async fn maintain(&self) -> Result<Self::Write, StoreFault> {
+        self.open_write()?;
+        self.store.maintain().await
     }
 
     async fn read(&self) -> Result<Self::Read, StoreFault> {
@@ -247,6 +260,11 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     async fn find_accounts(&mut self, ids: &[AccountId]) -> Result<Vec<Account>, StoreFault> {
         self.log.record("find_accounts");
         self.read.find_accounts(ids).await
+    }
+
+    async fn is_erased(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        self.log.record("is_erased");
+        self.read.is_erased(account).await
     }
 
     async fn find_scopes(&mut self, keys: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {

@@ -62,9 +62,9 @@ impl Ending {
     pub fn code(self) -> Option<CloseCode> {
         match self {
             Self::Closed(reason) | Self::Closing(reason) => Some(match reason {
-                CloseReason::SessionRevoked | CloseReason::SessionExpired { .. } => {
-                    CloseCode::Policy
-                }
+                CloseReason::SessionRevoked
+                | CloseReason::SessionExpired { .. }
+                | CloseReason::AccountErased => CloseCode::Policy,
                 CloseReason::SlowReader { .. }
                 | CloseReason::TooManyRequests { .. }
                 | CloseReason::TooManySubscriptions { .. }
@@ -251,6 +251,7 @@ mod tests {
             Ending::Closed(CloseReason::SessionExpired {
                 at: EpochMs::new(2_000).unwrap(),
             }),
+            Ending::Closed(CloseReason::AccountErased),
             Ending::Closed(CloseReason::SlowReader {
                 frames: 257,
                 bytes: 3_341,
@@ -291,6 +292,7 @@ mod tests {
             [
                 ("session-revoked", Some(1008)),
                 ("session-expired", Some(1008)),
+                ("account-erased", Some(1008)),
                 ("slow-reader", Some(1013)),
                 ("too-many-requests", Some(1013)),
                 ("too-many-subscriptions", Some(1013)),

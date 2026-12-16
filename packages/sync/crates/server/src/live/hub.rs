@@ -4,7 +4,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use sync_core::id::ScopeKey;
+use sync_core::id::{AccountId, ScopeKey};
 use sync_core::limits::{
     ByteCount, LIVE_ANONYMOUS_SOCKETS, LIVE_CLIENT_SOCKETS, LIVE_QUEUE_BYTES, LIVE_QUEUE_FRAMES,
     LIVE_REQUEST_BYTES, LIVE_SILENCE, LIVE_SOCKETS, LIVE_SUBSCRIPTIONS,
@@ -184,6 +184,19 @@ impl LiveHub {
         }
     }
 
+    // Ends every socket opened for the account as `revoke` ends a session's, once its erasure has closed it: as
+    // this returns, no poll that may write a text is under way or ever begins again. A socket registered later
+    // finds the erasure as its upgrade is proven.
+    pub fn erase(&self, account: &AccountId) {
+        let sockets = self.roster.find_by_account(account);
+        for socket in &sockets {
+            socket.close(CloseReason::AccountErased);
+        }
+        for socket in &sockets {
+            socket.finish_poll();
+        }
+    }
+
     pub fn metrics(&self) -> LiveMetrics {
         self.roster.metrics()
     }
@@ -274,7 +287,7 @@ impl Publisher for LiveHub {
         for frame in frames {
             match frame {
                 Frame::Death { head } => self.learn(head),
-                Frame::Birth { .. } | Frame::Change { .. } => {}
+                Frame::Birth { .. } | Frame::Change { .. } | Frame::Erased { .. } => {}
             }
         }
 
@@ -283,6 +296,7 @@ impl Publisher for LiveHub {
                 Frame::Birth { head } => self.learn(head),
                 Frame::Change { head, epoch, rows } => self.change(head, epoch, rows.as_deref()),
                 Frame::Death { head } => self.end(head.key()),
+                Frame::Erased { account } => self.erase(account),
             }
         }
     }
@@ -324,6 +338,8 @@ impl Registered {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use sync_core::clock::EpochMs;
     use sync_core::declarations::registry::Registry;
     use sync_core::id::{AccountId, ProductName, TreeId};
@@ -412,6 +428,61 @@ mod tests {
         drop(registered);
 
         assert_eq!((found, hub.roster.find_by_session(&phone).len()), (1, 0));
+    }
+
+    // John's erasure closes his sockets, the one still being opened too, before his tree's death reaches the
+    // others: Jane's socket on his tree hears it as `not-found`, and Jane's own socket stays open.
+    #[test]
+    fn an_erasure_closes_every_socket_of_the_account_and_its_trees_death_reaches_the_others() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let product = ScopeKey::parse("acct:John Doe/probe").unwrap();
+        let tree = TreeId::new("b_00000001").unwrap();
+        let tree = ScopeHead::tree(tree, john.clone(), product, registry.governor().unwrap());
+        let tree = tree.unwrap().with_open(true);
+
+        let hub = Arc::new(LiveHub::new(Arc::new(StoppedClock)));
+        let principal = |account: &AccountId, device: &str| {
+            let session = Session::new(
+                SessionId::new(device),
+                account.clone(),
+                EpochMs::new(9_000).unwrap(),
+            );
+            Principal::Account(Sessions::new(session))
+        };
+        let johns = Client::Account(john.clone());
+        let janes = Client::Account(jane.clone());
+        let johns_phone =
+            hub.roster.enter(principal(&john, "phone"), johns.clone(), hub.limits).unwrap();
+        let opening = hub.register(principal(&john, "laptop"), johns).unwrap();
+        let johns_laptop = hub.roster.find_by_session(&SessionId::new("laptop"));
+        let janes_phone = hub.roster.enter(principal(&jane, "phone"), janes, hub.limits).unwrap();
+        let reference: Arc<str> = tree.key().place().reference().to_string().into();
+        for socket in [&johns_phone, &janes_phone] {
+            socket.follow(tree.key());
+            hub.ask(tree.key(), socket);
+            hub.decide(tree.key(), &reference, slice::from_ref(&tree), socket);
+        }
+
+        hub.publish(&[Frame::Erased {
+            account: john.clone(),
+        }]);
+        let closed = [&johns_phone, &janes_phone].map(|socket| socket.closed(EpochMs::ZERO));
+        let still_opening: Vec<Option<CloseReason>> =
+            johns_laptop.iter().map(|socket| socket.closed(EpochMs::ZERO)).collect();
+        hub.publish(&[Frame::Death {
+            head: tree.killed(EpochMs::ZERO),
+        }]);
+        let heard = janes_phone.take(EpochMs::ZERO);
+
+        assert_eq!(closed, [Some(CloseReason::AccountErased), None]);
+        assert_eq!(still_opening, [Some(CloseReason::AccountErased)]);
+        assert!(
+            matches!(heard, Ok(Some(LiveFrame::NotFound(scope))) if &*scope == "tree/b_00000001")
+        );
+        drop(opening);
     }
 
     // The scopes that have an audience.

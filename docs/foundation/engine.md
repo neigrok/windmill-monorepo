@@ -1665,7 +1665,8 @@ MUST be keyed by `(scope, seq)` and MUST NOT answer an admission.
   keep`). Revivable dead rows keep their fields.
 - **G2.** Dead rows and `sync_spent` rows are kept for the scope's lifetime. What ends it, G5 or an
   account's erasure, locks the scope's row in the transaction that frees its ids, so it waits for every
-  admission that writes there (§4.2).
+  admission that writes there (§4.2). An erased account is written no more: a push, a call, a bind or a
+  `beforePull` of it that comes late, however long it waited, finds the erasure and writes nothing.
 - **G3.** `sync_results` rows are deleted at `ackThrough` (§6.2). A replica unseen for `REPLICA_GC`
   is deleted with its results.
 - **G4.** `sync_requests` rows whose `started_at` is older than `REQUEST_RETENTION` are deleted.

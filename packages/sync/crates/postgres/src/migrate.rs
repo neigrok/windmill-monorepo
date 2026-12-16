@@ -40,6 +40,11 @@ pub const SYNC: Migrator = Migrator::new(
             "proven_texts_and_visibility",
             include_str!("../migrations/0007_proven_texts_and_visibility.sql"),
         ),
+        Migration::new(
+            8,
+            "erased_accounts",
+            include_str!("../migrations/0008_erased_accounts.sql"),
+        ),
     ],
 );
 

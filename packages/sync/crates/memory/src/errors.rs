@@ -1,7 +1,9 @@
 use std::error::Error;
 use std::fmt;
 
-use sync_core::errors::{DigestError, FoundText, IdError, JsonError, RecordError, StampError};
+use sync_core::errors::{
+    AccountNameError, DigestError, FoundText, IdError, JsonError, RecordError, StampError,
+};
 use sync_core::id::{AccountId, ScopeKey, TreeId};
 use sync_core::json::Json;
 use sync_server::errors::StoreFault;
@@ -22,6 +24,7 @@ pub enum StateFault {
     UnknownMember(Box<str>),
     MissingMember(Box<str>),
     Id(IdError),
+    AccountName(AccountNameError),
     Record(RecordError),
     Digest(DigestError),
     Stamp(StampError),
@@ -96,6 +99,7 @@ impl fmt::Display for StateError {
             }
             StateFault::MissingMember(name) => write!(formatter, "{place} lacks {name:?}"),
             StateFault::Id(error) => write!(formatter, "{place}: {error}"),
+            StateFault::AccountName(error) => write!(formatter, "{place}: {error}"),
             StateFault::Record(error) => {
                 write!(formatter, "{place} is no row of its type: {error}")
             }

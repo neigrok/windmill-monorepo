@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod claims;
 pub mod columns;
+pub mod erased_accounts;
 pub mod errors;
 pub mod import;
 pub mod meta;
