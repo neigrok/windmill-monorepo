@@ -172,7 +172,7 @@ replaced ([consistency.md](design/consistency.md) 10o, 10p, 10q, 10r, 12a–12n)
 
 First run, sign-in, You, sign out and Delete account (section 4c `47:3852`): Shell file, page [iOS](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=1-5).
 Where to start? as three arched windows, with its small phone, kept-work note and largest-text boards: section [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499) on the same page.
-🧪 The ask before an outside AI, a proposal awaiting the owner, not built: [the flow](design/ios/ai-consent.md), section [9 · `688:8469`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=688-8469) on the same page — one sheet before Coach, Talk or Echoes first sends data to Anthropic or OpenAI → Allow or Not now → the Outside AI row in Settings.
+✅ Turning on an AI feature, not built: [the flow](design/ios/ai-consent.md), section [9 · `688:8469`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=688-8469) on the same page — Coach at Send or Talk at the press → *Turn on Coach?* or *Turn on Talk?*, a sheet naming that feature alone and what it shares, Turn on or Not now; the journal at its first open while Echoes is unasked → *Turn on echoes?*, blocking, Turn on or Leave off; each answer touches its own feature → You › Settings › AI services, a switch each for Coach, Talk and Echoes.
 
 The six [iOS Gym flow contracts](engineering/ios-gym-ui-flows.md) record human approval, implementation
 boundaries, scoped native/backend results and the existing load-wheel responsiveness follow-up.
@@ -233,6 +233,7 @@ Sign in, You, sign out and Delete account: Shell file, page [Android](https://ww
 | Flow | Boards | Entry → exit |
 |---|---|---|
 | Settings and Connect AI tools · 🚀 In production | [S.01–S.07, C.01–C.08](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=458-686), [READ ME](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=472-8879) | Account menu, a room's ⋯ or `/app/settings#<section>` → one page with a section rail (a jump menu on a phone) → Back or Escape; `/app/connect` → a client's one action and its steps in place → Settings › AI & connections. Kept differences: [consistency ledger](design/consistency.md) |
+| ✅ 9W · Turning on an AI feature, not built · [the flow](design/web/ai-consent.md) | [36Wa–38Wb](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=721-2716), [READ ME](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=721-2717) | Coach at Send (a public roadmap signed out included) or Talk at the press → a `<dialog>` naming that feature alone, a bottom sheet below 640 px → Turn on or Not now; the journal at its first open while Echoes is unasked → the same dialog for Echoes, blocking → Turn on or Leave off → Settings › AI & connections › AI services, a switch each for Coach, Talk and Echoes |
 
 ## Marketing site
 
