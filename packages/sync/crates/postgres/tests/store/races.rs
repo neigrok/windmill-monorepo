@@ -1,4 +1,5 @@
 use futures_util::future::join_all;
+use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId};
 use sync_core::json::Json;
 use sync_core::seq::{IntentNumber, Seq};
@@ -15,14 +16,15 @@ async fn two_binds_of_one_new_replica_insert_it_once_neither_faults_and_the_last
     with_store("bind_race", async |store, pool| {
         let replica = ReplicaId::new("rp_0000000000000000000000000000000a").unwrap();
         let john = AccountId::new("John Doe").unwrap();
+        let seen_at = EpochMs::new(1_000).unwrap();
 
         let mut first = store.write().await.unwrap();
         let mut second = store.write().await.unwrap();
-        let first_bound = first.replicas().bind(&replica, &john).await.unwrap();
+        let first_bound = first.replicas().bind(&replica, &john, seen_at).await.unwrap();
 
         let mut batch = Batch::new();
         batch.put_replica(first_bound.replica().clone().with_last_n(IntentNumber::new(1).unwrap()));
-        let second_bind = async { second.replicas().bind(&replica, &john).await };
+        let second_bind = async { second.replicas().bind(&replica, &john, seen_at).await };
         let first_commit = async {
             wait_for_lock_waiters(&pool, 1).await;
             first.commit(batch).await
@@ -36,7 +38,7 @@ async fn two_binds_of_one_new_replica_insert_it_once_neither_faults_and_the_last
             .await
             .unwrap();
 
-        let unbound = Replica::new(replica, john);
+        let unbound = Replica::new(replica, john, seen_at);
         let committed = unbound.clone().with_last_n(IntentNumber::new(1).unwrap());
         assert_eq!(first_bound, Bound::new(unbound, true));
         assert_eq!(second_bound, Bound::new(committed, false));

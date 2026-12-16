@@ -236,6 +236,27 @@ impl<'t> PgProbeTables<'t> {
         Ok(writes)
     }
 
+    pub async fn purge(&mut self, scopes: &[ScopeKey]) -> Result<(), StoreFault> {
+        let scopes: Vec<&str> = scopes.iter().map(ScopeKey::as_str).collect();
+
+        let deletes = [
+            "delete from probe.receipts where scope = any($1::text[])",
+            "delete from probe.copies where scope = any($1::text[])",
+            "delete from probe.branches where scope = any($1::text[])",
+            "delete from probe.findings where scope = any($1::text[])",
+        ];
+        for delete in deletes {
+            sqlx::query(delete)
+                .bind(&scopes)
+                .persistent(false)
+                .execute(&mut *self.connection)
+                .await
+                .map_err(store_fault)?;
+        }
+
+        Ok(())
+    }
+
     // One upsert per book the writes touch, and one delete of the findings they end; of two writes
     // to one key the later stands.
     pub async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {
@@ -465,5 +486,9 @@ impl ProbeTables for PgWrite {
 
     async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {
         PgProbeTables::new(self.connection()).write(writes).await
+    }
+
+    async fn purge(&mut self, scopes: &[ScopeKey]) -> Result<(), StoreFault> {
+        PgProbeTables::new(self.connection()).purge(scopes).await
     }
 }

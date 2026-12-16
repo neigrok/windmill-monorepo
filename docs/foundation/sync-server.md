@@ -104,7 +104,7 @@ packages/sync/
                      declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
-    server/src/      engine.rs envelope.rs access.rs pages.rs push.rs refusal.rs errors.rs
+    server/src/      engine.rs envelope.rs access.rs pages.rs push.rs retention.rs refusal.rs errors.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
                                   before_pull.rs
                      admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
@@ -117,7 +117,7 @@ packages/sync/
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
                      accounts.rs columns.rs errors.rs migrate.rs
                      (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql
-                      0005_proven_texts.sql)
+                      0005_proven_texts.sql 0006_retention.sql)
     http/src/        router.rs hello.rs push.rs pull.rs live.rs envelope.rs limits.rs
     memory/src/      store.rs tables.rs state.rs gates.rs clock.rs publisher.rs credentials.rs
                      session_replicas.rs errors.rs
@@ -212,14 +212,16 @@ create table sync.scopes (
   tree        text collate "C",                    -- a tree's or an overlay's tree id, from its key
   governor_scope text collate "C",                 -- a tree's governing record: its scope's key,
   governor_type  text collate "C",                 -- and its type; its id is the tree id
-  state       sync.scope_state not null,           -- alive | dead
+  state       sync.scope_state not null,           -- alive | dead | purged
   seq         bigint not null,
   counters    jsonb  not null,                     -- alive rows per capped type
   digest      bytea  not null check (octet_length(digest) = 32),
   open        boolean not null,                    -- the scope opens to readers (D-4)
   clock_ms    bigint not null,                     -- the greatest ms of a server stamp stored here
-  dead_at     bigint
+  dead_at     bigint,                              -- none iff alive
+  constraint scopes_died check ((state = 'alive') = (dead_at is null))
 );
+create index scopes_dead on sync.scopes (dead_at, key) where state = 'dead';  -- G5's keys (§9.3)
 
 create table sync.rows (
   scope_id bigint not null references sync.scopes (id),
@@ -254,9 +256,9 @@ create table sync.row_serials (        -- engine.md §6.1 step 11's peers: alive
   grp      bytea not null check (octet_length(grp) = 32),  -- sha256 of its serialNext JCS
   serial   bigint not null check (serial > 0),
   primary key (scope_id, type, id, field),         -- a row's entries, replaced by its next write
-  foreign key (scope_id, type, id) references sync.rows (scope_id, type, id)
+  foreign key (scope_id, type, id) references sync.rows (scope_id, type, id) on delete restrict
 );
-create index row_serials_groups on sync.row_serials (scope_id, type, field, grp, serial);
+create index row_serials_groups on sync.row_serials (grp, scope_id, type, field, serial);
 
 create table sync.text_revisions (     -- engine.md §6.11 bases with their archive metadata (§6.4)
   scope_id bigint not null references sync.scopes (id),
@@ -268,7 +270,13 @@ create table sync.text_revisions (     -- engine.md §6.11 bases with their arch
   archive  text not null,                          -- canonical JSON text
   primary key (scope_id, type, id, field, rev)
 );
-create table sync.replicas (...);        -- engine.md §2.1
+create table sync.replicas (             -- engine.md §2.1
+  id        text collate "C" primary key,
+  account   text collate "C" not null,
+  last_n    bigint not null,
+  last_seen bigint not null                        -- its account's last push, to LAST_SEEN_STEP (G3)
+);
+create index replicas_seen on sync.replicas (last_seen, id);             -- G3's keys
 create table sync.results (              -- (replica, n), with the fault count of §6.6
   replica text collate "C" not null,
   n       bigint not null,
@@ -287,6 +295,7 @@ create table sync.requests (             -- (account, request_id) and its parts
   parts      text not null,                        -- canonical JSON text: [{k, result}]
   primary key (account, request_id)
 );
+create index requests_started on sync.requests (started_at, account, request_id);  -- G4's keys
 ```
 
 - **`body`** is set only for a dead row of a revivable type, which keeps its fields while its page
@@ -309,7 +318,12 @@ create table sync.requests (             -- (account, request_id) and its parts
   `serialNext` value is as long as its field allows, and a B-tree entry must fit a third of a page.
   `find_max_serials` reads a group's greatest as one backward probe of `row_serials_groups`, whatever
   its size, and the primary key's `(scope_id, type, id)` prefix finds a row's entries for its next
-  write.
+  write and for its delete, which has PostgreSQL look for an entry that still names the row. That look-up
+  is planned for the average scope, so the group's index starts with `grp`: one that started with
+  `scope_id` would cost the same on paper wherever most scopes hold one entry, and would read a large
+  scope's every entry for each row it loses. The foreign key is `on delete restrict` for the same reason:
+  without it PostgreSQL also looks for another row of the same key, and may do so through `rows_global`,
+  past every scope that holds the id.
 - **`boot` and `visible`** are what a row's write derives for the reads that answer only some rows,
   written by the commit's rows statement beside the row, as `row_serials` is. `boot` is
   `Feed::Boot.keeps` of the stored row, and `visible` is `Record::is_visible` of the record the
@@ -370,13 +384,20 @@ listings and its media. They live in the product's own tables, and the product's
 them in the admitting transaction (§6.4). A command that finds a record by a field's value, such as an
 open run or the tag a label names, reads such a model by key: the engine indexes no field, and no port
 answers a type's rows. Nothing in `sync` references a product table and nothing
-cascades between them. Deleting a scope is an explicit store operation with a product hook (§9.3).
+cascades between them. Purging a scope is an explicit store operation with a product hook (§9.3).
 
 ### §5.4 Migrations
 
 `sync_postgres::migrate(pool)` applies the library's numbered, forward-only SQL files under a session
 advisory lock, recording them in `sync.migrations`. A product service runs it before its own
 migrations, which own its own schema. The two ledgers never share version numbers.
+
+The process on the old binary stops before `migrate` runs, and the new one starts once it has ended.
+A migration may replace what the old binary calls: 0006 gives `sync.bind_replica` another signature
+and `sync.replicas` a column no old insert fills, so a process left running answers every push `503
+unavailable`. No intent is lost, as its replicas send them again. While a migration runs it holds
+the tables it alters: a write beside it runs into its lock timeout, and a pull waits for as long as
+the migration takes.
 
 ## §6 Ports and the product binding (`sync_server::ports`)
 
@@ -444,18 +465,25 @@ pub trait Store: Send + Sync + 'static {
     absent (`insert … on conflict do nothing`, then `select … for <mode>`). It answers each head as a
     `HeldScope { head, inserted }`, so the admission knows the scopes it created from the store's
     answer.
-    `replicas.bind(replica, account)` does the same for a replica and answers `Bound { replica,
-    inserted }`. Two pushes that bind one new replica both succeed, and neither resets its `last_n`.
+    `replicas.bind(replica, account, now)` does the same for a replica and answers `Bound { replica,
+    inserted }`. Two pushes that bind one new replica both succeed, and neither resets its `last_n`. A
+    bind by the replica's own account dates it at `now` (`last_seen`), but only where its date is
+    `LAST_SEEN_STEP` old or older: every intent binds, and each date written is a new version of the row and
+    an entry in the index of dates. So a replica's last bind is less than a step after its date. Any other
+    bind, another account's among them, locks the row and writes nothing.
   - **Batch.** A `Batch` collects every other engine write of an admission. It holds one uniform
     write per table, keyed by the table's key: a put, or a delete where the table has one (a revision,
-    a replica). A replica's results and their prune are one write, which prunes through its mark and
-    then puts; a text field's revision prune keeps its latest n after the batch's puts and drops.
-    `commit(batch)` issues one statement per table it touches, then commits: the rows statement keeps
-    `sync.row_serials` and the revisions statement applies the prunes, each in the same statement.
+    a replica, a request). A replica's results and their prune are one write, which prunes through its mark
+    and then puts, and `drop_replica` prunes all of them, so no batch deletes a replica and leaves a
+    result; a text field's revision prune keeps its latest n after the batch's puts and drops.
+    `apply(batch)` issues one statement per table it touches: the rows statement keeps `sync.row_serials`
+    and the revisions statement applies the prunes, each in the same statement. `commit(batch)` applies and
+    then commits. A sweep applies its batch and then commits an empty one, so what fails there is the COMMIT
+    alone (§9.3).
     `rollback(self)` ends a write undone, and answers only once the store has released every lock
     the write took: PostgreSQL sends `ROLLBACK` and awaits its answer, where a dropped `sqlx`
     transaction would only queue it. Every attempt that stops rolls back before it answers or waits
-    (§7.2, §7.3).
+    (§7.2, §7.3), and a `commit` whose write fails does so too.
     A row goes in as a `RowWrite`, by `Batch::put_row(&mut self, row: RowWrite)`, and is built from
     the `Row` its writer holds, so its peer serials and its visibility come from that record and no
     write decodes: `RowWrite::new(scope: ScopeKey, row: &Row) -> RowWrite` stores the row with
@@ -470,7 +498,18 @@ pub trait Store: Send + Sync + 'static {
     `peer_serials()`, `visible()` and `parent()` from each. A read decodes
     nothing for either: `StoredRow::loaded` takes the stored columns as they are and returns the
     row, infallibly, and `RowState::Present` holds the hash, `rc` and `ru` alone.
-    Deleting scopes and their rows (G3–G5) comes with retention (§9.3).
+  - **Purge.** `Batch::purge(PurgedHead)` is the one way a scope loses its rows, and only a dead scope's
+    head makes a `PurgedHead` (`ScopeHead::purged`), so a purge of an alive one does not compile:
+    the batch deletes its revisions, its serials and its rows, spent ids included, and stores its head as
+    `ScopeState::Purged`, with no counters and digest 0. Its caller holds the scope in `LockMode::Update`
+    (engine.md G2) and calls `Projection::scopes_purged` in the same transaction.
+  - **Retention** (§9.3). `claim_sweep(timeout)` makes the transaction the store's one sweeper until it
+    ends, or answers false at once. `replicas.find_seen_before`, `requests.find_started_before` and
+    `scopes.find_dead_before` each answer at most `limit` keys from before a time and after a key, the
+    oldest first and each `Dated` by its time, and lock none. `replicas.lock_all` and
+    `requests.lock_started` then read what is still there under its locks, as `scopes.lock` does.
+    `count_removals(&Batch)` says how many entries of each table a batch's deletes and purges take,
+    counted under those locks.
 - **Product storage.** A product's tables are not the store's. Each product defines its own async
   storage trait, and each store's write transaction implements it in the product's crate: the
   probe's `ProbeTables` (receipts, copies, branches and findings) for `sync_memory`'s `MemoryWrite` and
@@ -580,6 +619,7 @@ pub trait Projection<T>: Send + Sync {
     type Writes: Send;
     fn project(&self, committed: &Committed) -> Self::Writes;                            // pure
     fn write(&self, writes: Self::Writes, storage: &mut T) -> impl Future<Output = Result<(), StoreFault>> + Send;
+    fn scopes_purged(&self, scopes: &[ScopeKey], storage: &mut T) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 ```
 
@@ -638,8 +678,9 @@ pub trait Projection<T>: Send + Sync {
     whose replay rule compares a call with the one its receipt keeps: a clamped time differs at every send.
 - **Projections.** `project` is pure and turns `Committed`, the admission's origin, gesture, server
   time, changes and created scopes, into the product's writes. `write` puts them through the
-  product's storage in the admitting transaction, so the statement budget counts them. Its hooks for
-  a purged scope and an erased account come with §9.3 and §9.4.
+  product's storage in the admitting transaction, so the statement budget counts them. `scopes_purged`
+  deletes what the product keeps of scopes whose rows are purged, in the purging transaction (§9.3). The
+  hook for an erased account comes with §9.4.
 - **Product codes.** A product's refusal carries a `ProductCode`, checked against the codes its
   registry declares when it is made.
 - **Text revisions.** The binding names each text field's revision policy, Appendix A's G6, and the
@@ -1069,16 +1110,92 @@ while the service is stopped, and it refuses unless the stored epoch equals `--e
 
 ### §9.3 Retention
 
-The C++ server never ran G3, G4 or G5 (engine.md §6.10). The library runs them from its first release,
-as `actions::sweep`, a task inside the service process:
-- **G3:** delete replicas unseen for `REPLICA_GC`, with their results.
-- **G4:** delete requests older than `REQUEST_RETENTION`.
-- **G5:** a scope dead for `SCOPE_HORIZON` loses its rows, its digest becomes 0, and its scope row
-  stays, locked first (engine.md G2). In the same transaction it calls the product's
-  `Projection::scope_purged`.
-- **G6:** text revisions follow each field's policy (§6.4), pruned in the admitting transaction.
+The library runs engine.md §6.10's G3, G4 and G5 as `actions::sweep`. `Sweep::new(&engine)` then
+`run(serverNow)` is one turn: at most one batch of each kind, each in a transaction of its own. It answers
+`Swept`, what each kind came to, and `has_more()` says whether a batch was full, so the next turn has work
+now. A `Sweep` is one pass over what is expired: the service owns the timer, makes a `Sweep` at each tick
+and runs turns of it while there is more. G6 is not a sweep: text revisions follow each field's policy
+(§6.4), pruned in the admitting transaction.
 
-Each sweep is a batch of at most `SWEEP_BATCH` keys in one transaction, under a session advisory lock.
+| Kind | What expires | Since | Kept | A batch | What goes |
+|---|---|---|---|---|---|
+| `ReplicaRetention` (G3) | a replica | a push of its account dated it (`last_seen`, §6.1) | `REPLICA_GC` and `LAST_SEEN_STEP` | `SWEEP_BATCH` | the replica and all its results |
+| `RequestRetention` (G4) | a request | its call started, or stored its last part (`started_at`, engine.md §6.3) | `REQUEST_RETENTION` | `SWEEP_BATCH` | the request, its parts and its answer, which are one row |
+| `ScopeRetention` (G5) | a dead scope | its death (`dead_at`) | `SCOPE_HORIZON` | `SWEEP_SCOPES` | its rows, spent ids, serials and revisions, and what the product keeps of it |
+
+- **One way to remove.** `retention::Retention` is what a kind says of itself: its name, how long it keeps an
+  entry and how many it takes, how to find keys, how to lock and read their entries, when an entry's time
+  began, and what goes with it. `Sweep` runs every kind through the same steps: claim the sweeper's place,
+  find keys from before the horizon, lock them, read their entries again, and remove those that are still
+  expired. `Retention::remove` takes `Expired` entries, which only `Horizon::expired` makes from an entry
+  and its time, so a kind cannot remove what was not read again under its lock. A new sweep is a new type
+  with its `Pass` in `Sweep`.
+- **The horizon** is `serverNow` less the retention, to the millisecond. An entry is expired when its time is
+  before it, so an entry exactly as old as its retention is kept. A replica's last push may be up to
+  `LAST_SEEN_STEP` later than its date, so it is kept that step longer: never less than `REPLICA_GC` after
+  its last push, and less than a step more.
+- **The locks** are the ones every other writer takes, so a race has two outcomes and no third:
+  - a push locks its replica's row before it reads a result. It keeps the replica and every stored answer,
+    or it finds the replica gone and meets a fresh one, with `last_n` 0: its next intent is then a
+    `409 gap` (engine.md §6.2);
+  - a call holds its request's row from its read of it on, in the weakest mode that a delete waits for. It
+    gets the whole stored answer, or finds none and runs as new. A sweep that meets a call under way waits
+    for the part it stores, and then finds the lease renewed. A call resumed past the retention whose row
+    goes between two of its parts answers `internal` (engine.md §6.3), and its repeat runs as new;
+  - the scope is locked in `LockMode::Update`, which waits for every admission that holds it in any mode,
+    one that read a global id there among them (engine.md G2, §4.2). A death is final (INV-13), so no admission
+    revives a scope between the find and the purge, and the answers of a purged scope are those of a dead
+    one: a pull is `gone` or `not-found`, a write and a restore are `scope-dead`. Its ids are free again.
+- **One scope is one transaction.** A scope half purged would answer a digest its rows do not sum to, so a
+  purge is whole, whatever the scope holds. It deletes the revisions, then the serials, then the rows, one
+  statement each, and takes one advisory lock and its tables' locks: a row's lock is in the row, so the
+  server's lock table does not grow with the scope. Two writers wait for it, each up to its lock timeout:
+  one into the dead scope, and one into an overlay of the dead tree. Everyone else is answered at once, from
+  what is committed: a pull of the scope is `gone`, a claim of a global id it still holds is `id-taken`, and
+  another scope's write, a tree's creation or death among them, never meets it.
+- **One sweeper.** Each batch claims a transaction advisory lock with `pg_try_advisory_xact_lock`, so the
+  place and the deletes end together and no session keeps the place past its work. Where another holds it,
+  the kind answers `Elsewhere` and does nothing. A holder that dies, is cancelled or loses its connection is
+  rolled back by the server, which frees the place with nothing half deleted. A holder that falls silent, or
+  whose statement does not end, is ended by the server after `SWEEP_TIMEOUT`, by the
+  `idle_in_transaction_session_timeout` and `statement_timeout` it sets for its transaction alone. The
+  memory store has no place to claim: of two turns that overlap, its commit lets the first win, as it does
+  for any two writers.
+- **A batch ends before the next begins.** It writes its deletes with `apply`, then ends in a ROLLBACK or a
+  COMMIT, and that end is awaited, so the next batch finds the place free. Each of its steps, the opening,
+  the deletes and the end, is given up after twice `SWEEP_TIMEOUT`: a statement too long for the server ends
+  there first, and a batch of many slow ones is rolled back once its last has ended.
+- **A failure is one kind's.** A batch that fails, panics or runs out of time is logged and leaves the other
+  kinds their turn. It is whole or untouched. One that failed before its COMMIT is undone, and
+  `SweptBatch::Failed` says no more. Where the COMMIT itself failed, its answer may be all that was lost:
+  `may_have_removed` then holds what the batch would have removed, and only the next pass finds which it
+  was. What becomes of the kind's pass:
+  - a batch that found keys may have failed by one of them, whatever the failure says: a value that does not
+    decode, a statement past its time, a panic in the product's hook, a session that ends at one scope each
+    time. So the pass goes on behind its keys. The next pass meets them again, so a damaged entry stays
+    until it is repaired, with whatever shares its batch, and everything behind it goes;
+  - a batch that failed before it found a key ends the pass for its kind, as there is nothing to go on
+    behind. So a server that stops answering ends it at the next batch, which cannot open its transaction;
+  - `SWEEP_FAILURES` failed batches end the pass for the kind: that many say that the store is at fault and
+    not an entry, and a store where everything fails logs no more than that a pass. As many damaged entries
+    at the front therefore hold back what is behind them, until one is repaired.
+
+  A kind is also out of the pass once a batch was not full, or where another sweeper holds its place. That
+  may be its own last session for a moment, where the server ended it and has yet to free its locks. The
+  next pass begins at the oldest again.
+- **What a sweep trusts.** Two things outside it decide what it deletes, and it cannot tell that they are
+  wrong:
+  - the clock. `serverNow` far ahead makes entries look old: a replica goes and starts afresh at its next
+    push, a request goes and its repeat runs a second time, and a dead scope frees its ids early. It reaches
+    nothing else. An alive scope has no time of death, so no clock purges one;
+  - the registry. A dead scope whose counters name a type that the registry no longer declares does not
+    decode, so its batch fails at every pass, and `SWEEP_FAILURES` of them stop G5 for every scope behind.
+    Whoever retires a type clears the dead scopes that hold it first.
+- **The oldest first, by an index.** Each kind's keys come from its own index (§5.1), in the order of their
+  time and never past the batch, so a find costs its batch and not its table. Within a pass a batch goes on
+  after the last key of the one before (`Dated`): PostgreSQL keeps the index entries of deleted rows while
+  any older snapshot is open, so a batch that began at the oldest again would walk all that its pass had
+  deleted, and would meet a damaged entry every time. The steps after the find probe by key.
 
 ### §9.4 Accounts
 
@@ -1125,7 +1242,7 @@ bulk write, and a service runs it once, before it serves.
   - poison answers;
   - live sockets, the scopes they follow, the frames and bytes queued, the longest queue and the closes by
     reason (`LiveHub::metrics`);
-  - sweep counts.
+  - sweep counts, by kind: the events below carry them.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
   made it. A text a client sent is printed whole up to 40 bytes and past that by its kind (`FoundText`),
   and a panic's message up to `Panic::MAX_CHARS`, so no client sets the length of a line:
@@ -1151,7 +1268,13 @@ bulk write, and a service runs it once, before it serves.
   - a stopped admission whose rollback failed: `warn`, the `StoreFault`;
   - a live frame that is none of `sub`, `unsub` and `ping`, or misshapen: `info`, the `ClientFrameError`;
   - a live socket closed because its `sub` could not read the trees it names: `warn`, the `StoreFault`;
-  - a live upgrade refused at `LIVE_SOCKETS`: `warn`.
+  - a live upgrade refused at `LIVE_SOCKETS`: `warn`;
+  - a batch of a sweep: `info`, its kind, how many replicas, results, requests, scopes, rows and revisions
+    it deleted, and whether more is left; `info` where another sweeper holds the place; and where it failed
+    the `StoreFault`, `warn` where it is transient and `error` where it is a fault, with whether the pass
+    goes on. A batch that found keys also tells since when its first and last entries were kept, so an
+    operator finds it between those times by its kind's index, and one whose COMMIT failed what it may have
+    removed. No key is named, as a request's is any text its client chose.
 - **Reports.** The service reports `503 unavailable` once per window, as engine.md §9.6 says the C++
   server does. Client-visible refusals are never reported as failures.
 
@@ -1172,7 +1295,11 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `ClientFrame::MAX_SCOPE_BYTES` | 16 384, whose answer fits `LIVE_FRAME_BYTES` with every byte escaped | the client's frame is ignored |
 | `LiveHub::SHARDS` | 256 | — |
 | `Panic::MAX_CHARS` | 500 characters of a panic's message | the rest is cut |
-| `SWEEP_BATCH` | 500 keys | the sweep continues in the next transaction |
+| `SWEEP_BATCH` | 500 replicas or requests a batch | the sweep says there is more, for its next turn |
+| `SWEEP_SCOPES` | 1 scope a batch | the same; a scope's rows have no bound of their own here, only their caps |
+| `SWEEP_TIMEOUT` | 60 s a statement, twice that a step of a batch | the batch is undone and its place is free |
+| `SWEEP_FAILURES` | 10 failed batches of a kind in a pass | the kind's pass ends; the next one begins at the oldest |
+| `LAST_SEEN_STEP` | 1 day | a replica's next bind dates it; G3 keeps it that much longer than `REPLICA_GC` |
 | Owner gate and scope mutex stripes | 4 096 each | — |
 
 ## §12 Conformance and tests
@@ -1273,6 +1400,28 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
   rows written, killed, spent and revived, and every corpus state seeded into PostgreSQL answering
   every scope's hello reads as the memory store does.
 
+The sweeps (§9.3) are held to the same, and to the millisecond on both stores:
+- each kind's entries on both sides of its horizon, and one more than a batch, taken oldest first;
+- a replica kept `REPLICA_GC` after its last bind though its date is older, and its binds within a day of its
+  date leaving its row's version as it is;
+- a damaged scope between two others, unreadable, refusing its rows' delete or ending the session that
+  deletes them, kept while they go; a product's hook that panics at every scope, or a lock that fails at every
+  one, ending the pass at its tenth; and a store gone silent ending it at the next batch;
+- every failed batch, and every commit whose write failed, answering only once its ROLLBACK was sent;
+- over many rounds, a sweep against a push of the replica it deletes, against a replay of the request, and
+  against a restore and a pull of the dead tree and a claim of a global id it held: every stored answer
+  whole or a fresh start, and no scope left half purged;
+- a purge waiting for a transaction that holds its scope in the lightest mode, and a sweep of requests for a
+  call that has read its own;
+- each statement of a turn failing, transient and as a fault, and having its connection or its answer lost;
+  and a turn cancelled before and after every store call: each kind whole or untouched, and the next pass
+  finishes it;
+- one sweeper at a time, and a second that takes over from one whose session was ended or fell silent;
+- every find, lock, count and delete reading only its batch's entries beside hundreds of thousands, without
+  statistics, as after a restore, and after a plain `ANALYZE`; a batch reading none of what the one before
+  it deleted while an older snapshot is open; and a large scope's purge reading each of its rows once where
+  most scopes hold one.
+
 The memory store serializes its writers globally instead: of two overlapping commits the first wins
 and the other fails transient, and a transaction that wrote nothing commits without moving the store
 on. So admission's lock order and blocking are tested on PostgreSQL only, and the memory store's own
@@ -1315,7 +1464,7 @@ survives the suite is either a test to write or dead code to delete.
 - **R-7 Schemas apart.** The engine lives in schema `sync` and a product in its own. The engine never
   reads product tables, a product never reads `sync` tables except through the store port, and there is
   no cross-schema cascade.
-- **R-8 Retention from day one.** G3, G4 and G5 run as sweeps.
+- **R-8 Retention from day one.** G3, G4 and G5 run as sweeps (§9.3).
 - **R-9 Hello names its composition on product rails.** It is defined in engine.md §2.4 Product rails, from
   composition version `HELLO_COMPOSITION_SCHEMA`, where product rails' compositions start. A replica of such a
   composition says hello first and sends no pull, push or live upgrade until a hello names its composition; one

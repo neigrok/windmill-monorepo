@@ -301,7 +301,7 @@ and a fork's death does not carry its meta.
     depends on who asks: `mine`, `forked`, and `sourceTitle`, which names a source only while that
     source is an alive public root with a title (`domain::Source`).
 
-`scope_purged` and `account_erased` delete what each projection keyed by that scope or account.
+`scopes_purged` and `account_erased` delete what each projection keyed by that scope or account.
 
 ## §7 MCP (`mcp`)
 

@@ -1,5 +1,6 @@
 use std::slice;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::relay::Relay;
@@ -89,7 +90,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         batch.put_row(RowWrite::new(scope.clone(), &second_lap));
         batch.keep_revision(Revision::new(first_title.clone(), "Big task", Object::default()));
         batch.keep_revision(Revision::new(first_body.clone(), "Big body", Object::default()));
-        batch.put_replica(Replica::new(replica, john.clone()));
+        batch.put_replica(Replica::new(replica, john.clone(), started_at));
         batch.put_result(StoredResult::new(result_key, digest, Some(Json::Null), 0));
         batch.put_request(Request::new(request_key.clone(), digest, started_at));
 
@@ -112,6 +113,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let whole = BootPosition::new(Seq::new(2).unwrap(), None).unwrap();
         let from_start = FeedMark::new(Seq::ZERO, None);
         let budget = ByteCount::new(1_000_000);
+        let expired = EpochMs::new(2000).unwrap();
 
         let mut passes = Vec::new();
         for _ in 0..2 {
@@ -150,7 +152,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             write.revisions().find(&[first_title.clone(), first_body.clone()]).await.unwrap();
             counted.push(format!("find two fields' revisions: {}", relay.take().trips()));
 
-            let bound = write.replicas().bind(&replica, &john).await.unwrap();
+            let bound = write.replicas().bind(&replica, &john, started_at).await.unwrap();
             counted.push(format!("bind a replica: {}", relay.take().trips()));
 
             write.replicas().lock(&replica).await.unwrap();
@@ -194,6 +196,28 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             counted.push(format!("begin and roll back: {}", relay.take().trips()));
             let released = relay.take_once_idle(&counted_pool).await.unwrap().trips();
             counted.push(format!("return the connection: {released}"));
+
+            let mut sweep = counted_store.write().await.unwrap();
+            relay.take();
+            sweep.claim_sweep(Duration::from_secs(60)).await.unwrap();
+            counted.push(format!("claim the sweep's place: {}", relay.take().trips()));
+
+            sweep.replicas().find_seen_before(None, expired, 500).await.unwrap();
+            counted.push(format!("find replicas unseen: {}", relay.take().trips()));
+
+            sweep.replicas().lock_all(slice::from_ref(&replica)).await.unwrap();
+            counted.push(format!("lock replicas: {}", relay.take().trips()));
+
+            sweep.requests().find_started_before(None, expired, 500).await.unwrap();
+            counted.push(format!("find old requests: {}", relay.take().trips()));
+
+            sweep.requests().lock_started(slice::from_ref(&request_key)).await.unwrap();
+            counted.push(format!("lock requests: {}", relay.take().trips()));
+
+            sweep.scopes().find_dead_before(None, expired, 1).await.unwrap();
+            counted.push(format!("find a dead scope: {}", relay.take().trips()));
+            sweep.rollback().await.unwrap();
+            relay.take_once_idle(&counted_pool).await.unwrap();
 
             let mut read = counted_store.read().await.unwrap();
             counted.push(format!("begin a read: {}", relay.take().trips()));
@@ -265,6 +289,12 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "return the connection: 1",
                     "begin and roll back: 2",
                     "return the connection: 1",
+                    "claim the sweep's place: 2",
+                    "find replicas unseen: 2",
+                    "lock replicas: 2",
+                    "find old requests: 2",
+                    "lock requests: 2",
+                    "find a dead scope: 2",
                     "begin a read: 1",
                     "read the epoch: 1",
                     "read accounts: 2",
@@ -302,6 +332,12 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "return the connection: 1",
                     "begin and roll back: 2",
                     "return the connection: 1",
+                    "claim the sweep's place: 1",
+                    "find replicas unseen: 1",
+                    "lock replicas: 1",
+                    "find old requests: 1",
+                    "lock requests: 1",
+                    "find a dead scope: 1",
                     "begin a read: 1",
                     "read the epoch: 1",
                     "read accounts: 1",

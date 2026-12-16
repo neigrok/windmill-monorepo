@@ -2,13 +2,17 @@ use std::slice;
 
 use futures_util::future::join_all;
 use sqlx::Row;
+use sqlx::postgres::PgPoolOptions;
+use sync_conformance::relay::Relay;
+use sync_core::clock::EpochMs;
 use sync_core::id::{
     AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, ScopePlace, TreeId,
 };
 use sync_core::json::Json;
-use sync_core::seq::Seq;
+use sync_core::seq::{IntentNumber, Seq};
 use sync_postgres::errors::store_fault;
 use sync_postgres::scopes::ScopeColumns;
+use sync_postgres::store::PgStore;
 use sync_server::errors::{AdapterReport, StoreFault, TransientCause};
 use sync_server::ports::store::{
     Batch, HeldScope, LockMode, ReadTransaction, Replica, ReplicaRepository, RequestKey,
@@ -125,6 +129,7 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
         let john = AccountId::new("John Doe").unwrap();
         let jane = AccountId::new("Jane Doe").unwrap();
         let replica = ReplicaId::new("rp_0000000000000000000000000000000a").unwrap();
+        let seen_at = EpochMs::new(1_000).unwrap();
         let request = RequestKey::new(john.clone(), RequestId::new("Big request").unwrap());
 
         let product = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
@@ -145,11 +150,11 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
         batch.put_scope(tree);
         batch.put_scope(overlay);
         batch.put_row(row_write(&registry, &scope, big_task));
-        batch.put_replica(Replica::new(replica, john.clone()));
+        batch.put_replica(Replica::new(replica, john.clone(), seen_at));
         store.write().await.unwrap().commit(batch).await.unwrap();
 
         let mut holder = store.write().await.unwrap();
-        holder.replicas().bind(&replica, &john).await.unwrap();
+        holder.replicas().bind(&replica, &john, seen_at).await.unwrap();
         holder.requests().lock(&request).await.unwrap();
         holder.rows().lock(slice::from_ref(&address)).await.unwrap();
         holder.scopes().lock_governed(slice::from_ref(&tree_key)).await.unwrap();
@@ -162,7 +167,7 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
 
         let mut overlay_share = ScopeLocks::new();
         overlay_share.lock(overlay_key, LockMode::KeyShare);
-        let second_bind = async { binder.replicas().bind(&replica, &john).await };
+        let second_bind = async { binder.replicas().bind(&replica, &john, seen_at).await };
         let second_request_lock = async { request_locker.requests().lock(&request).await };
         let second_row_lock = async { row_locker.rows().lock(slice::from_ref(&address)).await };
         let row_share = async {
@@ -194,6 +199,46 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
                 "a key share on the governed overlay waits",
             ]
         );
+    })
+    .await;
+}
+
+// What was sent by the moment each commit answers: its write and its ROLLBACK. One thread runs here, so a
+// rollback that nobody awaits would be sent later.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_commit_whose_write_failed_answers_once_its_rollback_has() {
+    with_store("failed_commit", async |_, pool| {
+        sqlx::raw_sql("alter table sync.replicas add constraint damaged check (last_n < 5)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let relay = Relay::new(&pool.connect_options()).await.unwrap();
+        let store = PgStore::new(
+            relay.options().clone(),
+            PgPoolOptions::new(),
+            probe_registry(),
+        );
+        let phone = ReplicaId::new("rp_0000000000000000000000000000000a").unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let replica = Replica::new(phone, john, EpochMs::new(1_000).unwrap());
+
+        let mut sent = Vec::new();
+        for _ in 0..3 {
+            let mut batch = Batch::new();
+            batch.put_replica(replica.clone().with_last_n(IntentNumber::new(5).unwrap()));
+            let fails = store.write().await.unwrap();
+            relay.take();
+
+            let fault = fails.commit(batch).await.unwrap_err();
+            sent.push(relay.take().statements());
+            assert!(
+                fault.to_string().contains("violates check constraint \"damaged\""),
+                "{fault}"
+            );
+        }
+
+        assert_eq!(sent, [2; 3]);
     })
     .await;
 }

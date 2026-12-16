@@ -169,6 +169,7 @@ mod tests {
     use sync_core::seq::Seq;
 
     use super::*;
+    use crate::ports::store::TableWrite;
 
     fn john_calls(payload: &str) -> CallRequest {
         let john = AccountId::new("John Doe").unwrap();
@@ -301,10 +302,13 @@ mod tests {
         let internal = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
         let with_ok = running.clone().with_part(RequestPart::new(2, ok.to_json()));
         let with_fault = running.with_part(RequestPart::new(2, internal.to_json()));
-        assert_eq!(admitted.requests().values().collect::<Vec<_>>(), [&with_ok]);
+        assert_eq!(
+            admitted.requests().values().collect::<Vec<_>>(),
+            [&TableWrite::Put(with_ok)]
+        );
         assert_eq!(
             faulted.requests().values().collect::<Vec<_>>(),
-            [&with_fault.done(internal.to_json())]
+            [&TableWrite::Put(with_fault.done(internal.to_json()))]
         );
         assert_eq!(fault, internal);
     }

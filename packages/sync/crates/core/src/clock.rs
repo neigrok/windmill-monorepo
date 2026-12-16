@@ -34,6 +34,12 @@ impl EpochMs {
         let elapsed = u64::try_from(elapsed.as_millis()).unwrap_or(Number::MAX_SAFE_COUNT);
         Self(self.0.saturating_add(elapsed).min(Number::MAX_SAFE_COUNT))
     }
+
+    // This time less `elapsed`, none where that is before the epoch.
+    pub fn before(self, elapsed: Duration) -> Option<Self> {
+        let elapsed = u64::try_from(elapsed.as_millis()).ok()?;
+        self.0.checked_sub(elapsed).map(Self)
+    }
 }
 
 // How far past the server's now a client's stamp or time may read (§6.1 step 2, §10.4).

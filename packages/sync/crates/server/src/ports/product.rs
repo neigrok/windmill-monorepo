@@ -220,6 +220,13 @@ pub trait Projection<T>: Send + Sync {
         writes: Self::Writes,
         storage: &mut T,
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
+
+    // What the product keeps of scopes whose rows are purged for good goes in the same commit.
+    fn scopes_purged(
+        &self,
+        scopes: &[ScopeKey],
+        storage: &mut T,
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
 // A product's commands as one enum, so a dispatch is an exhaustive match: those its `Commands` run, or

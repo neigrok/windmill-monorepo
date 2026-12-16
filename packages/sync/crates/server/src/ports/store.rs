@@ -1,6 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
@@ -15,7 +17,7 @@ use sync_core::id::{
 };
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
-use sync_core::limits::{ByteCount, REQUEST_LEASE};
+use sync_core::limits::{ByteCount, LAST_SEEN_STEP, REQUEST_LEASE};
 use sync_core::number::Number;
 use sync_core::record::{PeerSerial, Record};
 use sync_core::row::Row;
@@ -69,6 +71,26 @@ pub trait WriteTransaction: Send {
     fn results(&mut self) -> Self::Results<'_>;
     fn requests(&mut self) -> Self::Requests<'_>;
 
+    // Whether this transaction is the store's one sweeper until it ends: false at once while another is.
+    // A session then silent, or at one statement, for `timeout` is ended undone, so none keeps the place.
+    fn claim_sweep(
+        &mut self,
+        timeout: Duration,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
+
+    // What the replicas and requests this batch drops and the scopes it purges take with them, counted
+    // under the locks that hold them still.
+    fn count_removals(
+        &mut self,
+        batch: &Batch,
+    ) -> impl Future<Output = Result<Removals, StoreFault>> + Send;
+
+    // Writes the batch, which the transaction's commit then keeps. A caller that writes ahead of its commit
+    // has only the COMMIT's own failure to take from it.
+    fn apply(&mut self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send;
+
+    // Applies the batch, then commits. A write that fails undoes it all, every lock free once this returns; a
+    // COMMIT that fails may stand, since its answer may be all that was lost.
     fn commit(self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send;
 
     // Undoes the transaction, every lock it took free once this returns: every stopped attempt's end.
@@ -98,6 +120,15 @@ pub trait ScopeRepository: Send {
         &mut self,
         trees: &[ScopeKey],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+
+    // Scopes that died before this time and keep their rows, the longest dead first and those after the
+    // given one alone, locking none.
+    fn find_dead_before(
+        &mut self,
+        after: Option<&Dated<ScopeKey>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Dated<ScopeKey>>, StoreFault>> + Send;
 }
 
 pub trait RowRepository: Send {
@@ -155,11 +186,13 @@ pub trait RevisionRepository: Send {
 }
 
 pub trait ReplicaRepository: Send {
-    // The replica bound to its account, inserted when new, then locked, in one statement.
+    // The replica bound to its account, inserted when new, then locked, in one statement. A bind by its own
+    // account leaves it `seen` at `now`, ahead of the commit; one by another leaves it as it is.
     fn bind(
         &mut self,
         replica: &ReplicaId,
         account: &AccountId,
+        now: EpochMs,
     ) -> impl Future<Output = Result<Bound, StoreFault>> + Send;
 
     // A replica as it is bound, locked, or none: what a push reads without binding it.
@@ -167,6 +200,21 @@ pub trait ReplicaRepository: Send {
         &mut self,
         replica: &ReplicaId,
     ) -> impl Future<Output = Result<Option<Replica>, StoreFault>> + Send;
+
+    // Replicas last seen before this time, the longest unseen first and those after the given one alone,
+    // locking none.
+    fn find_seen_before(
+        &mut self,
+        after: Option<&Dated<ReplicaId>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Dated<ReplicaId>>, StoreFault>> + Send;
+
+    // These replicas as they are bound, each locked; one that is gone is left out.
+    fn lock_all(
+        &mut self,
+        replicas: &[ReplicaId],
+    ) -> impl Future<Output = Result<Vec<Replica>, StoreFault>> + Send;
 }
 
 pub trait ResultRepository: Send {
@@ -182,6 +230,22 @@ pub trait RequestRepository: Send {
         &mut self,
         key: &RequestKey,
     ) -> impl Future<Output = Result<Option<Request>, StoreFault>> + Send;
+
+    // Requests that started before this time, the earliest first and those after the given one alone,
+    // locking none.
+    fn find_started_before(
+        &mut self,
+        after: Option<&Dated<RequestKey>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Dated<RequestKey>>, StoreFault>> + Send;
+
+    // When each of these requests started, its row locked: a call that writes the row waits, and one that
+    // is answered from it reads it whole. A request that is gone is left out, and no answer is read.
+    fn lock_started(
+        &mut self,
+        keys: &[RequestKey],
+    ) -> impl Future<Output = Result<BTreeMap<RequestKey, EpochMs>, StoreFault>> + Send;
 }
 
 // One snapshot: the heads, the pages and totals a pull reads, and the typed reads products make.
@@ -296,10 +360,12 @@ impl Account {
     }
 }
 
+// A scope dead since `at` keeps its rows until they are purged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScopeState {
     Alive,
     Dead { at: EpochMs },
+    Purged { at: EpochMs },
 }
 
 impl ScopeState {
@@ -307,6 +373,7 @@ impl ScopeState {
         match self {
             Self::Alive => "alive",
             Self::Dead { .. } => "dead",
+            Self::Purged { .. } => "purged",
         }
     }
 }
@@ -396,10 +463,26 @@ impl ScopeHead {
         }
     }
 
+    // The state a store keeps, beside what it keeps of the scope's rows.
+    pub fn with_state(self, state: ScopeState) -> Self {
+        Self { state, ..self }
+    }
+
     pub fn killed(self, at: EpochMs) -> Self {
-        Self {
-            state: ScopeState::Dead { at },
-            ..self
+        self.with_state(ScopeState::Dead { at })
+    }
+
+    // A dead scope's head without its rows: it counts none and digests none. None for a scope of any other
+    // state, whose rows stay.
+    pub fn purged(self) -> Option<PurgedHead> {
+        match self.state {
+            ScopeState::Dead { at } => Some(PurgedHead(Self {
+                state: ScopeState::Purged { at },
+                counters: BTreeMap::new(),
+                digest: Digest::ZERO,
+                ..self
+            })),
+            ScopeState::Alive | ScopeState::Purged { .. } => None,
         }
     }
 
@@ -423,7 +506,7 @@ impl ScopeHead {
     pub fn is_alive(&self) -> bool {
         match self.state {
             ScopeState::Alive => true,
-            ScopeState::Dead { .. } => false,
+            ScopeState::Dead { .. } | ScopeState::Purged { .. } => false,
         }
     }
 
@@ -450,6 +533,16 @@ impl ScopeHead {
 
     pub fn clock_ms(&self) -> u64 {
         self.clock_ms
+    }
+}
+
+// The head of a scope whose rows go: only `ScopeHead::purged` makes one, and only of a dead scope.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PurgedHead(ScopeHead);
+
+impl PurgedHead {
+    pub fn key(&self) -> &ScopeKey {
+        self.0.key()
     }
 }
 
@@ -863,25 +956,47 @@ impl Revision {
     }
 }
 
-// A replica bound to its account, and the last intent the store admitted from it.
+// A replica bound to its account: the last intent the store admitted from it, and the date it was seen at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Replica {
     id: ReplicaId,
     account: AccountId,
     last_n: IntentNumber,
+    last_seen: EpochMs,
 }
 
 impl Replica {
-    pub fn new(id: ReplicaId, account: AccountId) -> Self {
+    pub fn new(id: ReplicaId, account: AccountId, last_seen: EpochMs) -> Self {
         Self {
             id,
             account,
             last_n: IntentNumber::ZERO,
+            last_seen,
         }
     }
 
     pub fn with_last_n(self, last_n: IntentNumber) -> Self {
         Self { last_n, ..self }
+    }
+
+    // The last date that a bind at `now` writes over, a whole step before it: a replica's every bind would
+    // write its row and the index of those dates otherwise, where a retention of a year needs no such date.
+    pub fn stale_through(now: EpochMs) -> Option<EpochMs> {
+        now.before(LAST_SEEN_STEP)
+    }
+
+    // Bound at `now` by its own account: dated then, unless its date is less than a step old or still ahead.
+    // So its last bind is less than a step after its date.
+    pub fn seen(self, now: EpochMs) -> Self {
+        let is_stale = Self::stale_through(now).is_some_and(|stale| self.last_seen <= stale);
+        if !is_stale {
+            return self;
+        }
+
+        Self {
+            last_seen: now,
+            ..self
+        }
     }
 
     pub fn id(&self) -> &ReplicaId {
@@ -894,6 +1009,10 @@ impl Replica {
 
     pub fn last_n(&self) -> IntentNumber {
         self.last_n
+    }
+
+    pub fn last_seen(&self) -> EpochMs {
+        self.last_seen
     }
 
     // A replica sends for the one account it is bound to.
@@ -1353,6 +1472,15 @@ pub enum TableWrite<T> {
     Delete,
 }
 
+impl<T> TableWrite<T> {
+    pub fn is_delete(&self) -> bool {
+        match self {
+            Self::Put(_) => false,
+            Self::Delete => true,
+        }
+    }
+}
+
 // A replica's results written at once: it prunes through its mark first, then puts its results.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResultWrite {
@@ -1464,12 +1592,13 @@ impl RowWrite {
 #[derive(Debug, Default, PartialEq)]
 pub struct Batch {
     scopes: BTreeMap<ScopeKey, ScopeHead>,
+    purges: BTreeSet<ScopeKey>,
     rows: BTreeMap<RowAddress, RowWrite>,
     revisions: BTreeMap<RevisionKey, TableWrite<Revision>>,
     revision_prunes: BTreeMap<TextField, usize>,
     replicas: BTreeMap<ReplicaId, TableWrite<Replica>>,
     results: BTreeMap<ReplicaId, ResultWrite>,
-    requests: BTreeMap<RequestKey, Request>,
+    requests: BTreeMap<RequestKey, TableWrite<Request>>,
 }
 
 impl Batch {
@@ -1479,6 +1608,13 @@ impl Batch {
 
     pub fn put_scope(&mut self, head: ScopeHead) {
         self.scopes.insert(head.key().clone(), head);
+    }
+
+    // A dead scope loses every row, spent id, serial and kept revision it stores, and its head says so. Its
+    // caller holds the scope in `Update`: ids are free again once this commits.
+    pub fn purge(&mut self, PurgedHead(head): PurgedHead) {
+        self.purges.insert(head.key().clone());
+        self.put_scope(head);
     }
 
     pub fn put_row(&mut self, row: RowWrite) {
@@ -1502,8 +1638,10 @@ impl Batch {
         self.replicas.insert(*replica.id(), TableWrite::Put(replica));
     }
 
+    // A replica goes with every result it has, so none finds the one without the other.
     pub fn drop_replica(&mut self, replica: ReplicaId) {
         self.replicas.insert(replica, TableWrite::Delete);
+        self.prune_results(replica, IntentNumber::LAST);
     }
 
     pub fn put_result(&mut self, result: StoredResult) {
@@ -1515,11 +1653,15 @@ impl Batch {
     }
 
     pub fn put_request(&mut self, request: Request) {
-        self.requests.insert(request.key().clone(), request);
+        self.requests.insert(request.key().clone(), TableWrite::Put(request));
+    }
+
+    pub fn drop_request(&mut self, key: RequestKey) {
+        self.requests.insert(key, TableWrite::Delete);
     }
 
     pub fn is_empty(&self) -> bool {
-        let engine_rows = self.scopes.is_empty() && self.rows.is_empty();
+        let engine_rows = self.scopes.is_empty() && self.purges.is_empty() && self.rows.is_empty();
         let kept = self.revisions.is_empty()
             && self.revision_prunes.is_empty()
             && self.replicas.is_empty();
@@ -1529,6 +1671,10 @@ impl Batch {
 
     pub fn scopes(&self) -> &BTreeMap<ScopeKey, ScopeHead> {
         &self.scopes
+    }
+
+    pub fn purges(&self) -> &BTreeSet<ScopeKey> {
+        &self.purges
     }
 
     pub fn rows(&self) -> &BTreeMap<RowAddress, RowWrite> {
@@ -1551,8 +1697,113 @@ impl Batch {
         &self.results
     }
 
-    pub fn requests(&self) -> &BTreeMap<RequestKey, Request> {
+    pub fn requests(&self) -> &BTreeMap<RequestKey, TableWrite<Request>> {
         &self.requests
+    }
+}
+
+// A key with the time its entry's retention began, ordered by that time and then the key: the order a sweep
+// takes keys in, and where its next batch goes on.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Dated<K> {
+    since: EpochMs,
+    key: K,
+}
+
+impl<K> Dated<K> {
+    pub fn new(since: EpochMs, key: K) -> Self {
+        Self { since, key }
+    }
+
+    pub fn since(&self) -> EpochMs {
+        self.since
+    }
+
+    pub fn key(&self) -> &K {
+        &self.key
+    }
+}
+
+// How many entries a batch removes: the keys it drops and purges, and what its store counts with them, dead
+// rows and spent ids among the rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Removals {
+    replicas: u64,
+    results: u64,
+    requests: u64,
+    scopes: u64,
+    rows: u64,
+    revisions: u64,
+}
+
+impl Removals {
+    pub fn new(batch: &Batch) -> Self {
+        let replicas = batch.replicas().values().map(|write| u64::from(write.is_delete()));
+        let requests = batch.requests().values().map(|write| u64::from(write.is_delete()));
+
+        Self {
+            replicas: replicas.sum(),
+            requests: requests.sum(),
+            scopes: batch.purges().iter().map(|_| 1).sum(),
+            ..Self::default()
+        }
+    }
+
+    pub fn with_results(self, results: u64) -> Self {
+        Self { results, ..self }
+    }
+
+    pub fn with_rows(self, rows: u64) -> Self {
+        Self { rows, ..self }
+    }
+
+    pub fn with_revisions(self, revisions: u64) -> Self {
+        Self { revisions, ..self }
+    }
+
+    pub fn replicas(self) -> u64 {
+        self.replicas
+    }
+
+    pub fn results(self) -> u64 {
+        self.results
+    }
+
+    pub fn requests(self) -> u64 {
+        self.requests
+    }
+
+    pub fn scopes(self) -> u64 {
+        self.scopes
+    }
+
+    pub fn rows(self) -> u64 {
+        self.rows
+    }
+
+    pub fn revisions(self) -> u64 {
+        self.revisions
+    }
+}
+
+// What there is of each, as "1 scopes 4 rows", or "nothing".
+impl fmt::Display for Removals {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let counts = [
+            (self.replicas, "replicas"),
+            (self.results, "results"),
+            (self.requests, "requests"),
+            (self.scopes, "scopes"),
+            (self.rows, "rows"),
+            (self.revisions, "revisions"),
+        ];
+        let removed = counts.into_iter().filter(|(count, _)| *count > 0);
+        let removed: Vec<String> = removed.map(|(count, name)| format!("{count} {name}")).collect();
+        if removed.is_empty() {
+            return formatter.write_str("nothing");
+        }
+
+        formatter.write_str(&removed.join(" "))
     }
 }
 

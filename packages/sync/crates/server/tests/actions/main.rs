@@ -6,6 +6,7 @@ mod open_live;
 mod pull;
 mod push;
 mod recorded;
+mod sweep;
 
 use std::error::Error;
 use std::sync::Arc;

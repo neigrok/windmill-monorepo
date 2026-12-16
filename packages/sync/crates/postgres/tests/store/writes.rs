@@ -254,7 +254,7 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
 
         let mut first = Batch::new();
         first.put_scope(head);
-        first.put_replica(Replica::new(replica, john.clone()));
+        first.put_replica(Replica::new(replica, john.clone(), ms(1_000)));
         first.put_result(StoredResult::new(result_key, first_digest, None, 1));
         first.put_request(Request::new(request_key.clone(), first_digest, ms(1_000)));
         first.keep_revision(revision(1, "Original text", "{}"));
@@ -267,7 +267,7 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
             let done = Json::String("Done".into());
             let request = Request::new(request_key.clone(), second_digest, ms(2_000));
             let request = request.with_part(RequestPart::new(1, done.clone())).done(done.clone());
-            let janes = Replica::new(replica, jane.clone());
+            let janes = Replica::new(replica, jane.clone(), ms(2_000));
 
             let mut second = Batch::new();
             second.put_replica(janes.with_last_n(IntentNumber::new(2).unwrap()));

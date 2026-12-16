@@ -303,8 +303,8 @@ async fn a_push_that_finds_its_binding_gone_makes_no_other_and_answers_nothing_o
 {
     with_database("binding_gone", async |options, pool| {
         let door = Door::new(&options).await;
-        let taken_by_jane = "insert into sync.replicas (id, account, last_n)
-            values ('rp_00000000000000000000000000000002', 'Jane Doe', 0)";
+        let taken_by_jane = "insert into sync.replicas (id, account, last_n, last_seen)
+            values ('rp_00000000000000000000000000000002', 'Jane Doe', 0, 1000)";
 
         let mut told = Vec::new();
         for (replica, taken) in [(1, ""), (2, taken_by_jane)] {

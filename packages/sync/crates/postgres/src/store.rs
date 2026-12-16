@@ -1,9 +1,10 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Row as _, Transaction};
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, ScopeKey, TypeId};
+use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, TypeId};
 use sync_core::limits::{ByteCount, LOCK_TIMEOUT};
 use sync_core::row::Row;
 use sync_core::seq::Seq;
@@ -11,7 +12,7 @@ use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
     Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, MetaRepository, ReadTransaction,
-    ScopeHead, ScopeRepository, Store, Tally, WriteTransaction,
+    Removals, ScopeHead, ScopeRepository, Store, Tally, WriteTransaction,
 };
 
 use crate::accounts::PgAccounts;
@@ -142,14 +143,64 @@ impl WriteTransaction for PgWrite {
         PgRequests::new(&mut self.transaction)
     }
 
-    // One statement per table the batch touches, scopes first for the rows, then COMMIT.
-    async fn commit(mut self, batch: Batch) -> Result<(), StoreFault> {
+    // The advisory lock is the transaction's, so it ends with the deletes it guards, however that comes:
+    // a session that died gives it up with its work undone, and one gone silent is ended by the server.
+    async fn claim_sweep(&mut self, timeout: Duration) -> Result<bool, StoreFault> {
+        let claim = sqlx::query(
+            "select pg_try_advisory_xact_lock(hashtext('sweep'), hashtext('sync')) as claimed,
+                    set_config('idle_in_transaction_session_timeout', $1, true),
+                    set_config('statement_timeout', $1, true)",
+        )
+        .bind(timeout.as_millis().to_string())
+        .fetch_one(&mut *self.transaction)
+        .await
+        .map_err(store_fault)?;
+
+        claim.try_get("claimed").map_err(store_fault)
+    }
+
+    async fn count_removals(&mut self, batch: &Batch) -> Result<Removals, StoreFault> {
+        let mut removals = Removals::new(batch);
+
+        let replicas = batch.replicas().iter().filter(|(_, write)| write.is_delete());
+        let replicas: Vec<&ReplicaId> = replicas.map(|(id, _)| id).collect();
+        if !replicas.is_empty() {
+            removals = removals.with_results(self.results().count(&replicas).await?);
+        }
+
+        if !batch.purges().is_empty() {
+            let purged = self.scopes().find_ids(batch.purges()).await?;
+            removals = removals
+                .with_rows(self.rows().count(&purged).await?)
+                .with_revisions(self.revisions().count(&purged).await?);
+        }
+
+        Ok(removals)
+    }
+
+    // A purge first, then one statement per table the batch touches, scopes first for the rows.
+    async fn apply(&mut self, batch: Batch) -> Result<(), StoreFault> {
+        if !batch.purges().is_empty() {
+            let purged = self.scopes().find_ids(batch.purges()).await?;
+            self.revisions().purge(&purged).await?;
+            self.rows().purge(&purged).await?;
+        }
+
         self.scopes().write(&batch).await?;
         self.rows().write(&batch).await?;
         self.revisions().write(&batch).await?;
         self.replicas().write(&batch).await?;
         self.results().write(&batch).await?;
-        self.requests().write(&batch).await?;
+        self.requests().write(&batch).await
+    }
+
+    // A ROLLBACK that fails too has lost its session, which the server then ends undone: the batch's own
+    // fault is what its caller learns.
+    async fn commit(mut self, batch: Batch) -> Result<(), StoreFault> {
+        if let Err(fault) = self.apply(batch).await {
+            let _ = self.rollback().await;
+            return Err(fault);
+        }
 
         self.transaction.commit().await.map_err(store_fault)
     }

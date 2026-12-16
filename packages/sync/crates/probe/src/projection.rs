@@ -1,5 +1,6 @@
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
+use sync_core::id::ScopeKey;
 use sync_core::jcs::Canonical;
 use sync_core::row::Row;
 use sync_server::errors::StoreFault;
@@ -76,5 +77,10 @@ impl<T: ProbeTables> Projection<T> for ProbeProjection {
 
     async fn write(&self, writes: Vec<ProbeWrite>, storage: &mut T) -> Result<(), StoreFault> {
         storage.write(&writes).await
+    }
+
+    // Beside the findings, what the commands kept of their calls in these scopes.
+    async fn scopes_purged(&self, scopes: &[ScopeKey], storage: &mut T) -> Result<(), StoreFault> {
+        storage.purge(scopes).await
     }
 }

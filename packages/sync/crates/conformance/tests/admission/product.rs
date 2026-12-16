@@ -79,6 +79,14 @@ impl<T: Send> Projection<T> for CreatedScopes {
     async fn write(&self, _writes: (), _storage: &mut T) -> Result<(), StoreFault> {
         Ok(())
     }
+
+    async fn scopes_purged(
+        &self,
+        _scopes: &[ScopeKey],
+        _storage: &mut T,
+    ) -> Result<(), StoreFault> {
+        Ok(())
+    }
 }
 
 // Rules that declare some scopes, ask to read others, and title the meta of one scope.

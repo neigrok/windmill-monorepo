@@ -104,6 +104,7 @@ async fn hello_boot_and_alive_reads_walk_only_the_rows_they_answer_beside_few_la
 async fn a_pushs_bind_and_prune_read_their_replica_alone_among_thousands_of_stored_results() {
     with_store("stored_results", async |store, pool| {
         let john = AccountId::new("John Doe").unwrap();
+        let seen_at = EpochMs::new(1_000).unwrap();
         let phone = |n: u64| ReplicaId::new(&format!("rp_{n:032x}")).unwrap();
         let result = |replica: u64, n: u64| {
             let key = ResultKey::new(phone(replica), IntentNumber::new(n).unwrap());
@@ -118,12 +119,14 @@ async fn a_pushs_bind_and_prune_read_their_replica_alone_among_thousands_of_stor
         let mut batch = Batch::new();
         for replica in 1..=2000 {
             let last_n = IntentNumber::new(2).unwrap();
-            batch.put_replica(Replica::new(phone(replica), john.clone()).with_last_n(last_n));
+            batch.put_replica(
+                Replica::new(phone(replica), john.clone(), seen_at).with_last_n(last_n),
+            );
             batch.put_result(result(replica, 1));
             batch.put_result(result(replica, 2));
         }
         let last_n = IntentNumber::new(2000).unwrap();
-        batch.put_replica(Replica::new(phone(7), john.clone()).with_last_n(last_n));
+        batch.put_replica(Replica::new(phone(7), john.clone(), seen_at).with_last_n(last_n));
         for n in 3..=2000 {
             batch.put_result(result(7, n));
         }
@@ -135,7 +138,7 @@ async fn a_pushs_bind_and_prune_read_their_replica_alone_among_thousands_of_stor
         let mut reads = Vec::new();
 
         let before = IndexReads::new(write.connection(), "sync", &tables).await;
-        let bound = write.replicas().bind(&phone(7), &john).await.unwrap();
+        let bound = write.replicas().bind(&phone(7), &john, seen_at).await.unwrap();
         let after = IndexReads::new(write.connection(), "sync", &tables).await;
         let read = after.since(&before);
         let last_n = bound.replica().last_n().get();

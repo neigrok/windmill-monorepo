@@ -12,11 +12,11 @@ use sync_core::seq::{IntentNumber, Seq, Serial};
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, Bound, Epoch, Feed, FeedMark, FeedPage, FeedPageBuilder, HeldScope,
-    MetaRepository, Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
-    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
-    RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, StoredResult,
-    StoredRow, TableWrite, Tally, TextField,
+    Account, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage, FeedPageBuilder, HeldScope,
+    MetaRepository, Removals, Replica, ReplicaRepository, Request, RequestKey, RequestRepository,
+    ResultKey, ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress,
+    RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, ScopeState,
+    SerialGroup, StoredResult, StoredRow, TableWrite, Tally, TextField,
 };
 
 // Every table at one commit, each behind its own `Arc`; the product's is opaque to the store.
@@ -50,18 +50,18 @@ impl<P: Clone> Tables<P> {
         }
     }
 
-    // The rows a transaction inserted ahead of its commit, as its lock pass and its bind did.
-    pub fn insert(&mut self, inserted: &Inserted) {
-        if !inserted.scopes().is_empty() {
+    // What a transaction wrote ahead of its commit, as its lock pass and its bind did.
+    pub fn insert(&mut self, early: &EarlyWrites) {
+        if !early.scopes().is_empty() {
             let scopes = Arc::make_mut(&mut self.scopes);
-            for head in inserted.scopes().all() {
+            for head in early.scopes().all() {
                 scopes.insert(head.clone());
             }
         }
 
-        if !inserted.replicas().is_empty() {
+        if !early.replicas().is_empty() {
             let replicas = Arc::make_mut(&mut self.replicas);
-            for replica in inserted.replicas().values() {
+            for replica in early.replicas().values() {
                 replicas.insert(replica.clone());
             }
         }
@@ -72,10 +72,11 @@ impl<P: Clone> Tables<P> {
         if !batch.scopes().is_empty() {
             Arc::make_mut(&mut self.scopes).apply(batch);
         }
-        if !batch.rows().is_empty() {
+        if !batch.purges().is_empty() || !batch.rows().is_empty() {
             Arc::make_mut(&mut self.rows).apply(batch);
         }
-        if !batch.revisions().is_empty() || !batch.revision_prunes().is_empty() {
+        let puts_revisions = !batch.revisions().is_empty() || !batch.revision_prunes().is_empty();
+        if !batch.purges().is_empty() || puts_revisions {
             Arc::make_mut(&mut self.revisions).apply(batch);
         }
         if !batch.replicas().is_empty() {
@@ -87,6 +88,19 @@ impl<P: Clone> Tables<P> {
         if !batch.requests().is_empty() {
             Arc::make_mut(&mut self.requests).apply(batch);
         }
+    }
+
+    // What the batch removes beside its own keys, counted as it stands here.
+    pub fn count_removals(&self, batch: &Batch) -> Removals {
+        let dropped = batch.replicas().iter().filter(|(_, write)| write.is_delete());
+        let results = dropped.map(|(replica, _)| self.results.count(replica));
+        let rows = batch.purges().iter().map(|scope| self.rows.count(scope));
+        let revisions = batch.purges().iter().map(|scope| self.revisions.count(scope));
+
+        Removals::new(batch)
+            .with_results(results.sum())
+            .with_rows(rows.sum())
+            .with_revisions(revisions.sum())
     }
 
     pub fn replace_product(&mut self, product: Arc<P>) {
@@ -148,19 +162,20 @@ impl<P: Clone> Tables<P> {
     }
 }
 
-// What insert-then-lock inserted ahead of the commit: its own reads see it, its commit writes it.
+// What a transaction writes ahead of its commit, the scopes its lock passes inserted and the replicas its
+// binds inserted or saw: its own reads see them, its commit writes them.
 #[derive(Default)]
-pub struct Inserted {
+pub struct EarlyWrites {
     scopes: ScopeTable,
     replicas: BTreeMap<ReplicaId, Replica>,
 }
 
-impl Inserted {
+impl EarlyWrites {
     pub fn insert_scope(&mut self, head: ScopeHead) {
         self.scopes.insert(head);
     }
 
-    pub fn insert_replica(&mut self, replica: Replica) {
+    pub fn put_replica(&mut self, replica: Replica) {
         self.replicas.insert(*replica.id(), replica);
     }
 
@@ -217,11 +232,13 @@ impl AccountTable {
     }
 }
 
-// Scope heads by key, each tree's overlays indexed for the tree's death, and the clock floor.
+// Scope heads by key, each tree's overlays indexed for the tree's death, the dead scopes that keep their
+// rows by when they died, and the clock floor.
 #[derive(Clone, Default)]
 pub struct ScopeTable {
     heads: BTreeMap<ScopeKey, ScopeHead>,
     overlays: BTreeMap<ScopeKey, BTreeSet<ScopeKey>>,
+    dead: DatedKeys<ScopeKey>,
     clock_ms: u64,
 }
 
@@ -233,6 +250,19 @@ impl ScopeTable {
                 self.overlays.entry(tree).or_default().insert(head.key().clone());
             }
             ScopePlace::Product { .. } | ScopePlace::Tree(_) => {}
+        }
+
+        match self.heads.get(head.key()).map(ScopeHead::state) {
+            Some(ScopeState::Dead { at }) => {
+                self.dead.remove(at, head.key());
+            }
+            Some(ScopeState::Alive | ScopeState::Purged { .. }) | None => {}
+        }
+        match head.state() {
+            ScopeState::Dead { at } => {
+                self.dead.insert(at, head.key());
+            }
+            ScopeState::Alive | ScopeState::Purged { .. } => {}
         }
 
         self.clock_ms = self.clock_ms.max(head.clock_ms());
@@ -254,6 +284,11 @@ impl ScopeTable {
         let overlays: Vec<ScopeKey> =
             trees.iter().filter_map(|tree| self.overlays.get(tree)).flatten().cloned().collect();
         self.find(&overlays)
+    }
+
+    // The dead scopes that keep their rows, by when they died.
+    pub fn dead(&self) -> &DatedKeys<ScopeKey> {
+        &self.dead
     }
 
     pub fn clock_floor(&self) -> ClockFloor {
@@ -278,23 +313,23 @@ impl ScopeTable {
 // A write transaction's scopes: the snapshot, and the scopes its lock passes inserted.
 pub struct MemoryScopes<'t> {
     table: &'t ScopeTable,
-    inserted: &'t mut Inserted,
+    early: &'t mut EarlyWrites,
 }
 
 impl<'t> MemoryScopes<'t> {
-    pub fn new(table: &'t ScopeTable, inserted: &'t mut Inserted) -> Self {
-        Self { table, inserted }
+    pub fn new(table: &'t ScopeTable, early: &'t mut EarlyWrites) -> Self {
+        Self { table, early }
     }
 
     // A head as this transaction sees it: stored, or inserted by one of its lock passes.
     pub fn head(&self, key: &ScopeKey) -> Option<&ScopeHead> {
-        self.table.head(key).or_else(|| self.inserted.scopes().head(key))
+        self.table.head(key).or_else(|| self.early.scopes().head(key))
     }
 
     // The overlays stored and those this transaction's lock passes inserted, as one key order.
     pub fn governed(&self, trees: &[ScopeKey]) -> Vec<ScopeHead> {
         let stored = self.table.find_governed(trees);
-        let inserted = self.inserted.scopes().find_governed(trees);
+        let inserted = self.early.scopes().find_governed(trees);
 
         let mut governed: Vec<ScopeHead> = stored.into_iter().chain(inserted).collect();
         governed.sort_by(|left, right| left.key().cmp(right.key()));
@@ -328,7 +363,7 @@ impl ScopeRepository for MemoryScopes<'_> {
             let Some(created) = lock.created() else {
                 continue;
             };
-            self.inserted.insert_scope(created.clone());
+            self.early.insert_scope(created.clone());
             held.push(HeldScope::new(created.clone(), true));
         }
 
@@ -340,6 +375,15 @@ impl ScopeRepository for MemoryScopes<'_> {
         trees: &[ScopeKey],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
         ready(Ok(self.governed(trees)))
+    }
+
+    fn find_dead_before(
+        &mut self,
+        after: Option<&Dated<ScopeKey>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Dated<ScopeKey>>, StoreFault>> + Send {
+        ready(Ok(self.table.dead().find(after, before, limit)))
     }
 }
 
@@ -631,7 +675,27 @@ impl RowTable {
         self.scopes.keys()
     }
 
+    pub fn count(&self, scope: &ScopeKey) -> u64 {
+        let rows = self.scopes.get(scope).into_iter().flat_map(ScopeRows::all);
+        rows.fold(0, |count, _| count + 1)
+    }
+
+    // A purged scope's rows go, and its hold on each global id, before the batch puts its own.
     pub fn apply(&mut self, batch: &Batch) {
+        for scope in batch.purges() {
+            let rows = self.scopes.remove(scope).unwrap_or_default();
+            for write in rows.all() {
+                let key = write.stored_row().address().key();
+                let Some(holders) = self.holders.get_mut(key) else {
+                    unreachable!("every stored row's scope holds its id");
+                };
+                holders.remove(scope);
+                if holders.is_empty() {
+                    self.holders.remove(key);
+                }
+            }
+        }
+
         for write in batch.rows().values() {
             self.insert(write.clone());
         }
@@ -720,7 +784,15 @@ impl RevisionTable {
         self.revisions.values()
     }
 
+    // Every revision kept of the scope's texts.
+    pub fn count(&self, scope: &ScopeKey) -> u64 {
+        let kept = self.revisions.keys().filter(|key| key.field().row().scope() == scope);
+        kept.fold(0, |count, _| count + 1)
+    }
+
     pub fn apply(&mut self, batch: &Batch) {
+        self.revisions.retain(|key, _| !batch.purges().contains(key.field().row().scope()));
+
         for (key, write) in batch.revisions() {
             match write {
                 TableWrite::Put(revision) => self.insert(revision.clone()),
@@ -753,14 +825,55 @@ impl RevisionRepository for &RevisionTable {
     }
 }
 
+// The keys of a table's entries by when their retention began, for a sweep to find.
+#[derive(Clone)]
+pub struct DatedKeys<K>(BTreeSet<Dated<K>>);
+
+impl<K> Default for DatedKeys<K> {
+    fn default() -> Self {
+        Self(BTreeSet::new())
+    }
+}
+
+impl<K: Clone + Ord> DatedKeys<K> {
+    pub fn insert(&mut self, since: EpochMs, key: &K) {
+        self.0.insert(Dated::new(since, key.clone()));
+    }
+
+    pub fn remove(&mut self, since: EpochMs, key: &K) {
+        self.0.remove(&Dated::new(since, key.clone()));
+    }
+
+    // At most `limit` from before this time, the oldest first and those after the given one alone.
+    pub fn find(&self, after: Option<&Dated<K>>, before: EpochMs, limit: usize) -> Vec<Dated<K>> {
+        let start = after.map_or(ops::Bound::Unbounded, ops::Bound::Excluded);
+        let next = self.0.range((start, ops::Bound::Unbounded));
+        next.take_while(|dated| dated.since() < before).take(limit).cloned().collect()
+    }
+}
+
+// The replicas by id, and by when each was last seen.
 #[derive(Clone, Default)]
 pub struct ReplicaTable {
     replicas: BTreeMap<ReplicaId, Replica>,
+    seen: DatedKeys<ReplicaId>,
 }
 
 impl ReplicaTable {
     pub fn insert(&mut self, replica: Replica) {
+        self.remove(replica.id());
+        self.seen.insert(replica.last_seen(), replica.id());
         self.replicas.insert(*replica.id(), replica);
+    }
+
+    pub fn remove(&mut self, id: &ReplicaId) {
+        if let Some(removed) = self.replicas.remove(id) {
+            self.seen.remove(removed.last_seen(), id);
+        }
+    }
+
+    pub fn seen(&self) -> &DatedKeys<ReplicaId> {
+        &self.seen
     }
 
     pub fn replica(&self, id: &ReplicaId) -> Option<&Replica> {
@@ -775,28 +888,26 @@ impl ReplicaTable {
         for (id, write) in batch.replicas() {
             match write {
                 TableWrite::Put(replica) => self.insert(replica.clone()),
-                TableWrite::Delete => {
-                    self.replicas.remove(id);
-                }
+                TableWrite::Delete => self.remove(id),
             }
         }
     }
 }
 
-// A write transaction's replicas: the snapshot, and the replicas its binds inserted.
+// A write transaction's replicas: the snapshot, and the replicas its binds inserted or dated.
 pub struct MemoryReplicas<'t> {
     table: &'t ReplicaTable,
-    inserted: &'t mut Inserted,
+    early: &'t mut EarlyWrites,
 }
 
 impl<'t> MemoryReplicas<'t> {
-    pub fn new(table: &'t ReplicaTable, inserted: &'t mut Inserted) -> Self {
-        Self { table, inserted }
+    pub fn new(table: &'t ReplicaTable, early: &'t mut EarlyWrites) -> Self {
+        Self { table, early }
     }
 
-    // A replica as this transaction sees it: stored, or inserted by one of its binds.
+    // A replica as this transaction sees it: as its last bind left it, or as stored.
     pub fn replica(&self, id: &ReplicaId) -> Option<&Replica> {
-        self.table.replica(id).or_else(|| self.inserted.replicas().get(id))
+        self.early.replicas().get(id).or_else(|| self.table.replica(id))
     }
 }
 
@@ -805,14 +916,20 @@ impl ReplicaRepository for MemoryReplicas<'_> {
         &mut self,
         replica: &ReplicaId,
         account: &AccountId,
+        now: EpochMs,
     ) -> impl Future<Output = Result<Bound, StoreFault>> + Send {
-        if let Some(stored) = self.replica(replica) {
-            return ready(Ok(Bound::new(stored.clone(), false)));
+        let Some(stored) = self.replica(replica).cloned() else {
+            let inserted = Replica::new(*replica, account.clone(), now);
+            self.early.put_replica(inserted.clone());
+            return ready(Ok(Bound::new(inserted, true)));
+        };
+        let seen = stored.clone().seen(now);
+        if stored.account() != account || seen == stored {
+            return ready(Ok(Bound::new(stored, false)));
         }
 
-        let inserted = Replica::new(*replica, account.clone());
-        self.inserted.insert_replica(inserted.clone());
-        ready(Ok(Bound::new(inserted, true)))
+        self.early.put_replica(seen.clone());
+        ready(Ok(Bound::new(seen, false)))
     }
 
     fn lock(
@@ -820,6 +937,25 @@ impl ReplicaRepository for MemoryReplicas<'_> {
         replica: &ReplicaId,
     ) -> impl Future<Output = Result<Option<Replica>, StoreFault>> + Send {
         ready(Ok(self.replica(replica).cloned()))
+    }
+
+    fn find_seen_before(
+        &mut self,
+        after: Option<&Dated<ReplicaId>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Dated<ReplicaId>>, StoreFault>> + Send {
+        ready(Ok(self.table.seen().find(after, before, limit)))
+    }
+
+    fn lock_all(
+        &mut self,
+        replicas: &[ReplicaId],
+    ) -> impl Future<Output = Result<Vec<Replica>, StoreFault>> + Send {
+        let wanted: BTreeSet<&ReplicaId> = replicas.iter().collect();
+        let held = wanted.into_iter().filter_map(|id| self.replica(id)).cloned().collect();
+
+        ready(Ok(held))
     }
 }
 
@@ -837,14 +973,26 @@ impl ResultTable {
         self.results.values()
     }
 
+    // The keys of the replica's results through this intent, by n.
+    pub fn keys_through(
+        &self,
+        replica: &ReplicaId,
+        through: IntentNumber,
+    ) -> impl Iterator<Item = ResultKey> {
+        let first = ResultKey::new(*replica, IntentNumber::ZERO);
+        let last = ResultKey::new(*replica, through);
+        self.results.range(first..=last).map(|(key, _)| *key)
+    }
+
+    pub fn count(&self, replica: &ReplicaId) -> u64 {
+        self.keys_through(replica, IntentNumber::LAST).fold(0, |count, _| count + 1)
+    }
+
     // A replica's write prunes its results through the mark, then puts its own.
     pub fn apply(&mut self, batch: &Batch) {
         for (replica, write) in batch.results() {
             if let Some(through) = write.pruned_through() {
-                let first = ResultKey::new(*replica, IntentNumber::ZERO);
-                let last = ResultKey::new(*replica, through);
-                let pruned: Vec<ResultKey> =
-                    self.results.range(first..=last).map(|(key, _)| *key).collect();
+                let pruned: Vec<ResultKey> = self.keys_through(replica, through).collect();
                 for key in pruned {
                     self.results.remove(&key);
                 }
@@ -869,14 +1017,24 @@ impl ResultRepository for &ResultTable {
     }
 }
 
+// The requests by key, and by when each started.
 #[derive(Clone, Default)]
 pub struct RequestTable {
     requests: BTreeMap<RequestKey, Request>,
+    started: DatedKeys<RequestKey>,
 }
 
 impl RequestTable {
     pub fn insert(&mut self, request: Request) {
+        self.remove(request.key());
+        self.started.insert(request.started_at(), request.key());
         self.requests.insert(request.key().clone(), request);
+    }
+
+    pub fn remove(&mut self, key: &RequestKey) {
+        if let Some(removed) = self.requests.remove(key) {
+            self.started.remove(removed.started_at(), key);
+        }
     }
 
     pub fn all(&self) -> impl Iterator<Item = &Request> {
@@ -884,8 +1042,11 @@ impl RequestTable {
     }
 
     pub fn apply(&mut self, batch: &Batch) {
-        for request in batch.requests().values() {
-            self.insert(request.clone());
+        for (key, write) in batch.requests() {
+            match write {
+                TableWrite::Put(request) => self.insert(request.clone()),
+                TableWrite::Delete => self.remove(key),
+            }
         }
     }
 }
@@ -896,6 +1057,25 @@ impl RequestRepository for &RequestTable {
         key: &RequestKey,
     ) -> impl Future<Output = Result<Option<Request>, StoreFault>> + Send {
         ready(Ok(self.requests.get(key).cloned()))
+    }
+
+    fn find_started_before(
+        &mut self,
+        after: Option<&Dated<RequestKey>>,
+        before: EpochMs,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Dated<RequestKey>>, StoreFault>> + Send {
+        ready(Ok(self.started.find(after, before, limit)))
+    }
+
+    fn lock_started(
+        &mut self,
+        keys: &[RequestKey],
+    ) -> impl Future<Output = Result<BTreeMap<RequestKey, EpochMs>, StoreFault>> + Send {
+        let held = keys.iter().filter_map(|key| self.requests.get(key));
+        let started = held.map(|request| (request.key().clone(), request.started_at()));
+
+        ready(Ok(started.collect()))
     }
 }
 

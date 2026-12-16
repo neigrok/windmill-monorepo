@@ -213,6 +213,14 @@ impl<T: Send> Projection<T> for Told {
     async fn write(&self, _writes: (), _storage: &mut T) -> Result<(), StoreFault> {
         Ok(())
     }
+
+    async fn scopes_purged(
+        &self,
+        _scopes: &[ScopeKey],
+        _storage: &mut T,
+    ) -> Result<(), StoreFault> {
+        Ok(())
+    }
 }
 
 fn answer(called: Result<Admitted, CallError>) -> String {

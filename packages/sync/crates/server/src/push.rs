@@ -355,6 +355,7 @@ mod tests {
         PushAnswer::new(Replica::new(
             ReplicaId::new("rp_0000000000000000000000000000000a").unwrap(),
             AccountId::new("John Doe").unwrap(),
+            EpochMs::ZERO,
         ))
     }
 

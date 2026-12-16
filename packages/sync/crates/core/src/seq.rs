@@ -63,6 +63,7 @@ pub struct IntentNumber(u64);
 impl IntentNumber {
     pub const ZERO: Self = Self(0);
     pub const FIRST: Self = Self(1);
+    pub const LAST: Self = Self(Number::MAX_SAFE_COUNT);
 
     pub fn new(value: u64) -> Option<Self> {
         if value > Number::MAX_SAFE_COUNT {

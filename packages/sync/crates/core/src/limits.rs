@@ -54,6 +54,7 @@ pub const REQUEST_LEASE: Duration = Duration::from_millis(60_000);
 pub const SCOPE_HORIZON: Duration = Duration::from_secs(30 * 86_400);
 pub const REPLICA_GC: Duration = Duration::from_secs(365 * 86_400);
 pub const REQUEST_RETENTION: Duration = Duration::from_secs(90 * 86_400);
+pub const LAST_SEEN_STEP: Duration = Duration::from_secs(86_400);
 
 // The library's own bounds.
 pub const JSON_MAX_DEPTH: usize = 1_000;
@@ -63,3 +64,7 @@ pub const LIVE_SUBSCRIPTIONS: usize = 4_096;
 pub const LIVE_QUEUE_FRAMES: usize = 256;
 pub const LIVE_QUEUE_BYTES: ByteCount = ByteCount::new(4_194_304);
 pub const LIVE_REQUEST_BYTES: ByteCount = ByteCount::new(1_048_576);
+pub const SWEEP_BATCH: usize = 500;
+pub const SWEEP_SCOPES: usize = 1;
+pub const SWEEP_TIMEOUT: Duration = Duration::from_secs(60);
+pub const SWEEP_FAILURES: usize = 10;

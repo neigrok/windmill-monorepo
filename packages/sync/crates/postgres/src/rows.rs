@@ -286,6 +286,37 @@ impl<'t> PgRows<'t> {
 
         Ok(())
     }
+
+    // Every row these scopes store, dead ones and spent ids with them, counted before they are purged.
+    pub async fn count(&mut self, scope_ids: &[i64]) -> Result<u64, StoreFault> {
+        let counted: i64 =
+            sqlx::query_scalar("select count(*) from sync.rows where scope_id = any($1::bigint[])")
+                .bind(scope_ids)
+                .persistent(false)
+                .fetch_one(&mut *self.connection)
+                .await
+                .map_err(store_fault)?;
+
+        Ok(Column::new("count(sync.rows)").count(counted)?)
+    }
+
+    // The serials first: each names the row it numbers.
+    pub async fn purge(&mut self, scope_ids: &[i64]) -> Result<(), StoreFault> {
+        let deletes = [
+            "delete from sync.row_serials where scope_id = any($1::bigint[])",
+            "delete from sync.rows where scope_id = any($1::bigint[])",
+        ];
+        for delete in deletes {
+            sqlx::query(delete)
+                .bind(scope_ids)
+                .persistent(false)
+                .execute(&mut *self.connection)
+                .await
+                .map_err(store_fault)?;
+        }
+
+        Ok(())
+    }
 }
 
 impl RowRepository for PgRows<'_> {

@@ -4,6 +4,7 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
+use std::time::Duration;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
@@ -14,7 +15,9 @@ use sync_memory::clock::MemoryClock;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 use sync_server::ports::clock::Clock;
-use sync_server::ports::store::{Batch, RequestPart, RequestState, Store, WriteTransaction};
+use sync_server::ports::store::{
+    Batch, Removals, RequestPart, RequestState, Store, TableWrite, WriteTransaction,
+};
 
 // What becomes of a commit: a crash right after it, a failure in its place, or the whole work of a push.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +57,11 @@ impl Cuts {
     // The commit of this batch, cut or let through. A result its faults were counted for is no admission
     // of its intent: it is cut no more, and its budget is spent when it answers.
     pub fn take(&mut self, batch: &Batch) -> Option<Cut> {
-        let part = batch.requests().values().find_map(|request| match request.state() {
+        let requests = batch.requests().values().filter_map(|write| match write {
+            TableWrite::Put(request) => Some(request),
+            TableWrite::Delete => None,
+        });
+        let part = requests.into_iter().find_map(|request| match request.state() {
             RequestState::Running => request.parts().last().map(RequestPart::k),
             RequestState::Done(_) => None,
         });
@@ -198,6 +205,18 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
         self.transaction.requests()
     }
 
+    async fn claim_sweep(&mut self, timeout: Duration) -> Result<bool, StoreFault> {
+        self.transaction.claim_sweep(timeout).await
+    }
+
+    async fn count_removals(&mut self, batch: &Batch) -> Result<Removals, StoreFault> {
+        self.transaction.count_removals(batch).await
+    }
+
+    async fn apply(&mut self, batch: Batch) -> Result<(), StoreFault> {
+        self.transaction.apply(batch).await
+    }
+
     // A crash is a call that never goes on: the store that runs it drops it there.
     async fn commit(self, batch: Batch) -> Result<(), StoreFault> {
         let cut = self.cuts.lock().unwrap_or_else(PoisonError::into_inner).take(&batch);
@@ -279,5 +298,9 @@ impl<W: ProbeTables> ProbeTables for CutWrite<W> {
 
     async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {
         self.transaction.write(writes).await
+    }
+
+    async fn purge(&mut self, scopes: &[ScopeKey]) -> Result<(), StoreFault> {
+        self.transaction.purge(scopes).await
     }
 }
