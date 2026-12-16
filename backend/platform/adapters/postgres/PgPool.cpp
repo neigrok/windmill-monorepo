@@ -3,10 +3,20 @@
 #include "platform/application/StatementLimits.h"
 
 #include <algorithm>
+#include <poll.h>
 #include <stdexcept>
 #include <utility>
 
 namespace wm {
+
+namespace {
+// An idle session has nothing to say. One with something to read was ended by the server, whose closing is_open() does
+// not see until a statement fails on it.
+bool quiet(const pqxx::connection& idle) {
+  pollfd socket{idle.sock(), POLLIN, 0};
+  return poll(&socket, 1, 0) == 0;
+}
+}
 
 PgPool::PgPool(std::string connString, std::size_t maxConnections,
                std::chrono::milliseconds acquireTimeout)
@@ -23,7 +33,7 @@ std::unique_ptr<pqxx::connection> PgPool::acquire(std::optional<std::chrono::mil
     while (!idle_.empty()) {
       std::unique_ptr<pqxx::connection> pooled = std::move(idle_.back());
       idle_.pop_back();
-      if (pooled->is_open()) return pooled;
+      if (pooled->is_open() && quiet(*pooled)) return pooled;
       --open_;  // it died while it sat here, so the slot it held is free again
     }
     if (open_ < maxConnections_) break;

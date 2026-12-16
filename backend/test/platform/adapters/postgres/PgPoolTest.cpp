@@ -48,6 +48,38 @@ int advisoryLocksOn(PgPool& pool, const std::string& key) {
 }
 }
 
+TEST(pg_pool_lends_no_connection_the_server_ended_while_it_sat_idle) {
+  if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
+  PgPool pool{testConnString(), 3};
+  {
+    PgLease first{pool}, second{pool}, third{pool};
+    for (PgLease* lease : {&first, &second, &third}) CHECK_EQ(oneFromDatabase(*lease), 1);
+    pqxx::work txn{*first};
+    txn.exec("SET application_name = 'pool-test-kept'");
+    txn.commit();
+    for (PgLease* lease : {&second, &third}) {
+      pqxx::work ended{**lease};
+      ended.exec("SET application_name = 'pool-test-ended'");
+      ended.commit();
+    }
+  }
+  CHECK_EQ(pool.idleConnections(), static_cast<std::size_t>(3));
+  {
+    PgLease other{*pgTestPool()};
+    pqxx::work txn{*other};
+    txn.exec("SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE application_name = 'pool-test-ended'");
+  }
+
+  PgLease first{pool}, second{pool}, third{pool};
+  int kept = 0;
+  for (PgLease* lease : {&first, &second, &third}) {
+    pqxx::work txn{**lease};
+    if (txn.exec1("SHOW application_name")[0].as<std::string>() == "pool-test-kept") ++kept;
+  }
+  CHECK_EQ(kept, 1);
+  CHECK_EQ(pool.openConnections(), static_cast<std::size_t>(3));
+}
+
 TEST(pg_pool_reuses_one_connection_across_sequential_borrows) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   PgPool pool{testConnString()};
