@@ -77,6 +77,7 @@ pub struct RecordedStore<S> {
     store: S,
     log: Arc<Log>,
     failed_write: Option<FailedWrite>,
+    lost_read: Option<usize>,
 }
 
 impl<S> RecordedStore<S> {
@@ -85,12 +86,21 @@ impl<S> RecordedStore<S> {
             store,
             log,
             failed_write: None,
+            lost_read: None,
         }
     }
 
     pub fn with_failed_write(self, failed_write: FailedWrite) -> Self {
         Self {
             failed_write: Some(failed_write),
+            ..self
+        }
+    }
+
+    // Loses the connection as this snapshot opens, counted from its first.
+    pub fn with_lost_read(self, lost_read: usize) -> Self {
+        Self {
+            lost_read: Some(lost_read),
             ..self
         }
     }
@@ -125,8 +135,14 @@ impl<S: Store> Store for RecordedStore<S> {
     }
 
     async fn read(&self) -> Result<Self::Read, StoreFault> {
-        let read = self.store.read().await?;
         self.log.record_opening("open");
+        let reads = self.log.events().iter().filter(|event| *event == "open").count();
+        if self.lost_read == Some(reads) {
+            let report = AdapterReport::new("recorded", "the connection is gone");
+            return Err(StoreFault::Transient(TransientCause::Connection(report)));
+        }
+
+        let read = self.store.read().await?;
         Ok(RecordedRead::new(read, Arc::clone(&self.log)))
     }
 }

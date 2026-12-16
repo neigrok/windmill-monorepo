@@ -262,9 +262,9 @@ mod tests {
             [
                 Some(r#"the stamp "1:0" lacks the two colons of ms:counter:actor"#.into()),
                 Some(r#"the stamp "01:0:a" has an ms that is not plain decimal"#.into()),
-                Some("a stamp's ms of 18446744073709551616 is past 2^53 - 1".into()),
+                Some(r#"a stamp's ms of "18446744073709551616" is past 2^53 - 1"#.into()),
                 Some(r#"the stamp "1:+1:a" has a counter that is not plain decimal"#.into()),
-                Some("a stamp's counter of 4294967296 is past 2^32 - 1".into()),
+                Some(r#"a stamp's counter of "4294967296" is past 2^32 - 1"#.into()),
                 Some(r#""5:0:" holds no actor of 1 to 64 printable ASCII bytes"#.into()),
             ]
         );

@@ -98,6 +98,7 @@ pub enum VectorFamily {
     Pull,
     Hello,
     Push,
+    Death,
 }
 
 impl StoreRunner {
@@ -118,6 +119,7 @@ impl StoreRunner {
                 VectorFamily::Pull => families::pull::served(file, vector, stores).await?,
                 VectorFamily::Hello => families::pull::greeted(file, vector, stores).await?,
                 VectorFamily::Push => families::push::served(file, vector, stores).await?,
+                VectorFamily::Death => families::live::death(file, vector, stores).await?,
             };
 
             let statements = CorpusStore::<MemoryProbeTables>::take_statements(stores).await?;

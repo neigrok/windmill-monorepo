@@ -6,7 +6,9 @@ use std::panic::{self, AssertUnwindSafe};
 use std::pin::pin;
 use std::task::Poll;
 
-use sync_core::errors::{CanonicalError, CursorError, JsonError, RecordError, StampError};
+use sync_core::errors::{
+    CanonicalError, CursorError, FoundText, JsonError, RecordError, StampError,
+};
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::seq::{IntentNumber, Seq};
@@ -132,11 +134,14 @@ pub struct Panic {
 }
 
 impl Panic {
+    // A message may quote a value of any size, and a log line takes its start.
+    pub const MAX_CHARS: usize = 500;
+
     pub fn new(payload: &(dyn Any + Send)) -> Self {
         let literal = payload.downcast_ref::<&str>().copied();
         let message = literal.or_else(|| payload.downcast_ref::<String>().map(String::as_str));
         Self {
-            message: message.map(Box::from),
+            message: message.map(|message| message.chars().take(Self::MAX_CHARS).collect()),
         }
     }
 
@@ -424,6 +429,33 @@ impl fmt::Display for PullRequestError {
 
 impl Error for PullRequestError {}
 
+// Why a text a live socket sent is no frame of a client, so it is ignored.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClientFrameError {
+    NotJson(JsonError),
+    NoOp,
+    NotScopes,
+    ScopeTooLong { bytes: usize, max: usize },
+}
+
+impl fmt::Display for ClientFrameError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotJson(error) => write!(formatter, "the frame is not JSON: {error}"),
+            Self::NoOp => formatter.write_str("the frame's op is none of sub, unsub and ping"),
+            Self::NotScopes => {
+                formatter.write_str("the frame's scopes are not an array of strings")
+            }
+            Self::ScopeTooLong { bytes, max } => write!(
+                formatter,
+                "the frame names a scope of {bytes} bytes, whose answer may not fit a frame past {max}"
+            ),
+        }
+    }
+}
+
+impl Error for ClientFrameError {}
+
 // Why a push body is not a push request: over its count of intents, `413`, or misshapen, `400 malformed`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PushRequestError {
@@ -478,13 +510,15 @@ impl fmt::Display for ResetCause {
             Self::UndeclaredType(name) => {
                 write!(
                     formatter,
-                    "the cursor's key names {name}, a type the registry does not declare"
+                    "the cursor's key names the type {}, which the registry does not declare",
+                    FoundText::string(name)
                 )
             }
             Self::OtherEpoch { cursor, epoch } => {
                 write!(
                     formatter,
-                    "the cursor is of epoch {cursor}, the store's is {epoch}"
+                    "the cursor is of the epoch {}, the store's is {epoch:?}",
+                    FoundText::string(cursor)
                 )
             }
             Self::Ahead { cursor, head } => write!(
@@ -788,16 +822,43 @@ mod tests {
         let finished = Panic::catch(async { Ok::<_, StoreFault>("Big task") }).await;
         let said = Panic::catch(async { panic!("no such card") }).await;
         let counted = Panic::catch(async { panic!("card {} of 3", 4) }).await;
+        let quoting = Panic::catch(async { panic!("no card {}", "a".repeat(1_000)) }).await;
         let silent = Panic::catch(async { panic_any(4) }).await;
 
-        let failures: [Result<(), StoreFault>; 3] = [said, counted, silent];
+        let failures: [Result<(), StoreFault>; 4] = [said, counted, quoting, silent];
         assert_eq!(finished, Ok("Big task"));
         assert_eq!(
             failures.map(|failure| failure.unwrap_err().to_string()),
             [
-                "fault: a panic: no such card",
-                "fault: a panic: card 4 of 3",
-                "fault: a panic without a message",
+                "fault: a panic: no such card".to_string(),
+                "fault: a panic: card 4 of 3".to_string(),
+                format!("fault: a panic: no card {}", "a".repeat(492)),
+                "fault: a panic without a message".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reset_names_the_cursors_epoch_and_type_whole_while_they_are_short() {
+        let causes = ["chart".to_string(), "a".repeat(39)].map(|sent| {
+            let epoch = ResetCause::OtherEpoch {
+                cursor: sent.as_str().into(),
+                epoch: "Epoch one".into(),
+            };
+            [epoch, ResetCause::UndeclaredType(sent.into())].map(|cause| cause.to_string())
+        });
+
+        assert_eq!(
+            causes,
+            [
+                [
+                    r#"the cursor is of the epoch "chart", the store's is "Epoch one""#,
+                    r#"the cursor's key names the type "chart", which the registry does not declare"#,
+                ],
+                [
+                    r#"the cursor is of the epoch a string, the store's is "Epoch one""#,
+                    "the cursor's key names the type a string, which the registry does not declare",
+                ],
             ]
         );
     }

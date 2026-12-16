@@ -1,5 +1,6 @@
 use sync_core::clock::EpochMs;
-use sync_core::jcs::{Canonical, ObjectWriter};
+use sync_core::id::AccountId;
+use sync_core::jcs::ObjectWriter;
 use sync_core::json::Json;
 use sync_memory::errors::StateError;
 use sync_memory::session_replicas::MemorySessionReplicas;
@@ -11,11 +12,13 @@ use sync_server::actions::hello::Hello;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::actions::push::{Push, PushLimits};
 use sync_server::envelope::Received;
+use sync_server::live::frame::LiveFrame;
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Store;
 
 use crate::families::corpus_engine::CorpusEngine;
 use crate::families::cut_store::Cuts;
+use crate::families::live::LiveDevice;
 use crate::families::sent::SentRequest;
 use crate::stores::CorpusStore;
 
@@ -88,40 +91,32 @@ where
         SentRequest::response(hello.run(&received, sent.server_now()).await)
     }
 
+    // A live socket of this account, from here on.
+    pub async fn open_live(&self, account: &AccountId) -> Result<LiveDevice, &'static str> {
+        LiveDevice::open(self.started.engine().store(), self.started.hub(), account).await
+    }
+
+    pub async fn follow(&self, device: &mut LiveDevice, scopes: &[&Json]) {
+        device.follow(self.started.engine().store(), scopes).await;
+    }
+
     // Its requests' live events in order: `{key, frame}` for a change, `{key, dead: true}` for a death.
     pub fn live(&self) -> Result<Json, &'static str> {
         let mut published = ObjectWriter::new();
         let mut events = published.array("live");
         for frame in &self.started.frames() {
-            let mut event = events.object();
             match frame {
-                Frame::Change {
-                    scope,
-                    epoch,
-                    seq,
-                    digest,
-                    open: _,
-                    rows,
-                } => {
-                    let mut change = event.object("frame");
-                    change.str("digest", &digest.to_string());
-                    change.str("epoch", epoch.as_str());
-                    change.str("op", "change");
-                    if let Some(rows) = rows {
-                        let rows = Canonical::parse(rows.as_bytes());
-                        let rows = rows.map_err(|_| "a frame's rows are not canonical JSON")?;
-                        change.canonical("rows", &rows);
-                    }
-                    change.str("scope", &scope.place().reference().to_string());
-                    change.count("seq", seq.get());
-                    event.str("key", &scope.to_string());
+                Frame::Birth { .. } => {}
+                Frame::Change { head, epoch, rows } => {
+                    let change = LiveFrame::change_members(head, epoch, rows.as_deref());
+                    let mut event = events.object();
+                    event.canonical("frame", &change);
+                    event.str("key", head.key().as_str());
                 }
-                Frame::Death {
-                    scope,
-                    tree_owner: _,
-                } => {
+                Frame::Death { head } => {
+                    let mut event = events.object();
                     event.bool("dead", true);
-                    event.str("key", &scope.to_string());
+                    event.str("key", head.key().as_str());
                 }
             }
         }

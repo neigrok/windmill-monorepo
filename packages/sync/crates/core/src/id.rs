@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use crate::errors::IdError;
+use crate::errors::{FoundText, IdError};
 use crate::jcs::Canonical;
 use crate::json::Json;
 use crate::limits::ACCOUNT_ID_BYTES;
@@ -78,8 +78,8 @@ impl RecordId {
                 Json::String(_) => {}
                 Json::Array(parts) if !parts.is_empty() => unvisited.extend(parts.iter()),
                 Json::Null | Json::Bool(_) | Json::Number(_) | Json::Array(_) | Json::Object(_) => {
-                    let canonical = Canonical::new(value);
-                    return Err(IdError::NotAnId(canonical.as_str().into()));
+                    let found = FoundText::new(value).to_string();
+                    return Err(IdError::NotAnId(found.into()));
                 }
             }
         }
@@ -408,6 +408,14 @@ impl ScopeKey {
             unreachable!("a scope key holds a text it parsed");
         };
         place
+    }
+
+    // The scope whose head says who reads this one: an overlay's tree, and every other scope itself.
+    pub fn access_scope(&self) -> Self {
+        match self.place() {
+            ScopePlace::Overlay { tree, .. } => Self::tree(&tree),
+            ScopePlace::Product { .. } | ScopePlace::Tree(_) => self.clone(),
+        }
     }
 }
 
@@ -792,6 +800,7 @@ mod tests {
 
         let ordered: Vec<&str> = keys.iter().map(ScopeKey::as_str).collect();
         let places: Vec<&str> = keys.iter().map(|key| key.place().kind_name()).collect();
+        let decided_by: Vec<ScopeKey> = keys.iter().map(ScopeKey::access_scope).collect();
         assert_eq!(
             ordered,
             [
@@ -803,6 +812,16 @@ mod tests {
             ]
         );
         assert_eq!(places, ["product", "product", "overlay", "product", "tree"]);
+        assert_eq!(
+            decided_by.iter().map(ScopeKey::as_str).collect::<Vec<&str>>(),
+            [
+                "acct:John Doe!/probe",
+                "acct:John Doe/overlay",
+                "tree:b_00000001",
+                "acct:John Doe/probe",
+                "tree:b_00000001",
+            ]
+        );
         assert_eq!(
             keys[2].place(),
             ScopePlace::Overlay {

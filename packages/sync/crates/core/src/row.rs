@@ -257,7 +257,7 @@ mod tests {
             refusals,
             [
                 "missing member t",
-                "t: the registry declares no type widget",
+                r#"t: "widget" is no type the registry declares"#,
                 "id: 7 is neither a string nor a nonempty array of ids",
                 "seq: -1 is not a seq from 0 to 2^53 - 1",
                 "rc: 1.5 is not an epoch ms from 0 to 2^53 - 1",

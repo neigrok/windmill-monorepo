@@ -1,0 +1,68 @@
+use std::sync::Arc;
+
+use sync_core::clock::EpochMs;
+
+use crate::envelope::{Answer, Envelope, ErrorCode, Received, SentCredentials};
+use crate::errors::ActionFault;
+use crate::live::hub::LiveHub;
+use crate::live::inbox::Inbox;
+use crate::live::outbox::Outbox;
+use crate::live::subscriber::Subscriber;
+use crate::ports::principal::Credentials;
+use crate::ports::store::{ReadTransaction, Store};
+
+// `GET /v1/sync/live`: a live socket for whoever its upgrade is served as, registered before its credentials
+// are proven for good, so no revocation passes it by.
+pub struct OpenLive<'a, S, C> {
+    store: &'a S,
+    credentials: &'a C,
+    hub: &'a Arc<LiveHub>,
+}
+
+// What an upgrade becomes: the parts of its socket, one to hand what the client sends, one that carries out
+// what it asks and one to send from, or the answer it gets instead.
+pub enum Upgrade {
+    Open(Inbox, Subscriber, Outbox),
+    Refused(Answer),
+}
+
+impl<'a, S: Store, C: Credentials> OpenLive<'a, S, C> {
+    pub fn new(store: &'a S, credentials: &'a C, hub: &'a Arc<LiveHub>) -> Self {
+        Self {
+            store,
+            credentials,
+            hub,
+        }
+    }
+
+    pub async fn run(
+        &self,
+        received: &Received<'_>,
+        server_now: EpochMs,
+    ) -> Result<Upgrade, ActionFault> {
+        let principal = match received.envelope(self.store.registry(), self.credentials).await? {
+            Envelope::Served(principal) => principal,
+            Envelope::Refused(code) => return self.refused(code, server_now).await,
+        };
+
+        let served = principal.account().cloned();
+        let Some(registered) = self.hub.register(principal) else {
+            tracing::warn!("an upgrade is refused: the process holds all the live sockets it may");
+            let epoch = self.store.read().await?.find_epoch().await?;
+            let answer = Answer::error(ErrorCode::Unavailable, served.as_ref(), &epoch, server_now);
+            return Ok(Upgrade::Refused(answer));
+        };
+
+        let sent = SentCredentials::new(received.headers());
+        let Some((inbox, subscriber, outbox)) = registered.prove(&sent, self.credentials).await?
+        else {
+            return self.refused(ErrorCode::Unauthenticated, server_now).await;
+        };
+        Ok(Upgrade::Open(inbox, subscriber, outbox))
+    }
+
+    async fn refused(&self, code: ErrorCode, server_now: EpochMs) -> Result<Upgrade, ActionFault> {
+        let epoch = self.store.read().await?.find_epoch().await?;
+        Ok(Upgrade::Refused(Answer::refused(code, &epoch, server_now)))
+    }
+}

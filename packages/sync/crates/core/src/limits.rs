@@ -58,3 +58,8 @@ pub const REQUEST_RETENTION: Duration = Duration::from_secs(90 * 86_400);
 // The library's own bounds.
 pub const JSON_MAX_DEPTH: usize = 1_000;
 pub const ADMISSION_ATTEMPTS: usize = 4;
+pub const LIVE_SOCKETS: usize = 4_096;
+pub const LIVE_SUBSCRIPTIONS: usize = 4_096;
+pub const LIVE_QUEUE_FRAMES: usize = 256;
+pub const LIVE_QUEUE_BYTES: ByteCount = ByteCount::new(4_194_304);
+pub const LIVE_REQUEST_BYTES: ByteCount = ByteCount::new(1_048_576);

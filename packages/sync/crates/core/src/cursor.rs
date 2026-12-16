@@ -301,7 +301,7 @@ mod tests {
                 "not unpadded base64url: Invalid symbol 61, offset 36.",
                 "not canonical: the cursor re-encodes differently from byte 35",
                 "not canonical: the cursor re-encodes differently from byte 3",
-                "a cursor holds no member z",
+                r#""z" is no member of a cursor"#,
                 r#"the mode "rewind" is neither boot nor live"#,
                 "a live cursor carries no asOf",
                 "a boot cursor carries its asOf",
@@ -311,7 +311,7 @@ mod tests {
                 "the key's type 7 is not a string",
                 r#"the key's id [["learn-rust"],[]] is not a record id: a string or a nonempty array of record ids"#,
                 "not JSON: a lone surrogate at byte 22",
-                r#"not JSON: the key "e" at byte 9 repeats in its object"#,
+                r#"not JSON: "e" at byte 9 is a key its object already has"#,
                 "not canonical: the cursor re-encodes differently from byte 33",
             ]
         );

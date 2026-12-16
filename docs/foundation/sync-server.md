@@ -111,8 +111,9 @@ packages/sync/
                                   identity.rs guards.rs effects.rs command.rs restore_shape.rs restore.rs
                                   evidence.rs generated.rs locked.rs join.rs check.rs serial.rs caps.rs
                                   apply.rs lifecycle.rs result.rs scoped_receipt.rs working.rs gates.rs
-                     actions/     push.rs pull.rs before_pull.rs hello.rs call.rs sweep.rs
-                     live/        hub.rs socket.rs access.rs frame.rs
+                     actions/     push.rs pull.rs before_pull.rs hello.rs call.rs open_live.rs sweep.rs
+                     live/        hub.rs audience.rs roster.rs socket.rs inbox.rs subscriber.rs outbox.rs
+                                  frame.rs metrics.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
                      accounts.rs columns.rs errors.rs migrate.rs
                      (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql
@@ -125,7 +126,7 @@ packages/sync/
                      commands/    dispatch.rs arguments.rs start.rs end.rs tick.rs copy.rs branch.rs
                                   unbranch.rs sprout.rs adopt.rs
     conformance/     src/ (runner, stores, relay, families, budgets)  budgets.json
-                     tests/ (corpus/, admission/: a binary each)
+                     tests/ (corpus/, admission/, live/: a binary each)
   check-dependencies.sh
 ```
 
@@ -509,8 +510,10 @@ pub trait Store: Send + Sync + 'static {
   stored stamp, whatever the wall clock says.
 - `Entropy` gives random bytes for an epoch and for any id the server mints at random, such as the
   gesture of a call without a request (§9.1). The engine holds it beside its clock.
-- `Publisher` takes committed frames (§8.3). The in-process live hub implements it. It is the boundary
-  engine.md §6.1 step 3.1 names `ChangeFeed`, and a later multi-process relay plugs in there.
+- `Publisher` takes the `Frame`s one admission committed (§8.3): a `Change` of a scope with the rows it
+  inlines, the `Birth` of a tree created without a row of its own, and the `Death` of a scope, each with
+  the scope's head. The in-process live hub implements it. It is the boundary engine.md §6.1 step 3.1
+  names `ChangeFeed`, and a later multi-process relay plugs in there.
 
 ### §6.3 Principal
 
@@ -518,8 +521,9 @@ Doors resolve the credentials engine.md §9.1 lists into a `Principal` through t
 `Credentials` port: an account with its session, or anonymous. The library applies §9.1's rules about
 which credentials a request sent and how many, then asks the port to resolve each token, which
 answers a `Session` (its id, its account and when it expires) or none, and fails with its own
-`CredentialsFault`. It never learns how a token is stored. A `Principal` carries its session id, so
-the live hub can close what a revocation ends (§8.4).
+`CredentialsFault`. It never learns how a token is stored. A `Principal` carries every session its
+request sent, the cookie's and the bearer's alike, all of one account, so the live hub can close what
+the end of either ends (§8.4).
 
 ### §6.4 The product binding
 
@@ -912,38 +916,95 @@ The service runs two tokio runtimes:
 
 ### §8.2 The live hub (`sync_server::live`)
 
-- **Subscribers.** The hub keeps, for each scope, the sockets subscribed to it, and for each socket,
-  its principal, its subscriptions and a bounded outbound queue: `LIVE_QUEUE_FRAMES` frames or
-  `LIVE_QUEUE_BYTES` bytes. The hub's maps are sharded by scope.
-- **Access.** Access is in memory, as engine.md §6.8 requires. Each scope's owner, `open` and state are
-  loaded at the first `sub`, and an overlay's access follows its tree's. A commit that writes an
-  `opens` field or kills a scope changes them in the same step that queues its frames, in §6.8's
-  order:
-  - the authoritative owner gets the final change, then `gone`;
-  - a former reader gets only `not-found`.
-- **Erasure.** `erase_account` sends every other reader of the account's trees `not-found`, then
-  closes the account's own sockets.
+The hub runs inside every admission, so nothing in it waits: no I/O, no `await`, and no lock held while a
+frame is written.
+
+- **Opening.** `OpenLive` serves an upgrade. It resolves the request's credentials, enters a socket in
+  the hub's roster as their principal (`LiveHub::register`), and resolves them a second time
+  (`Registered::prove`). Only that second proof gives the door its socket, so a session revoked at any
+  point of the upgrade either resolves no more or has closed it already.
+- **The door's three parts.** An upgrade opens as three values, which the door runs side by side:
+  - `Inbox::receive` takes each text the client sends, and never waits. It answers a `ping` at once and
+    puts a `sub` or an `unsub` behind those that came before it.
+  - `Subscriber::run` carries those out one after another, in that order, until the socket closes.
+  - `Outbox` gives each text the socket sends, in order, `pong` and the answers to a `sub` among them.
+    The door takes one from `next` and writes it within `while_open`.
+
+  So a `sub` that waits for a connection, or for its answers to be read, holds back no `pong`, and the door
+  has no way to reorder two requests or to lose one: letting go of any of the three ends the socket.
+- **Sockets.** A socket holds its principal, the scopes it follows, at most `LIVE_SUBSCRIPTIONS`, the
+  requests it has yet to carry out, at most `LIVE_REQUEST_BYTES` of them, and a queue of at most
+  `LIVE_QUEUE_FRAMES` frames or `LIVE_QUEUE_BYTES` bytes.
+- **Audiences.** An access decision reads a tree for the tree itself and for its overlays. The hub
+  therefore keeps one `Audience` for each scope that decides access (`ScopeKey::access_scope`: an
+  overlay's tree, every other scope itself), with the followers of every scope it decides for and the
+  newest head known of the tree. Its shards are keyed by that scope, so each decision, change and death
+  is one step under one lock. Sharding by each scope's own key would split a decision over two locks. An
+  audience is forgotten with its last follower.
+- **Locks.** At most one shard's lock is held at a time. A socket's state or the roster is locked under it
+  or alone, always last and never both. A socket's write lock comes before those two and is never held with
+  a shard's: only the socket's `Outbox` takes it, for one poll of a write, and a revocation, which holds
+  nothing else. So the locks close no cycle, and no admission waits for a write.
+- **A `sub`.** It is answered as a pull would be, at most `PULL_MAX_SCOPES` scopes at a time. It first
+  asks to follow each scope, then reads the trees' heads in one snapshot, then decides each scope by
+  the newer of the head it read and the one published. Asking and deciding are one value
+  (`Asked`), and only it reads, so no read comes before its asking. While it reads, the socket hears
+  nothing and keeps the newest change it could read as that change was committed. It is sent that one as
+  it is let in, so a change it missed before shows as a gap in `seq`.
+- **Access.** The head of a change is learned in the same step that queues the change, and the heads of a
+  publication's deaths before its first frame. The one read rule, `Reader`, then decides who hears it.
+  Nobody is sent a change they could not read as it was committed, nor one they cannot read now:
+  - the owner of a dying tree alone gets its final change, then `gone`;
+  - a former reader gets only `not-found`, also when that final change made the tree private.
+- **Closing.** A socket closes once, for one `CloseReason`: a slow reader, too many requests or
+  subscriptions, a session revoked or expired, a store that did not answer its `sub`, or a door that let go
+  of it. It frees all that waits in it and counts among the live sockets no more from that step on, and its
+  `Outbox` gives the reason in place of any later frame, for the door to choose the close code and the log
+  line. `not-found` is never how a bound answers: a replica forgets a scope so answered (engine.md §7.5).
+- **Erasure.** `erase_account` sends every other reader of the account's trees `not-found`, through the
+  `Death` of each tree, then closes the account's own sockets. Its place is beside `LiveHub::revoke`: the
+  roster holds each socket's principal. The deaths of a tree's overlays come before the tree's own, as an
+  admission publishes them: with a tree's death the hub forgets every follower of its overlays without a
+  frame, so one whose overlay died after it would never hear of it.
 
 ### §8.3 Publication
 
 - **When.** Publication runs at step 17, after `COMMIT` and while the owner gate and origin mutex are
   still held, so a scope's frames leave in seq order.
-- **Encoding.** A frame's rows are encoded once per publication. Only `as` differs between sockets, so
-  the frame is assembled once for each distinct principal among the scope's subscribers.
+- **Encoding.** A change is written once, in full but for its `as`, and only when its scope has an
+  audience. Its sockets share that text. `as` is the first member of a frame in jcs order, and each
+  socket's own task adds it as it takes the frame, so one more subscriber costs an admission one push
+  to a queue and the wake of one task.
 - **Bounded enqueue.** Enqueueing never waits. A socket whose queue is full is closed, so its replica
   reconnects and pulls (engine.md §7.5). A slow reader never holds an admission and never grows memory
   (R-11).
 - **Order.** The frame order is engine.md §6.8's: origin first, then other changed scopes by key, then
-  lifecycle deaths.
+  births, then lifecycle deaths. The hub sends nothing for a birth: a replica's `sub` for a tree it just
+  created may be read before the commit, and the birth is what decides it.
 
 ### §8.4 Credentials ending
 
-- **Revocation.** `Engine::revoke(session)` closes every socket of that session before it returns. It is
-  the one revocation path engine.md §6.8 requires. The service calls it from its internal door when the
-  platform deletes a session for any reason: sign-out, revocation, account deletion or the expiry
-  sweep (roadmap-service.md §8.5).
-- **Keepalive.** `ping` is answered at once with `pong`. An idle socket stays open for at least
-  `LIVE_PING_MS + LIVE_PONG_MS`.
+- **Revocation.** `LiveHub::revoke(session)` closes every socket opened on that session, as its cookie's
+  or its bearer's, before it returns. From then on no write to any of them is being polled and none is
+  polled again: it waits out the one poll that may be under way, which is a call to the connection and
+  never a client's reading. That holds for a socket closed before it too, which a full queue may have done
+  in the middle of a write: its session finds it until its `Outbox` is let go of. It is the one revocation
+  path engine.md §6.8 requires. The service
+  calls it from its internal door when the platform deletes a session for any reason: sign-out,
+  revocation, account deletion or the expiry sweep (roadmap-service.md §8.5). It first deletes the
+  session and drops its cached resolution, so an upgrade under way finds neither.
+- **Expiry.** A socket closes the moment the first of its sessions expires, with whatever it had queued
+  unsent. The clock is read before every poll of a write. Nobody is told that a session expired as it does,
+  so an expiry owes no one what a revocation owes its caller; the sweep that deletes expired sessions
+  revokes each of them.
+- **A frame being written.** The door writes through `Outbox::while_open`, which gives the write up when
+  the socket closes, so a client that reads nothing holds no revoked socket open. A part of the text may
+  have left by then, or wait in the connection's own buffer, so the door sends nothing after it, not even a
+  close frame, and drops the connection.
+- **Keepalive.** `ping` is answered with `pong` as it is read, whatever the socket is carrying out, through
+  the queue every frame goes through. A client that sends more than `LIVE_QUEUE_FRAMES` pings and reads no
+  answer is closed as any slow reader is; one that reads them keeps only its own connection busy. An idle
+  socket stays open for at least `LIVE_PING_MS + LIVE_PONG_MS`.
 
 ## §9 Server-origin calls and maintenance
 
@@ -1062,10 +1123,12 @@ bulk write, and a service runs it once, before it serves.
   - statements per operation;
   - transient retries;
   - poison answers;
-  - live sockets, subscriptions, queue depth and slow-consumer closes;
+  - live sockets, the scopes they follow, the frames and bytes queued, the longest queue and the closes by
+    reason (`LiveHub::metrics`);
   - sweep counts.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
-  made it:
+  made it. A text a client sent is printed whole up to 40 bytes and past that by its kind (`FoundText`),
+  and a panic's message up to `Panic::MAX_CHARS`, so no client sets the length of a line:
   - a refused or failed `beforePull` run: `warn`, its scope, command and the answer or the `CallError`;
   - a push body that is not a push request: `info`, the `PushRequestError`;
   - a push that names another account than it is served as: `warn`; one whose replica is bound to another
@@ -1085,14 +1148,17 @@ bulk write, and a service runs it once, before it serves.
   - an admit of a call that faulted: `error`, the `StoreFault`;
   - a call's last transaction that failed: `error`, the `StoreFault`, the tool and the code of the result
     that stands;
-  - a stopped admission whose rollback failed: `warn`, the `StoreFault`.
+  - a stopped admission whose rollback failed: `warn`, the `StoreFault`;
+  - a live frame that is none of `sub`, `unsub` and `ping`, or misshapen: `info`, the `ClientFrameError`;
+  - a live socket closed because its `sub` could not read the trees it names: `warn`, the `StoreFault`;
+  - a live upgrade refused at `LIVE_SOCKETS`: `warn`.
 - **Reports.** The service reports `503 unavailable` once per window, as engine.md §9.6 says the C++
   server does. Client-visible refusals are never reported as failures.
 
 ## §11 Bounds
 
 Engine.md §9.7 and Appendix B fix the protocol limits. The library adds only bounds on its own
-resources. Each is a constant in `sync_core::limits`, and a test pins it.
+resources. Each is a constant in `sync_core::limits` or on the type it bounds, and a test pins it.
 
 | Bound | Value | Effect when reached |
 |---|---|---|
@@ -1100,7 +1166,12 @@ resources. Each is a constant in `sync_core::limits`, and a test pins it.
 | `ENGINE_QUEUE` | 256 admissions or pulls waiting | the door answers `503 unavailable` |
 | Engine runtime workers | the store's pool size | — |
 | `LIVE_QUEUE_FRAMES` / `LIVE_QUEUE_BYTES` | 256 / 4 MiB per socket | the socket is closed |
+| `LIVE_REQUEST_BYTES` | 1 MiB of requests waiting their turn per socket; to leave 4 096 scopes and follow as many takes a third of it | the socket is closed |
 | `LIVE_SOCKETS` | 4 096 per process | the upgrade answers `503` |
+| `LIVE_SUBSCRIPTIONS` | 4 096 scopes per socket: a product scope and 2 047 trees with their overlays | the socket is closed. An account that follows 2 048 trees with their overlays is closed at every connection, and lives on its pulls |
+| `ClientFrame::MAX_SCOPE_BYTES` | 16 384, whose answer fits `LIVE_FRAME_BYTES` with every byte escaped | the client's frame is ignored |
+| `LiveHub::SHARDS` | 256 | — |
+| `Panic::MAX_CHARS` | 500 characters of a panic's message | the rest is cut |
 | `SWEEP_BATCH` | 500 keys | the sweep continues in the next transaction |
 | Owner gate and scope mutex stripes | 4 096 each | — |
 
@@ -1111,17 +1182,15 @@ resources. Each is a constant in `sync_core::limits`, and a test pins it.
 `sync_conformance` discovers every file of the golden corpus and keeps a ledger that gives each file
 one standing:
 - **claimed**: a runner of the crate answers every vector of the file;
-- **pending**: the ledger names the build node that claims the file when it lands;
 - **client**: a client-role file, which no server runs;
 - **product**: a product's server rules, run by that product's own server (C++ for the shared
   composition, the product's service on its rails), never by the library.
 
 The standings follow the role table of the corpus README: client holds exactly the client-role files,
-and claimed, pending and product hold only all-role and server-role files. The test fails on a file
+and claimed and product hold only all-role and server-role files. The test fails on a file
 with no standing, a standing whose file has vanished, a file the role table gives no single role, a
 standing outside its file's role, and a claimed file's vector that is unanswered, answered twice or
-answered other than its `expect`. Once the build is done, every all-role and server-role file that is
-not a product's is claimed.
+answered other than its `expect`. Every all-role and server-role file that is not a product's is claimed.
 
 Each claimed file that holds server states runs against both stores through one harness, which asks a
 store three things: to seed a state, to dump all it holds, and how many statements it sent:
@@ -1162,6 +1231,9 @@ disagreement prints the seed and the shortest failing prefix.
 - A cursor round-trips.
 - Pages partition a scope's feed for every page budget, with no gap and no duplicate.
 - The decision stages are deterministic for a fixed clock.
+- Every live socket is sent exactly the frames a plain model of engine.md §6.8 gives it, after every step
+  of random scripts that subscribe, ping, commit, publish, kill, revoke, expire and close in any order, a
+  `sub` stopped before and after its read, with others waiting behind it, among them.
 
 ### §12.4 PostgreSQL
 
@@ -1193,6 +1265,10 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
   one, and leaving in PostgreSQL the answers, the state and the findings it leaves in memory;
 - two servers at once, over one database: two replicas of one account that start a run share the one
   run, and two accounts that copy onto one fresh board make it once, the second refused `id-taken`;
+- live sockets on several threads: a `sub` against its tree closing, dying and being created, a publication
+  against a full queue and against a revocation, and two commits into one scope. No socket is sent a frame
+  its reader may not read or one after it closed, and none misses a `seq` of a scope it follows. A write
+  polled on one thread while its session is revoked on another is never polled once the revocation returned;
 - `holds_visible`, `tally_visible` and `count_boot_rows` answering as the memory store does through
   rows written, killed, spent and revived, and every corpus state seeded into PostgreSQL answering
   every scope's hello reads as the memory store does.

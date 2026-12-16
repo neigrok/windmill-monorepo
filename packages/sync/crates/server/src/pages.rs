@@ -131,6 +131,15 @@ impl Target {
         self.kind
     }
 
+    pub fn key(&self) -> &ScopeKey {
+        &self.key
+    }
+
+    // The tree it is or is an overlay of, whose head says who reads it.
+    pub fn tree(&self) -> Option<&ScopeKey> {
+        self.tree.as_ref()
+    }
+
     // The scope's own key, and its tree's when it is an overlay.
     pub fn head_keys(&self) -> Vec<ScopeKey> {
         let tree = self.tree.iter().filter(|tree| **tree != self.key);

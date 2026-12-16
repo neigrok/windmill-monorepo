@@ -66,10 +66,9 @@ fn described(frames: &[Frame]) -> Vec<String> {
     frames
         .iter()
         .map(|frame| match frame {
-            Frame::Change { scope, .. } => format!("change {scope}"),
-            Frame::Death { scope, tree_owner } => {
-                format!("death {scope} gone to {}", tree_owner.as_str())
-            }
+            Frame::Birth { head } => format!("birth {}", head.key()),
+            Frame::Change { head, .. } => format!("change {}", head.key()),
+            Frame::Death { head } => format!("death {}", head.key()),
         })
         .collect()
 }
@@ -141,12 +140,12 @@ fn two_crossing_deaths_each_reaching_the_others_overlay_both_commit_with_no_lock
         described(&engine.frames()),
         [
             "change acct:John Doe/probe",
-            "death acct:Jane Doe/overlay/b_00000001 gone to John Doe",
-            "death acct:Kate Roe/overlay/b_00000001 gone to John Doe",
-            "death tree:b_00000001 gone to John Doe",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death tree:b_00000001",
             "change acct:Jane Doe/probe",
-            "death acct:John Doe/overlay/b_00000002 gone to Jane Doe",
-            "death tree:b_00000002 gone to Jane Doe",
+            "death acct:John Doe/overlay/b_00000002",
+            "death tree:b_00000002",
         ]
     );
 }
@@ -225,9 +224,9 @@ fn a_death_finding_an_overlay_whose_owner_waits_for_the_tree_rolls_back_and_comm
         [
             "change acct:Kate Roe/overlay/b_00000001",
             "change acct:John Doe/probe",
-            "death acct:Jane Doe/overlay/b_00000001 gone to John Doe",
-            "death acct:Kate Roe/overlay/b_00000001 gone to John Doe",
-            "death tree:b_00000001 gone to John Doe",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death tree:b_00000001",
         ]
     );
 }
@@ -316,9 +315,9 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
             [
                 "change acct:Kate Roe/overlay/b_00000001",
                 "change acct:John Doe/probe",
-                "death acct:Jane Doe/overlay/b_00000001 gone to John Doe",
-                "death acct:Kate Roe/overlay/b_00000001 gone to John Doe",
-                "death tree:b_00000001 gone to John Doe",
+                "death acct:Jane Doe/overlay/b_00000001",
+                "death acct:Kate Roe/overlay/b_00000001",
+                "death tree:b_00000001",
             ]
         );
     })
@@ -597,9 +596,9 @@ fn a_death_reaching_an_owner_whose_admission_waits_for_its_scope_mutex_lets_go_o
         described(&engine.frames()),
         [
             "change acct:John Doe/probe",
-            "death acct:Jane Doe/overlay/b_00000001 gone to John Doe",
-            "death acct:Kate Roe/overlay/b_00000001 gone to John Doe",
-            "death tree:b_00000001 gone to John Doe",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death tree:b_00000001",
         ]
     );
 }
@@ -694,9 +693,9 @@ fn a_death_rerunning_takes_every_owner_gate_it_learned_first_so_it_waits_there_f
             "change acct:Jane Doe/overlay/b_00000001",
             "change acct:Kate Roe/overlay/b_00000001",
             "change acct:John Doe/probe",
-            "death acct:Jane Doe/overlay/b_00000001 gone to John Doe",
-            "death acct:Kate Roe/overlay/b_00000001 gone to John Doe",
-            "death tree:b_00000001 gone to John Doe",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death tree:b_00000001",
         ]
     );
 }

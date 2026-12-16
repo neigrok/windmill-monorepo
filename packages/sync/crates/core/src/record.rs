@@ -1083,7 +1083,7 @@ mod tests {
         assert_eq!(
             refusals,
             [
-                "unknown member z",
+                r#""z" is no member it may hold"#,
                 "the part f holds no field, where a record leaves an empty part out",
                 r#"life: "alive" is not a life [state, stamp]"#,
                 r#"life: the state "gone" is neither alive nor dead"#,
@@ -1093,7 +1093,7 @@ mod tests {
                 r#"f.stage: "started" is not a ranked value"#,
                 "x.title: a lww field is not carried in x",
                 "x.notes: missing member merged",
-                "x.notes: unknown member foo",
+                r#"x.notes: "foo" is no member it may hold"#,
                 "x.notes.rev: -1 is not a seq from 0 to 2^53 - 1",
                 "x.notes.text: 7 is not a string",
                 "v.number: 0 is not a serial from 1 to 2^53 - 1",
