@@ -1,7 +1,8 @@
 # The ask before an outside AI — iOS
 
-Status: a proposal awaiting the owner, redrawn on 2026-12-16 after the owner's rulings of 2026-12-12 and 2026-12-13.
-Nothing here is built. The web behaves the same way; [its file](../web/ai-consent.md) gives only what differs.
+Status: a proposal awaiting the owner, redrawn on 2026-12-16 after the owner's rulings of 2026-12-12, 2026-12-13
+and 2026-12-16. Nothing here is built. The web behaves the same way; [its file](../web/ai-consent.md) gives only
+what differs.
 
 The boards are in [9 · The ask before an outside AI](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=688-8469)
 on the Shell file's iOS page. Each board is drawn Dark and Light.
@@ -9,9 +10,9 @@ on the Shell file's iOS page. Each board is drawn Dark and Light.
 | Board | What it draws | Dark | Light |
 |---|---|---|---|
 | 9.0 | READ ME: the rules, the answer by feature, the flow | [`688:8470`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=688-8470) | — |
-| 36a | Coach asks first, all three listed, signed out | [`689:8474`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=689-8474) | [`693:9444`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9444) |
-| 36b | Talk asks, Talk alone | [`689:8594`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=689-8594) | [`693:9468`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9468) |
-| 36c | The journal asks at its first open, blocking | [`689:8674`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=689-8674) | [`693:9482`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9482) |
+| 36a | Coach asks: the Coach row alone, signed out | [`689:8474`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=689-8474) | [`693:9444`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9444) |
+| 36b | Talk asks: the Talk row alone | [`689:8594`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=689-8594) | [`693:9468`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9468) |
+| 36c | The journal asks about Echoes at its first open, blocking | [`689:8674`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=689-8674) | [`693:9482`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9482) |
 | 36d | The journal's ask at the largest text (AX5) | [`690:8692`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=690-8692) | [`714:9744`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=714-9744) |
 | 37a | Coach, Allow: the question sends | [`692:8733`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=692-8733) | [`693:9493`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9493) |
 | 37b | Coach, Not now: the question waits | [`692:8801`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=692-8801) | [`693:9520`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9520) |
@@ -24,9 +25,9 @@ on the Shell file's iOS page. Each board is drawn Dark and Light.
 | 38e | You, signed out: the same row | [`693:8941`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-8941) | [`693:9689`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9689) |
 
 The sheet is one local component set, `AI consent / Sheet`
-([`712:9609`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=712-9609)), with the variants
-Kind=Ask, Rows=Three; Kind=Ask, Rows=One; and Kind=Blocking, Rows=Three. Its description and every board's NOTE
-name the SwiftUI element of each part.
+([`712:9609`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=712-9609)), with three variants:
+Kind=Ask, Feature=Coach; Kind=Ask, Feature=Talk; and Kind=Blocking, Feature=Echoes. Its description and every
+board's NOTE name the SwiftUI element of each part.
 
 ## Why there is an ask
 
@@ -56,23 +57,19 @@ Each feature has its own answer: Coach, Talk and Echoes. An answer is in one of 
 - **On.** The feature works as it does today.
 - **Off.** Nothing new is sent.
 
-Seven rules make the whole model:
+Six rules make the whole model:
 
-1. One ask serves all three features. It lists the feature that raised it, then every other feature that is
-   still unasked, in the order Coach, Talk, Echoes. The journal's ask lists Echoes first.
-2. **Allow** turns on every listed feature.
-3. **Not now** on Coach's or Talk's ask, or a swipe down, records nothing. The next use asks again.
-4. **The journal asks** whenever it opens while Echoes is unasked, so once. The ask blocks, and its refusal is
-   **Don’t allow**, which turns every listed feature off.
-5. **Off Echoes never asks again.** Off Coach and off Talk ask at their next use, listing themselves and anything
-   still unasked. The person is reaching for them, so the ask is the way back.
-6. **Settings** has a switch for each feature. Turning one on is that feature's yes; an unasked feature draws off.
-7. **Off is immediate.** A request already on its way finishes; nothing new is sent. Echoes found before stay on
+1. **Each ask names one feature,** the one that asks, and its answer touches that feature only. A sheet whose
+   Allow covered more than it named would mislead.
+2. **Coach and Talk** ask at their use while they are not on: Allow or Not now. Allow turns that feature on.
+   Not now, or a swipe down, records nothing, and the next use asks again. At their use, unasked and off
+   behave alike.
+3. **The journal** asks about Echoes whenever it opens while Echoes is unasked, so once, whatever Coach and Talk
+   hold. The ask blocks: Allow or Don’t allow. Allow turns Echoes on; Don’t allow turns it off.
+4. **Off Echoes never asks again.** The person turns it on in Settings.
+5. **Settings** has a switch for each feature. Turning one on is that feature's yes; an unasked feature draws off.
+6. **Off is immediate.** A request already on its way finishes; nothing new is sent. Echoes found before stay on
    screen and still open.
-
-So a person who says Allow on Coach's first ask has said yes to all three, and the journal never asks. A person
-who opens the journal first answers there, and Coach then asks only if Coach was turned off. Talk asks only
-signed in and after the journal, so in practice it lists Talk alone.
 
 ### Signed in, signed out
 
@@ -96,15 +93,20 @@ behind the system's soft scroll edge.
 |---|---|---|
 | Title | `Text`, `.title.bold()` | *Send to an outside AI service?* |
 | Line | `Text`, `.body`, ink-dim | *The rest of Windmill works without it.* |
-| Coach row | `Label { Text(title); Text(subtitle) } icon: { Image(systemName: "bubble.left.and.bubble.right") }` | *Coach* · *Chats and photos, with the roadmap, log or notes they’re about* |
-| Talk row | the same, `mic` | *Talk* · *Your voice, as you speak* |
-| Echoes row | the same, `quote.opening` | *Echoes* · *Journal pages, after you save* |
+| Row | one `Label { Text(title); Text(subtitle) } icon: { Image(systemName:) }`, the asking feature's | see below |
 | Link | `Link` to `https://windmill.works/privacy.html#processors`, with `arrow.up.forward` | *Privacy policy* |
 | Allow | `Button(.glassProminent)`, `.tint(ShellPalette.brand)`, `.controlSize(.large)`, full width | *Allow* |
 | Refusal | `Button(.glass)`, the same size, last in the reach band | *Not now* (Ask) · *Don’t allow* (Blocking) |
 
-The rows sit in one `List(.insetGrouped)` `Section`. They are facts, not controls. At AX5 each subtitle wraps
-under its title, and the link ends the scrolled content.
+| Variant | Symbol | Row title | Row subtitle |
+|---|---|---|---|
+| Kind=Ask, Feature=Coach | `bubble.left.and.bubble.right` | *Coach* | *Chats and photos, with the roadmap, log or notes they’re about* |
+| Kind=Ask, Feature=Talk | `mic` | *Talk* | *Your voice, as you speak* |
+| Kind=Blocking, Feature=Echoes | `quote.opening` | *Echoes* | *Journal pages, after you save* |
+
+The row sits alone in one `List(.insetGrouped)` `Section`. It is a fact, not a control. Its symbol draws in ink,
+as it does on the Outside AI page. At AX5 the subtitle wraps under the title, and the link follows the row in the
+scrolled content.
 
 **Kind=Ask** (Coach, Talk): `.presentationDragIndicator(.visible)`. A swipe down is Not now. There is no xmark.
 
@@ -142,20 +144,21 @@ gallery, so no gallery entry is drawn.
 Option (i) is drawn because consent is a decision, not a step inside a gesture. Talk's own boards are not
 redrawn.
 
-**The journal (36c, 36d).** As the journal opens while Echoes is unasked: on the first open, on a new phone
-signed out, or on the first open after this ships for someone who wrote before. It does not ask when the account
-already answered on another device or on the web, or when Allow on Coach's ask turned Echoes on. It comes before
-first open's ink notes (05.8P), which draw in after the answer.
+**The journal (36c, 36d).** As the journal opens while Echoes is unasked, whatever Coach and Talk hold: on the
+first open, on a new phone signed out, or on the first open after this ships for someone who wrote before. It does
+not ask when the account already answered about Echoes on another device or on the web. It comes before first
+open's ink notes (05.8P), which draw in after the answer.
 
 ## After the answer
 
 | Ask | Allow | Refusal |
 |---|---|---|
-| Coach | Every listed feature turns on. The waiting question sends at once, with no second press (37a). | *Not now* or a swipe: the question stays in the field, unsent (37b). Nothing is recorded; the next Send asks again. |
+| Coach | Coach turns on. The waiting question sends at once, with no second press (37a). | *Not now* or a swipe: the question stays in the field, unsent (37b). Nothing is recorded; the next Send asks again. |
 | Talk | Talk turns on. The next press is the first take. | *Not now* or a swipe: the room is as it was. The next press asks again. |
-| The journal | Every listed feature turns on. The journal is as it always is; each saved page gets its echoes, and a day's count appears in its date row once they are found (37c). | *Don’t allow*: every listed feature turns off. The journal opens at once, whole. Today's page saves and syncs but gets no count; earlier counts stay and still open (37d). |
+| The journal | Echoes turns on. The journal is as it always is; each saved page gets its echoes, and a day's count appears in its date row once they are found (37c). | *Don’t allow*: Echoes turns off. The journal opens at once, whole. Today's page saves and syncs but gets no count; earlier counts stay and still open (37d). |
 
-A no leaves the gym, the journal and the roadmap whole. Only the three features wait for a yes.
+No answer touches another feature. A no leaves the gym, the journal and the roadmap whole; only the feature that
+asked waits for a yes.
 
 ## Changing it later
 
@@ -169,29 +172,26 @@ Talk on". Signed out, the row holds this phone's answers.
 
 - `Form { Section { … } footer: { Link("Privacy policy") } }`, `.tint(ShellPalette.brand)`;
 - three `Toggle(isOn:) { Label { Text(title); Text(subtitle) } icon: { Image(systemName:) } }`, one each for
-  *Coach*, *Talk* and *Echoes*, with the sheet's subtitles.
+  *Coach*, *Talk* and *Echoes*, with the sheet's subtitles;
+- the three symbols draw in ink, `.foregroundStyle(.primary)`, so the switches carry the only tint.
 
 There is no explanatory footer: what is sent is each row's subtitle, and who receives it is the policy.
 
 **A flip** is saved at once, with no confirm and no Save.
 
-- **Off:** immediate. Coach and Talk ask at their next use; Echoes derives nothing new and never asks again;
-  earlier echoes stay.
+- **Off:** immediate. Coach and Talk raise their own ask at their next use; Echoes derives nothing new and never
+  asks again; earlier echoes stay.
 - **On:** works at once. Echoes catches up with the pages that are due.
 
 ## Events
 
 These are proposed for the build, with allowlisted labels only:
 
-- `ai_consent_shown`, with `feature` (`coach`, `talk` or `echoes`: the feature that raised the ask) and `listed`
-  (`1`, `2` or `3`);
+- `ai_consent_shown`, with `feature` (`coach`, `talk` or `echoes`);
 - `ai_consent_answered`, with `feature` and `answer` (`allow`, `not_now`, `dismissed` or `dont_allow`);
-- `ai_consent_changed`, with `feature`, `to` (`on` or `off`) and `where` (`ask` or `settings`), sent once for each
-  feature whose answer changed.
+- `ai_consent_changed`, with `feature`, `to` (`on` or `off`) and `where` (`ask` or `settings`).
 
 ## Open questions
 
-1. Should Allow on Coach's first ask also turn on Talk and Echoes, so the journal does not ask? (yes / no)
-   Recommended and drawn: yes. The ask lists all three, and a shared screen whose Allow covered only one of its
-   rows would mislead. With no, Allow turns on the raising feature alone, every ask lists one feature, and the
-   shared screen becomes three.
+None. The owner answered on 2026-12-16 that Allow turns on only the feature that asks, and that the journal asks
+about Echoes even when Coach or Talk is already on.
