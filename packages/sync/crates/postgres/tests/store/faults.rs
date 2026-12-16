@@ -1,25 +1,27 @@
 use std::time::Duration;
 
-use sqlx::Executor;
 use sqlx::postgres::PgPoolOptions;
+use sqlx::{Executor, PgConnection};
 use sync_core::id::{RecordId, RecordKey};
 use sync_core::json::Json;
+use sync_core::limits::SWEEP_TIMEOUT;
 use sync_core::seq::Seq;
 use sync_postgres::errors::store_fault;
 use sync_postgres::store::PgStore;
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    Batch, LockMode, RowRepository, ScopeLocks, ScopeRepository, Store, WriteTransaction,
+    Batch, LockMode, RowAddress, RowRepository, ScopeLocks, ScopeRepository, Store,
+    WriteTransaction,
 };
 
-use crate::database::{probe_registry, probe_scope, wait_for_lock_waiters, with_store};
+use crate::database::{probe_registry, probe_scope, wait_for_lock_waiters, with_store, writable};
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_lock_held_past_the_lock_timeout_is_transient() {
     with_store("lock_timeout", async |store, _pool| {
         let mut locks = ScopeLocks::new();
-        locks.create(probe_scope("John Doe"), LockMode::Update);
+        locks.create(&writable(&probe_scope("John Doe")), LockMode::Update);
 
         let mut holder = store.write().await.unwrap();
         holder.scopes().lock(&locks).await.unwrap();
@@ -38,24 +40,33 @@ async fn a_lock_held_past_the_lock_timeout_is_transient() {
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn a_statement_past_the_statement_timeout_is_a_fault() {
-    with_store("statement_timeout", async |store, _pool| {
-        let mut locks = ScopeLocks::new();
-        locks.create(probe_scope("John Doe"), LockMode::Update);
+async fn every_transaction_bounds_its_statements_itself_and_a_sweeps_claim_gives_it_longer() {
+    with_store("bounds", async |store, pool| {
+        let bounds = async |connection: &mut PgConnection| {
+            let bounds = "select current_setting('lock_timeout') || ' for a lock, ' || current_setting('statement_timeout') || ' for a statement'";
+            sqlx::query_scalar::<_, String>(bounds).fetch_one(connection).await.unwrap()
+        };
 
-        let mut holder = store.write().await.unwrap();
-        holder.scopes().lock(&locks).await.unwrap();
-        let mut waiter = store.write().await.unwrap();
-        waiter.connection().execute("set local statement_timeout = 100").await.unwrap();
-        let timed_out = waiter.scopes().lock(&locks).await;
+        let mut write = store.write().await.unwrap();
+        let of_a_write = bounds(write.connection()).await;
+        let claimed = write.claim_sweep(SWEEP_TIMEOUT).await.unwrap();
+        let of_a_sweep = bounds(write.connection()).await;
+        write.rollback().await.unwrap();
 
-        let report = AdapterReport::new(
-            "postgres",
-            "57014 canceling statement due to statement timeout",
-        );
+        let mut read = store.read().await.unwrap();
+        let of_a_read = bounds(read.connection()).await;
+        drop(read);
+        let of_the_session = bounds(&mut pool.acquire().await.unwrap()).await;
+
+        assert!(claimed);
         assert_eq!(
-            timed_out,
-            Err(StoreFault::Fault(FaultCause::StatementTimeout(report)))
+            [of_a_write, of_a_sweep, of_a_read, of_the_session],
+            [
+                "2s for a lock, 5s for a statement",
+                "2s for a lock, 1min for a statement",
+                "0 for a lock, 5s for a statement",
+                "0 for a lock, 0 for a statement",
+            ]
         );
     })
     .await;
@@ -63,26 +74,73 @@ async fn a_statement_past_the_statement_timeout_is_a_fault() {
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn id_locks_waiting_past_the_statement_timeout_are_transient() {
-    with_store("id_locks_timeout", async |store, _pool| {
+async fn a_statement_that_reads_past_the_statement_timeout_is_a_fault() {
+    with_store("statement_timeout", async |store, _pool| {
         let card = probe_registry().type_id("card").unwrap();
         let id = RecordId::new(&Json::String("card0001".into())).unwrap();
-        let keys = [RecordKey::new(card, id)];
+        let rows = [RowAddress::new(
+            probe_scope("John Doe").key().clone(),
+            RecordKey::new(card, id),
+        )];
 
         let mut holder = store.write().await.unwrap();
-        holder.rows().lock_ids(&keys).await.unwrap();
-        let mut waiter = store.write().await.unwrap();
-        waiter.connection().execute("set local statement_timeout = 100").await.unwrap();
-        let timed_out = waiter.rows().lock_ids(&keys).await;
+        let locked = "lock table sync.rows, sync.scopes in access exclusive mode";
+        holder.connection().execute(locked).await.unwrap();
 
-        let report = AdapterReport::new(
-            "postgres",
-            "57014 canceling statement due to statement timeout",
-        );
-        assert_eq!(
-            timed_out,
+        let mut reads_rows = store.write().await.unwrap();
+        let mut reads_overlays = store.write().await.unwrap();
+        for waiter in [&mut reads_rows, &mut reads_overlays] {
+            waiter.connection().execute("set local statement_timeout = 100").await.unwrap();
+        }
+        let timed_out = [
+            reads_rows.rows().lock(&rows).await.map(|_| ()),
+            reads_overlays.scopes().lock_governed(&[]).await.map(|_| ()),
+        ];
+
+        let read_too_long = [(), ()].map(|()| {
+            let report = AdapterReport::new(
+                "postgres",
+                "57014 canceling statement due to statement timeout",
+            );
+            Err(StoreFault::Fault(FaultCause::StatementTimeout(report)))
+        });
+        assert_eq!(timed_out, read_too_long);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn scope_and_id_locks_waiting_past_the_statement_timeout_are_transient() {
+    with_store("locks_timeout", async |store, _pool| {
+        let mut scopes = ScopeLocks::new();
+        scopes.create(&writable(&probe_scope("John Doe")), LockMode::Update);
+        let card = probe_registry().type_id("card").unwrap();
+        let id = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let ids = [RecordKey::new(card, id)];
+
+        let mut holder = store.write().await.unwrap();
+        holder.scopes().lock(&scopes).await.unwrap();
+        holder.rows().lock_ids(&ids).await.unwrap();
+
+        let mut scope_waiter = store.write().await.unwrap();
+        let mut id_waiter = store.write().await.unwrap();
+        for waiter in [&mut scope_waiter, &mut id_waiter] {
+            waiter.connection().execute("set local statement_timeout = 100").await.unwrap();
+        }
+        let timed_out = [
+            scope_waiter.scopes().lock(&scopes).await.map(|_| ()),
+            id_waiter.rows().lock_ids(&ids).await,
+        ];
+
+        let waited_too_long = [(), ()].map(|()| {
+            let report = AdapterReport::new(
+                "postgres",
+                "57014 canceling statement due to statement timeout",
+            );
             Err(StoreFault::Transient(TransientCause::LockTimeout(report)))
-        );
+        });
+        assert_eq!(timed_out, waited_too_long);
     })
     .await;
 }
@@ -92,9 +150,9 @@ async fn id_locks_waiting_past_the_statement_timeout_are_transient() {
 async fn two_lock_passes_waiting_on_each_other_end_in_one_transient_deadlock() {
     with_store("deadlock", async |store, pool| {
         let mut john = ScopeLocks::new();
-        john.create(probe_scope("John Doe"), LockMode::Update);
+        john.create(&writable(&probe_scope("John Doe")), LockMode::Update);
         let mut jane = ScopeLocks::new();
-        jane.create(probe_scope("Jane Doe"), LockMode::Update);
+        jane.create(&writable(&probe_scope("Jane Doe")), LockMode::Update);
 
         let mut first = store.write().await.unwrap();
         first.scopes().lock(&john).await.unwrap();

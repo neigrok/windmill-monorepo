@@ -20,7 +20,7 @@ use sync_server::ports::store::{
     WriteTransaction,
 };
 
-use crate::database::{probe_registry, probe_scope, row_write, with_store};
+use crate::database::{probe_registry, probe_scope, row_write, with_store, writable};
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -43,6 +43,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let scope = product.key().clone();
         let tree = ScopeHead::tree(tree_id.clone(), john.clone(), scope.clone(), board).unwrap();
         let tree_key = tree.key().clone();
+        let johns_tree = writable(&tree);
         let overlay = ScopeHead::overlay(jane, tree_id);
 
         let big_task = r#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
@@ -106,9 +107,9 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let counted_pool = counted_store.pool().clone();
 
         let mut locks = ScopeLocks::new();
-        locks.lock(tree_key.clone(), LockMode::KeyShare);
-        locks.create(product.clone(), LockMode::NoKeyUpdate);
-        locks.create(probe_scope("Jane Doe"), LockMode::NoKeyUpdate);
+        locks.lock(&johns_tree, LockMode::KeyShare);
+        locks.create(&writable(&product), LockMode::NoKeyUpdate);
+        locks.create(&writable(&probe_scope("Jane Doe")), LockMode::NoKeyUpdate);
 
         let whole = BootPosition::new(Seq::new(2).unwrap(), None).unwrap();
         let from_start = FeedMark::new(Seq::ZERO, None);
@@ -128,7 +129,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             write.scopes().find(&[scope.clone(), tree_key.clone()]).await.unwrap();
             counted.push(format!("find two scopes: {}", relay.take().trips()));
 
-            write.scopes().lock_governed(slice::from_ref(&tree_key)).await.unwrap();
+            write.scopes().lock_governed(slice::from_ref(&johns_tree)).await.unwrap();
             counted.push(format!("lock a tree's overlays: {}", relay.take().trips()));
 
             write.rows().lock_ids(&ids).await.unwrap();

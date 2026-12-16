@@ -303,8 +303,7 @@ fn a_refusal_whose_rollback_fails_is_still_answered_and_stored() {
         [
             "write",
             "replicas.bind",
-            "scopes.lock",
-            "scopes.lock",
+            "scopes.find",
             "rollback",
             "write",
             "replicas.bind",
@@ -375,8 +374,7 @@ async fn step_r_and_its_fault_count_each_roll_back_a_failed_bind() {
         [
             "write",
             "replicas.bind",
-            "scopes.lock",
-            "scopes.lock",
+            "scopes.find",
             "rollback",
             "write",
             "replicas.bind",

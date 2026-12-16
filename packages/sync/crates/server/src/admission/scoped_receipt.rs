@@ -48,11 +48,11 @@ impl ScopedReceipt {
         working: &Working,
         applied: &Applied,
         declared: &BTreeSet<ScopeKey>,
-        caller: &AccountId,
         epoch: &Epoch,
     ) -> Self {
         let origin = working.intent().scope();
         let written = applied.batch().scopes();
+        let caller = working.caller();
         let owned = written.values().filter(|head| head.owner() == caller).map(ScopeHead::key);
         // One caller's scopes sort by key as they do by reference.
         let others: BTreeSet<&ScopeKey> =

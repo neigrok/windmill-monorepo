@@ -19,8 +19,8 @@ use sync_server::ports::store::{
 };
 
 use crate::tables::{
-    EarlyWrites, MemoryReplicas, MemoryScopes, MetaTable, RequestTable, ResultTable, RevisionTable,
-    RowTable, Tables,
+    EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes, MetaTable, RequestTable, ResultTable,
+    RevisionTable, Tables,
 };
 
 // A memory future's output: every future over the memory store and its credentials is ready when
@@ -179,7 +179,7 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
     where
         Self: 't;
     type Rows<'t>
-        = &'t RowTable
+        = MemoryRows<'t>
     where
         Self: 't;
     type Revisions<'t>
@@ -208,7 +208,8 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
     }
 
     fn rows(&mut self) -> Self::Rows<'_> {
-        self.tables.rows()
+        let scopes = MemoryScopes::new(self.tables.scopes(), &mut self.early);
+        MemoryRows::new(scopes, self.tables.rows())
     }
 
     fn revisions(&mut self) -> Self::Revisions<'_> {
@@ -397,10 +398,11 @@ mod tests {
 
     use sync_core::clock::EpochMs;
     use sync_core::digest::PayloadDigest;
-    use sync_core::id::{ProductName, ReplicaId, ScopePlace, TreeId};
+    use sync_core::id::{ProductName, ReplicaId, TreeId};
     use sync_core::jcs::Canonical;
     use sync_core::json::{Json, Object};
     use sync_core::seq::IntentNumber;
+    use sync_server::access::Reader;
     use sync_server::errors::PositionError;
     use sync_server::ports::store::{
         HeldScope, LockMode, ReplicaRepository, ResultKey, ResultRepository, Revision, RevisionKey,
@@ -635,8 +637,14 @@ mod tests {
         finished(write.commit(batch)).unwrap();
 
         let mut locks = ScopeLocks::new();
-        locks.create(created.clone(), LockMode::Update);
-        locks.create(probe_scope("Jane Doe"), LockMode::Update);
+        for (head, mode) in [
+            (&created, LockMode::NoKeyUpdate),
+            (&stored, LockMode::Update),
+        ] {
+            let reader = Reader::new(Some(head.owner()));
+            let scope = reader.writable(head.key(), None).unwrap();
+            locks.create(&scope, mode);
+        }
         let mut write = finished(store.write()).unwrap();
         let locked = finished(write.scopes().lock(&locks)).unwrap();
         let seen = finished(write.scopes().find(&keys)).unwrap();
@@ -646,8 +654,8 @@ mod tests {
         let committed = finished(read.find_scopes(&keys)).unwrap();
 
         let held = [
-            HeldScope::new(stored.clone(), false),
-            HeldScope::new(created.clone(), true),
+            HeldScope::new(stored.clone(), LockMode::Update, false),
+            HeldScope::new(created.clone(), LockMode::NoKeyUpdate, true),
         ];
         let both = [stored, created];
         assert_eq!(locked, held);
@@ -865,22 +873,27 @@ mod tests {
         let jane = AccountId::new("Jane Doe").unwrap();
         let big_tree = TreeId::new("b_00000001").unwrap();
         let small_tree = TreeId::new("b_00000002").unwrap();
+        let product = probe_scope("John Doe");
+        let board = probe_registry().type_id("board").unwrap();
 
         let mut batch = Batch::new();
         batch.put_scope(ScopeHead::overlay(john.clone(), big_tree.clone()));
-        batch.put_scope(ScopeHead::overlay(john, small_tree));
+        batch.put_scope(ScopeHead::overlay(john.clone(), small_tree));
         let write = finished(store.write()).unwrap();
         finished(write.commit(batch)).unwrap();
 
+        let tree =
+            ScopeHead::tree(big_tree.clone(), john.clone(), product.key().clone(), board).unwrap();
+        let tree = tree.with_open(true);
+        let janes_overlay = ScopeHead::overlay(jane.clone(), big_tree);
+        let janes_overlay =
+            Reader::new(Some(&jane)).writable(janes_overlay.key(), Some(&tree)).unwrap();
+        let big_tree = Reader::new(Some(&john)).writable(tree.key(), Some(&tree)).unwrap();
+
         let mut locks = ScopeLocks::new();
-        locks.create(
-            ScopeHead::overlay(jane, big_tree.clone()),
-            LockMode::NoKeyUpdate,
-        );
+        locks.create(&janes_overlay, LockMode::NoKeyUpdate);
         let mut write = finished(store.write()).unwrap();
         finished(write.scopes().lock(&locks)).unwrap();
-
-        let big_tree = ScopeKey::named(&ScopePlace::Tree(big_tree));
         let governed = finished(write.scopes().lock_governed(&[big_tree])).unwrap();
 
         let keys: Vec<&str> = governed.iter().map(|head| head.key().as_str()).collect();

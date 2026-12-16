@@ -4,7 +4,7 @@ use sync_core::declarations::fields::FieldKind;
 use sync_core::declarations::identity::{IdSpace, IdentityKind};
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::id::{AccountId, RecordKey, ScopeKey, ScopePlace, TreeId};
+use sync_core::id::{RecordKey, ScopeKey, ScopePlace, TreeId};
 use sync_core::record::{Born, LifeState};
 
 use crate::admission::working::{Appended, Effect, HeldRow, JoinedRecord, ScopedEffects, Working};
@@ -164,19 +164,12 @@ pub fn id_state(type_decl: &TypeDecl, address: &RowAddress, working: &Working) -
     }
 
     let tree = if type_decl.governs() {
-        governed_tree(address.key())
+        address.key().governed_tree()
     } else {
         None
     };
     let governed = tree.as_ref().and_then(|tree| working.tree(tree));
     IdState::fresh(address, working.is_held_elsewhere(address), governed)
-}
-
-// The tree a governing record's id names: `tree:<id>`, when the id is a tree id.
-pub fn governed_tree(key: &RecordKey) -> Option<ScopeKey> {
-    let id = key.id().to_json();
-    let tree = TreeId::new(id.as_str()?).ok()?;
-    Some(ScopeKey::named(&ScopePlace::Tree(tree)))
 }
 
 // The global ids of these records that their scope does not hold, once each in key order.
@@ -195,7 +188,7 @@ pub fn fresh_global_keys(
 }
 
 // Step 14: each new alive governing record creates its absent tree; an id no tree holds faults.
-pub fn created_trees(working: &Working, caller: &AccountId) -> Result<Vec<ScopeHead>, StoreFault> {
+pub fn created_trees(working: &Working) -> Result<Vec<ScopeHead>, StoreFault> {
     let mut created = Vec::new();
     for record in working.records().in_order() {
         let type_decl = record.after().type_decl();
@@ -215,7 +208,7 @@ pub fn created_trees(working: &Working, caller: &AccountId) -> Result<Vec<ScopeH
         }
 
         let scope = record.address().scope().clone();
-        let head = ScopeHead::tree(tree, caller.clone(), scope, type_decl.id());
+        let head = ScopeHead::tree(tree, working.caller().clone(), scope, type_decl.id());
         let Ok(head) = head else {
             unreachable!("a tree id taken from a record id is a record id");
         };
@@ -322,7 +315,7 @@ pub fn apply_effects(working: &Working, effects: &ScopedEffects) -> Result<Vec<A
 mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::declarations::registry::Registry;
-    use sync_core::id::{ProductName, ReplicaId};
+    use sync_core::id::{AccountId, ProductName, ReplicaId};
     use sync_core::json::Json;
     use sync_core::row::Row;
     use sync_core::seq::IntentNumber;
@@ -331,7 +324,7 @@ mod tests {
     use super::*;
     use crate::admission::shape;
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, StoredRow};
+    use crate::ports::store::{HeldScope, LockMode, StoredRow};
 
     fn probe() -> Registry {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
@@ -411,8 +404,12 @@ mod tests {
             );
             let intent = Json::parse(intent.as_bytes()).unwrap();
             let intent = shape::check(&registry, &john, &origin, &intent, server_now).unwrap();
-            let working = Working::new(intent, server_now)
-                .with_locked(vec![HeldScope::new(head.clone(), false)])
+            let working = Working::new(&john, intent, server_now)
+                .with_locked(vec![HeldScope::new(
+                    head.clone(),
+                    LockMode::NoKeyUpdate,
+                    false,
+                )])
                 .with_rows(vec![row.clone()])
                 .unwrap();
             apply(&working).map(|identified| identified.len())

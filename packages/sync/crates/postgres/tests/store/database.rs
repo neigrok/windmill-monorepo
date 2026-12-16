@@ -8,11 +8,12 @@ use futures_util::FutureExt;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection, PgPool};
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, ProductName, ScopeKey};
+use sync_core::id::{AccountId, ProductName, ScopeKey, TreeId};
 use sync_core::json::Json;
 use sync_core::row::Row;
 use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
+use sync_server::access::{Reader, Writable};
 use sync_server::ports::store::{RowWrite, ScopeHead};
 
 // A migrated database beside SYNC_TEST_DATABASE_URL's for one test, dropped even if it fails.
@@ -112,6 +113,19 @@ pub async fn row_serials_table(pool: &PgPool, nexts: &[&str]) -> Vec<String> {
 pub fn probe_scope(account: &str) -> ScopeHead {
     let account = AccountId::new(account).unwrap();
     ScopeHead::product(account, ProductName::new("probe").unwrap())
+}
+
+// A tree as its account's board of that id creates it.
+pub fn probe_tree(account: &str, id: &str) -> ScopeHead {
+    let product = probe_scope(account);
+    let board = probe_registry().type_id("board").unwrap();
+    let id = TreeId::new(id).unwrap();
+    ScopeHead::tree(id, product.owner().clone(), product.key().clone(), board).unwrap()
+}
+
+// A product's scope or an alive tree, as its owner may lock it.
+pub fn writable(head: &ScopeHead) -> Writable {
+    Reader::new(Some(head.owner())).writable(head.key(), Some(head)).unwrap()
 }
 
 // A row as a server state writes it, in the scope.

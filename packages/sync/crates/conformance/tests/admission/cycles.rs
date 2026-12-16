@@ -297,6 +297,7 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
                 "scopes.lock_governed",
                 "write",
                 "replicas.bind",
+                "scopes.find",
                 "scopes.lock",
                 "rollback",
                 "scopes.lock",

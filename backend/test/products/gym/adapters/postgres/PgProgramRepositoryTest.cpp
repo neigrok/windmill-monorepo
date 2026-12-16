@@ -396,7 +396,7 @@ TEST(pg_gym_mcp_and_coach_can_propose_renaming_and_removing_historical_blank_rou
       const auto txn = store.begin(wm::sync::TxnMode::write);
       wm::sync::sqlOf(*txn).exec("UPDATE gym_routines SET name = $1 WHERE id = $2", pqxx::params{name, initial.id.str()});
       const auto key = wm::sync::ScopeKey::product(h.user, "gym");
-      auto scope = store.scope(*txn, key, wm::sync::RowLock::update).value();
+      auto scope = store.lockScope(*txn, wm::sync::ScopeLock::maintain(key)).value();
       scope.digest = wm::sync::Digest256{};
       const auto catalog = wm::sync::productCatalog();
       for (const auto* type : catalog->typesIn(key.registryScope()))

@@ -8,6 +8,7 @@ use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
+use sync_server::access::Reader;
 use sync_server::ports::store::{
     Batch, Epoch, RowAddress, RowRepository, RowWrite, ScopeHead, SerialGroup, Store,
     WriteTransaction,
@@ -148,7 +149,7 @@ async fn a_memory_store_built_from_a_dump_finds_the_serials_the_children_and_the
         let runs = [run("run00001"), run("run00002")];
         let lap_type = first.type_decl().id();
 
-        // Analyzed, so few rows stored out of order are read through no index: each statement orders them.
+        // Analyzed, so few rows stored out of order are read through no index: each answer orders them.
         sqlx::raw_sql("analyze sync.rows").execute(&pool).await.unwrap();
 
         let mut write = store.write().await.unwrap();
@@ -157,19 +158,19 @@ async fn a_memory_store_built_from_a_dump_finds_the_serials_the_children_and_the
         let alive_in_postgres = write.rows().find_alive(john.key()).await.unwrap();
 
         let mut write = memory.write().await.unwrap();
-        let serials_in_memory = write.rows().find_max_serials(&groups);
-        let children_in_memory = write.rows().find_children(&runs, lap_type);
-        let alive_in_memory = write.rows().find_alive(john.key());
+        let serials_in_memory = write.rows().find_max_serials(&groups).await.unwrap();
+        let children_in_memory = write.rows().find_children(&runs, lap_type).await.unwrap();
+        let alive_in_memory = write.rows().find_alive(john.key()).await.unwrap();
 
         let greatest: Vec<u64> = serials_in_memory.values().map(|serial| serial.get()).collect();
-        let children: Vec<&str> = children_in_memory
-            .iter()
-            .map(|row| row.address().key().id().canonical().as_str())
-            .collect();
         assert_eq!(serials_in_memory, serials_in_postgres);
         assert_eq!(children_in_memory, children_in_postgres);
         assert_eq!(alive_in_memory, alive_in_postgres);
         assert_eq!(alive_in_memory, children_in_memory);
+
+        let children = children_in_memory.read_by(Reader::new(Some(john.owner())));
+        let children: Vec<&str> =
+            children.iter().map(|row| row.address().key().id().canonical().as_str()).collect();
         assert_eq!(greatest, [4, 2]);
         assert_eq!(children, [r#""lap00001""#, r#""lap00002""#]);
     })

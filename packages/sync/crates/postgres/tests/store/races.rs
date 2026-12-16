@@ -8,7 +8,7 @@ use sync_server::ports::store::{
     ScopeLocks, ScopeRepository, Store, WriteTransaction,
 };
 
-use crate::database::{probe_registry, probe_scope, wait_for_lock_waiters, with_store};
+use crate::database::{probe_registry, probe_scope, wait_for_lock_waiters, with_store, writable};
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -55,7 +55,7 @@ async fn two_lock_passes_creating_one_scope_insert_one_head_and_the_later_locks_
     with_store("lock_pass_race", async |store, pool| {
         let created = probe_scope("John Doe");
         let mut locks = ScopeLocks::new();
-        locks.create(created.clone(), LockMode::NoKeyUpdate);
+        locks.create(&writable(&created), LockMode::NoKeyUpdate);
 
         let mut first = store.write().await.unwrap();
         let mut second = store.write().await.unwrap();
@@ -76,8 +76,18 @@ async fn two_lock_passes_creating_one_scope_insert_one_head_and_the_later_locks_
         let mut read = store.read().await.unwrap();
         let committed = read.find_scopes(&[created.key().clone()]).await.unwrap();
 
-        assert_eq!(first_locked, [HeldScope::new(created.clone(), true)]);
-        assert_eq!(second_locked, [HeldScope::new(written.clone(), false)]);
+        assert_eq!(
+            first_locked,
+            [HeldScope::new(created.clone(), LockMode::NoKeyUpdate, true)]
+        );
+        assert_eq!(
+            second_locked,
+            [HeldScope::new(
+                written.clone(),
+                LockMode::NoKeyUpdate,
+                false
+            )]
+        );
         assert_eq!(first_commit, Ok(()));
         assert_eq!(second_commit, Ok(()));
         assert_eq!(committed, [written]);

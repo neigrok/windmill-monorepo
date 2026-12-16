@@ -2,12 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::identity::IdSpace;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TreeId, TypeId};
+use sync_core::id::{RecordId, RecordKey, ScopeKey, TreeId, TypeId};
 use sync_core::row::Row;
 
-use crate::access::Reader;
 use crate::admission::effects::Targets;
-use crate::admission::identity;
+use crate::admission::rows::KnownRows;
 use crate::admission::working::Working;
 use crate::errors::{FaultCause, RuleError, StoreFault};
 use crate::ports::product::{Elsewhere, IdState, Locked, ReadScope};
@@ -16,13 +15,12 @@ use crate::ports::store::{
 };
 use crate::refusal::{Refusal, RefusalCode};
 
-// The admission's locks as a builder, rule or command reads them: its transaction and working set, and
-// the targets step 8 cleared, none before it. A scope no lock found is asked for no rows.
+// What an admission knows as a builder, rule or command reads it: its transaction and working set, and the
+// targets step 8 cleared, none before it.
 pub struct LockedView<'a, W, E> {
     transaction: &'a mut W,
     elsewhere: &'a E,
     working: &'a Working,
-    caller: &'a AccountId,
     targets: &'a Targets,
 }
 
@@ -31,14 +29,12 @@ impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
         transaction: &'a mut W,
         elsewhere: &'a E,
         working: &'a Working,
-        caller: &'a AccountId,
         targets: &'a Targets,
     ) -> Self {
         Self {
             transaction,
             elsewhere,
             working,
-            caller,
             targets,
         }
     }
@@ -62,45 +58,42 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
     }
 
-    // Every tree the intent names was looked for under a lock, so its held head, or none, is the answer.
+    // Step 3 or step 8 judged every tree the intent names, so what is known of it is the answer.
     fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
         let intent = self.working.intent();
         let named = intent.tree() == Some(tree)
             || intent.argument_trees().contains(tree)
             || self.targets.names(tree);
-        let key = ScopeKey::tree(tree);
         if !named {
-            let scope = Box::new(key);
+            let scope = Box::new(ScopeKey::tree(tree));
             return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }).into());
         }
 
-        let reader = Reader::new(Some(self.caller));
-        let readable = self.working.head(&key).is_some_and(|head| reader.reads(head));
-        if !readable {
+        let Some(readable) = self.working.scopes().readable(tree) else {
             return Err(Refusal::new(RefusalCode::NotFound).into());
-        }
-        Ok(ReadScope::new(key))
+        };
+        Ok(ReadScope::new(readable.tree().clone()))
     }
 
     fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead> {
-        self.working.head(scope.key())
+        self.working.scopes().known_head(scope.key())
     }
 
     async fn find_children(
         &mut self,
         parents: &[(ReadScope<Self>, RecordKey)],
         child_type: TypeId,
-    ) -> Result<BTreeMap<RowAddress, Row>, StoreFault> {
+    ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
         let parents: Vec<RowAddress> = parents
             .iter()
-            .filter(|(scope, _)| self.head(scope).is_some())
             .map(|(scope, parent)| RowAddress::new(scope.key().clone(), parent.clone()))
             .collect();
-        if parents.is_empty() {
-            return Ok(BTreeMap::new());
-        }
 
-        let stored = self.transaction.rows().find_children(&parents, child_type).await?;
+        let scopes = self.working.scopes();
+        let rows = KnownRows::new(self.transaction, scopes);
+        let found = rows.find_children(&parents, child_type).await?;
+        let stored = found.readable(scopes.reader())?;
+
         let mut children = BTreeMap::new();
         for row in &stored {
             if let Some(child) = row.row()? {
@@ -115,7 +108,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         scope: &ReadScope<Self>,
         type_id: TypeId,
         ids: &[RecordId],
-    ) -> Result<Vec<Stored>, StoreFault> {
+    ) -> Result<Vec<Stored>, RuleError> {
         let addresses: Vec<RowAddress> = ids
             .iter()
             .map(|id| RowAddress::new(scope.key().clone(), RecordKey::new(type_id, id.clone())))
@@ -124,16 +117,14 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
             .iter()
             .filter(|address| self.working.records().get(address).is_none())
             .filter(|address| self.working.row(address).is_none())
-            .filter(|address| self.working.head(address.scope()).is_some())
             .cloned()
             .collect();
-        let locked = if unheld.is_empty() {
-            Vec::new()
-        } else {
-            self.transaction.rows().lock(&unheld).await?
-        };
-        let locked: BTreeMap<&RowAddress, &StoredRow> =
-            locked.iter().map(|row| (row.address(), row)).collect();
+
+        let scopes = self.working.scopes();
+        let (locked, found) = KnownRows::new(self.transaction, scopes).find(&unheld).await?;
+        let found = found.readable(scopes.reader())?;
+        let read: BTreeMap<&RowAddress, &StoredRow> =
+            locked.iter().chain(&found).map(|row| (row.address(), row)).collect();
 
         let mut stored = Vec::new();
         for address in &addresses {
@@ -145,7 +136,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
                 stored.push(held.stored().clone());
                 continue;
             }
-            if let Some(row) = locked.get(address) {
+            if let Some(row) = read.get(address) {
                 stored.push(row.stored()?);
             }
         }
@@ -157,7 +148,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         scope: &ReadScope<Self>,
         type_decl: &TypeDecl,
         ids: &[RecordId],
-    ) -> Result<BTreeMap<RecordId, IdState>, StoreFault> {
+    ) -> Result<BTreeMap<RecordId, IdState>, RuleError> {
         let mut states = BTreeMap::new();
         for stored in self.find_stored(scope, type_decl.id(), ids).await? {
             states.insert(stored.id().clone(), IdState::new(&stored));
@@ -180,7 +171,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
             IdSpace::Scope => (Vec::new(), Vec::new()),
         };
         let governed: Vec<ScopeKey> = if type_decl.governs() {
-            fresh.iter().filter_map(identity::governed_tree).collect()
+            fresh.iter().filter_map(RecordKey::governed_tree).collect()
         } else {
             Vec::new()
         };
@@ -193,7 +184,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         for key in fresh {
             let in_another_scope =
                 holders.iter().any(|holder| *holder.key() == key && holder.scope() != scope.key());
-            let tree = identity::governed_tree(&key);
+            let tree = key.governed_tree();
             let governed = trees.iter().find(|head| Some(head.key()) == tree.as_ref());
             let held_elsewhere = in_another_scope || held_elsewhere.contains(&key);
             let address = RowAddress::new(scope.key().clone(), key);
@@ -203,12 +194,11 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         Ok(states)
     }
 
-    async fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> Result<Vec<Row>, StoreFault> {
-        if self.head(scope).is_none() {
-            return Ok(Vec::new());
-        }
+    async fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> Result<Vec<Row>, RuleError> {
+        let scopes = self.working.scopes();
+        let found = KnownRows::new(self.transaction, scopes).find_alive(scope.key()).await?;
+        let stored = found.readable(scopes.reader())?;
 
-        let stored = self.transaction.rows().find_alive(scope.key()).await?;
         let mut alive = Vec::with_capacity(stored.len());
         for row in &stored {
             alive.extend(row.row()?);

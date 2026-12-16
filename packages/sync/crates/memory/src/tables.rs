@@ -9,14 +9,15 @@ use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePl
 use sync_core::limits::ByteCount;
 use sync_core::record::PeerSerial;
 use sync_core::seq::{IntentNumber, Seq, Serial};
+use sync_server::access::Writable;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage, FeedPageBuilder, HeldScope,
-    MetaRepository, Removals, Replica, ReplicaRepository, Request, RequestKey, RequestRepository,
-    ResultKey, ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress,
-    RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, ScopeState,
-    SerialGroup, StoredResult, StoredRow, TableWrite, Tally, TextField,
+    Account, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows,
+    HeldScope, MetaRepository, Removals, Replica, ReplicaRepository, Request, RequestKey,
+    RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey, RevisionRepository,
+    RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository,
+    ScopeState, SerialGroup, StoredResult, StoredRow, TableWrite, Tally, TextField,
 };
 
 // Every table at one commit, each behind its own `Arc`; the product's is opaque to the store.
@@ -356,7 +357,7 @@ impl ScopeRepository for MemoryScopes<'_> {
         let mut held = Vec::new();
         for (key, lock) in locks.locks() {
             if let Some(head) = self.head(key) {
-                held.push(HeldScope::new(head.clone(), false));
+                held.push(HeldScope::new(head.clone(), lock.mode(), false));
                 continue;
             }
 
@@ -364,7 +365,7 @@ impl ScopeRepository for MemoryScopes<'_> {
                 continue;
             };
             self.early.insert_scope(created.clone());
-            held.push(HeldScope::new(created.clone(), true));
+            held.push(HeldScope::new(created.clone(), lock.mode(), true));
         }
 
         ready(Ok(held))
@@ -372,9 +373,10 @@ impl ScopeRepository for MemoryScopes<'_> {
 
     fn lock_governed(
         &mut self,
-        trees: &[ScopeKey],
+        trees: &[Writable],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
-        ready(Ok(self.governed(trees)))
+        let trees: Vec<ScopeKey> = trees.iter().map(|tree| tree.scope().clone()).collect();
+        ready(Ok(self.governed(&trees)))
     }
 
     fn find_dead_before(
@@ -599,6 +601,12 @@ impl RowTable {
         rows.map(|rows| rows.find_by_type(type_id)).unwrap_or_default()
     }
 
+    // The rows at these addresses, each once, in address order.
+    pub fn find_all(&self, rows: &[RowAddress]) -> Vec<StoredRow> {
+        let wanted: BTreeSet<&RowAddress> = rows.iter().collect();
+        wanted.into_iter().filter_map(|row| self.find(row)).cloned().collect()
+    }
+
     // Each group's greatest serial among the peer serials of its scope's rows of its type.
     pub fn find_max_serials(&self, groups: &[SerialGroup]) -> BTreeMap<SerialGroup, Serial> {
         let mut greatest = BTreeMap::new();
@@ -702,15 +710,33 @@ impl RowTable {
     }
 }
 
-impl RowRepository for &RowTable {
+// A write transaction's rows, each read beside the heads of its scopes as the transaction sees them.
+pub struct MemoryRows<'t> {
+    scopes: MemoryScopes<'t>,
+    table: &'t RowTable,
+}
+
+impl<'t> MemoryRows<'t> {
+    pub fn new(scopes: MemoryScopes<'t>, table: &'t RowTable) -> Self {
+        Self { scopes, table }
+    }
+
+    // Rows found in one snapshot with the heads of the scopes they were asked for in.
+    pub fn under_heads(&self, asked: &BTreeSet<&ScopeKey>, rows: Vec<StoredRow>) -> FoundRows {
+        let heads = asked.iter().filter_map(|scope| self.scopes.head(scope)).cloned();
+        FoundRows::new(asked, heads.collect(), rows)
+    }
+}
+
+impl RowRepository for MemoryRows<'_> {
     fn find(
         &mut self,
         rows: &[RowAddress],
-    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send {
-        let wanted: BTreeSet<&RowAddress> = rows.iter().collect();
-        let found = wanted.into_iter().filter_map(|row| RowTable::find(self, row));
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let found = self.table.find_all(rows);
+        let asked = rows.iter().map(RowAddress::scope).collect();
 
-        ready(Ok(found.cloned().collect()))
+        ready(Ok(self.under_heads(&asked, found)))
     }
 
     // A transaction reads the snapshot it began on, which no other moves: nothing needs a lock.
@@ -718,7 +744,7 @@ impl RowRepository for &RowTable {
         &mut self,
         rows: &[RowAddress],
     ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send {
-        RowRepository::find(self, rows)
+        ready(Ok(self.table.find_all(rows)))
     }
 
     fn lock_ids(
@@ -733,7 +759,7 @@ impl RowRepository for &RowTable {
         keys: &[RecordKey],
     ) -> impl Future<Output = Result<Vec<RowAddress>, StoreFault>> + Send {
         let wanted: BTreeSet<&RecordKey> = keys.iter().collect();
-        let held = wanted.into_iter().flat_map(|key| self.find_key_holders(key)).collect();
+        let held = wanted.into_iter().flat_map(|key| self.table.find_key_holders(key)).collect();
 
         ready(Ok(held))
     }
@@ -742,22 +768,27 @@ impl RowRepository for &RowTable {
         &mut self,
         groups: &[SerialGroup],
     ) -> impl Future<Output = Result<BTreeMap<SerialGroup, Serial>, StoreFault>> + Send {
-        ready(Ok(RowTable::find_max_serials(self, groups)))
+        ready(Ok(self.table.find_max_serials(groups)))
     }
 
     fn find_children(
         &mut self,
         parents: &[RowAddress],
         child_type: TypeId,
-    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send {
-        ready(Ok(RowTable::find_children(self, parents, child_type)))
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let children = self.table.find_children(parents, child_type);
+        let asked = parents.iter().map(RowAddress::scope).collect();
+
+        ready(Ok(self.under_heads(&asked, children)))
     }
 
     fn find_alive(
         &mut self,
         scope: &ScopeKey,
-    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send {
-        ready(Ok(RowTable::find_alive(self, scope)))
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let alive = self.table.find_alive(scope);
+
+        ready(Ok(self.under_heads(&BTreeSet::from([scope]), alive)))
     }
 }
 

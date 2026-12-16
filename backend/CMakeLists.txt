@@ -108,6 +108,7 @@ add_library(windmill_platform
   platform/application/ProcessStop.cpp
   platform/application/ServerEventResender.cpp
   platform/application/sync/SyncCatalog.cpp
+  platform/application/sync/KnownScopes.cpp
   platform/application/sync/Admission.cpp
   platform/application/sync/ServerCall.cpp
   platform/application/sync/DigestResum.cpp
@@ -255,6 +256,7 @@ add_executable(windmill_domain_tests
   test/platform/domain/sync/RegistryTest.cpp
   test/platform/domain/sync/ShapeTest.cpp
   test/platform/domain/sync/WireTest.cpp
+  test/platform/domain/sync/ScopeTest.cpp
   test/platform/domain/sync/CredentialsTest.cpp
   test/platform/domain/sync/LatticeTest.cpp
   test/platform/domain/sync/FractionalIndexTest.cpp
@@ -280,6 +282,7 @@ add_executable(windmill_domain_tests
   test/platform/application/WorkerPoolTest.cpp
   test/platform/application/ProcessStopTest.cpp
   test/platform/application/sync/SyncCatalogTest.cpp
+  test/platform/application/sync/KnownScopesTest.cpp
   test/platform/application/sync/AdmissionTest.cpp
   test/platform/application/sync/ServerCallTest.cpp
   test/platform/application/sync/ServerBuilderTest.cpp
@@ -600,6 +603,7 @@ add_executable(windmill_sync_tests
   test/platform/adapters/postgres/PgSyncStoreTest.cpp
   test/platform/adapters/postgres/PgAdmissionConcurrencyTest.cpp
   test/platform/adapters/postgres/PgIdClaimsTest.cpp
+  test/platform/adapters/postgres/PgStrangersTest.cpp
   test/platform/adapters/postgres/PgPullSnapshotTest.cpp
   test/platform/adapters/postgres/PgDigestResumTest.cpp
   test/products/probe/adapters/postgres/PgProbeTest.cpp

@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace wm::sync {
@@ -59,20 +60,46 @@ struct ScopeFacts {
   bool open = false;
 };
 
-// The D-4 answer for one principal on one scope: a write's refusal (§6.1 step 3.7), a read's answer
-// (§6.7 step 1: `gone` only for the owner of a dead tree), and whether a write inserts the absent scope.
+struct Access;
+
+// What `caller` may do with a scope, by the row of its governing tree (a tree's own row for a tree), none for an absent
+// one: a product or an overlay is its own account's, and an overlay answers as its tree does; a tree reads to its owner,
+// and to anyone while it is open.
+Access accessOf(const ScopeKey& target, const std::optional<ScopeFacts>& tree, const std::optional<UserId>& caller);
+
+// A tree its caller reads, and a scope he may write. accessOf alone makes them, and a lock on a scope is made from nothing
+// else (ports/SyncStore.h), so none is asked for before access is judged.
+class Readable {
+public:
+  const ScopeKey& tree() const { return tree_; }
+
+private:
+  friend Access accessOf(const ScopeKey&, const std::optional<ScopeFacts>&, const std::optional<UserId>&);
+  explicit Readable(ScopeKey tree) : tree_(std::move(tree)) {}
+
+  ScopeKey tree_;
+};
+
+class Writable {
+public:
+  const ScopeKey& scope() const { return scope_; }
+
+private:
+  friend Access accessOf(const ScopeKey&, const std::optional<ScopeFacts>&, const std::optional<UserId>&);
+  explicit Writable(ScopeKey scope) : scope_(std::move(scope)) {}
+
+  ScopeKey scope_;
+};
+
+// The D-4 answer for one principal on one scope: what it reads, the tree a tree or an overlay is read through, what it
+// writes or the refusal of a write (§6.1 step 3.7), and `gone`, a read's answer to the owner of a dead tree (§6.7 step 1).
 struct Access {
   bool read = false;
-  bool write = false;
-  bool create = false;
+  std::optional<Readable> tree;
+  std::optional<Writable> write;
   bool gone = false;
   std::string refusal;
 };
-
-// `scope` is the target's own row and `tree` its governing tree's row (a tree's own row for a tree). An
-// overlay answers as its tree does; readable is the owner, or anyone while the tree is open.
-Access accessOf(const ScopeKey& target, const std::optional<ScopeFacts>& scope, const std::optional<ScopeFacts>& tree,
-                const std::optional<UserId>& caller);
 
 // D-4 and §2.4: the one field whose values open a tree to every reader, a server-written field of a tree
 // singleton; nullopt when the registry declares none.

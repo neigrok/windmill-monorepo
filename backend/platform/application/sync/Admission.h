@@ -51,7 +51,7 @@ private:
   std::atomic<std::uint64_t> highest_{0};
 };
 
-// The in-process mutex of a scope (§6.1 step 3.1) not taken within LOCK_TIMEOUT_MS: transient (§6.6).
+// The in-process mutex of a scope (§6.1 step 3.4) not taken within LOCK_TIMEOUT_MS: transient (§6.6).
 struct ScopeLockTimeout : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
@@ -128,8 +128,9 @@ public:
 private:
   class Attempt;
 
-  // §6.1 step 3.1: the catalog's scope mutex, held across commit and publish by every admission door.
-  std::unique_lock<std::timed_mutex> takeStripe(const ScopeKey& scope);
+  // §6.1 step 3.4: the catalog's scope mutex, asked for only by who may write the scope and held across commit and
+  // publish by every admission door.
+  std::unique_lock<std::timed_mutex> takeStripe(const Writable& writes);
   std::unique_lock<std::timed_mutex> takeOwner(const UserId& owner);
 
   const SyncCatalog& catalog_;

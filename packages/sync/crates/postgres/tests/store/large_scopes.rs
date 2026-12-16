@@ -12,13 +12,14 @@ use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_postgres::store::PgStore;
+use sync_server::access::Reader;
 use sync_server::ports::store::{
     Batch, BootPosition, ReadTransaction, Replica, ReplicaRepository, ResultKey, Revision,
     RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite, ScopeHead,
     ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
 };
 
-use crate::database::{probe_registry, probe_scope, with_store};
+use crate::database::{probe_registry, probe_scope, probe_tree, with_store, writable};
 use crate::measured::IndexReads;
 
 #[tokio::test(flavor = "current_thread")]
@@ -291,7 +292,8 @@ async fn answered_reads_beside(
     let alive = write.rows().find_alive(john.key()).await.unwrap();
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let walked = after.since(&before);
-    reads.push(format!("find_alive, {} rows: {walked}", alive.len()));
+    let alive = alive.read_by(Reader::new(Some(john.owner()))).len();
+    reads.push(format!("find_alive, {alive} rows: {walked}"));
 
     reads
 }
@@ -321,7 +323,7 @@ async fn governed_locks_beside(store: &PgStore, pool: &PgPool, others: u64, each
     }
     sqlx::query("analyze").execute(pool).await.unwrap();
 
-    let tree = ScopeKey::tree(&johns_tree);
+    let tree = writable(&probe_tree("John Doe", "b_ffffffff"));
     let mut write = store.write().await.unwrap();
     let before = IndexReads::new(write.connection(), "sync", &["scopes"]).await;
     let locked = write.scopes().lock_governed(slice::from_ref(&tree)).await.unwrap();

@@ -57,12 +57,12 @@ Seeded seedThreeDays() {
   const std::vector<Json::Value> rows(page["rows"].begin(), page["rows"].end());
   const ScopeKey scope = ScopeKey::product(ann, "probe");
   const std::unique_ptr<SyncTxn> txn = world().store().begin(TxnMode::snapshot);
-  return Seeded{ann, scope, *world().store().scope(*txn, scope, RowLock::none), scopeDigest(rows)};
+  return Seeded{ann, scope, *world().store().scope(*txn, scope), scopeDigest(rows)};
 }
 
 std::string storedDigestHex(const ScopeKey& scope) {
   const std::unique_ptr<SyncTxn> txn = world().store().begin(TxnMode::snapshot);
-  return world().store().scope(*txn, scope, RowLock::none)->digest.hex();
+  return world().store().scope(*txn, scope)->digest.hex();
 }
 
 }
@@ -92,7 +92,7 @@ TEST(a_stale_digest_is_rewritten_to_the_sum_a_boot_page_carries_and_a_second_res
   CHECK_EQ(second->summed.hex(), seeded.booted.hex());
 
   const std::unique_ptr<SyncTxn> txn = world().store().begin(TxnMode::snapshot);
-  const ScopeRow after = *world().store().scope(*txn, seeded.scope, RowLock::none);
+  const ScopeRow after = *world().store().scope(*txn, seeded.scope);
   CHECK_EQ(after.seq, seeded.row.seq);
   CHECK_EQ(after.seq, Seq{3});
   CHECK_EQ(after.counters, seeded.row.counters);

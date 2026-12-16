@@ -64,7 +64,7 @@ TEST(pg_sync_store_inserts_reads_saves_and_kills_scopes) {
   CHECK_EQ(store.insertScope(*txn, ScopeKey::overlay(ann, "b_0000000a"), ann, tree.text()), true);
   CHECK_EQ(store.insertScope(*txn, ScopeKey::overlay(ann, "b_0000000b"), ann, std::string("tree:b_0000000b")), true);
 
-  ScopeRow row = *store.scope(*txn, tree, RowLock::noKeyUpdate);
+  ScopeRow row = *store.lockScope(*txn, ScopeLock::maintain(tree));
   row.seq = 4;
   row.counters = {{"card", 2}};
   row.digest = sha256("rows");
@@ -75,12 +75,12 @@ TEST(pg_sync_store_inserts_reads_saves_and_kills_scopes) {
 
   CHECK_EQ(killed, (std::vector<ScopeKey>{ScopeKey::overlay(ann, "b_0000000a"), ScopeKey::overlay(bob, "b_0000000a"), tree}));
   std::unique_ptr<SyncTxn> read = store.begin(TxnMode::snapshot);
-  const ScopeRow stored = *store.scope(*read, tree, RowLock::none);
+  const ScopeRow stored = *store.scope(*read, tree);
   CHECK_EQ(jcs(world.scopeJson(stored)), jcs(parseJson(R"({"kind": "tree", "owner": "A", "state": "dead", "seq": 4, "counters": {"card": 2},
     "digest": ")" + sha256("rows").hex() + R"(", "governedBy": "acct:A/probe#board#b_0000000a", "deadAt": 9000})")));
   CHECK_EQ(stored.open, true);
-  CHECK_EQ(store.scope(*read, ScopeKey::overlay(ann, "b_0000000b"), RowLock::none)->dead, false);
-  CHECK_EQ(store.scope(*read, ScopeKey::tree("b_absent00"), RowLock::none).has_value(), false);
+  CHECK_EQ(store.scope(*read, ScopeKey::overlay(ann, "b_0000000b"))->dead, false);
+  CHECK_EQ(store.scope(*read, ScopeKey::tree("b_absent00")).has_value(), false);
 }
 
 TEST(pg_sync_store_binds_replicas_and_keeps_their_results_until_pruned) {
@@ -229,10 +229,22 @@ TEST(pg_sync_store_classifies_lock_timeout_and_deadlock_as_transient_and_stateme
   }
 
   std::unique_ptr<SyncTxn> holder = store.begin(TxnMode::write);
-  store.scope(*holder, one, RowLock::update);
+  store.lockScope(*holder, ScopeLock::maintain(one));
   CHECK_EQ(classOf(store, [&] {
              std::unique_ptr<SyncTxn> waiter = store.begin(TxnMode::write);
-             store.scope(*waiter, one, RowLock::noKeyUpdate);
+             store.lockScope(*waiter, ScopeLock::maintain(one));
+           }),
+           FaultClass::transient);
+  CHECK_EQ(classOf(store, [&] {
+             std::unique_ptr<SyncTxn> waiter = store.begin(TxnMode::write);
+             sqlOf(*waiter).exec("set local statement_timeout = '20ms'");
+             store.lockScope(*waiter, ScopeLock::maintain(one));
+           }),
+           FaultClass::transient);
+  CHECK_EQ(classOf(store, [&] {
+             std::unique_ptr<SyncTxn> waiter = store.begin(TxnMode::write);
+             sqlOf(*waiter).exec("set local statement_timeout = '20ms'");
+             store.killTree(*waiter, one, 1'000);
            }),
            FaultClass::transient);
   holder.reset();
@@ -244,10 +256,10 @@ TEST(pg_sync_store_classifies_lock_timeout_and_deadlock_as_transient_and_stateme
     return std::async(std::launch::async, [&patient, mine, theirs, &holding, other = std::move(other)]() mutable -> std::optional<FaultClass> {
       try {
         std::unique_ptr<SyncTxn> txn = patient.begin(TxnMode::write);
-        patient.scope(*txn, mine, RowLock::update);
+        patient.lockScope(*txn, ScopeLock::maintain(mine));
         holding.set_value();
         other.wait();
-        patient.scope(*txn, theirs, RowLock::update);
+        patient.lockScope(*txn, ScopeLock::maintain(theirs));
         return std::nullopt;
       } catch (const std::exception& error) {
         return patient.classify(error);

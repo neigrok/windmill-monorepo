@@ -65,10 +65,10 @@ class AfterScopeRead final : public fake::ForwardingStore {
 public:
   using ForwardingStore::ForwardingStore;
 
-  std::optional<ScopeRow> scope(SyncTxn& txn, const ScopeKey& key, RowLock lock) override {
-    std::optional<ScopeRow> row = ForwardingStore::scope(txn, key, lock);
+  std::map<ScopeKey, ScopeRow> scopes(SyncTxn& txn, const std::set<ScopeKey>& keys) override {
+    std::map<ScopeKey, ScopeRow> rows = ForwardingStore::scopes(txn, keys);
     if (then) std::exchange(then, nullptr)();
-    return row;
+    return rows;
   }
 
   std::function<void()> then;

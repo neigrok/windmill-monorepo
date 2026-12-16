@@ -449,7 +449,7 @@ async fn an_intent_locks_the_ids_it_claims_and_none_its_scope_holds() {
                 ("the run deleted with its 20 laps", 0),
                 ("20 absent cards deleted", 20),
                 ("the 20 spent cards deleted again", 0),
-                ("a board branched off it", 2),
+                ("a board branched off it", 1),
                 ("the first board deleted", 0),
             ]
         );

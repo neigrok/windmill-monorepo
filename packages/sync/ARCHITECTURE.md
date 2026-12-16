@@ -134,11 +134,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (meta, scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
     its queries are verbs (`find`, `find_children`, `find_alive`, `find_holders`, `find_max_serials`,
-    `lock`, `lock_ids`, `lock_governed`), and a sweep's are `find_seen_before`, `find_started_before`,
-    `find_dead_before`, `lock_all` and `lock_started`. Two writes happen ahead of the commit,
+    `lock`, `lock_ids`, `lock_governed`). Rows read without a lock are `FoundRows`, with the heads of the
+    scopes asked as of the same moment, and come out only through a `Reader`. A sweep's queries are
+    `find_seen_before`, `find_started_before`, `find_dead_before`, `lock_all` and `lock_started`. Two writes happen ahead of the commit,
     insert-then-lock: `ScopeRepository::lock` inserts a `ScopeLocks` entry's head when its scope is
-    absent and answers each `HeldScope` with whether it did, as `ReplicaRepository::bind` answers
-    `Bound`, with the replica `seen` at the push's time: dated again once its date is a day old
+    absent and answers each `HeldScope` with its `LockMode` and whether it did, as
+    `ReplicaRepository::bind` answers `Bound`, with the replica `seen` at the push's time: dated again once its date is a day old
     (`Replica::seen`), and only locked otherwise. Every other write goes into the `Batch` `commit`
     applies: one uniform write per table, a replica's results and their prune as one `ResultWrite`,
     and each text field's revision prune to its latest n. `drop_replica` prunes the replica's results
@@ -171,11 +172,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Projection` with its registry. Each is generic over the store's write transaction `T`, which the product
     bounds by its own storage trait, so the library never names a product table and a product's
     writes land in admission's commit. `Locked<T>` is what admission gives a rule, a command or a builder:
-    the locked scopes' heads, rows, stored records, id states and alive rows, and `storage()`,
+    the heads, rows, stored records, id states and alive rows of the scopes it locked, and `storage()`,
     the transaction as the product's storage. Each other read takes a `ReadScope`, the proof only this
     crate can make, for one view alone, that its caller was let into the scope: `own_scope`, a target step 8
     cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and an
-    absent one `not-found` alike).
+    absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
     `Commands` answers a replay whole (`find_replay`, a `Replay` of its declared scopes and its
     `CommandOutcome`), so `declare` and `run` serve first calls alone. `CommandTable` resolves the
     registry's command ids of one port, the commands' or the inverses', into a product's `ProductCommand`
@@ -221,17 +222,19 @@ links it yet: the C++ server in `backend/platform` serves every product.
     create's `Values`. `restore` is the pure run of a restore over the records step 5 locked: each
     operation holds or skips by its own condition, in order, and those that hold make one delta a record.
     `evidence` holds an inverse's `Evidence` to the scopes and records it holds or has seen (`Proof`),
-    where a scope that is dead, absent or not its caller's to read holds nothing. An inverse reads
-    before it locks: the heads its targets and its evidence name come to `Working::with_seen` without a
-    lock, `without_unreadable_trees` drops the trees its caller cannot read, so its answer, its receipt
-    and its reads are those of an absent tree (INV-7(e)), and `Targets::with_seen` lets into the lock
-    lists only a seen head its caller owns. A scope that only evidence names has no other way in, so no
-    write into it waits for a stranger (engine.md §6.1 step 8); its rows are read with `rows().find`, which
-    locks none, and then its head again. `gates` holds the owner gates and the scope mutexes in stripes,
-    each key's by the `KeyHash` it is given, `RandomKeyHash` in a service. `scoped_receipt` builds the
-    receipt of a `scopedEffects` command from the rows as locked and as applied and holds it to its two
-    bounds. `bounds` is the admission's four byte bounds, which a test can only shrink
-    (`Engine::with_bounds`).
+    where a scope that is dead, absent or not its caller's to read holds nothing. `scopes` is
+    `KnownScopes`, the scopes the admission asked for, held still by a lock or only seen, by which alone
+    access is judged: a tree its caller may not read is hidden there, so every answer, receipt and read is
+    that of an absent one (INV-7(e)). `rows` is `KnownRows`, the one way to a scope's stored rows, for the
+    admission and for `locked`'s view of it alike: locked in a held scope of the caller's, and in any other
+    read with the scope's head as of one moment, which judges them (engine.md §6.1 step 8).
+    `Clearance` at step 3 and `Targets` at step 8 judge the heads `scopes().find` read, make the
+    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. `gates` holds the
+    owner gates and the scope mutexes in stripes, each key's by the `KeyHash` it is given, `RandomKeyHash`
+    in a service.
+    `scoped_receipt` builds the receipt of a `scopedEffects` command from the rows as locked and as
+    applied and holds it to its two bounds. `bounds` is the admission's four byte bounds, which a test
+    can only shrink (`Engine::with_bounds`).
     A panic is caught around an intent's opening and around each transaction of its admission, and is a
     fault there like any other (`FaultCause::Panicked`), so it is counted under the gates and an intent that
     panics each time is refused and frees its replica's queue.
@@ -242,9 +245,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     a value that is not UTF-8 resolving to no one) through the `Credentials` port, and answers an
     `Envelope`, served or refused with an `ErrorCode`. `Answer` is an `HttpStatus` and a body written
     once in jcs order.
-  - `access`: the one read rule. `Reader`, for any principal, anonymous included, and the `Access` it
+  - `access`: the one access rule. `Reader`, for any principal, anonymous included, and the `Access` it
     answers: readable, `gone` to a dead tree's owner, or `not-found`. A pull answers an `Access` as a
-    page kind, and admission through `Access::admitted` as a `Refusal` (`scope-dead`, `not-found`).
+    page kind, and admission through `Access::admitted` as a `Refusal` (`scope-dead`, `not-found`). It alone
+    makes `Readable`, a tree the reader reads, and `Writable`, a scope he may write, and a `ScopeLocks` entry is
+    made of nothing else, so no scope is locked before it is judged.
   - `pages`: engine.md §6.7's decisions, pure: `PullRequest` (the body's shape and count), `Target`
     (the scope a reference names, the heads it loads and what its reader reads, for a pull and a live
     `sub` alike), `Resume` (a cursor
@@ -328,7 +333,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   takes its output, for the tests and the conformance runner.
 - **`sync_postgres`** is the store on PostgreSQL, through `sqlx` with queries checked at run time.
   `store` holds `PgStore`, which builds its own lazy pool from the connect and pool options it is
-  given, never pinging before use, with the registry; `PgWrite` (read committed, its lock timeout
+  given, never pinging before use, with the registry; `PgWrite` (read committed, its lock and statement timeouts
   set with its BEGIN) and `PgRead` (one repeatable-read snapshot, lending no repository) each own a
   `Transaction<'static, Postgres>`, and `connection()` lends it to a product's storage. One module
   per table (`meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`)

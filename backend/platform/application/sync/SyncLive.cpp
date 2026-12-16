@@ -112,7 +112,7 @@ std::map<ScopeKey, std::optional<ScopeRow>> SyncLive::readTrees(const std::vecto
   }
   if (trees.empty()) return trees;
   const std::unique_ptr<SyncTxn> txn = store_.begin(TxnMode::snapshot);
-  for (auto& [tree, row] : trees) row = store_.scope(*txn, tree, RowLock::none);
+  for (auto& [tree, row] : trees) row = store_.scope(*txn, tree);
   return trees;
 }
 
@@ -195,12 +195,10 @@ void SyncLive::answerDeath(const ScopeKey& killed) {
   }
 }
 
-// A product or overlay scope reads only for its own account, and then an overlay answers as its tree does. Read
-// and gone never depend on a scope's own row, so only the tree's cached facts are passed.
+// Access depends on no scope's own row but a tree's, so the cached trees' facts decide it.
 Access SyncLive::accessTo(const ScopeKey& key, const std::optional<UserId>& principal) const {
-  if (key.kind() != ScopeKind::tree && principal != key.account()) return Access{.refusal = code::notFound};
   const auto tree = key.kind() == ScopeKind::product ? trees_.end() : trees_.find(key.governingTree());
-  return accessOf(key, std::nullopt, tree == trees_.end() ? std::nullopt : tree->second.current(), principal);
+  return accessOf(key, tree == trees_.end() ? std::nullopt : tree->second.current(), principal);
 }
 
 void SyncLive::endUnreadable(Subscriber& subscriber, const std::function<bool(const ScopeKey&)>& among) {

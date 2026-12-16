@@ -1,5 +1,3 @@
-use sync_core::id::AccountId;
-
 use crate::admission::evidence::Proof;
 use crate::admission::restore;
 use crate::admission::restore_shape::Restore;
@@ -83,7 +81,6 @@ impl<'w> IntentCall<'w> {
         commands: &C,
         inverses: &I,
         working: &Working,
-        caller: &AccountId,
         epoch: &Epoch,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError>
@@ -103,7 +100,7 @@ impl<'w> IntentCall<'w> {
             return Err(Refusal::new(RefusalCode::Invalid).into());
         }
 
-        let broken = Proof::new(working, caller, epoch).broken_condition(call.evidence());
+        let broken = Proof::new(working, epoch).broken_condition(call.evidence());
         let undo = match broken {
             Some(code) => Undo::Skipped(code),
             None => inverses.undo(call, locked).await?,

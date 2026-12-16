@@ -148,7 +148,7 @@ public:
     const ScopeKey sourceTree = ScopeKey::tree(source);
     const std::optional<ScopeRow> tree = ctx.read.scope(sourceTree);
     const std::optional<ScopeFacts> facts = tree ? std::optional(tree->facts()) : std::nullopt;
-    if (!accessOf(sourceTree, facts, facts, ctx.caller.account).read) throw Refusal(code::notFound);
+    if (!accessOf(sourceTree, facts, ctx.caller.account).read) throw Refusal(code::notFound);
     if (ctx.read.lock("board", RecordId(destination)).state.kind != IdState::Kind::none) throw Refusal(code::idTaken);
     receipts_.recordCopy(ctx.txn, ctx.scope.key, destination, source);
 

@@ -96,6 +96,12 @@ impl Intent {
         &self.argument_trees
     }
 
+    // Every tree its access hangs on: the one its scope is or is an overlay of, and those its arguments name.
+    pub fn named_trees(&self) -> Vec<ScopeKey> {
+        let trees: BTreeSet<&TreeId> = self.tree.iter().chain(&self.argument_trees).collect();
+        trees.into_iter().map(ScopeKey::tree).collect()
+    }
+
     pub fn gesture(&self) -> Option<&GestureId> {
         self.gesture.as_ref()
     }
@@ -121,6 +127,11 @@ impl Intent {
 
     pub fn evidence(&self) -> Option<&Evidence> {
         self.command.as_ref()?.evidence()
+    }
+
+    // Every scope an inverse's evidence names, none for any other intent.
+    pub fn evidence_scopes(&self) -> BTreeSet<ScopeKey> {
+        self.evidence().map_or_else(BTreeSet::new, Evidence::scopes)
     }
 
     // Every record the deltas, guards and a restore touch in the intent's scope, each once, in key order.
@@ -198,7 +209,7 @@ impl IntentCommand {
         }
     }
 
-    // Every tree an argument of the governing type names, which step 3.5 locks.
+    // Every tree an argument of the governing type names, which step 3 judges before it locks any.
     pub fn argument_trees(&self, registry: &Registry) -> BTreeSet<TreeId> {
         let Some(args) = self.args() else {
             return BTreeSet::new();

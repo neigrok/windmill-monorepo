@@ -14,6 +14,7 @@ use sync_core::limits::ByteCount;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::rules::ProbeRules;
+use sync_server::access::Reader;
 use sync_server::errors::AdmitError;
 use sync_server::ports::product::Origin;
 use sync_server::ports::store::{
@@ -111,7 +112,7 @@ impl Target {
             ),
             found.map_or_else(
                 |fault| fault.to_string(),
-                |rows| format!("{} found", rows.len()),
+                |rows| format!("{} found", rows.read_by(Reader::new(Some(&john))).len()),
             ),
             match written {
                 Ok(answer) => Canonical::new(&answer.to_json()).as_str().to_string(),

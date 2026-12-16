@@ -24,8 +24,10 @@ use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq, Serial};
 use sync_core::stamp::ServerStamp;
 
+use crate::access::{Readable, Reader, Writable};
 use crate::errors::{AdmitError, FaultCause, PositionError, StoreFault};
 use crate::ports::clock::ClockFloor;
+use crate::refusal::{Refusal, RefusalCode};
 
 // The engine's storage: a write from an admission's locks to its commit, or a read, each owned.
 pub trait Store: Send + Sync + 'static {
@@ -102,8 +104,8 @@ pub trait MetaRepository: Send {
 }
 
 pub trait ScopeRepository: Send {
-    // The heads as stored, locking none: a governing id's tree, read for its id state, and the scopes an
-    // inverse reads to learn which it may lock.
+    // The heads as stored, locking none: those access is judged by before anything is locked, and a governing
+    // id's tree, read for its id state.
     fn find(
         &mut self,
         keys: &[ScopeKey],
@@ -115,10 +117,10 @@ pub trait ScopeRepository: Send {
         locks: &ScopeLocks,
     ) -> impl Future<Output = Result<Vec<HeldScope>, StoreFault>> + Send;
 
-    // Every overlay a dying tree governs, locked for its death in ascending key order.
+    // Every overlay of a dying tree, whoever's, locked for its death in ascending key order.
     fn lock_governed(
         &mut self,
-        trees: &[ScopeKey],
+        trees: &[Writable],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
 
     // Scopes that died before this time and keep their rows, the longest dead first and those after the
@@ -131,13 +133,14 @@ pub trait ScopeRepository: Send {
     ) -> impl Future<Output = Result<Vec<Dated<ScopeKey>>, StoreFault>> + Send;
 }
 
+// A read that locks no row answers the rows and the heads of the scopes it was asked in, from one statement.
 pub trait RowRepository: Send {
-    // The rows at these addresses, present, dead or spent, locking none: an inverse's evidence in a scope
-    // its caller does not own.
+    // The rows at these addresses, present, dead or spent, locking none: those in a scope that its reader does
+    // not own, or that no lock of his holds still.
     fn find(
         &mut self,
         rows: &[RowAddress],
-    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
 
     // The rows at these addresses, present, dead or spent, locked for the admission.
     fn lock(
@@ -163,18 +166,18 @@ pub trait RowRepository: Send {
         groups: &[SerialGroup],
     ) -> impl Future<Output = Result<BTreeMap<SerialGroup, Serial>, StoreFault>> + Send;
 
-    // The child type's rows whose parent field names one of these parents, in one statement.
+    // The child type's rows whose parent field names one of these parents.
     fn find_children(
         &mut self,
         parents: &[RowAddress],
         child_type: TypeId,
-    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
 
-    // Every alive row of one scope, by type and id, in one statement that reads no dead or spent row.
+    // Every alive row of one scope, reading no dead or spent one.
     fn find_alive(
         &mut self,
         scope: &ScopeKey,
-    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
 }
 
 pub trait RevisionRepository: Send {
@@ -408,8 +411,8 @@ impl ScopeHead {
         governing_scope: ScopeKey,
         governor: TypeId,
     ) -> Result<Self, IdError> {
-        let id = RecordId::new(&Json::String(tree.as_str().into()))?;
-        let governor = RowAddress::new(governing_scope, RecordKey::new(governor, id));
+        let governing = RecordKey::governing(governor, &tree)?;
+        let governor = RowAddress::new(governing_scope, governing);
 
         let key = ScopeKey::named(&ScopePlace::Tree(tree));
         Ok(Self::created(key, owner, Some(governor)))
@@ -555,6 +558,16 @@ pub enum LockMode {
     Update,
 }
 
+impl LockMode {
+    // Whether a scope so locked stays as it is found, its rows with it: a guard holds off its death alone.
+    pub fn holds_still(self) -> bool {
+        match self {
+            Self::KeyShare => false,
+            Self::Share | Self::NoKeyUpdate | Self::Update => true,
+        }
+    }
+}
+
 // One scope of a lock pass: its mode, and the head to insert first when the scope is absent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScopeLock {
@@ -572,7 +585,8 @@ impl ScopeLock {
     }
 }
 
-// A lock pass: each scope once, in ascending key order, in the strongest mode asked of it.
+// A lock pass: each scope once, in ascending key order, in the strongest mode asked of it. It takes only what
+// `access` judged, a scope its caller may write or a tree its caller reads, and what a sweep purges.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScopeLocks {
     locks: BTreeMap<ScopeKey, ScopeLock>,
@@ -583,22 +597,47 @@ impl ScopeLocks {
         Self::default()
     }
 
-    pub fn lock(&mut self, key: ScopeKey, mode: LockMode) {
-        let lock = self.locks.entry(key).or_insert(ScopeLock {
-            mode,
-            created: None,
-        });
-        lock.mode = lock.mode.max(mode);
+    // A scope its caller may write, in whatever mode its step takes.
+    pub fn lock(&mut self, scope: &Writable, mode: LockMode) {
+        self.ask(scope.scope(), mode);
     }
 
-    // Inserts the head when its scope is absent, then locks the scope.
-    pub fn create(&mut self, head: ScopeHead, mode: LockMode) {
-        let lock = self.locks.entry(head.key().clone()).or_insert(ScopeLock {
+    // As `lock`, its head inserted first when it is absent. A tree's is inserted by its governing create alone.
+    pub fn create(&mut self, scope: &Writable, mode: LockMode) {
+        let created = match scope.scope().place() {
+            ScopePlace::Product { account, product } => Some(ScopeHead::product(account, product)),
+            ScopePlace::Overlay { account, tree } => Some(ScopeHead::overlay(account, tree)),
+            ScopePlace::Tree(_) => None,
+        };
+        self.ask(scope.scope(), mode).created = created;
+    }
+
+    // A tree its caller only has to read, held against its owner's writes.
+    pub fn read(&mut self, tree: &Readable) {
+        self.ask(tree.tree(), LockMode::Share);
+    }
+
+    // A tree its caller only has to read, held against its death alone.
+    pub fn guard(&mut self, tree: &Readable) {
+        self.ask(tree.tree(), LockMode::KeyShare);
+    }
+
+    // A dead scope a sweep purges. A sweep answers nobody, so there is no access to judge.
+    pub fn purge(&mut self, scope: &ScopeKey) {
+        self.ask(scope, LockMode::Update);
+    }
+
+    fn ask(&mut self, scope: &ScopeKey, mode: LockMode) -> &mut ScopeLock {
+        let lock = self.locks.entry(scope.clone()).or_insert(ScopeLock {
             mode,
             created: None,
         });
         lock.mode = lock.mode.max(mode);
-        lock.created = Some(head);
+        lock
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.locks.is_empty()
     }
 
     pub fn locks(&self) -> &BTreeMap<ScopeKey, ScopeLock> {
@@ -821,6 +860,46 @@ impl StoredRow {
     }
 }
 
+// Rows in address order, and the heads of the scopes they were asked for in as of the same moment, none for an absent
+// scope. Whoever is told the rows is judged by those heads, whatever an owner did before or has done since.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FoundRows {
+    heads: BTreeMap<ScopeKey, Option<ScopeHead>>,
+    rows: Vec<StoredRow>,
+}
+
+impl FoundRows {
+    pub fn new(asked: &BTreeSet<&ScopeKey>, found: Vec<ScopeHead>, rows: Vec<StoredRow>) -> Self {
+        let mut heads: BTreeMap<ScopeKey, Option<ScopeHead>> =
+            asked.iter().map(|scope| ((*scope).clone(), None)).collect();
+        for head in found {
+            heads.insert(head.key().clone(), Some(head));
+        }
+
+        let mut rows = rows;
+        rows.sort_by(|row, next| row.address().cmp(next.address()));
+        Self { heads, rows }
+    }
+
+    // The rows of the scopes among them that the reader reads.
+    pub fn read_by(self, reader: Reader<'_>) -> Vec<StoredRow> {
+        let reads = |scope: &ScopeKey| {
+            let head = self.heads.get(scope).and_then(Option::as_ref);
+            head.is_some_and(|head| reader.reads(head))
+        };
+        self.rows.into_iter().filter(|row| reads(row.address().scope())).collect()
+    }
+
+    // Every row, to whoever reads all the scopes asked: `not-found` once one is closed, dead or gone.
+    pub fn readable(self, reader: Reader<'_>) -> Result<Vec<StoredRow>, Refusal> {
+        let mut heads = self.heads.values();
+        if !heads.all(|head| head.as_ref().is_some_and(|head| reader.reads(head))) {
+            return Err(Refusal::new(RefusalCode::NotFound));
+        }
+        Ok(self.rows)
+    }
+}
+
 // A record as a scope stores it: a row, or a spent id.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stored {
@@ -1039,20 +1118,29 @@ impl Replica {
     }
 }
 
-// A scope as a lock pass holds it: inserted by this pass, or already stored.
+// A scope as a lock pass found it: in which mode it is locked, and whether this pass inserted it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldScope {
     head: ScopeHead,
+    mode: LockMode,
     inserted: bool,
 }
 
 impl HeldScope {
-    pub fn new(head: ScopeHead, inserted: bool) -> Self {
-        Self { head, inserted }
+    pub fn new(head: ScopeHead, mode: LockMode, inserted: bool) -> Self {
+        Self {
+            head,
+            mode,
+            inserted,
+        }
     }
 
     pub fn head(&self) -> &ScopeHead {
         &self.head
+    }
+
+    pub fn mode(&self) -> LockMode {
+        self.mode
     }
 
     pub fn inserted(&self) -> bool {
@@ -1813,16 +1901,27 @@ mod tests {
 
     #[test]
     fn a_lock_pass_holds_each_scope_once_in_the_strongest_mode_asked_with_the_head_to_create() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let governor = registry.governor().unwrap();
         let john = AccountId::new("John Doe").unwrap();
-        let tree = TreeId::new("b_00000001").unwrap();
-        let overlay = ScopeHead::overlay(john, tree.clone());
-        let tree = ScopeKey::named(&ScopePlace::Tree(tree));
+        let product = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
+        let tree_id = TreeId::new("b_00000001").unwrap();
+        let overlay = ScopeHead::overlay(john.clone(), tree_id.clone());
+        let tree = ScopeHead::tree(tree_id, john.clone(), product.key().clone(), governor).unwrap();
+
+        let reader = Reader::new(Some(&john));
+        let read_tree = reader.readable(&tree).unwrap();
+        let [product, tree, overlay] = [product.key(), tree.key(), overlay.key()]
+            .map(|scope| reader.writable(scope, Some(&tree)).unwrap());
 
         let mut locks = ScopeLocks::new();
-        locks.lock(tree.clone(), LockMode::Update);
-        locks.lock(tree, LockMode::KeyShare);
-        locks.create(overlay.clone(), LockMode::KeyShare);
-        locks.lock(overlay.key().clone(), LockMode::NoKeyUpdate);
+        locks.create(&tree, LockMode::Update);
+        locks.read(&read_tree);
+        locks.guard(&read_tree);
+        locks.create(&overlay, LockMode::KeyShare);
+        locks.lock(&overlay, LockMode::NoKeyUpdate);
+        locks.lock(&product, LockMode::Share);
 
         let held: Vec<String> = locks
             .locks()
@@ -1836,8 +1935,53 @@ mod tests {
             held,
             [
                 r#"acct:John Doe/overlay/b_00000001 NoKeyUpdate creates Some("acct:John Doe/overlay/b_00000001")"#,
+                "acct:John Doe/probe Share creates None",
                 "tree:b_00000001 Update creates None",
             ]
+        );
+    }
+
+    #[test]
+    fn found_rows_are_told_by_the_heads_beside_them_and_none_of_an_absent_scope() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let governor = registry.governor().unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let product = ScopeHead::product(jane.clone(), ProductName::new("probe").unwrap());
+        let tree = |id: &str| {
+            let id = TreeId::new(id).unwrap();
+            ScopeHead::tree(id, jane.clone(), product.key().clone(), governor).unwrap()
+        };
+        let open = tree("b_00000001").with_open(true);
+        let private = tree("b_00000002");
+        let dead = tree("b_00000003").with_open(true).killed(EpochMs::new(5_000).unwrap());
+        let absent = tree("b_00000004");
+
+        let oak = r#"{"t": "tag", "id": "oak", "life": ["alive", "1000:0:r_bbbbbbbbbbbb"], "born": "1000:0:r_bbbbbbbbbbbb",
+            "f": {"label": ["Oak", "1000:0:r_bbbbbbbbbbbb"]}, "seq": 2, "rc": 1000, "ru": 1000}"#;
+        let oak = Row::decode(&registry, &Json::parse(oak.as_bytes()).unwrap()).unwrap();
+        let found = |scopes: &[&ScopeHead]| {
+            let asked = scopes.iter().map(|scope| scope.key()).collect();
+            let heads = scopes.iter().filter(|scope| scope.key() != absent.key());
+            let heads: Vec<ScopeHead> = heads.map(|scope| (*scope).clone()).collect();
+            let rows = heads.iter().map(|head| StoredRow::new(head.key().clone(), &oak)).collect();
+            FoundRows::new(&asked, heads, rows)
+        };
+
+        let reader = Reader::new(Some(&john));
+        let not_found = || Err(Refusal::new(RefusalCode::NotFound));
+        let in_the_open_tree = vec![StoredRow::new(open.key().clone(), &oak)];
+        assert_eq!(
+            found(&[&open]).readable(reader),
+            Ok(in_the_open_tree.clone())
+        );
+        assert_eq!(found(&[&open, &private]).readable(reader), not_found());
+        assert_eq!(found(&[&open, &dead]).readable(reader), not_found());
+        assert_eq!(found(&[&open, &absent]).readable(reader), not_found());
+        assert_eq!(
+            found(&[&absent, &dead, &private, &open]).read_by(reader),
+            in_the_open_tree
         );
     }
 }

@@ -170,7 +170,7 @@ mod tests {
     use crate::admission::working::Working;
     use crate::admission::{identity, shape};
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, ScopeHead};
+    use crate::ports::store::{HeldScope, LockMode, ScopeHead};
 
     struct SteppedWall {
         now: Mutex<EpochMs>,
@@ -209,8 +209,12 @@ mod tests {
         .unwrap();
         let origin = Origin::Server { request: None };
         let intent = shape::check(&registry, &john, &origin, &intent, later).unwrap();
-        let head = ScopeHead::product(john, ProductName::new("probe").unwrap());
-        let working = Working::new(intent, later).with_locked(vec![HeldScope::new(head, false)]);
+        let head = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
+        let working = Working::new(&john, intent, later).with_locked(vec![HeldScope::new(
+            head,
+            LockMode::NoKeyUpdate,
+            false,
+        )]);
         let identified = identity::apply(&working).unwrap();
         let working = working.with_identified(identified);
         let observed = Observed::new(&working).unwrap();

@@ -1,6 +1,5 @@
-use sync_core::id::{AccountId, ScopeKey};
+use sync_core::id::ScopeKey;
 
-use crate::access::Reader;
 use crate::admission::working::{HeldRow, Working};
 use crate::ports::inverse::{Evidence, SkipCode};
 use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored};
@@ -9,17 +8,12 @@ use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored};
 // them. A scope that is absent, dead or not the caller's to read holds nothing, and none tells which.
 pub struct Proof<'w> {
     working: &'w Working,
-    reader: Reader<'w>,
     epoch: &'w Epoch,
 }
 
 impl<'w> Proof<'w> {
-    pub fn new(working: &'w Working, caller: &'w AccountId, epoch: &'w Epoch) -> Self {
-        Self {
-            working,
-            reader: Reader::new(Some(caller)),
-            epoch,
-        }
+    pub fn new(working: &'w Working, epoch: &'w Epoch) -> Self {
+        Self { working, epoch }
     }
 
     // The first condition the evidence breaks, its epoch first, then its fields, records and scopes.
@@ -54,14 +48,15 @@ impl<'w> Proof<'w> {
     // The head of a scope that stands for the caller: its own product's, or one of a tree the caller
     // reads. An overlay died with its tree, though the tree was seen alive before the overlay was locked.
     pub fn standing(&self, scope: &ScopeKey) -> Option<&'w ScopeHead> {
-        let head = self.working.known_head(scope).filter(|head| head.is_alive())?;
+        let scopes = self.working.scopes();
+        let head = scopes.known_head(scope).filter(|head| head.is_alive())?;
         let place = scope.place();
         let Some(tree) = place.tree() else {
             return Some(head);
         };
 
-        let tree = self.working.known_head(&ScopeKey::tree(tree))?;
-        self.reader.reads(tree).then_some(head)
+        let tree = scopes.known_head(&ScopeKey::tree(tree))?;
+        scopes.reader().reads(tree).then_some(head)
     }
 
     // A record as the scope that holds it stores it, none where that scope does not stand.
@@ -75,7 +70,7 @@ impl<'w> Proof<'w> {
 mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::declarations::registry::Registry;
-    use sync_core::id::{ProductName, TreeId};
+    use sync_core::id::{AccountId, ProductName, TreeId};
     use sync_core::json::Json;
     use sync_core::row::Row;
     use sync_core::seq::Seq;
@@ -83,7 +78,7 @@ mod tests {
     use super::*;
     use crate::admission::shape;
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, StoredRow};
+    use crate::ports::store::{HeldScope, LockMode, StoredRow};
 
     #[test]
     fn evidence_names_the_first_condition_it_breaks_and_a_scope_its_caller_cannot_read_holds_none()
@@ -135,13 +130,15 @@ mod tests {
         .unwrap();
         let server = Origin::Server { request: None };
         let intent = shape::check(&registry, &john, &server, &intent, server_now).unwrap();
-        let working = Working::new(intent, server_now)
-            .with_seen(seen.to_vec())
-            .with_locked(held.map(|head| HeldScope::new(head, false)).to_vec())
+        let working = Working::new(&john, intent, server_now)
+            .with_seen(&seen.clone().map(|head| head.key().clone()), seen.to_vec())
+            .with_locked(
+                held.map(|head| HeldScope::new(head, LockMode::NoKeyUpdate, false)).to_vec(),
+            )
             .with_rows(vec![card])
             .unwrap();
         let epoch = Epoch::new("ep-1");
-        let proof = Proof::new(&working, &john, &epoch);
+        let proof = Proof::new(&working, &epoch);
 
         let broken = |epoch: &str, title: &str, life: &str, scope: &str, seq: u64| {
             let evidence = format!(

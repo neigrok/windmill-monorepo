@@ -447,6 +447,54 @@ TEST(admission_local_rule_reads_and_emits_its_consequence_in_the_target_scope) {
   for (const auto& log : capture.completed) CHECK_EQ(log.outcome, "ok");
 }
 
+TEST(an_inverse_locks_the_tree_it_writes_before_the_overlay_of_it_its_evidence_names_as_a_death_does) {
+  BlockingThread::Mark blocking;
+  struct RecordingStore final : sync::fake::ForwardingStore {
+    using ForwardingStore::ForwardingStore;
+    std::vector<std::pair<ScopeKey, RowLock>> locks;
+    std::optional<ScopeRow> lockScope(SyncTxn& txn, const ScopeLock& lock) override {
+      locks.emplace_back(lock.scope(), lock.mode());
+      return ForwardingStore::lockScope(txn, lock);
+    }
+  };
+  test::FakeWorld world;
+  Json::Value seed = parseJson(R"({"epoch":"ep-1","accounts":{"A":{"name":"Ann"}},"scopes":{
+    "acct:A/probe":{"kind":"product"},"tree:b_00000004":{"kind":"tree"},"tree:b_00000005":{"kind":"tree"},
+    "acct:A/overlay/b_00000004":{"kind":"overlay","governedBy":"tree:b_00000004"},
+    "acct:A/overlay/b_00000005":{"kind":"overlay","governedBy":"tree:b_00000005"}}})");
+  for (const std::string& key : seed["scopes"].getMemberNames()) {
+    seed["scopes"][key]["owner"] = "A";
+    seed["scopes"][key]["state"] = "alive";
+    seed["scopes"][key]["seq"] = 1;
+    seed["scopes"][key]["counters"] = Json::Value(Json::objectValue);
+    seed["scopes"][key]["digest"] = Digest256{}.hex();
+  }
+  world.seed(seed);
+  RecordingStore store(world.store());
+  Admission admission(world.catalog(), store, world.feed, world.clock(), world.failures);
+
+  const AdmitOutcome outcome = admission.admit(ServerOrigin{world.account("A"), std::nullopt}, parseJson(R"({"scope":"self/probe","cmd":{"name":"probe.unbranch","args":{
+    "input":{"parent":"b_00000004","child":"b_0000000b","title":"Plan"},
+    "evidence":{"expectedEpoch":"ep-1",
+      "unchangedCreatedRecords":[{"record":{"scope":"self/probe","t":"board","id":"b_0000000b"},"rowSeq":1,
+        "footprint":[{"slot":{"kind":"born"},"version":{"kind":"stamp","stamp":"1000:0:srv"}}]}],
+      "unchangedCreatedScopes":[{"scope":"tree/b_0000000b","seq":1}],"ownedFields":[
+      {"target":{"scope":"self/overlay/b_00000004","t":"mark","id":"oak","slot":{"kind":"field","name":"done"}},"version":{"kind":"stamp","stamp":"1000:0:srv"}},
+      {"target":{"scope":"self/overlay/b_00000005","t":"mark","id":"oak","slot":{"kind":"field","name":"done"}},"version":{"kind":"stamp","stamp":"1000:0:srv"}}]}}}})"), 1'000'000);
+
+  REQUIRE(std::holds_alternative<Admitted>(outcome));
+  CHECK_EQ(std::get<Admitted>(outcome).result["s"].asString(), "ok");
+  const UserId ann = world.account("A");
+  CHECK(store.locks == (std::vector<std::pair<ScopeKey, RowLock>>{
+      {ScopeKey::product(ann, "probe"), RowLock::noKeyUpdate},
+      {ScopeKey::tree("b_00000004"), RowLock::keyShare},
+      {ScopeKey::overlay(ann, "b_00000004"), RowLock::share},
+      {ScopeKey::overlay(ann, "b_00000005"), RowLock::share},
+      {ScopeKey::tree("b_00000004"), RowLock::noKeyUpdate},
+  }));
+  CHECK(world.failures.reports.empty());
+}
+
 TEST(admission_releases_the_scope_mutex_before_publication_completion_reaches_a_blocking_sink) {
   test::FakeWorld world;
   Limits limits;

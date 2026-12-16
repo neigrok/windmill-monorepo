@@ -66,15 +66,16 @@ std::optional<ScopeKey> resolve(const Registry& registry, std::string_view ref, 
   return std::nullopt;
 }
 
-Access accessOf(const ScopeKey& target, const std::optional<ScopeFacts>& scope, const std::optional<ScopeFacts>& tree,
-                const std::optional<UserId>& caller) {
-  if (target.kind() == ScopeKind::product) return Access{.read = true, .write = true, .create = !scope};
+Access accessOf(const ScopeKey& target, const std::optional<ScopeFacts>& tree, const std::optional<UserId>& caller) {
+  if (target.kind() != ScopeKind::tree && caller != target.account()) return Access{.refusal = code::forbidden};
+  if (target.kind() == ScopeKind::product) return Access{.read = true, .write = Writable(target)};
   if (!tree) return Access{.refusal = code::notFound};
   const bool owner = caller && tree->owner == *caller;
   if (tree->dead) return Access{.gone = owner, .refusal = owner ? code::scopeDead : code::notFound};
   if (!owner && !tree->open) return Access{.refusal = code::notFound};
-  if (target.kind() == ScopeKind::tree) return Access{.read = true, .write = owner, .refusal = owner ? "" : code::forbidden};
-  return Access{.read = true, .write = true, .create = !scope};
+  const Readable read(target.governingTree());
+  if (target.kind() == ScopeKind::tree && !owner) return Access{.read = true, .tree = read, .refusal = code::forbidden};
+  return Access{.read = true, .tree = read, .write = Writable(target)};
 }
 
 bool Opening::opens(const Row& row) const {

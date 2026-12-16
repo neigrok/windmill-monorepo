@@ -181,10 +181,10 @@ public:
   InterruptedStore(SyncStore& inner, ScopeKey read, int nth, std::function<void()> act)
       : ForwardingStore(inner), read_(std::move(read)), left_(nth), act_(std::move(act)) {}
 
-  std::optional<ScopeRow> scope(SyncTxn& txn, const ScopeKey& key, RowLock lock) override {
-    std::optional<ScopeRow> row = ForwardingStore::scope(txn, key, lock);
-    if (key == read_ && lock == RowLock::none && --left_ == 0) act_();
-    return row;
+  std::map<ScopeKey, ScopeRow> scopes(SyncTxn& txn, const std::set<ScopeKey>& keys) override {
+    std::map<ScopeKey, ScopeRow> found = ForwardingStore::scopes(txn, keys);
+    if (keys.contains(read_) && --left_ == 0) act_();
+    return found;
   }
 
 private:
@@ -227,7 +227,7 @@ TEST(concurrent_admissions_of_one_scope_take_every_seq_once_and_commit_in_seq_or
     BlockingThread::Mark blocking;
     while (writing) {
       std::unique_ptr<SyncTxn> txn = world().store().begin(TxnMode::snapshot);
-      const Seq head = world().store().scope(*txn, scope, RowLock::none)->seq;
+      const Seq head = world().store().scope(*txn, scope)->seq;
       std::vector<Seq> lapSeqs;
       for (const Row& lap : world().catalog().store("lap").feed(*txn, scope, FeedQuery{})) lapSeqs.push_back(lap.seq);
       std::sort(lapSeqs.begin(), lapSeqs.end());
@@ -267,7 +267,7 @@ TEST(concurrent_admissions_of_one_scope_take_every_seq_once_and_commit_in_seq_or
   CHECK_EQ(snapshots.load() > 0, true);
 
   std::unique_ptr<SyncTxn> txn = world().store().begin(TxnMode::snapshot);
-  CHECK_EQ(world().store().scope(*txn, scope, RowLock::none)->seq, Seq{kWriters * kEach + 1});
+  CHECK_EQ(world().store().scope(*txn, scope)->seq, Seq{kWriters * kEach + 1});
   std::vector<std::int64_t> numbers;
   for (const Row& lap : world().catalog().store("lap").feed(*txn, scope, FeedQuery{})) numbers.push_back(lap.v.at("no").asInt64());
   std::sort(numbers.begin(), numbers.end());
@@ -738,9 +738,9 @@ TEST(pg_declared_absent_target_keeps_foreign_creation_out_until_authority_is_pro
 
 // §6.1 step 8: Ann's inverse names two trees of Bob's in its evidence, one private and one open, and a third, private,
 // as its parent. While it is held open with its evidence judged, Bob writes into two of them, the very rows it names,
-// and kills the other, governing id and all. Of her own, it holds the tree it names until it commits. A tree Bob closes
-// while her inverse waits for its row answers as an absent one, though she read it open before.
-TEST(pg_an_inverse_holds_the_evidence_its_caller_owns_alone_and_a_tree_closed_while_it_waits_is_absent) {
+// and kills the other, governing id and all. Of her own, it holds the tree it names until it commits. Into a tree Bob is
+// closing she is refused as into the open one it still is, and once it is closed as into an absent one.
+TEST(pg_an_inverse_holds_the_evidence_its_caller_owns_alone_and_waits_for_no_tree_it_may_not_write) {
   if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
   test::PgWorld pg;
   Json::Value state = parseJson(R"({"epoch": "ep-1", "accounts": {"A": {"name": "Ann"}, "B": {"name": "Bob"}}})");
@@ -824,14 +824,15 @@ TEST(pg_an_inverse_holds_the_evidence_its_caller_owns_alone_and_a_tree_closed_wh
     return codeOf(first.admit(ServerOrigin{pg.account("B"), std::nullopt}, intentOf("tree/b_00000003", R"({"t":"meta","id":"meta","f":{"visibility":["private",null]}})"), kNow));
   });
   REQUIRE(arrived.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
-  auto intoClosed = std::async(std::launch::async, [&] {
+  const auto intoBobs = [&] {
     BlockingThread::Mark blocking;
     return skipCode(second.admit(ServerOrigin{pg.account("A"), std::nullopt}, unbranch("b_00000003", "b_0000000b", "b_00000004", "b_0000000c"), kNow));
-  });
-  CHECK(intoClosed.wait_for(std::chrono::milliseconds(300)) == std::future_status::timeout);
+  };
+  const std::string whileItCloses = intoBobs();
   gate.release();
   CHECK_EQ(closes.get(), "ok");
-  CHECK_EQ(intoClosed.get(), "version-changed");
+  CHECK_EQ(whileItCloses, "forbidden");
+  CHECK_EQ(intoBobs(), "version-changed");
   CHECK(pg.failures.reports.empty());
 }
 

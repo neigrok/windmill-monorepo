@@ -78,6 +78,19 @@ std::optional<std::string> jsonText(const std::optional<Json::Value>& value) {
   return jcs(*value);
 }
 
+const std::string kScopeColumns =
+    "key, owner::text as owner, governed_by, state, dead_at, seq, counters::text as counters, encode(digest, 'hex') as digest, open";
+
+// A statement that does nothing but wait for locks, named by what it locks.
+pqxx::result execLocking(SyncTxn& txn, const std::string& sql, const pqxx::params& params, const std::string& locked) {
+  try {
+    return sqlOf(txn).exec(sql, params);
+  } catch (const pqxx::sql_error& error) {
+    if (error.sqlstate() != "57014") throw;
+    throw LockWaitTimeout{"the lock on " + locked + ": " + error.what()};
+  }
+}
+
 // A spent-id keyset (§2.3 FeedQuery) as SQL over sync_spent, from placeholder $4 on.
 std::string spentKeyset(pqxx::params& params, const TypeDef& type, const FeedQuery& query) {
   const std::string order = idOrder("id", !type.keyTuple.empty());
@@ -186,7 +199,7 @@ std::unique_ptr<SyncTxn> PgSyncStore::begin(TxnMode mode) {
 
 FaultClass PgSyncStore::classify(const std::exception& error) const {
   if (dynamic_cast<const pqxx::broken_connection*>(&error) || dynamic_cast<const PgPoolExhausted*>(&error) ||
-      dynamic_cast<const IdLockTimeout*>(&error)) {
+      dynamic_cast<const LockWaitTimeout*>(&error)) {
     return FaultClass::transient;
   }
   if (const auto* sql = dynamic_cast<const pqxx::sql_error*>(&error)) {
@@ -213,11 +226,28 @@ bool PgSyncStore::insertScope(SyncTxn& txn, const ScopeKey& key, const UserId& o
   return inserted.affected_rows() == 1;
 }
 
-std::optional<ScopeRow> PgSyncStore::scope(SyncTxn& txn, const ScopeKey& key, RowLock lock) {
-  const pqxx::result rows = sqlOf(txn).exec(
-      "select key, owner::text as owner, governed_by, state, dead_at, seq, counters::text as counters, encode(digest, 'hex') as digest, open "
-      "from sync_scopes where key = $1" + lockClause(lock),
-      pqxx::params{key.text()});
+std::map<ScopeKey, ScopeRow> PgSyncStore::scopes(SyncTxn& txn, const std::set<ScopeKey>& keys) {
+  std::map<ScopeKey, ScopeRow> found;
+  if (keys.empty()) return found;
+  pqxx::params params;
+  std::string list;
+  int nth = 0;
+  for (const ScopeKey& key : keys) {
+    ++nth;
+    params.append(key.text());
+    list += (nth > 1 ? ", $" : "$") + std::to_string(nth);
+  }
+  const pqxx::result rows = sqlOf(txn).exec("select " + kScopeColumns + " from sync_scopes where key in (" + list + ")", params);
+  for (const auto& row : rows) {
+    ScopeRow scope = scopeRowOf(row);
+    found.emplace(scope.key, std::move(scope));
+  }
+  return found;
+}
+
+std::optional<ScopeRow> PgSyncStore::lockScope(SyncTxn& txn, const ScopeLock& lock) {
+  const pqxx::result rows = execLocking(txn, "select " + kScopeColumns + " from sync_scopes where key = $1" + lockClause(lock.mode()),
+                                        pqxx::params{lock.scope().text()}, lock.scope().text());
   if (rows.empty()) return std::nullopt;
   return scopeRowOf(rows[0]);
 }
@@ -231,7 +261,7 @@ void PgSyncStore::saveScope(SyncTxn& txn, const ScopeRow& row) {
 
 std::vector<ScopeKey> PgSyncStore::killTree(SyncTxn& txn, const ScopeKey& tree, Ms now) {
   pqxx::transaction_base& sql = sqlOf(txn);
-  sql.exec("select key from sync_scopes where key = $1 for update", pqxx::params{tree.text()});
+  execLocking(txn, "select key from sync_scopes where key = $1 for update", pqxx::params{tree.text()}, tree.text());
   const pqxx::result overlays =
       sql.exec("select key from sync_scopes where governed_by = $1 order by key collate \"C\" for update", pqxx::params{tree.text()});
   const pqxx::result killed = sql.exec(
@@ -353,16 +383,11 @@ void PgSyncStore::lockIds(SyncTxn& txn, const std::vector<std::pair<std::string,
     pair.append(type);
     pair.append(pgText(id));
   }
-  try {
-    sqlOf(txn).exec(
-        "select pg_advisory_xact_lock(hashtext('sync-id:' || type), hashtext(id)) from ("
-        "select named ->> 0 as type, named ->> 1 as id from jsonb_array_elements($1::jsonb) as named "
-        "order by (named ->> 0) collate \"C\", (named ->> 1) collate \"C\") as ids",
-        pqxx::params{jcs(named)});
-  } catch (const pqxx::sql_error& error) {
-    if (error.sqlstate() != "57014") throw;
-    throw IdLockTimeout{"the locks on " + std::to_string(typeIds.size()) + " ids: " + error.what()};
-  }
+  execLocking(txn,
+              "select pg_advisory_xact_lock(hashtext('sync-id:' || type), hashtext(id)) from ("
+              "select named ->> 0 as type, named ->> 1 as id from jsonb_array_elements($1::jsonb) as named "
+              "order by (named ->> 0) collate \"C\", (named ->> 1) collate \"C\") as ids",
+              pqxx::params{jcs(named)}, std::to_string(typeIds.size()) + " ids");
 }
 
 void PgSyncStore::lockRequest(SyncTxn& txn, const UserId& account, const std::string& requestId) {

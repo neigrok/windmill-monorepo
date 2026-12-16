@@ -458,7 +458,7 @@ private:
 
   std::optional<UserId> readableOwner(const ScopeKey& key) {
     const std::unique_ptr<SyncTxn> txn = store_.begin(TxnMode::snapshot);
-    const std::optional<ScopeRow> scope = store_.scope(*txn, key, RowLock::none);
+    const std::optional<ScopeRow> scope = store_.scope(*txn, key);
     if (!scope || !accessIn(*txn, key, scope).read) return std::nullopt;
     return scope->owner;
   }
@@ -468,7 +468,7 @@ private:
   Json::Value pageOf(const std::string& ref, const ScopeKey& key, const Json::Value& cursorText) {
     const std::unique_ptr<SyncTxn> txn = store_.begin(TxnMode::snapshot);
     const std::string epoch = store_.epoch(*txn);
-    const std::optional<ScopeRow> scope = catalog_.serves(key.registryScope()) ? store_.scope(*txn, key, RowLock::none) : std::nullopt;
+    const std::optional<ScopeRow> scope = catalog_.serves(key.registryScope()) ? store_.scope(*txn, key) : std::nullopt;
     const Access access = accessIn(*txn, key, scope);
     if (!access.read) return answered(ref, access.gone ? "gone" : "not-found");
     std::optional<Cursor> cursor;
@@ -527,8 +527,8 @@ private:
   // Step 1: D-4 as a read sees it in the snapshot, an overlay answering as its tree does.
   Access accessIn(SyncTxn& txn, const ScopeKey& key, const std::optional<ScopeRow>& scope) {
     const bool overlay = key.kind() == ScopeKind::overlay && catalog_.serves(key.registryScope());
-    const std::optional<ScopeRow> tree = overlay ? store_.scope(txn, key.governingTree(), RowLock::none) : scope;
-    return accessOf(key, factsOf(scope), factsOf(tree), caller_);
+    const std::optional<ScopeRow> tree = overlay ? store_.scope(txn, key.governingTree()) : scope;
+    return accessOf(key, factsOf(tree), caller_);
   }
 
   const SyncCatalog& catalog_;

@@ -197,7 +197,7 @@ mod tests {
     use super::*;
     use crate::admission::shape;
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, ScopeHead, StoredRow};
+    use crate::ports::store::{HeldScope, LockMode, ScopeHead, StoredRow};
 
     fn probe() -> Registry {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
@@ -232,8 +232,10 @@ mod tests {
         let intent = Json::parse(intent.as_bytes()).unwrap();
         let server = Origin::Server { request: None };
         let intent = shape::check(registry, &john, &server, &intent, server_now).unwrap();
-        let working = Working::new(intent, server_now)
-            .with_locked(heads.map(|head| HeldScope::new(head, false)).to_vec())
+        let working = Working::new(&john, intent, server_now)
+            .with_locked(
+                heads.map(|head| HeldScope::new(head, LockMode::NoKeyUpdate, false)).to_vec(),
+            )
             .with_rows(rows.collect())
             .unwrap();
 

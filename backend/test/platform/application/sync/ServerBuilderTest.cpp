@@ -23,9 +23,9 @@ class BuilderScopeStore final : public fake::ForwardingStore {
 public:
   explicit BuilderScopeStore(SyncStore& store) : ForwardingStore(store) {}
   std::vector<std::pair<ScopeKey, RowLock>> locks;
-  std::optional<ScopeRow> scope(SyncTxn& txn, const ScopeKey& key, RowLock mode) override {
-    if (mode != RowLock::none) locks.emplace_back(key, mode);
-    return ForwardingStore::scope(txn, key, mode);
+  std::optional<ScopeRow> lockScope(SyncTxn& txn, const ScopeLock& lock) override {
+    locks.emplace_back(lock.scope(), lock.mode());
+    return ForwardingStore::lockScope(txn, lock);
   }
 };
 
@@ -41,7 +41,7 @@ TEST(server_builder_writes_the_owners_tree_under_its_scope_lock) {
   int builds = 0;
   const auto outcome = call.admitBuilt(placeholder, 1'000'000, [&](SyncTxn& txn) -> std::optional<Json::Value> {
     ++builds;
-    const auto tree = world.store().scope(txn, ScopeKey::tree("b_00000001"), RowLock::none);
+    const auto tree = world.store().scope(txn, ScopeKey::tree("b_00000001"));
     CHECK(tree.has_value());
     if (tree) CHECK_EQ(tree->seq, 0u);
     return placeholder;
@@ -80,7 +80,7 @@ TEST(server_builder_reads_the_locked_scope_and_request_replay_skips_the_builder)
   int builds = 0;
   const auto builder = [&](SyncTxn& txn) -> std::optional<Json::Value> {
     ++builds;
-    const auto held = world.store().scope(txn, scope, RowLock::none);
+    const auto held = world.store().scope(txn, scope);
     CHECK(held.has_value());
     CHECK_EQ(held->seq, 0u);
     return placeholder;
@@ -171,7 +171,7 @@ TEST(server_builder_tree_access_and_stamps_match_the_shared_server_vectors) {
         const auto scope = resolve(world.catalog().registry(), input["intent"]["scope"].asString(), world.account(input["origin"]["account"].asString()));
         CHECK(scope.has_value());
         if (scope) {
-          const auto locked = store.scope(txn, *scope, RowLock::none);
+          const auto locked = store.scope(txn, *scope);
           CHECK(locked.has_value());
           const std::vector<std::pair<ScopeKey, RowLock>> expected{{*scope, RowLock::noKeyUpdate}};
           CHECK(store.locks == expected);
@@ -252,7 +252,7 @@ TEST(server_builder_creates_only_the_callers_overlay_of_a_readable_tree) {
       ++builds;
       const std::vector<std::pair<ScopeKey, RowLock>> expected{{scope.governingTree(), RowLock::keyShare}, {scope, RowLock::noKeyUpdate}};
       CHECK(store.locks == expected);
-      const auto overlay = store.scope(txn, scope, RowLock::none);
+      const auto overlay = store.scope(txn, scope);
       CHECK(overlay.has_value());
       if (overlay) {
         CHECK_EQ(overlay->owner, account);
@@ -292,6 +292,29 @@ TEST(server_builder_creates_only_the_callers_overlay_of_a_readable_tree) {
     if (account.str() == "B") CHECK_EQ(jcs(world.dump()["rows"]["acct:A/overlay/b_00000001"]), jcs(before["rows"]["acct:A/overlay/b_00000001"]));
     CHECK(world.failures.reports.empty());
   }
+}
+
+TEST(server_builder_builds_no_write_of_a_type_a_server_may_not_write) {
+  BlockingThread::Mark blocking;
+  test::FakeWorld world;
+  world.seed(parseJson(R"({"epoch":"e","accounts":{"A":{"name":"Ann"}},"scopes":{"tree:b_00000001":{"kind":"tree","owner":"A","state":"alive","seq":0,"counters":{},"digest":"0000000000000000000000000000000000000000000000000000000000000000"}}})"));
+  const auto before = world.dump();
+  Admission admission(world.catalog(), world.store(), world.feed, world.clock(), world.failures);
+  ServerCall call(admission, world.store(), world.account("A"), std::nullopt, "overlay.mark", {});
+
+  const auto placeholder = parseJson(R"({"scope":"self/overlay/b_00000001","cmd":{"name":"probe.captureOverlay","args":{}}})");
+  int builds = 0;
+  const auto outcome = call.admitBuilt(placeholder, 1'000'000, [&](SyncTxn&) -> std::optional<Json::Value> {
+    ++builds;
+    return parseJson(R"({"scope":"self/overlay/b_00000001","d":[{"t":"mark","id":"oak","f":{"done":[true,null]}}]})");
+  });
+
+  REQUIRE(std::holds_alternative<Admitted>(outcome));
+  CHECK_EQ(jcs(std::get<Admitted>(outcome).result), R"({"code":"forbidden","s":"refused"})");
+  CHECK_EQ(builds, 1);
+  CHECK_EQ(jcs(world.dump()["scopes"]), jcs(before["scopes"]));
+  CHECK(world.feed.published.empty());
+  CHECK(world.failures.reports.empty());
 }
 
 TEST(server_builder_tree_noop_refusal_and_fault_preserve_state_and_replay) {
@@ -390,10 +413,8 @@ TEST(server_builder_commands_use_only_the_initial_ordered_tree_lock_pass) {
     const auto outcome = call.admitBuilt(placeholder, copy["input"]["serverNow"].asUInt64(), [&](SyncTxn&) -> std::optional<Json::Value> {
       ++builds;
       std::vector<std::pair<ScopeKey, RowLock>> expected{{ScopeKey::product(world.account("A"), "probe"), RowLock::noKeyUpdate}};
-      if (mode != "introduced") {
-        std::set<ScopeKey> trees{ScopeKey::tree(placeholder["cmd"]["args"]["src"].asString()), ScopeKey::tree(placeholder["cmd"]["args"]["dst"].asString())};
-        for (const auto& tree : trees) expected.emplace_back(tree, RowLock::share);
-      }
+      // The copy's destination has no tree yet, so no lock is asked for it.
+      if (mode != "introduced") expected.emplace_back(ScopeKey::tree(placeholder["cmd"]["args"]["src"].asString()), RowLock::share);
       CHECK(store.locks == expected);
       return built;
     });

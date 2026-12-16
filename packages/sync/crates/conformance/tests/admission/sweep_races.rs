@@ -17,6 +17,7 @@ use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
+use sync_server::access::Reader;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::actions::sweep::Sweep;
 use sync_server::envelope::Received;
@@ -24,7 +25,7 @@ use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::Origin;
 use sync_server::ports::store::{
-    Batch, LockMode, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, Store, WriteTransaction,
+    Batch, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, Store, WriteTransaction,
 };
 use sync_server::runtimes::TokioRuntime;
 use tokio::sync::OwnedMutexGuard;
@@ -595,8 +596,15 @@ async fn a_purge_waits_for_a_transaction_that_holds_its_scope_in_the_lightest_mo
         bury(&server, 1).await;
         run(&pool, "update sync.scopes set dead_at = 2 where kind = 'product'").await;
 
+        let john = AccountId::new("John Doe").unwrap();
+        let tree = TreeId::new("b_00000001").unwrap();
+        let johns = ScopeKey::parse("acct:John Doe/probe").unwrap();
+        let board = server.engine.engine().binding().registry().governor().unwrap();
+        let while_alive = ScopeHead::tree(tree, john.clone(), johns, board).unwrap();
+        let guarded = Reader::new(Some(&john)).readable(&while_alive).unwrap();
+
         let mut locks = ScopeLocks::new();
-        locks.lock(ScopeKey::parse("tree:b_00000001").unwrap(), LockMode::KeyShare);
+        locks.guard(&guarded);
         let mut holds = server.engine.engine().store().write().await.unwrap();
         holds.scopes().lock(&locks).await.unwrap();
 

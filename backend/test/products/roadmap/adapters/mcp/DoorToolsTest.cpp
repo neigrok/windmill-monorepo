@@ -506,9 +506,13 @@ class ScopeReads final : public sync::fake::ForwardingStore {
 public:
   using ForwardingStore::ForwardingStore;
 
-  std::optional<sync::ScopeRow> scope(sync::SyncTxn& txn, const sync::ScopeKey& key, sync::RowLock lock) override {
-    read.insert(key);
-    return ForwardingStore::scope(txn, key, lock);
+  std::map<sync::ScopeKey, sync::ScopeRow> scopes(sync::SyncTxn& txn, const std::set<sync::ScopeKey>& keys) override {
+    read.insert(keys.begin(), keys.end());
+    return ForwardingStore::scopes(txn, keys);
+  }
+  std::optional<sync::ScopeRow> lockScope(sync::SyncTxn& txn, const sync::ScopeLock& lock) override {
+    read.insert(lock.scope());
+    return ForwardingStore::lockScope(txn, lock);
   }
 
   std::set<sync::ScopeKey> read;
