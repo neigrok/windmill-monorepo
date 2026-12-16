@@ -95,6 +95,24 @@ pub enum Envelope {
     Refused(ErrorCode),
 }
 
+impl Envelope {
+    pub fn principal(self) -> Result<Principal, ErrorCode> {
+        match self {
+            Self::Served(principal) => Ok(principal),
+            Self::Refused(code) => Err(code),
+        }
+    }
+
+    // Whom a push is served to, which is never anonymous: one that sends no credential is refused as one
+    // whose credential serves no one.
+    pub fn sessions(self) -> Result<Sessions, ErrorCode> {
+        match self.principal()? {
+            Principal::Account(sessions) => Ok(sessions),
+            Principal::Anonymous => Err(ErrorCode::Unauthenticated),
+        }
+    }
+}
+
 // What a request sent, read from every Authorization header and every session cookie as received. A
 // credential of any other shape, two of one kind, or a token that is not UTF-8 resolves to no one.
 #[derive(Debug, PartialEq, Eq)]
@@ -287,17 +305,17 @@ impl HttpStatus {
     }
 }
 
-// An endpoint's answer: its status, and its body written once, in jcs order.
+// An endpoint's answer: the code it is refused with, if it is, and its body written once, in jcs order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answer {
-    status: HttpStatus,
+    refusal: Option<ErrorCode>,
     body: Canonical,
 }
 
 impl Answer {
     pub fn ok(body: Canonical) -> Self {
         Self {
-            status: HttpStatus::OK,
+            refusal: None,
             body,
         }
     }
@@ -325,7 +343,7 @@ impl Answer {
         body.count("serverTime", server_time.get());
 
         Self {
-            status: code.status(),
+            refusal: Some(code),
             body: body.finish(),
         }
     }
@@ -347,17 +365,25 @@ impl Answer {
         body.count("serverTime", server_time.get());
 
         Self {
-            status: code.status(),
+            refusal: Some(code),
             body: body.finish(),
         }
     }
 
+    pub fn refusal(&self) -> Option<ErrorCode> {
+        self.refusal
+    }
+
     pub fn status(&self) -> HttpStatus {
-        self.status
+        self.refusal.map_or(HttpStatus::OK, ErrorCode::status)
     }
 
     pub fn body(&self) -> &Canonical {
         &self.body
+    }
+
+    pub fn into_body(self) -> Canonical {
+        self.body
     }
 }
 

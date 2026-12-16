@@ -1,0 +1,287 @@
+#![cfg(test)]
+
+mod bodies;
+mod outcomes;
+mod recorded;
+mod shares;
+mod stops;
+
+use std::net::SocketAddr;
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::HeaderName;
+use sync_core::clock::EpochMs;
+use sync_core::id::AccountId;
+use sync_core::jcs::{Canonical, ObjectWriter};
+use sync_core::limits::ByteCount;
+use sync_http::actions::Actions;
+use sync_http::connections::{ConnectionLimits, Connections};
+use sync_http::doors::Doors;
+use sync_http::head::AddressSource;
+use sync_http::routes::router;
+use sync_server::envelope::{Answer, Envelope, ErrorCode, Received, SentCredentials};
+use sync_server::errors::{
+    ActionFault, AdapterReport, CredentialsFault, StoreFault, TransientCause,
+};
+use sync_server::ports::principal::{Principal, Session, SessionId, Sessions};
+use sync_server::ports::store::Epoch;
+use sync_server::threads::EngineThreads;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::task::{self, JoinHandle};
+use tokio::time::{sleep, timeout};
+use tokio_util::sync::CancellationToken;
+use tracing::subscriber::{self, DefaultGuard};
+
+use crate::recorded::{Log, RecordedLines};
+
+// Actions that do what a request tells them. A bearer token is its account's name, but for `nobody`, which
+// is no one's, and the two its sessions fail on.
+// A push's body is what becomes of it, and a pull's is how long its answer is, as a hello's header may say.
+// Work whose body begins with `wait` tells that it began and waits to be let go.
+struct ToldActions {
+    began: UnboundedSender<String>,
+    let_go: Arc<Semaphore>,
+}
+
+impl ToldActions {
+    fn counted(name: &str, count: usize) -> Canonical {
+        let mut body = ObjectWriter::new();
+        body.count(name, count as u64);
+        body.finish()
+    }
+
+    // `{"page":[111]}`, of any length at once: nothing of it is escaped.
+    fn page(length: usize) -> Canonical {
+        let mut body = ObjectWriter::new();
+        body.stored_items("page", &"1".repeat(length));
+        body.finish()
+    }
+
+    async fn wait(&self, received: &Received<'_>) {
+        let token = str::from_utf8(received.headers()[0].1).unwrap();
+        let body = str::from_utf8(received.body()).unwrap();
+        self.began.send(format!("{token}: {body}")).unwrap();
+        self.let_go.acquire().await.unwrap().forget();
+    }
+}
+
+impl Actions for ToldActions {
+    fn server_now(&self) -> EpochMs {
+        EpochMs::new(1_000).unwrap()
+    }
+
+    async fn envelope(&self, received: &Received<'_>) -> Result<Envelope, CredentialsFault> {
+        let token = match SentCredentials::new(received.headers()) {
+            SentCredentials::None => return Ok(Envelope::Served(Principal::Anonymous)),
+            SentCredentials::Bearer(token) => token,
+            SentCredentials::Unresolvable
+            | SentCredentials::Cookie(_)
+            | SentCredentials::Both { .. } => {
+                return Ok(Envelope::Refused(ErrorCode::Unauthenticated));
+            }
+        };
+        let report = || AdapterReport::new("sessions", "John Doe's token went unread");
+        match &*token {
+            "nobody" => return Ok(Envelope::Refused(ErrorCode::Unauthenticated)),
+            "outage" => return Err(CredentialsFault::Transient(report())),
+            "misread" => return Err(CredentialsFault::Fault(report())),
+            _ => {}
+        }
+
+        let account = AccountId::new(&token.replace('-', " ")).unwrap();
+        let session = Session::new(
+            SessionId::new(&token),
+            account,
+            EpochMs::new(2_000).unwrap(),
+        );
+        Ok(Envelope::Served(Principal::Account(Sessions::new(session))))
+    }
+
+    async fn hello(&self, received: &Received<'_>) -> Result<Answer, ActionFault> {
+        let length = received.headers().iter().find(|(name, _)| *name == "x-length");
+        let answer = match length {
+            Some((_, length)) => Self::page(str::from_utf8(length).unwrap().parse().unwrap()),
+            None => Self::counted("hello", 1),
+        };
+        Ok(Answer::ok(answer))
+    }
+
+    async fn push(&self, received: &Received<'_>) -> Result<Answer, ActionFault> {
+        if received.body().starts_with(b"wait") {
+            self.wait(received).await;
+        }
+
+        match received.body() {
+            b"panic" | b"wait, panic" => panic!("John Doe's secret plan"),
+            b"fault" => {
+                let report = AdapterReport::new("memory", "John Doe's row is locked");
+                let cause = TransientCause::LockTimeout(report);
+                Err(ActionFault::Store(StoreFault::Transient(cause)))
+            }
+            b"wait" => Ok(Answer::ok(Self::counted("waited", 1))),
+            b"wait, long" => Ok(Answer::ok(Self::page(50_000_000))),
+            body => Ok(Answer::ok(Self::counted("received", body.len()))),
+        }
+    }
+
+    async fn pull(&self, received: &Received<'_>) -> Result<Answer, ActionFault> {
+        let body = str::from_utf8(received.body()).unwrap();
+        let length = match body.strip_prefix("wait, ") {
+            Some(length) => {
+                self.wait(received).await;
+                length
+            }
+            None => body,
+        };
+        Ok(Answer::ok(Self::page(length.parse().unwrap())))
+    }
+}
+
+// The doors over those actions, on one real port, and every line they log.
+struct Server {
+    address: SocketAddr,
+    began: UnboundedReceiver<String>,
+    let_go: Arc<Semaphore>,
+    stop: CancellationToken,
+    served: JoinHandle<()>,
+    log: Arc<Log>,
+    _recorded: DefaultGuard,
+}
+
+impl Server {
+    // On one engine thread.
+    async fn start(limits: ConnectionLimits) -> Self {
+        Self::start_on(1, limits).await
+    }
+
+    async fn start_on(workers: usize, limits: ConnectionLimits) -> Self {
+        let log = Arc::new(Log::default());
+        let recorded = subscriber::set_default(RecordedLines::new(Arc::clone(&log)));
+        let (told, began) = mpsc::unbounded_channel();
+        let let_go = Arc::new(Semaphore::new(0));
+        let actions = ToldActions {
+            began: told,
+            let_go: Arc::clone(&let_go),
+        };
+
+        let engine = Arc::new(EngineThreads::new(NonZeroUsize::new(workers).unwrap()).unwrap());
+        let doors = Doors::new(
+            actions,
+            Arc::clone(&engine),
+            ByteCount::new(100_000_000),
+            AddressSource::Edge(HeaderName::from_static("cf-connecting-ip")),
+            Epoch::new("Epoch one"),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let stop = CancellationToken::new();
+        let connections = Connections::new(engine).with_limits(limits);
+        let served = task::spawn(connections.serve(listener, router(doors), stop.clone()));
+        Self {
+            address,
+            began,
+            let_go,
+            stop,
+            served,
+            log,
+            _recorded: recorded,
+        }
+    }
+
+    // The lines logged once there are so many, or those there are after ten seconds.
+    async fn logged(&self, count: usize) -> Vec<String> {
+        let enough = async {
+            while self.log.lines().len() < count {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let _in_time = timeout(Duration::from_secs(10), enough).await;
+        self.log.lines()
+    }
+
+    async fn connect(&self) -> Client {
+        Client {
+            stream: TcpStream::connect(self.address).await.unwrap(),
+        }
+    }
+
+    // A whole request on a connection of its own, and all that comes back on it.
+    async fn ask(&self, request: &str) -> String {
+        let mut client = self.connect().await;
+        client.send(request).await;
+        client.read_answer().await
+    }
+}
+
+// One connection, what is written on it and what comes back, as the bytes are.
+struct Client {
+    stream: TcpStream,
+}
+
+impl Client {
+    async fn send(&mut self, text: &str) {
+        self.stream.write_all(text.as_bytes()).await.unwrap();
+    }
+
+    // The status of the one answer that comes, and how much came of its body.
+    async fn read_length(&mut self) -> (u16, usize) {
+        let mut bytes = Vec::new();
+        let _reset = self.stream.read_to_end(&mut bytes).await;
+        let end = bytes.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
+        let status = str::from_utf8(&bytes[9..12]).unwrap().parse().unwrap();
+        (status, bytes.len() - end - 4)
+    }
+
+    // The status of the one answer that comes, and the methods its `Allow` names.
+    async fn read_allowed(&mut self) -> String {
+        let mut bytes = Vec::new();
+        let _reset = self.stream.read_to_end(&mut bytes).await;
+        let text = String::from_utf8(bytes).unwrap();
+
+        let (head, _body) = text.split_once("\r\n\r\n").unwrap();
+        let allow = head.lines().find_map(|line| line.strip_prefix("allow: ")).unwrap_or("");
+        format!("{} {allow}", &head[9..12])
+    }
+
+    // `status body` of each answer until the server closes the connection.
+    async fn read_answer(&mut self) -> String {
+        let mut bytes = Vec::new();
+        let _reset = self.stream.read_to_end(&mut bytes).await;
+        let text = String::from_utf8(bytes).unwrap();
+
+        let answers = text.split("HTTP/1.1 ").skip(1).map(|answer| {
+            let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+            format!("{} {body}", &head[..3])
+        });
+        answers.collect::<Vec<String>>().join("\n")
+    }
+}
+
+fn hello(lines: &str) -> String {
+    format!(
+        "GET /v1/sync/hello HTTP/1.1\r\n{lines}Sync-Schema: 6\r\nHost: localhost\r\n\
+         CF-Connecting-IP: 192.0.2.10\r\nConnection: close\r\n\r\n"
+    )
+}
+
+fn post(endpoint: &str, token: &str, length: usize, body: &str) -> String {
+    format!(
+        "POST /v1/sync/{endpoint} HTTP/1.1\r\nAuthorization: Bearer {token}\r\nSync-Schema: 6\r\n\
+         Host: localhost\r\nCF-Connecting-IP: 192.0.2.10\r\nConnection: close\r\n\
+         Content-Length: {length}\r\n\r\n{body}"
+    )
+}
+
+fn push(token: &str, body: &str) -> String {
+    post("push", token, body.len(), body)
+}
+
+fn pull(token: &str, body: &str) -> String {
+    post("pull", token, body.len(), body)
+}

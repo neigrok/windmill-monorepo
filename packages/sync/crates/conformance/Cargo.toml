@@ -14,8 +14,14 @@ sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "r
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "time"] }
 
 [dev-dependencies]
+axum = { version = "0.8.9", default-features = false }
 futures-util = "0.3.31"
+http-body-util = "0.1.5"
+hyper = { version = "1.12.0", features = ["client", "http2", "server"] }
+hyper-util = { version = "0.1.21", features = ["service", "tokio"] }
+sync_http = { path = "../http" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "test-util"] }
+tokio-util = { version = "0.7.15", default-features = false }
 
 [lints]
 workspace = true

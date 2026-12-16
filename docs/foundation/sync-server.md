@@ -87,7 +87,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry and compositions, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js` |
 | `sync_server` | admission, push, pull, hello, server-origin calls, engine commands, the live hub, maintenance, the engine runtime, the ports and the product binding | `sync_core`, `tokio`, `tracing` |
 | `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator | `sync_server`, `sync_core`, `sqlx` |
-| `sync_http` | the doors: `/v1/sync/hello`, `push`, `pull` and the `live` socket, the body limits and the error envelope | `sync_server`, `sync_core`, `axum` |
+| `sync_http` | the doors `/v1/sync/hello`, `push` and `pull`, what their requests may hold, the connections they come over and the stop; the `live` socket is to come | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `tokio`, `tokio-util`, `tracing` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
 | `sync_conformance` | the corpus runner, the differential driver against the JS reference and the statement-budget harness (test-only) | every crate above, `sqlx`, `tokio` |
@@ -104,7 +104,8 @@ packages/sync/
                      declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
-    server/src/      engine.rs envelope.rs access.rs pages.rs push.rs retention.rs refusal.rs errors.rs
+    server/src/      engine.rs envelope.rs access.rs pages.rs push.rs retention.rs refusal.rs threads.rs
+                     errors.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
                                   before_pull.rs
                      admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
@@ -119,7 +120,9 @@ packages/sync/
                      accounts.rs columns.rs errors.rs migrate.rs
                      (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql
                       0005_proven_texts.sql 0006_retention.sql)
-    http/src/        router.rs hello.rs push.rs pull.rs live.rs envelope.rs limits.rs
+    http/src/        doors.rs actions.rs head.rs exchange.rs allowance.rs answer.rs line.rs
+                     connections.rs deadline.rs written.rs errors.rs
+                     routes/      hello.rs push.rs pull.rs
     memory/src/      store.rs tables.rs state.rs gates.rs clock.rs publisher.rs credentials.rs
                      session_replicas.rs errors.rs
     probe/src/       binding.rs tables.rs memory.rs postgres.rs rules.rs elsewhere.rs projection.rs fields.rs
@@ -127,7 +130,7 @@ packages/sync/
                      commands/    dispatch.rs arguments.rs start.rs end.rs tick.rs copy.rs branch.rs
                                   unbranch.rs sprout.rs adopt.rs
     conformance/     src/ (runner, stores, relay, families, budgets)  budgets.json
-                     tests/ (corpus/, admission/, live/: a binary each)
+                     tests/ (corpus/, admission/, live/, doors/: a binary each)
   check-dependencies.sh
 ```
 
@@ -571,9 +574,9 @@ Doors resolve the credentials engine.md §9.1 lists into a `Principal` through t
 `Credentials` port: an account with its session, or anonymous. The library applies §9.1's rules about
 which credentials a request sent and how many, then asks the port to resolve each token, which
 answers a `Session` (its id, its account and when it expires) or none, and fails with its own
-`CredentialsFault`. It never learns how a token is stored. A `Principal` carries every session its
-request sent, the cookie's and the bearer's alike, all of one account, so the live hub can close what
-the end of either ends (§8.4).
+`CredentialsFault`: transient while what keeps the sessions restarts or is out of reach, or a fault. It
+never learns how a token is stored. A `Principal` carries every session its request sent, the cookie's
+and the bearer's alike, all of one account, so the live hub can close what the end of either ends (§8.4).
 
 ### §6.4 The product binding
 
@@ -930,11 +933,31 @@ by the `seq` column and decodes none, so there only the audit (§9.5) finds that
 
 Engine.md §6 requires push, pull and server-origin admission to run off the HTTP and socket I/O loops.
 The service runs two tokio runtimes:
-- **The doors' runtime** accepts connections, reads bodies and writes answers.
-- **The engine's runtime** has its own worker threads and runs every admission and pull. Its work
-  arrives through a bounded queue, `ENGINE_QUEUE`, which a door that finds it full answers `503
-  unavailable`. A CPU-bound stage, such as a text merge of up to `MERGE_WORK_CELLS`, runs on the
-  engine's blocking pool, so it never stalls another admission's I/O.
+- **The doors' runtime** accepts connections, reads bodies and writes answers. It also checks each
+  request's envelope and runs hello, which is one short snapshot.
+- **The engine's runtime**, `EngineThreads`, has its own worker threads and runs every push and pull. A
+  CPU-bound stage, such as a text merge of up to `MERGE_WORK_CELLS`, runs on the engine's blocking pool,
+  so it never stalls another admission's I/O.
+
+**Its queue.** Work takes its turn in the order it came, one turn for each worker. At most `ENGINE_QUEUE`
+wait for one, and the next is answered `503 unavailable` at once. Work that waits is its caller's own
+future, so once the door sees that its client has left, it never begins and its place is free. The door sees
+that by the connection's end. Behind anything more the client sent after its request the end is not read until
+the request is answered, so that work keeps its place and may still begin, until the request's deadline. Work
+that has begun runs to its end whoever still waits for it, so no transaction is dropped half done.
+
+**A client's turns.** An account, or an address where it is anonymous, has at most half of the workers' turns
+at once, and never less than one. Its further work waits for one of them in the order it came and has no
+place in the queue meanwhile, so one client's largest pulls leave the other workers to everyone else.
+
+**Two pools.** Each runtime has a store of its own over one pool of connections, both under one load of
+the registry:
+- **The engine's** holds a connection for each worker, as a push or a pull uses one at a time.
+- **The doors'** holds a few, as a hello is one short snapshot. With one pool for both, a hello would wait
+  behind every admission that waits for a lock.
+
+A connection belongs to the runtime it was opened on, so a service opens the engine's pool from work it
+gives to `EngineThreads::run`.
 
 ## §8 Doors (`sync_server::actions`, `sync_http`)
 
@@ -945,10 +968,66 @@ The service runs two tokio runtimes:
   codes; a refusal before the credential resolves carries no `as`, and a `401` carries `as: null`. The
   version is a JSON integer in the safe range or `400 malformed`, and one below `minSchema` is `426`.
   A `Received` request keeps each header line as sent, its value as bytes: a credential whose value is
-  not UTF-8, or not of its form, is malformed and answers `401`, never the anonymous answer. The HTTP
-  door measures the body while it streams and stops reading past the endpoint's bound, so an action
-  takes a body already read. The epoch every answer carries is read once per request, in a snapshot of
-  its own that closes before anything waits (§9.2: it changes only while the service is stopped).
+  not UTF-8, or not of its form, is malformed and answers `401`, never the anonymous answer. The epoch
+  every answer carries is read once per request, in a snapshot of its own that closes before anything
+  waits (§9.2: it changes only while the service is stopped).
+- **The HTTP door** (`sync_http`) reads a request, gives it to its action and writes what the action
+  answers. It decides nothing of the protocol.
+  - **The envelope first.** `Received::envelope` checks the version and the credential before a byte of the
+    body is read, and the action checks them again. So a body is only ever held for an account or for the
+    anonymous.
+  - **Its share** (`Allowance`). Every exchange then takes a share of its account, or of its address where
+    it is anonymous. The share counts what the exchange holds: its body as it streams in, then its answer
+    until the last byte of it has been written. A client has at most `Allowance::CLIENT_EXCHANGES` shares.
+    - **Nothing is held without asking.** `Share::hold` is the one way to take room. It checks the client's
+      bound, `Allowance::CLIENT_HELD`, and the doors', which the service gives, and takes the room under one
+      lock, so neither bound is ever passed. Whatever it refuses is answered `503 unavailable`.
+    - **It is asked three times:** for the body as it comes, for a page beside it as the work begins, so a
+      client with no room costs no worker, and for the answer once it is made. The room of the body and the
+      page is held through the work and the answer takes their place, so one no longer than both is never
+      refused.
+    - **A client that holds nothing else is served whatever its answer's length**, while the doors have room for
+      it; `Allowance::CLIENT_HELD` bounds what it holds beside that. So an answer is refused each time it is asked
+      for only when it is longer than all the doors may hold.
+    - **A push may be refused after its commit**, where its receipts are longer than that and its client or the
+      doors hold too much for them. What it wrote stays, and the push is answered from its stored results when
+      it comes again (engine.md §6.2).
+  - **A request refused with its body unread**, or read in part, takes its *address's* share before the
+    rest is drained, whether its envelope, its share or a fault refused it: an answer given while the
+    client still sends is lost to it. With no share left, the answer is given at once and the
+    connection closes on the body. So one address holds a few connections with bodies it has no session for.
+    Many addresses together can still hold them all, which is the edge's to prevent (below).
+  - **The body** is measured as it comes, whatever `Content-Length` says. It is cut one byte past the
+    endpoint's bound, which its action answers `413`, and as much again is drained. A longer one may have its
+    connection reset before the `413` is read, and no client sends one. A body that breaks off is answered
+    `503` and never `400`: a client gives up a push answered `400`.
+  - **The address** (`AddressSource`) is the connection's peer, or the one header the service names. A
+    service names a header only where nothing but its edge reaches the listener and the edge writes that
+    header over a client's own. One that comes twice, is empty or is no address counts as the peer's, so
+    a client that forges one shares with every other that does, and the request's line says `addressed=false`
+    (§10). An IPv6 client is its /64.
+  - **What it answers itself** carries the epoch the service read as it started, which changes only while
+    none runs (§9.2).
+- **Connections** (`Connections`) are HTTP/1.1 alone, as the edge speaks it to its origin.
+  - **One deadline each.** A connection that sends no whole head within `Connections::IDLE` is dropped, and so
+    is one whose exchange has not ended `REQUEST_TIMEOUT` after its head. An exchange ends when the last byte
+    of its answer has left the process's buffers, so a client that reads nothing holds neither its
+    connection nor its share past that, and the requests it sends meanwhile put nothing off.
+  - **At `Connections::OPEN`** the next one is accepted and closed, once every connection that has ended by
+    then is off the count. Left unaccepted, its client would wait out
+    the whole request. Answered `503`, its head would have to be read first, from one more place that needs
+    a bound of its own. Closed, it makes the edge answer `502` at once, from which every client backs off as
+    from a `503`.
+  - **The stop.** Nothing more is accepted, what waits for the engine or still sends its body is answered
+    `503`, and what runs has `Connections::STOP` to end and be answered. What is left is cut, and its client
+    sends it again: an admission that committed answers the same result (engine.md §6.2). Work that was cut
+    still runs after `serve` has returned, for as long as the service holds its `EngineThreads`.
+  - **What the edge must do.** Two things cannot be prevented here, because all of a head is read before its
+    client is known and each IPv6 /64 is a client of its own, 65 536 of them in one /48:
+    - It reads a whole head before it connects. Otherwise `Connections::OPEN` slow heads take every connection
+      for `Connections::IDLE`.
+    - It limits how many connections one network has, or takes a whole body in before it connects. Otherwise 64
+      addresses with no session, each with 16 slow bodies, take every connection for `REQUEST_TIMEOUT`.
 - **Push** (§6.2). It reads `serverNow` once and admits each intent in turn, each in its own
   transaction.
   - **Binding.** The replica is bound in a transaction of its own, whose answer says whether this push
@@ -1282,6 +1361,17 @@ bulk write, and a service runs it once, before it serves.
   - live sockets, the scopes they follow, the frames and bytes queued, the longest queue and the closes by
     reason (`LiveHub::metrics`);
   - sweep counts, by kind: the events below carry them.
+- **The request's line.** Every hello, push and pull leaves one `info` line as its answer ends or its
+  connection does: `operation`, `outcome`, `status`, `addressed`, `received`, `sent` and `micros`. A request that
+  reaches no door leaves none: a `404`, a `405` (a `HEAD` among them) and a head answered a bare `400`, `414` or
+  `431`. `outcome` is `ok`, the answer's code, or why the door answered itself: `client-exchanges`,
+  `client-held`, `doors-held`, `queue-full`, `stopping`, `faulted`, `panicked`, `broken-body`. It has no `status`
+  where the connection ended before the answer was given, and is `unanswered` where no outcome was known by
+  then. It is `untaken` where the connection ended before its socket took the whole answer.
+  `sent` is what the socket took of the answer's body, which is not proof that the client read it.
+  `addressed` is false where the service's edge named no one address for the client: on every line, it means
+  that the edge or the header's name is set up wrong. The line names no account, address, scope or token.
+  A request its door has no answer to leaves one line more, and none leaves a third of the door's own.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
   made it. A text a client sent is printed whole up to 40 bytes and past that by its kind (`FoundText`),
   and a panic's message up to `Panic::MAX_CHARS`, so no client sets the length of a line:
@@ -1314,6 +1404,13 @@ bulk write, and a service runs it once, before it serves.
     goes on. A batch that found keys also tells since when its first and last entries were kept, so an
     operator finds it between those times by its kind's index, and one whose COMMIT failed what it may have
     removed. No key is named, as a request's is any text its client chose.
+  - a request its door has no answer to: `warn` where its `StoreFault` or `CredentialsFault` is transient,
+    `error` for any other fault and for a panic. It is written once, where the fault came to light and before
+    anything more is waited for, so it is there though the client has left;
+  - a connection closed at `Connections::OPEN`: `warn`, how many are open;
+  - a listener that accepts nothing: `error`, the system's error, and it is asked again;
+  - the stop: `info` with `unanswered`, how much of the engine's work ended with its client gone, or `warn`
+    with the connections and the work it cut.
 - **Reports.** The service reports `503 unavailable` once per window, as engine.md §9.6 says the C++
   server does. Client-visible refusals are never reported as failures.
 
@@ -1325,8 +1422,18 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | Bound | Value | Effect when reached |
 |---|---|---|
 | `JSON_MAX_DEPTH` | 1 000 levels of arrays and objects | the body is malformed (engine.md §9.1); the parser holds at most this many open containers |
-| `ENGINE_QUEUE` | 256 admissions or pulls waiting | the door answers `503 unavailable` |
-| Engine runtime workers | the store's pool size | — |
+| `ENGINE_QUEUE` | 256 pushes or pulls waiting | the door answers `503 unavailable` |
+| Engine runtime workers | the engine's pool size, which the service gives | — |
+| A client's turns | half of the workers, at least one | its further work waits, with no place in the queue |
+| The doors' pool | the service gives it; 4 connections are a reasoned start, as a hello is one short snapshot | a hello waits for one |
+| `Allowance::CLIENT_EXCHANGES` | 16 for an account or an address: eight devices, each with a push and a pull | the door answers `503 unavailable` |
+| `Allowance::CLIENT_HELD` | `SCOPED_RESPONSE_MAX_BYTES`, 68 MiB of bodies and answers for an account or an address beside one exchange, which is served alone whatever its length. It is the longest answer engine.md bounds: a scoped push's, which stands alone in its batch, or a pull's of 64 pages with 64 KiB for what each has beside its rows | the door answers `503 unavailable` until some of it is written |
+| What the doors hold | the service gives it, from its container's memory; 256 MiB is a reasoned start | the door answers `503 unavailable` |
+| `Connections::OPEN` | 1 024 | the next connection is closed as it is accepted |
+| `Connections::IDLE` | 150 s without a whole head, past the 2 minutes Caddy keeps an idle connection | the connection is dropped |
+| `REQUEST_TIMEOUT` | 60 s from a request's head to the last byte of its answer | the connection is dropped |
+| `Connections::HEAD_BYTES` / `HEAD_LINES` | 64 KiB read without a head's end / 1 024 header lines | a bare `431` |
+| `Connections::STOP` | 5 s | what is under way is cut |
 | `LIVE_QUEUE_FRAMES` / `LIVE_QUEUE_BYTES` | 256 / 4 MiB per socket | the socket is closed |
 | `LIVE_REQUEST_BYTES` | 1 MiB of requests waiting their turn per socket; to leave 4 096 scopes and follow as many takes a third of it | the socket is closed |
 | `LIVE_SOCKETS` | 4 096 per process | the upgrade answers `503` |
@@ -1341,6 +1448,31 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `SWEEP_FAILURES` | 10 failed batches of a kind in a pass | the kind's pass ends; the next one begins at the oldest |
 | `LAST_SEEN_STEP` | 1 day | a replica's next bind dates it; G3 keeps it that much longer than `REPLICA_GC` |
 | Owner gate and scope mutex stripes | 4 096 each | — |
+
+**Who can fill the doors.** Of 256 MiB, three accounts that read none of their answers leave 52 MiB to
+everyone else, and it takes a fourth to fill them. They hold it until `REQUEST_TIMEOUT` at most, and may ask
+again. An account needs few rows for it: a pull may name one scope `PULL_MAX_SCOPES` times, so 1 MiB is enough.
+An ordinary push's answer is bounded by nothing in engine.md but `PUSH_WORK_MS`, which stops a push after the
+intent that passes it. An account whose one answer is longer than `Allowance::CLIENT_HELD` holds that much
+alone, up to all the doors hold, and may ask for it again from its stored results.
+
+**What is in memory beside what is held:**
+- **Answers while they are made.** Room is asked for an answer once it is there, and one that finds none is
+  dropped. So at most one answer for each engine worker is in memory unheld, of which one client makes at most
+  half: `Allowance::CLIENT_HELD` each, for the answers engine.md bounds.
+- **A body as it grows.** Room is asked for what has just been read of it, so at most one body's growth is
+  unheld for each exchange that reads.
+- **The connections' own buffers**, up to 128 KiB each while a head or a body is read.
+
+A service leaves room for all three. Measured on Linux with 8 workers, 256 MiB for the doors and the probe's
+engine over PostgreSQL, the process's resident memory, before a client's turns and the check of each answer
+were added, so one account could make all 8 answers at once:
+
+| Under way | Highest |
+|---|---|
+| nothing yet | 7 MiB |
+| 8 pulls of 64 MiB | 580 MiB, and 72 MiB once they are answered |
+| 3 such answers no one reads, then 8 such pulls, beside 1 000 heads of 60 KB that never end | 881 MiB |
 
 ## §12 Conformance and tests
 

@@ -6,10 +6,10 @@ use sync_core::limits::{ByteCount, PUSH_MAX_BYTES, PUSH_MAX_INTENTS, PUSH_WORK};
 use sync_core::seq::IntentNumber;
 
 use crate::engine::Engine;
-use crate::envelope::{Answer, Envelope, ErrorCode, Received};
+use crate::envelope::{Answer, ErrorCode, Received};
 use crate::errors::{ActionFault, Panic, StoreFault};
 use crate::ports::inverse::Inverses;
-use crate::ports::principal::{Credentials, Principal, Session, SessionReplicas};
+use crate::ports::principal::{Credentials, Session, SessionReplicas};
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
 use crate::ports::store::{
@@ -111,16 +111,9 @@ where
         let envelope = received.envelope(registry, self.credentials).await?;
         let epoch = self.engine.store().read().await?.find_epoch().await?;
 
-        let sessions = match envelope {
-            Envelope::Served(Principal::Account(sessions)) => sessions,
-            Envelope::Served(Principal::Anonymous) => {
-                return Ok(Answer::refused(
-                    ErrorCode::Unauthenticated,
-                    &epoch,
-                    server_now,
-                ));
-            }
-            Envelope::Refused(code) => return Ok(Answer::refused(code, &epoch, server_now)),
+        let sessions = match envelope.sessions() {
+            Ok(sessions) => sessions,
+            Err(code) => return Ok(Answer::refused(code, &epoch, server_now)),
         };
         let served = sessions.account();
         let refused = |code| Ok(Answer::error(code, Some(served), &epoch, server_now));

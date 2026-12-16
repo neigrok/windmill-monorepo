@@ -2,7 +2,7 @@ use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 use sync_core::jcs::ObjectWriter;
 
-use crate::envelope::{Answer, Envelope, Received};
+use crate::envelope::{Answer, Received};
 use crate::errors::ActionFault;
 use crate::ports::principal::Credentials;
 use crate::ports::store::{ReadTransaction, Store};
@@ -29,9 +29,9 @@ impl<'a, S: Store, C: Credentials> Hello<'a, S, C> {
         let mut snapshot = self.store.read().await?;
         let epoch = snapshot.find_epoch().await?;
 
-        let principal = match envelope {
-            Envelope::Served(principal) => principal,
-            Envelope::Refused(code) => return Ok(Answer::refused(code, &epoch, server_now)),
+        let principal = match envelope.principal() {
+            Ok(principal) => principal,
+            Err(code) => return Ok(Answer::refused(code, &epoch, server_now)),
         };
 
         let mut body = ObjectWriter::new();

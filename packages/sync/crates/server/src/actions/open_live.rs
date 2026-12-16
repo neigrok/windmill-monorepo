@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
 
-use crate::envelope::{Answer, Envelope, ErrorCode, Received, SentCredentials};
+use crate::envelope::{Answer, ErrorCode, Received, SentCredentials};
 use crate::errors::ActionFault;
 use crate::live::hub::LiveHub;
 use crate::live::inbox::Inbox;
@@ -40,9 +40,10 @@ impl<'a, S: Store, C: Credentials> OpenLive<'a, S, C> {
         received: &Received<'_>,
         server_now: EpochMs,
     ) -> Result<Upgrade, ActionFault> {
-        let principal = match received.envelope(self.store.registry(), self.credentials).await? {
-            Envelope::Served(principal) => principal,
-            Envelope::Refused(code) => return self.refused(code, server_now).await,
+        let envelope = received.envelope(self.store.registry(), self.credentials).await?;
+        let principal = match envelope.principal() {
+            Ok(principal) => principal,
+            Err(code) => return self.refused(code, server_now).await,
         };
 
         let served = principal.account().cloned();

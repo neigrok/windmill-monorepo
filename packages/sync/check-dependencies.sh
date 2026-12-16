@@ -2,18 +2,16 @@
 # Fails, naming each offending crate or edge, unless the crates keep the dependency rule in ARCHITECTURE.md.
 set -euo pipefail
 
-# The crates of the design's table that exist, one per line.
-BUILT_CRATES='sync_core
+# The crates of the design's table, one per line.
+CRATES='sync_core
 sync_server
 sync_postgres
 sync_memory
 sync_probe
-sync_conformance'
+sync_conformance
+sync_http'
 
-# The crates of the design's table still to come. One that lands moves to BUILT_CRATES with its edges.
-CRATES_TO_COME='sync_http'
-
-# Every edge allowed between the built crates, counting normal and build dependencies.
+# Every edge allowed between them, counting normal and build dependencies.
 ALLOWED_EDGES='sync_server -> sync_core
 sync_postgres -> sync_server
 sync_postgres -> sync_core
@@ -27,17 +25,28 @@ sync_conformance -> sync_core
 sync_conformance -> sync_server
 sync_conformance -> sync_memory
 sync_conformance -> sync_postgres
-sync_conformance -> sync_probe'
+sync_conformance -> sync_probe
+sync_http -> sync_server
+sync_http -> sync_core'
 
-# Crates outside the workspace each built crate but sync_core may depend on, one `crate -> dependency`
-# per line. The design allows sync_server tokio and tracing, and the test-only sync_conformance what its
-# relay between a store and its PostgreSQL server needs.
+# Crates outside the workspace each crate but sync_core may depend on, one `crate -> dependency`
+# per line. The design allows sync_server tokio and tracing, sync_http what serves HTTP/1.1 on tokio, and
+# the test-only sync_conformance what its relay between a store and its PostgreSQL server needs.
 OUTSIDE_ALLOWED_EDGES='sync_postgres -> sqlx
 sync_probe -> sqlx
 sync_server -> tokio
 sync_server -> tracing
 sync_conformance -> sqlx
-sync_conformance -> tokio'
+sync_conformance -> tokio
+sync_http -> axum
+sync_http -> bytes
+sync_http -> http-body
+sync_http -> http-body-util
+sync_http -> hyper
+sync_http -> hyper-util
+sync_http -> tokio
+sync_http -> tokio-util
+sync_http -> tracing'
 
 # Crates sync_core may depend on outside its tests, one per line. Each addition is a reviewed decision.
 CORE_ALLOWED_CRATES='ryu-js
@@ -78,15 +87,10 @@ outside_edges="$(jq -r '
 broken=0
 
 while IFS= read -r crate; do
-  if grep -qxF "$crate" <<<"$BUILT_CRATES"; then
-    continue
-  fi
-  if grep -qxF "$crate" <<<"$CRATES_TO_COME"; then
-    echo "check-dependencies.sh: $crate has landed: move it from CRATES_TO_COME to BUILT_CRATES and allow its edges" >&2
-  else
+  if ! grep -qxF "$crate" <<<"$CRATES"; then
     echo "check-dependencies.sh: $crate is not a crate of the design's table" >&2
+    broken=1
   fi
-  broken=1
 done <<<"$workspace_crates"
 
 while IFS= read -r edge; do

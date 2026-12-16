@@ -366,6 +366,45 @@ base is `/roadmap`. Caddy sends the service only its own paths, ahead of the bac
 The web's landing page at `/roadmap/` stays with the static site. Caddy forwards `Cookie` and
 `Authorization` untouched, as engine.md §9.1 requires of an edge.
 
+**What the service gives the doors** (sync-server.md §7.5, §8.1):
+- **Two pools:** 8 connections for the engine, which makes 8 workers, and 4 for hello and the doors' own
+  reads. PostgreSQL allows 100 connections (the compose file sets no other number), 3 of them kept for a
+  superuser. In use at most: the C++ backend 20, subscriptions 9 (its pool of 8 and its health check), AI 8,
+  analytics 8 (one for each loop that asks the database, and one that reads the backend's). With this
+  service's 12 that is 57 of 97.
+- **What they may hold:** 256 MiB to start with, set by the container's memory. Beside it the container
+  needs room for the answers being made (at worst one of 68 MiB for each of 8 workers) and for
+  the connections' buffers (128 MiB at worst). The worst of it measured 934 MiB for the whole container
+  (sync-server.md §11), with 63 MiB of the 256 not taken, and neither live sockets nor this service's own
+  routes in it, so 1 GiB leaves no room. The host also carries PostgreSQL, the C++ backend, the AI service
+  (1 280 MiB) and the others, so a smaller container takes fewer workers, not less room for each.
+- **The client's address:** `CF-Connecting-IP`. It can be trusted because Caddy refuses whatever does not
+  come from Cloudflare (`cloudflare_only`), Cloudflare writes it over a client's own, and only Caddy reaches
+  the service's public listener. Each of the three is a condition: a service published any other way names
+  its peer instead.
+- **What the edge must do for the doors** (sync-server.md §8.1), tried with Caddy 2.11.9 and a plain
+  `reverse_proxy`, which is how our Caddyfile proxies every service:
+  - **It reads whole heads:** yes. Caddy connects to the service only once it has the whole head, and ended a
+    half one after 60 s.
+  - **It limits one network's connections:** no. Caddy passes a slow body straight on, and 300 of them from one
+    address took 300 of the service's connections. Our Caddyfile limits no client, and Cloudflare buffers a
+    body's prefix at most unless its zone is set otherwise, which this repository does not say.
+  - **What mends it:** `request_buffers` of a little over 2 MiB in this service's `reverse_proxy`. Caddy then
+    connects only once it has the whole body, so a slow one costs Caddy's memory and none of the service's
+    connections. It comes with the service's own block in the Caddyfile.
+
+**The service's own layer** stands in front of every public route, the sync doors among them, as the C++
+backend's does today:
+- **Rate limit:** 25 requests a second for each client address, in bursts of 50. Past it the answer is `429`
+  with `{"code": "rate_limited", "error": "rate limited"}`. A preflight is not counted, nor is a request
+  that came through no proxy. It also bounds how often one address has a credential resolved, which a door
+  does before the request has a share.
+- **CORS:** the app's own origin and those `WINDMILL_ALLOWED_ORIGINS` adds, never a reflected one. Every
+  answer carries `Vary: Origin`. One to a listed origin, a `429` among them, also carries
+  `Access-Control-Allow-Origin` and `Access-Control-Allow-Credentials: true`. A preflight answers `204` with
+  the methods `GET, PUT, PATCH, POST, DELETE, OPTIONS`, the headers `content-type, authorization, sync-schema,
+  x-windmill-installation` and a max age of 600 s. `/roadmap/mcp` answers its own preflight.
+
 ### §8.2 Credentials
 
 The service accepts exactly engine.md §9.1's credentials, the `wm_session` cookie and `Authorization:

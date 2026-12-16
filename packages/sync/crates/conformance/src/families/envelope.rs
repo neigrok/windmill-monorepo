@@ -104,7 +104,8 @@ pub fn bodies(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> 
     Ok(answers)
 }
 
-fn headers<'v>(
+// A vector's header lines, as its request sends them.
+pub fn headers<'v>(
     file: &CorpusFile,
     vector: &'v Vector,
 ) -> Result<Vec<(&'v str, &'v [u8])>, CorpusError> {
@@ -127,7 +128,7 @@ fn headers<'v>(
 }
 
 // Each token's session, alive past the one instant the vector is read at.
-fn sessions(file: &CorpusFile, vector: &Vector) -> Result<MemoryCredentials, CorpusError> {
+pub fn sessions(file: &CorpusFile, vector: &Vector) -> Result<MemoryCredentials, CorpusError> {
     let sessions = vector.input().get("sessions").and_then(Json::as_object);
     let Some(sessions) = sessions else {
         return Err(file.malformed(vector, "sessions is not an object"));
