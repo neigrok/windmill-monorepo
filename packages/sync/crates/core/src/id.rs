@@ -4,7 +4,7 @@ use std::fmt;
 use crate::errors::{FoundText, IdError};
 use crate::jcs::Canonical;
 use crate::json::Json;
-use crate::limits::ACCOUNT_ID_BYTES;
+use crate::limits::{ACCOUNT_ID_BYTES, REQUEST_ID_MAX_BYTES};
 use crate::number::{self, Number};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -189,6 +189,9 @@ pub struct RequestId(Box<str>);
 
 impl RequestId {
     pub fn new(text: &str) -> Result<Self, IdError> {
+        if text.len() > REQUEST_ID_MAX_BYTES.get() {
+            return Err(IdError::RequestTooLong { bytes: text.len() });
+        }
         if text.is_empty() || text.contains(['#', '\0']) {
             return Err(IdError::Request(text.into()));
         }
@@ -712,14 +715,25 @@ mod tests {
         let long_account = "a".repeat(65);
         let accounts = ["John Doe", "", "a\"b", &long_account]
             .map(|text| AccountId::new(text).map(|account| account.as_str().to_string()));
+
         let replicas = [
             "rp_0123456789abcdef0123456789abcdef",
             "rp_0123456789ABCDEF0123456789abcdef",
             "rp_0123456789abcdef",
         ]
         .map(|text| ReplicaId::new(text).map(|replica| replica.as_str().to_string()));
-        let requests = ["call-1", "", "call#1", "call\u{0}1"]
-            .map(|text| RequestId::new(text).map(|request| request.as_str().to_string()));
+
+        let widest_request = format!("{}é", "r".repeat(1_022));
+        let longer_request = format!("r{widest_request}");
+        let requests = [
+            "call-1",
+            "",
+            "call#1",
+            "call\u{0}1",
+            &widest_request,
+            &longer_request,
+        ]
+        .map(|text| RequestId::new(text).map(|request| request.as_str().to_string()));
 
         assert_eq!(
             accounts,
@@ -747,6 +761,8 @@ mod tests {
                 Err(IdError::Request("".into())),
                 Err(IdError::Request("call#1".into())),
                 Err(IdError::Request("call\u{0}1".into())),
+                Ok(widest_request),
+                Err(IdError::RequestTooLong { bytes: 1_025 }),
             ]
         );
     }

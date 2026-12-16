@@ -908,9 +908,10 @@ transiently (rolled back): the row stays `running` with the parts before k, and 
 When k is the first admit this call runs, the rollback also takes back the row's insertion (a fresh
 call) or the lease takeover (a resumed one), so the state is unchanged. `faultAt: k` makes admit k
 fault: the call ends `refused internal`, stored as part k and as the row's result, `done`. A
-`requestId` that is empty or holds `#` or U+0000 answers `invalid` and stores nothing. A stored row with another digest →
-`request-conflict`; `done` → its result; `running` with `serverNow − startedAt < REQUEST_LEASE_MS` →
-`request-running`; older → taken over (`startedAt := serverNow`) and resumed after the stored parts.
+`requestId` that is empty, over `REQUEST_ID_MAX_BYTES` bytes of UTF-8, or holds `#` or U+0000 answers
+`invalid` and stores nothing. A stored row with another digest → `request-conflict`; `done` → its
+result; `running` with `serverNow − startedAt < REQUEST_LEASE_MS` → `request-running`; older → taken
+over (`startedAt := serverNow`) and resumed after the stored parts.
 
 ### push/serve.json (server)
 

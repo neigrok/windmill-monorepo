@@ -982,6 +982,7 @@ function requests() {
   const base = serverState({ scopes: { [PROBE_A]: productScope('A') } });
   const createCard = (id, title) => probe([{ t: 'card', id, born: null, life: ['alive', null], f: { title: [title, null] } }]);
   const call = (extra) => ({ account: 'A', requestId: 'req-1', tool: 'cards.add', args: { titles: ['One', 'Two'] }, intents: [createCard('card0001', 'One'), createCard('card0002', 'Two')], serverNow: NOW, ...extra });
+  const widest = `${'r'.repeat(CONSTANTS.REQUEST_ID_MAX_BYTES - 2)}é`;
   const treeCall = (extra) => ({ account: 'A', requestId: 'req-tree', tool: 'tree.rename', args: { title: 'Next' }, intents: [intent(`tree/${BOARD}`, [{ t: 'meta', id: 'meta', f: { title: ['Next', null] } }])], serverNow: NOW, ...extra });
   const sequence = (name, state, calls) => {
     let current = new ServerState(state);
@@ -1017,6 +1018,10 @@ function requests() {
     sequence('an empty requestId is invalid, and nothing is stored', base, [call({ requestId: '' })]),
     sequence('a requestId holding # is invalid', base, [call({ requestId: 'req#1' })]),
     sequence('a requestId holding U+0000 is invalid', base, [call({ requestId: 'req\u00001' })]),
+    sequence('a requestId one byte over REQUEST_ID_MAX_BYTES of UTF-8 is invalid, and one at it is taken, a two-byte é at the edge of each', base, [
+      call({ requestId: `r${widest}` }),
+      call({ requestId: widest }),
+    ]),
     sequence('a crash right after the last part leaves the row running; a retry after the lease replays both parts and writes the result', base, [
       call({ crashAfter: 2 }),
       call({ serverNow: NOW + 1 }),

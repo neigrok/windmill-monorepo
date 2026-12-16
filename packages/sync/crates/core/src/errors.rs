@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use crate::digest::RowHash;
 use crate::jcs::Canonical;
 use crate::json::Json;
-use crate::limits::{ACCOUNT_ID_BYTES, JSON_MAX_DEPTH};
+use crate::limits::{ACCOUNT_ID_BYTES, JSON_MAX_DEPTH, REQUEST_ID_MAX_BYTES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NumberError {
@@ -264,6 +264,7 @@ pub enum IdError {
     Account(Box<str>),
     Replica(Box<str>),
     Request(Box<str>),
+    RequestTooLong { bytes: usize },
     ProductName(Box<str>),
     Tree(Box<str>),
     ScopeRef(Box<str>),
@@ -313,6 +314,11 @@ impl fmt::Display for IdError {
                     FoundText::string(text)
                 )
             }
+            Self::RequestTooLong { bytes } => write!(
+                formatter,
+                "a requestId of {bytes} bytes is longer than the {} bytes one holds",
+                REQUEST_ID_MAX_BYTES.get()
+            ),
             Self::ProductName(text) => {
                 write!(
                     formatter,

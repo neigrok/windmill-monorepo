@@ -110,7 +110,7 @@ class ModelServer(val registry: Registry, val rules: ServerRules = NoServerRules
             for ((i, intent) in call.intents.withIndex()) { result = try { admit(intent, i + 1) } catch (_: AdmissionFault) { return refused("internal") }; if (result["s"] == Json.of("refused")) break }
             return result
         }
-        if (id.isEmpty() || '#' in id || '\u0000' in id) return refused("invalid")
+        if (id.isEmpty() || id.encodeToByteArray().size > Constants.REQUEST_ID_MAX_BYTES || '#' in id || '\u0000' in id) return refused("invalid")
         val digest = Sha256.hex(Json.objectOf("tool" to Json.of(call.tool), "args" to call.args).jcs.encodeToByteArray())
         val existing = tables.requests[call.account]?.get(id)
         if (existing != null) {
