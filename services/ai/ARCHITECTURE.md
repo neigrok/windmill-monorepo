@@ -29,7 +29,9 @@ the internal door's grant and correction writes. Each internal handler takes its
 first argument, an extractor that refuses any other bearer: `Funder`, `Operator` or
 `BudgetsReader`. `BudgetsReader` admits the operator, and the reader secret only on the route it
 matched being `GET /internal/v1/budgets`, so a handler mounted anywhere else refuses the reader even
-when it asks for `BudgetsReader`. `telemetry.rs` names once, as types, each
+when it asks for `BudgetsReader`. `maintenance.rs` is the pass the process runs every second: it takes
+a lost ledger lock back, sweeps when one is due or the lock was just retaken, and reports the
+outboxes. `telemetry.rs` names once, as types, each
 operation its reporters send to Sentry: `Failure` for errors, each ledger operation among them, and
 `Warning` for warnings.
 

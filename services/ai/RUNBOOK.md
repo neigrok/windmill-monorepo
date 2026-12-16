@@ -146,7 +146,8 @@ A storage Issue's `cause` tag says what failed, and what to do:
   line: `withdrawn` means the admission committed late and its call was released, `none` that it
   did not commit.
 - `lock_not_held`: the service lost its writer session or its advisory lock. The maintenance task
-  takes it again within a minute; if it does not, another `ai` process holds the lock.
+  tries to take it again every second; if it stays lost while the database answers, another session
+  holds the lock: find it in `pg_locks` under `locktype = 'advisory'`.
 - `stale_route`: the tier or model that served a call changed between its count and its admission,
   as when the principal's tier changes during an upload of up to `BODY_DEADLINE`. Now and then is
   expected; a steady stream is a bug to file.
