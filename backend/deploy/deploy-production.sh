@@ -198,8 +198,8 @@ replacement() {
 }
 # The backend's commit, BACKEND_TAG, names the embedder's image and the server's release, so an unchanged backend
 # keeps it too. Only the server and its migration are pinned by content ID: every other image the backend's services
-# run, the embedder's at that commit, the database's and Caddy's among them, is pulled on every deploy, so a compose
-# file that names another one finds it here.
+# run, the embedder's at that commit, Caddy's and PostgreSQL's at its digest among them, is pulled on every deploy, so a
+# compose file that names another one finds it here.
 backend_tag=$(live BACKEND_TAG)
 backend_replaced=$(replacement BACKEND_INPUTS SERVER_IMAGE)
 [[ -n "$backend_replaced" || "$backend_tag" =~ ^[a-f0-9]{40}$ ]] || backend_replaced="the live deployment records no commit for it"
