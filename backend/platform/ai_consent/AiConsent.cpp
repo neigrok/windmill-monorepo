@@ -28,7 +28,7 @@ std::string_view aiAnswerName(AiAnswer answer) {
 }
 
 std::optional<AiAnswer> parseAiAnswer(std::string_view name) {
-  for (const AiAnswer answer : {AiAnswer::on, AiAnswer::off})
+  for (const AiAnswer answer : kAiAnswers)
     if (aiAnswerName(answer) == name) return answer;
   return std::nullopt;
 }
@@ -44,13 +44,17 @@ bool AiConsent::isOn(AiFeature feature) const {
   return stored && stored->answer == AiAnswer::on;
 }
 
-std::optional<FeatureAnswer> AiConsent::replacement(AiFeature feature, FeatureAnswer given, std::uint64_t nowMs) const {
+std::optional<FeatureAnswer> AiConsent::replacement(AiFeature feature, FeatureAnswer given, UnixMs nowMs) const {
   if (given.answeredAtMs > nowMs + kAnsweredAheadMs) given.answeredAtMs = nowMs;
 
   const std::optional<FeatureAnswer> stored = answer(feature);
   if (stored && given.answeredAtMs <= stored->answeredAtMs) return std::nullopt;
 
   return given;
+}
+
+bool AiConsent::turnsOn(AiFeature feature, const FeatureAnswer& replacement) const {
+  return replacement.answer == AiAnswer::on && !isOn(feature);
 }
 
 }

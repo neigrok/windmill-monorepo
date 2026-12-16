@@ -1,5 +1,7 @@
 #include "products/journal/application/EchoSweep.h"
 
+#include "platform/ai_service/AiText.h"
+#include "platform/application/WriteObservation.h"
 #include "products/journal/domain/Passage.h"
 #include "products/journal/domain/SpanReconcile.h"
 
@@ -35,10 +37,10 @@ constexpr std::string_view kUnexpectedIssue = "journal.echo.unexpected_answer";
 // queue's outcome, how much of the pass it stops, and the name Sentry is told it under, empty for a log line alone. An
 // unsettled page counts an attempt; a deferred one (`budgetLimited`) counts none and stays due. A call whose answer the
 // service no longer holds when a broken stream is asked again (`result_gone`, `call_unknown`) defers its page alone, and
-// the next pass asks under a new callId. A call the backend never let leave, because the account's Echoes is not on,
-// withholds its page: nothing is recorded, and the account's part of the pass ends.
+// the next pass asks under a new callId.
 struct StepFate {
-  CurationStatus status;
+  // None for a call the client never let leave, the account's Echoes not on: the page is withheld and nothing recorded.
+  std::optional<CurationStatus> status;
   EchoHalt halt;
   std::string_view toldAs;
 };
@@ -68,8 +70,8 @@ StepFate fateOf(const std::string& failure) {
       // A person's free pools: a server pass never draws on them, so meeting one means the service took it for a person's.
       {"free_month_exhausted", {CurationStatus::budgetLimited, EchoHalt::pass, kUnexpectedIssue}},
       {"free_day_exhausted", {CurationStatus::budgetLimited, EchoHalt::pass, kUnexpectedIssue}},
-      {"feature_unasked", {CurationStatus::withheld, EchoHalt::account, {}}},
-      {"feature_off", {CurationStatus::withheld, EchoHalt::account, {}}},
+      {std::string(kFeatureUnasked), {std::nullopt, EchoHalt::account, {}}},
+      {std::string(kFeatureOff), {std::nullopt, EchoHalt::account, {}}},
   };
   const auto fate = fates.find(failure);
   if (fate != fates.end()) return fate->second;
@@ -77,26 +79,42 @@ StepFate fateOf(const std::string& failure) {
   return {CurationStatus::budgetLimited, EchoHalt::pass, kUnexpectedIssue};
 }
 
-// A page that did not succeed, on its line: settled by a refusal, deferred, or failed with an attempt counted.
+// A page on its line: derived, settled by a refusal, deferred, or failed with an attempt counted.
 std::string lineOutcome(CurationStatus status) {
-  if (status == CurationStatus::refused) return "refused";
-  if (status == CurationStatus::budgetLimited) return "budget_limited";
-  return "failed";
+  switch (status) {
+    case CurationStatus::ok:
+    case CurationStatus::emptyOk: return "ok";
+    case CurationStatus::refused: return "refused";
+    case CurationStatus::budgetLimited: return "budget_limited";
+    case CurationStatus::transport:
+    case CurationStatus::truncated:
+    case CurationStatus::schemaInvalid: return "failed";
+  }
+  throw std::logic_error("a curation status outside the queue's");
 }
 
 // Disjoint counters: work delivered, work still owed, work that never will be, and work its account has not allowed.
-void countPage(EchoSweepReport& report, CurationStatus status) {
-  if (isSuccess(status)) ++report.pagesDerived;
-  else if (status == CurationStatus::refused) ++report.pagesRefused;
-  else if (status == CurationStatus::budgetLimited) ++report.pagesDeferred;
-  else if (status == CurationStatus::withheld) ++report.pagesWithheld;
-  else ++report.pagesFailed;
+void countPage(EchoSweepReport& report, const std::optional<CurationOutcome>& outcome) {
+  if (!outcome) {
+    ++report.pagesWithheld;
+    return;
+  }
+
+  switch (outcome->status) {
+    case CurationStatus::ok:
+    case CurationStatus::emptyOk: ++report.pagesDerived; return;
+    case CurationStatus::refused: ++report.pagesRefused; return;
+    case CurationStatus::budgetLimited: ++report.pagesDeferred; return;
+    case CurationStatus::transport:
+    case CurationStatus::truncated:
+    case CurationStatus::schemaInvalid: ++report.pagesFailed; return;
+  }
 }
 }
 
-EchoSweep::EchoSweep(EchoRepository& echoes, Segmenter& segmenter, Embedder& embedder,
+EchoSweep::EchoSweep(EchoRepository& echoes, AiConsentRepository& consent, Segmenter& segmenter, Embedder& embedder,
                      Curator& curator, Clock& clock, SelectionRules rules, SweepBudget budget)
-    : echoes_(echoes), segmenter_(segmenter), embedder_(embedder), curator_(curator), clock_(clock),
+    : echoes_(echoes), consent_(consent), segmenter_(segmenter), embedder_(embedder), curator_(curator), clock_(clock),
       rules_(std::move(rules)), budget_(budget),
       heartbeat_("journal-echo", "journal") {}
 
@@ -104,7 +122,8 @@ void EchoSweep::start() {
   heartbeat_.start(kEchoFirstTickSeconds, kEchoTickSeconds, [this] {
     const std::uint64_t now = clock_.nowMs();
     const EchoSweepReport report = run(now - kEchoLookbackMs);
-    if (report.pagesDerived > 0 || report.pagesFailed > 0 || report.pagesRefused > 0 || report.pagesDeferred > 0)
+    if (report.pagesDerived > 0 || report.pagesFailed > 0 || report.pagesRefused > 0 || report.pagesDeferred > 0 ||
+        report.pagesWithheld > 0 || report.accountsWithheld > 0)
       LOG_INFO << "journal echo: " << report.usersScanned << " users, " << report.pagesDerived
                << " pages, " << report.passagesEmbedded << " passages, " << report.echoesWritten
                << " echoes, " << report.triggersSkippedRefrain << " refrains, "
@@ -112,7 +131,8 @@ void EchoSweep::start() {
                << report.pagesRefused << " refused, " << report.pagesDeferred << " deferred, "
                << report.pagesWithheld << " withheld, " << report.unitsDiscarded
                << " units discarded, " << report.pagesOverBudget << " over budget, " << report.accountsStopped
-               << " accounts stopped" << (report.passStoppedBy.empty() ? "" : ", pass stopped by " + report.passStoppedBy);
+               << " accounts stopped, " << report.accountsWithheld << " accounts withheld"
+               << (report.passStoppedBy.empty() ? "" : ", pass stopped by " + report.passStoppedBy);
   });
   const bool armed =
       segmenter_.configured() && embedder_.configured() && curator_.configured();
@@ -147,40 +167,59 @@ EchoSweepReport EchoSweep::derivePage(const UserId& user, const LocalDate& day) 
   return observed("journal.echo.derive_page", [&](EchoSweepReport& report) {
     ++report.usersScanned;
 
+    if (!consent_.load(user).isOn(AiFeature::echoes)) {
+      ++report.pagesWithheld;
+      ++report.accountsWithheld;
+      return;
+    }
+
     const std::uint64_t corpusStamp = echoes_.corpusStamp(user);
     const std::optional<DuePage> page = echoes_.duePage(user, day, corpusStamp, versions());
     if (!page) return;
 
     const Derivation settled = settlePage(user, *page, corpusStamp, report);
-    countPage(report, settled.outcome.status);
-    if (settled.halt == EchoHalt::account) ++report.accountsStopped;
+    countPage(report, settled.outcome);
+    if (!settled.outcome) ++report.accountsWithheld;
+    else if (settled.halt == EchoHalt::account) ++report.accountsStopped;
     if (settled.halt == EchoHalt::pass) report.passStoppedBy = settled.failure;
   });
 }
 
 EchoSweepReport EchoSweep::run(std::uint64_t sinceMs, bool rejudgeAll) {
   return observed("journal.echo.sweep", [&](EchoSweepReport& report) {
-    for (const EchoUser& due : echoes_.activeSince(sinceMs)) {
-      sweepAccount(due.user, rejudgeAll, report);
+    const std::vector<EchoUser> wrote = echoes_.activeSince(sinceMs);
+    const std::vector<UserId> turnedOn = consent_.turnedOnSince(AiFeature::echoes, sinceMs);
+
+    // An account that turned Echoes on is owed its pages as much as one that wrote, so both are scanned, each once.
+    std::vector<UserId> scanned;
+    std::set<std::string> seen;
+    for (const EchoUser& writer : wrote)
+      if (seen.insert(writer.user.str()).second) scanned.push_back(writer.user);
+    for (const UserId& account : turnedOn)
+      if (seen.insert(account.str()).second) scanned.push_back(account);
+
+    for (const UserId& account : scanned) {
+      sweepAccount(account, rejudgeAll ? AccountPages::all : AccountPages::due, report);
       if (!report.passStoppedBy.empty()) return;
     }
   });
 }
 
-EchoSweepReport EchoSweep::catchUp(const UserId& user) {
-  return observed("journal.echo.catch_up",
-                  [&](EchoSweepReport& report) { sweepAccount(user, /*rejudgeAll=*/false, report); });
-}
-
-void EchoSweep::turnedOn(const UserId& account, AiFeature feature) {
-  switch (feature) {
-    case AiFeature::echoes:
-      heartbeat_.queue([this, account] { catchUp(account); });
-      return;
-    case AiFeature::coach:
-    case AiFeature::talk:
-      return;
+void EchoSweep::turnedOn(const UserId& account) {
+  {
+    std::lock_guard guard{catchingUpLock_};
+    if (!catchingUp_.insert(account.str()).second) return;
   }
+
+  WriteContext fresh{freshWriteRequestId()};
+  heartbeat_.queue([this, account] {
+    {
+      std::lock_guard guard{catchingUpLock_};
+      catchingUp_.erase(account.str());
+    }
+    observed("journal.echo.catch_up",
+             [&](EchoSweepReport& report) { sweepAccount(account, AccountPages::newestDueFirst, report); });
+  });
 }
 
 EchoSweepReport EchoSweep::observed(std::string operation, const std::function<void(EchoSweepReport&)>& work) {
@@ -197,9 +236,12 @@ EchoSweepReport EchoSweep::observed(std::string operation, const std::function<v
 
     work(report);
 
+    const bool withheld = report.pagesWithheld > 0 || report.accountsWithheld > 0;
+    const bool settled = report.pagesDerived > 0 || report.pagesRefused > 0;
     if (!report.passStoppedBy.empty()) observation.code(report.passStoppedBy);
     if (report.pagesFailed > 0) observation.finish("failed");
     else if (report.pagesDeferred > 0) observation.finish("budget_limited");
+    else if (withheld && !settled) observation.succeed("withheld");
     else if (observation.writeCount() == writes) observation.skip();
     else observation.finish(report.pagesRefused > 0 ? "refused" : "ok");
     return report;
@@ -212,13 +254,30 @@ EchoSweepReport EchoSweep::observed(std::string operation, const std::function<v
   }
 }
 
-void EchoSweep::sweepAccount(const UserId& user, bool rejudgeAll, EchoSweepReport& report) {
+void EchoSweep::sweepAccount(const UserId& user, AccountPages taken, EchoSweepReport& report) {
   ++report.usersScanned;
+
+  if (!consent_.load(user).isOn(AiFeature::echoes)) {
+    ++report.accountsWithheld;
+    return;
+  }
 
   // Read once and carried through the user's whole pass.
   const std::uint64_t corpusStamp = echoes_.corpusStamp(user);
 
-  std::vector<DuePage> pages = rejudgeAll ? echoes_.allPages(user) : echoes_.duePages(user, corpusStamp, versions());
+  std::vector<DuePage> pages;
+  switch (taken) {
+    case AccountPages::due:
+      pages = echoes_.duePages(user, corpusStamp, versions());
+      break;
+    case AccountPages::newestDueFirst:
+      pages = echoes_.duePages(user, corpusStamp, versions());
+      std::reverse(pages.begin(), pages.end());
+      break;
+    case AccountPages::all:
+      pages = echoes_.allPages(user);
+      break;
+  }
   if (static_cast<int>(pages.size()) > budget_.pagesPerUser) {
     report.pagesOverBudget += static_cast<int>(pages.size()) - budget_.pagesPerUser;
     pages.erase(pages.begin() + budget_.pagesPerUser, pages.end());
@@ -232,9 +291,13 @@ void EchoSweep::sweepAccount(const UserId& user, bool rejudgeAll, EchoSweepRepor
   for (std::size_t i = 0; i < pages.size(); ++i) {
     const DuePage page = pages[i];
     const Derivation settled = settlePage(user, page, corpusStamp, report);
-    countPage(report, settled.outcome.status);
-    // The account's own refusal, or its Echoes not on, ends its part of the pass, and the service's ends all of it;
-    // every page not yet asked stays due, with no attempt counted.
+    countPage(report, settled.outcome);
+    // The account's own refusal ends its part of the pass, and the service's ends all of it; every page not yet asked
+    // stays due, with no attempt counted.
+    if (!settled.outcome) {
+      ++report.accountsWithheld;
+      return;
+    }
     if (settled.halt == EchoHalt::account) {
       ++report.accountsStopped;
       return;
@@ -245,7 +308,7 @@ void EchoSweep::sweepAccount(const UserId& user, bool rejudgeAll, EchoSweepRepor
     }
     // Walked on settled, not on success: a refused page replaced its own spans before the
     // curator was ever asked.
-    if (!isSettled(settled.outcome.status)) continue;
+    if (!isSettled(settled.outcome->status)) continue;
 
     int enqueued = 0;
     for (const LocalDate& inbound : echoes_.inboundPages(user, page.day)) {
@@ -269,16 +332,15 @@ EchoSweep::Derivation EchoSweep::settlePage(const UserId& user, const DuePage& p
   const auto writes = observation.writeCount();
   try {
     Derivation derived = derive(user, page, corpusStamp, report);
-    CurationOutcome& outcome = derived.outcome;
     if (!derived.failure.empty()) observation.code(derived.failure);
-    // Withheld, the page's curation stays as it stood, no attempt counted and no stamp moved; the line is the page's
-    // only trace, and only when the page stored spans before the curator was reached.
-    if (outcome.status == CurationStatus::withheld) {
+    // A withheld page's curation stays as it stood; its line tells only of spans it stored before the gate.
+    if (!derived.outcome) {
       if (observation.writeCount() == writes) observation.skip();
       else observation.succeed("withheld");
       return derived;
     }
 
+    CurationOutcome& outcome = *derived.outcome;
     if (isSettled(outcome.status)) outcome.versions = versions();
     echoes_.recordCuration(user, page.day, outcome);
     if (isSuccess(outcome.status)) {
@@ -328,7 +390,8 @@ EchoSweep::Derivation EchoSweep::derive(const UserId& user, const DuePage& page,
     // A failed cut is a failed call, never a page with nothing on it.
     if (!cut.ok) {
       const StepFate fate = fateOf(cut.failure);
-      outcome.status = fate.status;
+      if (!fate.status) return {std::nullopt, cut.failure, fate.halt, fate.toldAs};
+      outcome.status = *fate.status;
       outcome.error = "segmenter: " + cut.failure;
       // A refusal settles the page, so it ends carrying nothing. The spans are left alone.
       if (outcome.status == CurationStatus::refused) echoes_.clearEchoes(user, page.day);
@@ -454,7 +517,8 @@ EchoSweep::Derivation EchoSweep::derive(const UserId& user, const DuePage& page,
   const Curation curation = curator_.curate(user, tonight, candidates, proposed);
   if (!curation.ok) {
     const StepFate fate = fateOf(curation.failure);
-    outcome.status = fate.status;
+    if (!fate.status) return {std::nullopt, curation.failure, fate.halt, fate.toldAs};
+    outcome.status = *fate.status;
     outcome.error = curation.failure;
     // A refusal settles the page; this page's spans were replaced before the curator was asked.
     if (outcome.status == CurationStatus::refused) echoes_.clearEchoes(user, page.day);

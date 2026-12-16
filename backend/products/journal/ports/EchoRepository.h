@@ -78,10 +78,8 @@ struct CuratedEchoes {
 };
 
 // `emptyOk` is a page that had nothing to reach back to. Everything after it is a failure and must
-// never be stored as an empty result. `withheld` is a page whose account has not turned Echoes on:
-// the AI service was asked nothing for it, and storage records nothing of it, so it stays due for
-// the day the account turns Echoes on.
-enum class CurationStatus { ok, emptyOk, transport, budgetLimited, truncated, schemaInvalid, refused, withheld };
+// never be stored as an empty result.
+enum class CurationStatus { ok, emptyOk, transport, budgetLimited, truncated, schemaInvalid, refused };
 
 inline bool isSuccess(CurationStatus status) {
   return status == CurationStatus::ok || status == CurationStatus::emptyOk;

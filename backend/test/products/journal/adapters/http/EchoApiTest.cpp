@@ -3,6 +3,7 @@
 #include "platform/application/Entitlements.h"
 #include "platform/adapters/json/JsonText.h"
 #include "test/platform/Fakes.h"
+#include "test/platform/ai_consent/FakeAiConsent.h"
 #include "test/products/journal/Fakes.h"
 #include "test/testing.h"
 #include "test/DrogonLoopback.h"
@@ -31,6 +32,7 @@ struct Harness {
   std::shared_ptr<AuthService> auth =
       std::make_shared<AuthService>(authRepo, email, *tokens, *clock, footprint, revocations, "https://windmill.works");
   std::shared_ptr<FakeEchoRepository> echoes = std::make_shared<FakeEchoRepository>();
+  EveryAccountOn consent;
   FakeSegmenter segmenter;
   FakeEmbedder embedder;
   FakeCurator curator;
@@ -42,7 +44,7 @@ struct Harness {
   std::shared_ptr<EchoApi> api;
 
   explicit Harness(std::string adminToken = "")
-      : sweep(std::make_shared<EchoSweep>(*echoes, segmenter, embedder, curator, *clock, SelectionRules{},
+      : sweep(std::make_shared<EchoSweep>(*echoes, consent, segmenter, embedder, curator, *clock, SelectionRules{},
                                           SweepBudget{})),
         explainer(std::make_shared<EchoExplainer>(*echoes, segmenter, embedder, curator,
                                                   pages)),

@@ -177,9 +177,10 @@ std::optional<TextAnswer> put(const std::string& url, const std::string& pass, c
 
 }
 
-AiServiceClient::AiServiceClient(std::string url, std::shared_ptr<const AiPasses> passes, Clock& clock,
-                                 FailureReporter& reporter)
-    : url_(std::move(url)), passes_(std::move(passes)), clock_(clock), unreachable_(reporter, "ai_service.unreachable") {
+AiServiceClient::AiServiceClient(std::string url, std::shared_ptr<const AiPasses> passes,
+                                 std::shared_ptr<AiConsentRepository> consent, Clock& clock, FailureReporter& reporter)
+    : url_(std::move(url)), passes_(std::move(passes)), consent_(std::move(consent)), clock_(clock),
+      unreachable_(reporter, "ai_service.unreachable") {
   if (!url_.starts_with("http://") && !url_.starts_with("https://")) throw std::invalid_argument("AI_SERVICE_URL must be http(s)");
   while (!url_.empty() && url_.back() == '/') url_.pop_back();
 }
@@ -203,6 +204,10 @@ std::string AiServiceClient::signedPass(const UserId& account) {
 }
 
 TextAnswer AiServiceClient::ask(const UserId& account, const TextQuestion& question) {
+  const std::optional<FeatureAnswer> given = consent_->load(account).answer(question.feature);
+  if (!given) return TextAnswer{std::string(kFeatureUnasked), ""};
+  if (given->answer == AiAnswer::off) return TextAnswer{std::string(kFeatureOff), ""};
+
   const SteadyTime started = std::chrono::steady_clock::now();
   const SteadyTime deadline = started + std::chrono::seconds(kDeadlineSeconds);
   const std::string label{aiFeatureName(question.feature)};

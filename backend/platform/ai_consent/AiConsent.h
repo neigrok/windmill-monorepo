@@ -1,42 +1,43 @@
 #pragma once
 
+#include "platform/domain/Auth.h"
 #include "platform/domain/Ids.h"
 
 #include <array>
-#include <cstdint>
 #include <map>
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace wm {
 
-// The features a person is asked about before one of them uses an AI service for them (docs/design/ios/ai-consent.md,
-// "The answers"). Each is also the AI service's reporting label for a call made for it (ai-service.md §6.2).
+// What a person is asked about before it uses an AI service (docs/design/ios/ai-consent.md); its name labels the call.
 enum class AiFeature { coach, talk, echoes };
 
-inline constexpr std::array<AiFeature, 3> kAiFeatures{AiFeature::coach, AiFeature::talk, AiFeature::echoes};
+inline constexpr std::array kAiFeatures{AiFeature::coach, AiFeature::talk, AiFeature::echoes};
 
 std::string_view aiFeatureName(AiFeature feature);
 std::optional<AiFeature> parseAiFeature(std::string_view name);
 
-// A person's answer to one feature's ask. Unasked is no answer at all, so it is no value of this.
+// Unasked is no answer at all, so it is no value of this.
 enum class AiAnswer { on, off };
+
+inline constexpr std::array kAiAnswers{AiAnswer::on, AiAnswer::off};
 
 std::string_view aiAnswerName(AiAnswer answer);
 std::optional<AiAnswer> parseAiAnswer(std::string_view name);
 
-// One answer and when the person gave it, in epoch milliseconds of the clock that took it.
 struct FeatureAnswer {
   AiAnswer answer;
-  std::uint64_t answeredAtMs;
+  UnixMs answeredAtMs;
 };
 
-// An account's answers. A feature it holds no answer for is unasked, and an unasked feature is not on.
+// An account's answers; a feature it holds no answer for is unasked, and an unasked feature is not on.
 class AiConsent {
 public:
-  // How far past the server's clock an answer may say it was given; one said later is taken as given now.
-  static constexpr std::uint64_t kAnsweredAheadMs = 5 * 60 * 1000;
+  // An answer said to be given further ahead of the server's clock than this counts as given now.
+  static constexpr UnixMs kAnsweredAheadMs = 5 * 60 * 1000;
 
   AiConsent() = default;
   explicit AiConsent(std::map<AiFeature, FeatureAnswer> answers) : answers_(std::move(answers)) {}
@@ -44,28 +45,30 @@ public:
   std::optional<FeatureAnswer> answer(AiFeature feature) const;
   bool isOn(AiFeature feature) const;
 
-  // The answer `given` leaves standing for `feature` at the server's `nowMs`, or none when it changes nothing. The last
-  // answer given wins, an unasked feature takes any, and one said to be given past kAnsweredAheadMs ahead of `nowMs`
-  // counts as given at `nowMs`, so a device clock far ahead cannot hold an answer above every later one.
-  std::optional<FeatureAnswer> replacement(AiFeature feature, FeatureAnswer given, std::uint64_t nowMs) const;
+  // The answer `given` leaves standing at the server's `nowMs`, or none when an answer given no earlier stands.
+  std::optional<FeatureAnswer> replacement(AiFeature feature, FeatureAnswer given, UnixMs nowMs) const;
+
+  // Whether storing `replacement` over these answers turns `feature` on.
+  bool turnsOn(AiFeature feature, const FeatureAnswer& replacement) const;
 
 private:
   std::map<AiFeature, FeatureAnswer> answers_;
 };
 
-// Where an account's answers are kept: a row per answered feature, removed with the account.
+// The table `ai_consent`: a row per answered feature, stamped with the server's time it was stored.
 struct AiConsentRepository {
   virtual ~AiConsentRepository() = default;
   virtual AiConsent load(const UserId& account) = 0;
-  // Stores `answer` for `feature` unless an answer given no earlier already stands, which a racing write may have put
-  // there since the caller loaded: then nothing is written and the answer is false.
-  virtual bool save(const UserId& account, AiFeature feature, const FeatureAnswer& answer) = 0;
+  // False when an answer given no earlier already stands, which a racing write may have stored since the load.
+  virtual bool save(const UserId& account, AiFeature feature, const FeatureAnswer& answer, UnixMs storedAtMs) = 0;
+  // The accounts whose answer for `feature` is on and was stored at `sinceMs` or later.
+  virtual std::vector<UserId> turnedOnSince(AiFeature feature, UnixMs sinceMs) = 0;
 };
 
-// Told when an account turns a feature on, so the work that waited on its answer can start. Returns at once.
+// Told when an account turns on the one feature it watches; returns at once.
 struct AiConsentWatcher {
   virtual ~AiConsentWatcher() = default;
-  virtual void turnedOn(const UserId& account, AiFeature feature) = 0;
+  virtual void turnedOn(const UserId& account) = 0;
 };
 
 }

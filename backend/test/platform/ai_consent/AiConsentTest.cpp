@@ -52,3 +52,15 @@ TEST(an_answer_said_given_more_than_five_minutes_ahead_counts_as_given_now) {
 
   CHECK_EQ(replacements, std::string("on@1300000 on@1000000 none off@1000001"));
 }
+
+TEST(only_an_on_stored_over_an_answer_not_on_turns_a_feature_on) {
+  const AiConsent consent{{{AiFeature::coach, FeatureAnswer{AiAnswer::on, 1'000}},
+                           {AiFeature::talk, FeatureAnswer{AiAnswer::off, 1'000}}}};
+
+  const std::string turnsOn = std::to_string(consent.turnsOn(AiFeature::echoes, {AiAnswer::on, 2'000})) +
+                              std::to_string(consent.turnsOn(AiFeature::talk, {AiAnswer::on, 2'000})) +
+                              std::to_string(consent.turnsOn(AiFeature::coach, {AiAnswer::on, 2'000})) +
+                              std::to_string(consent.turnsOn(AiFeature::echoes, {AiAnswer::off, 2'000}));
+
+  CHECK_EQ(turnsOn, std::string("1100"));
+}

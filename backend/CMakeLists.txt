@@ -63,7 +63,6 @@ add_library(windmill_platform
   platform/ai_passes/AiPassApi.cpp
   platform/ai_service/AiGrantsClient.cpp
   platform/ai_service/AiServiceClient.cpp
-  platform/ai_service/ConsentedAiText.cpp
   platform/ai_installations/AiInstallations.cpp
   platform/ai_installations/PgAiInstallations.cpp
   platform/ai_installations/AiInstallationApi.cpp
@@ -255,6 +254,7 @@ add_executable(windmill_domain_tests
   test/main.cpp
   test/platform/domain/IdsTest.cpp
   test/platform/ai_consent/AiConsentTest.cpp
+  test/platform/ai_consent/AnswerAiFeatureTest.cpp
   test/platform/domain/NfcTest.cpp
   test/platform/domain/sync/JcsTest.cpp
   test/platform/domain/sync/DigestTest.cpp

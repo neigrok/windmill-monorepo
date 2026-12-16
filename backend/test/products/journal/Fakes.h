@@ -636,7 +636,6 @@ public:
   // A SETTLED pass advances the page's stamps and records the whole pipeline; a failure that will clear on its own writes the error, bumps the attempt, and leaves both stamps, so the page stays owed. It still keeps the versions of the steps that finished, and an empty one keeps what an earlier pass earned instead of clearing it — the same upsert the SQL does, so a test cannot prove here what production would not do.
   void recordCuration(const UserId& user, const LocalDate& day,
                       const CurationOutcome& outcome) override {
-    if (outcome.status == CurationStatus::withheld) throw std::logic_error("a withheld page is recorded nowhere");
     outcomes.push_back(outcome);
     StoredCuration& row = curations[pageKey(user, day)];
     row.status = outcome.status;

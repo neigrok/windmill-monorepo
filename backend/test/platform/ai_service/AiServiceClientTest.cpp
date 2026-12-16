@@ -1,6 +1,7 @@
 #include "platform/ai_service/AiServiceClient.h"
 
 #include "platform/adapters/json/JsonText.h"
+#include "test/platform/ai_consent/FakeAiConsent.h"
 #include "test/testing.h"
 
 #include <arpa/inet.h>
@@ -213,7 +214,7 @@ TEST(the_client_puts_the_question_as_the_door_reads_it_and_takes_the_answer_the_
   Reports reports;
   PlayedService service{{stream(everyTextEvent())}};
   StillClock clock;
-  AiServiceClient client{service.url(), signer(), clock, reports};
+  AiServiceClient client{service.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports};
 
   const TextAnswer answer = client.ask(UserId{"account-vector"}, question());
 
@@ -234,6 +235,29 @@ TEST(the_client_puts_the_question_as_the_door_reads_it_and_takes_the_answer_the_
   CHECK(fieldsTheDoorReads(parse(requests[0].body), fixtures()["textRequest"]));
 }
 
+TEST(the_client_asks_the_service_nothing_for_an_account_whose_answer_for_the_feature_is_not_on) {
+  Reports reports;
+  PlayedService service{{stream(everyTextEvent())}};
+  StillClock clock;
+  auto consent = std::make_shared<fake::FakeAiConsent>();
+  consent->answer(UserId{"account-off"}, AiFeature::echoes, AiAnswer::off);
+  consent->answer(UserId{"account-talk"}, AiFeature::talk, AiAnswer::on);
+  consent->answer(UserId{"account-on"}, AiFeature::echoes, AiAnswer::on);
+  AiServiceClient client{service.url(), signer(), consent, clock, reports};
+
+  const TextAnswer unasked = client.ask(UserId{"account-unasked"}, question());
+  const TextAnswer off = client.ask(UserId{"account-off"}, question());
+  const TextAnswer anotherFeatureOn = client.ask(UserId{"account-talk"}, question());
+  const TextAnswer on = client.ask(UserId{"account-on"}, question());
+
+  const std::string ends = unasked.code + " " + off.code + " " + anotherFeatureOn.code + " " + on.code;
+  CHECK_EQ(ends, std::string("feature_unasked feature_off feature_unasked completed"));
+
+  std::vector<std::string> passes;
+  for (const PlayedService::Request& request : service.requests()) passes.push_back(line(request.head, "Authorization"));
+  CHECK_EQ(passes, std::vector<std::string>{"Bearer " + signer()->serverPass(UserId{"account-on"}, clock.now)});
+}
+
 TEST(every_end_the_door_gives_a_text_call_is_read_as_its_stop_or_its_code) {
   Reports reports;
   const Json::Value wire = fixtures();
@@ -241,7 +265,7 @@ TEST(every_end_the_door_gives_a_text_call_is_read_as_its_stop_or_its_code) {
   for (const std::string& name : wire["textTerminals"].getMemberNames()) {
     PlayedService service{{stream(event(wire["textEvents"][0], 1) + event(wire["textTerminals"][name], 2))}};
     StillClock clock;
-    const TextAnswer answer = AiServiceClient{service.url(), signer(), clock, reports}.ask(UserId{"account-vector"}, question());
+    const TextAnswer answer = AiServiceClient{service.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports}.ask(UserId{"account-vector"}, question());
     read += name + " " + answer.code + " " + answer.text + "\n";
   }
   for (const auto& [name, events] : std::vector<std::pair<std::string, std::string>>{
@@ -252,7 +276,7 @@ TEST(every_end_the_door_gives_a_text_call_is_read_as_its_stop_or_its_code) {
            {"failed_with_a_sentence", "event: failed\ndata: {\"code\":\"Not A Code\"}\n\n"}}) {
     PlayedService service{{stream(events)}};
     StillClock clock;
-    const TextAnswer answer = AiServiceClient{service.url(), signer(), clock, reports}.ask(UserId{"account-vector"}, question());
+    const TextAnswer answer = AiServiceClient{service.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports}.ask(UserId{"account-vector"}, question());
     read += name + " " + answer.code + " " + answer.text + "\n";
   }
 
@@ -288,13 +312,13 @@ TEST(every_refusal_before_the_stream_is_read_by_its_code_whatever_its_status) {
     if (body["code"].asString() == "pass_expired") continue;
     PlayedService service{{refusal(status, dump(body))}};
     StillClock clock;
-    const TextAnswer answer = AiServiceClient{service.url(), signer(), clock, reports}.ask(UserId{"account-vector"}, question());
+    const TextAnswer answer = AiServiceClient{service.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports}.ask(UserId{"account-vector"}, question());
     read += std::to_string(status) + " " + answer.code + " asked " + std::to_string(service.requests().size()) + "\n";
     expected += std::to_string(status) + " " + body["code"].asString() + " asked 1\n";
   }
   PlayedService unreadable{{refusal(502, "<html>bad gateway</html>")}};
   StillClock clock;
-  read += "502 " + AiServiceClient{unreadable.url(), signer(), clock, reports}.ask(UserId{"account-vector"}, question()).code + "\n";
+  read += "502 " + AiServiceClient{unreadable.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports}.ask(UserId{"account-vector"}, question()).code + "\n";
   expected += "502 unreadable\n";
 
   CHECK_EQ(read, expected);
@@ -311,7 +335,7 @@ TEST(an_expired_pass_is_signed_again_and_the_call_asked_once_more) {
   const std::string expired = refusal(401, R"({"code":"pass_expired","allowance":null})");
   SteppingClock clock;
   PlayedService renewed{{expired, stream(everyTextEvent())}};
-  AiServiceClient client{renewed.url(), signer(), clock, reports};
+  AiServiceClient client{renewed.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports};
 
   const TextAnswer answer = client.ask(UserId{"account-vector"}, question());
 
@@ -324,7 +348,7 @@ TEST(an_expired_pass_is_signed_again_and_the_call_asked_once_more) {
   CHECK_EQ(asked[0].body, asked[1].body);
 
   PlayedService stillExpired{{expired, expired}};
-  AiServiceClient again{stillExpired.url(), signer(), clock, reports};
+  AiServiceClient again{stillExpired.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports};
   CHECK_EQ(again.ask(UserId{"account-vector"}, question()).code, std::string("pass_expired"));
   CHECK_EQ(stillExpired.requests().size(), std::size_t{2});
 }
@@ -336,7 +360,8 @@ TEST(a_stream_that_breaks_before_its_end_is_asked_once_more_under_the_same_call_
   StillClock clock;
   PlayedService recovered{{broken, stream(everyTextEvent())}};
 
-  const TextAnswer answer = AiServiceClient{recovered.url(), signer(), clock, reports}.ask(UserId{"account-vector"}, question());
+  AiServiceClient client{recovered.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports};
+  const TextAnswer answer = client.ask(UserId{"account-vector"}, question());
 
   CHECK_EQ(answer.code, std::string("completed"));
   CHECK_EQ(answer.text, std::string("Hello"));
@@ -346,8 +371,8 @@ TEST(a_stream_that_breaks_before_its_end_is_asked_once_more_under_the_same_call_
   CHECK_EQ(asked[0].body, asked[1].body);
 
   PlayedService brokenTwice{{broken, broken}};
-  CHECK_EQ(AiServiceClient(brokenTwice.url(), signer(), clock, reports).ask(UserId{"account-vector"}, question()).code,
-           std::string("unreachable"));
+  AiServiceClient again{brokenTwice.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports};
+  CHECK_EQ(again.ask(UserId{"account-vector"}, question()).code, std::string("unreachable"));
   CHECK_EQ(brokenTwice.requests().size(), std::size_t{2});
 }
 
@@ -361,7 +386,7 @@ TEST(a_call_the_service_no_longer_holds_when_asked_again_ends_with_its_word_and_
   for (const auto& [status, code] : std::vector<std::pair<int, std::string>>{{410, "result_gone"}, {404, "call_unknown"}}) {
     StillClock clock;
     PlayedService service{{broken, refusal(status, R"({"code":")" + code + R"(","allowance":null})"), stream(everyTextEvent())}};
-    AiServiceClient client{service.url(), signer(), clock, reports};
+    AiServiceClient client{service.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports};
 
     const TextAnswer gone = client.ask(UserId{"account-vector"}, question());
     const TextAnswer next = client.ask(UserId{"account-vector"}, question());
@@ -392,7 +417,8 @@ TEST(a_service_nobody_answers_for_is_unreachable) {
     ::close(listener);
   }
   StillClock clock;
-  AiServiceClient client{"http://127.0.0.1:" + std::to_string(port), signer(), clock, reports};
+  AiServiceClient client{"http://127.0.0.1:" + std::to_string(port), signer(), std::make_shared<fake::EveryAccountOn>(),
+                         clock, reports};
 
   CHECK_EQ(client.ask(UserId{"account-vector"}, question()).code, std::string("unreachable"));
   CHECK(reports.told.empty());
@@ -406,7 +432,7 @@ TEST(a_service_that_stays_unanswering_is_reported_and_a_blip_is_not) {
   const std::string broken = stream(event(wire["textEvents"][0], 1));
   StillClock clock;
   PlayedService service{{broken, broken, broken, broken, broken, broken, stream(everyTextEvent()), broken, broken}};
-  AiServiceClient client{service.url(), signer(), clock, reports};
+  AiServiceClient client{service.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports};
   const std::uint64_t first = clock.now;
   std::string seen;
   for (const std::uint64_t at : {first, first + AiServiceClient::kUnansweredReportMs - 1,
@@ -431,7 +457,7 @@ TEST(an_accounts_pass_is_kept_for_half_its_lifetime_and_no_longer) {
   Reports reports;
   StillClock clock;
   PlayedService service{{stream(everyTextEvent()), stream(everyTextEvent()), stream(everyTextEvent())}};
-  AiServiceClient client{service.url(), signer(), clock, reports};
+  AiServiceClient client{service.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports};
   const std::uint64_t first = clock.now;
 
   client.ask(UserId{"account-vector"}, question());
@@ -473,7 +499,7 @@ TEST(every_call_logs_one_line_of_bounded_words_and_nothing_it_carried) {
   };
   StillClock clock;
   PlayedService service{{stream(everyTextEvent()), refusal(429, R"({"code":"background_exhausted","allowance":null})")}};
-  AiServiceClient client{service.url(), signer(), clock, reports};
+  AiServiceClient client{service.url(), signer(), std::make_shared<fake::EveryAccountOn>(), clock, reports};
   std::string text;
   {
     Logged logged;
