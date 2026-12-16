@@ -17,9 +17,11 @@ struct AiServicesAskSheet: View {
           Text(ask.feature.question).font(.title.bold()).foregroundStyle(ShellPalette.ink)
             .accessibilityAddTraits(.isHeader).accessibilityIdentifier("ai-consent-title")
           Text("It works with an AI service we use. Everything else works without it.")
-            .font(.body).foregroundStyle(ShellPalette.inkDim)
+            .font(.body).foregroundStyle(ShellPalette.inkDim).fixedSize(horizontal: false, vertical: true)
         }
-        .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: RoomSpace.panel, leading: RoomSpace.small, bottom: 0, trailing: RoomSpace.small))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: RoomSpace.related, bottom: RoomSpace.related, trailing: RoomSpace.related))
       }
 
       Section {
@@ -29,7 +31,7 @@ struct AiServicesAskSheet: View {
       }
       .listRowBackground(ShellPalette.card)
     }
-    .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(ShellPalette.canvas)
+    .listStyle(.insetGrouped).listSectionSpacing(.compact).scrollContentBackground(.hidden).background(ShellPalette.canvas)
     .reachBand { answers }
     .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { _, height in
       fitted = height
