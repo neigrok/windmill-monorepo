@@ -1,6 +1,7 @@
 #include "products/probe/adapters/postgres/PgProbe.h"
 
 #include "platform/adapters/postgres/PgSyncStore.h"
+#include "platform/domain/sync/Jcs.h"
 
 #include <map>
 #include <stdexcept>
@@ -37,6 +38,24 @@ TableMap tableOf(const std::string& type) {
   if (table == tables.end()) throw std::logic_error("the probe stores no table for the type " + type);
   return table->second;
 }
+
+// A superseded memo head keeps the metadata its replacement archived it with beside it (§6.4).
+class PgProbeMarks final : public sync::PgTableType {
+public:
+  using PgTableType::PgTableType;
+
+  void apply(sync::SyncTxn& txn, const sync::ScopeKey& scope, const std::vector<sync::RowWrite>& writes) override {
+    PgTableType::apply(txn, scope, writes);
+    for (const sync::RowWrite& write : writes) {
+      for (const sync::TextRevision& revision : write.revisions) {
+        if (revision.metadata.empty()) continue;
+        sync::sqlOf(txn).exec("update probe_marks_revisions set archive = $5 where scope_key = $1 and id = $2 and field = $3 and rev = $4",
+                              pqxx::params{scope.text(), sync::pgText(write.id.column()), revision.field, static_cast<std::int64_t>(revision.rev),
+                                           sync::jcs(revision.metadata)});
+      }
+    }
+  }
+};
 
 std::optional<std::string> lookUp(sync::SyncTxn& txn, const std::string& sql, const sync::ScopeKey& scope, const std::string& key) {
   const pqxx::result rows = sync::sqlOf(txn).exec(sql, pqxx::params{scope.text(), key});
@@ -77,7 +96,10 @@ void PgProbeReceipts::recordBranch(sync::SyncTxn& txn, const sync::ScopeKey& sco
 }
 
 PgProbe::PgProbe(const sync::Registry& registry) : product_(receipts_) {
-  for (const sync::TypeDef& type : registry.types()) tables_.push_back(std::make_unique<sync::PgTableType>(type, tableOf(type.name)));
+  for (const sync::TypeDef& type : registry.types()) {
+    if (type.name == "mark") tables_.push_back(std::make_unique<PgProbeMarks>(type, tableOf(type.name)));
+    else tables_.push_back(std::make_unique<sync::PgTableType>(type, tableOf(type.name)));
+  }
 }
 
 void PgProbe::bindTo(sync::SyncCatalog& catalog) {

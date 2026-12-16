@@ -22,7 +22,6 @@ Json::Value comparable(const std::optional<Row>& row) {
     for (const auto& [name, text] : row->x) {
       texts[name]["text"] = text.text;
       texts[name]["merged"] = text.merged;
-      texts[name]["pending"] = text.rev == 0;
     }
   }
   if (!row->v.empty()) {
@@ -94,7 +93,7 @@ bool Change::changed() const {
 Row Change::storedAt(Seq seq, Ms serverNow) const {
   Row row = after;
   for (auto& [name, text] : row.x) {
-    if (text.rev == 0) text.rev = seq;
+    if (!text.rev) text.rev = seq;
   }
   row.seq = seq;
   row.rc = typed ? typed->rc : serverNow;
@@ -234,7 +233,7 @@ std::set<RevisionWanted> ChangeSet::revisionsWanted() const {
   for (const Queued& queued : queued_) {
     for (const auto& [name, write] : queued.delta.x) {
       if (write.replacement || !write.base.rev) continue;
-      Seq headRev = 0;
+      std::optional<Seq> headRev = 0;
       if (queued.locked.stored) {
         if (const auto head = queued.locked.stored->x.find(name); head != queued.locked.stored->x.end()) headRev = head->second.rev;
       }
@@ -266,14 +265,15 @@ void ChangeSet::join(const std::map<RevisionWanted, std::optional<std::string>>&
       const FieldDef& field = *queued.type->field(name);
       const auto stored = before ? before->x.find(name) : after.x.end();
       const TextVal head = before && stored != before->x.end() ? stored->second : TextVal{};
+      const Seq committedRev = head.rev.value_or(0);
       std::optional<std::string> revision;
       if (const auto loaded = revisions.find(RevisionWanted{key, name, write.base.rev.value_or(0)}); loaded != revisions.end()) revision = loaded->second;
       if (write.replacement) {
         if (queued.source != Source::command && queued.source != Source::check) throw std::logic_error("internal text replacement from a wire delta");
         if (static_cast<std::int64_t>(lengthIn(field.bounds->unit, write.text)) > *field.bounds->max) throw Refusal(code::tooLarge);
-        after.x[name] = TextVal{write.text, 0, false};
-        if (head.rev > 0 && (!write.archiveNonempty || !head.text.empty()))
-          superseded.push_back(TextRevision{name, head.rev, head.text, write.archive});
+        after.x[name] = TextVal{write.text, std::nullopt, false};
+        if (committedRev > 0 && (!write.archiveNonempty || !head.text.empty()))
+          superseded.push_back(TextRevision{name, committedRev, head.text, write.archive});
         continue;
       }
       const std::optional<TextMerge> merge = mergeText(head.text, head.rev, write.base, write.text, revision, limits_.mergeWorkCells);
@@ -281,8 +281,8 @@ void ChangeSet::join(const std::map<RevisionWanted, std::optional<std::string>>&
       if (static_cast<std::int64_t>(lengthIn(field.bounds->unit, merge->text)) > *field.bounds->max) throw Refusal(code::tooLarge);
       const bool merged = mergedFlag(head.merged, head.text, *merge);
       if (merge->text == head.text && merged == head.merged) continue;
-      after.x[name] = TextVal{merge->text, 0, merged};
-      if (head.rev > 0) superseded.push_back(TextRevision{name, head.rev, head.text});
+      after.x[name] = TextVal{merge->text, std::nullopt, merged};
+      if (committedRev > 0) superseded.push_back(TextRevision{name, committedRev, head.text});
     }
     const LatticeRecord joined = after.lattice;
     if (!after.alive() && !queued.type->revivable) {

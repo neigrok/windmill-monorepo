@@ -319,14 +319,13 @@ public:
     state["revisions"] = Json::Value(Json::objectValue);
     for (const auto& [key, text] : db.revisions) {
       const auto& [ref, field, rev] = key;
-      Json::Value revision(Json::objectValue);
+      const auto metadata = db.revisionMetadata.find(key);
+      Json::Value revision = metadata == db.revisionMetadata.end() ? Json::Value(Json::objectValue) : metadata->second;
       revision["t"] = ref.t;
       revision["id"] = ref.id.json();
       revision["field"] = field;
       revision["rev"] = Json::UInt64(rev);
       revision["text"] = text;
-      if (const auto metadata = db.revisionMetadata.find(key); metadata != db.revisionMetadata.end())
-        for (const auto& field : metadata->second.getMemberNames()) revision[field] = metadata->second[field];
       state["revisions"][aliasKey(ref.scope)].append(revision);
     }
     state["replicas"] = Json::Value(Json::objectValue);

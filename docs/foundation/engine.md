@@ -1643,7 +1643,9 @@ decides whether to archive the outgoing head, including when the text is equal. 
 and §6.1 step 9's record bound still apply. All other text writes follow the algorithm below.
 
 A text delta is `{text, base}`, where `base` is `{rev}` (a head revision of the field) or `{text}`.
-Let `head` be the stored text.
+Let `head` be the stored text. A head this admission wrote has no rev until §6.1 step 13 numbers
+it, so no base names it and nothing archives it. The head it replaced, if committed, is the one
+archived, at step 13, so until then its rev names nothing either.
 
 1. **Base.**
    - `{rev}` equal to the field's rev → `head`.

@@ -26,7 +26,7 @@ struct TableMap {
 // The common product store: one table, one row per record, with §2.2's envelope derived from the TypeDef
 // (born, life, life_stamp, <field>_stamp, <field>_rev and <field>_merged where the type has them). A type
 // that does not fit one table implements TypeStore itself.
-class PgTableType final : public TypeStore {
+class PgTableType : public TypeStore {
 public:
   // Throws std::logic_error unless the map names exactly the type's fields, so a registry edit that the
   // table does not follow fails boot.

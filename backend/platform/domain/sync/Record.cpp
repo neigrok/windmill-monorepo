@@ -98,7 +98,7 @@ Json::Value LatticeRecord::toJson() const {
 Json::Value TextVal::toJson() const {
   Json::Value wire(Json::objectValue);
   wire["text"] = text;
-  wire["rev"] = Json::UInt64(rev);
+  wire["rev"] = rev ? Json::Value(Json::UInt64(*rev)) : Json::Value(Json::nullValue);
   wire["merged"] = merged;
   return wire;
 }

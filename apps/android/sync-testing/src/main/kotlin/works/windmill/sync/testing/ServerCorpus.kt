@@ -58,7 +58,7 @@ object ServerCorpus {
             "text/diff3.json" to { input -> TextMerge.diff3(input.member("base").str(), input.member("head").str(), input.member("mine").str()).let { Json.objectOf("text" to Json.of(it.text), "conflict" to Json.of(it.conflict)) } },
             "text/merge.json" to { input ->
                 try {
-                    val merged = TextMerge.merge(TextState(input.member("stored")), TextBase.fromJson(input.member("base")), input.member("mine").str()) { rev -> input.member("revisions").arr().firstOrNull { it.member("rev").long() == rev }?.member("text")?.str() }
+                    val merged = TextMerge.merge(TextHead(TextState(input.member("stored"))), TextBase.fromJson(input.member("base")), input.member("mine").str()) { rev -> input.member("revisions").arr().firstOrNull { it.member("rev").long() == rev }?.member("text")?.str() }
                     Json.objectOf("text" to Json.of(merged.text), "conflict" to Json.of(merged.conflict), "merged" to Json.of(merged.merged), "baseText" to Json.of(merged.baseText))
                 } catch (refusal: Refusal) { Json.objectOf("refuse" to Json.of(refusal.code)) }
             },

@@ -339,12 +339,16 @@ public:
       else db.rows.erase(ref);
       for (const TextRevision& revision : write.revisions) {
         db.revisions.insert_or_assign({ref, revision.field, revision.rev}, revision.text);
+        if (!revision.metadata.empty()) db.revisionMetadata.insert_or_assign({ref, revision.field, revision.rev}, revision.metadata);
         std::vector<Seq> kept;
         for (const auto& [key, text] : db.revisions) {
           if (std::get<0>(key) == ref && std::get<1>(key) == revision.field) kept.push_back(std::get<2>(key));
         }
         std::sort(kept.begin(), kept.end());
-        for (std::size_t i = 0; i + revisionsKept_ < kept.size(); ++i) db.revisions.erase({ref, revision.field, kept[i]});
+        for (std::size_t i = 0; i + revisionsKept_ < kept.size(); ++i) {
+          db.revisions.erase({ref, revision.field, kept[i]});
+          db.revisionMetadata.erase({ref, revision.field, kept[i]});
+        }
       }
     }
   }
@@ -389,9 +393,9 @@ public:
 
   void purge(SyncTxn& txn, const ScopeKey& scope) override {
     std::erase_if(dbOf(txn).rows, [&](const auto& entry) { return entry.first.scope == scope && entry.first.t == type_.name; });
-    std::erase_if(dbOf(txn).revisions, [&](const auto& entry) {
-      return std::get<0>(entry.first).scope == scope && std::get<0>(entry.first).t == type_.name;
-    });
+    const auto purged = [&](const auto& entry) { return std::get<0>(entry.first).scope == scope && std::get<0>(entry.first).t == type_.name; };
+    std::erase_if(dbOf(txn).revisions, purged);
+    std::erase_if(dbOf(txn).revisionMetadata, purged);
   }
 
 private:

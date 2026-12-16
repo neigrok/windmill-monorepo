@@ -145,7 +145,7 @@ enum ServerHandlers {
   }
 
   static func textMerge(_ input: JSON) throws -> JSON {
-    let stored = try TextState(json: input.member("stored"))
+    let stored = TextHead(try TextState(json: input.member("stored")))
     let base = try TextBase(json: input.member("base"))
     let mine = try input.member("mine").asString()
     let revisions = try input.member("revisions").asArray().map { (try $0.member("rev").asInteger(), try $0.member("text").asString()) }
