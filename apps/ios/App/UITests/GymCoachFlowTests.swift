@@ -111,6 +111,32 @@ import XCTest
     XCTAssertTrue(app.navigationBars[previousTitle].waitForNonExistence(timeout: 5))
   }
 
+  // Coach not yet turned on (ai-consent.md): Send asks first; Not now keeps the question in the field, unsent, and after
+  // Turn on the same question goes with no second press.
+  func testSendAsksToTurnCoachOnAndTurnOnSendsTheQuestion() {
+    let app = launch(arguments: ["-ai-services-unasked", "coach"])
+    let field = app.descendants(matching: .any)["coach-question"]
+    let send = app.buttons["coach-send"]
+    let title = app.staticTexts["ai-consent-title"]
+    XCTAssertTrue(field.waitForExistence(timeout: 15))
+    field.tap(); field.typeText("Is Push A still doing anything?")
+    XCTAssertTrue(send.waitForExistence(timeout: 5)); send.tap()
+
+    XCTAssertTrue(title.waitForExistence(timeout: 10))
+    XCTAssertEqual(title.label, "Turn on Coach?")
+    XCTAssertEqual(app.buttons["ai-consent-refuse"].label, "Not now")
+    app.buttons["ai-consent-refuse"].tap()
+    XCTAssertTrue(title.waitForNonExistence(timeout: 10))
+    XCTAssertEqual(field.value as? String, "Is Push A still doing anything?")
+    XCTAssertFalse(app.descendants(matching: .any)["coach-proposal-header"].exists)
+
+    XCTAssertTrue(send.waitForExistence(timeout: 5)); send.tap()
+    XCTAssertTrue(title.waitForExistence(timeout: 10))
+    app.buttons["ai-consent-turn-on"].tap()
+    XCTAssertTrue(title.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(app.descendants(matching: .any)["coach-proposal-header"].waitForExistence(timeout: 15))
+  }
+
   // Signed in: a question gets an answer with a proposal; What Coach read lists the workout it read, which opens its
   // detail; the disclosure reveals every change, Apply applies them, and History keeps the conversation, which reopens.
   func testAskReadReceiptApplyAndHistory() {

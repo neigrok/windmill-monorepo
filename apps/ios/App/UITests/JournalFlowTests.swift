@@ -32,6 +32,31 @@ import XCTest
     XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "journal-day-")).count, 0)
   }
 
+  // Echoes unasked (ai-consent.md): the journal asks first, blocking, and a swipe down does not put the ask away; Leave off
+  // opens the journal, and a launch after does not ask again.
+  func testTheJournalAsksAboutEchoesOnceAndLeaveOffOpensIt() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "05-journal-first-open", "-ai-services-unasked", "echoes"]
+    app.launch()
+    let title = app.staticTexts["ai-consent-title"]
+    let refuse = app.buttons["ai-consent-refuse"]
+    XCTAssertTrue(title.waitForExistence(timeout: 30))
+    XCTAssertEqual(title.label, "Turn on echoes?")
+    XCTAssertEqual(refuse.label, "Leave off")
+    XCTAssertTrue(app.buttons["ai-consent-turn-on"].exists && app.links["ai-services-privacy"].exists)
+
+    title.swipeDown(velocity: .fast)
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    refuse.tap()
+    XCTAssertTrue(title.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 10))
+
+    app.terminate(); app.launchArguments.append("-restore-board"); app.launch()
+    XCTAssertTrue(app.textViews["journal-editor"].waitForExistence(timeout: 30))
+    XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["ai-consent-title"].exists)
+  }
+
   // A page written signed out is kept by an email sign-in, backed up, signed out, and comes back with the same account.
   func testAnonymousKeepEmailBackupAndSignOutReturn() {
     let app = XCUIApplication()
