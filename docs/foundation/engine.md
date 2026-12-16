@@ -1371,8 +1371,8 @@ MCP tools, REST writes and server-internal commands call
 `admit(server(A, requestId?), intent)`.
 
 - **With a `requestId`,** dedupe is per tool call, with `digest = sha256(jcs({tool, args}))`. A
-  `requestId` is a non-empty string holding neither `#` nor U+0000; any other → `invalid`, and
-  nothing is stored.
+  `requestId` is a non-empty string of at most `REQUEST_ID_MAX_BYTES` bytes of UTF-8 holding neither
+  `#` nor U+0000; any other → `invalid` before any lock or statement, and nothing is stored.
   1. Every admit the call runs takes `pg_advisory_xact_lock(A, requestId)` (§6.1 step 3.3) and sets
      `started_at := now`. Before its first intent the call looks up `sync_requests(A, requestId)`
      under that lock, in the transaction of the first admit it runs, or of its final write (step 3)
@@ -3658,6 +3658,7 @@ product copy shows its generic refusal line.
 | `LIVE_FRAME_BYTES` / `LIVE_INLINE_BYTES` | 131 072 / 65 536 |
 | `KEEPALIVE_BYTES` | 65 536 |
 | `ACCOUNT_ID_BYTES` | 64, an account id's UTF-8 bytes (§9.1) |
+| `REQUEST_ID_MAX_BYTES` | 1 024, a `requestId`'s UTF-8 bytes (§6.3). With its part's longest `#k` it fits every key and index that holds it, far within PostgreSQL's 2 704-byte index entry. |
 | `MERGE_WORK_CELLS` | 4 194 304 (a `diff3` edit script; above it, one whole-text conflict, §6.11 step 2) |
 
 ---

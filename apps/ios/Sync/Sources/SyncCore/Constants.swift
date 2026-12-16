@@ -40,4 +40,5 @@ public enum Constants {
   public static let keepaliveBytes = 65_536
   public static let mergeWorkCells = 4_194_304
   public static let accountIdBytes = 64
+  public static let requestIdMaxBytes = 1024
 }

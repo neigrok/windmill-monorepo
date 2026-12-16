@@ -81,6 +81,14 @@ inline constexpr std::size_t kAccountIdBytes = 64;
 // character, '"' or '\') and no '/', which ends the account in a scope key.
 bool isAccountId(std::string_view id);
 
+// §9.7 REQUEST_ID_MAX_BYTES: the most UTF-8 bytes a requestId holds, so that with its part's `#k` it fits every key that
+// holds it.
+inline constexpr std::size_t kRequestIdMaxBytes = 1024;
+
+// §6.3: a requestId is 1 to REQUEST_ID_MAX_BYTES bytes holding no '#', which ends the call in its part's key
+// `<requestId>#k`, and no U+0000.
+bool isRequestId(std::string_view id);
+
 // Why a server refuses the registry version a request carries. A version that is not a JSON integer within the
 // safe-integer range is malformed (400); one below the server's minSchema must upgrade (426).
 enum class VersionRefusal { malformed, upgradeRequired };

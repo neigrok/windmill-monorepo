@@ -165,4 +165,5 @@ object Constants {
     const val KEEPALIVE_BYTES = 65_536
     const val MERGE_WORK_CELLS = 4_194_304
     const val ACCOUNT_ID_BYTES = 64
+    const val REQUEST_ID_MAX_BYTES = 1024
 }

@@ -42,6 +42,7 @@ export const CONSTANTS = Object.freeze({
   KEEPALIVE_BYTES: 65_536,
   MERGE_WORK_CELLS: 4_194_304,
   ACCOUNT_ID_BYTES: 64,
+  REQUEST_ID_MAX_BYTES: 1024,
 });
 
 export const COUNTER_LIMIT = 2 ** 32;

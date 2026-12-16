@@ -1,11 +1,11 @@
 // §6.3 server-origin calls, deduplicated per (account, requestId) by sha256(jcs({tool, args})); a
-// requestId is a non-empty string without `#` or U+0000, else the call is invalid. Each admit k stores
-// part k in its own transaction, and a run's first admit also holds the lookup and any lease takeover;
-// a stored part is replayed without writing, and a refused one, stored or new, ends the call. After
-// the last part the call writes its result, done, in a transaction of its own. `crashAfter: k` stops
-// right after part k, before that write even when k is the last; `transientAt: k` fails admit k
-// transiently, rolled back; `faultAt: k` faults admit k, which ends the call `refused internal`, stored
-// as done. Live events as push's.
+// requestId is a non-empty string of at most REQUEST_ID_MAX_BYTES bytes of UTF-8 without `#` or U+0000,
+// else the call is invalid. Each admit k stores part k in its own transaction, and a run's first admit
+// also holds the lookup and any lease takeover; a stored part is replayed without writing, and a refused
+// one, stored or new, ends the call. After the last part the call writes its result, done, in a
+// transaction of its own. `crashAfter: k` stops right after part k, before that write even when k is the
+// last; `transientAt: k` fails admit k transiently, rolled back; `faultAt: k` faults admit k, which ends
+// the call `refused internal`, stored as done. Live events as push's.
 
 import { createHash } from 'node:crypto';
 import { CONSTANTS } from '../core/constants.js';
@@ -42,7 +42,9 @@ export function serverCall({ state, registry, product, account, requestId, tool,
     return done(work, result);
   }
 
-  if (typeof requestId !== 'string' || requestId === '' || /[#\u0000]/.test(requestId)) return done(state, { s: 'refused', code: 'invalid' });
+  const invalid = typeof requestId !== 'string' || requestId === '' || Buffer.byteLength(requestId, 'utf8') > limits.REQUEST_ID_MAX_BYTES
+    || /[#\u0000]/.test(requestId);
+  if (invalid) return done(state, { s: 'refused', code: 'invalid' });
   const digest = callDigest(tool, args);
   if (!Object.hasOwn(work.requests, account)) setOwn(work.requests, account, {});
   const stored = ownValue(work.requests[account], requestId);
