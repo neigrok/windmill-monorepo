@@ -1,8 +1,8 @@
 # Turning on an AI feature — iOS
 
-Status: a proposal awaiting the owner, redrawn on 2026-12-16 after the owner's rulings of 2026-12-12, 2026-12-13
-and 2026-12-16, in the owner's "Turn on" wording. Nothing here is built. The web behaves the same way;
-[its file](../web/ai-consent.md) gives only what differs.
+Status: ✅ Ready for dev, approved by the owner on 2026-12-16, after the owner's rulings of 2026-12-12,
+2026-12-13 and 2026-12-16, in the owner's "Turn on" wording. Nothing here is built yet. The web behaves the same
+way; [its file](../web/ai-consent.md) gives only what differs.
 
 The boards are in [9 · Turning on an AI feature](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=688-8469)
 on the Shell file's iOS page. Each board is drawn Dark and Light.
@@ -137,8 +137,9 @@ acts, the words are plain, and nothing frightens.
   name the feature *Echoes*.
 - **The line holds the disclosure and the reassurance.** *It works with an AI service we use* says that a third
   party receives what the row lists, without naming it. *Everything else works without it* is true by rule 6 and
-  by [After the answer](#after-the-answer). It is the product's one first-person *we*: the service is Windmill's
-  choice, not the person's, so Windmill is the honest subject.
+  by [After the answer](#after-the-answer). It is the product's one first-person *we*, the exception
+  [Voice](../communication.md#voice) names: the service is Windmill's choice, not the person's, so Windmill is the
+  honest subject.
 - **The buttons.** *Turn on* repeats the title's verb. *Not now* records nothing. *Leave off* is the journal's
   clear, final refusal: it says what stays true, and asks nothing again.
 - **Settings is *AI services*:** the services the features use, with a switch each.
@@ -217,5 +218,4 @@ These are proposed for the build, with allowlisted labels only. The answer label
 
 ## Open questions
 
-- **Voice.** The line's *we* is the product's one first-person plural, while [Voice](../communication.md#voice)
-  keeps *we* for company copy. Should Voice name this exception? Recommended: **yes**.
+None. The owner approved the boards on 2026-12-16; Voice names the line's *we* as its one exception.

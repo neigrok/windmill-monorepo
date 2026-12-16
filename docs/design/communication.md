@@ -46,8 +46,9 @@ work, never "at cost".
 - **Voice**: encouraging and a little playful, but not jokey. Copy stays domain-neutral — it
   works for a room makeover, a fitness goal, or a product launch alike.
 - **Person**: second person ("your roadmap", "you unlock") in the product; first-person
-  plural ("we") only in about/company copy. First-person singular has one place: the founder
-  note, which [Channels](#channels) rules.
+  plural ("we") only in about/company copy. The product's one "we" is the AI consent ask's
+  "an AI service we use", because it names a service Windmill chose. First-person singular has
+  one place: the founder note, which [Channels](#channels) rules.
 - **Casing**: sentence case everywhere — headings, buttons, nav. No ALL-CAPS except tiny
   badge/eyebrow labels, which use small-caps-style letter-spacing instead of visual shouting.
 - **Emoji**: not used. The metaphor is carried by icons and glow, not emoji.

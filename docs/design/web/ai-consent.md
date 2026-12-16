@@ -1,7 +1,7 @@
 # Turning on an AI feature — Web
 
-Status: a proposal awaiting the owner, drawn on 2026-12-16 and redrawn the same day after the owner's answer that
-each ask names only the feature that asks, then in the owner's "Turn on" wording. Nothing here is built.
+Status: ✅ Ready for dev, approved by the owner on 2026-12-16. Drawn that day and redrawn after the owner's answer
+that each ask names only the feature that asks, then in the owner's "Turn on" wording. Nothing here is built yet.
 
 The web behaves as the iPhone does (owner ruling Q3, 2026-12-13). It shows the same ask at the same moments,
 with the same words, the same per-feature answers and the same three switches. There is no server-only gate.
@@ -119,4 +119,4 @@ The iPhone's three events, with the same labels: `ai_consent_shown`, `ai_consent
 
 ## Open questions
 
-Only [the iPhone's](../ios/ai-consent.md#open-questions), which the web shares.
+None.
