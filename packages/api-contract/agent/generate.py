@@ -310,6 +310,8 @@ def stories():
     s['service']['exchanges']=s['service']['exchanges'][:1]; e=s['expected']
     e['requests']=e['requests'][:1]; e['hostCalls']=e['hostCalls'][:-3]; e['marks']=e['marks'][:-2]; e['telemetry']=e['telemetry'][:-1]
     finish(s,'interrupted','First',abilities=1); out.append(s)
+    s=story('turned-off-before-first-round'); s['controls']=[{'at':'open:beforeCommit','action':'off'}]
+    opened(s); finish(s,'interrupted','',rounds=0,withdraw=True); out.append(s)
     return out
 
 if __name__ == '__main__':

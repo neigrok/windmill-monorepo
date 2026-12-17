@@ -65,7 +65,7 @@ class TurnRunner(private val host: ToolHost, private val ai: AiClient, private v
                     if (turn.seatChanged) return@withLease finish(turn, EndState.interrupted)
                     if (turn.wait.stopped) return@withLease finish(turn, EndState.stopped)
                     if (round == 1L && !ai.connected()) return@withLease finish(turn, EndState.interrupted, withdraw = true)
-                    if (!runtime.mayShare()) return@withLease finish(turn, EndState.interrupted)
+                    if (!runtime.mayShare()) return@withLease finish(turn, EndState.interrupted, withdraw = round == 1L)
                     val callId = runtime.newId()
                     mutations.withLock {
                         if (turn.done || turn.seatChanged) return@withLock
