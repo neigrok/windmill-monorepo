@@ -1,9 +1,7 @@
 import SwiftUI
 import WindmillPlatform
 
-// The ask before a feature first uses an AI service (Shell · iOS 36a–36d, `AI consent / Sheet`): the feature's question, the
-// line that says an AI service we use receives what its row lists, the row, the Privacy policy, and the two answers pinned in
-// reach. Kind=Ask (Coach, Talk) is put off by Not now or a swipe down; Kind=Blocking (Echoes) waits for Turn on or Leave off.
+// The ask before a feature first uses an AI service (Shell · iOS 36a–36d): question, line, row, policy and two answers in reach.
 struct AiServicesAskSheet: View {
   let ask: AiAsk
   let choose: (AiAskChoice) -> Void
@@ -60,7 +58,7 @@ struct AiServicesAskSheet: View {
 
 // The privacy policy's section that names each AI service and what it receives: no screen names a company.
 struct AiServicesPrivacyLink: View {
-  static let processors = URL(string: "https://windmill.works/privacy.html#processors")!
+  static let processors = URL(string: "https://windmill.works/privacy.html#processors") ?? PlanFormat.privacyURL
 
   var body: some View {
     Link(destination: Self.processors) {
@@ -132,13 +130,11 @@ extension AiAsk.Kind {
   }
 }
 
-// The ask over a view while `ask` stands, answered through `services`: a choice, or a swipe down for an ask that may be put
-// off, is told to `services` and then to `answered`, with the answer it gave, so the view's model can go on. The model clears
-// its ask in `answered`, which takes the sheet down.
+// The ask over a view while `ask` stands: a choice, or a swipe down of an ask that may be put off, goes to `services`, then `answered`.
 struct AiServicesAsking: ViewModifier {
   let ask: AiAsk?
   let services: AiServicesModel
-  let answered: (AiAsk, AiSwitch?) -> Void
+  let answered: (AiAsk, AiPosition?) -> Void
 
   func body(content: Content) -> some View {
     content.sheet(item: Binding(get: { ask }, set: { shown in
@@ -152,7 +148,7 @@ struct AiServicesAsking: ViewModifier {
 }
 
 extension View {
-  func aiServicesAsk(_ ask: AiAsk?, services: AiServicesModel, answered: @escaping (AiAsk, AiSwitch?) -> Void) -> some View {
+  func aiServicesAsk(_ ask: AiAsk?, services: AiServicesModel, answered: @escaping (AiAsk, AiPosition?) -> Void) -> some View {
     modifier(AiServicesAsking(ask: ask, services: services, answered: answered))
   }
 }

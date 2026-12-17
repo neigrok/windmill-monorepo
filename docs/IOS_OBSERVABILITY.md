@@ -265,6 +265,7 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Journal Talk, a press let go | `journal_talk_cancelled` | step: checking. A press the person let go with Stop or the lift of a hold while its check ran, before its take opened: it opens nothing and shows no band. A quick press has opened its take at the touch, so its Stop or lift is that take's end. A press the app's leaving, a change of seat or a driver let go tells nothing. Never a word or an account |
 | Journal Talk, the band | `journal_talk_band` | step: update (Update, to the App Store's page) or settings (Open Settings, to Windmill's page there); door: band. A band dismissed, swiped away or sent off by Write tells nothing: it changes nothing and is no step of a flow, and a press's answer is already told by its own event |
 | AI services, the ask | `ai_consent_shown`, `ai_consent_answered` | feature: coach, talk, echoes. `ai_consent_shown` as the ask's sheet comes up: Coach's at Send or a photo's send in the gym and the roadmap while Coach is not on, Talk's once a press while Talk is not on has lifted, the journal's blocking one whenever it opens while Echoes is unasked. `ai_consent_answered` answer: turn_on, not_now (Coach and Talk), dismissed (their sheet swiped down), leave_off (Echoes). [AI consent](design/ios/ai-consent.md). Never the question waiting in the field |
+| AI services, an answer dropped | `ai_consent_dropped` | feature: coach, talk, echoes. An answer that still waited for one account, let go unwritten when another account signs in, or when the person answers again under another account: it never reaches the account it was not given under. Never an account |
 | AI services, an answer changed | `ai_consent_changed` | feature: coach, talk, echoes; to: on, off; where: ask (an answer of the ask that changed the feature), settings (a Toggle in You › Settings › AI services). Emitted once the phone keeps the answer, signed in or out, before the account's door hears of it. Never an account or a time |
 | Synchronization | `sync_pull_outcome`, `sync_push_outcome` | outcome: ok, failed; failure_kind, status, duration_ms |
 | A write planned under another seat | `sync_commit` | outcome refused, code not-writable: the engine refused a write the room planned before a sign-in, a sign-out or a replica change (`ReplicaChanged`, engine §7.12); nothing was written. No record, scope or account id |
@@ -285,9 +286,11 @@ routes never enter telemetry. Echo events carry only common app metadata, and `j
 
 The account's answers about AI services (`GET /v1/me/ai-services`, `PUT /v1/me/ai-services/{feature}`) report failures
 under the static operations `ai_services_read` and `ai_services_write` and the coarse route `/v1/me`. Offline, a session the
-server refused (401), a rate (429) and a 5xx, an outage the backend reports itself, emit only `api_request_failed`; a 400 or
-404, a body or a feature the door does not take though the phone sent it, a timeout, TLS and a body that is not the answers
-also reach Sentry. A write that fails stays kept on the phone and goes at the next foreground, sign-in or answer.
+server refused (401), a 404 that names no feature (a server the door is not deployed on yet), a rate (429) and a 5xx, an
+outage the backend reports itself, emit only `api_request_failed`; a 400 or a 404 `unknown-feature`, a body or a feature
+the door does not take though the phone sent it, a timeout, TLS and a body that is not the answers also reach Sentry. A
+write the door cannot reach stays kept on the phone and goes at the next read: a foreground, a sign-in, or the connection
+or session coming back. A write the account refuses is reported once, at the door, and not sent again in that launch.
 `ai_services_store` reports, as decode, a kept copy of the answers the phone cannot read, which then starts unasked;
 `ai_consent_answer` reports, as unexpected, a choice its ask does not offer. A send that reaches gym Coach's door while Coach
 is not on, which its room never lets through, reports `gym_coach_turn` as unexpected with cause not_turned_on, before

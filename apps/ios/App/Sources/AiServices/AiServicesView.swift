@@ -1,9 +1,7 @@
 import SwiftUI
 import WindmillPlatform
 
-// You › Settings › AI services (Shell · iOS 38b–38d): a switch for each feature, its row the ask's, and the Privacy policy
-// beneath. A flip is that feature's answer, saved at once; an unasked feature draws off. Signed out, the switches are this
-// phone's answers.
+// You › Settings › AI services (Shell · iOS 38b–38d): a switch per feature, each flip its answer at once; an unasked one draws off.
 struct AiServicesView: View {
   let services: AiServicesModel
 
@@ -11,7 +9,7 @@ struct AiServicesView: View {
     Form {
       Section {
         ForEach(services.answers.switches) { setting in
-          Toggle(isOn: Binding(get: { setting.on }, set: { services.turn(setting.feature, on: $0) })) {
+          Toggle(isOn: Binding(get: { setting.on }, set: { services.change(setting.feature, to: $0 ? .on : .off, from: .settings) })) {
             AiFeatureLabel(feature: setting.feature)
           }
           .accessibilityIdentifier("ai-services-\(setting.feature.rawValue)")
@@ -27,8 +25,7 @@ struct AiServicesView: View {
   }
 }
 
-// The AI services row's value in You › Settings (38a, 38e): the symbols of the features that are on, in feature order, or
-// Off when none is; read as words, as "Coach and Talk on".
+// The AI services row's value (38a, 38e): the symbols of the features on, in feature order, or Off; read as "Coach and Talk on".
 struct AiServicesSummary: View {
   let answers: AiServiceAnswers
 

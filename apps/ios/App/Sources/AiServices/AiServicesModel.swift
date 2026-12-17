@@ -4,44 +4,48 @@ import SyncCore
 import SyncEngine
 import WindmillPlatform
 
-// Whether Coach, Talk and Echoes may use an AI service (docs/design/ios/ai-consent.md): the phone's copy of the three answers,
-// kept in its preferences across every sign-in, sign-out and change of account, and, while an account is signed in, that
-// account's on its door: read at sign-in and at every return to the foreground, merged as the contract says, and written at
-// every answer. A write waits in the copy until its reply lands, across launches; the next read sends it again.
+// Where an answer was given, as `ai_consent_changed` names it.
+enum AiChangePlace: String {
+  case ask, settings
+}
+
+// Whether Coach, Talk and Echoes may use an AI service (ai-consent.md): the phone's copy, kept across every account change, merged with the account's door.
 @Observable @MainActor
-final class AiServicesModel {
+final class AiServicesModel: AiServiceAnswersSource {
   static let key = "aiServices"
 
   let door: any AiServicesDoor
-  // Where the copy is kept; none for a model that keeps nothing, as the unit tests that compose no AI services make it.
-  let preferences: UserDefaults?
+  let preferences: UserDefaults
   let clock: any WallClock
   let telemetry: any Telemetry
 
-  private(set) var copy: AiDeviceCopy
-  // Whether a read of the account's answers is in flight: the journal waits for it before it asks about Echoes, since the
-  // account may have answered on another device.
-  var reading: Bool { inFlight != nil }
+  private(set) var copy: AiDeviceCopy {
+    didSet { preferences.set(copy.json.jcsText, forKey: Self.key) }
+  }
+  // A read of the account's answers owed or on its way, while the door can be reached: the journal holds its ask about Echoes for it.
+  private(set) var readInFlight = false
 
   @ObservationIgnored private(set) var account: String?
-  @ObservationIgnored private var inFlight: (account: String, task: Task<Void, Never>)?
-  // The writes the last answer sent, for whoever must wait for their replies.
-  @ObservationIgnored private(set) var delivery: Task<Void, Never>?
+  // The run that makes the door's requests one at a time; none while nothing is owed to it.
+  @ObservationIgnored private var run: Task<Void, Never>?
+  // Writes the account refused in this launch: their answers wait in the copy, unsent again until they change.
+  @ObservationIgnored private var refused: [AiWrite] = []
 
-  init(door: any AiServicesDoor = UnreachableAiServicesDoor(), preferences: UserDefaults? = nil, clock: any WallClock = SystemClock(),
-       telemetry: any Telemetry = NoopTelemetry()) {
+  init(door: any AiServicesDoor, preferences: UserDefaults, clock: any WallClock, telemetry: any Telemetry) {
     self.door = door
     self.preferences = preferences
     self.clock = clock
     self.telemetry = telemetry
     copy = .empty
 
-    guard let kept = preferences?.string(forKey: Self.key) else { return }
-    do {
-      copy = try AiDeviceCopy(json: JSON(parsing: kept))
-    } catch {
-      telemetry.failure("ai_services_store", kind: "decode")
+    if let kept = preferences.string(forKey: Self.key) {
+      do {
+        copy = try AiDeviceCopy(json: JSON(parsing: kept))
+      } catch {
+        telemetry.failure("ai_services_store", kind: "decode")
+      }
     }
+    followDoor()
   }
 
   var answers: AiServiceAnswers { copy.answers }
@@ -59,10 +63,10 @@ final class AiServicesModel {
 
   // A choice in an ask's sheet: the answer it gives the feature, none for Not now and a swipe down, which record nothing.
   @discardableResult
-  func answer(_ ask: AiAsk, with choice: AiAskChoice) -> AiSwitch? {
+  func answer(_ ask: AiAsk, with choice: AiAskChoice) -> AiPosition? {
     telemetry.event("ai_consent_answered", properties: ["feature": ask.feature.rawValue, "answer": choice.rawValue])
 
-    let position: AiSwitch?
+    let position: AiPosition?
     do {
       position = try ask.answer(for: choice)
     } catch {
@@ -71,23 +75,23 @@ final class AiServicesModel {
     }
 
     guard let position else { return nil }
-    record(ask.feature, position, from: "ask")
+    change(ask.feature, to: position, from: .ask)
     return position
   }
 
-  // A switch of Settings › AI services, turned.
-  func turn(_ feature: AiFeature, on: Bool) {
-    guard copy.answers.answer(feature).isOn != on else { return }
-    record(feature, on ? .on : .off, from: "settings")
-  }
+  // An answer given in an ask or Settings: kept at once, another account's waiting answers told as dropped, and written signed in.
+  func change(_ feature: AiFeature, to position: AiPosition, from place: AiChangePlace) {
+    if case .answered(let current, _) = copy.answers.answer(feature), current == position { return }
 
-  private func record(_ feature: AiFeature, _ position: AiSwitch, from place: String) {
-    let change = copy.answering(feature, position, at: clock.nowMs(), account: account)
-    keep(change.copy)
-    telemetry.event("ai_consent_changed", properties: ["feature": feature.rawValue, "to": position.rawValue, "where": place])
+    let change = copy.answer(feature, position, at: clock.nowMs(), account: account)
+    copy = change.copy
 
-    guard let account, !change.writes.isEmpty else { return }
-    delivery = Task { await deliver(change.writes, for: account) }
+    telemetry.event("ai_consent_changed", properties: ["feature": feature.rawValue, "to": position.rawValue, "where": place.rawValue])
+    for dropped in change.dropped {
+      telemetry.event("ai_consent_dropped", properties: ["feature": dropped.rawValue])
+    }
+
+    if account != nil, run == nil { run = Task { await exchange() } }
   }
 
   // MARK: - The account's door
@@ -96,61 +100,77 @@ final class AiServicesModel {
   func accountChanged(to account: String?) {
     guard account != self.account else { return }
     self.account = account
-    guard account != nil else { return }
-    Task { await read() }
+    refused = []
+
+    readInFlight = account != nil && door.reachable
+    if account != nil, run == nil { run = Task { await exchange() } }
   }
 
-  // A read of the account's answers, merged into the copy, and the answers the merge kept from the phone written. A read
-  // that finds none, or that a change of account made stale, changes nothing; a read already in flight for the account is
-  // the one this waits for.
+  // A read of the account's answers owed and waited for: the copy merges them, and what it kept from the phone is written.
   func read() async {
-    guard let account else { return }
-    if let inFlight, inFlight.account == account { return await inFlight.task.value }
+    guard account != nil, door.reachable else { return }
 
-    let task = Task { await merge(for: account) }
-    inFlight = (account, task)
-    await task.value
-    if inFlight?.account == account { inFlight = nil }
+    readInFlight = true
+    await settle()
   }
 
-  private func merge(for account: String) async {
-    let held: AiServiceAnswers
-    do { held = try await door.read(for: account) } catch { return }
-    guard self.account == account else { return }
+  // Each return of the door's reach, a connection or a session after a pause, followed by a read: a launch offline included.
+  func followDoor() {
+    withObservationTracking {
+      _ = door.reachable
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
 
-    let change = copy.merging(held, of: account)
-    keep(change.copy)
-    await deliver(change.writes, for: account)
-  }
-
-  // Each write in turn, its reply adopted while its account is still the one signed in. A write that finds no answer stays
-  // waiting in the copy, and the next read sends it again.
-  private func deliver(_ writes: [AiWrite], for account: String) async {
-    for write in writes {
-      let reply: AiServiceAnswers
-      do { reply = try await door.write(write, for: account) } catch { return }
-      guard self.account == account else { return }
-
-      keep(copy.adopting(reply, to: write, of: account))
+        followDoor()
+        if door.reachable { await read() }
+      }
     }
   }
 
-  private func keep(_ copy: AiDeviceCopy) {
-    self.copy = copy
-    preferences?.set(copy.json.jcsText, forKey: Self.key)
+  // The run waited for, started where none is: it ends once the door is owed nothing, or cannot be reached.
+  func settle() async {
+    if run == nil { run = Task { await exchange() } }
+    await run?.value
   }
-}
 
-// A launch that draws a board or runs a scenario starts with every feature on, so a board drawn before the ask, and every
-// flow that sends to Coach, Talk or Echoes, meets none; the features `-ai-services-unasked` names stay unasked for the ask's
-// own flows. A launch again (`-restore-board`) keeps what the launch before it answered.
-enum AiServicesFixture {
-  static func prepare(_ settings: AppSettings, preferences: UserDefaults) {
-    guard settings.automated, !settings.restoreBoard else { return }
+  // The door's requests one at a time, the read owed first, then each waiting answer as it stands; private, so no second run reorders replies.
+  private func exchange() async {
+    defer { run = nil }
 
-    let answered = AiServiceAnswers { feature in
-      settings.aiServicesUnasked.contains(feature) ? .unasked : .answered(.on, at: BoardClock().nowMs())
+    while let account {
+      if readInFlight {
+        let held: AiServiceAnswers
+        do {
+          held = try await door.read(for: account)
+        } catch {
+          guard self.account == account else { continue }
+          readInFlight = false
+          return
+        }
+        guard self.account == account else { continue }
+
+        let change = copy.merge(held, of: account)
+        copy = change.copy
+        readInFlight = false
+        for dropped in change.dropped {
+          telemetry.event("ai_consent_dropped", properties: ["feature": dropped.rawValue])
+        }
+        continue
+      }
+
+      guard let write = copy.writes(owedTo: account).first(where: { !refused.contains($0) }) else { return }
+      do {
+        let reply = try await door.write(write, for: account)
+        guard self.account == account else { continue }
+
+        copy = copy.adopt(reply, to: write, of: account)
+      } catch AiServicesFailure.refused {
+        refused.append(write)
+      } catch {
+        guard self.account == account else { continue }
+        return
+      }
     }
-    preferences.set(AiDeviceCopy(answers: answered, pending: nil).json.jcsText, forKey: AiServicesModel.key)
   }
 }

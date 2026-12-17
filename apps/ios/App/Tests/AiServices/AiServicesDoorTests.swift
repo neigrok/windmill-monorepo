@@ -12,8 +12,7 @@ import SyncTesting
 import WindmillPlatform
 @testable import Windmill
 
-// The account's door as a server answers it: each request takes the next reply, and is kept as its method, path, bearer and
-// body.
+// The account's door as a server answers it: each request takes the next reply, kept as its method, path, bearer and body.
 nonisolated final class AiServicesWireProtocol: URLProtocol, @unchecked Sendable {
   struct Reply: Sendable {
     let status: Int
@@ -93,9 +92,7 @@ nonisolated final class AiServicesWireProtocol: URLProtocol, @unchecked Sendable
     return Rig(door: door, account: identity.account, telemetry: telemetry)
   }
 
-  // The door reads the account's answers and writes one feature, each answered whole under the session's bearer. A refused
-  // session is signed out; of the failures only this phone's defects are reported, a 400 or 404 for a body or feature the
-  // door sent and a body it cannot read, while a refused session and an outage the server reports itself are metrics alone.
+  // Answers whole under the session's bearer; reported are only this phone's defects, not a session, a door not yet deployed or an outage.
   @Test func theDoorAnswersWholeAndReportsOnlyThisPhonesDefects() async throws {
     let answers = #"{"coach":{"answer":"on","answeredAt":1797000000000},"echoes":{"answer":"off","answeredAt":1797000000000},"talk":{"answer":"unasked","answeredAt":null}}"#
     let rig = try await rig([
@@ -103,6 +100,7 @@ nonisolated final class AiServicesWireProtocol: URLProtocol, @unchecked Sendable
       AiServicesWireProtocol.Reply(status: 200, body: answers),
       AiServicesWireProtocol.Reply(status: 401, body: #"{"code":"unauthenticated"}"#),
       AiServicesWireProtocol.Reply(status: 404, body: #"{"code":"unknown-feature"}"#),
+      AiServicesWireProtocol.Reply(status: 404, body: #"{"error":"not found"}"#),
       AiServicesWireProtocol.Reply(status: 400, body: #"{"code":"malformed"}"#),
       AiServicesWireProtocol.Reply(status: 503, body: #"{"code":"unavailable"}"#),
       AiServicesWireProtocol.Reply(status: 200, body: #"{"coach":{"answer":"on"}}"#),
@@ -111,7 +109,7 @@ nonisolated final class AiServicesWireProtocol: URLProtocol, @unchecked Sendable
     let read = try await rig.door.read(for: rig.account)
     let written = try await rig.door.write(AiWrite(feature: .coach, answer: .on, answeredAt: 1_797_000_000_000), for: rig.account)
     var failures: [AiServicesFailure] = []
-    for _ in 0..<5 {
+    for _ in 0..<6 {
       do {
         _ = try await rig.door.read(for: rig.account)
       } catch let failure as AiServicesFailure {
@@ -120,7 +118,7 @@ nonisolated final class AiServicesWireProtocol: URLProtocol, @unchecked Sendable
     }
 
     #expect(read.json.jcsText == answers && written == read)
-    #expect(failures == [.signedOut, .refused(status: 404), .refused(status: 400), .refused(status: 503), .unreadable])
+    #expect(failures == [.signedOut, .refused(status: 404), .notServed, .refused(status: 400), .refused(status: 503), .unreadable])
     #expect(AiServicesWireProtocol.state.withLock { $0.requests } == [
       "GET /v1/me/ai-services bearer",
       #"PUT /v1/me/ai-services/coach bearer {"answer":"on","answeredAt":1797000000000}"#,
@@ -129,9 +127,10 @@ nonisolated final class AiServicesWireProtocol: URLProtocol, @unchecked Sendable
       "GET /v1/me/ai-services bearer",
       "GET /v1/me/ai-services bearer",
       "GET /v1/me/ai-services bearer",
+      "GET /v1/me/ai-services bearer",
     ])
 
-    #expect(rig.telemetry.entries.withLock { $0.filter { $0.name == "api_request_failed" }.map { $0.properties["status"] ?? "" } } == ["401", "404", "400", "503", "200"])
+    #expect(rig.telemetry.entries.withLock { $0.filter { $0.name == "api_request_failed" }.map { $0.properties["status"] ?? "" } } == ["401", "404", "404", "400", "503", "200"])
     #expect(rig.telemetry.failures.withLock { $0.map { "\($0.name) \($0.properties["failure_kind"] ?? "") \($0.properties["status"] ?? "")" } } == [
       "ai_services_read http 404",
       "ai_services_read http 400",

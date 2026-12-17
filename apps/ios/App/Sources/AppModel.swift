@@ -192,15 +192,14 @@ final class AppModel {
     var receiptPending: Bool
   }
 
-  init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init, subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil, aiServicesDoor: (any AiServicesDoor)? = nil) throws {
+  init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init, subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil) throws {
     self.runner = runner; self.preferences = preferences; self.runtime = runtime; self.telemetry = telemetry; self.authRetryNow = authRetryNow
     // The account's door where the build has a server to reach; a board's model server keeps the answers on the phone.
-    let door: any AiServicesDoor = if let aiServicesDoor { aiServicesDoor }
-      else if let runtime, !runtime.settings.modelServer { AiServicesREST(runtime: runtime, telemetry: telemetry) }
+    let door: any AiServicesDoor = if let runtime, !runtime.settings.modelServer { AiServicesREST(runtime: runtime, telemetry: telemetry) }
       else { UnreachableAiServicesDoor() }
     aiServices = AiServicesModel(door: door, preferences: preferences, clock: runtime?.wall ?? SystemClock(), telemetry: telemetry)
-    journal = try JournalModel(runner: runner, preferences: preferences, runtime: runtime, telemetry: telemetry, aiServices: aiServices)
-    gym = GymModel(runner: runner, runtime: runtime, telemetry: telemetry, phone: preferences, aiServices: aiServices)
+    journal = try JournalModel(runner: runner, preferences: preferences, aiServices: aiServices, runtime: runtime, telemetry: telemetry)
+    gym = GymModel(runner: runner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences)
     subscription = SubscriptionModel(
       store: subscriptionStore ?? runtime?.subscriptionStore ?? NoopSubscriptionStore(),
       transport: subscriptionTransport ?? runtime?.subscriptionTransport ?? UnconfiguredSubscriptionTransport(),

@@ -69,7 +69,7 @@ nonisolated enum TelemetryPrivacy {
     "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed", "subscription_purchase_cancelled",
     "subscription_purchase_failed", "subscription_claim_accepted", "subscription_claim_refused", "subscription_restore_started",
     "subscription_restore_completed", "subscription_manage_opened",
-    "ai_consent_shown", "ai_consent_answered", "ai_consent_changed"
+    "ai_consent_shown", "ai_consent_answered", "ai_consent_changed", "ai_consent_dropped"
   ]
   static let labels: [String: Set<String>] = [
     "room": ["journal", "gym", "roadmap"],
@@ -100,8 +100,7 @@ nonisolated enum TelemetryPrivacy {
     // Coach could not ask for its own wiring: from a composer Coach never opened, or with a profile that cannot be built.
     "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + RecoveryEnd.Cause.allCases.map(\.rawValue)
                  + ["seat", "person", "form_closed", "unopened", "profile", "not_turned_on"]),
-    // The ask before Coach, Talk or Echoes uses an AI service (ai-consent.md): its feature, the choice that answered it, the
-    // answer a feature was turned to, and where.
+    // The ask before an AI service is used (ai-consent.md): the feature, the choice that answered it, its new position and where.
     "feature": Set(AiFeature.allCases.map(\.rawValue)),
     "answer": Set(AiAskChoice.allCases.map(\.rawValue)),
     "to": ["on", "off"],

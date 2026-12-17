@@ -86,8 +86,7 @@ struct AppSettings {
   let codeFile: String?
   // A roadmap's address a simulator's Debug launch hands the app (`-roadmap-link`), as the system hands it one the app claims.
   let roadmapLink: URL?
-  // The AI features a simulator's Debug launch leaves unasked (`-ai-services-unasked coach,echoes`), for the ask's own flows;
-  // an automated launch starts with the others on.
+  // The AI features a simulator's Debug launch leaves unasked (`-ai-services-unasked coach,echoes`); the others start on.
   let aiServicesUnasked: [AiFeature]
   let automated: Bool
   let telemetryInfo: [String: Any]

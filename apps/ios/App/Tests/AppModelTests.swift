@@ -800,23 +800,25 @@ import WindmillPlatform
     #expect(room.landed.remembered.isEmpty && !room.landed.listOpen && room.landed.told.isEmpty && room.landed.waiting.isEmpty)
   }
 
-  // The answers about AI services are the person's on this phone (ai-consent.md): signing out, keeping the account's
-  // copy or discarding it, and a launch after, leave them as they stood.
-  @Test(arguments: [SignOutChoice.keep, .discard]) func signOutKeepsThePhonesAnswersAboutAiServices(choice: SignOutChoice) async throws {
+  // Signing out with Discard, and a launch after, leave the answers on the phone as they stood: mirrored from the account, never given signed out.
+  @Test func signingOutWithDiscardKeepsTheAnswersMirroredFromTheAccount() async throws {
     let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
     defer { model.gym.stop() }
     try await model.signIn(server.identity(email: "answers-kept@example.com"))
-    model.aiServices.turn(.coach, on: true)
+    let account = try #require(model.account)
+    model.aiServices.change(.coach, to: .on, from: .settings)
     let echoes = try #require(model.aiServices.ask(at: .openJournal))
     _ = model.aiServices.answer(echoes, with: .leaveOff)
     let answered = AiServicesModelTests.line(model.aiServices.copy)
 
-    await model.beginSignOut(); await model.finishSignOut(choice)
-    let relaunched = AiServicesModel(preferences: model.preferences)
+    await model.beginSignOut()
+    await model.finishSignOut(.discard)
+    let relaunched = AiServicesModel(door: UnreachableAiServicesDoor(), preferences: model.preferences, clock: SystemClock(), telemetry: NoopTelemetry())
 
     #expect(model.account == nil)
-    #expect(answered.replacing(/@\d+/, with: "@t") == "coach=on@t talk=unasked echoes=off@t pending model-answers-kept@example.com: coach,echoes")
-    #expect(AiServicesModelTests.line(model.aiServices.copy) == answered && AiServicesModelTests.line(relaunched.copy) == answered)
+    #expect(answered.replacing(/@\d+/, with: "@t") == "coach=on@t talk=unasked echoes=off@t pending \(account): coach,echoes")
+    #expect(AiServicesModelTests.line(model.aiServices.copy) == answered)
+    #expect(AiServicesModelTests.line(relaunched.copy) == answered)
   }
 
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {
