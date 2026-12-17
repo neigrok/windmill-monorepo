@@ -6,7 +6,8 @@ name: Sync CI
 # that fits its role in the corpus README. The PostgreSQL store's tests each create and drop a database
 # of their own beside the one SYNC_TEST_DATABASE_URL names. The differential run drives the JS reference
 # server (packages/api-contract/sync/reference/server/oracle.js) under Node, step by step beside the Rust
-# server, over a fixed list of seeds on both stores.
+# server, over a fixed list of seeds on both stores. The latency load test then holds each latency budget
+# of docs/foundation/sync-server.md §12.5 against the pins beside its scenario.
 
 on:
   push:
@@ -85,3 +86,7 @@ jobs:
 
       - name: Tests
         run: cargo test --locked
+
+      # In release, beside its own reference work, so a slower runner reads the same budgets (§12.5).
+      - name: Latency budgets
+        run: cargo run --release --locked -p sync_conformance --bin latencies

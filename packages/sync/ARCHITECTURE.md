@@ -575,6 +575,16 @@ links it yet: the C++ server in `backend/platform` serves every product.
   revocation. `sync_postgres`'s `tests/support/measured.rs`
   counts a transaction's index entries for its own tests and these, and its tests count their round trips
   through the `Relay`.
+  `latency` holds sync-server.md §12.5's latency budgets, each a `Scenario`: one run of it timed alone, and
+  reference work beside it that runs no code of the library's, which says how fast the machine is. John Doe's
+  `Phone` sends one intent of 16 deltas after another: `DecisionStages` admits them through the engine over
+  the memory store, `PostgresPush` pushes them over PostgreSQL. `BootPage` pulls the first page of a tree of
+  10 000 tags from no cursor, and `FanOut` publishes one change to a thousand `LiveDevice`s following a tree
+  and takes it from every socket. Each scenario carries its budget and its `Pins` for macOS and for Linux. A
+  `Measurement` times it in rounds and keeps the least of each time, and `check` holds it to twice its budget
+  and to 1.5 times its pinned p99.
+  `ScratchDatabase` is a scenario's own `sync_pg_test_*` database. The binary `latencies` is CI's load test,
+  and `benches/latencies.rs` runs the same scenarios under `criterion`.
 
 ## Crates
 
@@ -586,7 +596,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, and the `differential` run against the reference |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule
 
@@ -633,6 +643,7 @@ From `packages/sync`, as `.github/workflows/sync.yml` runs them:
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+cargo run --release --locked -p sync_conformance --bin latencies
 ```
 
 The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus, budgets, statement faults,
@@ -654,6 +665,16 @@ SYNC_WRITE_BUDGETS=1 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
 ```
 
 The differential run needs `node` on the path, the version `.github/workflows/sync.yml` sets up.
+
+The latency load test needs `SYNC_TEST_DATABASE_URL` as well; it prints each scenario's p99, its reference
+and the p99 scaled to the pins' machine, and fails naming the scenario, the limit it passed and both its
+times. When a change of cost is meant, take its p99 and its reference anew on the pins' machine, with no
+other load, on macOS and in a Linux container beside PostgreSQL 16, into the scenario's file. To read one closely, or compare it between trees:
+
+```sh
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
+  cargo bench -p sync_conformance --bench latencies -- --save-baseline main
+```
 
 Mutants of `sync_core` and of `sync_server`'s admission are not run in CI: there are over two thousand
 and they take hours. The crates' tests read the probe registry from `../api-contract`, so the mutants' copies

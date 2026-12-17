@@ -18,7 +18,7 @@ use sync_server::client::ClientAddress;
 use sync_server::envelope::Received;
 use sync_server::live::hub::LiveHub;
 use sync_server::live::inbox::Inbox;
-use sync_server::live::outbox::Outbox;
+use sync_server::live::outbox::{CloseReason, Outbox};
 use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::store::Store;
@@ -86,9 +86,14 @@ impl LiveDevice {
         }
     }
 
+    // The next text its socket sends, as its door would write it, or why the socket closed.
+    pub fn take(&mut self) -> Result<Option<Canonical>, CloseReason> {
+        self.outbox.take()
+    }
+
     // The next frame its socket sends, or why there is none.
     pub fn receive(&mut self) -> Result<Option<Json>, &'static str> {
-        let text = self.outbox.take().map_err(|_| "a device's socket closed")?;
+        let text = self.take().map_err(|_| "a device's socket closed")?;
         let Some(text) = text else {
             return Ok(None);
         };
