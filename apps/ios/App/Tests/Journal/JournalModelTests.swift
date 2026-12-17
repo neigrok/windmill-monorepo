@@ -83,7 +83,7 @@ import WindmillPlatform
 
     let door = PlayedAiServicesDoor()
     door.holdsReads = true
-    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), clock: SimClock(wallMs: 5_000),
+    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), account: nil, clock: SimClock(wallMs: 5_000),
                                    telemetry: NoopTelemetry())
     services.accountChanged(to: "account-A")
     let journal = try JournalModel(runner: harness.runner, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), aiServices: services)

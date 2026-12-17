@@ -813,7 +813,7 @@ import WindmillPlatform
 
     await model.beginSignOut()
     await model.finishSignOut(.discard)
-    let relaunched = AiServicesModel(door: UnreachableAiServicesDoor(), preferences: model.preferences, clock: SystemClock(), telemetry: NoopTelemetry())
+    let relaunched = AiServicesModel(door: UnreachableAiServicesDoor(), preferences: model.preferences, account: nil, clock: SystemClock(), telemetry: NoopTelemetry())
 
     #expect(model.account == nil)
     #expect(answered.replacing(/@\d+/, with: "@t") == "coach=on@t talk=unasked echoes=off@t pending \(account): coach,echoes")

@@ -31,9 +31,11 @@ final class AiServicesModel: AiServiceAnswersSource {
   // Writes the account refused in this launch: their answers wait in the copy, unsent again until they change.
   @ObservationIgnored private var refused: [AiWrite] = []
 
-  init(door: any AiServicesDoor, preferences: UserDefaults, clock: any WallClock, telemetry: any Telemetry) {
+  // `account` is the one the phone launched signed in as: its answers kept here stand until its read lands, unlike a sign-in's.
+  init(door: any AiServicesDoor, preferences: UserDefaults, account: String?, clock: any WallClock, telemetry: any Telemetry) {
     self.door = door
     self.preferences = preferences
+    self.account = account
     self.clock = clock
     self.telemetry = telemetry
     copy = .empty
@@ -45,7 +47,10 @@ final class AiServicesModel: AiServiceAnswersSource {
         telemetry.failure("ai_services_store", kind: "decode")
       }
     }
+
     followDoor()
+    readInFlight = account != nil && door.reachable
+    if account != nil { run = Task { await exchange() } }
   }
 
   var answers: AiServiceAnswers { copy.answers }
@@ -96,11 +101,19 @@ final class AiServicesModel: AiServiceAnswersSource {
 
   // MARK: - The account's door
 
-  // The account signed in now, none signed out. Signing out keeps the answers as they stand; a sign-in reads the account's.
+  // The account signed in now, none signed out: a sign-out keeps the answers, a sign-in keeps only its own and those given signed out, then reads.
   func accountChanged(to account: String?) {
     guard account != self.account else { return }
     self.account = account
     refused = []
+
+    if let account {
+      let change = copy.signIn(account)
+      copy = change.copy
+      for dropped in change.dropped {
+        telemetry.event("ai_consent_dropped", properties: ["feature": dropped.rawValue])
+      }
+    }
 
     readInFlight = account != nil && door.reachable
     if account != nil, run == nil { run = Task { await exchange() } }

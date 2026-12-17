@@ -335,31 +335,33 @@ import WindmillPlatform
     #expect(phone.service.requests.isEmpty && phone.installation.reads == 0)
   }
 
-  // An account signing in is asked though the phone kept Coach on from another: a send holds until its read lands, then asks.
-  @Test func aSendWaitsForTheAccountsAnswersAndAsksWhereTheAccountHasNone() async throws {
+  // Signed in as another account, Coach stands unasked until the account's read lands: a send holds for it, and goes where the account has Coach on.
+  @Test func aSendWaitsForTheAccountsAnswersAndGoesWhereTheAccountTurnedCoachOn() async throws {
     let door = PlayedAiServicesDoor()
     door.held["account-A"] = AiServiceAnswers(coach: .answered(.on, at: 1_000), talk: .unasked, echoes: .unasked)
-    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), clock: SimClock(wallMs: 5_000),
-                                   telemetry: NoopTelemetry())
-    services.accountChanged(to: "account-A")
+    door.held["account-B"] = AiServiceAnswers(coach: .answered(.on, at: 2_000), talk: .unasked, echoes: .unasked)
+    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), account: "account-A",
+                                   clock: SimClock(wallMs: 5_000), telemetry: NoopTelemetry())
     await services.settle()
-    services.accountChanged(to: nil)
     let phone = try await phone(seat: "anon", services: services)
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.rounds = [.events(try said("Start at 40 kg."))]
 
     door.holdsReads = true
     services.accountChanged(to: "account-B")
+    let signedIn = services.ask(at: .sendToCoach)
     phone.conversation.edit("How heavy should I squat?")
     phone.conversation.send(from: .tab)
     let held = phone.conversation.sending
+    let heldRequests = phone.service.requests.count
 
     door.releaseReads()
     try await settle { !phone.conversation.sending }
+    try await settle { phone.coach.running == nil }
 
-    #expect(held && phone.conversation.ask(over: .tab) == AiAsk(feature: .coach, kind: .ask))
-    #expect(phone.conversation.saved.text == "How heavy should I squat?")
-    #expect(phone.service.requests.isEmpty && phone.installation.reads == 0)
+    #expect(signedIn == AiAsk(feature: .coach, kind: .ask) && held && heldRequests == 0)
+    #expect(phone.conversation.ask(over: .tab) == nil)
+    #expect(try messages(phone).map(\.text) == ["How heavy should I squat?", "Start at 40 kg."])
     #expect(door.requests == ["GET account-A", "GET account-B"])
   }
 

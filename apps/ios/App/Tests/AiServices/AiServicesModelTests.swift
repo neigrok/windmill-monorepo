@@ -50,7 +50,7 @@ import WindmillPlatform
 extension AiServicesModel {
   // A phone that keeps its answers in a suite of its own and reaches no account: on for `features`, as given signed out, and unasked for the rest.
   static func answered(on features: [AiFeature]) -> AiServicesModel {
-    let model = AiServicesModel(door: UnreachableAiServicesDoor(), preferences: UserDefaults(suiteName: UUID().uuidString)!, clock: SystemClock(),
+    let model = AiServicesModel(door: UnreachableAiServicesDoor(), preferences: UserDefaults(suiteName: UUID().uuidString)!, account: nil, clock: SystemClock(),
                                 telemetry: NoopTelemetry())
     for feature in features {
       model.change(feature, to: .on, from: .settings)
@@ -81,7 +81,7 @@ extension AiServicesModel {
   @Test func aSignInCarriesTheAnswersGivenSignedOutWhereTheAccountHasNone() async throws {
     let door = PlayedAiServicesDoor()
     door.held["account-A"] = AiServiceAnswers(coach: .unasked, talk: .answered(.off, at: 1_000), echoes: .unasked)
-    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), clock: SimClock(wallMs: 5_000),
+    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), account: nil, clock: SimClock(wallMs: 5_000),
                                    telemetry: NoopTelemetry())
 
     services.change(.coach, to: .on, from: .settings)
@@ -96,12 +96,12 @@ extension AiServicesModel {
     #expect(door.requests == ["GET account-A", "PUT account-A coach on 5000"])
   }
 
-  // Answers mirrored from one account, kept through sign-out, never reach another: it is asked, and the first's waiting answer is dropped.
-  @Test func anotherAccountSigningInIsAskedAndTheFirstAccountsWaitingAnswerIsDropped() async throws {
+  // Answers mirrored from one account, kept through sign-out, never decide another's: it is asked at once, unread, and the first's waiting answer is dropped.
+  @Test func anotherAccountSigningInIsAskedAtOnceAndTheFirstAccountsWaitingAnswerIsDropped() async throws {
     let door = PlayedAiServicesDoor()
     door.held["account-A"] = AiServiceAnswers(coach: .answered(.on, at: 1_000), talk: .answered(.on, at: 1_000), echoes: .answered(.off, at: 1_000))
     let telemetry = TelemetryLog()
-    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), clock: SimClock(wallMs: 5_000),
+    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), account: nil, clock: SimClock(wallMs: 5_000),
                                    telemetry: telemetry)
     services.accountChanged(to: "account-A")
     await services.settle()
@@ -113,14 +113,13 @@ extension AiServicesModel {
     let signedOut = Self.line(services.copy)
     let askedSignedOut = services.ask(at: .sendToCoach)
 
-    door.reachable = true
     services.accountChanged(to: "account-B")
     await services.settle()
 
     #expect(signedOut == "coach=on@1000 talk=off@5000 echoes=off@1000 pending account-A: talk" && askedSignedOut == nil)
     #expect(Self.line(services.copy) == "coach=unasked talk=unasked echoes=unasked")
     #expect(services.ask(at: .sendToCoach) == AiAsk(feature: .coach, kind: .ask))
-    #expect(door.requests == ["GET account-A", "PUT account-A talk off 5000", "GET account-B"])
+    #expect(door.requests == ["GET account-A", "PUT account-A talk off 5000"])
     #expect(telemetry.all == [
       .event("ai_consent_changed", ["feature": "talk", "to": "off", "where": "settings"]),
       .event("ai_consent_dropped", ["feature": "talk"]),
@@ -132,7 +131,7 @@ extension AiServicesModel {
     let door = PlayedAiServicesDoor()
     let preferences = try #require(UserDefaults(suiteName: UUID().uuidString))
     let clock = SimClock(wallMs: 5_000)
-    let services = AiServicesModel(door: door, preferences: preferences, clock: clock, telemetry: NoopTelemetry())
+    let services = AiServicesModel(door: door, preferences: preferences, account: nil, clock: clock, telemetry: NoopTelemetry())
     services.accountChanged(to: "account-A")
     await services.settle()
 
@@ -142,22 +141,50 @@ extension AiServicesModel {
     services.accountChanged(to: nil)
     door.reachable = true
 
-    let relaunched = AiServicesModel(door: door, preferences: preferences, clock: clock, telemetry: NoopTelemetry())
-    let kept = Self.line(relaunched.copy)
-    relaunched.accountChanged(to: "account-A")
+    let kept = Self.line(AiServicesModel(door: door, preferences: preferences, account: nil, clock: clock, telemetry: NoopTelemetry()).copy)
+    let relaunched = AiServicesModel(door: door, preferences: preferences, account: "account-A", clock: clock, telemetry: NoopTelemetry())
     await relaunched.settle()
 
     #expect(kept == "coach=unasked talk=unasked echoes=on@5000 pending account-A: echoes")
     #expect(Self.line(relaunched.copy) == "coach=unasked talk=unasked echoes=on@5000")
-    #expect(Self.line(AiServicesModel(door: door, preferences: preferences, clock: clock, telemetry: NoopTelemetry()).copy) == "coach=unasked talk=unasked echoes=on@5000")
+    #expect(Self.line(AiServicesModel(door: door, preferences: preferences, account: nil, clock: clock, telemetry: NoopTelemetry()).copy) == "coach=unasked talk=unasked echoes=on@5000")
     #expect(door.requests == ["GET account-A", "PUT account-A echoes on 5000", "GET account-A", "PUT account-A echoes on 5000"])
+  }
+
+  // A launch signed in keeps the account's answers kept here, offline too; signing in again asks until the account's read lands.
+  @Test func aLaunchSignedInKeepsTheAccountsAnswersWhileASignInAsksUntilItsReadLands() async throws {
+    let door = PlayedAiServicesDoor()
+    door.held["account-A"] = AiServiceAnswers(coach: .answered(.on, at: 1_000), talk: .unasked, echoes: .answered(.off, at: 1_000))
+    let preferences = try #require(UserDefaults(suiteName: UUID().uuidString))
+    let first = AiServicesModel(door: door, preferences: preferences, account: nil, clock: SimClock(wallMs: 5_000), telemetry: NoopTelemetry())
+    first.accountChanged(to: "account-A")
+    await first.settle()
+    first.accountChanged(to: nil)
+
+    door.reachable = false
+    let launched = AiServicesModel(door: door, preferences: preferences, account: "account-A", clock: SimClock(wallMs: 5_000), telemetry: NoopTelemetry())
+    await launched.settle()
+    let offlineLaunch = Self.line(launched.copy)
+
+    launched.accountChanged(to: nil)
+    launched.accountChanged(to: "account-A")
+    await launched.settle()
+    let signedInAgain = Self.line(launched.copy)
+
+    door.reachable = true
+    for _ in 0..<200 where door.requests.count < 2 || launched.readInFlight { await Task.yield() }
+
+    #expect(offlineLaunch == "coach=on@1000 talk=unasked echoes=off@1000")
+    #expect(signedInAgain == "coach=unasked talk=unasked echoes=unasked")
+    #expect(Self.line(launched.copy) == "coach=on@1000 talk=unasked echoes=off@1000")
+    #expect(door.requests == ["GET account-A", "GET account-A"])
   }
 
   // A write the account refuses is passed over for the next; it waits in the copy, unsent again in this launch.
   @Test func aRefusedWriteIsPassedOverAndNotSentAgainInThisLaunch() async throws {
     let door = PlayedAiServicesDoor()
     door.refuses = [.coach]
-    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), clock: SimClock(wallMs: 5_000),
+    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), account: nil, clock: SimClock(wallMs: 5_000),
                                    telemetry: NoopTelemetry())
     services.change(.coach, to: .on, from: .settings)
     services.change(.talk, to: .on, from: .settings)
@@ -175,9 +202,8 @@ extension AiServicesModel {
     let door = PlayedAiServicesDoor()
     door.held["account-A"] = AiServiceAnswers(coach: .answered(.on, at: 1_000), talk: .unasked, echoes: .unasked)
     door.reachable = false
-    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), clock: SimClock(wallMs: 5_000),
-                                   telemetry: NoopTelemetry())
-    services.accountChanged(to: "account-A")
+    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), account: "account-A",
+                                   clock: SimClock(wallMs: 5_000), telemetry: NoopTelemetry())
     await services.settle()
     let offline = Self.line(services.copy)
 
@@ -192,7 +218,7 @@ extension AiServicesModel {
   @Test func eachAskAndSwitchTellsItsAnswerByLabelAlone() throws {
     let telemetry = TelemetryLog()
     let services = AiServicesModel(door: UnreachableAiServicesDoor(), preferences: try #require(UserDefaults(suiteName: UUID().uuidString)),
-                                   clock: SimClock(wallMs: 5_000), telemetry: telemetry)
+                                   account: nil, clock: SimClock(wallMs: 5_000), telemetry: telemetry)
     let coach = try #require(services.ask(at: .sendToCoach))
     let echoes = try #require(services.ask(at: .openJournal))
 
@@ -219,7 +245,7 @@ extension AiServicesModel {
   @Test func aReadAnsweredAfterTheAccountChangedChangesNothing() async throws {
     let door = PlayedAiServicesDoor()
     door.held["account-A"] = AiServiceAnswers(coach: .answered(.on, at: 1_000), talk: .unasked, echoes: .unasked)
-    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), clock: SimClock(wallMs: 5_000),
+    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), account: nil, clock: SimClock(wallMs: 5_000),
                                    telemetry: NoopTelemetry())
     door.reading = {
       door.reading = nil

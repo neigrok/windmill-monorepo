@@ -90,9 +90,11 @@ each waits for the person to turn it on. The answers model is pure and product-n
 the AI client (`WindmillKit/Sources/WindmillPlatform/AiServices.swift`): the three answers, which ask a use raises
 (`AiServiceAnswers.ask(at:)`), the choices each ask offers, what Settings draws, and the device copy (`AiDeviceCopy`) with
 where each answer came from: given here signed out, or mirrored from an account. Its operations (`answer`, `merge`,
-`adopt`, `writes(owedTo:)`) claim the shared vectors in `packages/api-contract/ai-services/`. At sign-in only the answers
-given signed out carry into an account that has none; every other feature follows the account, unasked included, so the
-next use asks, and an answer still waiting for another account is dropped and told (`ai_consent_dropped`).
+`adopt`, `writes(owedTo:)`, `signIn`) claim the shared vectors in `packages/api-contract/ai-services/`. The moment an
+account signs in, the copy keeps only the answers given signed out and those waiting for that account; every other
+feature stands unasked until the account's read lands, so a failed or slow read never lets one account's answers decide
+another's uses. A launch already signed in keeps the copy as it is. At the read, only the answers given signed out carry
+into an account that has none, and an answer still waiting for another account is dropped and told (`ai_consent_dropped`).
 `AiServicesModel` (`Sources/AiServices/AiServicesModel.swift`) keeps the copy under the `aiServices` preference, which no
 account change clears. Signed in, one run makes the door's requests one at a time (`AiServicesDoor`, `AiServicesREST`):
 the account's answers read at sign-in, at each foreground and whenever the door can be reached again, then each answer
@@ -103,8 +105,8 @@ launches start with all three on, as given signed out, but those `-ai-services-u
 (`-ai-services-unasked coach,echoes`, `AiServicesFixture` in `Sources/ShellFixtures.swift`).
 The ask is one sheet (`AiServicesAskSheet` in `Sources/AiServices/AiServicesAsk.swift`, raised by `.aiServicesAsk`). Each
 ask stands over the one presenter its use came from, and goes when that presenter goes, so it comes back only at a use.
-Every use waits for a read of the account's answers in flight (`AiServicesModel.readInFlight`), since another account's
-answers kept on the phone may not stand for this one:
+Every use waits for a read of the account's answers in flight (`AiServicesModel.readInFlight`), since the account may have
+answered on another device:
 - gym Coach (`CoachConversation.ask(over:)`, the Coach tab or Coach over the workout) and roadmap Coach
   (`RoadmapCoach.ask(over:)`, the room, the New step form or Coach's own sheet) ask at Send and at a photo's send while
   Coach is not on; the question stays in the field on Not now and goes with no second press after Turn on. `GymCoach.send`

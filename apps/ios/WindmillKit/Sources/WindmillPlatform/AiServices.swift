@@ -252,6 +252,19 @@ nonisolated public struct AiDeviceCopy: Equatable, Sendable {
     return Change(copy: copy, writes: [write], dropped: [])
   }
 
+  // An account signing in, before its answers are read: only what was given signed out, and what waits for this account, stands; the rest is unasked.
+  public func signIn(_ account: String) -> Change {
+    let waitsForAccount = pending?.account == account
+    let waitingHere = waitsForAccount ? pending?.features ?? [] : []
+    let dropped = waitsForAccount ? [] : pending?.features ?? []
+
+    let standing = AiServiceAnswers { feature in
+      givenSignedOut.contains(feature) || waitingHere.contains(feature) ? answers.answer(feature) : .unasked
+    }
+    let copy = AiDeviceCopy(answers: standing, givenSignedOut: givenSignedOut, pending: Pending(features: waitingHere, account: account))
+    return Change(copy: copy, writes: copy.writes(owedTo: account), dropped: dropped)
+  }
+
   // The account's answers read: the phone follows them but for what `resolve` keeps, which is written and waits.
   public func merge(_ held: AiServiceAnswers, of account: String) -> Change {
     let waitsForAccount = pending?.account == account

@@ -77,6 +77,8 @@ Six rules make the whole model:
 Signed in, the answers are the account's. They are account settings, so they follow the person to every phone
 and to the web. Signed out, they are this phone's.
 
+- **The moment an account signs in**, the phone keeps only the answers given on it signed out; every other feature
+  stands unasked until the account's answers are read, so a returning person may be asked again, never answered for.
 - **At sign-in**, feature by feature: where the account has an answer, it stands and the phone follows it.
   Where the account is unasked, only an answer given on this phone while signed out becomes the account's; one the
   phone kept from an account stays for signed-out use and never enters another account, which is asked.

@@ -43,6 +43,22 @@ import SyncCore
     }
   }
 
+  @Test func aSignInKeepsOnlyWhatWasGivenSignedOutOrWaitsForThatAccount() {
+    let kept = AiDeviceCopy(answers: AiServiceAnswers(coach: .answered(.on, at: 1_000), talk: .answered(.on, at: 2_000), echoes: .answered(.off, at: 3_000)),
+                            givenSignedOut: [.talk], pending: AiDeviceCopy.Pending(features: [.echoes], account: "account-A"))
+
+    let sameAccount = kept.signIn("account-A")
+    let anotherAccount = kept.signIn("account-B")
+
+    #expect(sameAccount == AiDeviceCopy.Change(
+      copy: AiDeviceCopy(answers: AiServiceAnswers(coach: .unasked, talk: .answered(.on, at: 2_000), echoes: .answered(.off, at: 3_000)),
+                         givenSignedOut: [.talk], pending: AiDeviceCopy.Pending(features: [.echoes], account: "account-A")),
+      writes: [AiWrite(feature: .echoes, answer: .off, answeredAt: 3_000)], dropped: []))
+    #expect(anotherAccount == AiDeviceCopy.Change(
+      copy: AiDeviceCopy(answers: AiServiceAnswers(coach: .unasked, talk: .answered(.on, at: 2_000), echoes: .unasked), givenSignedOut: [.talk], pending: nil),
+      writes: [], dropped: [.echoes]))
+  }
+
   @Test func aWritesReplyIsAdoptedUnlessTheFeatureWasAnsweredSince() throws {
     for (name, input, expect) in try Self.cases("put-replies.json") {
       let copy = try AiDeviceCopy(json: input.member("device"))
