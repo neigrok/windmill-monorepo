@@ -98,12 +98,14 @@ public struct Recovery: Sendable {
       try checkSeat()
       if stopRequested { return await finish(.stopped) }
       if !client.connected { return await finish(.interrupted, withdraw: true) }
+      if !runtime.mayShare { return await finish(.interrupted) }
       try await client.upload(open.pictures, profile: profile, seat: input.seat)
       try checkSeat()
       var messages = [try profile.firstMessage(input: input, open: open)]
       for _ in 0..<profile.modelCalls {
         try checkSeat()
         if stopRequested { return await finish(.stopped) }
+        if !runtime.mayShare { return await finish(.interrupted) }
         let callId: String
         do { callId = try runtime.callID() }
         catch let failure as HostFailure { throw failure }

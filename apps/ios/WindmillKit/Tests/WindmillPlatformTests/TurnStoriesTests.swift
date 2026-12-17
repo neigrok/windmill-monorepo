@@ -37,6 +37,7 @@ extension JSON {
   let profile: Profile
   let input: TurnInput
   var nowMs: Int64
+  var mayShare = true
   var callIndex = 0
   var passIndex = 0
   var pictureIndex = 0
@@ -95,6 +96,7 @@ extension JSON {
       case "delete": exists = false
       case "stale": state = "interrupted"
       case "disconnect": connected = false
+      case "off": mayShare = false
       default: throw AiTransportFailure.invalidResponse
       }
     }

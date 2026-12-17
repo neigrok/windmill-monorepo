@@ -64,7 +64,7 @@ import SyncCore
   @Test func leaseLivesThroughTheTurnAndExpiresOnce() async throws {
     let lease = TestWorkLease()
     let clock = AiSystemClock()
-    let runtime = CoachRuntime(clock: clock, lease: lease) { lease.expirations += 1 }
+    let runtime = CoachRuntime(clock: clock, lease: lease, answers: CoachTurnedOn()) { lease.expirations += 1 }
     try await runtime.acquire()
     try await runtime.acquire()
     #expect(lease.acquisitions == 1)
@@ -102,4 +102,8 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
   var expired: (@MainActor () -> Void)?
   func acquire(expired: @escaping @MainActor () -> Void) { acquisitions += 1; self.expired = expired }
   func release() { releases += 1 }
+}
+
+@MainActor final class CoachTurnedOn: AiServiceAnswersSource {
+  let answers = AiServiceAnswers.unasked.with(.coach, .answered(.on, at: 1_797_000_000_000))
 }

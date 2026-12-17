@@ -16,12 +16,19 @@ import UIKit
 @MainActor public final class CoachRuntime: TurnRuntime {
   let clock: any AiClock
   let lease: any CoachWorkLease
+  let answers: any AiServiceAnswersSource
   let expired: @MainActor () -> Void
   var held = false
-  public init(clock: any AiClock, lease: any CoachWorkLease, expired: @escaping @MainActor () -> Void) {
-    self.clock = clock; self.lease = lease; self.expired = expired
+
+  public init(clock: any AiClock, lease: any CoachWorkLease, answers: any AiServiceAnswersSource, expired: @escaping @MainActor () -> Void) {
+    self.clock = clock
+    self.lease = lease
+    self.answers = answers
+    self.expired = expired
   }
+
   public var nowMs: Int64 { clock.nowMs }
+  public var mayShare: Bool { answers.answers.coach.isOn }
   public func callID() throws -> String {
     var bytes = [UInt8](repeating: 0, count: 16)
     guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw AiTransportFailure.transport }

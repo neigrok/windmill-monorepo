@@ -306,6 +306,10 @@ def stories():
     s['service']['exchanges'].insert(1,{**exchange(),'transport':'offline'})
     s['expected']['requests'].append(copy.deepcopy(s['expected']['requests'][1])); s['expected']['waitsMs']=[1000]
     s['expected']['telemetry'][-1]['durationMs']=1000; out.append(s)
+    s=tool_story('turned-off-later-round',[{}]); s['controls']=[{'at':'execute:tool-0:beforeCommit','action':'off'}]
+    s['service']['exchanges']=s['service']['exchanges'][:1]; e=s['expected']
+    e['requests']=e['requests'][:1]; e['hostCalls']=e['hostCalls'][:-3]; e['marks']=e['marks'][:-2]; e['telemetry']=e['telemetry'][:-1]
+    finish(s,'interrupted','First',abilities=1); out.append(s)
     return out
 
 if __name__ == '__main__':

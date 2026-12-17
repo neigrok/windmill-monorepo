@@ -83,6 +83,7 @@ import SyncCore
   var releases = 0
   var failures = 0
   var nowMs: Int64 { 0 }
+  var mayShare: Bool { true }
   func callID() throws -> String { String(repeating: acquisitions == 1 ? "A" : "B", count: 22) }
   func acquire() async throws { acquisitions += 1 }
   func release() { releases += 1 }

@@ -145,6 +145,8 @@ class StopSignal {
 interface Runtime {
     fun now(): Long
     fun newId(): String
+    // Whether the person still lets this turn share anything new with the AI service; read before each round.
+    fun mayShare(): Boolean
     suspend fun <T> withLease(turnId: String, ifAvailable: Boolean, body: suspend (Boolean) -> T): T
 }
 
