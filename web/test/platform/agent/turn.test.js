@@ -170,6 +170,7 @@ for (const file of readdirSync(new URL('../../../../packages/api-contract/agent/
     let barrier;
     let engine;
     let connected = story.runtime.connected;
+    let coach = 'on';
     const controls = structuredClone(story.controls);
     const control = (at) => {
       const index = controls.findIndex((item) => item.at === at);
@@ -180,6 +181,7 @@ for (const file of readdirSync(new URL('../../../../packages/api-contract/agent/
       if (action === 'delete') exists = false;
       if (action === 'stale') state = 'interrupted';
       if (action === 'disconnect') connected = false;
+      if (action === 'off') coach = 'off';
     };
     const guard = (lease) => { if (!exists || lease !== writer || lease.generation !== generation) throw new HostUnavailable(); };
     const host = {
@@ -243,7 +245,8 @@ for (const file of readdirSync(new URL('../../../../packages/api-contract/agent/
       if (signal.aborted) return false;
       now += ms; return true;
     } });
-    engine = new TurnRunner({ aiServices: { asksAt: () => null }, host, ai, telemetry, runtime: { now: () => now, newId: () => story.runtime.callIds[idIndex++],
+    const aiServices = { asksAt: (use) => (use === 'send-to-coach' && coach === 'off' ? { feature: 'coach', kind: 'ask' } : null) };
+    engine = new TurnRunner({ aiServices, host, ai, telemetry, runtime: { now: () => now, newId: () => story.runtime.callIds[idIndex++],
       withLock: (_, options, body) => body(story.runtime.lockAvailable) } });
     trace.end = await engine.run(story.input, story.profile, { recover: Boolean(story.host.recovery) });
     await barrier;
