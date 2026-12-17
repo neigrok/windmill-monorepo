@@ -586,6 +586,12 @@ impl ScopeHead {
         self.seq
     }
 
+    // Whether a later read of the scope finds it where this one did: a row written there bumps its seq, and a death
+    // changes its state without one.
+    pub fn stands_in(&self, later: &ScopeHead) -> bool {
+        self.seq == later.seq && self.state == later.state
+    }
+
     // A capped type's alive records; a type the scope never held reads 0.
     pub fn counter(&self, type_id: TypeId) -> u64 {
         self.counters.get(&type_id).copied().unwrap_or(0)
@@ -633,7 +639,7 @@ pub enum PurgeEnd {
     Goes,
 }
 
-// How a lock pass holds a scope row, weakest first: guarded, read, written, dying.
+// How a lock pass holds a scope row, weakest first: guarded, kept, written, dying.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LockMode {
     KeyShare,
@@ -694,11 +700,6 @@ impl ScopeLocks {
             ScopePlace::Tree(_) => None,
         };
         self.ask(scope.scope(), mode).created = created;
-    }
-
-    // A tree its caller only has to read, held against its owner's writes.
-    pub fn read(&mut self, tree: &Readable) {
-        self.ask(tree.tree(), LockMode::Share);
     }
 
     // A tree its caller only has to read, held against its death alone.
@@ -963,6 +964,11 @@ impl FoundRows {
         let mut rows = rows;
         rows.sort_by(|row, next| row.address().cmp(next.address()));
         Self { heads, rows }
+    }
+
+    // Each scope asked, with the head that stood beside its rows; none where no scope stood.
+    pub fn heads(&self) -> &BTreeMap<ScopeKey, Option<ScopeHead>> {
+        &self.heads
     }
 
     // The rows of the scopes among them that the reader reads.
@@ -2073,7 +2079,6 @@ mod tests {
 
         let mut locks = ScopeLocks::new();
         locks.create(&tree, LockMode::Update);
-        locks.read(&read_tree);
         locks.guard(&read_tree);
         locks.create(&overlay, LockMode::KeyShare);
         locks.lock(&overlay, LockMode::NoKeyUpdate);

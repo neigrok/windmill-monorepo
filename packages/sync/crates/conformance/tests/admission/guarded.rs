@@ -84,7 +84,7 @@ impl Reading {
         }
     }
 
-    // As a builder that names the tree, which holds it still.
+    // As a builder that names the tree, read as the overlay's tree is: beside its head, never locked.
     fn naming_the_tree(self) -> Self {
         Self {
             scope: ScopeRef::new("self/probe").unwrap(),
@@ -215,8 +215,8 @@ fn told(answer: &Json) -> String {
 }
 
 #[test]
-fn a_tree_no_lock_holds_still_is_read_by_one_call_with_its_rows_and_one_a_builder_names_is_locked()
-{
+fn a_tree_no_lock_holds_still_is_read_by_one_call_with_its_rows_and_closed_by_one_through_an_overlay_or_by_name()
+ {
     let calls_after_its_locks = |reading: Reading| {
         let engine = ProbeEngine::new(
             &four_trees(),
@@ -247,33 +247,26 @@ fn a_tree_no_lock_holds_still_is_read_by_one_call_with_its_rows_and_one_a_builde
 
     let janes_open = "b_00000003";
     let johns_own = "b_00000004";
+    let reads = [
+        (Read::AliveRows, janes_open),
+        (Read::Children, janes_open),
+        (Read::OakThenElm, janes_open),
+        (Read::OakThenElm, johns_own),
+    ];
+    let read_and_closed = [
+        vec!["rows.find_alive", "scopes.find"],
+        vec!["rows.find_children", "scopes.find"],
+        vec!["rows.find", "rows.find", "scopes.find"],
+        vec!["rows.find", "rows.find", "scopes.find"],
+    ];
+
     assert_eq!(
-        [
-            through_the_overlay(Read::AliveRows, janes_open),
-            through_the_overlay(Read::Children, janes_open),
-            through_the_overlay(Read::OakThenElm, janes_open),
-            through_the_overlay(Read::OakThenElm, johns_own),
-        ],
-        [
-            vec!["rows.find_alive"],
-            vec!["rows.find_children"],
-            vec!["rows.find", "rows.find"],
-            vec!["rows.find", "rows.find"],
-        ]
+        reads.map(|(read, tree)| through_the_overlay(read, tree)),
+        read_and_closed
     );
     assert_eq!(
-        [
-            by_its_name(Read::AliveRows, janes_open),
-            by_its_name(Read::Children, janes_open),
-            by_its_name(Read::OakThenElm, janes_open),
-            by_its_name(Read::OakThenElm, johns_own),
-        ],
-        [
-            vec!["rows.find_alive"],
-            vec!["rows.find_children"],
-            vec!["rows.find", "rows.find"],
-            vec!["rows.lock", "rows.lock"],
-        ]
+        reads.map(|(read, tree)| by_its_name(read, tree)),
+        read_and_closed
     );
 }
 

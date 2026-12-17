@@ -470,9 +470,8 @@ TEST(server_builder_commands_use_only_the_initial_ordered_tree_lock_pass) {
     int builds = 0;
     const auto outcome = call.admitBuilt(placeholder, copy["input"]["serverNow"].asUInt64(), [&](LockedBuild&) -> std::optional<Json::Value> {
       ++builds;
-      std::vector<std::pair<ScopeKey, RowLock>> expected{{ScopeKey::product(world.account("A"), "probe"), RowLock::noKeyUpdate}};
-      // The copy's destination has no tree yet, so no lock is asked for it.
-      if (mode != "introduced") expected.emplace_back(ScopeKey::tree(placeholder["cmd"]["args"]["src"].asString()), RowLock::share);
+      // Neither tree is locked: the source is an argument, read beside its head, and the destination has no tree yet.
+      const std::vector<std::pair<ScopeKey, RowLock>> expected{{ScopeKey::product(world.account("A"), "probe"), RowLock::noKeyUpdate}};
       CHECK(store.locks == expected);
       return built;
     });

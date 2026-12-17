@@ -17,7 +17,8 @@
 #include <vector>
 
 // §6.1 step 3 and INV-7(e) over Postgres: nobody asks for a lock on a scope he may not write or on a tree he may not
-// read, so no stranger waits for an owner's write, and she waits for his only while it copies her open tree.
+// read, so no stranger waits for an owner's write; and a tree he names but does not write is read beside its head, never
+// locked, so she waits for none of his.
 
 using namespace wm;
 using namespace wm::sync;
@@ -70,11 +71,12 @@ Json::Value johnsCall(const std::string& call, const std::string& tree, int k) {
 }
 
 // What its owner does to a tree.
-enum class Act { create, plantOak, plantYew, open, close, kill };
+enum class Act { create, plantOak, plantYew, uprootOak, rename, open, close, kill };
 
 Json::Value wireOf(Act act, const std::string& tree) {
-  const auto visibility = [&](const std::string& value) {
-    return filled(R"({"scope":"tree/{tree}","d":[{"t":"meta","id":"meta","f":{"visibility":["{value}",null]}}]})", {{"tree", tree}, {"value", value}});
+  const auto meta = [&](const std::string& field, const std::string& value) {
+    return filled(R"({"scope":"tree/{tree}","d":[{"t":"meta","id":"meta","f":{"{field}":["{value}",null]}}]})",
+                  {{"tree", tree}, {"field", field}, {"value", value}});
   };
   const auto tag = [&](const std::string& id) {
     return filled(R"({"scope":"tree/{tree}","d":[{"t":"tag","id":"{id}","born":"1000:0:r_bbbbbbbbbbbb","life":["alive","1000:0:r_bbbbbbbbbbbb"],
@@ -87,8 +89,11 @@ Json::Value wireOf(Act act, const std::string& tree) {
     case Act::create: return board(R"(["alive","1000:0:r_bbbbbbbbbbbb"])");
     case Act::plantOak: return tag("oak");
     case Act::plantYew: return tag("yew");
-    case Act::open: return visibility("public");
-    case Act::close: return visibility("private");
+    case Act::uprootOak:
+      return filled(R"({"scope":"tree/{tree}","d":[{"t":"tag","id":"oak","born":"1000:0:r_bbbbbbbbbbbb","life":["dead",null]}]})", {{"tree", tree}});
+    case Act::rename: return meta("title", "Big plan");
+    case Act::open: return meta("visibility", "public");
+    case Act::close: return meta("visibility", "private");
     case Act::kill: return board(R"(["dead","6000:0:r_bbbbbbbbbbbb"])");
   }
   throw std::logic_error("an act without a wire");
@@ -166,8 +171,7 @@ TEST(a_stranger_waits_for_no_write_of_an_owners_and_is_answered_as_where_no_tree
   std::vector<std::string> whereNoTreeIs;
   for (const std::string& call : kCalls) whereNoTreeIs.push_back(call + ": " + phone.sends(call, "b_00000009"));
 
-  // Her relabelling stands before its commit, its last statement, while he sends every call that takes no lock on an
-  // open tree.
+  // Her relabelling stands before its commit, its last statement, while he sends every call.
   one.steps.clear();
   CHECK_EQ(relabels("b_00000001"), "ok");
   const std::size_t commit = one.steps.names().size() - 1;
@@ -176,10 +180,7 @@ TEST(a_stranger_waits_for_no_write_of_an_owners_and_is_answered_as_where_no_tree
     for (const std::string tree : {"b_00000001", "b_00000003"}) {
       std::vector<std::string> answers;
       const auto johns = [&] {
-        for (const std::string& call : kCalls) {
-          if (tree == "b_00000003" && (call == "a copy" || call == "a branch")) continue;
-          answers.push_back(call + ": " + phone.sendsTo(*server, call, tree));
-        }
+        for (const std::string& call : kCalls) answers.push_back(call + ": " + phone.sendsTo(*server, call, tree));
         return std::string("answered");
       };
       const test::Passed passed = test::pass(one, commit, [&] { return relabels(tree); }, johns);
@@ -191,8 +192,8 @@ TEST(a_stranger_waits_for_no_write_of_an_owners_and_is_answered_as_where_no_tree
 
   CHECK_EQ(whereNoTreeIs, (std::vector<std::string>{"a push: not-found", "a push to his overlay: not-found", "a copy: not-found", "a branch: not-found",
                                                     "an undo into it: ok record-changed", "an undo that read it: ok version-changed"}));
-  const std::vector<std::string> ofAnOpenTree = {"a push: forbidden", "a push to his overlay: ok", "an undo into it: forbidden",
-                                                 "an undo that read it: ok record-changed"};
+  const std::vector<std::string> ofAnOpenTree = {"a push: forbidden", "a push to his overlay: ok", "a copy: ok", "a branch: forbidden",
+                                                 "an undo into it: forbidden", "an undo that read it: ok record-changed"};
   CHECK_EQ(whileSheWrites["private, her process"], whereNoTreeIs);
   CHECK_EQ(whileSheWrites["private, another"], whereNoTreeIs);
   CHECK_EQ(whileSheWrites["open, her process"], ofAnOpenTree);
@@ -201,7 +202,7 @@ TEST(a_stranger_waits_for_no_write_of_an_owners_and_is_answered_as_where_no_tree
   CHECK(another.failures.reports.empty());
 }
 
-TEST(an_owner_waits_for_a_stranger_only_while_his_command_holds_her_open_tree_as_one_state) {
+TEST(an_owner_waits_for_no_call_of_a_strangers_that_names_her_tree) {
   if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
   test::Server one{world()};
   test::Server another{world()};
@@ -228,10 +229,112 @@ TEST(an_owner_waits_for_a_stranger_only_while_his_command_holds_her_open_tree_as
     }
   }
 
-  CHECK_EQ(waits, (std::vector<std::string>{
-      "a copy of an open tree: 26 from rows to commit",
-      "a branch of an open tree: 12 from rows to scopes",
+  CHECK_EQ(waits, std::vector<std::string>{});
+  CHECK(one.failures.reports.empty());
+  CHECK(another.failures.reports.empty());
+}
+
+// His copy of her open tree, held once it has read her rows, holds none of her writes: her push commits within a second
+// while the copy stands held, and the copy, made again, holds what she pushed (§6.1 step 8).
+TEST(an_owners_push_commits_within_a_second_while_a_strangers_copy_of_her_tree_is_held_after_its_rows) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::Server one{world()};
+  test::Server another{world()};
+  growFourTrees(one);
+  JohnsPhone phone(one);
+  one.steps.feeds = true;
+  const std::vector<std::string> statements = phone.statements("a copy", "b_00000003").first;
+  const auto itsRows = std::find(statements.begin(), statements.end(), "feed");
+  const auto afterThem = std::find_if(itsRows, statements.end(), [](const std::string& statement) { return statement != "feed"; });
+  REQUIRE(afterThem != statements.end());
+  const std::size_t afterItsRows = static_cast<std::size_t>(afterThem - statements.begin());
+
+  std::chrono::milliseconds pushed{};
+  const test::Passed passed = test::pass(one, afterItsRows, [&] { return phone.sends("a copy", "b_00000003"); }, [&] {
+    const auto started = std::chrono::steady_clock::now();
+    const std::string answered = codeOf(another.admit(ServerOrigin{world().account("Jane"), std::nullopt}, relabel("b_00000003", phone.n())));
+    pushed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+    return answered;
+  });
+
+  CHECK_EQ(passed.passing, "ok");
+  CHECK_EQ(passed.waited, false);
+  CHECK(pushed < std::chrono::seconds(1));
+  CHECK_EQ(passed.held, "ok");
+  const Json::Value state = world().dump();
+  std::vector<std::string> labels;
+  for (const Json::Value& row : state["rows"]["tree:" + numbered("b_a", phone.n())]) {
+    if (row["t"] == "tag") labels.push_back(row["f"]["label"][0].asString());
+  }
+  CHECK_EQ(labels, std::vector<std::string>{"Oak " + std::to_string(phone.n())});
+  CHECK(one.failures.reports.empty());
+  CHECK(another.failures.reports.empty());
+}
+
+// Before each statement of his copy, each read of her rows among them, she adds a tag, removes one, renames the tree or
+// kills it: the copy holds the tree as it was before her write or as it is after it, never some of each, and no copy
+// lands of a tree that died before its end (§6.1 step 8).
+TEST(a_copy_of_a_tree_its_owner_writes_at_any_step_of_it_is_the_tree_as_it_was_or_as_it_is_and_never_a_mix) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::Server one{world()};
+  test::Server another{world()};
+  growFourTrees(one);
+  JohnsPhone phone(one);
+  one.steps.feeds = true;
+  const std::vector<Act> open = {Act::create, Act::plantOak, Act::open};
+  const std::vector<std::pair<std::string, Act>> writes = {
+      {"Jane adds a tag", Act::plantYew}, {"Jane removes one", Act::uprootOak}, {"Jane renames it", Act::rename}, {"Jane deletes it", Act::kill}};
+  // What his last copy answered, and the rows it holds.
+  const auto copied = [&](const std::string& answered) {
+    const Json::Value state = world().dump();
+    std::string rows;
+    for (const Json::Value& row : state["rows"]["tree:" + numbered("b_a", phone.n())]) {
+      const Json::Value& field = row["f"].isMember("title") ? row["f"]["title"] : row["f"]["label"];
+      rows += (rows.empty() ? "" : ", ") + row["t"].asString() + " " + row["id"].asString() + (field.isArray() ? " " + field[0].asString() : "");
+    }
+    return answered + " [" + rows + "]";
+  };
+
+  int grown = 0;
+  bool waited = false;
+  std::vector<std::string> told;
+  for (const auto& [name, write] : writes) {
+    const auto grow = [&] {
+      const std::string tree = numbered("b_d", ++grown);
+      CHECK_EQ(does(another, "Jane", open, tree), "ok");
+      return tree;
+    };
+    one.steps.clear();
+    const std::string asItWas = copied(phone.sends("a copy", grow()));
+    const std::vector<std::string> statements = one.steps.names();
+    const std::string settled = grow();
+    CHECK_EQ(does(another, "Jane", {write}, settled), "ok");
+    const std::string asItIs = copied(phone.sends("a copy", settled));
+
+    std::string answers;
+    std::string last;
+    for (std::size_t nth = 0; nth < statements.size(); ++nth) {
+      const std::string tree = grow();
+      const test::Passed passed = test::pass(one, nth, [&] { return phone.sends("a copy", tree); }, [&] { return does(another, "Jane", {write}, tree); });
+      CHECK_EQ(passed.passing, "ok");
+      waited = waited || passed.waited;
+      const std::string copy = copied(passed.held);
+      CHECK(copy == asItWas || copy == asItIs);
+      if (copy == last) continue;
+      last = copy;
+      answers += (answers.empty() ? "" : ", ") + copy + " from " + statements[nth] + " " + std::to_string(nth + 1);
+    }
+    told.push_back("as " + name + ": " + answers);
+  }
+
+  CHECK_EQ(waited, false);
+  CHECK_EQ(told, (std::vector<std::string>{
+      "as Jane adds a tag: ok [tag oak Janes oak, tag yew Janes yew] from scopes 1, ok [tag oak Janes oak] from saveScope 13",
+      "as Jane removes one: ok [] from scopes 1, ok [tag oak Janes oak] from saveScope 13",
+      "as Jane renames it: ok [meta meta Big plan, tag oak Janes oak] from scopes 1, ok [tag oak Janes oak] from saveScope 13",
+      "as Jane deletes it: not-found [] from scopes 1, ok [tag oak Janes oak] from saveScope 13",
   }));
+  test::checkDigests(world().dump());
   CHECK(one.failures.reports.empty());
   CHECK(another.failures.reports.empty());
 }
@@ -288,8 +391,8 @@ TEST(a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it_is)
   CHECK_EQ(told, (std::vector<std::string>{
       "a push as Jane closes it: not-found from scopes 1, forbidden from commit 2",
       "a push to his overlay as Jane closes it: not-found from scopes 1, ok from insertScope 3",
-      "a copy as Jane closes it: not-found from scopes 1, ok from rows 4",
-      "a branch as Jane closes it: not-found from scopes 1, forbidden from rows 4",
+      "a copy as Jane closes it: not-found from scopes 1, ok from saveScope 10",
+      "a branch as Jane closes it: not-found from scopes 1, forbidden from lockScope 2",
       "an undo into it as Jane closes it: ok record-changed from lockScope 1, forbidden from lockIds 3",
       "an undo that read it as Jane closes it: ok version-changed from lockScope 1, ok record-changed from commit 9",
       "a push as Jane opens it: forbidden from scopes 1, not-found from commit 2",
@@ -300,20 +403,20 @@ TEST(a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it_is)
       "an undo that read it as Jane opens it: ok record-changed from lockScope 1, ok version-changed from lockIds 3",
       "a push as Jane deletes it: not-found from scopes 1, forbidden from commit 2",
       "a push to his overlay as Jane deletes it: not-found from scopes 1, ok from insertScope 3",
-      "a copy as Jane deletes it: not-found from scopes 1, ok from rows 4",
-      "a branch as Jane deletes it: not-found from scopes 1, forbidden from rows 4",
+      "a copy as Jane deletes it: not-found from scopes 1, ok from saveScope 10",
+      "a branch as Jane deletes it: not-found from scopes 1, forbidden from lockScope 2",
       "an undo into it as Jane deletes it: ok record-changed from lockScope 1, forbidden from lockIds 3",
       "an undo that read it as Jane deletes it: ok version-changed from lockScope 1, ok record-changed from commit 9",
       "a push as Jane makes it: forbidden from scopes 1, not-found from commit 2",
       "a push to his overlay as Jane makes it: ok from scopes 1, not-found from commit 2",
-      "a copy as Jane makes it: ok from scopes 1, not-found from lockScope 2",
+      "a copy as Jane makes it: ok from scopes 1, not-found from elsewhere 5",
       "a branch as Jane makes it: forbidden from scopes 1, not-found from elsewhere 5",
       "an undo into it as Jane makes it: forbidden from lockScope 1, ok record-changed from scopes 4",
       "an undo that read it as Jane makes it: ok record-changed from lockScope 1, ok version-changed from commit 7",
       "a push as he deletes his own: scope-dead from scopes 1, ok from rows 3",
       "a push to his overlay as he deletes his own: scope-dead from scopes 1, ok from insertScope 3",
-      "a copy as he deletes his own: not-found from scopes 1, ok from lockScope 3",
-      "a branch as he deletes his own: scope-dead from scopes 1, ok from lockScope 3",
+      "a copy as he deletes his own: not-found from scopes 1, ok from rows 3",
+      "a branch as he deletes his own: scope-dead from scopes 1, ok from rows 3",
       "an undo into it as he deletes his own: scope-dead from lockScope 1, ok record-changed from scopes 2",
       "an undo that read it as he deletes his own: ok version-changed from lockScope 1, ok record-changed from scopes 2",
   }));

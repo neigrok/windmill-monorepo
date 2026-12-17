@@ -1,22 +1,25 @@
 use sync_core::id::{ScopeKey, TypeId};
 
+use crate::admission::moment::Moment;
 use crate::admission::scopes::KnownScopes;
 use crate::errors::StoreFault;
 use crate::ports::store::{FoundRows, RowAddress, RowRepository, StoredRow, WriteTransaction};
 
 // The stored rows of the scopes an admission's caller reads, as it knows them; none is asked for in any other. A row
-// is locked in a scope of his own that a lock holds still, and only read elsewhere, beside its scope's head: the owner
-// of a tree that is seen and not held may have closed it since.
+// is locked in a scope of his own that a lock holds still, and only read elsewhere, beside its scope's head, which
+// the moment keeps: the owner of a tree that is seen and not held may write it, close it or kill it meanwhile.
 pub struct KnownRows<'a, W> {
     transaction: &'a mut W,
     scopes: &'a KnownScopes,
+    moment: &'a mut Moment,
 }
 
 impl<'a, W: WriteTransaction> KnownRows<'a, W> {
-    pub fn new(transaction: &'a mut W, scopes: &'a KnownScopes) -> Self {
+    pub fn new(transaction: &'a mut W, scopes: &'a KnownScopes, moment: &'a mut Moment) -> Self {
         Self {
             transaction,
             scopes,
+            moment,
         }
     }
 
@@ -39,6 +42,7 @@ impl<'a, W: WriteTransaction> KnownRows<'a, W> {
         } else {
             self.transaction.rows().find(&seen).await?
         };
+        self.moment.stand_beside(&found, self.scopes);
         Ok((locked, found))
     }
 
@@ -54,7 +58,9 @@ impl<'a, W: WriteTransaction> KnownRows<'a, W> {
             return Ok(FoundRows::default());
         }
 
-        self.transaction.rows().find_children(&parents, child_type).await
+        let found = self.transaction.rows().find_children(&parents, child_type).await?;
+        self.moment.stand_beside(&found, self.scopes);
+        Ok(found)
     }
 
     // Every alive row of one scope, by type and id.
@@ -63,6 +69,8 @@ impl<'a, W: WriteTransaction> KnownRows<'a, W> {
             return Ok(FoundRows::default());
         }
 
-        self.transaction.rows().find_alive(scope).await
+        let found = self.transaction.rows().find_alive(scope).await?;
+        self.moment.stand_beside(&found, self.scopes);
+        Ok(found)
     }
 }

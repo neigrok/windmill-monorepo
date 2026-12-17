@@ -821,10 +821,10 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.1 | owner gates, the caller's and those an earlier attempt learned (§7.2) | in-process |
 | 3.2–3.3, 4 | the sender's row: a replica's next `n`, or `CallPart::claim` (§9.1) | `BEGIN`; the replica row, or the request lock and its row |
 | 3.4 | `Clearance`: the access engine.md §6.1 step 3.7 asks, and the locks it lets the intent ask for | the heads of the intent's scope and of the trees it names, unlocked; none for a product scope that names no tree |
-| 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | the origin scope mutex, in-process; the overlay's tree `FOR KEY SHARE`; the scope and the argument trees in one ascending pass, each in its own mode (§7.2); what the builder reads under them |
+| 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | the origin scope mutex, in-process; in the one order (§7.2), the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`; no argument tree; what the builder reads under them |
 | 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
 | 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
-| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; every tree first, ascending, each in its one mode (§7.2), then the other scopes, ascending; the evidence's rows, then the target rows |
+| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |
@@ -832,7 +832,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 13–14 | `apply::scopes` (seq, counters, rows, spent, `rc`/`ru`, digest) | none |
 | 15 | `lifecycle::deaths` | try the dying overlays' owners' gates, else rerun from 3.1; lock the dying scopes: tree, then overlays, ascending |
 | 16 | `ScopedReceipt` for a `scopedEffects` command, then `result::store` | none (joins the batch) |
-| 17 | `Batch` commit with the projection's writes, then publication | one statement per table, then `COMMIT` |
+| 17 | `Moment::moved`, then the `Batch` commit with the projection's writes, then publication | the heads read beside rows, again in one statement; one statement per table, then `COMMIT` |
 
 - **The working set.** One admission owns a `Working` value: the scopes it knows and the loaded
   rows. `KnownScopes` keeps each scope as it was locked or last read, and access is judged by it alone. A
@@ -842,6 +842,14 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 - **One way to read rows.** `KnownRows` asks the store for every stored row an admission or its product
   reads, in the scopes the caller reads, as `KnownScopes` knows each: locked in one of his own that is held,
   and in any other read with the scope's head in one statement, as `FoundRows` that the head judges.
+- **One moment.** A scope the admission only sees, an argument tree, an overlay's tree or another's
+  evidence, is never locked to be read: its owner may write it, close it or kill it meanwhile. `Moment`
+  keeps the head each `KnownRows` read first found beside its rows, and before the commit one
+  `ScopeRepository::find` reads them all again. The answer, an `ok` or a refusal, stands only while each is
+  where it stood: present or gone alike, at the same seq, and alive or dead alike, as a death changes no
+  seq (`ScopeHead::stands_in`). Where one moved, the attempt rolls back and makes its transaction again,
+  under the gates it holds, `ADMISSION_READS` times at most, past which the intent is transient,
+  `TransientCause::Moved` naming what moved under the last.
   Stages read the set and add `Changes` to it, and no stage writes storage. `apply` turns `Changes`
   into a `Batch`: a row's new `wire`, `body`, `hash`, seq, `rc`/`ru`, and each scope's new head.
 - **One delta shape.** `DeltaShape::new(registry, kind, writer).check(&ServerDelta)` is engine.md §4.1 and
@@ -884,9 +892,10 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
 3. **The origin scope mutex.** A second striped set of 4 096, keyed by the hash of the scope key, also
    taken with `LOCK_TIMEOUT_MS`, once step 3.4's read let the caller write the scope. The gates and the
    mutex stay held through commit and publication.
-4. **The scopes, rows and ids:**
-   - the overlay's tree `FOR KEY SHARE`;
-   - step 3.5's pass;
+4. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
+   ascending, each once in its one mode, then the other scopes, ascending. `ScopePasses { trees, scopes }`
+   is that order, and step 3.5's, step 8's and a death's all take it:
+   - step 3.5's: the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`;
    - the rows;
    - the global ids the scope does not hold, ascending;
    - the governing ids of step 8's absent target trees, then every tree it locks first, ascending, each in its
@@ -895,10 +904,10 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
      tree has several uses; then its other scopes, ascending, in the same modes;
    - lifecycle scopes, tree first.
 
-Step 3.5's single ascending pass takes each row in its own mode: the scope row `FOR NO KEY UPDATE`, an
-argument tree `FOR SHARE`. One SQL statement has one lock strength, so the pass is one call to
-`sync.lock_scopes`. That PL/pgSQL function, shipped in the library's migrations, takes one array per
-column of `sync.scopes` and one of modes:
+No argument tree is locked: it is read beside its head, as of one moment (§7.1), so a stranger's copy
+holds off none of its owner's writes. A pass takes each row in its own mode, and one SQL statement has one
+lock strength, so a pass is one call to `sync.lock_scopes`. That PL/pgSQL function, shipped in the
+library's migrations, takes one array per column of `sync.scopes` and one of modes:
 
 ```sql
 sync.lock_scopes(keys text[], kinds text[], owners text[], trees text[], governor_scopes text[],
@@ -910,7 +919,7 @@ sync.lock_scopes(keys text[], kinds text[], owners text[], trees text[], governo
 It walks the keys in byte order. A key whose columns are null is only locked; one whose columns are
 set is a head to create, inserted `on conflict do nothing` first. It returns each head as it locks it,
 with `inserted` read from that insert's own `found`: the store says which scopes this pass created.
-Step 8's two passes, its trees' and the rest's, are the same function.
+Each pass, step 3.5's two and step 8's two, is the same function.
 
 A key's stripe comes from the `KeyHash` the `Gates` are built with. A service gives `RandomKeyHash`, seeded
 per process, since an attacker may choose the keys. A test gives each key its own number, so that no
@@ -930,8 +939,8 @@ A gate is waited for only in step 3.1's ascending pass or alone, with nothing he
 mutex or a row lock is held, so the gates close no cycle.
 
 **How long a statement may take.** `LOCK_TIMEOUT_MS` bounds a statement's wait for one holder, and a statement
-may wait for one after another: an owner's write would wait for as long as copies of her tree overlap, holding
-her gate and a connection. So `PgStore` sets `STATEMENT_TIMEOUT` beside it in the `BEGIN` of every write, and in
+may wait for one after another: a death would wait for as long as overlay calls on its tree overlap, holding
+its gate and a connection. So `PgStore` sets `STATEMENT_TIMEOUT` beside it in the `BEGIN` of every write, and in
 that of every read, as the C++ server does on every connection. A sweep's claim gives its own transaction
 `SWEEP_TIMEOUT` instead (§9.3).
 

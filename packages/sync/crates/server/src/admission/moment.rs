@@ -1,0 +1,128 @@
+use std::collections::BTreeMap;
+
+use sync_core::id::ScopeKey;
+
+use crate::admission::scopes::KnownScopes;
+use crate::ports::store::{FoundRows, ScopeHead};
+
+// The heads an admission read beside the rows of scopes no lock of it holds, each as its first such read found it: an
+// argument tree, an overlay's tree, another's evidence. The admission's answer is of one moment while one closing read
+// finds every one of them where it stood.
+#[derive(Default)]
+pub struct Moment {
+    heads: BTreeMap<ScopeKey, Option<ScopeHead>>,
+}
+
+impl Moment {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // The heads a read found beside its rows, of the scopes the admission only sees.
+    pub fn stand_beside(&mut self, found: &FoundRows, scopes: &KnownScopes) {
+        for (scope, head) in found.heads() {
+            if scopes.only_sees(scope) {
+                self.heads.entry(scope.clone()).or_insert_with(|| head.clone());
+            }
+        }
+    }
+
+    pub fn scopes(&self) -> Vec<ScopeKey> {
+        self.heads.keys().cloned().collect()
+    }
+
+    // The scopes the closing read finds moved: come or gone, written since, or dead since.
+    pub fn moved(&self, closing: &[ScopeHead]) -> Vec<ScopeKey> {
+        let closing: BTreeMap<&ScopeKey, &ScopeHead> =
+            closing.iter().map(|head| (head.key(), head)).collect();
+
+        let moved = self.heads.iter().filter(|(scope, read)| match (read, closing.get(scope)) {
+            (Some(read), Some(now)) => !read.stands_in(now),
+            (None, None) => false,
+            (Some(_), None) | (None, Some(_)) => true,
+        });
+        moved.map(|(scope, _)| scope.clone()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use sync_core::clock::EpochMs;
+    use sync_core::declarations::registry::Registry;
+    use sync_core::id::{AccountId, TreeId};
+    use sync_core::json::Json;
+    use sync_core::seq::Seq;
+
+    use super::*;
+    use crate::ports::store::{HeldScope, LockMode};
+
+    #[test]
+    fn a_head_read_beside_rows_stands_until_a_write_bumps_its_seq_a_death_marks_it_or_it_is_gone() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let governor = registry.governor().unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let janes_product = ScopeKey::parse("acct:Jane Doe/probe").unwrap();
+        let johns_product = ScopeKey::parse("acct:John Doe/probe").unwrap();
+        let tree = |id: &str, owner: &AccountId, product: &ScopeKey| {
+            let id = TreeId::new(id).unwrap();
+            let head = ScopeHead::tree(id, owner.clone(), product.clone(), governor).unwrap();
+            head.with_open(true).with_seq(Seq::new(5).unwrap())
+        };
+        let written = tree("b_00000001", &jane, &janes_product);
+        let killed = tree("b_00000002", &jane, &janes_product);
+        let gone = tree("b_00000003", &jane, &janes_product);
+        let still = tree("b_00000004", &jane, &janes_product);
+        let held = tree("b_00000005", &john, &johns_product);
+
+        let seen = [&written, &killed, &gone, &still, &held].map(|head| head.key().clone());
+        let scopes = KnownScopes::new(&john)
+            .with_seen(
+                &seen,
+                vec![written.clone(), killed.clone(), gone.clone(), still.clone()],
+            )
+            .with_held(vec![HeldScope::new(
+                held.clone(),
+                LockMode::NoKeyUpdate,
+                false,
+            )]);
+        let asked: BTreeSet<&ScopeKey> = seen.iter().collect();
+        let found = FoundRows::new(
+            &asked,
+            vec![
+                written.clone(),
+                killed.clone(),
+                gone,
+                still.clone(),
+                held.clone(),
+            ],
+            Vec::new(),
+        );
+        let mut moment = Moment::new();
+        moment.stand_beside(&found, &scopes);
+
+        let closing = [
+            written.with_seq(Seq::new(6).unwrap()),
+            killed.killed(EpochMs::new(9_000).unwrap()),
+            still,
+            held.with_seq(Seq::new(6).unwrap()),
+        ];
+
+        assert_eq!(
+            moment.scopes().iter().map(ScopeKey::as_str).collect::<Vec<_>>(),
+            [
+                "tree:b_00000001",
+                "tree:b_00000002",
+                "tree:b_00000003",
+                "tree:b_00000004"
+            ]
+        );
+        assert_eq!(
+            moment.moved(&closing).iter().map(ScopeKey::as_str).collect::<Vec<_>>(),
+            ["tree:b_00000001", "tree:b_00000002", "tree:b_00000003"]
+        );
+    }
+}

@@ -18,8 +18,12 @@ std::optional<ScopeRow> KnownRows::head(const ScopeKey& key) {
 }
 
 std::vector<Row> KnownRows::rows(const ScopeKey& key, const std::string& type) {
+  return rows(key, type, FeedQuery{});
+}
+
+std::vector<Row> KnownRows::rows(const ScopeKey& key, const std::string& type, const FeedQuery& query) {
   if (!head(key)) return {};
-  return catalog_.store(type).feed(txn_, key, FeedQuery{});
+  return catalog_.store(type).feed(txn_, key, query);
 }
 
 std::map<std::string, Row> KnownRows::find(const ScopeKey& key, const TypeDef& type, const std::vector<RecordId>& ids) {

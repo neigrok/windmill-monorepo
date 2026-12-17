@@ -6,6 +6,7 @@ use sync_core::id::{RecordId, RecordKey, ScopeKey, TreeId, TypeId};
 use sync_core::row::Row;
 
 use crate::admission::effects::Targets;
+use crate::admission::moment::Moment;
 use crate::admission::rows::KnownRows;
 use crate::admission::working::Working;
 use crate::errors::{FaultCause, RuleError, StoreFault};
@@ -15,13 +16,14 @@ use crate::ports::store::{
 };
 use crate::refusal::{Refusal, RefusalCode};
 
-// What an admission knows as a builder, rule or command reads it: its transaction and working set, and the
-// targets step 8 cleared, none before it.
+// What an admission knows as a builder, rule or command reads it: its transaction and working set, the targets step 8
+// cleared, none before it, and the moment its reads of scopes no lock holds stand beside.
 pub struct LockedView<'a, W, E> {
     transaction: &'a mut W,
     elsewhere: &'a E,
     working: &'a Working,
     targets: &'a Targets,
+    moment: &'a mut Moment,
 }
 
 impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
@@ -30,12 +32,14 @@ impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
         elsewhere: &'a E,
         working: &'a Working,
         targets: &'a Targets,
+        moment: &'a mut Moment,
     ) -> Self {
         Self {
             transaction,
             elsewhere,
             working,
             targets,
+            moment,
         }
     }
 }
@@ -90,7 +94,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
             .collect();
 
         let scopes = self.working.scopes();
-        let rows = KnownRows::new(self.transaction, scopes);
+        let rows = KnownRows::new(self.transaction, scopes, self.moment);
         let found = rows.find_children(&parents, child_type).await?;
         let stored = found.readable(scopes.reader())?;
 
@@ -121,7 +125,8 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
             .collect();
 
         let scopes = self.working.scopes();
-        let (locked, found) = KnownRows::new(self.transaction, scopes).find(&unheld).await?;
+        let (locked, found) =
+            KnownRows::new(self.transaction, scopes, self.moment).find(&unheld).await?;
         let found = found.readable(scopes.reader())?;
         let read: BTreeMap<&RowAddress, &StoredRow> =
             locked.iter().chain(&found).map(|row| (row.address(), row)).collect();
@@ -196,7 +201,8 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
 
     async fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> Result<Vec<Row>, RuleError> {
         let scopes = self.working.scopes();
-        let found = KnownRows::new(self.transaction, scopes).find_alive(scope.key()).await?;
+        let found =
+            KnownRows::new(self.transaction, scopes, self.moment).find_alive(scope.key()).await?;
         let stored = found.readable(scopes.reader())?;
 
         let mut alive = Vec::with_capacity(stored.len());

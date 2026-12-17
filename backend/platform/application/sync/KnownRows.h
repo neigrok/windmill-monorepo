@@ -29,6 +29,8 @@ public:
 
   std::optional<ScopeRow> head(const ScopeKey& key) override;
   std::vector<Row> rows(const ScopeKey& key, const std::string& type) override;
+  // The rows of a type `query` asks for, as `rows` reads them.
+  std::vector<Row> rows(const ScopeKey& key, const std::string& type, const FeedQuery& query);
   // The rows at these ids, locking none, a spent id where no typed row holds it: what an inverse's evidence names.
   std::map<std::string, Row> find(const ScopeKey& key, const TypeDef& type, const std::vector<RecordId>& ids);
   // The scopes whose heads moved since the rows were read beside them, all read again in one statement. The admission

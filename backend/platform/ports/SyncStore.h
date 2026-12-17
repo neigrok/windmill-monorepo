@@ -38,8 +38,9 @@ private:
   std::vector<std::pair<std::string, RecordId>> reservedSpent_;
 };
 
-// §6.1 step 3's row modes, weakest first: a tree held while an overlay writes (keyShare), a tree a command reads
-// (share), the intent's scope (noKeyUpdate), a dying tree, one an inverse may kill, and their overlays (update).
+// §6.1 step 3's row modes, weakest first: a tree held while an overlay writes (keyShare), the rows of his own an inverse's
+// evidence names (share), the intent's scope (noKeyUpdate), a dying tree, one an inverse may kill, and their overlays
+// (update).
 enum class RowLock { none, keyShare, share, noKeyUpdate, update };
 
 // A lock on one scope's row. Nobody asks for one on a scope he may not write or on a tree he does not read, so an
@@ -48,8 +49,6 @@ class ScopeLock {
 public:
   // Against the death of the tree an overlay is of, which may otherwise change.
   static ScopeLock guard(const Readable& overlaid) { return ScopeLock(overlaid.tree(), RowLock::keyShare); }
-  // One state of a tree a command reads.
-  static ScopeLock read(const Readable& tree) { return ScopeLock(tree.tree(), RowLock::share); }
   // The rows of his own an inverse's evidence names, kept still.
   static ScopeLock keep(const Writable& scope) { return ScopeLock(scope.scope(), RowLock::share); }
   static ScopeLock write(const Writable& scope) { return ScopeLock(scope.scope(), RowLock::noKeyUpdate); }

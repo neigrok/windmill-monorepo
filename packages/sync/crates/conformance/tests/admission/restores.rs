@@ -345,7 +345,8 @@ fn an_inverse_reads_no_row_twice_and_none_of_a_tree_its_caller_cannot_read_whate
 }
 
 // `probe.unbranch` sent in an overlay: the overlay's tree is held against its death alone, so its caller's own is
-// locked still with the rest of the evidence, and another's open one is read without a lock.
+// locked still with the rest of the evidence, and another's open one is read beside its head, which one read finds
+// again before the commit.
 #[test]
 fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns_it() {
     let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
@@ -419,6 +420,7 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
                     "scopes.find",
                     "rows.find",
                     "product.write",
+                    "scopes.find",
                     "commit"
                 ]
             ),
@@ -854,8 +856,8 @@ async fn deadlocks(pool: &PgPool) -> i64 {
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn an_unbranch_holding_its_trees_and_a_strangers_branch_naming_them_take_the_two_in_one_order()
- {
+async fn a_strangers_branch_naming_the_trees_an_unbranch_holds_is_answered_without_waiting_for_it()
+{
     let undo = unbranch(&json(
         r#"{"expectedEpoch": "ep-1", "ownedFields": [],
             "unchangedCreatedRecords": [{"record": {"scope": "self/probe", "t": "board", "id": "b_00000002"}, "rowSeq": 1,
@@ -905,9 +907,11 @@ async fn an_unbranch_holding_its_trees_and_a_strangers_branch_naming_them_take_t
         let johns = johns_server.admit(&john, &johns_origin, &undo);
         let bobs = async {
             johns_watch.reach_pause().await;
-            bobs_server.admit(&bob, &replica('b', 1), &strangers_branch).await
+            let bobs = bobs_server.admit(&bob, &replica('b', 1), &strangers_branch).await;
+            drop(held);
+            bobs
         };
-        let (johns, bobs, ()) = tokio::join!(johns, bobs, let_go_at_a_lock_wait(&pool, held));
+        let (johns, bobs) = tokio::join!(johns, bobs);
 
         let deadlocks_after = deadlocks(&pool).await;
         left = Some((
