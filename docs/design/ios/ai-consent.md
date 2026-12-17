@@ -78,7 +78,8 @@ Signed in, the answers are the account's. They are account settings, so they fol
 and to the web. Signed out, they are this phone's.
 
 - **At sign-in**, feature by feature: where the account has an answer, it stands and the phone follows it.
-  Where the account is unasked, the phone's answer becomes the account's.
+  Where the account is unasked, only an answer the person gave on this phone while signed out becomes the account's.
+  An answer the phone kept from another account stays for signed-out use but never enters this one, which is asked.
 - **Sign-out keeps the answers.** The phone keeps the answers it showed while signed in (38e).
 - **The server honours the account's answers** for anything it does on its own: Echoes reads a saved page only
   while the account's Echoes is on. Coach and Talk are asked on the device before any request leaves it.

@@ -831,21 +831,23 @@ labels alone; no question, picture, voice, page, account or time enters one.
 
 | Step | Event | Allowlisted props |
 |---|---|---|
-| A use finds its feature not on and the ask opens, once per ask (a second use of the same feature waits on the ask standing and tells nothing) | `ai_consent_shown` | `feature: coach/talk/echoes` |
+| A use finds its feature not on and the ask opens, once per ask (a second use of the same feature waits on the ask standing and tells nothing; another feature's waits its turn and tells as it opens; one withdrawn before its turn tells nothing) | `ai_consent_shown` | `feature: coach/talk/echoes` |
 | The person closes the ask: a button, or Escape or the backdrop where the ask is not the journal's blocking one. A journal left with its ask standing tells nothing | `ai_consent_answered` | `feature: coach/talk/echoes`, `answer: turn_on/not_now/dismissed/leave_off` |
 | An answer is saved, from the ask (Turn on, Leave off) or from a switch in Settings › AI services | `ai_consent_changed` | `feature: coach/talk/echoes`, `to: on/off`, `where: ask/settings` |
+| An answer given signed in that had not reached its account is let go as another account signs in here, never written into it | `ai_consent_dropped` | `feature: coach/talk/echoes` |
 
 Sentry hears the account's door under kind `ai-services` and route `/ai-services`, tagged `failure_kind`, with no body,
 answer or account:
 
 | Operation | What failed |
 |---|---|
-| `ai-services-read` | `GET /v1/me/ai-services`: an answer the door refused other than `401` (`failure_kind: refused`, `status`), an answer that holds no answers (`unreadable`), or a defect of the store's own (`defect`, with its stack) |
+| `ai-services-read` | `GET /v1/me/ai-services`: an answer the door refused other than `401` and a `404` the door did not word `unknown-feature` (`failure_kind: refused`, `status`), an answer that holds no answers (`unreadable`), or a defect of the store's own (`defect`, with its stack) |
 | `ai-services-write` | `PUT /v1/me/ai-services/{feature}`, alike; the answer stays on the device as waiting, and the next read writes it again |
 | `ai-services-storage` | The device's copy in the browser's storage: a kept value that is no copy, which starts again unasked (`unreadable`), or a write the browser refused for a reason other than withholding its storage (`write`) |
 
-A request that brought no answer and a session that has ended are quiet: the answer waits on the device, and the next read,
-at the window's return or its return online, sends it. A browser that withholds its storage keeps the answers in the page.
+A request that brought no answer, a session that has ended and a `404` with no `unknown-feature` code (a server whose door is
+not deployed yet) are quiet: the answer waits on the device, and the next read, at the window's return or its return online,
+sends it once. A browser that withholds its storage keeps the answers in the page.
 
 ## Plan and AI allowance
 
