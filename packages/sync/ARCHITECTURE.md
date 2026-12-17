@@ -239,13 +239,21 @@ links it yet: the C++ server in `backend/platform` serves every product.
     access is judged: a tree its caller may not read is hidden there, so every answer, receipt and read is
     that of an absent one (INV-7(e)). `rows` is `KnownRows`, the one way to a scope's stored rows, for the
     admission and for `locked`'s view of it alike: locked in a held scope of the caller's, and in any other
-    read with the scope's head as of one moment, which judges them (engine.md §6.1 step 8).
+    read with the scope's head, which judges them (engine.md §6.1 step 8). `moment` is `Moment`, the head
+    each of a product's reads through `locked` first found beside such rows, or the one another's evidence
+    was read beside before them, and a tree it found absent: before the commit one `scopes().find` reads
+    them all again, and where one moved, written, come, gone or dead since, the transaction is made again;
+    it is made at most `ADMISSION_READS` times, then the intent is transient (`TransientCause::Moved`).
+    Another's evidence is read in one statement, judged by the heads read beside it and held by the
+    working set from then on, so it owes no closing read. So a tree is not locked for being named as an
+    argument: step 8 locks one only as a target or as evidence.
     `Clearance` at step 3 and `Targets` at step 8 judge the heads `scopes().find` read, make the
-    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. Step 3.5's first pass
-    guards an overlay's tree, and its second locks the scope with the argument trees. At step 8 every tree goes
-    first, ascending, each once in the strongest mode its uses ask: a target overlay's tree `KeyShare`, a target
-    `NoKeyUpdate`, kept evidence `Share`, and a tree an inverse's `Evidence` names as created and its caller
-    may write `Update`, as its death would hold it; then the other scopes. The `Evidence`'s scopes take in
+    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. Every pass takes one
+    order: every tree first, ascending, each once in its one mode, then the other scopes, ascending. Step
+    3.5's trees are an overlay's tree, guarded, and its other scope is the intent's. At step 8 every tree is
+    taken in the strongest mode its uses ask: a target overlay's tree `KeyShare`, a target `NoKeyUpdate`,
+    kept evidence `Share`, and a tree an inverse's `Evidence` names as created and its caller may write
+    `Update`, as its death would hold it; then the other scopes. The `Evidence`'s scopes take in
     the caller's overlay of each such tree, so the step holds it after the tree, and an inverse reads its head
     through `Locked::declared`.
     `gates` holds the owner gates and the scope mutexes in stripes, each key's by the `KeyHash` it is given,

@@ -129,7 +129,7 @@ pub trait Locked<T>: Send + Sized {
 
     // A tree the intent names, if the caller may read it: `not-found` alike for one private to another,
     // dead or absent. A tree the intent names nowhere was never judged, so asking for it is a fault.
-    fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
+    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
 
     // The scope's head as its lock holds it, or as it was seen before any row of it was read; none where no scope
     // stands yet.

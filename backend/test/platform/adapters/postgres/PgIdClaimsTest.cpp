@@ -284,7 +284,7 @@ TEST(an_intent_locks_the_ids_it_claims_and_none_its_scope_holds) {
       "20 absent cards deleted ok: 20 in 29 calls",
       "the 20 spent cards deleted again ok: 0 in 26 calls",
       "3 cards restored ok: 3 in 9 calls",
-      "a board branched off it ok: 1 in 19 calls",
+      "a board branched off it ok: 1 in 18 calls",
       "the first board deleted ok: 0 in 6 calls",
   };
   CHECK_EQ(counted, expected);

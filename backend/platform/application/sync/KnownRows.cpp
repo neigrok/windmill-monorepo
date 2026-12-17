@@ -11,6 +11,8 @@ std::optional<ScopeRow> KnownRows::head(const ScopeKey& key) {
   if (const auto read = beside_.find(key); read != beside_.end()) return read->second;
 
   if (scopes_.knows(key)) {
+    scopes_.see({key}, store_.scopes(txn_, {key}));
+    if (scopes_.hides(key)) return std::nullopt;
     const ScopeRow* known = scopes_.find(key);
     return beside_.emplace(key, known ? std::optional(*known) : std::nullopt).first->second;
   }
@@ -18,8 +20,12 @@ std::optional<ScopeRow> KnownRows::head(const ScopeKey& key) {
 }
 
 std::vector<Row> KnownRows::rows(const ScopeKey& key, const std::string& type) {
+  return rows(key, type, FeedQuery{});
+}
+
+std::vector<Row> KnownRows::rows(const ScopeKey& key, const std::string& type, const FeedQuery& query) {
   if (!head(key)) return {};
-  return catalog_.store(type).feed(txn_, key, FeedQuery{});
+  return catalog_.store(type).feed(txn_, key, query);
 }
 
 std::map<std::string, Row> KnownRows::find(const ScopeKey& key, const TypeDef& type, const std::vector<RecordId>& ids) {

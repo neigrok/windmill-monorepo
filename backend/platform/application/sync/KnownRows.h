@@ -16,10 +16,7 @@
 
 namespace wm::sync {
 
-// The rows an admission reads, and those the builder it runs reads, all of one moment (§6.1 step 8). A scope a lock holds
-// still is read as it stands. Any other is read beside its head: the one the admission knows, else one read before any
-// of its rows; moved() reads those heads again, and the rows stand only while none has moved. A scope hidden from the
-// caller holds nothing.
+// The rows an admission and its builder read, of one moment: those of a scope no lock holds stand while moved() finds none.
 class KnownRows final : public ScopeReads {
 public:
   // How many times one read is made before a scope that moves under every one makes the intent transient.
@@ -29,6 +26,8 @@ public:
 
   std::optional<ScopeRow> head(const ScopeKey& key) override;
   std::vector<Row> rows(const ScopeKey& key, const std::string& type) override;
+  // The rows of a type `query` asks for, as `rows` reads them.
+  std::vector<Row> rows(const ScopeKey& key, const std::string& type, const FeedQuery& query);
   // The rows at these ids, locking none, a spent id where no typed row holds it: what an inverse's evidence names.
   std::map<std::string, Row> find(const ScopeKey& key, const TypeDef& type, const std::vector<RecordId>& ids);
   // The scopes whose heads moved since the rows were read beside them, all read again in one statement. The admission

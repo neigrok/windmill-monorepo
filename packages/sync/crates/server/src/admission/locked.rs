@@ -6,6 +6,7 @@ use sync_core::id::{RecordId, RecordKey, ScopeKey, TreeId, TypeId};
 use sync_core::row::Row;
 
 use crate::admission::effects::Targets;
+use crate::admission::moment::Moment;
 use crate::admission::rows::KnownRows;
 use crate::admission::working::Working;
 use crate::errors::{FaultCause, RuleError, StoreFault};
@@ -15,13 +16,13 @@ use crate::ports::store::{
 };
 use crate::refusal::{Refusal, RefusalCode};
 
-// What an admission knows as a builder, rule or command reads it: its transaction and working set, and the
-// targets step 8 cleared, none before it.
+// What a product reads through: its transaction, working set, step 8's targets and the moment of its unlocked reads.
 pub struct LockedView<'a, W, E> {
     transaction: &'a mut W,
     elsewhere: &'a E,
     working: &'a Working,
     targets: &'a Targets,
+    moment: &'a mut Moment,
 }
 
 impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
@@ -30,12 +31,14 @@ impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
         elsewhere: &'a E,
         working: &'a Working,
         targets: &'a Targets,
+        moment: &'a mut Moment,
     ) -> Self {
         Self {
             transaction,
             elsewhere,
             working,
             targets,
+            moment,
         }
     }
 }
@@ -58,8 +61,8 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
     }
 
-    // Step 3 or step 8 judged every tree the intent names, so what is known of it is the answer.
-    fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
+    // Step 3 or 8 judged each tree the intent names; one found absent stands while the closing read finds it absent.
+    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
         let intent = self.working.intent();
         let named = intent.tree() == Some(tree)
             || intent.argument_trees().contains(tree)
@@ -69,7 +72,9 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
             return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }).into());
         }
 
-        let Some(readable) = self.working.scopes().readable(tree) else {
+        let scopes = self.working.scopes();
+        let Some(readable) = scopes.readable(tree) else {
+            self.moment.stand_absent(&ScopeKey::tree(tree), scopes);
             return Err(Refusal::new(RefusalCode::NotFound).into());
         };
         Ok(ReadScope::new(readable.tree().clone()))
@@ -90,8 +95,9 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
             .collect();
 
         let scopes = self.working.scopes();
-        let rows = KnownRows::new(self.transaction, scopes);
-        let found = rows.find_children(&parents, child_type).await?;
+        let found =
+            KnownRows::new(self.transaction, scopes).find_children(&parents, child_type).await?;
+        self.moment.stand_beside(&found, scopes);
         let stored = found.readable(scopes.reader())?;
 
         let mut children = BTreeMap::new();
@@ -122,6 +128,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
 
         let scopes = self.working.scopes();
         let (locked, found) = KnownRows::new(self.transaction, scopes).find(&unheld).await?;
+        self.moment.stand_beside(&found, scopes);
         let found = found.readable(scopes.reader())?;
         let read: BTreeMap<&RowAddress, &StoredRow> =
             locked.iter().chain(&found).map(|row| (row.address(), row)).collect();
@@ -197,6 +204,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
     async fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> Result<Vec<Row>, RuleError> {
         let scopes = self.working.scopes();
         let found = KnownRows::new(self.transaction, scopes).find_alive(scope.key()).await?;
+        self.moment.stand_beside(&found, scopes);
         let stored = found.readable(scopes.reader())?;
 
         let mut alive = Vec::with_capacity(stored.len());

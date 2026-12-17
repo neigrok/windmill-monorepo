@@ -15,6 +15,7 @@ pub mod identity;
 pub mod join;
 pub mod lifecycle;
 pub mod locked;
+pub mod moment;
 pub mod requests;
 pub mod restore;
 pub mod restore_shape;

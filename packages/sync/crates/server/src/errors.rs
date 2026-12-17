@@ -11,7 +11,7 @@ use sync_core::errors::{
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
-use sync_core::limits::ENGINE_QUEUE;
+use sync_core::limits::{ADMISSION_READS, ENGINE_QUEUE};
 use sync_core::seq::{IntentNumber, Seq};
 
 use crate::admission::lifecycle::{ScopeEvent, ScopeLife};
@@ -35,6 +35,7 @@ pub enum TransientCause {
     Resources(AdapterReport),
     Shutdown(AdapterReport),
     Contended { contended: Vec<AccountId> },
+    Moved { scopes: Vec<ScopeKey> },
 }
 
 #[derive(Debug, PartialEq)]
@@ -213,6 +214,15 @@ impl fmt::Display for StoreFault {
                     "transient contention ({} attempts each met a held owner gate: {})",
                     contended.len(),
                     owners.join(", ")
+                )
+            }
+            Self::Transient(TransientCause::Moved { scopes }) => {
+                let scopes: Vec<&str> = scopes.iter().map(ScopeKey::as_str).collect();
+                write!(
+                    formatter,
+                    "transient moves ({ADMISSION_READS} attempts each read scopes beside heads that moved by \
+                     their end; under the last: {})",
+                    scopes.join(", ")
                 )
             }
             Self::Fault(FaultCause::StatementTimeout(report)) => {

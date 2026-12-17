@@ -253,13 +253,13 @@ TEST(a_stranger_writing_beside_a_roadmap_its_owner_changes_is_answered_as_it_was
   const std::string yew = R"({"applied":true,"dryRun":false,"progress":[{"nodeId":"yew","prerequisitesMet":false,"status":"complete"}],)";
   CHECK_EQ(told, (std::vector<std::string>{
       R"(marks boat as she closes it: update_nodes: no such tree "{tree}", keeping [] from scopes 1; )" + boat +
-          R"("seq":6,"treeId":"{tree}"}, keeping [boat complete] from rows 36)",
+          R"("seq":6,"treeId":"{tree}"}, keeping [boat complete] from rows 37)",
       R"(marks boat as she closes it and adds yew: update_nodes: no such tree "{tree}", keeping [] from scopes 1; )" + boat +
-          R"("seq":6,"treeId":"{tree}"}, keeping [boat complete] from rows 36)",
+          R"("seq":6,"treeId":"{tree}"}, keeping [boat complete] from rows 37)",
       R"(marks boat as she deletes it: update_nodes: no such tree "{tree}", keeping [] from scopes 1; )" + boat +
           R"("seq":6,"treeId":"{tree}"}, keeping [boat complete] from insertScope 18)",
       R"(marks boat as she only adds yew: )" + boat + R"("seq":7,"treeId":"{tree}"}, keeping [boat complete] from scopes 1; )" + boat +
-          R"("seq":6,"treeId":"{tree}"}, keeping [boat complete] from rows 36)",
+          R"("seq":6,"treeId":"{tree}"}, keeping [boat complete] from rows 37)",
       R"(marks yew as she closes it: update_nodes: no such tree "{tree}", keeping [] from scopes 1)",
       R"(marks yew as she closes it and adds yew: update_nodes: no such tree "{tree}", keeping [] from scopes 1)",
       R"(marks yew as she deletes it: update_nodes: no such tree "{tree}", keeping [] from scopes 1; update_nodes: no node in this tree is named "yew", keeping [] from insertScope 18)",

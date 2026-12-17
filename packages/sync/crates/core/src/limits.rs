@@ -61,6 +61,7 @@ pub const LAST_SEEN_STEP: Duration = Duration::from_secs(86_400);
 // The library's own bounds.
 pub const JSON_MAX_DEPTH: usize = 1_000;
 pub const ADMISSION_ATTEMPTS: usize = 4;
+pub const ADMISSION_READS: usize = 3;
 pub const ENGINE_QUEUE: usize = 256;
 pub const LIVE_SOCKETS: usize = 4_096;
 pub const LIVE_CLIENT_SOCKETS: usize = 32;

@@ -42,6 +42,9 @@ const std::string& withheldRefusal(const ScopeKey& scope) {
   return scope.kind() == ScopeKind::product ? code::forbidden : code::notFound;
 }
 
+// A command read a scope beside a head that moved by its end, so the attempt is made again whole (§6.1 step 8).
+struct CommandMoved {};
+
 }
 
 std::uint64_t PhysicalClock::nowMs() {
@@ -74,7 +77,8 @@ public:
   // A server builder of either shape: which one says whether it may be run again.
   using Builder = std::variant<const ReadingBuilder*, const LockedBuilder*>;
 
-  Attempt(Admission& admission, const Origin& origin, const Json::Value& wire, Ms now, std::optional<Builder> builder = std::nullopt)
+  Attempt(Admission& admission, const Origin& origin, const Json::Value& wire, Ms now, int made,
+          std::optional<Builder> builder = std::nullopt)
       : a_(admission),
         registry_(admission.catalog_.registry()),
         origin_(origin),
@@ -82,6 +86,7 @@ public:
         now_(now),
         caller_{std::visit([](const auto& o) { return o.account; }, origin), std::holds_alternative<ServerOrigin>(origin)},
         known_(caller_.account),
+        made_(made),
         builder_(builder),
         observation_("sync.admit", a_.catalog_.observationProduct(wire, caller_.account), caller_.server ? "server-origin" : "sync", "", &a_.failures_),
         context_(observation_) {
@@ -100,6 +105,11 @@ public:
       if (commandObservation_) commandObservation_->finish(aborted.outcome);
       observation_.finish(aborted.outcome);
       std::rethrow_exception(aborted.error);
+    } catch (const CommandMoved&) {
+      finishPending();
+      if (commandObservation_) commandObservation_->skip();
+      observation_.skip();
+      throw;
     } catch (const std::exception& error) {
       finishPending();
       if (commandObservation_) commandObservation_->fail(error);
@@ -142,6 +152,9 @@ private:
       } catch (const ServerBuildAborted&) {
         txn_.reset();
         throw;
+      } catch (const CommandMoved&) {
+        txn_.reset();
+        throw;
       } catch (const Refusal& refusal) {
         txn_.reset();
         return answerRefusal(refusal.refused);
@@ -171,13 +184,15 @@ public:
   }
 
   std::optional<ScopeRow> scope(const ScopeKey& key) override {
-    // What no lock holds still is read again each time, and an absent tree stays absent.
+    // Read beside its head where the admission only sees the scope, else again each time unless held or known absent.
+    if (commandRows_ && known_.sees(key)) return commandRows_->head(key);
     if (!known_.held(key) && (!known_.knows(key) || known_.find(key))) seeScopes({key});
     const ScopeRow* row = known_.find(key);
     return row ? std::optional(*row) : std::nullopt;
   }
 
   std::vector<Row> scanScope(const ScopeKey& key, const std::string& type, const FeedQuery& query) override {
+    if (commandRows_ && known_.sees(key)) return commandRows_->rows(key, type, query);
     if (known_.knows(key) && !known_.find(key)) return {};
     return a_.catalog_.store(type).feed(*txn_, key, query);
   }
@@ -394,25 +409,18 @@ private:
     return named;
   }
 
-  // 3.5: an overlay's tree against its death; then, in one ascending pass, the intent's scope, inserted where it is an
-  // absent product or overlay, and the argument trees its caller reads. One he does not read is absent to him, so
-  // nothing waits for it.
+  // 3.5 locks an overlay's tree, then the intent's scope, and no argument tree; step 8 locks one only as a target or as evidence.
   void lockScopes(const Writable& writes) {
-    const Access access = known_.accessTo(scope());
-    if (scope().kind() == ScopeKind::overlay) holdScope(ScopeLock::guard(*access.tree));
-    std::map<ScopeKey, ScopeLock> pass{{scope(), ScopeLock::write(writes)}};
-    for (const ScopeKey& key : argumentTrees()) {
-      if (const Access argument = known_.accessTo(key); argument.tree) pass.emplace(key, ScopeLock::read(*argument.tree));
-    }
-    for (const auto& [key, lock] : pass) {
-      const bool absent = known_.knows(key) && !known_.find(key);
-      if (!absent) holdScope(lock);
-      if (key != scope() || known_.held(key) || key.kind() == ScopeKind::tree) continue;
-      const std::optional<std::string> governedBy =
-          key.kind() == ScopeKind::overlay ? std::optional(key.governingTree().text()) : std::nullopt;
-      store().insertScope(*txn_, key, caller_.account, governedBy);
-      holdScope(lock);
-    }
+    if (scope().kind() == ScopeKind::overlay) holdScope(ScopeLock::guard(*known_.accessTo(scope()).tree));
+
+    const ScopeLock lock = ScopeLock::write(writes);
+    const bool absent = known_.knows(scope()) && !known_.find(scope());
+    if (!absent) holdScope(lock);
+    if (known_.held(scope()) || scope().kind() == ScopeKind::tree) return;
+    const std::optional<std::string> governedBy =
+        scope().kind() == ScopeKind::overlay ? std::optional(scope().governingTree().text()) : std::nullopt;
+    store().insertScope(*txn_, scope(), caller_.account, governedBy);
+    holdScope(lock);
   }
 
   // Each id a builder spends is one its scope's records could have: minted, and spent by a death.
@@ -480,14 +488,11 @@ private:
     return std::nullopt;
   }
 
-  // 5: every record the deltas, guards, command arguments and restored slots of the intent's scope touch.
+  // 5: the records the intent's deltas, guards and restored slots touch; a command locks those it reads or writes as it runs.
   void lockIntentRecords() {
     std::vector<std::pair<std::string, RecordId>> touched;
     for (const Delta& delta : intent().d) touched.emplace_back(delta.t, delta.id);
     for (const Guard& guard : intent().guard) touched.emplace_back(guard.t, guard.id);
-    for (const auto& [type, id] : argumentRecords()) {
-      if (registry_.type(type)->scope == scope().registryScope()) touched.emplace_back(type, id);
-    }
     if (restores()) {
       for (const Json::Value& operation : intent().cmd->args["operations"]) touched.emplace_back(operation["t"].asString(), RecordId(operation["id"]));
     }
@@ -524,7 +529,7 @@ private:
     if (!intent().cmd) return;
     CommandCtx ctx = commandCtx();
     if (inverse()) ctx.brokenEvidence = brokenEvidence();
-    CommandOutcome outcome = a_.catalog_.command(intent().cmd->name).run(ctx);
+    CommandOutcome outcome = commandAsOfOneMoment([&] { return a_.catalog_.command(intent().cmd->name).run(ctx); });
     if (inverse() && !reportsInverseOutcome(outcome.detail)) throw std::logic_error("an inverse command reports no outcome");
     changes_->setWriteMap(std::move(outcome.write));
     detail_ = std::move(outcome.detail);
@@ -534,6 +539,36 @@ private:
       deltas.insert(deltas.end(), into.deltas.begin(), into.deltas.end());
     }
     admitEffects(effects, Source::command);
+  }
+
+  // A command as of one moment: where a head it read beside moved by its end, the attempt is made again, kReads times at most.
+  template <typename Run>
+  std::invoke_result_t<const Run&> commandAsOfOneMoment(const Run& run) {
+    KnownRows rows(a_.catalog_, store(), *txn_, known_);
+    commandRows_ = &rows;
+    std::set<ScopeKey> moved;
+    try {
+      auto told = run();
+      commandRows_ = nullptr;
+      moved = rows.moved();
+      if (moved.empty()) return told;
+    } catch (...) {
+      commandRows_ = nullptr;
+      const std::exception_ptr thrown = std::current_exception();
+      try {
+        moved = rows.moved();
+      } catch (...) {
+        std::rethrow_exception(thrown);
+      }
+      if (moved.empty()) std::rethrow_exception(thrown);
+    }
+
+    const bool remade = !builder_ || std::holds_alternative<const ReadingBuilder*>(*builder_);
+    if (remade && made_ < KnownRows::kReads) throw CommandMoved{};
+    std::string named;
+    for (const ScopeKey& key : moved) named += (named.empty() ? "" : ", ") + key.text();
+    throw ScopeMoved("the scopes a command read beside their heads moved by its end in each of " + std::to_string(made_) +
+                     " attempts; under the last: " + named);
   }
 
   // The scopes an inverse command's evidence names (§6.4).
@@ -1121,7 +1156,9 @@ private:
   const Ms now_;
   const Sender caller_;
   KnownScopes known_;
+  const int made_;
   std::optional<Builder> builder_;
+  KnownRows* commandRows_ = nullptr;
   std::function<void(SyncTxn&)> beforeCommit_;
   WriteObservation observation_;
   WriteContext context_;
@@ -1145,18 +1182,29 @@ private:
 Admission::Admission(const SyncCatalog& catalog, SyncStore& store, ChangeFeed& feed, ServerClock& clock, FailureReporter& failures, Limits limits)
     : catalog_(catalog), store_(store), feed_(feed), clock_(clock), failures_(failures), limits_(limits) {}
 
+// An attempt whose command read a scope that moved is made again whole; the last one made answers it (§6.1 step 8).
 AdmitOutcome Admission::admit(const Origin& origin, const Json::Value& intent, Ms serverNow) {
-  return Attempt(*this, origin, intent, serverNow).run();
+  for (int made = 1;; ++made) {
+    try {
+      return Attempt(*this, origin, intent, serverNow, made).run();
+    } catch (const CommandMoved&) {
+    }
+  }
 }
 
 AdmitOutcome Admission::admitBuilt(const ServerOrigin& origin, const Json::Value& scopeIntent, Ms serverNow, const ReadingBuilder& builder) {
   const Origin server = origin;
-  return Attempt(*this, server, scopeIntent, serverNow, Attempt::Builder{&builder}).run();
+  for (int made = 1;; ++made) {
+    try {
+      return Attempt(*this, server, scopeIntent, serverNow, made, Attempt::Builder{&builder}).run();
+    } catch (const CommandMoved&) {
+    }
+  }
 }
 
 AdmitOutcome Admission::admitBuilt(const ServerOrigin& origin, const Json::Value& scopeIntent, Ms serverNow, const LockedBuilder& builder) {
   const Origin server = origin;
-  return Attempt(*this, server, scopeIntent, serverNow, Attempt::Builder{&builder}).run();
+  return Attempt(*this, server, scopeIntent, serverNow, 1, Attempt::Builder{&builder}).run();
 }
 
 std::unique_lock<std::timed_mutex> Admission::takeStripe(const Writable& writes) {

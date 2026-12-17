@@ -5,7 +5,7 @@ use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_core::limits::ADMISSION_ATTEMPTS;
+use sync_core::limits::{ADMISSION_ATTEMPTS, ADMISSION_READS};
 use sync_core::seq::IntentNumber;
 
 use crate::admission::access::{self, Clearance, ScopePasses};
@@ -21,6 +21,7 @@ use crate::admission::identity;
 use crate::admission::join::{JoinPass, Observed};
 use crate::admission::lifecycle::Deaths;
 use crate::admission::locked::LockedView;
+use crate::admission::moment::Moment;
 use crate::admission::requests::Claim;
 use crate::admission::result::{Admitted, Counted, IntentResult, Outcome, Receipt, ReplicaReceipt};
 use crate::admission::rows::KnownRows;
@@ -52,17 +53,18 @@ enum Stop {
     Rejected(AdmitError),
     Store(StoreFault),
     Contended(Contention),
+    Moved(Vec<ScopeKey>),
 }
 
 impl Stop {
-    // After its rollback: a decided stop keeps its answer; contention takes the rollback's fault.
+    // After its rollback: a decided stop keeps its answer; contention and a moved read take the rollback's fault.
     fn rolled_back(self, rollback: Result<(), StoreFault>) -> Self {
         let Err(fault) = rollback else {
             return self;
         };
 
         match self {
-            Self::Contended(_) => Self::Store(fault),
+            Self::Contended(_) | Self::Moved(_) => Self::Store(fault),
             Self::Refused(_) | Self::Answered(_) | Self::Rejected(_) | Self::Store(_) => {
                 tracing::warn!(%fault, "a stopped admission's rollback failed; its answer stands");
                 self
@@ -179,7 +181,7 @@ where
             let held = self.gates().hold(&owners).await;
             let mut held = held.map_err(AdmitError::Transient)?;
 
-            let attempted = self.attempt(admission, builder, intent.clone(), &mut held);
+            let attempted = self.attempt(admission, builder, &intent, &mut held);
             let contention = match Panic::catch(attempted).await {
                 Ok(result) => return Ok(Outcome::Intent(Admitted::Answered(result))),
                 Err(Stop::Refused(refusal)) => return self.refuse(admission, refusal).await,
@@ -187,6 +189,7 @@ where
                 Err(Stop::Answered(outcome)) => return Ok(outcome),
                 Err(Stop::Rejected(error)) => return Err(error),
                 Err(Stop::Contended(contention)) => contention,
+                Err(Stop::Moved(_)) => unreachable!("an attempt reads again what moved"),
             };
             drop(held);
 
@@ -201,9 +204,28 @@ where
         }
     }
 
-    // One attempt under its gates: one transaction, rolled back at a stop, or committed at step 17 and its
-    // frames published. The commit admits the intent, so a publisher that panics changes no answer.
+    // One attempt under its gates, made again while a head it read beside rows moved, `ADMISSION_READS` times at most.
     async fn attempt<B: IntentBuilder<S::Write>>(
+        &self,
+        admission: &Admission<'_>,
+        builder: &B,
+        intent: &Intent,
+        held: &mut Held<'_>,
+    ) -> Result<IntentResult, Stop> {
+        let mut moved = Vec::new();
+        for _ in 0..ADMISSION_READS {
+            match self.transact(admission, builder, intent.clone(), held).await {
+                Err(Stop::Moved(scopes)) => moved = scopes,
+                decided => return decided,
+            }
+        }
+
+        let cause = TransientCause::Moved { scopes: moved };
+        Err(Stop::Store(StoreFault::Transient(cause)))
+    }
+
+    // One transaction, rolled back at a stop or committed at step 17; a publisher's panic after it changes no answer.
+    async fn transact<B: IntentBuilder<S::Write>>(
         &self,
         admission: &Admission<'_>,
         builder: &B,
@@ -212,7 +234,18 @@ where
     ) -> Result<IntentResult, Stop> {
         let working = Working::new(admission.caller(), intent, admission.server_now());
         let mut transaction = self.store().write(admission.caller()).await?;
-        let decided = self.decide(&mut transaction, admission, builder, working, held).await;
+        let mut moment = Moment::new();
+        let decided = self
+            .decide(
+                &mut transaction,
+                admission,
+                builder,
+                working,
+                held,
+                &mut moment,
+            )
+            .await;
+        let decided = self.as_of_one_moment(&mut transaction, &moment, decided).await;
         let (batch, frames, result) = match decided {
             Ok(decided) => decided,
             Err(stop) => {
@@ -233,6 +266,36 @@ where
         Ok(result)
     }
 
+    // An answer stands while the closing read finds each head it read beside unmoved; a stop of nothing read stands.
+    async fn as_of_one_moment(
+        &self,
+        transaction: &mut S::Write,
+        moment: &Moment,
+        decided: Result<(Batch, Vec<Frame>, IntentResult), Stop>,
+    ) -> Result<(Batch, Vec<Frame>, IntentResult), Stop> {
+        match &decided {
+            Ok(_) | Err(Stop::Refused(_)) => {}
+            Err(
+                Stop::Answered(_)
+                | Stop::Rejected(_)
+                | Stop::Store(_)
+                | Stop::Contended(_)
+                | Stop::Moved(_),
+            ) => return decided,
+        }
+        let scopes = moment.scopes();
+        if scopes.is_empty() {
+            return decided;
+        }
+
+        let closing = transaction.scopes().find(&scopes).await?;
+        let moved = moment.moved(&closing);
+        if !moved.is_empty() {
+            return Err(Stop::Moved(moved));
+        }
+        decided
+    }
+
     // Steps 3.3 to 16 in the attempt's transaction: the batch step 17 commits, frames and answer.
     async fn decide<B: IntentBuilder<S::Write>>(
         &self,
@@ -241,6 +304,7 @@ where
         builder: &B,
         working: Working,
         held: &mut Held<'_>,
+        moment: &mut Moment,
     ) -> Result<(Batch, Vec<Frame>, IntentResult), Stop> {
         let registry = self.binding().registry();
         let origin = admission.origin();
@@ -254,7 +318,7 @@ where
         let inverses = self.binding().inverses();
 
         let built = {
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets);
+            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
             builder.build(working.server_now(), &mut locked).await?
         };
         let (built_intent, built_detail) = match built {
@@ -293,8 +357,8 @@ where
             .into_iter()
             .map(|key| RowAddress::new(working.intent().scope().clone(), key))
             .collect();
-        let working = self.hold_rows(transaction, working, &addresses).await?;
-        let working = self.claim_ids(transaction, working, &addresses).await?;
+        let working = self.hold_rows(transaction, moment, working, &addresses).await?;
+        let working = self.claim_ids(transaction, moment, working, &addresses).await?;
 
         let identified = identity::apply(&working)?;
         let working = working.with_identified(identified);
@@ -303,7 +367,7 @@ where
         let (replay, declared) = {
             let view = working.view(origin, &epoch);
             let call = IntentCall::new(&working, view);
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets);
+            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
 
             let replay = match &call {
                 Some(call) => call.find_replay(commands, &mut locked).await?,
@@ -326,13 +390,14 @@ where
         let working = self.hold_targets(transaction, working, &targets).await?;
 
         let evidence = working.intent().evidence().map(Evidence::addresses).unwrap_or_default();
-        let working = self.hold_rows(transaction, working, &evidence).await?;
+        let working = self.hold_rows(transaction, moment, working, &evidence).await?;
 
         let call = IntentCall::new(&working, working.view(origin, &epoch));
         let outcome = match (replay, call) {
             (Some(replay), _) => Some(replay.into_outcome()),
             (None, Some(call)) => {
-                let mut locked = LockedView::new(transaction, elsewhere, &working, &targets);
+                let mut locked =
+                    LockedView::new(transaction, elsewhere, &working, &targets, moment);
                 let ran = call.run(commands, inverses, &working, &epoch, &mut locked);
                 Some(ran.await?)
             }
@@ -342,7 +407,7 @@ where
             Some(outcome) => {
                 let effects = ScopedEffects::commanded(working.intent().scope(), outcome.effects());
                 let working = working.with_command(outcome);
-                self.append(transaction, working, &targets, effects).await?
+                self.append(transaction, moment, working, &targets, effects).await?
             }
             None => working,
         };
@@ -352,20 +417,20 @@ where
         let changes = working.staged_changes();
         let checked = {
             let view = working.view(origin, &epoch);
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &targets);
+            let mut locked = LockedView::new(transaction, elsewhere, &working, &targets, moment);
             self.binding().rules().check(&view, &changes, &mut locked).await?
         };
         let working = if checked.is_empty() {
             working
         } else {
             let effects = ScopedEffects::checked(working.intent().scope(), &checked);
-            let working = self.append(transaction, working, &targets, effects).await?;
+            let working = self.append(transaction, moment, working, &targets, effects).await?;
             self.join(transaction, working).await?
         };
 
         let parents = Parents::new(&working)?;
         let unloaded = parents.unloaded(&working);
-        let working = self.hold_rows(transaction, working, &unloaded).await?;
+        let working = self.hold_rows(transaction, moment, working, &unloaded).await?;
         parents.refuse_dead(&working)?;
 
         let groups = serial::groups(working.records());
@@ -494,17 +559,22 @@ where
         }
     }
 
-    // The rows the working set does not hold yet, each locked or only read as its scope is known.
+    // The rows the working set lacks, locked or read as their scope is known, and judged by the heads read beside them.
     async fn hold_rows(
         &self,
         transaction: &mut S::Write,
+        moment: &mut Moment,
         working: Working,
         addresses: &[RowAddress],
     ) -> Result<Working, Stop> {
         let unheld = addresses.iter().filter(|address| working.row(address).is_none());
         let unheld: Vec<RowAddress> = unheld.cloned().collect();
 
-        let (locked, found) = KnownRows::new(transaction, working.scopes()).find(&unheld).await?;
+        let rows = KnownRows::new(transaction, working.scopes());
+        let (locked, found) = rows.find(&unheld).await?;
+        moment.keep_beside(&found, working.scopes());
+
+        let working = working.with_found(&found);
         let read = found.read_by(working.scopes().reader());
         Ok(working.with_rows(locked)?.with_rows(read)?)
     }
@@ -514,6 +584,7 @@ where
     async fn claim_ids(
         &self,
         transaction: &mut S::Write,
+        moment: &mut Moment,
         working: Working,
         addresses: &[RowAddress],
     ) -> Result<Working, Stop> {
@@ -529,7 +600,7 @@ where
         let held_elsewhere = {
             let no_targets = Targets::default();
             let elsewhere = self.binding().elsewhere();
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets);
+            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
             elsewhere.held(&fresh, &mut locked).await?
         };
 
@@ -630,6 +701,7 @@ where
     async fn append(
         &self,
         transaction: &mut S::Write,
+        moment: &mut Moment,
         working: Working,
         targets: &Targets,
         effects: ScopedEffects,
@@ -641,8 +713,8 @@ where
 
         let addresses: Vec<RowAddress> =
             shaped.effects().addresses().filter(|address| working.row(address).is_none()).collect();
-        let working = self.hold_rows(transaction, working, &addresses).await?;
-        let working = self.claim_ids(transaction, working, &addresses).await?;
+        let working = self.hold_rows(transaction, moment, working, &addresses).await?;
+        let working = self.claim_ids(transaction, moment, working, &addresses).await?;
 
         let appended = identity::apply_effects(&working, shaped.effects())?;
         let working = working.with_appended(appended).with_generated_bytes(shaped.bytes());
@@ -720,6 +792,7 @@ where
             Err(Stop::Store(fault)) => self.count_fault(admission, fault).await,
             Err(Stop::Refused(_)) => unreachable!("step R refuses nothing of its own"),
             Err(Stop::Contended(_)) => unreachable!("step R takes no other owner's gate"),
+            Err(Stop::Moved(_)) => unreachable!("step R reads no scope beside its head"),
         }
     }
 
@@ -792,6 +865,7 @@ where
             }),
             Err(Stop::Refused(_)) => unreachable!("counting a fault refuses nothing of its own"),
             Err(Stop::Contended(_)) => unreachable!("counting a fault takes no other owner's gate"),
+            Err(Stop::Moved(_)) => unreachable!("counting a fault reads no scope beside its head"),
         }
     }
 }
