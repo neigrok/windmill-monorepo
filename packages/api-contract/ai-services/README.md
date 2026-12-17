@@ -11,7 +11,7 @@ iPhone claims the same files.
 | File | Cases |
 |---|---|
 | `answering.json` | 9: a person's answer, signed in and out, what waits for the account, the write it sends and what it drops |
-| `sign-in-merge.json` | 12: the account's answers read, at sign-in and at every read after |
+| `sign-in-merge.json` | 15: the moment an account signs in, and the account's answers read, at sign-in and at every read after |
 | `put-replies.json` | 9: a write's reply adopted |
 | `asks.json` | 9: the ask each use raises |
 | `choices.json` | 8: what each choice in an ask answers |
@@ -35,7 +35,7 @@ lists the features whose answer waited for another account and is let go, never 
 | File | Input | Expect |
 |---|---|---|
 | `answering.json` | `{device,account,feature,answer,at}`; `account` null signed out, `answer` `on` or `off` | `{device,write,dropped}`, `write` null signed out |
-| `sign-in-merge.json` | `{device,account:{id,answers}}` | `{device,writes,dropped}`, writes in feature order |
+| `sign-in-merge.json` | `{device,account:{id,answers}}`; `answers` null before any read of the account has landed | `{device,writes,dropped}`, writes in feature order |
 | `put-replies.json` | `{device,account,written,reply}`; `written` a write, `reply` the answers | `{device}` |
 | `asks.json` | `{answers,use}`; `use` one of `send-to-coach`, `press-talk`, `open-journal` | `{ask}`: null, or `{feature,kind}`, `kind` `ask` or `blocking` |
 | `choices.json` | `{ask,choice}`; `choice` one of `turn_on`, `not_now`, `dismissed`, `leave_off` | `{answer}`: `on`, `off` or null; `{error:true}` for a choice the ask does not offer |
@@ -47,6 +47,11 @@ lists the features whose answer waited for another account and is let go, never 
   reads earlier, so the later answer is always the newer. Signed out, it is the device's own: it is given signed out
   and takes its feature out of what waits. Signed in, it is the account's: it waits for that account and is sent. A
   device copy waits for one account at a time, so an answer under another account drops what waited for the first.
+- **Sign-in before the read.** The moment an account signs in, before any read of it lands, the merge runs on no
+  answers (`answers` null): an answer given signed out and one waiting for this account stand, every other feature is
+  unasked, nothing is written and what waited for another account is dropped. A read that fails or is slow so never
+  lets one account's mirrored answers decide another's uses; at worst a returning person is asked again, and that
+  answer is written with its time. No account id is kept for it.
 - **The merge** runs on every read of the account's answers: at sign-in, at the tab's return and once the browser is
   back online. Feature by feature, an answer waiting for this account is kept where it is newer than the account's;
   where the account is unasked, an answer given signed out is kept and becomes the account's; otherwise the account's
