@@ -203,7 +203,7 @@ inline Json::Value helloVector(SyncWorld& world, const Json::Value& input) {
 
 // live/death.json: the frame a live socket of `account`, subscribed to `scope`, receives when the scope dies
 // (§6.8). The state is the one after the death, so the socket subscribes while its dead scopes are still alive,
-// and the death reaches it as an admission publishes one: each dead scope's key, ascending, as killTree answers
+// and the death reaches it as an admission publishes one: each dead scope's key, ascending, as killTrees answers
 // them. Null when no frame arrives.
 inline Json::Value liveDeathVector(SyncWorld& world, const Json::Value& input) {
   BlockingThread::Mark blocking;

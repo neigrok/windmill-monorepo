@@ -160,9 +160,9 @@ public:
   virtual std::optional<ScopeRow> lockScope(SyncTxn&, const ScopeLock& lock) = 0;
   // Step 13: seq, counters, digest and open.
   virtual void saveScope(SyncTxn&, const ScopeRow& row) = 0;
-  // Step 15: tree:<T> FOR UPDATE, then each overlay it governs FOR UPDATE in ascending key order, all
-  // marked dead at `now`. Answers every killed key, ascending.
-  virtual std::vector<ScopeKey> killTree(SyncTxn&, const ScopeKey& tree, Ms now) = 0;
+  // Step 15: every tree FOR UPDATE in ascending key order, then every overlay any of them governs FOR UPDATE in
+  // ascending key order, all marked dead at `now`. Answers every killed key, ascending.
+  virtual std::vector<ScopeKey> killTrees(SyncTxn&, const std::set<ScopeKey>& trees, Ms now) = 0;
 
   // §6.2 step 3 and §6.1 step 3.3: the replica's row, inserted with last_n 0 when absent; FOR UPDATE either way.
   virtual ReplicaRow bindReplica(SyncTxn&, const std::string& replica, const UserId& account, Ms now) = 0;

@@ -688,6 +688,21 @@ create table if not exists sync_requests (
 );
 create index if not exists sync_requests_started_at on sync_requests (started_at);
 
+-- An overlay whose tree is gone: an erasure that deleted the tree before it locked it could miss an overlay written
+-- meanwhile (INV-13). Nobody reads or writes one, since an overlay answers as its tree does, but a tree made again under
+-- the id would find its marks. Its spent ids, its rows and its head go in one statement, locked in the key order an
+-- erasure locks overlays in; once erasures lock first, none is left to find.
+with orphaned as (
+  select key from sync_scopes overlay
+  where kind = 'overlay' and overlay.governed_by is not null
+    and not exists (select 1 from sync_scopes tree where tree.key = overlay.governed_by)
+  order by key collate "C"
+  for update of overlay
+), spent as (
+  delete from sync_spent where scope_key in (select key from orphaned)
+)
+delete from sync_scopes where key in (select key from orphaned);
+
 -- ── Roadmap on the engine (products/roadmap/sync/, docs/foundation/roadmap-on-the-engine.md §4, §7) ─────────────
 -- Roadmap's records as the sync engine stores them (engine.md §2.2, Appendix A.1), beside trees, tree_nodes,
 -- tree_edges, tree_kinds and node_progress, the tables of roadmap's own sync, from which the cutover adopted these

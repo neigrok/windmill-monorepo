@@ -786,21 +786,25 @@ private:
     }
   }
 
+  // 15: the intent's deaths, locked in one order whatever order it names them in: every tree, then every overlay of them.
   void killScopes() {
+    std::set<ScopeKey> dying;
     for (const Governed& governed : changes_->lifecycle()) {
-      if (governed.created) continue;
-      if (scopedEffects()) {
-        for (const ScopeKey& key : {governed.tree, ScopeKey::overlay(caller_.account, governed.tree.treeId())}) {
+      if (!governed.created) dying.insert(governed.tree);
+    }
+    if (dying.empty()) return;
+
+    if (scopedEffects()) {
+      for (const ScopeKey& tree : dying) {
+        for (const ScopeKey& key : {tree, ScopeKey::overlay(caller_.account, tree.treeId())}) {
           if (watermarks_.contains(key)) continue;
           const auto row = store().scope(*txn_, key);
           if (row && row->owner == caller_.account && !row->dead) watermarks_.emplace(key, ScopeWatermark{row->seq, row->seq});
         }
       }
-      std::vector<ScopeKey> killed = store().killTree(*txn_, governed.tree, now_);
-      killed_.insert(killed_.end(), killed.begin(), killed.end());
     }
-    std::sort(killed_.begin(), killed_.end());
-    killed_.erase(std::unique(killed_.begin(), killed_.end()), killed_.end());
+
+    killed_ = store().killTrees(*txn_, dying, now_);
   }
 
   // 14: the remaining declared scopes, each at its own seq and digest.

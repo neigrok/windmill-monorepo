@@ -122,10 +122,11 @@ public:
     stored.open = row.open;
   }
 
-  std::vector<ScopeKey> killTree(SyncTxn& txn, const ScopeKey& tree, Ms now) override {
+  std::vector<ScopeKey> killTrees(SyncTxn& txn, const std::set<ScopeKey>& trees, Ms now) override {
     std::vector<ScopeKey> killed;
     for (auto& [key, row] : dbOf(txn).scopes) {
-      if (key != tree && row.governedBy != tree.text()) continue;
+      const bool governed = std::any_of(trees.begin(), trees.end(), [&row](const ScopeKey& tree) { return row.governedBy == tree.text(); });
+      if (!trees.contains(key) && !governed) continue;
       row.dead = true;
       row.deadAt = now;
       killed.push_back(key);
@@ -234,7 +235,7 @@ public:
   std::map<ScopeKey, ScopeRow> scopes(SyncTxn& txn, const std::set<ScopeKey>& keys) override { return inner_.scopes(txn, keys); }
   std::optional<ScopeRow> lockScope(SyncTxn& txn, const ScopeLock& lock) override { return inner_.lockScope(txn, lock); }
   void saveScope(SyncTxn& txn, const ScopeRow& row) override { inner_.saveScope(txn, row); }
-  std::vector<ScopeKey> killTree(SyncTxn& txn, const ScopeKey& tree, Ms now) override { return inner_.killTree(txn, tree, now); }
+  std::vector<ScopeKey> killTrees(SyncTxn& txn, const std::set<ScopeKey>& trees, Ms now) override { return inner_.killTrees(txn, trees, now); }
   ReplicaRow bindReplica(SyncTxn& txn, const std::string& replica, const UserId& account, Ms now) override {
     return inner_.bindReplica(txn, replica, account, now);
   }

@@ -104,9 +104,9 @@ public:
     steps_.enter("saveScope");
     ForwardingStore::saveScope(txn, row);
   }
-  std::vector<ScopeKey> killTree(SyncTxn& txn, const ScopeKey& tree, Ms now) override {
-    steps_.enter("killTree");
-    return ForwardingStore::killTree(txn, tree, now);
+  std::vector<ScopeKey> killTrees(SyncTxn& txn, const std::set<ScopeKey>& trees, Ms now) override {
+    steps_.enter("killTrees");
+    return ForwardingStore::killTrees(txn, trees, now);
   }
   std::map<std::string, Row> spentIn(SyncTxn& txn, const ScopeKey& scope, const TypeDef& type, const std::vector<RecordId>& ids) override {
     steps_.enter("spentIn");
