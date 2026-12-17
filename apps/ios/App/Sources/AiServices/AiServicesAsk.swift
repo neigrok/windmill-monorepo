@@ -135,14 +135,22 @@ struct AiServicesAsking: ViewModifier {
   let ask: AiAsk?
   let services: AiServicesModel
   let answered: (AiAsk, AiPosition?) -> Void
+  // The ask a choice in its sheet answered: the sheet going away after it is no swipe down.
+  @State private var chosen: AiAsk?
 
   func body(content: Content) -> some View {
     content.sheet(item: Binding(get: { ask }, set: { shown in
-      guard shown == nil, let ask, ask.kind == .ask else { return }
+      guard shown == nil, let ask, ask.kind == .ask, chosen != ask else { return }
       answered(ask, services.answer(ask, with: .dismissed))
     })) { ask in
-      AiServicesAskSheet(ask: ask) { choice in answered(ask, services.answer(ask, with: choice)) }
-        .onAppear { services.shown(ask) }
+      AiServicesAskSheet(ask: ask) { choice in
+        chosen = ask
+        answered(ask, services.answer(ask, with: choice))
+      }
+      .onAppear {
+        chosen = nil
+        services.shown(ask)
+      }
     }
   }
 }
