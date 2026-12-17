@@ -153,41 +153,52 @@ The binary `windmill-roadmap` (`main.rs` only starts it) and the library it star
 reads one concern; the composition root hands each part only its piece of the config.
 
 - **Config** (`config.rs`): the environment read once into typed pieces: the two listeners' addresses, the
-  `DatabaseConfig` with its two pools (8 engine connections, so 8 workers, and 4 for the doors' reads), what the
-  doors may hold (256 MiB), the `AllowedOrigins`, the `PlatformConfig` (the C++ internal listener and its secret,
-  a `Secret` that prints nowhere) and the `TelemetryConfig`. A refused variable is named with what it must
-  hold, never with its value. The variables are in [RUNBOOK.md](RUNBOOK.md).
-- **Service** (`service.rs`): `Service::start` opens the engine's threads, the engine's store on them and the
-  doors' store, migrates the `sync` schema, creates the store under an epoch drawn from the system's randomness
-  where it holds none, takes the store's `ServiceClaim` and binds both listeners, in that order, failing at
-  the first step that fails. `serve` serves until it is told to stop, its claim is lost (`confirm()` every
-  `CLAIM_CONFIRM`) or a listener ends; then it stops both listeners, the public one through `Connections`'
-  stop, and gives the claim up. Until the rails registry is bound, the stores read `UNBOUND_REGISTRY`, which
-  declares no type.
+  `DatabaseConfig` with its two pools (8 engine connections, so 8 workers, and 4 for the doors' reads), the
+  `AllowedOrigins`, the `PlatformConfig` (the C++ internal listener and its secret, a `Secret` that prints
+  nowhere) and the `TelemetryConfig`. A refused variable, one that is not UTF-8 among them, is named with what
+  it must hold, never with its value. What the doors may hold comes with the binding, which hands it to them.
+  The variables are in [RUNBOOK.md](RUNBOOK.md).
+- **Service** (`service.rs`): `Service::run` listens for `SIGTERM` and `SIGINT`, which stop the start as well
+  as the serving, and logs once the failure it ends by; `main` prints it once to stderr and exits `1`.
+  `Service::start` composes the `CredentialCache` over `PlatformCredentials`, opens the engine's threads, the
+  engine's store on them and the doors' store, migrates the `sync` schema, creates the store with the
+  library's `PgMeta::create()` (an epoch the database draws, where it holds none), takes the store's
+  `ServiceClaim` and binds both listeners, in that order, failing at the first step that fails. `serve` serves
+  until it is told to stop, its claim is lost (`confirm()` every `CLAIM_CONFIRM`, 5 s) or a `Listener` ends or
+  panics, named; then it stops both listeners, the public one through `Connections`' stop, and gives the
+  claim up. Until the rails registry is bound, the stores read `UNBOUND_REGISTRY`, which declares no type.
+- **The wall clock** (`clock.rs`): `WallClock`, the host's time as the library's `Clock`.
 - **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them once
   they are mounted. It answers a preflight (`cors.rs`: `Cors` and the `Grant` it dresses every answer with:
-  `Vary: Origin`, and for a listed origin `Access-Control-Allow-Origin` and `-Credentials`), then holds the
+  `Vary: Origin`, and for a listed origin `Access-Control-Allow-Origin` and `-Credentials`; `Grant::Own` for
+  `Cors::OWN_POLICY`, `/roadmap/mcp`, whose route dresses its own answers and preflights), then holds the
   client's address to `RateLimit` (`rate_limit.rs`: 25 a second in bursts of 50 per `ClientAddress`, a `429`
-  dressed like any answer). The address is read by the library's `AddressSource` from `CF-Connecting-IP`, the
+  dressed like any answer). No preflight is counted. The address is read by the library's `AddressSource` from `CF-Connecting-IP`, the
   one rule the doors read it by; a request with none is not counted and its line says `addressed=false`.
-- **Credentials** (`credentials/`): the `Credentials` port of §8.2. `PlatformSessions` (`platform.rs`) asks
-  `POST /internal/credentials/resolve` on the C++ internal listener, the token in the body and the door's
-  secret in `Authorization`, within `DEADLINE`; an unreachable, late or `502`-`504` platform is transient,
-  any other answer it cannot read a fault, each worded from the status alone. `CredentialCache` (`cache.rs`)
-  stands in front of it: each answer, a session or unknown, kept `KEEP` (30 s) by the token's SHA-256 and
-  never past its session's expiry, by an injected `Clock`; a fault is never kept, at most `MAX_ANSWERS` are,
-  and `revoke` drops a session's answers and keeps none asked across it. Nothing composes it yet: the doors
-  take it with the binding, and the revoke door with the internal doors.
+- **Credentials** (`credentials/`): §8.2's resolution. `credential.rs` holds what a token resolves to, a
+  `Credential` (a library `Session`, or an `McpCredential`: an MCP key or OAuth token with its `Grant`s and an
+  expiry where it has one), the `Audience` that asks (`App` for the doors and REST, `Mcp` for `/roadmap/mcp`)
+  and the `CredentialSource` port. `PlatformCredentials` (`platform.rs`) speaks the resolve door's wire of
+  roadmap-service.md §8.5 within `DEADLINE`: an unreachable, late, broken-off or `502`-`504` platform is
+  transient, any other answer it cannot read a fault, an MCP kind answered to `App` among them, each worded
+  from what the door said. `CredentialCache` (`cache.rs`) stands in front of it and is itself a
+  `CredentialSource`, and the library's `Credentials` for `App`, which takes sessions alone: each answer kept
+  `KEEP` (30 s) by the audience and the token's SHA-256, never past its expiry, by an injected `Clock`; a
+  fault is never kept; credentials and unknown tokens are bounded apart (`MAX_CREDENTIALS`, `MAX_UNKNOWNS`),
+  the oldest going first, so a flood of unknown tokens pushes out no credential; `revoke` drops every answer
+  naming a `CredentialId` and keeps none asked across it. `Service::start` composes it; the doors take it with
+  the binding, `/roadmap/mcp` with `mcp`, and the revoke door with the internal doors.
 - **The internal listener** (`internal/routes/`): `GET /health`, `{"status":"ready"}` while the database answers
   within `Health::WAIT`, else `503 {"status":"unavailable"}`, each with a `roadmap.internal.health` line.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
-  crates, errors to Sentry where a DSN is set, and a panic reported by its location alone.
+  crates, errors to Sentry where a DSN is set, and a panic one `ERROR` line by its location alone, which is
+  its one Sentry report.
 - **Errors** (`errors.rs`): `ConfigError`, `StartError`, `RunError`, `ServiceError`, `PlatformError` (mapped to
   the port's `CredentialsFault` once) and `Refusal`, what the layer answers itself.
 
 Unit tests pin each decision in its module; the credentials vectors of
 `packages/api-contract/sync/corpus/envelope/credentials.json` are claimed through the library's credential
-reading over `CredentialCache` and `PlatformSessions` against a fake C++ door. The functional tests in
+reading over `CredentialCache` and `PlatformCredentials` against a fake C++ door. The functional tests in
 `tests/api`, laid out as the routes are, start the service as its binary does on a scratch database beside
 `ROADMAP_TEST_DATABASE_URL`'s (`roadmap_pg_test_*`, dropped even when a test fails), and are ignored without it.
 

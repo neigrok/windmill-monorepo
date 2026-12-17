@@ -9,22 +9,42 @@ use sync_core::json::Json;
 use sync_http::connections::Connections;
 use sync_http::head::AddressSource;
 use sync_postgres::claims::ServiceClaim;
+use sync_postgres::errors::store_fault;
 use sync_postgres::meta::PgMeta;
 use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
-use sync_server::ports::store::Epoch;
 use sync_server::threads::EngineThreads;
 use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
+use crate::clock::WallClock;
 use crate::config::Config;
-use crate::errors::{Listener, RunError, StartError};
+use crate::credentials::cache::CredentialCache;
+use crate::credentials::platform::PlatformCredentials;
+use crate::errors::{RunError, ServiceError, StartError};
 use crate::internal;
 use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
 use crate::public::rate_limit::RateLimit;
+
+// One of the service's two listeners.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listener {
+    Public,
+    Internal,
+}
+
+impl Listener {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Internal => "internal",
+        }
+    }
+}
 
 // The composition root: what the service holds from its start until it stops.
 pub struct Service {
@@ -32,6 +52,7 @@ pub struct Service {
     engine_store: PgStore,
     door_store: PgStore,
     claim: ServiceClaim,
+    credentials: CredentialCache<PlatformCredentials>,
     public: TcpListener,
     internal: TcpListener,
     layer: PublicLayer,
@@ -44,8 +65,42 @@ impl Service {
     // Where the edge writes the client's address over whatever the client sent (roadmap-service.md §8.1).
     pub const CLIENT_ADDRESS: &str = "cf-connecting-ip";
 
-    // How often the store's claim is asked whether it still stands: a service that lost it stops.
+    // How often the store's claim is asked whether it stands (sync-server.md §9.2): a service that lost it stops.
     pub const CLAIM_CONFIRM: Duration = Duration::from_secs(5);
+
+    // Starts and serves until SIGTERM, SIGINT or `stop`, which stop the start too; logs once the failure it ends by.
+    pub async fn run(config: &Config, stop: CancellationToken) -> Result<(), ServiceError> {
+        let mut terminate = signal(SignalKind::terminate()).map_err(ServiceError::Signals)?;
+        let mut interrupt = signal(SignalKind::interrupt()).map_err(ServiceError::Signals)?;
+        let signalled = stop.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = interrupt.recv() => {}
+                () = signalled.cancelled() => return,
+            }
+            tracing::info!("the service is asked to stop");
+            signalled.cancel();
+        });
+
+        let started = tokio::select! {
+            started = Self::start(config) => started,
+            () = stop.cancelled() => {
+                tracing::info!("the service stops before it serves");
+                return Ok(());
+            }
+        };
+        let service = match started {
+            Ok(service) => service,
+            Err(error) => {
+                tracing::error!(%error, "the service did not start");
+                return Err(ServiceError::Start(error));
+            }
+        };
+
+        service.serve(stop).await?;
+        Ok(())
+    }
 
     pub async fn start(config: &Config) -> Result<Self, StartError> {
         let database = config.database();
@@ -57,8 +112,12 @@ impl Service {
             Err(error) => unreachable!("the unbound registry is JSON: {error}"),
         };
 
+        let platform = PlatformCredentials::new(config.platform()).map_err(StartError::Platform)?;
+        let credentials = CredentialCache::new(platform, Arc::new(WallClock));
+
         let workers = database.engine_connections().workers();
         let engine = Arc::new(EngineThreads::new(workers).map_err(StartError::EngineThreads)?);
+
         let engine_connect = database.connect().clone();
         let engine_pool = database.engine_pool();
         let engine_registry = Arc::clone(&registry);
@@ -66,19 +125,18 @@ impl Service {
             .run(async move { PgStore::new(engine_connect, engine_pool, engine_registry) })
             .await
             .map_err(StartError::EngineRefused)?;
+
         let door_store = PgStore::new(database.connect().clone(), database.door_pool(), registry);
 
         migrate(door_store.pool()).await?;
 
-        let mut drawn = [0_u8; 16];
-        getrandom::fill(&mut drawn).map_err(StartError::Entropy)?;
-        let epoch: String = drawn.iter().map(|byte| format!("{byte:02x}")).collect();
-        let mut connection = door_store.pool().acquire().await.map_err(StartError::Connect)?;
-        let created = PgMeta::new(&mut connection).insert(&Epoch::new(&epoch)).await;
-        if created.map_err(StartError::Create)? {
+        let connection = door_store.pool().acquire().await;
+        let mut connection = connection.map_err(|error| StartError::Create(store_fault(error)))?;
+        let created = PgMeta::new(&mut connection).create().await.map_err(StartError::Create)?;
+        drop(connection);
+        if created {
             tracing::info!("the store is created under a fresh epoch");
         }
-        drop(connection);
 
         let claim = ServiceClaim::new(&door_store).await?;
 
@@ -105,6 +163,7 @@ impl Service {
             engine_store,
             door_store,
             claim,
+            credentials,
             public,
             internal,
             layer,
@@ -126,6 +185,7 @@ impl Service {
             engine_store,
             door_store,
             mut claim,
+            credentials,
             public,
             internal,
             layer,
@@ -133,21 +193,23 @@ impl Service {
 
         let listeners_stop = CancellationToken::new();
         let mut listeners = JoinSet::new();
+
         let public_routes = layer.wrap(Router::new());
         let public_stop = listeners_stop.clone();
-        listeners.spawn(async move {
+        let public_task = listeners.spawn(async move {
             Connections::new(engine).serve(public, public_routes, public_stop).await;
             Listener::Public
         });
+
         let internal_routes = internal::routes::router(door_store.pool().clone());
         let internal_stop = listeners_stop.clone().cancelled_owned();
         listeners.spawn(async move {
             let served =
                 axum::serve(internal, internal_routes).with_graceful_shutdown(internal_stop).await;
-            if let Err(error) = served {
-                tracing::error!(%error, "the internal listener failed");
+            match served {
+                Ok(()) => Listener::Internal,
+                Err(error) => unreachable!("axum's serve never fails: {error}"),
             }
-            Listener::Internal
         });
         tracing::info!("the service serves");
 
@@ -163,7 +225,10 @@ impl Service {
                 }
                 listener = listeners.join_next() => match listener {
                     Some(Ok(listener)) => break Err(RunError::ListenerEnded(listener)),
-                    Some(Err(_)) => break Err(RunError::ListenerPanicked),
+                    Some(Err(panic)) if panic.id() == public_task.id() => {
+                        break Err(RunError::ListenerPanicked(Listener::Public));
+                    }
+                    Some(Err(_)) => break Err(RunError::ListenerPanicked(Listener::Internal)),
                     None => unreachable!("both listeners were spawned"),
                 },
             }
@@ -175,6 +240,7 @@ impl Service {
         listeners_stop.cancel();
         while listeners.join_next().await.is_some() {}
         drop(engine_store);
+        drop(credentials);
 
         if let Err(fault) = claim.release().await {
             tracing::warn!(%fault, "the store's claim was not given up: it ends with its session");

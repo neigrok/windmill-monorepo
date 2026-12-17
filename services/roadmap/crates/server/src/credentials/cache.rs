@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -6,96 +6,124 @@ use sha2::{Digest, Sha256};
 use sync_core::clock::EpochMs;
 use sync_server::errors::CredentialsFault;
 use sync_server::ports::clock::Clock;
-use sync_server::ports::principal::{Credentials, Session, SessionId, SessionToken};
+use sync_server::ports::principal::{Credentials, Session, SessionToken};
 
-// The platform's answers by the token's SHA-256, kept `KEEP` and never past their session's expiry; no fault is kept.
-pub struct CredentialCache<P> {
-    platform: P,
+use crate::credentials::credential::{Audience, Credential, CredentialId, CredentialSource};
+
+// Answers by audience and token SHA-256, kept `KEEP`, never past their expiry; credentials and unknowns bounded apart.
+pub struct CredentialCache<S> {
+    source: S,
     clock: Arc<dyn Clock>,
     answers: Mutex<CachedAnswers>,
 }
 
-impl<P: Credentials> CredentialCache<P> {
+impl<S: CredentialSource> CredentialCache<S> {
     pub const KEEP: Duration = Duration::from_secs(30);
+    pub const MAX_CREDENTIALS: usize = 16_384;
+    pub const MAX_UNKNOWNS: usize = 16_384;
 
-    // A flood of tokens no one holds is kept no further than this many answers.
-    pub const MAX_ANSWERS: usize = 16_384;
+    pub fn new(source: S, clock: Arc<dyn Clock>) -> Self {
+        let answers = CachedAnswers::new(Self::KEEP, Self::MAX_CREDENTIALS, Self::MAX_UNKNOWNS);
 
-    pub fn new(platform: P, clock: Arc<dyn Clock>) -> Self {
         Self {
-            platform,
+            source,
             clock,
-            answers: Mutex::new(CachedAnswers::new()),
+            answers: Mutex::new(answers),
         }
     }
 
-    // From its return on no resolution answers with the session, and none the platform gave while it ran is kept.
-    pub fn revoke(&self, session: &SessionId) {
+    // Drops every kept answer naming the credential; an answer in flight is served to its asker but never kept.
+    pub fn revoke(&self, credential: &CredentialId) {
         let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
-        answers.revoke(session);
+        answers.revoke(credential);
     }
 }
 
-impl<P: Credentials> Credentials for CredentialCache<P> {
-    async fn resolve(&self, token: &SessionToken) -> Result<Option<Session>, CredentialsFault> {
-        let digest = TokenDigest::new(token);
+impl<S: CredentialSource> CredentialSource for CredentialCache<S> {
+    async fn resolve(
+        &self,
+        token: &SessionToken,
+        audience: Audience,
+    ) -> Result<Option<Credential>, CredentialsFault> {
+        let key = AnswerKey::new(token, audience);
         let asked_at = self.clock.now();
 
         let revocations = {
             let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(answer) = answers.find(&digest, asked_at) {
-                return Ok(answer.session().cloned());
+            if let Some(answer) = answers.find(&key, asked_at) {
+                return Ok(answer.credential().cloned());
             }
             answers.revocations()
         };
 
-        let resolved = self.platform.resolve(token).await?;
+        let resolved = self.source.resolve(token, audience).await?;
         let answered_at = self.clock.now();
-        let live = resolved.filter(|session| session.expires_at() > answered_at);
+        let live = resolved.filter(|credential| credential.is_live(answered_at));
 
-        let answer = CachedAnswer::new(live.clone(), answered_at, Self::KEEP);
         let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
-        answers.keep(digest, answer, revocations, Self::MAX_ANSWERS);
+        answers.keep(key, live.clone(), answered_at, revocations);
         Ok(live)
     }
 }
 
-// A token's SHA-256, by which its answer is kept.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct TokenDigest([u8; 32]);
+// The sync doors serve sessions alone: an MCP credential never opens one (engine.md §9.1).
+impl<S: CredentialSource> Credentials for CredentialCache<S> {
+    async fn resolve(&self, token: &SessionToken) -> Result<Option<Session>, CredentialsFault> {
+        let credential = CredentialSource::resolve(self, token, Audience::App).await?;
 
-impl TokenDigest {
-    fn new(token: &SessionToken) -> Self {
-        Self(Sha256::digest(token.as_str().as_bytes()).into())
+        match credential {
+            Some(Credential::Session(session)) => Ok(Some(session)),
+            Some(Credential::Mcp(_)) | None => Ok(None),
+        }
+    }
+}
+
+// An answer is kept for the audience that asked, under the token's SHA-256 and never the token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct AnswerKey {
+    audience: Audience,
+    digest: [u8; 32],
+}
+
+impl AnswerKey {
+    fn new(token: &SessionToken, audience: Audience) -> Self {
+        Self {
+            audience,
+            digest: Sha256::digest(token.as_str().as_bytes()).into(),
+        }
     }
 }
 
 // Served while the clock stands between when it was kept and when it goes stale, so a clock stepped back finds none.
 struct CachedAnswer {
-    session: Option<Session>,
+    credential: Option<Credential>,
+    number: u64,
     kept_at: EpochMs,
     stale_at: EpochMs,
 }
 
 impl CachedAnswer {
-    fn new(session: Option<Session>, now: EpochMs, keep: Duration) -> Self {
+    fn new(credential: Option<Credential>, number: u64, now: EpochMs, keep: Duration) -> Self {
         let kept_until = now.after(keep);
-        let stale_at =
-            session.as_ref().map_or(kept_until, |session| session.expires_at().min(kept_until));
+        let stale_at = match credential.as_ref().and_then(Credential::expires_at) {
+            Some(expires_at) => expires_at.min(kept_until),
+            None => kept_until,
+        };
 
         Self {
-            session,
+            credential,
+            number,
             kept_at: now,
             stale_at,
         }
     }
 
-    fn session(&self) -> Option<&Session> {
-        self.session.as_ref()
+    fn credential(&self) -> Option<&Credential> {
+        self.credential.as_ref()
     }
 
-    fn kept_at(&self) -> EpochMs {
-        self.kept_at
+    fn number(&self) -> u64 {
+        self.number
     }
 
     fn is_fresh(&self, now: EpochMs) -> bool {
@@ -103,47 +131,94 @@ impl CachedAnswer {
     }
 }
 
+// Keys in the order their answers were kept, at most `max`; past it the oldest, the first to go stale, goes unsearched.
+struct KeptOrder {
+    keys: VecDeque<(u64, AnswerKey)>,
+    max: usize,
+}
+
+impl KeptOrder {
+    fn new(max: usize) -> Self {
+        Self {
+            keys: VecDeque::new(),
+            max,
+        }
+    }
+
+    fn push(&mut self, number: u64, key: AnswerKey) -> Option<(u64, AnswerKey)> {
+        self.keys.push_back((number, key));
+        if self.keys.len() <= self.max {
+            return None;
+        }
+
+        self.keys.pop_front()
+    }
+}
+
 // An answer asked for before a revocation and given after it is served to its asker but not kept.
 struct CachedAnswers {
-    by_token: HashMap<TokenDigest, CachedAnswer>,
+    by_key: HashMap<AnswerKey, CachedAnswer>,
+    credentials: KeptOrder,
+    unknowns: KeptOrder,
+    keep: Duration,
+    kept: u64,
     revocations: u64,
 }
 
 impl CachedAnswers {
-    fn new() -> Self {
+    fn new(keep: Duration, max_credentials: usize, max_unknowns: usize) -> Self {
         Self {
-            by_token: HashMap::new(),
+            by_key: HashMap::new(),
+            credentials: KeptOrder::new(max_credentials),
+            unknowns: KeptOrder::new(max_unknowns),
+            keep,
+            kept: 0,
             revocations: 0,
         }
     }
 
-    fn find(&self, digest: &TokenDigest, now: EpochMs) -> Option<&CachedAnswer> {
-        self.by_token.get(digest).filter(|answer| answer.is_fresh(now))
+    fn find(&self, key: &AnswerKey, now: EpochMs) -> Option<&CachedAnswer> {
+        self.by_key.get(key).filter(|answer| answer.is_fresh(now))
     }
 
     fn revocations(&self) -> u64 {
         self.revocations
     }
 
-    // Past `max` answers the stale go first, and while none is stale the new one is not kept.
-    fn keep(&mut self, digest: TokenDigest, answer: CachedAnswer, revocations: u64, max: usize) {
+    // A key kept again leaves its older place in the order behind; that place pushes out nothing when it goes.
+    fn keep(
+        &mut self,
+        key: AnswerKey,
+        credential: Option<Credential>,
+        now: EpochMs,
+        revocations: u64,
+    ) {
         if revocations != self.revocations {
             return;
         }
 
-        if self.by_token.len() >= max && !self.by_token.contains_key(&digest) {
-            let now = answer.kept_at();
-            self.by_token.retain(|_, kept| kept.is_fresh(now));
-            if self.by_token.len() >= max {
-                return;
-            }
+        self.kept += 1;
+        let order = match &credential {
+            Some(_) => &mut self.credentials,
+            None => &mut self.unknowns,
+        };
+        let pushed_out = order.push(self.kept, key);
+
+        let answer = CachedAnswer::new(credential, self.kept, now, self.keep);
+        self.by_key.insert(key, answer);
+
+        let Some((number, oldest)) = pushed_out else {
+            return;
+        };
+        if self.by_key.get(&oldest).is_some_and(|kept| kept.number() == number) {
+            self.by_key.remove(&oldest);
         }
-        self.by_token.insert(digest, answer);
     }
 
-    fn revoke(&mut self, session: &SessionId) {
+    fn revoke(&mut self, credential: &CredentialId) {
         self.revocations += 1;
-        self.by_token.retain(|_, answer| answer.session().map(Session::id) != Some(session));
+        self.by_key
+            .retain(|_, answer| !answer.credential().is_some_and(|kept| kept.has_id(credential)));
     }
 }
 
@@ -159,43 +234,44 @@ mod tests {
     use sync_memory::clock::MemoryClock;
     use sync_server::envelope::SentCredentials;
     use sync_server::errors::AdapterReport;
+    use sync_server::ports::principal::SessionId;
     use tokio::net::TcpListener;
     use tokio::sync::Notify;
 
     use super::*;
     use crate::config::{PlatformConfig, Variables};
-    use crate::credentials::platform::PlatformSessions;
+    use crate::credentials::credential::{Grant, McpCredential, McpKind};
+    use crate::credentials::platform::PlatformCredentials;
 
-    // `outage` is a token the platform cannot be asked about, and `slow` one whose answer waits until it is let go.
+    // An MCP credential only to `/roadmap/mcp`; `outage` cannot be asked about, `slow` waits until it is let go.
     struct FakePlatform {
-        sessions: BTreeMap<&'static str, Session>,
+        credentials: BTreeMap<&'static str, Credential>,
         asked: AtomicUsize,
         let_go: Notify,
         slow_asked: Notify,
     }
 
     impl FakePlatform {
-        fn new(sessions: &[(&'static str, &str, u64)]) -> Self {
-            let sessions = sessions.iter().map(|&(token, account, expires_at)| {
-                let account = AccountId::new(account).unwrap();
-                let session = Session::new(
-                    SessionId::new(token),
-                    account,
-                    EpochMs::new(expires_at).unwrap(),
-                );
-                (token, session)
-            });
+        fn new(credentials: &[(&'static str, Credential)]) -> Self {
             Self {
-                sessions: sessions.collect(),
+                credentials: credentials.iter().cloned().collect(),
                 asked: AtomicUsize::new(0),
                 let_go: Notify::new(),
                 slow_asked: Notify::new(),
             }
         }
+
+        fn asked(&self) -> usize {
+            self.asked.load(Ordering::SeqCst)
+        }
     }
 
-    impl Credentials for FakePlatform {
-        async fn resolve(&self, token: &SessionToken) -> Result<Option<Session>, CredentialsFault> {
+    impl CredentialSource for FakePlatform {
+        async fn resolve(
+            &self,
+            token: &SessionToken,
+            audience: Audience,
+        ) -> Result<Option<Credential>, CredentialsFault> {
             self.asked.fetch_add(1, Ordering::SeqCst);
 
             if token.as_str() == "outage" {
@@ -207,67 +283,133 @@ mod tests {
                 self.slow_asked.notify_one();
                 self.let_go.notified().await;
             }
-            Ok(self.sessions.get(token.as_str()).cloned())
+
+            let credential = self.credentials.get(token.as_str()).cloned();
+            match (credential, audience) {
+                (Some(Credential::Mcp(_)), Audience::App) => Ok(None),
+                (credential, Audience::App | Audience::Mcp) => Ok(credential),
+            }
         }
     }
 
-    fn accounts(resolved: &[Option<Session>]) -> Vec<Option<&str>> {
+    fn session(id: &str, account: &str, expires_at: u64) -> Credential {
+        let account = AccountId::new(account).unwrap();
+        let expires_at = EpochMs::new(expires_at).unwrap();
+
+        Credential::Session(Session::new(SessionId::new(id), account, expires_at))
+    }
+
+    fn mcp_key(id: &str, account: &str) -> Credential {
+        let account = AccountId::new(account).unwrap();
+        let key = McpCredential::new(
+            McpKind::Key,
+            CredentialId::new(id),
+            account,
+            None,
+            vec![Grant::Read],
+        );
+
+        Credential::Mcp(key)
+    }
+
+    fn ids(resolved: &[Option<Credential>]) -> Vec<Option<&str>> {
         resolved
             .iter()
-            .map(|session| session.as_ref().map(|session| session.account().as_str()))
+            .map(|credential| match credential {
+                Some(Credential::Session(session)) => Some(session.id().as_str()),
+                Some(Credential::Mcp(credential)) => Some(credential.id().as_str()),
+                None => None,
+            })
             .collect()
     }
 
     #[tokio::test]
-    async fn an_answer_is_kept_thirty_seconds_and_never_past_its_sessions_expiry() {
+    async fn an_answer_is_kept_for_its_audience_thirty_seconds_and_never_past_its_expiry() {
         let clock = Arc::new(MemoryClock::new(EpochMs::new(100_000).unwrap()));
         let platform = FakePlatform::new(&[
-            ("john-web", "John Doe", 200_000),
-            ("jane-web", "Jane Doe", 110_000),
+            ("john-web", session("s-john-web", "John Doe", 200_000)),
+            ("jane-web", session("s-jane-web", "Jane Doe", 110_000)),
+            ("john-key", mcp_key("k-john", "John Doe")),
         ]);
         let cache = CredentialCache::new(platform, clock.clone());
-        let resolve = async |token: &str| cache.resolve(&SessionToken::new(token)).await.unwrap();
+        let resolve = async |token: &str, audience: Audience| {
+            CredentialSource::resolve(&cache, &SessionToken::new(token), audience).await.unwrap()
+        };
+        let asked_by_both = async || {
+            [
+                resolve("john-web", Audience::App).await,
+                resolve("jane-web", Audience::App).await,
+                resolve("john-key", Audience::App).await,
+                resolve("nobody", Audience::App).await,
+                resolve("john-web", Audience::Mcp).await,
+                resolve("john-key", Audience::Mcp).await,
+            ]
+        };
 
-        let first = [
-            resolve("john-web").await,
-            resolve("jane-web").await,
-            resolve("nobody").await,
-        ];
+        let first = asked_by_both().await;
         clock.set(EpochMs::new(109_999).unwrap());
-        let kept = [
-            resolve("john-web").await,
-            resolve("jane-web").await,
-            resolve("nobody").await,
-        ];
-        let asked_while_kept = cache.platform.asked.load(Ordering::SeqCst);
+        let kept = asked_by_both().await;
+        let asked_while_kept = cache.source.asked();
 
         clock.set(EpochMs::new(110_000).unwrap());
-        let jane_expired = resolve("jane-web").await;
+        let jane_expired = resolve("jane-web", Audience::App).await;
         clock.set(EpochMs::new(130_000).unwrap());
-        let stale = [resolve("john-web").await, resolve("nobody").await];
-        let asked = cache.platform.asked.load(Ordering::SeqCst);
+        let stale = [
+            resolve("john-web", Audience::App).await,
+            resolve("john-key", Audience::Mcp).await,
+        ];
 
-        assert_eq!(accounts(&first), [Some("John Doe"), Some("Jane Doe"), None]);
-        assert_eq!(accounts(&kept), [Some("John Doe"), Some("Jane Doe"), None]);
-        assert_eq!(asked_while_kept, 3);
+        let answered = [
+            Some("s-john-web"),
+            Some("s-jane-web"),
+            None,
+            None,
+            Some("s-john-web"),
+            Some("k-john"),
+        ];
+        assert_eq!(ids(&first), answered);
+        assert_eq!(ids(&kept), answered);
+        assert_eq!(asked_while_kept, 6);
         assert_eq!(jane_expired, None);
-        assert_eq!(accounts(&stale), [Some("John Doe"), None]);
-        assert_eq!(asked, 6);
+        assert_eq!(ids(&stale), [Some("s-john-web"), Some("k-john")]);
+        assert_eq!(cache.source.asked(), 9);
+    }
+
+    #[tokio::test]
+    async fn the_sync_doors_are_served_sessions_alone() {
+        let clock = Arc::new(MemoryClock::new(EpochMs::new(100_000).unwrap()));
+        let platform = FakePlatform::new(&[
+            ("john-web", session("s-john-web", "John Doe", 200_000)),
+            ("john-key", mcp_key("k-john", "John Doe")),
+        ]);
+        let cache = CredentialCache::new(platform, clock);
+
+        CredentialSource::resolve(&cache, &SessionToken::new("john-key"), Audience::Mcp)
+            .await
+            .unwrap();
+        let served = [
+            Credentials::resolve(&cache, &SessionToken::new("john-web")).await.unwrap(),
+            Credentials::resolve(&cache, &SessionToken::new("john-key")).await.unwrap(),
+        ];
+
+        let served = served.map(|session| session.map(|session| session.id().as_str().to_string()));
+        assert_eq!(served, [Some("s-john-web".to_string()), None]);
     }
 
     #[tokio::test]
     async fn a_fault_is_never_kept_and_a_clock_stepped_back_finds_nothing_kept() {
         let clock = Arc::new(MemoryClock::new(EpochMs::new(100_000).unwrap()));
-        let platform = FakePlatform::new(&[("john-web", "John Doe", 200_000)]);
+        let platform =
+            FakePlatform::new(&[("john-web", session("s-john-web", "John Doe", 200_000))]);
         let cache = CredentialCache::new(platform, clock.clone());
+        let resolve = async |token: &str| {
+            CredentialSource::resolve(&cache, &SessionToken::new(token), Audience::App).await
+        };
 
-        let outages = [
-            cache.resolve(&SessionToken::new("outage")).await,
-            cache.resolve(&SessionToken::new("outage")).await,
-        ];
-        cache.resolve(&SessionToken::new("john-web")).await.unwrap();
+        let outages = [resolve("outage").await, resolve("outage").await];
+        resolve("john-web").await.unwrap();
         clock.set(EpochMs::new(90_000).unwrap());
-        let stepped_back = cache.resolve(&SessionToken::new("john-web")).await.unwrap();
+        let stepped_back = resolve("john-web").await.unwrap();
 
         let outages = outages.map(|outage| outage.err().unwrap().to_string());
         assert_eq!(
@@ -275,42 +417,98 @@ mod tests {
             ["transient: the sessions did not resolve a token (platform: John Doe's platform restarts)";
                 2]
         );
-        assert_eq!(accounts(&[stepped_back]), [Some("John Doe")]);
-        assert_eq!(cache.platform.asked.load(Ordering::SeqCst), 4);
+        assert_eq!(ids(&[stepped_back]), [Some("s-john-web")]);
+        assert_eq!(cache.source.asked(), 4);
     }
 
     #[tokio::test]
-    async fn a_revocation_drops_its_sessions_answers_and_keeps_none_asked_across_it() {
+    async fn a_revocation_drops_its_credentials_answers_and_keeps_none_asked_across_it() {
         let clock = Arc::new(MemoryClock::new(EpochMs::new(100_000).unwrap()));
         let platform = FakePlatform::new(&[
-            ("john-web", "John Doe", 200_000),
-            ("jane-web", "Jane Doe", 200_000),
-            ("slow", "John Doe", 200_000),
+            ("john-web", session("s-john-web", "John Doe", 200_000)),
+            ("jane-web", session("s-jane-web", "Jane Doe", 200_000)),
+            ("john-key", mcp_key("k-john", "John Doe")),
+            ("slow", session("s-slow", "John Doe", 200_000)),
         ]);
         let cache = CredentialCache::new(platform, clock);
-        let resolve = async |token: &str| cache.resolve(&SessionToken::new(token)).await.unwrap();
+        let resolve = async |token: &str, audience: Audience| {
+            CredentialSource::resolve(&cache, &SessionToken::new(token), audience).await.unwrap()
+        };
+        let asked_by_both = async || {
+            resolve("john-web", Audience::App).await;
+            resolve("john-web", Audience::Mcp).await;
+            resolve("john-key", Audience::Mcp).await;
+            resolve("jane-web", Audience::App).await;
+        };
 
-        resolve("john-web").await;
-        resolve("jane-web").await;
-        cache.revoke(&SessionId::new("john-web"));
-        resolve("john-web").await;
-        resolve("jane-web").await;
-        let asked_after_revocation = cache.platform.asked.load(Ordering::SeqCst);
+        asked_by_both().await;
+        cache.revoke(&CredentialId::new("s-john-web"));
+        cache.revoke(&CredentialId::new("k-john"));
+        asked_by_both().await;
+        let asked_after_revocations = cache.source.asked();
 
-        let across = resolve("slow");
+        let across = resolve("slow", Audience::App);
         let revoked = async {
-            cache.platform.slow_asked.notified().await;
-            cache.revoke(&SessionId::new("slow"));
-            cache.platform.let_go.notify_one();
+            cache.source.slow_asked.notified().await;
+            cache.revoke(&CredentialId::new("s-slow"));
+            cache.source.let_go.notify_one();
         };
         let (served_across, ()) = tokio::join!(across, revoked);
-        cache.platform.let_go.notify_one();
-        resolve("slow").await;
-        let asked = cache.platform.asked.load(Ordering::SeqCst);
+        cache.source.let_go.notify_one();
+        resolve("slow", Audience::App).await;
 
-        assert_eq!(asked_after_revocation, 3);
-        assert_eq!(accounts(&[served_across]), [Some("John Doe")]);
-        assert_eq!(asked, 5);
+        assert_eq!(asked_after_revocations, 7);
+        assert_eq!(ids(&[served_across]), [Some("s-slow")]);
+        assert_eq!(cache.source.asked(), 9);
+    }
+
+    #[tokio::test]
+    async fn a_flood_of_unknown_tokens_pushes_out_the_oldest_unknown_and_no_credential() {
+        let clock = Arc::new(MemoryClock::new(EpochMs::new(100_000).unwrap()));
+        let platform =
+            FakePlatform::new(&[("john-web", session("s-john-web", "John Doe", 200_000))]);
+        let cache = CredentialCache::new(platform, clock);
+        let resolve = async |token: &str| {
+            CredentialSource::resolve(&cache, &SessionToken::new(token), Audience::App)
+                .await
+                .unwrap()
+        };
+
+        let flood = CredentialCache::<FakePlatform>::MAX_UNKNOWNS;
+        for number in 0..flood {
+            resolve(&format!("unknown-{number}")).await;
+        }
+        let asked_by_the_flood = cache.source.asked();
+
+        for _ in 0..100 {
+            resolve("john-web").await;
+        }
+        let asked_for_john = cache.source.asked() - asked_by_the_flood;
+
+        resolve("one-more-unknown").await;
+        resolve("unknown-0").await;
+        resolve(&format!("unknown-{}", flood - 1)).await;
+        let asked_past_the_bound = cache.source.asked() - asked_by_the_flood - asked_for_john;
+
+        assert_eq!(asked_by_the_flood, 16_384);
+        assert_eq!(asked_for_john, 1);
+        assert_eq!(asked_past_the_bound, 2);
+    }
+
+    #[test]
+    fn an_answer_kept_again_outlives_its_older_place_in_the_order() {
+        let at = |ms: u64| EpochMs::new(ms).unwrap();
+        let key = |token: &str| AnswerKey::new(&SessionToken::new(token), Audience::App);
+        let mut answers = CachedAnswers::new(Duration::from_secs(30), 2, 2);
+
+        answers.keep(key("first"), None, at(100_000), 0);
+        answers.keep(key("second"), None, at(100_000), 0);
+        answers.keep(key("first"), None, at(130_000), 0);
+        answers.keep(key("third"), None, at(130_000), 0);
+
+        let kept = ["first", "second", "third"]
+            .map(|token| answers.find(&key(token), at(130_000)).is_some());
+        assert_eq!(kept, [true, false, true]);
     }
 
     #[tokio::test]
@@ -326,17 +524,17 @@ mod tests {
             let sessions: BTreeMap<String, String> =
                 serde_json::from_value(vector["input"]["sessions"].clone()).unwrap();
             let door = axum::Router::new().route(
-                PlatformSessions::PATH,
+                PlatformCredentials::PATH,
                 post(async move |Json(body): Json<Value>| {
                     let token = body["token"].as_str().unwrap_or_default();
                     match sessions.get(token) {
                         Some(account) => Json(json!({
-                            "resolution": "session",
-                            "session": format!("s-{token}"),
+                            "kind": "session",
+                            "id": format!("s-{token}"),
                             "account": account,
                             "expiresAt": 4_102_444_800_000_u64,
                         })),
-                        None => Json(json!({"resolution": "unknown"})),
+                        None => Json(json!({"kind": "unknown"})),
                     }
                 }),
             );
@@ -346,17 +544,13 @@ mod tests {
 
             let variables = BTreeMap::from([
                 (
-                    "ROADMAP_PLATFORM_URL".to_string(),
-                    format!("http://{address}"),
+                    "ROADMAP_PLATFORM_URL".into(),
+                    format!("http://{address}").into(),
                 ),
-                (
-                    "ROADMAP_PLATFORM_SECRET".to_string(),
-                    "Big secret".to_string(),
-                ),
+                ("ROADMAP_PLATFORM_SECRET".into(), "Big secret".into()),
             ]);
-            let platform =
-                PlatformSessions::new(&PlatformConfig::new(&Variables::new(variables)).unwrap())
-                    .unwrap();
+            let config = PlatformConfig::new(&Variables::new(variables)).unwrap();
+            let platform = PlatformCredentials::new(&config).unwrap();
             let clock = Arc::new(MemoryClock::new(EpochMs::new(1_000_000).unwrap()));
             let cache = CredentialCache::new(platform, clock);
 
@@ -377,44 +571,5 @@ mod tests {
 
         assert_eq!(resolved.len(), 36);
         assert_eq!(resolved, expected);
-    }
-
-    #[test]
-    fn answers_past_the_bound_are_kept_only_once_stale_ones_go() {
-        let at = |ms: u64| EpochMs::new(ms).unwrap();
-        let digest = |token: &str| TokenDigest::new(&SessionToken::new(token));
-        let mut answers = CachedAnswers::new();
-
-        answers.keep(
-            digest("first"),
-            CachedAnswer::new(None, at(1_000), Duration::from_secs(30)),
-            0,
-            2,
-        );
-        answers.keep(
-            digest("second"),
-            CachedAnswer::new(None, at(20_000), Duration::from_secs(30)),
-            0,
-            2,
-        );
-        answers.keep(
-            digest("refused"),
-            CachedAnswer::new(None, at(30_000), Duration::from_secs(30)),
-            0,
-            2,
-        );
-        let held_while_full = ["first", "second", "refused"]
-            .map(|token| answers.find(&digest(token), at(30_000)).is_some());
-        answers.keep(
-            digest("third"),
-            CachedAnswer::new(None, at(31_000), Duration::from_secs(30)),
-            0,
-            2,
-        );
-        let held = ["first", "second", "third"]
-            .map(|token| answers.find(&digest(token), at(31_000)).is_some());
-
-        assert_eq!(held_while_full, [true, true, false]);
-        assert_eq!(held, [false, true, true]);
     }
 }

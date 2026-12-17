@@ -1395,7 +1395,11 @@ pub trait IntentBuilder<T>: Send + Sync {
 
 ### §9.2 Epoch
 
-`sync.meta.epoch` is drawn from `Entropy` when the store is created. `sync-epoch rotate --expect <epoch>`
+`sync.meta.epoch` is drawn when the store is created. A service creates its store at each start, after its
+migrations and before its claim: `meta::PgMeta::create()` writes `sync.meta`'s one row with an epoch the database
+draws, as `rotate` draws one, and answers whether this call created it. Where the row is there already it writes
+nothing and the store keeps its epoch, so every start may call it, and two starting at once create one store.
+The claim then reads that row's rules (§9.7). `sync-epoch rotate --expect <epoch>`
 changes it (engine.md §7.5), and only an import (§9.6) changes it besides. It is a binary in `sync_postgres`,
 and it refuses unless the stored epoch equals `--expect`, changing nothing. The database draws the new one,
 122 random bits, so a tool needs no source of randomness of its own. It reads no registry.
@@ -1415,8 +1419,12 @@ too. What its claim still does:
 - it ties the service to its rules (§9.7). One without a claim writes on once the tool has ended, its flags by
   its own registry's rules, whatever the tool made of them. So a service's binary MUST take its claim first;
 - a claim whose connection was lost is gone while the service still runs. `confirm()` asks, and the service
-  calls it on a timer and stops when it fails. It and `release()` end within `LOCK_TIMEOUT`: a connection that
-  does not answer by then is a claim lost.
+  calls it every 5 s (`Service::CLAIM_CONFIRM` in the roadmap service). It and `release()` end within
+  `LOCK_TIMEOUT`: a connection that does not answer by then is a claim lost.
+- a service whose `confirm()` failed stops as if told to: it stops its listeners, closes the sockets the doors
+  hold, gives up what is left of its claim, and exits with a failure, reported once, that names the lost claim.
+  Its orchestrator starts it again, and the new start takes a claim of its own. Until then a tool may take the
+  store, and the writes still in flight wait for the tool or fail transient, as above.
 
 The claim is its session's, so `DATABASE_URL` leads to PostgreSQL itself or to a pooler that keeps a session
 on one connection, never to one that pools by transaction.

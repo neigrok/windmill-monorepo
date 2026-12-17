@@ -5,8 +5,9 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::seq::Seq;
 use sync_postgres::claims::ServiceClaim;
+use sync_postgres::meta::PgMeta;
 use sync_postgres::migrate::{Migration, Migrator, migrate};
-use sync_server::ports::store::{Batch, RowWrite, Store, WriteTransaction};
+use sync_server::ports::store::{Batch, MetaRepository, RowWrite, Store, WriteTransaction};
 
 use crate::database::{probe_registry, probe_scope, row_write, with_store};
 
@@ -176,6 +177,26 @@ async fn a_pending_migration_waits_for_the_store_to_itself_and_two_processes_at_
         let (first, second) = tokio::join!(start(), start());
         first.release().await.unwrap();
         second.release().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_store_is_created_once_and_keeps_its_first_epoch() {
+    with_store("created_store", async |store, pool| {
+        let mut connection = pool.acquire().await.unwrap();
+
+        let first = PgMeta::new(&mut connection).create().await.unwrap();
+        let first_epoch = PgMeta::new(&mut connection).find_epoch().await.unwrap();
+        let second = PgMeta::new(&mut connection).create().await.unwrap();
+        let kept_epoch = PgMeta::new(&mut connection).find_epoch().await.unwrap();
+
+        assert_eq!([first, second], [true, false]);
+        assert_eq!(kept_epoch.as_str(), first_epoch.as_str());
+        assert_eq!(first_epoch.as_str().len(), 32);
+
+        ServiceClaim::new(&store).await.unwrap().release().await.unwrap();
     })
     .await;
 }

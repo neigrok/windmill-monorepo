@@ -5,20 +5,23 @@ use serde::{Deserialize, Serialize};
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
 use sync_server::errors::CredentialsFault;
-use sync_server::ports::principal::{Credentials, Session, SessionId, SessionToken};
+use sync_server::ports::principal::{Session, SessionId, SessionToken};
 use url::Url;
 
 use crate::config::{PlatformConfig, Secret};
+use crate::credentials::credential::{
+    Audience, Credential, CredentialId, CredentialSource, Grant, McpCredential, McpKind,
+};
 use crate::errors::PlatformError;
 
-// The C++ backend's sessions through its internal door (roadmap-service.md §8.2); the token is never in a report.
-pub struct PlatformSessions {
+// The C++ backend's credentials through its resolve door, on roadmap-service.md §8.5's wire; no report names a token.
+pub struct PlatformCredentials {
     client: reqwest::Client,
     resolve_url: Url,
     secret: Secret,
 }
 
-impl PlatformSessions {
+impl PlatformCredentials {
     pub const ADAPTER: &str = "platform";
     pub const DOOR: &str = "POST /internal/credentials/resolve";
     pub const PATH: &str = "/internal/credentials/resolve";
@@ -41,14 +44,17 @@ impl PlatformSessions {
     pub async fn resolve_token(
         &self,
         token: &SessionToken,
-    ) -> Result<Option<Session>, PlatformError> {
+        audience: Audience,
+    ) -> Result<Option<Credential>, PlatformError> {
+        let request = ResolveOut {
+            token: token.as_str(),
+            audience: audience.name(),
+        };
         let response = self
             .client
             .post(self.resolve_url.clone())
             .bearer_auth(self.secret.expose())
-            .json(&TokenOut {
-                token: token.as_str(),
-            })
+            .json(&request)
             .send()
             .await?;
 
@@ -63,42 +69,91 @@ impl PlatformSessions {
             return Err(PlatformError::Refused(status));
         }
 
-        let body = response.bytes().await?;
+        let body = response.bytes().await.map_err(PlatformError::broken_off)?;
         let resolution: ResolutionIn =
             serde_json::from_slice(&body).map_err(|_| PlatformError::Misshapen)?;
-        match resolution {
-            ResolutionIn::Session(session) => Session::try_from(session).map(Some),
-            ResolutionIn::Unknown => Ok(None),
+
+        match (resolution, audience) {
+            (ResolutionIn::Unknown, Audience::App | Audience::Mcp) => Ok(None),
+            (ResolutionIn::Session(session), Audience::App | Audience::Mcp) => {
+                let session = Session::try_from(session)?;
+                Ok(Some(Credential::Session(session)))
+            }
+            (ResolutionIn::McpKey(_), Audience::App) => Err(PlatformError::Foreign(McpKind::Key)),
+            (ResolutionIn::OAuthToken(_), Audience::App) => {
+                Err(PlatformError::Foreign(McpKind::OAuthToken))
+            }
+            (ResolutionIn::McpKey(key), Audience::Mcp) => {
+                let key = key.credential(McpKind::Key)?;
+                Ok(Some(Credential::Mcp(key)))
+            }
+            (ResolutionIn::OAuthToken(token), Audience::Mcp) => {
+                let token = token.credential(McpKind::OAuthToken)?;
+                Ok(Some(Credential::Mcp(token)))
+            }
         }
     }
 }
 
-impl Credentials for PlatformSessions {
-    async fn resolve(&self, token: &SessionToken) -> Result<Option<Session>, CredentialsFault> {
-        let session = self.resolve_token(token).await?;
+impl CredentialSource for PlatformCredentials {
+    async fn resolve(
+        &self,
+        token: &SessionToken,
+        audience: Audience,
+    ) -> Result<Option<Credential>, CredentialsFault> {
+        let credential = self.resolve_token(token, audience).await?;
 
-        Ok(session)
+        Ok(credential)
     }
 }
 
 #[derive(Serialize)]
-struct TokenOut<'a> {
+struct ResolveOut<'a> {
     token: &'a str,
+    audience: &'a str,
 }
 
+// A field the door adds that no kind here names is ignored, so the platform can grow its answer first.
 #[derive(Deserialize)]
-#[serde(tag = "resolution", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase")]
 enum ResolutionIn {
     Session(SessionIn),
+    McpKey(McpIn),
+    #[serde(rename = "oauthToken")]
+    OAuthToken(McpIn),
     Unknown,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct SessionIn {
-    session: String,
+    id: String,
     account: String,
     expires_at: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct McpIn {
+    id: String,
+    account: String,
+    expires_at: Option<u64>,
+    grants: Vec<String>,
+}
+
+impl McpIn {
+    // A grant this service does not hold, another product's, grants nothing here.
+    fn credential(self, kind: McpKind) -> Result<McpCredential, PlatformError> {
+        let account = AccountId::new(&self.account).map_err(|_| PlatformError::Misshapen)?;
+        let expires_at = match self.expires_at {
+            Some(expires_at) => Some(EpochMs::new(expires_at).ok_or(PlatformError::Misshapen)?),
+            None => None,
+        };
+        let grants = self.grants.iter().filter_map(|grant| Grant::named(grant)).collect();
+        let id = CredentialId::new(&self.id);
+
+        Ok(McpCredential::new(kind, id, account, expires_at, grants))
+    }
 }
 
 // A session whose account or expiry the engine cannot hold is a misshapen answer, never papered over.
@@ -110,7 +165,7 @@ impl TryFrom<SessionIn> for Session {
         let expires_at = EpochMs::new(session.expires_at).ok_or(PlatformError::Misshapen)?;
 
         Ok(Session::new(
-            SessionId::new(&session.session),
+            SessionId::new(&session.id),
             account,
             expires_at,
         ))
@@ -120,8 +175,10 @@ impl TryFrom<SessionIn> for Session {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
 
     use axum::Json;
+    use axum::extract::State;
     use axum::http::HeaderMap;
     use axum::routing::post;
     use serde_json::{Value, json};
@@ -131,42 +188,71 @@ mod tests {
     use crate::config::Variables;
 
     #[tokio::test]
-    async fn the_platforms_answers_resolve_a_token_or_fail_by_what_the_door_said() {
-        let door = axum::Router::new().route(
-            PlatformSessions::PATH,
-            post(async |headers: HeaderMap, Json(body): Json<Value>| {
-                if headers["authorization"] != "Bearer Big secret" {
-                    return (
-                        StatusCode::UNAUTHORIZED,
-                        Json(json!({"error": "unauthorized"})),
-                    );
-                }
+    async fn the_door_resolves_each_kind_for_the_audiences_it_serves_or_fails_by_what_it_said() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let door = axum::Router::new()
+            .route(
+                PlatformCredentials::PATH,
+                post(
+                    async |State(asked): State<Arc<Mutex<Vec<Value>>>>,
+                           headers: HeaderMap,
+                           Json(body): Json<Value>| {
+                        if headers["authorization"] != "Bearer Big secret" {
+                            return (
+                                StatusCode::UNAUTHORIZED,
+                                Json(json!({"error": "unauthorized"})),
+                            );
+                        }
+                        asked.lock().unwrap().push(body.clone());
 
-                match body["token"].as_str() {
-                    Some("john-web") => (
-                        StatusCode::OK,
-                        Json(json!({
-                            "resolution": "session",
-                            "session": "s-john-web",
-                            "account": "John Doe",
-                            "expiresAt": 200_000,
-                        })),
-                    ),
-                    Some("restarting") => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({}))),
-                    Some("odd-account") => (
-                        StatusCode::OK,
-                        Json(json!({
-                            "resolution": "session",
-                            "session": "s-odd",
-                            "account": "",
-                            "expiresAt": 200_000,
-                        })),
-                    ),
-                    Some("odd-shape") => (StatusCode::OK, Json(json!({"session": null}))),
-                    Some(_) | None => (StatusCode::OK, Json(json!({"resolution": "unknown"}))),
-                }
-            }),
-        );
+                        let answer = match (body["token"].as_str(), body["audience"].as_str()) {
+                            (Some("john-web"), _) => json!({
+                                "kind": "session",
+                                "id": "s-john-web",
+                                "account": "John Doe",
+                                "expiresAt": 200_000,
+                                "label": "Big laptop",
+                            }),
+                            (Some("john-key"), Some("mcp")) => json!({
+                                "kind": "mcpKey",
+                                "id": "k-john",
+                                "account": "John Doe",
+                                "grants": ["roadmap:read", "roadmap:write", "gym:read"],
+                            }),
+                            (Some("john-oauth"), Some("mcp")) => json!({
+                                "kind": "oauthToken",
+                                "id": "g-john-claude",
+                                "account": "John Doe",
+                                "expiresAt": 300_000,
+                                "grants": ["roadmap:read"],
+                            }),
+                            (Some("misplaced-key"), _) => json!({
+                                "kind": "mcpKey",
+                                "id": "k-misplaced",
+                                "account": "John Doe",
+                                "grants": [],
+                            }),
+                            (Some("restarting"), _) => {
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({})));
+                            }
+                            (Some("odd-account"), _) => json!({
+                                "kind": "session",
+                                "id": "s-odd",
+                                "account": "",
+                                "expiresAt": 200_000,
+                            }),
+                            (Some("unbounded-session"), _) => json!({
+                                "kind": "session",
+                                "id": "s-unbounded",
+                                "account": "John Doe",
+                            }),
+                            (Some(_) | None, _) => json!({"kind": "unknown"}),
+                        };
+                        (StatusCode::OK, Json(answer))
+                    },
+                ),
+            )
+            .with_state(asked.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, door).await });
@@ -175,45 +261,80 @@ mod tests {
 
         let platform = |url: String, secret: &str| {
             let variables = BTreeMap::from([
-                ("ROADMAP_PLATFORM_URL".to_string(), url),
-                ("ROADMAP_PLATFORM_SECRET".to_string(), secret.to_string()),
+                ("ROADMAP_PLATFORM_URL".into(), url.into()),
+                ("ROADMAP_PLATFORM_SECRET".into(), secret.into()),
             ]);
             let config = PlatformConfig::new(&Variables::new(variables)).unwrap();
-            PlatformSessions::new(&config).unwrap()
+            PlatformCredentials::new(&config).unwrap()
         };
-        let sessions = platform(format!("http://{address}"), "Big secret");
+        let credentials = platform(format!("http://{address}"), "Big secret");
         let strangers = platform(format!("http://{address}"), "Wrong secret");
         let unreachable = platform(format!("http://{gone}"), "Big secret");
 
         let mut resolutions = Vec::new();
-        for token in [
-            "john-web",
-            "nobody",
-            "restarting",
-            "odd-account",
-            "odd-shape",
+        for (token, audience) in [
+            ("john-web", Audience::App),
+            ("john-web", Audience::Mcp),
+            ("john-key", Audience::App),
+            ("john-key", Audience::Mcp),
+            ("john-oauth", Audience::App),
+            ("john-oauth", Audience::Mcp),
+            ("misplaced-key", Audience::App),
+            ("restarting", Audience::App),
+            ("odd-account", Audience::App),
+            ("unbounded-session", Audience::Mcp),
         ] {
-            resolutions.push(sessions.resolve_token(&SessionToken::new(token)).await);
+            resolutions.push(credentials.resolve_token(&SessionToken::new(token), audience).await);
         }
-        resolutions.push(strangers.resolve_token(&SessionToken::new("john-web")).await);
-        resolutions.push(unreachable.resolve_token(&SessionToken::new("john-web")).await);
+        resolutions
+            .push(strangers.resolve_token(&SessionToken::new("john-web"), Audience::App).await);
+        resolutions
+            .push(unreachable.resolve_token(&SessionToken::new("john-web"), Audience::App).await);
 
         let john = AccountId::new("John Doe").unwrap();
-        let john_web = Session::new(
+        let john_web = Credential::Session(Session::new(
             SessionId::new("s-john-web"),
-            john,
+            john.clone(),
             EpochMs::new(200_000).unwrap(),
-        );
+        ));
+        let john_key = Credential::Mcp(McpCredential::new(
+            McpKind::Key,
+            CredentialId::new("k-john"),
+            john.clone(),
+            None,
+            vec![Grant::Read, Grant::Write],
+        ));
+        let john_oauth = Credential::Mcp(McpCredential::new(
+            McpKind::OAuthToken,
+            CredentialId::new("g-john-claude"),
+            john,
+            EpochMs::new(300_000),
+            vec![Grant::Read],
+        ));
         assert_eq!(
             resolutions,
             [
+                Ok(Some(john_web.clone())),
                 Ok(Some(john_web)),
                 Ok(None),
+                Ok(Some(john_key)),
+                Ok(None),
+                Ok(Some(john_oauth)),
+                Err(PlatformError::Foreign(McpKind::Key)),
                 Err(PlatformError::Unavailable(StatusCode::SERVICE_UNAVAILABLE)),
                 Err(PlatformError::Misshapen),
                 Err(PlatformError::Misshapen),
                 Err(PlatformError::Refused(StatusCode::UNAUTHORIZED)),
                 Err(PlatformError::Unreachable),
+            ]
+        );
+
+        let asked = asked.lock().unwrap();
+        assert_eq!(
+            asked[..2],
+            [
+                json!({"token": "john-web", "audience": "app"}),
+                json!({"token": "john-web", "audience": "mcp"}),
             ]
         );
     }
@@ -223,9 +344,11 @@ mod tests {
         let errors = [
             PlatformError::Unreachable,
             PlatformError::Late,
+            PlatformError::BrokenOff,
             PlatformError::Unavailable(StatusCode::BAD_GATEWAY),
             PlatformError::Refused(StatusCode::NOT_FOUND),
             PlatformError::Misshapen,
+            PlatformError::Foreign(McpKind::OAuthToken),
         ];
 
         let faults = errors.map(|error| CredentialsFault::from(error).to_string());
@@ -238,11 +361,15 @@ mod tests {
                 "transient: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
                  did not answer within 2000 ms)",
                 "transient: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
+                 broke off its answer before its end)",
+                "transient: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
                  answered 502)",
                 "fault: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
                  answered 404)",
                 "fault: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
                  answered a body that is no resolution)",
+                "fault: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
+                 answered the app's audience an oauthToken, which only /roadmap/mcp takes)",
             ]
         );
     }

@@ -28,10 +28,8 @@ async fn the_service_creates_its_store_once_and_claims_it_while_it_serves() {
 
         assert_eq!(status, 200);
         assert_eq!(body, json!({"status": "ready"}));
-        assert!(!taken_while_served);
-        assert!(stopped.is_ok());
-        assert!(taken_once_stopped);
-        assert_eq!(created.len(), 32);
+        assert_eq!([taken_while_served, taken_once_stopped], [false, true]);
+        assert_eq!(stopped.map_err(|error| error.to_string()), Ok(()));
         assert_eq!(kept, created);
     })
     .await;

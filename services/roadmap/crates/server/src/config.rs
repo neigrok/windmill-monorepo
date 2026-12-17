@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::net::SocketAddr;
 use std::num::{NonZeroU16, NonZeroUsize};
 use std::time::Duration;
@@ -6,25 +7,30 @@ use std::time::Duration;
 use axum::http::HeaderValue;
 use sentry::types::Dsn;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sync_core::limits::{ByteCount, LOCK_TIMEOUT};
+use sync_core::limits::LOCK_TIMEOUT;
 use url::Url;
 
 use crate::errors::ConfigError;
 
-// The environment as the process was given it. A variable set empty counts as unset.
-pub struct Variables(BTreeMap<String, String>);
+// The environment as the process was given it: one set empty is unset, one not UTF-8 refused, never altered.
+pub struct Variables(BTreeMap<OsString, OsString>);
 
 impl Variables {
-    pub fn new(variables: BTreeMap<String, String>) -> Self {
+    pub fn new(variables: BTreeMap<OsString, OsString>) -> Self {
         Self(variables)
     }
 
-    pub fn optional(&self, name: &'static str) -> Option<&str> {
-        self.0.get(name).map(String::as_str).filter(|value| !value.is_empty())
+    pub fn optional(&self, name: &'static str) -> Result<Option<&str>, ConfigError> {
+        let Some(value) = self.0.get(OsStr::new(name)) else {
+            return Ok(None);
+        };
+
+        let value = value.to_str().ok_or(ConfigError::NotUnicode(name))?;
+        Ok(Some(value).filter(|value| !value.is_empty()))
     }
 
     pub fn required(&self, name: &'static str) -> Result<&str, ConfigError> {
-        self.optional(name).ok_or(ConfigError::Missing(name))
+        self.optional(name)?.ok_or(ConfigError::Missing(name))
     }
 
     // A count above 0, or `default` where the variable is unset.
@@ -33,23 +39,11 @@ impl Variables {
         name: &'static str,
         default: NonZeroU16,
     ) -> Result<NonZeroU16, ConfigError> {
-        let Some(value) = self.optional(name) else {
+        let Some(value) = self.optional(name)? else {
             return Ok(default);
         };
 
         value.parse().map_err(|_| ConfigError::NotACount(name))
-    }
-
-    // A size in MiB above 0, or `default` where the variable is unset.
-    pub fn mebibytes(
-        &self,
-        name: &'static str,
-        default: NonZeroU16,
-    ) -> Result<ByteCount, ConfigError> {
-        let mebibytes = self.count(name, default)?;
-        let bytes = usize::from(mebibytes.get()).checked_mul(1_048_576);
-
-        bytes.map(ByteCount::new).ok_or(ConfigError::NotACount(name))
     }
 
     pub fn socket_address(
@@ -57,7 +51,7 @@ impl Variables {
         name: &'static str,
         default: &str,
     ) -> Result<SocketAddr, ConfigError> {
-        let value = self.optional(name).unwrap_or(default);
+        let value = self.optional(name)?.unwrap_or(default);
         value.parse().map_err(|_| ConfigError::NotASocketAddress(name))
     }
 }
@@ -67,7 +61,6 @@ pub struct Config {
     public_address: SocketAddr,
     internal_address: SocketAddr,
     database: DatabaseConfig,
-    doors_held: ByteCount,
     origins: AllowedOrigins,
     platform: PlatformConfig,
     telemetry: TelemetryConfig,
@@ -77,25 +70,16 @@ impl Config {
     pub const PUBLIC_ADDRESS: &str = "0.0.0.0:8086";
     pub const INTERNAL_ADDRESS: &str = "0.0.0.0:8087";
 
-    // What the doors may hold of bodies and answers at once: 256 MiB to start with (sync-server.md §11).
-    pub const DOORS_HELD_MIB: NonZeroU16 = match NonZeroU16::new(256) {
-        Some(mebibytes) => mebibytes,
-        None => unreachable!(),
-    };
-
     pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
         let public_address =
             variables.socket_address("ROADMAP_PUBLIC_ADDRESS", Self::PUBLIC_ADDRESS)?;
         let internal_address =
             variables.socket_address("ROADMAP_INTERNAL_ADDRESS", Self::INTERNAL_ADDRESS)?;
 
-        let doors_held = variables.mebibytes("ROADMAP_DOORS_HELD_MIB", Self::DOORS_HELD_MIB)?;
-
         Ok(Self {
             public_address,
             internal_address,
             database: DatabaseConfig::new(variables)?,
-            doors_held,
             origins: AllowedOrigins::new(variables)?,
             platform: PlatformConfig::new(variables)?,
             telemetry: TelemetryConfig::new(variables)?,
@@ -112,10 +96,6 @@ impl Config {
 
     pub fn database(&self) -> &DatabaseConfig {
         &self.database
-    }
-
-    pub fn doors_held(&self) -> ByteCount {
-        self.doors_held
     }
 
     pub fn origins(&self) -> &AllowedOrigins {
@@ -221,7 +201,7 @@ pub struct AllowedOrigins(Vec<HeaderValue>);
 impl AllowedOrigins {
     pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
         let app = variables.required("WINDMILL_APP_URL")?;
-        let added = variables.optional("WINDMILL_ALLOWED_ORIGINS").unwrap_or_default();
+        let added = variables.optional("WINDMILL_ALLOWED_ORIGINS")?.unwrap_or_default();
 
         let mut origins = vec![Self::origin("WINDMILL_APP_URL", app)?];
         for named in added.split(',') {
@@ -311,12 +291,14 @@ pub struct TelemetryConfig {
 
 impl TelemetryConfig {
     pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
-        let dsn = variables.optional("SENTRY_DSN").map(str::parse::<Dsn>).transpose();
+        let dsn = variables.optional("SENTRY_DSN")?.map(str::parse::<Dsn>).transpose();
+        let release = variables.optional("SENTRY_RELEASE")?;
+        let environment = variables.optional("SENTRY_ENVIRONMENT")?;
 
         Ok(Self {
             dsn: dsn.map_err(|_| ConfigError::NotADsn("SENTRY_DSN"))?,
-            release: variables.optional("SENTRY_RELEASE").map(str::to_owned),
-            environment: variables.optional("SENTRY_ENVIRONMENT").map(str::to_owned),
+            release: release.map(str::to_owned),
+            environment: environment.map(str::to_owned),
         })
     }
 
@@ -335,6 +317,8 @@ impl TelemetryConfig {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::ffi::OsStringExt;
+
     use super::*;
 
     #[test]
@@ -346,7 +330,6 @@ mod tests {
             ),
             ("ROADMAP_PUBLIC_ADDRESS", "127.0.0.1:9086"),
             ("ROADMAP_ENGINE_CONNECTIONS", "16"),
-            ("ROADMAP_DOORS_HELD_MIB", "512"),
             ("WINDMILL_APP_URL", "https://windmill.works/"),
             (
                 "WINDMILL_ALLOWED_ORIGINS",
@@ -356,10 +339,9 @@ mod tests {
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
             ("SENTRY_RELEASE", ""),
         ];
-        let deployment =
-            deployment.iter().map(|(name, value)| (name.to_string(), value.to_string()));
+        let deployment = deployment.map(|(name, value)| (name.into(), value.into()));
 
-        let config = Config::new(&Variables::new(deployment.collect())).unwrap();
+        let config = Config::new(&Variables::new(BTreeMap::from(deployment))).unwrap();
 
         let database = config.database();
         let addresses =
@@ -379,7 +361,6 @@ mod tests {
             database.connect().get_application_name(),
             Some("windmill-roadmap")
         );
-        assert_eq!(config.doors_held(), ByteCount::new(536_870_912));
         assert_eq!(
             origins,
             [
@@ -401,27 +382,38 @@ mod tests {
             ("ROADMAP_PLATFORM_URL", "http://server:8081"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
         ];
-        let changes = [
+        let changes: [(&str, Option<OsString>); 8] = [
             ("ROADMAP_DATABASE_URL", None),
-            ("ROADMAP_DATABASE_URL", Some("mysql://db/windmill_roadmap")),
-            ("ROADMAP_ENGINE_CONNECTIONS", Some("0")),
-            ("ROADMAP_INTERNAL_ADDRESS", Some("localhost")),
-            ("WINDMILL_ALLOWED_ORIGINS", Some("https://Windmill.works")),
+            (
+                "ROADMAP_DATABASE_URL",
+                Some("mysql://db/windmill_roadmap".into()),
+            ),
+            ("ROADMAP_ENGINE_CONNECTIONS", Some("0".into())),
+            ("ROADMAP_INTERNAL_ADDRESS", Some("localhost".into())),
             (
                 "WINDMILL_ALLOWED_ORIGINS",
-                Some("https://windmill.works/app"),
+                Some("https://Windmill.works".into()),
             ),
-            ("ROADMAP_PLATFORM_URL", Some("http://server:8081/internal")),
+            (
+                "WINDMILL_ALLOWED_ORIGINS",
+                Some("https://windmill.works/app".into()),
+            ),
+            (
+                "ROADMAP_PLATFORM_URL",
+                Some("http://server:8081/internal".into()),
+            ),
+            (
+                "ROADMAP_PLATFORM_SECRET",
+                Some(OsString::from_vec(b"Big \xff secret".to_vec())),
+            ),
         ];
 
         let refusals = changes.map(|(name, value)| {
-            let mut deployment: BTreeMap<String, String> = complete
-                .iter()
-                .map(|(name, value)| (name.to_string(), value.to_string()))
-                .collect();
+            let mut deployment =
+                BTreeMap::from(complete.map(|(name, value)| (name.into(), value.into())));
             match value {
-                Some(value) => deployment.insert(name.to_string(), value.to_string()),
-                None => deployment.remove(name),
+                Some(value) => deployment.insert(name.into(), value),
+                None => deployment.remove(OsStr::new(name)),
             };
             Config::new(&Variables::new(deployment)).err().unwrap().to_string()
         });
@@ -439,6 +431,7 @@ mod tests {
                  lowercase host and a port at most, such as https://windmill.works",
                 "ROADMAP_PLATFORM_URL is not the C++ backend's internal listener as http or https, a host and a \
                  port at most, such as http://server:8081",
+                "ROADMAP_PLATFORM_SECRET holds bytes that are not UTF-8",
             ]
         );
     }

@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use sync_http::head::{AddressSource, Peer};
 
 use crate::errors::Refusal;
-use crate::public::cors::Cors;
+use crate::public::cors::{Cors, Grant};
 use crate::public::rate_limit::RateLimit;
 
 // The service's own layer in front of every public route, the sync doors among them (roadmap-service.md §8.1).
@@ -32,22 +32,23 @@ impl PublicLayer {
         routes.layer(middleware::from_fn_with_state(Arc::new(self), Self::guard))
     }
 
+    // A preflight is answered here unless its route has a policy of its own, and no preflight is counted.
     pub async fn guard(State(layer): State<Arc<Self>>, request: Request, next: Next) -> Response {
-        let grant = layer.cors.grant(request.headers());
-
-        if Cors::is_preflight(request.method(), request.uri().path()) {
+        let grant = layer.cors.grant(request.uri().path(), request.headers());
+        let preflight = request.method() == Method::OPTIONS;
+        if preflight && grant != Grant::Own {
             return Cors::preflight(grant);
         }
 
         let peer = request.extensions().get::<Peer>().copied();
         let address = peer.and_then(|peer| layer.addresses.address(peer, request.headers()));
-        let counted = request.method() != Method::OPTIONS;
         match address {
-            Some(address) if counted && !layer.rate_limit.admit(address, Instant::now()) => {
+            Some(address) if !preflight && !layer.rate_limit.admit(address, Instant::now()) => {
                 tracing::info!(
                     operation = "roadmap.public.rate_limit",
                     outcome = "rate_limited",
-                    "a request is refused: its address is past 25 requests a second"
+                    "a request is refused: its address is past {} requests a second",
+                    RateLimit::PER_SECOND
                 );
                 let mut refused = Refusal::RateLimited.into_response();
                 grant.dress(refused.headers_mut());
@@ -75,8 +76,8 @@ mod tests {
     use std::sync::Mutex;
 
     use axum::body::{Body, to_bytes};
-    use axum::http::{HeaderName, StatusCode};
-    use axum::routing::get;
+    use axum::http::{HeaderMap, HeaderName, StatusCode};
+    use axum::routing::{any, get};
     use tower::ServiceExt;
     use tracing_subscriber::fmt::MakeWriter;
     use tracing_subscriber::layer::SubscriberExt;
@@ -110,10 +111,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_layers_lines_name_no_address_origin_or_credential() {
-        let variables = BTreeMap::from([(
-            "WINDMILL_APP_URL".to_string(),
-            "https://windmill.works".to_string(),
-        )]);
+        let variables =
+            BTreeMap::from([("WINDMILL_APP_URL".into(), "https://windmill.works".into())]);
         let origins = AllowedOrigins::new(&Variables::new(variables)).unwrap();
         let addresses = AddressSource::Edge(HeaderName::from_static("cf-connecting-ip"));
         let routes = Router::new().route("/roadmap/v1/sync/hello", get(async || "Hello"));
@@ -156,5 +155,53 @@ mod tests {
         assert_eq!(statuses, expected_statuses);
         assert_eq!(lines.lines().count(), 2);
         assert_eq!(named, Vec::<&str>::new());
+    }
+
+    #[tokio::test]
+    async fn a_route_with_a_policy_of_its_own_keeps_its_answers_and_its_preflights_go_uncounted() {
+        let variables =
+            BTreeMap::from([("WINDMILL_APP_URL".into(), "https://windmill.works".into())]);
+        let origins = AllowedOrigins::new(&Variables::new(variables)).unwrap();
+        let addresses = AddressSource::Edge(HeaderName::from_static("cf-connecting-ip"));
+        let own_policy = [
+            ("access-control-allow-origin", "*"),
+            ("access-control-expose-headers", "Mcp-Session-Id"),
+        ];
+        let routes = Router::new().route("/roadmap/mcp", any(async move || (own_policy, "MCP")));
+        let layer = PublicLayer::new(Cors::new(origins), RateLimit::new(), addresses);
+        let service = layer.wrap(routes);
+
+        let mut statuses = Vec::new();
+        let mut headers = Vec::new();
+        for method in std::iter::repeat_n(Method::OPTIONS, 60).chain([Method::POST]) {
+            let mut request = Request::builder()
+                .method(method)
+                .uri("/roadmap/mcp")
+                .header("origin", "https://windmill.works")
+                .header("cf-connecting-ip", "192.0.2.77")
+                .body(Body::empty())
+                .unwrap();
+            request.extensions_mut().insert(Peer::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 9))));
+            let response = service.clone().oneshot(request).await.unwrap();
+            statuses.push(response.status());
+            headers.push(response.headers().clone());
+        }
+
+        let lines = |headers: &HeaderMap| -> Vec<(String, String)> {
+            headers
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_string()))
+                .collect()
+        };
+        let own_answer = [
+            ("content-type", "text/plain; charset=utf-8"),
+            ("access-control-allow-origin", "*"),
+            ("access-control-expose-headers", "Mcp-Session-Id"),
+            ("content-length", "3"),
+        ]
+        .map(|(name, value)| (name.to_string(), value.to_string()));
+        assert_eq!(statuses, [StatusCode::OK; 61]);
+        assert_eq!(lines(&headers[0]), own_answer);
+        assert_eq!(lines(&headers[60]), own_answer);
     }
 }

@@ -2,12 +2,12 @@ use axum::http::header::{
     ACCESS_CONTROL_ALLOW_CREDENTIALS, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
     ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_MAX_AGE, ORIGIN, VARY,
 };
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use crate::config::AllowedOrigins;
 
-// The listed origins alone may read the service's answers with their cookies, never one reflected (§8.1).
+// Only listed origins read the app's answers with cookies, none reflected; MCP's route keeps its own policy (§8.1).
 pub struct Cors {
     origins: AllowedOrigins,
 }
@@ -17,15 +17,19 @@ impl Cors {
     pub const HEADERS: &str = "content-type, authorization, sync-schema, x-windmill-installation";
     pub const MAX_AGE_SECONDS: &str = "600";
 
-    // The one route whose preflight is its own: an MCP client asks it with its own headers.
-    pub const OWN_PREFLIGHT: &str = "/roadmap/mcp";
+    // The one route with a policy of its own, preflights included: `*` or the MCP origins, without cookies.
+    pub const OWN_POLICY: &str = "/roadmap/mcp";
 
     pub fn new(origins: AllowedOrigins) -> Self {
         Self { origins }
     }
 
     // Listed where the request names exactly one origin and it is one of the list, byte for byte.
-    pub fn grant(&self, headers: &HeaderMap) -> Grant {
+    pub fn grant(&self, path: &str, headers: &HeaderMap) -> Grant {
+        if path == Self::OWN_POLICY {
+            return Grant::Own;
+        }
+
         let mut named = headers.get_all(ORIGIN).iter();
         let (Some(origin), None) = (named.next(), named.next()) else {
             return Grant::Unlisted;
@@ -35,10 +39,6 @@ impl Cors {
             Some(listed) => Grant::Listed(listed.clone()),
             None => Grant::Unlisted,
         }
-    }
-
-    pub fn is_preflight(method: &Method, path: &str) -> bool {
-        method == Method::OPTIONS && path != Self::OWN_PREFLIGHT
     }
 
     pub fn preflight(grant: Grant) -> Response {
@@ -56,27 +56,30 @@ impl Cors {
     }
 }
 
-// What an answer tells the page that asked for it.
+// What an answer tells the page that asked for it, or that its route tells it by a policy of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Grant {
     Listed(HeaderValue),
     Unlisted,
+    Own,
 }
 
 impl Grant {
-    // Every answer varies by origin, and one to a listed origin lets it read the answer with its cookies.
+    // An answer the layer dresses varies by origin, and a listed origin may read it with its cookies.
     pub fn dress(self, headers: &mut HeaderMap) {
-        headers.append(VARY, HeaderValue::from_static("Origin"));
-
         match self {
             Self::Listed(origin) => {
+                headers.append(VARY, HeaderValue::from_static("Origin"));
                 headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
                 headers.insert(
                     ACCESS_CONTROL_ALLOW_CREDENTIALS,
                     HeaderValue::from_static("true"),
                 );
             }
-            Self::Unlisted => {}
+            Self::Unlisted => {
+                headers.append(VARY, HeaderValue::from_static("Origin"));
+            }
+            Self::Own => {}
         }
     }
 }
@@ -93,33 +96,34 @@ mod tests {
     }
 
     #[test]
-    fn only_one_listed_origin_is_granted_and_never_one_reflected() {
+    fn only_one_listed_origin_is_granted_and_mcps_route_keeps_a_policy_of_its_own() {
         let variables = BTreeMap::from([
+            ("WINDMILL_APP_URL".into(), "https://windmill.works".into()),
             (
-                "WINDMILL_APP_URL".to_string(),
-                "https://windmill.works".to_string(),
-            ),
-            (
-                "WINDMILL_ALLOWED_ORIGINS".to_string(),
-                "http://localhost:5173".to_string(),
+                "WINDMILL_ALLOWED_ORIGINS".into(),
+                "http://localhost:5173".into(),
             ),
         ]);
         let cors = Cors::new(AllowedOrigins::new(&Variables::new(variables)).unwrap());
-        let requests: [&[&str]; 6] = [
-            &["https://windmill.works"],
-            &["http://localhost:5173"],
-            &[],
-            &["https://evil.example"],
-            &["https://windmill.works/"],
-            &["https://windmill.works", "https://windmill.works"],
+        let requests: [(&str, &[&str]); 7] = [
+            ("/roadmap/v1/sync/push", &["https://windmill.works"]),
+            ("/roadmap/v1/sync/push", &["http://localhost:5173"]),
+            ("/roadmap/v1/sync/push", &[]),
+            ("/roadmap/v1/sync/push", &["https://evil.example"]),
+            ("/roadmap/v1/sync/push", &["https://windmill.works/"]),
+            (
+                "/roadmap/v1/sync/push",
+                &["https://windmill.works", "https://windmill.works"],
+            ),
+            ("/roadmap/mcp", &["https://windmill.works"]),
         ];
 
-        let grants = requests.map(|origins| {
+        let grants = requests.map(|(path, origins)| {
             let mut headers = HeaderMap::new();
             for &origin in origins {
                 headers.append(ORIGIN, HeaderValue::from_static(origin));
             }
-            cors.grant(&headers)
+            cors.grant(path, &headers)
         });
 
         assert_eq!(
@@ -131,25 +135,18 @@ mod tests {
                 Grant::Unlisted,
                 Grant::Unlisted,
                 Grant::Unlisted,
+                Grant::Own,
             ]
         );
     }
 
     #[test]
-    fn a_preflight_is_any_options_but_mcps_and_answers_the_backends_policy() {
-        let preflights = [
-            (Method::OPTIONS, "/roadmap/v1/sync/push"),
-            (Method::OPTIONS, "/v1/trees/t-1/fork"),
-            (Method::OPTIONS, "/roadmap/mcp"),
-            (Method::POST, "/roadmap/v1/sync/push"),
-        ]
-        .map(|(method, path)| Cors::is_preflight(&method, path));
+    fn a_preflight_answers_the_backends_policy() {
         let listed = Cors::preflight(Grant::Listed(HeaderValue::from_static(
             "https://windmill.works",
         )));
         let unlisted = Cors::preflight(Grant::Unlisted);
 
-        assert_eq!(preflights, [true, true, false, false]);
         assert_eq!(listed.status(), StatusCode::NO_CONTENT);
         assert_eq!(
             lines(listed.headers()),

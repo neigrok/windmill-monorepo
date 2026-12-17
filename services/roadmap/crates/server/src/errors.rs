@@ -9,12 +9,15 @@ use axum::response::{IntoResponse, Response};
 use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{AdapterReport, CredentialsFault, EngineRefusal, StoreFault};
 
-use crate::credentials::platform::PlatformSessions;
+use crate::credentials::credential::McpKind;
+use crate::credentials::platform::PlatformCredentials;
+use crate::service::Listener;
 
 // A variable the service cannot start by, named with what it must hold. No value is repeated: some are secrets.
 #[derive(Debug)]
 pub enum ConfigError {
     Missing(&'static str),
+    NotUnicode(&'static str),
     NotASocketAddress(&'static str),
     NotADatabaseUrl(&'static str),
     NotACount(&'static str),
@@ -27,6 +30,9 @@ impl fmt::Display for ConfigError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Missing(variable) => write!(formatter, "{variable} is not set"),
+            Self::NotUnicode(variable) => {
+                write!(formatter, "{variable} holds bytes that are not UTF-8")
+            }
             Self::NotASocketAddress(variable) => {
                 write!(
                     formatter,
@@ -57,32 +63,15 @@ impl fmt::Display for ConfigError {
 
 impl Error for ConfigError {}
 
-// One of the service's two listeners.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Listener {
-    Public,
-    Internal,
-}
-
-impl Listener {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Public => "public",
-            Self::Internal => "internal",
-        }
-    }
-}
-
 // Why the service never served: each step of its start that failed, with what failed it.
 #[derive(Debug)]
 pub enum StartError {
     EngineThreads(io::Error),
     EngineRefused(EngineRefusal),
     Migrate(MigrateError),
-    Entropy(getrandom::Error),
-    Connect(sqlx::Error),
     Create(StoreFault),
     Claim(ServeError),
+    Platform(reqwest::Error),
     Bind {
         listener: Listener,
         address: SocketAddr,
@@ -103,12 +92,14 @@ impl fmt::Display for StartError {
                 )
             }
             Self::Migrate(error) => write!(formatter, "the sync schema was not migrated: {error}"),
-            Self::Entropy(error) => {
-                write!(formatter, "no epoch was drawn for a new store: {error}")
-            }
-            Self::Connect(error) => write!(formatter, "the database was not reached: {error}"),
             Self::Create(fault) => write!(formatter, "the store was not created: {fault}"),
             Self::Claim(error) => write!(formatter, "the store was not claimed: {error}"),
+            Self::Platform(error) => {
+                write!(
+                    formatter,
+                    "the client of the platform's doors was not built: {error}"
+                )
+            }
             Self::Bind {
                 listener,
                 address,
@@ -141,7 +132,7 @@ impl From<ServeError> for StartError {
 pub enum RunError {
     ClaimLost(StoreFault),
     ListenerEnded(Listener),
-    ListenerPanicked,
+    ListenerPanicked(Listener),
 }
 
 impl fmt::Display for RunError {
@@ -158,7 +149,9 @@ impl fmt::Display for RunError {
                     listener.name()
                 )
             }
-            Self::ListenerPanicked => formatter.write_str("a listener panicked"),
+            Self::ListenerPanicked(listener) => {
+                write!(formatter, "the {} listener panicked", listener.name())
+            }
         }
     }
 }
@@ -170,25 +163,44 @@ impl Error for RunError {}
 pub enum PlatformError {
     Unreachable,
     Late,
+    BrokenOff,
     Unavailable(StatusCode),
     Refused(StatusCode),
     Misshapen,
+    Foreign(McpKind),
+}
+
+impl PlatformError {
+    // An answer whose body stopped before its end, by the deadline or by the connection.
+    pub fn broken_off(error: reqwest::Error) -> Self {
+        if error.is_timeout() {
+            return Self::Late;
+        }
+
+        Self::BrokenOff
+    }
 }
 
 impl fmt::Display for PlatformError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let door = PlatformSessions::DOOR;
+        let door = PlatformCredentials::DOOR;
         match self {
             Self::Unreachable => write!(formatter, "{door} could not be reached"),
             Self::Late => write!(
                 formatter,
                 "{door} did not answer within {} ms",
-                PlatformSessions::DEADLINE.as_millis()
+                PlatformCredentials::DEADLINE.as_millis()
             ),
+            Self::BrokenOff => write!(formatter, "{door} broke off its answer before its end"),
             Self::Unavailable(status) | Self::Refused(status) => {
                 write!(formatter, "{door} answered {}", status.as_u16())
             }
             Self::Misshapen => write!(formatter, "{door} answered a body that is no resolution"),
+            Self::Foreign(kind) => write!(
+                formatter,
+                "{door} answered the app's audience an {}, which only /roadmap/mcp takes",
+                kind.name()
+            ),
         }
     }
 }
@@ -207,20 +219,22 @@ impl From<reqwest::Error> for PlatformError {
 
 impl From<PlatformError> for CredentialsFault {
     fn from(error: PlatformError) -> Self {
-        let report = AdapterReport::new(PlatformSessions::ADAPTER, &error.to_string());
+        let report = AdapterReport::new(PlatformCredentials::ADAPTER, &error.to_string());
         match error {
-            PlatformError::Unreachable | PlatformError::Late | PlatformError::Unavailable(_) => {
-                Self::Transient(report)
+            PlatformError::Unreachable
+            | PlatformError::Late
+            | PlatformError::BrokenOff
+            | PlatformError::Unavailable(_) => Self::Transient(report),
+            PlatformError::Refused(_) | PlatformError::Misshapen | PlatformError::Foreign(_) => {
+                Self::Fault(report)
             }
-            PlatformError::Refused(_) | PlatformError::Misshapen => Self::Fault(report),
         }
     }
 }
 
-// Why the process ends with a failure: what it was told, its start, or its serving.
+// Why the service ends with a failure once its configuration is read: its signals, its start, or its serving.
 #[derive(Debug)]
 pub enum ServiceError {
-    Config(ConfigError),
     Signals(io::Error),
     Start(StartError),
     Run(RunError),
@@ -229,7 +243,6 @@ pub enum ServiceError {
 impl fmt::Display for ServiceError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Config(error) => write!(formatter, "{error}"),
             Self::Signals(error) => write!(formatter, "the stop signals are not heard: {error}"),
             Self::Start(error) => write!(formatter, "{error}"),
             Self::Run(error) => write!(formatter, "{error}"),
@@ -238,12 +251,6 @@ impl fmt::Display for ServiceError {
 }
 
 impl Error for ServiceError {}
-
-impl From<ConfigError> for ServiceError {
-    fn from(error: ConfigError) -> Self {
-        Self::Config(error)
-    }
-}
 
 impl From<StartError> for ServiceError {
     fn from(error: StartError) -> Self {

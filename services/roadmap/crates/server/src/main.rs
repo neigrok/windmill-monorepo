@@ -1,46 +1,30 @@
 use std::env;
+use std::process::ExitCode;
 
 use server::config::{Config, Variables};
-use server::errors::ServiceError;
 use server::service::Service;
 use server::telemetry::Telemetry;
-use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 
+// A failure is printed once, worded, to stderr, and the process exits 1; one of the start or the serving is logged too.
 #[tokio::main]
-async fn main() -> Result<(), ServiceError> {
-    let variables = env::vars_os().map(|(name, value)| {
-        let name = name.to_string_lossy().into_owned();
-        let value = value.to_string_lossy().into_owned();
-        (name, value)
-    });
-    let config = Config::new(&Variables::new(variables.collect()))?;
+async fn main() -> ExitCode {
+    let variables = Variables::new(env::vars_os().collect());
+    let config = match Config::new(&variables) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("windmill-roadmap: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let telemetry = Telemetry::start(config.telemetry());
 
-    let served = async {
-        let mut terminate = signal(SignalKind::terminate()).map_err(ServiceError::Signals)?;
-        let mut interrupt = signal(SignalKind::interrupt()).map_err(ServiceError::Signals)?;
-        let service = Service::start(&config).await?;
-
-        let stop = CancellationToken::new();
-        let signalled = stop.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = terminate.recv() => {}
-                _ = interrupt.recv() => {}
-            }
-            tracing::info!("the service is asked to stop");
-            signalled.cancel();
-        });
-
-        service.serve(stop).await?;
-        Ok(())
-    };
-    let served = served.await;
-
-    if let Err(error) = &served {
-        tracing::error!(%error, "the service ended");
-    }
+    let ran = Service::run(&config, CancellationToken::new()).await;
     telemetry.stop();
-    served
+
+    let Err(error) = ran else {
+        return ExitCode::SUCCESS;
+    };
+    eprintln!("windmill-roadmap: {error}");
+    ExitCode::FAILURE
 }

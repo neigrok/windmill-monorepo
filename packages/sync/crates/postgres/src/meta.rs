@@ -16,17 +16,28 @@ impl<'t> PgMeta<'t> {
         Self { connection }
     }
 
-    // The epoch a new store is created with, and whether this created it: a store holds one, which it keeps.
-    pub async fn insert(&mut self, epoch: &Epoch) -> Result<bool, StoreFault> {
-        let inserted = sqlx::query(
-            "insert into sync.meta (epoch) values ($1) on conflict (singleton) do nothing",
+    // The epoch a new store is created with; a store holds one, so a second is refused.
+    pub async fn insert(&mut self, epoch: &Epoch) -> Result<(), StoreFault> {
+        sqlx::query("insert into sync.meta (epoch) values ($1)")
+            .bind(epoch.as_str())
+            .execute(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(())
+    }
+
+    // A new store's epoch, drawn as `rotate` draws one, and whether this created it; a created store keeps its own.
+    pub async fn create(&mut self) -> Result<bool, StoreFault> {
+        let created = sqlx::query(
+            "insert into sync.meta (epoch) values (replace(gen_random_uuid()::text, '-', ''))
+             on conflict (singleton) do nothing",
         )
-        .bind(epoch.as_str())
         .execute(&mut *self.connection)
         .await
         .map_err(store_fault)?;
 
-        Ok(inserted.rows_affected() == 1)
+        Ok(created.rows_affected() == 1)
     }
 
     // A fresh epoch in place of the one expected; none, and nothing written, where the store holds another.

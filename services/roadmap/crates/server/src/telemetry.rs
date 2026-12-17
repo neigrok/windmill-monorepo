@@ -3,11 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer};
-use sentry::protocol::{Event, Exception, Mechanism};
 use sentry::transports::ReqwestHttpTransportOptions;
-use sentry::{
-    ClientInitGuard, ClientOptions, Level, Transport, TransportFactory, TransportOptions,
-};
+use sentry::{ClientInitGuard, ClientOptions, Transport, TransportFactory, TransportOptions};
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::{LevelFilter, Targets};
@@ -62,25 +59,11 @@ impl Telemetry {
             tracing::warn!("Sentry hears nothing: SENTRY_DSN is not set");
         }
 
+        // A panic is one ERROR line, which the ErrorLayer sends to Sentry as its one report.
         std::panic::set_hook(Box::new(|panic| {
             let location = panic.location().map(|at| format!("{}:{}", at.file(), at.line()));
             let location = location.unwrap_or_else(|| "an unknown place".to_owned());
 
-            let exception = Exception {
-                ty: "panic".to_owned(),
-                value: Some(format!("panicked at {location}")),
-                mechanism: Some(Mechanism {
-                    ty: "panic".to_owned(),
-                    handled: Some(false),
-                    ..Mechanism::default()
-                }),
-                ..Exception::default()
-            };
-            sentry::capture_event(Event {
-                level: Level::Error,
-                exception: vec![exception].into(),
-                ..Event::default()
-            });
             tracing::error!(location, "a thread panicked");
         }));
 

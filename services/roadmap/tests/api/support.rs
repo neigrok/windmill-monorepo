@@ -47,8 +47,9 @@ pub struct Served {
 }
 
 impl Served {
-    pub async fn new(database_url: &str) -> Self {
-        let variables = BTreeMap::from([
+    // The deployment the tests serve: ports of its own, over the database given.
+    pub fn config(database_url: &str) -> Config {
+        let variables = [
             ("ROADMAP_DATABASE_URL", database_url),
             ("ROADMAP_PUBLIC_ADDRESS", "127.0.0.1:0"),
             ("ROADMAP_INTERNAL_ADDRESS", "127.0.0.1:0"),
@@ -56,10 +57,14 @@ impl Served {
             ("WINDMILL_ALLOWED_ORIGINS", "http://localhost:5173"),
             ("ROADMAP_PLATFORM_URL", "http://127.0.0.1:9"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
-        ]);
-        let variables =
-            variables.into_iter().map(|(name, value)| (name.to_string(), value.to_string()));
-        let config = Config::new(&Variables::new(variables.collect())).unwrap();
+        ];
+        let variables = variables.map(|(name, value)| (name.into(), value.into()));
+
+        Config::new(&Variables::new(BTreeMap::from(variables))).unwrap()
+    }
+
+    pub async fn new(database_url: &str) -> Self {
+        let config = Self::config(database_url);
 
         let service = Service::start(&config).await.unwrap();
         let public = service.public_address().unwrap();
