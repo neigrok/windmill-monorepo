@@ -86,8 +86,9 @@ passage: a new one after *Turn on*; after *Leave off*, none under today's page a
 
 At sign-in, feature by feature, the account's answer stands. Where the account is unasked, only an answer given in
 this browser while signed out becomes the account's; one the browser kept from another account stays for signed-out
-use and never enters this one, which is asked. Until the account's answers are read, that kept answer decides nothing:
-the feature asks. Sign-out keeps them.
+use and never enters this one, which is asked. At a sign-in, until the account's answers are read, that kept answer
+decides nothing: the feature asks. A page that opens on the session this browser last read keeps its answers, so an
+offline reload asks nothing again. Sign-out keeps them.
 
 An answer given signed in that has not reached its account when another account signs in here is let go, since the
 first account's session is gone: the browser sends `ai_consent_dropped` for it and writes it nowhere.

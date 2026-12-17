@@ -5,6 +5,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { createPortal } from 'react-dom';
 import { SignInDialog } from './SignInDialog.jsx';
 import { requestMagicLink } from './AuthClient.js';
+import { pageAiServices } from '../../platform/ai-services/aiServices.js';
 import { API_BASE } from '../apiBase.js';
 import { useAuth } from './AuthProvider.jsx';
 import { readNavigation, subscribeNavigation, replaceLocation } from '../navigation.js';
@@ -33,7 +34,7 @@ export function useSignInDoorHost() {
   }, [lendHost]);
 }
 
-export function SignInDoorProvider({ children }) {
+export function SignInDoorProvider({ aiServices = pageAiServices(API_BASE), children }) {
   const { status } = useAuth();
   const [request, setRequest] = useState(null); // null while shut; { resume, onSent, onDismissed, reason } while open
   const [hosts, setHosts] = useState([]);
@@ -94,8 +95,9 @@ export function SignInDoorProvider({ children }) {
   // not a fetch, since the OAuth redirect must leave the SPA; Google's answer comes back as a new page.
   const google = useCallback(() => {
     track('sign_in_google', { outcome: 'started' });
+    aiServices.signInStarts();
     window.location.href = `${API_BASE}/v1/auth/google/start`;
-  }, []);
+  }, [aiServices]);
 
   // With several skinned surfaces mounted, the door belongs to the innermost.
   const host = useMemo(

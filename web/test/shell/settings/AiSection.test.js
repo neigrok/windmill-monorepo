@@ -280,6 +280,7 @@ test('signed out, AI & connections holds the browser\'s AI services: a switch pe
     answers: { coach: { answer: 'on', answeredAt: 1797000000000 }, talk: { answer: 'unasked', answeredAt: null }, echoes: { answer: 'unasked', answeredAt: null } },
     givenSignedOut: ['coach'],
     pending: null,
+    mirrorsSession: false,
   });
   assert.deepEqual(events, [{ name: 'ai_consent_changed', props: { feature: 'coach', to: 'on', where: 'settings' } }]);
 });

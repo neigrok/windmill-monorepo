@@ -279,6 +279,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     return null;
   }), [replicas, room, transitions, enqueue, settle, settleSignIn, seat, finishClosure, confirmRoom, dataScope]);
   const signIn = useCallback((me) => {
+    aiServices.signInStarts();
     const revision = confirmRoom(me);
     return enqueue(async () => {
       await Promise.all(replicas.sessions.map((session) => session.opening));
@@ -288,7 +289,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
       settleSignIn(await transitions.signIn(me, revision));
       channel.current?.postMessage({ type: 'signed-in' });
     });
-  }, [replicas, room, transitions, enqueue, settleSignIn, finishClosure, seat, confirmRoom]);
+  }, [replicas, room, transitions, enqueue, settleSignIn, finishClosure, seat, confirmRoom, aiServices]);
   // A Cancel of the sign-in question: where the sign-in was given up, the browser holds no account; where another tab
   // answered it first, nothing changed, and the read of the account settles what that tab bound.
   const cancelSignIn = useCallback(async () => {

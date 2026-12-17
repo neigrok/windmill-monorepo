@@ -70,7 +70,7 @@ test('signed out, Turn on keeps Coach on in this browser alone, and the send goe
   assert.equal(await sent, true);
   assert.equal(browser.asking(), null);
   assert.deepEqual(browser.kept(), {
-    answers: { coach: on(1797000000000), talk: unasked(), echoes: unasked() }, givenSignedOut: ['coach'], pending: null,
+    answers: { coach: on(1797000000000), talk: unasked(), echoes: unasked() }, givenSignedOut: ['coach'], pending: null, mirrorsSession: false,
   });
   assert.deepEqual(browser.door.requests, []);
   assert.deepEqual(browser.events, [
@@ -149,7 +149,7 @@ test('at sign-in the account\'s answers stand, and what it never answered takes 
     { method: 'PUT', path: '/v1/me/ai-services/echoes', credentials: 'include', body: off(1797000000000) },
   ]);
   assert.deepEqual(browser.kept(), {
-    answers: { coach: off(1797000060000), talk: unasked(), echoes: off(1797000000000) }, givenSignedOut: [], pending: null,
+    answers: { coach: off(1797000060000), talk: unasked(), echoes: off(1797000000000) }, givenSignedOut: [], pending: null, mirrorsSession: true,
   });
 });
 
@@ -171,7 +171,7 @@ test('an account\'s answers stand through sign-out, and the next account that ne
     'GET /v1/me/ai-services', 'PUT /v1/me/ai-services/coach', 'GET /v1/me/ai-services',
   ]);
   assert.deepEqual(browser.door.stored, { coach: unasked(), talk: unasked(), echoes: unasked() });
-  assert.deepEqual(browser.kept(), { answers: { coach: unasked(), talk: unasked(), echoes: unasked() }, givenSignedOut: [], pending: null });
+  assert.deepEqual(browser.kept(), { answers: { coach: unasked(), talk: unasked(), echoes: unasked() }, givenSignedOut: [], pending: null, mirrorsSession: true });
 
   const ask = browser.store.asksAt('send-to-coach');
   assert.deepEqual({ feature: ask.feature, kind: ask.kind }, { feature: 'coach', kind: 'ask' });
@@ -190,12 +190,61 @@ test('a read that fails after sign-in leaves the answers the browser kept from a
   assert.deepEqual({ asking: browser.asking(), talk: browser.store.asksAt('press-talk'), kept: browser.kept(), reports: browser.reports }, {
     asking: { feature: 'coach', kind: 'ask' },
     talk: null,
-    kept: { answers: { coach: unasked(), talk: on(1797000000000), echoes: unasked() }, givenSignedOut: ['talk'], pending: null },
+    kept: { answers: { coach: unasked(), talk: on(1797000000000), echoes: unasked() }, givenSignedOut: ['talk'], pending: null, mirrorsSession: false },
     reports: [],
   });
 
   browser.store.answer('not_now');
   assert.equal(await sent, false);
+});
+
+test('an offline reload of a signed-in page keeps the answers the account\'s last read left, and nothing asks', async () => {
+  const before = page({ account: { coach: on(1797000000000), talk: unasked(), echoes: off(1797000000000) } });
+  before.store.signedInAs('account-A');
+  await before.idle();
+
+  const reloaded = page({ kept: before.kept() });
+  reloaded.door.reachable = false;
+  reloaded.store.signedInAs('account-A');
+  const opened = reloaded.store.ask('open-journal');
+  await reloaded.idle();
+
+  assert.deepEqual({ opened: await opened, coach: reloaded.store.asksAt('send-to-coach'), kept: reloaded.kept(), events: reloaded.events }, {
+    opened: true,
+    coach: null,
+    kept: { answers: { coach: on(1797000000000), talk: unasked(), echoes: off(1797000000000) }, givenSignedOut: [], pending: null, mirrorsSession: true },
+    events: [],
+  });
+});
+
+test('a page that opens signed in after the browser was seen signed out or began a sign-in, as Google\'s return does, asks before the read lands', async () => {
+  const before = page({ account: { coach: on(1797000000000), talk: unasked(), echoes: off(1797000000000) } });
+  before.store.signedInAs('account-A');
+  await before.idle();
+  before.store.signedInAs(null);
+
+  const returned = page({ kept: before.kept() });
+  returned.door.reachable = false;
+  returned.store.signedInAs('account-B');
+  const coachAfterSignOut = returned.store.asksAt('send-to-coach');
+
+  const started = page({ account: { coach: on(1797000000000), talk: unasked(), echoes: off(1797000000000) } });
+  started.store.signedInAs('account-A');
+  await started.idle();
+  started.store.signInStarts();
+
+  const startedReturn = page({ kept: started.kept() });
+  startedReturn.door.reachable = false;
+  startedReturn.store.signedInAs('account-B');
+  const coachAfterStart = startedReturn.store.asksAt('send-to-coach');
+
+  assert.deepEqual({
+    afterSignOut: { feature: coachAfterSignOut.feature, kept: returned.kept() },
+    afterStart: { feature: coachAfterStart.feature, kept: startedReturn.kept() },
+  }, {
+    afterSignOut: { feature: 'coach', kept: { answers: { coach: unasked(), talk: unasked(), echoes: unasked() }, givenSignedOut: [], pending: null, mirrorsSession: false } },
+    afterStart: { feature: 'coach', kept: { answers: { coach: unasked(), talk: unasked(), echoes: unasked() }, givenSignedOut: [], pending: null, mirrorsSession: false } },
+  });
 });
 
 test('an answer that finds no connection waits in this browser and is written once when the tab returns online', async () => {
@@ -207,7 +256,7 @@ test('an answer that finds no connection waits in this browser and is written on
   browser.store.set('talk', true);
   await browser.idle();
   assert.deepEqual(browser.kept(), {
-    answers: { coach: unasked(), talk: on(1797000000000), echoes: unasked() }, givenSignedOut: [], pending: { account: 'account-A', features: ['talk'] },
+    answers: { coach: unasked(), talk: on(1797000000000), echoes: unasked() }, givenSignedOut: [], pending: { account: 'account-A', features: ['talk'] }, mirrorsSession: true,
   });
 
   browser.door.reachable = true;
@@ -220,7 +269,7 @@ test('an answer that finds no connection waits in this browser and is written on
   ]);
   assert.deepEqual(browser.door.stored, { coach: unasked(), talk: on(1797000000000), echoes: unasked() });
   assert.deepEqual(browser.kept(), {
-    answers: { coach: unasked(), talk: on(1797000000000), echoes: unasked() }, givenSignedOut: [], pending: null,
+    answers: { coach: unasked(), talk: on(1797000000000), echoes: unasked() }, givenSignedOut: [], pending: null, mirrorsSession: true,
   });
   assert.deepEqual(browser.reports, []);
 });
@@ -241,7 +290,7 @@ test('an answer still waiting for one account when another signs in is dropped a
   assert.deepEqual(browser.door.requests.map((request) => `${request.method} ${request.path}`), [
     'GET /v1/me/ai-services', 'PUT /v1/me/ai-services/coach', 'GET /v1/me/ai-services',
   ]);
-  assert.deepEqual(browser.kept(), { answers: { coach: unasked(), talk: unasked(), echoes: unasked() }, givenSignedOut: [], pending: null });
+  assert.deepEqual(browser.kept(), { answers: { coach: unasked(), talk: unasked(), echoes: unasked() }, givenSignedOut: [], pending: null, mirrorsSession: true });
   assert.deepEqual(browser.events.at(-1), { name: 'ai_consent_dropped', props: { feature: 'coach' } });
 });
 

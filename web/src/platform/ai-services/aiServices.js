@@ -44,6 +44,7 @@ export class AiServices {
   #track;
   #report;
   #copy;
+  #mirrorsSession;
   #account = undefined;
   #firstRead;
   #firstSettled;
@@ -61,7 +62,7 @@ export class AiServices {
     this.#clock = clock;
     this.#track = track;
     this.#report = report;
-    this.#copy = this.#stored();
+    this.#restore();
     this.#firstRead = new Promise((resolve) => { this.#firstSettled = resolve; });
     this.#snapshot = this.#drawn();
 
@@ -69,7 +70,7 @@ export class AiServices {
     events?.addEventListener?.('online', () => this.#readAgain());
     events?.addEventListener?.('storage', (event) => {
       if (event.key !== KEY) return;
-      this.#copy = this.#stored();
+      this.#restore();
       this.#publish();
     });
   }
@@ -81,20 +82,27 @@ export class AiServices {
 
   getSnapshot = () => this.#snapshot;
 
-  // Who the browser is signed in as, an account's id or null; an account that arrives keeps only what was given signed out until read.
+  // The session's account or null: a page opening on the session the copy mirrors keeps it, any other keeps signed-out answers.
   signedInAs(account) {
     if (account === this.#account) return;
+    const opensMirroredSession = this.#account === undefined && this.#mirrorsSession;
     this.#account = account;
     this.#publish();
 
-    if (account !== null) {
+    if (account === null && this.#mirrorsSession) this.#keep(this.#copy, false);
+    if (account !== null && !opensMirroredSession) {
       const { copy, dropped } = this.#copy.merged(account, null);
-      this.#keep(copy);
+      this.#keep(copy, false);
       for (const lost of dropped) this.#track('ai_consent_dropped', { feature: lost });
     }
 
     this.#firstRead = account === null ? Promise.resolve() : this.#queueRead(account);
     this.#firstSettled();
+  }
+
+  // A sign-in starts, Google's or a link's: whatever account it brings, the copy mirrors no session until that account is read.
+  signInStarts() {
+    if (this.#mirrorsSession) this.#keep(this.#copy, false);
   }
 
   // Once the account the shell settled last has been read, answered or not.
@@ -205,7 +213,7 @@ export class AiServices {
       if (this.#account !== account) return;
 
       const { copy, writes, dropped } = this.#copy.merged(account, held);
-      this.#keep(copy);
+      this.#keep(copy, true);
 
       for (const lost of dropped) this.#track('ai_consent_dropped', { feature: lost });
       for (const { feature } of writes) this.#queueWrite(account, feature);
@@ -222,7 +230,7 @@ export class AiServices {
       const reply = await this.#door.write(written);
       if (this.#account !== account) return;
 
-      this.#keep(this.#copy.adopted(account, written, reply));
+      this.#keep(this.#copy.adopted(account, written, reply), true);
     });
   }
 
@@ -253,28 +261,34 @@ export class AiServices {
     }
   }
 
-  #stored() {
+  // The copy as the browser's storage keeps it, and whether it mirrors the session's account: once a read of it has landed.
+  #restore() {
+    this.#copy = DeviceCopy.empty();
+    this.#mirrorsSession = false;
+
     let held;
     try {
       held = this.#storage.getItem(KEY);
     } catch {
-      return DeviceCopy.empty();
+      return;
     }
-    if (held === null) return DeviceCopy.empty();
+    if (held === null) return;
 
     try {
-      return new StoredCopyIn(JSON.parse(held)).copy;
+      const json = JSON.parse(held);
+      this.#copy = new StoredCopyIn(json).copy;
+      this.#mirrorsSession = json.mirrorsSession === true;
     } catch {
       this.#report('ai-services-storage', { failure_kind: 'unreadable' });
-      return DeviceCopy.empty();
     }
   }
 
   // The copy kept and drawn; a browser that withholds its storage keeps it in the page alone.
-  #keep(copy) {
+  #keep(copy, mirrorsSession = this.#mirrorsSession) {
     this.#copy = copy;
+    this.#mirrorsSession = mirrorsSession;
     try {
-      this.#storage.setItem(KEY, JSON.stringify(new StoredCopyOut(copy)));
+      this.#storage.setItem(KEY, JSON.stringify({ ...new StoredCopyOut(copy), mirrorsSession }));
     } catch (error) {
       if (error?.name !== 'SecurityError') this.#report('ai-services-storage', { failure_kind: 'write' });
     }
