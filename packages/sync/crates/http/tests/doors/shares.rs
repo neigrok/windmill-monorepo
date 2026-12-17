@@ -179,24 +179,14 @@ async fn an_answer_no_one_takes_is_held_until_its_deadline_and_then_given_back()
 #[tokio::test]
 async fn a_client_with_no_room_has_nothing_begun_and_no_body_kept() {
     let mut server = Server::start(ConnectionLimits::new()).await;
-    let mut running = server.connect().await;
-    running.send(&push("Jane-Doe", "wait")).await;
-    server.began.recv().await.unwrap();
+    let mut unread = server.connect().await;
+    unread.send(&pull("John-Doe", "71000000")).await;
+    unread.stream.readable().await.unwrap();
 
-    let mut waiting = Vec::new();
-    for request in [
-        pull("John-Doe", "71000000"),
-        push("John-Doe", "wait"),
-        pull("John-Doe", "wait, 5"),
-    ] {
-        let mut client = server.connect().await;
-        client.send(&request).await;
-        waiting.push(client);
-        sleep(Duration::from_millis(50)).await;
-    }
-    server.let_go.add_permits(1);
-    let pushed = timeout(Duration::from_secs(5), waiting[1].read_answer()).await.unwrap();
-    let pulled = timeout(Duration::from_secs(5), waiting[2].read_answer()).await.unwrap();
+    let push_that_waits = push("John-Doe", "wait");
+    let pushed = timeout(Duration::from_secs(5), server.ask(&push_that_waits)).await.unwrap();
+    let pull_that_waits = pull("John-Doe", "wait, 5");
+    let pulled = timeout(Duration::from_secs(5), server.ask(&pull_that_waits)).await.unwrap();
 
     let mut running = server.connect().await;
     running.send(&push("Jane-Doe", "wait")).await;
@@ -207,45 +197,56 @@ async fn a_client_with_no_room_has_nothing_begun_and_no_body_kept() {
     let refused =
         r#"503 {"epoch":"Epoch one","error":"unavailable","retryAfterMs":1000,"serverTime":1000}"#;
     assert_eq!([&*pushed, &*pulled, &*at_once], [refused; 3]);
-    let mut lines = server.log.lines();
-    lines.sort();
     assert_eq!(
-        lines,
+        server.log.lines(),
         [
-            "INFO a sync request ended operation=pull outcome=client-held status=503 addressed=true received=7 sent=81",
             "INFO a sync request ended operation=push outcome=client-held status=503 addressed=true received=4 sent=81",
+            "INFO a sync request ended operation=pull outcome=client-held status=503 addressed=true received=7 sent=81",
             "INFO a sync request ended operation=push outcome=client-held status=503 addressed=true received=400000 sent=81",
-            "INFO a sync request ended operation=push outcome=ok status=200 addressed=true received=4 sent=12",
         ]
     );
 }
 
 #[tokio::test]
-async fn bodies_that_wait_fill_the_doors_and_one_past_them_is_taken_in_and_answered() {
+async fn bodies_that_wait_fill_the_doors_and_each_one_past_them_is_taken_in_and_answered() {
     let mut server = Server::start(ConnectionLimits::new()).await;
     let mut running = server.connect().await;
     running.send(&push("Jane-Doe", "wait")).await;
     server.began.recv().await.unwrap();
 
+    // Each account sends from an address of its own, under whose share every refused body of it is taken in.
     let longest = "x".repeat(PUSH_MAX_BYTES.get());
-    let mut waiting = Vec::new();
+    let mut answers = JoinSet::new();
     for client in 0..64 {
+        let account = client / 16;
+        let request = push(&format!("Account-{account}"), &longest);
+        let address = format!("192.0.2.{}", 20 + account);
         let mut connection = server.connect().await;
-        let token = format!("Account-{}", client / 16);
-        connection.send(&push(&token, &longest)).await;
-        waiting.push(connection);
+        connection.send(&request.replacen("192.0.2.10", &address, 1)).await;
+        answers.spawn(async move { connection.read_answer().await });
     }
-    let mut last = waiting.pop().unwrap();
-    let full = timeout(Duration::from_secs(5), last.read_answer()).await.unwrap();
+
+    // Which bodies the server takes in first is its own choice, and those it holds wait on the engine for good.
+    let mut refused = Vec::new();
+    while let Ok(Some(answer)) = timeout(Duration::from_millis(500), answers.join_next()).await {
+        refused.push(answer.unwrap());
+    }
+    refused.dedup();
+
+    let mut lines = server.log.lines();
+    lines.dedup();
     let greeted = server.ask(&hello("")).await;
 
+    let unavailable =
+        r#"503 {"epoch":"Epoch one","error":"unavailable","retryAfterMs":1000,"serverTime":1000}"#;
+    assert_eq!(refused, [unavailable]);
     assert_eq!(
-        [&*full, &*greeted],
+        lines,
         [
-            r#"503 {"epoch":"Epoch one","error":"unavailable","retryAfterMs":1000,"serverTime":1000}"#,
-            r#"200 {"hello":1}"#,
+            "INFO a sync request ended operation=push outcome=doors-held status=503 addressed=true received=2097152 sent=81",
         ]
     );
+    assert_eq!(greeted, r#"200 {"hello":1}"#);
 }
 
 #[tokio::test]
