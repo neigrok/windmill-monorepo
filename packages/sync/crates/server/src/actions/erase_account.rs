@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use sync_core::id::{AccountId, ScopeKey};
 
+use crate::admission::gates::Attempts;
 use crate::engine::Engine;
 use crate::erasure::{ClosedAccount, Erasure};
 use crate::errors::{Panic, StoreFault};
@@ -23,8 +24,7 @@ where
     }
 }
 
-// An erasure's three acts, each tree and scope in a transaction of its own, so none holds more than one tree
-// and its overlays. No act waits for a tree while it holds anything else.
+// An erasure's three acts, a tree or scope a transaction: none waits for a tree with another, or for a gate with a row.
 pub struct EraseAccount<'a, E> {
     engine: &'a E,
 }
@@ -112,15 +112,40 @@ where
 
         let mut killed_trees = 0;
         for tree in &alive_trees {
-            let at = self.engine.clock().server_now();
+            let killed = self.kill_tree(account, tree.key()).await?;
+            killed_trees += usize::from(!killed.is_empty());
+        }
+        Ok(killed_trees)
+    }
+
+    // One tree of act 2, under the account's gate and, as step 15 takes them, those of the owners whose overlays die.
+    pub async fn kill_tree(
+        &self,
+        account: &AccountId,
+        tree: &ScopeKey,
+    ) -> Result<Vec<ScopeHead>, StoreFault> {
+        let at = self.engine.clock().server_now();
+        let mut attempts = Attempts::new(account);
+        loop {
+            let mut held = self.engine.gates().hold(attempts.owners()).await?;
             let mut transaction = self.engine.store().maintain().await?;
-            let held = transaction.scopes().lock_with_overlays(tree.key()).await;
-            let held = match held {
-                Ok(held) => held,
+            let locked = transaction.scopes().lock_with_overlays(tree).await;
+            let locked = match locked {
+                Ok(locked) => locked,
                 Err(fault) => return Err(Self::undone(transaction, fault).await),
             };
 
-            let killed = Erasure::new(account).kill(tree.key(), &held, at);
+            let killed = Erasure::new(account).kill(tree, &locked, at);
+            if let Err(contention) = held.try_owners(&killed) {
+                transaction.rollback().await?;
+                drop(held);
+
+                attempts = attempts.rerun_after(&contention)?;
+                // Waits holding nothing: the rerun's ascending hold would wait with the lower gates taken.
+                self.engine.gates().wait_out(contention.contended()).await?;
+                continue;
+            }
+
             let mut batch = Batch::new();
             for head in &killed {
                 batch.put_scope(head.clone());
@@ -128,9 +153,10 @@ where
             transaction.commit(batch).await?;
 
             self.engine.publisher().publish(&Erasure::deaths(&killed));
-            killed_trees += usize::from(!killed.is_empty());
+            drop(held);
+
+            return Ok(killed);
         }
-        Ok(killed_trees)
     }
 
     // Act 3: each tree of the account's goes with every overlay of it, then each other scope it owns, each

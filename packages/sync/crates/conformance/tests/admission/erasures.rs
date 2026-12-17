@@ -1,14 +1,15 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, PgPool};
 use sync_core::clock::EpochMs;
-use sync_core::id::{AccountId, ProductName, TreeId};
+use sync_core::id::{AccountId, ProductName, ReplicaId, TreeId};
 use sync_core::json::Json;
 use sync_core::row::Row;
-use sync_core::seq::Seq;
+use sync_core::seq::{IntentNumber, Seq};
 use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
 use sync_memory::session_replicas::MemorySessionReplicas;
@@ -22,14 +23,19 @@ use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::actions::push::{Push, PushLimits};
 use sync_server::actions::sweep::Sweep;
 use sync_server::envelope::Received;
+use sync_server::errors::{StoreFault, TransientCause};
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::principal::{Session, SessionId};
+use sync_server::ports::product::Origin;
 use sync_server::ports::store::{Batch, RowWrite, ScopeHead, Store, WriteTransaction};
 use sync_server::runtimes::TokioRuntime;
+use tokio::runtime::Builder;
 use tokio::task::JoinHandle;
-use tokio::time::sleep;
+use tokio::time::{self, sleep};
 
 use crate::ProbeEngine;
+use crate::calls::lock_waiters;
+use crate::cycles::{described, four_owners_state, ok, settle, state};
 use crate::database::with_database;
 use crate::watched::{Cut, Watch};
 
@@ -503,4 +509,466 @@ async fn an_erasure_of_500_trees_of_10000_rows_is_measured_beside_another_accoun
         assert_eq!(naming(&pool, "Big Doe").await, ["sync.erased_accounts"]);
     })
     .await;
+}
+
+// Jane's change of her overlay is committed, its publication held, when John's erasure comes to kill his tree.
+#[test]
+fn an_erasure_waits_for_the_gate_of_an_overlays_owner_so_her_last_change_leaves_before_the_overlays_death()
+ {
+    let watch = Arc::new(Watch::default());
+    let engine = Arc::new(
+        ProbeEngine::new(
+            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
+            "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}},
+            "scopes": {
+                "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+                    "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
+                "tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+                    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "acct:John Doe/probe#board#b_00000001"}},
+            "rows": {
+                "acct:John Doe/probe": [{"t": "board", "id": "b_00000001", "life": ["alive", "2000:0:r_aaaaaaaaaaaa"],
+                    "born": "2000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 1000, "ru": 1000}],
+                "tree:b_00000001": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "2500:0:srv"]},
+                    "seq": 1, "rc": 1000, "ru": 1000}]}}"#,
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .unwrap(),
+    );
+    let runtime = || Builder::new_current_thread().enable_time().build().unwrap();
+
+    let publication = engine.hold_next_publication();
+    let marked = {
+        let engine = Arc::clone(&engine);
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let replica = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000b").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let mark = Json::parse(
+            br#"{"scope": "self/overlay/b_00000001", "d": [
+                {"t": "mark", "id": "oak", "f": {"done": [true, "1000:0:r_bbbbbbbbbbbb"]}}]}"#,
+        )
+        .unwrap();
+        thread::spawn(move || runtime().block_on(engine.admit(&jane, &replica, &mark)))
+    };
+    publication.wait_arrival(Duration::from_secs(5));
+    watch.clear();
+
+    let open_valve = Arc::new(tokio::sync::Mutex::new(()));
+    watch.pause_after(1, "rolled back", open_valve);
+    let erased = {
+        let engine = Arc::clone(&engine);
+        let john = AccountId::new("John Doe").unwrap();
+        thread::spawn(move || runtime().block_on(engine.engine().erase_account(&john)))
+    };
+    runtime().block_on(watch.reach_pause());
+
+    let calls_while_held = watch.calls();
+    watch.clear();
+
+    publication.release();
+    let marked = marked.join().unwrap();
+    let erased = erased.join().unwrap();
+    let calls_after = watch.calls();
+
+    assert_eq!(marked, ok(Seq::new(1).unwrap()));
+    assert_eq!(
+        erased.map(|removals| [removals.scopes(), removals.rows()]),
+        Ok([3, 3])
+    );
+    assert_eq!(
+        described(&engine.frames()),
+        [
+            "erasure of John Doe",
+            "change acct:Jane Doe/overlay/b_00000001 at 1",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death tree:b_00000001",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death tree:b_00000001",
+        ]
+    );
+    assert_eq!(
+        calls_while_held,
+        [
+            "maintain",
+            "accounts.lock",
+            "replicas.lock_owned",
+            "requests.lock_owned",
+            "count_removals",
+            "product.forget",
+            "commit",
+            "maintain",
+            "scopes.find_owned",
+            "rollback",
+            "maintain",
+            "scopes.lock_with_overlays",
+            "rollback",
+        ]
+    );
+    assert_eq!(
+        calls_after,
+        [
+            "maintain",
+            "scopes.lock_with_overlays",
+            "commit",
+            "maintain",
+            "scopes.find_owned",
+            "rollback",
+            "maintain",
+            "scopes.lock_with_overlays",
+            "count_removals",
+            "product.purge",
+            "commit",
+            "maintain",
+            "scopes.lock_with_overlays",
+            "count_removals",
+            "product.purge",
+            "commit",
+        ]
+    );
+}
+
+// Kate holds her gate as John's erasure locks his tree and her overlay, and then waits for the tree row it holds.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn over_postgres_an_erasure_meeting_a_held_owner_frees_the_tree_row_before_it_waits() {
+    with_database("erasure_tree_row", async |options, pool| {
+        let watch = Arc::new(Watch::default());
+        let engine = ProbeEngine::in_postgres(
+            options,
+            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
+            "accounts": {"John Doe": {"name": "John Doe"}, "Kate Roe": {"name": "Kate Roe"}},
+            "scopes": {
+                "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+                    "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
+                "tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+                    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "acct:John Doe/probe#board#b_00000001"},
+                "acct:Kate Roe/overlay/b_00000001": {"kind": "overlay", "owner": "Kate Roe", "state": "alive", "seq": 1,
+                    "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "tree:b_00000001"}},
+            "rows": {
+                "acct:John Doe/probe": [{"t": "board", "id": "b_00000001", "life": ["alive", "2000:0:r_aaaaaaaaaaaa"],
+                    "born": "2000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 1000, "ru": 1000}],
+                "tree:b_00000001": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "2500:0:srv"]},
+                    "seq": 1, "rc": 1000, "ru": 1000}]}}"#,
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        );
+        let engine = Arc::new(engine.await.unwrap());
+
+        let before_kates_write = Arc::new(tokio::sync::Mutex::new(()));
+        let held_before_kates_write = Arc::clone(&before_kates_write).lock_owned().await;
+        watch.pause("write", before_kates_write);
+        let kates = {
+            let engine = Arc::clone(&engine);
+            let kate = AccountId::new("Kate Roe").unwrap();
+            let replica = Origin::Replica {
+                replica: ReplicaId::new("rp_0000000000000000000000000000000c").unwrap(),
+                n: IntentNumber::new(1).unwrap(),
+            };
+            let mark = Json::parse(
+                br#"{"scope": "self/overlay/b_00000001", "d": [
+                    {"t": "mark", "id": "oak", "f": {"done": [true, "3000:0:r_cccccccccccc"]}}]}"#,
+            )
+            .unwrap();
+            tokio::spawn(async move { engine.admit(&kate, &replica, &mark).await })
+        };
+        watch.reach_pause().await;
+
+        let before_rollback = Arc::new(tokio::sync::Mutex::new(()));
+        let held_before_rollback = Arc::clone(&before_rollback).lock_owned().await;
+        watch.pause_after(1, "rollback", before_rollback);
+        let erased = {
+            let engine = Arc::clone(&engine);
+            let john = AccountId::new("John Doe").unwrap();
+            tokio::spawn(async move { engine.engine().erase_account(&john).await })
+        };
+        watch.reach_pause().await;
+
+        drop(held_before_kates_write);
+        lock_waiters(&pool, 1).await;
+
+        drop(held_before_rollback);
+        let kates = kates.await.unwrap();
+        let erased = erased.await.unwrap();
+
+        assert_eq!(kates, ok(Seq::new(2).unwrap()));
+        assert_eq!(
+            erased.map(|removals| [removals.scopes(), removals.rows()]),
+            Ok([3, 3])
+        );
+        assert_eq!(
+            described(&engine.frames()),
+            [
+                "erasure of John Doe",
+                "change acct:Kate Roe/overlay/b_00000001 at 2",
+                "death acct:Kate Roe/overlay/b_00000001",
+                "death tree:b_00000001",
+                "death acct:Kate Roe/overlay/b_00000001",
+                "death tree:b_00000001",
+            ]
+        );
+        assert_eq!(
+            watch.calls(),
+            [
+                "write",
+                "maintain",
+                "accounts.lock",
+                "replicas.lock_owned",
+                "requests.lock_owned",
+                "count_removals",
+                "product.forget",
+                "commit",
+                "maintain",
+                "scopes.find_owned",
+                "rollback",
+                "maintain",
+                "scopes.lock_with_overlays",
+                "rollback",
+                "replicas.bind",
+                "scopes.find",
+                "scopes.lock",
+                "scopes.lock",
+                "rows.lock",
+                "meta.find_epoch",
+                "product.write",
+                "commit",
+                "maintain",
+                "scopes.lock_with_overlays",
+                "commit",
+                "maintain",
+                "scopes.find_owned",
+                "rollback",
+                "maintain",
+                "scopes.lock_with_overlays",
+                "count_removals",
+                "product.purge",
+                "commit",
+                "maintain",
+                "scopes.lock_with_overlays",
+                "count_removals",
+                "product.purge",
+                "commit",
+            ]
+        );
+    })
+    .await;
+}
+
+// John's second act meets a new overlay owner's mark, committed and still publishing, at each of its attempts.
+#[test]
+fn an_erasure_meeting_a_new_overlay_owner_at_each_attempt_is_transient_and_the_next_call_finishes()
+{
+    let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+    let watch = Arc::new(Watch::default());
+    let engine = Arc::new(
+        ProbeEngine::new(
+            four_owners_state(),
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .unwrap(),
+    );
+    let started = runtime.block_on(async { time::Instant::now() });
+    let mark_committed_unpublished = |account: &str, replica: &str| {
+        let valve = Arc::new(tokio::sync::Mutex::new(()));
+        let held = runtime.block_on(Arc::clone(&valve).lock_owned());
+        watch.pause("committed", valve);
+
+        let engine = Arc::clone(&engine);
+        let account = AccountId::new(account).unwrap();
+        let replica = Origin::Replica {
+            replica: ReplicaId::new(replica).unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let mark = Json::parse(
+            br#"{"scope": "self/overlay/b_00000001", "d": [
+                {"t": "mark", "id": "oak", "f": {"done": [true, "3000:0:r_bbbbbbbbbbbb"]}}]}"#,
+        )
+        .unwrap();
+        let admission = runtime.spawn(async move { engine.admit(&account, &replica, &mark).await });
+        settle(&runtime);
+        (admission, held)
+    };
+    let erase_johns = || {
+        let engine = Arc::clone(&engine);
+        let john = AccountId::new("John Doe").unwrap();
+        runtime.spawn(async move { engine.engine().erase_account(&john).await })
+    };
+
+    let (janes, janes_publication) =
+        mark_committed_unpublished("Jane Doe", "rp_0000000000000000000000000000000b");
+    let erased = erase_johns();
+    settle(&runtime);
+
+    let (kates, kates_publication) =
+        mark_committed_unpublished("Kate Roe", "rp_0000000000000000000000000000000c");
+    drop(janes_publication);
+    settle(&runtime);
+
+    let (lees, lees_publication) =
+        mark_committed_unpublished("Lee Roe", "rp_0000000000000000000000000000000d");
+    drop(kates_publication);
+    settle(&runtime);
+
+    let (mias, mias_publication) =
+        mark_committed_unpublished("Mia Roe", "rp_0000000000000000000000000000000e");
+    drop(lees_publication);
+    settle(&runtime);
+    drop(mias_publication);
+
+    let marked = [janes, kates, lees, mias].map(|admission| runtime.block_on(admission).unwrap());
+    let erased = runtime.block_on(erased).unwrap();
+    let erased_again = runtime.block_on(erase_johns()).unwrap();
+    let elapsed = runtime.block_on(async { started.elapsed() });
+
+    let contended = ["Jane Doe", "Kate Roe", "Lee Roe", "Mia Roe"];
+    let contended = contended.map(|owner| AccountId::new(owner).unwrap()).to_vec();
+    let past_the_bound = StoreFault::Transient(TransientCause::Contended { contended });
+    assert_eq!(
+        marked,
+        [
+            ok(Seq::new(2).unwrap()),
+            ok(Seq::new(1).unwrap()),
+            ok(Seq::new(1).unwrap()),
+            ok(Seq::new(1).unwrap())
+        ]
+    );
+    assert_eq!(erased, Err(past_the_bound));
+    assert_eq!(
+        erased_again.map(|removals| [removals.scopes(), removals.rows()]),
+        Ok([6, 6])
+    );
+    assert_eq!(elapsed, Duration::ZERO);
+    assert_eq!(
+        described(&engine.frames()),
+        [
+            "erasure of John Doe",
+            "change acct:Jane Doe/overlay/b_00000001 at 2",
+            "change acct:Kate Roe/overlay/b_00000001 at 1",
+            "change acct:Lee Roe/overlay/b_00000001 at 1",
+            "change acct:Mia Roe/overlay/b_00000001 at 1",
+            "erasure of John Doe",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death acct:Lee Roe/overlay/b_00000001",
+            "death acct:Mia Roe/overlay/b_00000001",
+            "death tree:b_00000001",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death acct:Lee Roe/overlay/b_00000001",
+            "death acct:Mia Roe/overlay/b_00000001",
+            "death tree:b_00000001",
+        ]
+    );
+}
+
+// John's second act waits out Kate's gate, held by her publishing mark, without Jane's, learned and on a lower stripe.
+#[test]
+fn an_erasure_waits_for_a_contended_gate_holding_nothing_so_an_owner_it_learned_goes_on_meanwhile()
+{
+    let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+    let watch = Arc::new(Watch::default());
+    let engine = Arc::new(
+        ProbeEngine::new(
+            state(),
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .unwrap(),
+    );
+    let started = runtime.block_on(async { time::Instant::now() });
+    let janes_card = |id: &str| {
+        let engine = Arc::clone(&engine);
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let card = format!(
+            r#"{{"scope": "self/probe", "d": [{{"t": "card", "id": "{id}", "born": null,
+                "life": ["alive", null], "f": {{"title": ["Big task", null]}}}}]}}"#
+        );
+        let card = Json::parse(card.as_bytes()).unwrap();
+        runtime.spawn(
+            async move { engine.admit(&jane, &Origin::Server { request: None }, &card).await },
+        )
+    };
+
+    // The stripes are numbered as owners are first asked for: Jane's first card puts hers below Kate's and John's.
+    let first_card = runtime.block_on(janes_card("card0001")).unwrap();
+
+    let valve = Arc::new(tokio::sync::Mutex::new(()));
+    let kates_publication = runtime.block_on(Arc::clone(&valve).lock_owned());
+    watch.pause("committed", valve);
+
+    let kates = {
+        let engine = Arc::clone(&engine);
+        let kate = AccountId::new("Kate Roe").unwrap();
+        let replica = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000c").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let mark = Json::parse(
+            br#"{"scope": "self/overlay/b_00000001", "d": [
+                {"t": "mark", "id": "oak", "f": {"done": [true, "3000:0:r_cccccccccccc"]}}]}"#,
+        )
+        .unwrap();
+        runtime.spawn(async move { engine.admit(&kate, &replica, &mark).await })
+    };
+    settle(&runtime);
+
+    let erased = {
+        let engine = Arc::clone(&engine);
+        let john = AccountId::new("John Doe").unwrap();
+        runtime.spawn(async move { engine.engine().erase_account(&john).await })
+    };
+    settle(&runtime);
+
+    let second_card = janes_card("card0002");
+    settle(&runtime);
+    let finished_while_kate_publishes = second_card.is_finished();
+    drop(kates_publication);
+
+    let second_card = runtime.block_on(second_card).unwrap();
+    let kates = runtime.block_on(kates).unwrap();
+    let erased = runtime.block_on(erased).unwrap();
+    let elapsed = runtime.block_on(async { started.elapsed() });
+
+    assert!(finished_while_kate_publishes);
+    assert_eq!(
+        [first_card, second_card, kates],
+        [
+            ok(Seq::new(2).unwrap()),
+            ok(Seq::new(3).unwrap()),
+            ok(Seq::new(2).unwrap())
+        ]
+    );
+    assert_eq!(
+        erased.map(|removals| [removals.scopes(), removals.rows()]),
+        Ok([5, 3])
+    );
+    assert_eq!(elapsed, Duration::ZERO);
+    assert_eq!(
+        described(&engine.frames()),
+        [
+            "change acct:Jane Doe/probe at 2",
+            "erasure of John Doe",
+            "change acct:Jane Doe/probe at 3",
+            "change acct:Kate Roe/overlay/b_00000001 at 2",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death tree:b_00000001",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death tree:b_00000001",
+        ]
+    );
 }

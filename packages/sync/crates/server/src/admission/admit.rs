@@ -1,11 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_core::limits::{ADMISSION_ATTEMPTS, ADMISSION_READS};
+use sync_core::limits::ADMISSION_READS;
 use sync_core::seq::IntentNumber;
 
 use crate::admission::access::{self, Clearance, ScopePasses};
@@ -14,7 +14,7 @@ use crate::admission::caps::Counts;
 use crate::admission::check::Parents;
 use crate::admission::command::IntentCall;
 use crate::admission::effects::Targets;
-use crate::admission::gates::{Contention, Held};
+use crate::admission::gates::{Attempts, Contention, Held};
 use crate::admission::generated::EffectShape;
 use crate::admission::guards;
 use crate::admission::identity;
@@ -175,10 +175,9 @@ where
             Err(fault) => return self.count_fault(admission, fault).await,
         };
 
-        let mut owners = BTreeSet::from([admission.caller().clone()]);
-        let mut contended = Vec::new();
+        let mut attempts = Attempts::new(admission.caller());
         loop {
-            let held = self.gates().hold(&owners).await;
+            let held = self.gates().hold(attempts.owners()).await;
             let mut held = held.map_err(AdmitError::Transient)?;
 
             let attempted = self.attempt(admission, builder, &intent, &mut held);
@@ -193,14 +192,9 @@ where
             };
             drop(held);
 
-            contended.push(contention.contended().clone());
-            if contended.len() == ADMISSION_ATTEMPTS {
-                let cause = TransientCause::Contended { contended };
-                return Err(AdmitError::Transient(StoreFault::Transient(cause)));
-            }
+            attempts = attempts.rerun_after(&contention).map_err(AdmitError::Transient)?;
             let waited = self.gates().wait_out(contention.contended()).await;
             waited.map_err(AdmitError::Transient)?;
-            owners.extend(contention.learned().iter().cloned());
         }
     }
 

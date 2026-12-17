@@ -3,7 +3,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
 
 use sync_core::id::AccountId;
-use sync_core::limits::LOCK_TIMEOUT;
+use sync_core::limits::{ADMISSION_ATTEMPTS, LOCK_TIMEOUT};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::time;
 
@@ -39,7 +39,7 @@ pub struct Gates {
     keys: Arc<dyn KeyHash>,
 }
 
-// What an admission holds through commit and publication: its caller's gate and those of the owners it learned of.
+// What a write holds through commit and publication: its caller's gate and those of the owners it learned of.
 pub struct Held<'g> {
     gates: &'g Gates,
     owners: BTreeMap<usize, MutexGuard<'g, ()>>,
@@ -50,6 +50,12 @@ pub struct Held<'g> {
 pub struct Contention {
     contended: AccountId,
     learned: BTreeSet<AccountId>,
+}
+
+// The attempts of a write that kills others' overlays: the owners the next one holds, and whom each one before met.
+pub struct Attempts {
+    owners: BTreeSet<AccountId>,
+    contended: Vec<AccountId>,
 }
 
 impl Gates {
@@ -146,6 +152,33 @@ impl Contention {
 
     pub fn learned(&self) -> &BTreeSet<AccountId> {
         &self.learned
+    }
+}
+
+impl Attempts {
+    pub fn new(caller: &AccountId) -> Self {
+        Self {
+            owners: BTreeSet::from([caller.clone()]),
+            contended: Vec::new(),
+        }
+    }
+
+    pub fn owners(&self) -> &BTreeSet<AccountId> {
+        &self.owners
+    }
+
+    // The next attempt, also holding the owners the contention learned; past `ADMISSION_ATTEMPTS`, transient.
+    pub fn rerun_after(self, contention: &Contention) -> Result<Self, StoreFault> {
+        let mut contended = self.contended;
+        contended.push(contention.contended().clone());
+        if contended.len() == ADMISSION_ATTEMPTS {
+            let cause = TransientCause::Contended { contended };
+            return Err(StoreFault::Transient(cause));
+        }
+
+        let mut owners = self.owners;
+        owners.extend(contention.learned().iter().cloned());
+        Ok(Self { owners, contended })
     }
 }
 
