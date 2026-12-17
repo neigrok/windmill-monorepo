@@ -239,9 +239,12 @@ impl PushAnswer {
         }
 
         if turn.is_forked() {
-            let replica = *self.replica.id();
-            let stopped = self.stopped(n, &AdmitError::Forked { replica, n })?;
-            return Ok(ControlFlow::Break(stopped));
+            let forked = AdmitError::Forked {
+                replica: *self.replica.id(),
+                n,
+            };
+            tracing::warn!(n = n.get(), error = %forked, "a push stopped at an intent");
+            return Err(ErrorCode::ReplicaForked);
         }
 
         self.widest = widest;
@@ -603,6 +606,43 @@ mod tests {
                 (2, 3, at_once(3)),
                 (2, 3, at_once(3)),
                 (4, 3, None)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_forked_turn_waits_for_a_retry_behind_a_full_answer_and_is_a_conflict_where_it_has_room() {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+
+        let request = request(r#"{"n": 1}, {"n": 2}, {"n": 2, "x": 1}"#);
+        let (batch, _) = request.split_batch(&registry);
+        let [first, second] = batch.turns() else {
+            panic!("two numbers are two turns");
+        };
+
+        let created = Json::parse(br#"{"s": "ok", "seq": 10}"#).unwrap();
+        let numbered = |turn: &PushTurn<'_>| NumberedResult::new(turn.n(), &created);
+
+        let epoch = Epoch::new("Epoch one");
+        let account = AccountId::new("John Doe").unwrap();
+        let one = WidestAnswer::new(&epoch, &account).with_result(&numbered(first));
+
+        let server_time = EpochMs::new(1_000_000).unwrap();
+        let answer_both = |bound: usize| {
+            let answer = johns_answer(bound).answered(first, numbered(first));
+            let answer = answer.unwrap().continue_value().unwrap();
+            let answered = answer.answered(second, numbered(second));
+            answered.map(|flow| flow.map_break(|full| full.body(server_time).as_str().to_string()))
+        };
+
+        assert_eq!(
+            [answer_both(one.bytes().get()), answer_both(4_000)],
+            [
+                Ok(ControlFlow::Break(
+                    r#"{"as":"John Doe","epoch":"Epoch one","lastN":2,"results":[{"n":1,"s":"ok","seq":10}],"retry":{"n":2,"retryAfterMs":0},"serverTime":1000000}"#.to_string()
+                )),
+                Err(ErrorCode::ReplicaForked),
             ]
         );
     }

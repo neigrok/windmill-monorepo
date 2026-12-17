@@ -181,7 +181,7 @@ export class ProbeProduct {
     if (state.state === 'dead') throw new Refusal('record-dead');
     const run = ctx.stored('run', args.runId);
     // A run a restore created without `startedAt` has no start to end before.
-    if (run.f.startedAt !== undefined && args.endedAt < run.f.startedAt[0]) throw new Refusal('invalid');
+    if (run.f?.startedAt !== undefined && args.endedAt < run.f.startedAt[0]) throw new Refusal('invalid');
     if (!isOpen(run)) return { deltas: [], write: [] };
     return {
       deltas: [{ t: 'run', id: args.runId, born: run.born, f: { endedAt: [args.endedAt, null] } }],

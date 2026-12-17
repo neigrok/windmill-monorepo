@@ -325,6 +325,7 @@ fn the_rust_server_stops_and_refuses_as_the_reference_under_a_shrunk_push_respon
             "push replica-forked",
             "push request-too-large",
             "push retry",
+            "push retry of a stored n",
             "push unauthenticated",
             "push upgrade-required",
         ]
@@ -399,6 +400,7 @@ async fn the_rust_server_stops_and_refuses_as_the_reference_under_a_shrunk_push_
                 "push replica-forked",
                 "push request-too-large",
                 "push retry",
+                "push retry of a stored n",
                 "push unauthenticated",
                 "push upgrade-required",
                 "text merged",
