@@ -39,3 +39,20 @@ test('the oracle answers every line with one line, a request it cannot serve wit
     { op: 'dump', state: { accounts: { A: { name: 'Ann' } }, clock: { counter: 0, ms: 0 }, epoch: 'ep-1' } },
   ]);
 });
+
+test('a schema the server refuses is answered before the request is served, with no as and no live events', () => {
+  const state = { epoch: 'ep-1', clock: { ms: 0, counter: 0 }, accounts: { A: { name: 'Ann' } } };
+
+  const { answers } = answered([
+    JSON.stringify({ op: 'seed', state }),
+    JSON.stringify({ op: 'push', account: 'A', schema: '1', serverNow: 1000, request: {} }),
+    JSON.stringify({ op: 'pull', account: 'A', schema: '06', serverNow: 2000, request: {} }),
+    JSON.stringify({ op: 'hello', account: 'A', schema: '6', serverNow: 3000 }),
+  ]);
+
+  assert.deepEqual(answers.slice(1, 3), [
+    { op: 'push', response: { status: 426, body: { serverTime: 1000, epoch: 'ep-1', error: 'upgrade-required' } }, live: [] },
+    { op: 'pull', response: { status: 400, body: { serverTime: 2000, epoch: 'ep-1', error: 'malformed' } }, live: [] },
+  ]);
+  assert.equal(answers[3].response.status, 200);
+});

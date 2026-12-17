@@ -1657,6 +1657,9 @@ subscribed to the scope that still holds read access. Frames of one scope so lea
   When the same intent changes and kills a scope, its authoritative owner receives the final change
   before `gone`. Former readers receive only `not-found`, including when the final change makes
   the tree private. This exception never admits a delayed change from another intent.
+- `rows` holds each row the intent wrote in the scope, as stored, ordered by type name, then by the `jcs`
+  bytes of its id, as a pull page orders rows of one seq (§6.7); never in the order the intent wrote them,
+  nor in any order a registry's numbering of types gives.
 - `rows` is omitted when the `jcs` of the rows array exceeds `LIVE_INLINE_BYTES`.
 - A scope that dies sends each subscriber the page kind a pull of it would answer (§6.7 step 1):
   `gone` to the tree's owner, for the tree and for that owner's overlay, and `not-found` to

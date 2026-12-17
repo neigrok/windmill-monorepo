@@ -275,4 +275,37 @@ mod tests {
         assert!(lower_taken);
         assert!(johns.is_ok());
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_out_an_owner_waits_for_its_gate_and_then_lets_it_go() {
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let gates = Gates::new(Arc::new(ListedOwners(vec![john, jane.clone()])));
+
+        let janes_held = gates.hold(&BTreeSet::from([jane.clone()])).await.unwrap();
+        let mut waiting_out = Box::pin(gates.wait_out(&jane));
+        let waiting = time::timeout(Duration::from_millis(100), &mut waiting_out).await;
+        drop(janes_held);
+        let waited = waiting_out.await;
+        let let_go = gates.owners[gates.stripe(jane.as_str())].try_lock().is_ok();
+
+        assert!(waiting.is_err());
+        assert_eq!(waited, Ok(()));
+        assert!(let_go);
+    }
+
+    #[test]
+    fn a_random_key_hash_keys_each_instance_of_its_own_so_no_chosen_id_lands_on_a_known_stripe() {
+        let one = RandomKeyHash::new();
+        let another = RandomKeyHash::new();
+
+        let john = one.hash("John Doe");
+        let john_again = one.hash("John Doe");
+        let jane = one.hash("Jane Doe");
+        let john_elsewhere = another.hash("John Doe");
+
+        assert_eq!(john_again, john);
+        assert_ne!(jane, john);
+        assert_ne!(john_elsewhere, john);
+    }
 }

@@ -33,11 +33,27 @@ impl<'s> Held<'s> {
         last_n.and_then(Number::safe_count).unwrap_or(0)
     }
 
+    // Whether an account's requests hold one under this id, in whatever state.
+    pub fn holds_request(&self, account: &str, request_id: &str) -> bool {
+        let requests = self.state.get("requests").and_then(|requests| requests.get(account));
+        let requests = requests.and_then(Json::as_array).unwrap_or_default();
+        requests
+            .iter()
+            .any(|request| request.get("requestId").and_then(Json::as_str) == Some(request_id))
+    }
+
     // The rows of type `t` a scope holds, alive or dead.
     pub fn records(&self, scope: &Scope, t: &str) -> Vec<Record<'s>> {
         let rows = self.state.get("rows").and_then(|rows| rows.get(&scope.key));
         let rows = rows.and_then(Json::as_array).unwrap_or_default();
         rows.iter().map(Record::new).filter(|record| record.t() == Some(t)).collect()
+    }
+
+    // The seq a scope's head holds, none for a scope it does not hold.
+    pub fn seq(&self, scope: &Scope) -> Option<u64> {
+        let head = self.state.get("scopes").and_then(|scopes| scopes.get(&scope.key));
+        let seq = head.and_then(|head| head.get("seq")).and_then(Json::as_number);
+        seq.and_then(Number::safe_count)
     }
 
     // The board of every tree an owner holds, or of every tree at all, in key order.
@@ -71,10 +87,24 @@ impl<'s> Record<'s> {
         self.row.get("born").cloned()
     }
 
+    pub fn seq(&self) -> Option<u64> {
+        self.row.get("seq").and_then(Json::as_number).and_then(Number::safe_count)
+    }
+
+    pub fn life_stamp(&self) -> Option<Json> {
+        let life = self.row.get("life").and_then(Json::as_array);
+        life.and_then(|life| life.get(1)).cloned()
+    }
+
     pub fn is_alive(&self) -> bool {
         let life = self.row.get("life").and_then(Json::as_array);
         let state = life.and_then(<[Json]>::first).and_then(Json::as_str);
         state != Some("dead")
+    }
+
+    // A field's register, `[value, stamp]`, as stored.
+    pub fn register(&self, field: &str) -> Option<Json> {
+        self.row.get("f").and_then(|fields| fields.get(field)).cloned()
     }
 
     // The stamp of a field's register, as stored.
@@ -124,5 +154,9 @@ impl Scope {
 
     pub fn is_product(&self) -> bool {
         self.reference == "self/probe"
+    }
+
+    pub fn is_tree(&self) -> bool {
+        self.key.starts_with("tree:")
     }
 }

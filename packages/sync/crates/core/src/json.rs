@@ -134,6 +134,43 @@ impl Object {
     }
 }
 
+// A JSON object built member by member, in any order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Members {
+    members: BTreeMap<Box<str>, Json>,
+}
+
+impl Members {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn json(mut self, name: &str, value: Json) -> Self {
+        self.members.insert(name.into(), value);
+        self
+    }
+
+    pub fn str(self, name: &str, text: &str) -> Self {
+        self.json(name, Json::String(text.into()))
+    }
+
+    pub fn count(self, name: &str, count: u64) -> Self {
+        self.json(name, Json::Number(Number::count(count)))
+    }
+
+    pub fn bool(self, name: &str, value: bool) -> Self {
+        self.json(name, Json::Bool(value))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.members.is_empty()
+    }
+
+    pub fn object(self) -> Json {
+        Json::Object(Object::new(self.members))
+    }
+}
+
 struct Reader<'a> {
     text: &'a str,
     at: usize,

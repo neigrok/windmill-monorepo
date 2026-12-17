@@ -1,8 +1,11 @@
+use std::future::{Future, ready};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId, ReplicaId, ScopeKey, ScopeRef};
+use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::limits::LOCK_TIMEOUT;
 use sync_core::seq::{IntentNumber, Seq};
@@ -11,14 +14,16 @@ use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::errors::{AdapterReport, CallError, StoreFault, TransientCause};
 use sync_server::ports::product::Origin;
 use sync_server::ports::publisher::Frame;
+use sync_server::ports::runtime::{Compute, Runtime};
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::TokioRuntime;
 use tokio::runtime::Builder;
 use tokio::task;
 use tokio::time::{self, Instant};
 
+use crate::reads::four_trees;
 use crate::watched::Watch;
-use crate::{ProbeEngine, Unanswered};
+use crate::{ProbeEngine, Unanswered, finished};
 
 #[test]
 fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_others_pass() {
@@ -344,4 +349,62 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
             "death tree:b_00000001".to_string(),
         ]
     );
+}
+
+// A runtime that runs each piece of work where it is asked for, and counts the pieces it is handed.
+struct CountingRuntime {
+    handed: Arc<AtomicUsize>,
+}
+
+impl Runtime for CountingRuntime {
+    fn compute<W: Compute>(
+        &self,
+        work: W,
+    ) -> impl Future<Output = Result<W::Output, StoreFault>> + Send {
+        self.handed.fetch_add(1, Ordering::SeqCst);
+        ready(Ok(work.compute()))
+    }
+}
+
+#[test]
+fn a_join_pass_that_merges_a_text_goes_to_the_runtime_and_one_that_merges_none_stays_on_the_loop() {
+    let handed = Arc::new(AtomicUsize::new(0));
+    let runtime = CountingRuntime {
+        handed: Arc::clone(&handed),
+    };
+    let engine = ProbeEngine::new(
+        &four_trees(),
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        ProbeBinding::new().unwrap().into_binding(),
+        runtime,
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let replica = |n: u64| Origin::Replica {
+        replica: ReplicaId::new(&format!("rp_{}", "a".repeat(32))).unwrap(),
+        n: IntentNumber::new(n).unwrap(),
+    };
+    let marked = |delta: &str| {
+        let intent = format!(r#"{{"scope": "self/overlay/b_00000004", "d": [{delta}]}}"#);
+        Json::parse(intent.as_bytes()).unwrap()
+    };
+
+    let done =
+        marked(r#"{"t": "mark", "id": "oak", "f": {"done": [true, "1000:0:r_aaaaaaaaaaaa"]}}"#);
+    let done = finished(engine.admit(&john, &replica(1), &done));
+    let handed_for_done = handed.load(Ordering::SeqCst);
+
+    let memo = marked(
+        r#"{"t": "mark", "id": "oak", "x": {"memo": {"text": "Big task", "base": {"text": ""}}}}"#,
+    );
+    let memo = finished(engine.admit(&john, &replica(2), &memo));
+    let handed_for_memo = handed.load(Ordering::SeqCst);
+
+    let results: Vec<String> = [done, memo]
+        .iter()
+        .map(|admitted| Canonical::new(&admitted.as_ref().unwrap().to_json()).as_str().to_string())
+        .collect();
+    assert_eq!(results, [r#"{"s":"ok","seq":2}"#, r#"{"s":"ok","seq":3}"#]);
+    assert_eq!([handed_for_done, handed_for_memo], [0, 1]);
 }

@@ -43,10 +43,16 @@ where
         Ok(Self { started, version })
     }
 
-    // The state its requests left, as the corpus writes one.
+    // The state its requests left, as the corpus writes one, once it has seeded its store again.
     pub async fn state(&self) -> Result<Json, StateError> {
         let clock = self.started.engine().clock().current();
         self.started.state(clock).await?.to_json()
+    }
+
+    // The state its requests left, as the corpus writes one, read alone.
+    pub async fn read_state(&self) -> Result<Json, StateError> {
+        let clock = self.started.engine().clock().current();
+        self.started.read_state(clock).await?.to_json()
     }
 
     // Each push is a session of its own, which has brought no replica yet.
@@ -63,7 +69,7 @@ where
 
         self.started.wall().set(sent.server_now());
         let headers = sent.headers();
-        let received = Received::new(Some(&self.version), &headers, sent.body());
+        let received = Received::new(Some(sent.schema(&self.version)), &headers, sent.body());
         let pushed = engine.store().run(cuts, push.run(&received, sent.server_now())).await;
 
         SentRequest::response(pushed.ok_or("a push crashed, which no push of the corpus does")?)
@@ -81,7 +87,7 @@ where
 
         self.started.wall().set(sent.server_now());
         let headers = sent.headers();
-        let received = Received::new(Some(&self.version), &headers, sent.body());
+        let received = Received::new(Some(sent.schema(&self.version)), &headers, sent.body());
 
         SentRequest::response(pull.run(&received, sent.server_now()).await)
     }
@@ -92,7 +98,7 @@ where
 
     // Each scope's digest as its head keeps it and as the rows it holds sum: `{head, rows}` by key.
     pub async fn digests(&self) -> Result<Json, StateError> {
-        let state = self.state().await?;
+        let state = self.read_state().await?;
         let registry = self.started.engine().binding().registry();
         let scopes = state.get("scopes").and_then(Json::as_object).map(Object::members);
         let held = state.get("rows");
@@ -124,7 +130,7 @@ where
         let hello = Hello::new(self.started.engine().store(), &credentials);
 
         let headers = sent.headers();
-        let received = Received::new(Some(&self.version), &headers, sent.body());
+        let received = Received::new(Some(sent.schema(&self.version)), &headers, sent.body());
 
         SentRequest::response(hello.run(&received, sent.server_now()).await)
     }

@@ -256,6 +256,19 @@ impl<P: PgSection> CorpusStore<P> for InPostgres {
         Ok(state)
     }
 
+    async fn read_state(
+        &self,
+        store: &PgStore,
+        clock: ServerClock,
+    ) -> Result<ServerState<P>, StateError> {
+        let registry = store.registry();
+        let tables = Self::read(&self.direct.with_registry(Arc::clone(registry))).await?;
+        Ok(ServerState::new(
+            MemoryStore::new(Arc::clone(registry), tables),
+            clock,
+        ))
+    }
+
     async fn take_statements(&self) -> Result<usize, CorpusError> {
         let sent = self.relay.take_once_idle(self.served.pool()).await?;
         Ok(sent.statements())

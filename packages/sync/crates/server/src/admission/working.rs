@@ -249,10 +249,6 @@ impl Working {
         self.generated_bytes
     }
 
-    pub fn appended(&self) -> &[Appended] {
-        &self.appended
-    }
-
     pub fn records(&self) -> &Records {
         &self.records
     }
@@ -650,10 +646,6 @@ impl Records {
     // Each record in the order the admission first joined it.
     pub fn in_order(&self) -> impl Iterator<Item = &JoinedRecord> {
         self.order.iter().filter_map(|address| self.joined.get(address))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.joined.is_empty()
     }
 }
 

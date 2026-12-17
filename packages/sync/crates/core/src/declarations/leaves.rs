@@ -1,6 +1,6 @@
 use crate::declarations::commands::{ArgumentDecl, ArgumentKind, CommandDecl};
 use crate::declarations::domain::{Domain, Shape};
-use crate::declarations::identity::{IdRule, Identity, IdentityKind};
+use crate::declarations::identity::{IdRule, Identity};
 use crate::declarations::names::{Name, Names};
 use crate::declarations::reader::Members;
 use crate::declarations::types::{ScopeKind, TypeDecl};
@@ -23,8 +23,6 @@ pub struct Leaf {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeafBase {
-    Id,
-    IdPart(usize),
     Field(FieldId),
     Arguments,
 }
@@ -38,7 +36,6 @@ pub enum LeafScope {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    Identity,
     Ordinary,
     Creation,
 }
@@ -258,53 +255,14 @@ impl<'a> LeafCompiler<'a> {
         }
     }
 
-    // A type's leaves: its id, its key's parts, its reference fields, then each field's refPaths.
+    // A type's leaves: each field's refPaths. Its id, key and reference fields are checked as values, not as leaves.
     pub fn type_leaves(
         &self,
         declared: &TypeDecl,
         document: &Json,
     ) -> Result<Vec<Leaf>, RegistryError> {
         let mut leaves = Vec::new();
-        if declared.identity().kind() != IdentityKind::Singleton {
-            let identity = Leaf::new("id", LeafBase::Id, Box::new([]), declared.id());
-            leaves.push(identity.with_role(Role::Identity));
-        }
-        match declared.identity() {
-            Identity::Keyed {
-                key: IdRule::Ref(target),
-                ..
-            } => leaves.push(Leaf::new("key", LeafBase::Id, Box::new([]), *target)),
-            Identity::Keyed {
-                key: IdRule::Tuple(parts),
-                ..
-            } => {
-                for (index, part) in parts.iter().enumerate() {
-                    let name = format!("key.{}", part.name());
-                    let base = LeafBase::IdPart(index);
-                    leaves.push(Leaf::new(&name, base, Box::new([]), part.target()));
-                }
-            }
-            Identity::Minted { .. }
-            | Identity::Derived { .. }
-            | Identity::Keyed {
-                key: IdRule::Scalar(_),
-                ..
-            }
-            | Identity::Singleton { .. } => {}
-        }
-
         for field in declared.fields() {
-            if let Some(target) = field.target() {
-                let nullable = field.domain().is_some_and(Domain::nullable);
-                let reference = Leaf::new(
-                    field.name(),
-                    LeafBase::Field(field.id()),
-                    Box::new([]),
-                    target,
-                );
-                leaves.push(reference.with_nullable(nullable));
-            }
-
             let ref_paths = document
                 .get("fields")
                 .and_then(|fields| fields.get(field.name()))

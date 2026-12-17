@@ -167,4 +167,12 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
     ) -> Result<ServerState<MemoryProbeTables>, StateError> {
         self.stores.state(self.engine.store().store(), clock).await
     }
+
+    // Everything its store holds, beside its clock at `clock`, read alone.
+    pub async fn read_state(
+        &self,
+        clock: ServerClock,
+    ) -> Result<ServerState<MemoryProbeTables>, StateError> {
+        self.stores.read_state(self.engine.store().store(), clock).await
+    }
 }

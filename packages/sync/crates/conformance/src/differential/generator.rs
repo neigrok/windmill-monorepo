@@ -1,23 +1,28 @@
 use std::collections::BTreeMap;
 
-use sync_core::json::Json;
+use sync_core::json::{Json, Members};
 use sync_core::limits::MAX_SKEW;
 use sync_core::number::Number;
 
 use crate::differential::held::{Held, Record, Scope};
-use crate::differential::step::{Members, Served, Step};
+use crate::differential::step::{Served, Step};
 
 // Steps over the probe from one seed: three replicas of two accounts pushing intents, the server's calls,
 // pulls from a cursor and from none, hellos, and requests sent again. Each step is drawn over the state the
-// servers hold, so it names records that exist as often as ones that do not, and ids both accounts share. An
-// intent that may mint server stamps comes last in its push: one refused after it minted may have advanced the
-// server's clock, and an intent after it would mint from another counter.
+// servers hold, so it names records that exist as often as ones that do not, and ids both accounts share. Now
+// and then a request carries a version the server refuses, or a push body malformed or too large. An intent
+// that may mint server stamps comes last in its push: one refused after it minted may have advanced the server's
+// clock, and an intent after it would mint from another counter. Inverses restore what the state holds, under
+// the versions it holds or others, and times past the skew bound reach step 2's clamp.
 pub struct Generator {
     draws: Draws,
     server_now: u64,
+    skew_ms: u64,
     pushed: BTreeMap<&'static str, Step>,
     called: Vec<Step>,
     cursors: BTreeMap<String, String>,
+    runs: Vec<Json>,
+    cards: u64,
     requests: u64,
 }
 
@@ -66,9 +71,12 @@ impl Generator {
         Self {
             draws: Draws::new(seed),
             server_now: Self::START_MS,
+            skew_ms: u64::try_from(MAX_SKEW.as_millis()).unwrap_or(u64::MAX),
             pushed: BTreeMap::new(),
             called: Vec::new(),
             cursors: BTreeMap::new(),
+            runs: Vec::new(),
+            cards: 0,
             requests: 0,
         }
     }
@@ -147,20 +155,41 @@ impl Generator {
             ),
             _ => (served, replica.account(), last_n + 1),
         };
+        let served = match self.draws.below(100) {
+            0..3 => served.with_schema(self.draws.choose(&["1", "06", "7"])),
+            _ => served,
+        };
 
         let last = first_n + self.draws.below(3);
         let mut intents = Vec::new();
         for n in first_n..=last {
-            let may_mint = n == last && self.draws.percent(35);
+            let may_mint = n == last && self.draws.percent(45);
             let intent = self.replica_intent(held, replica, may_mint);
             intents.push(intent.count("n", n).object());
         }
+        if self.draws.percent(5) {
+            let scope = Scope::product(replica.account());
+            let writer = Writer::Replica(replica.actor());
+            intents = (first_n..first_n + 4)
+                .map(|n| self.new_card(&scope, writer).count("n", n).object())
+                .collect();
+        }
+        let intents = match self.draws.below(100) {
+            0..2 => (first_n..first_n + 65)
+                .map(|n| Members::new().str("scope", "self/probe").count("n", n).object())
+                .collect(),
+            _ => intents,
+        };
 
         let request = Members::new()
             .str("replica", replica.id())
             .str("account", account)
             .count("ackThrough", self.draws.below(last_n + 1))
             .json("intents", Json::Array(intents.into()));
+        let request = match self.draws.below(100) {
+            0..2 => request.bool("unknown", true),
+            _ => request,
+        };
         let step = Step::Push {
             served,
             request: request.object(),
@@ -175,7 +204,14 @@ impl Generator {
         self.requests += 1;
 
         let parts = 1 + self.draws.below(3);
-        let intents: Vec<Json> = (0..parts).map(|_| self.server_intent(held, account)).collect();
+        let intents: Vec<Json> = match self.draws.below(100) {
+            0..10 => {
+                let scope = Scope::product(account);
+                (0..4).map(|_| self.new_card(&scope, Writer::Server).object()).collect()
+            }
+            10..20 => self.run_with_laps(),
+            _ => (0..parts).map(|_| self.server_intent(held, account)).collect(),
+        };
         let request_id = self.draws.percent(80).then(|| format!("req-{}", self.requests));
         let step = Step::Call {
             account: account.to_string(),
@@ -284,13 +320,15 @@ impl Generator {
         let (scope, types) = match self.draws.below(100) {
             0..60 => (
                 Scope::product(replica.account()),
-                ["board", "card", "lap", "day", "fact", "card"],
+                [
+                    "board", "card", "lap", "board", "fact", "card", "lap", "run",
+                ],
             ),
-            60..85 => (
+            60..80 => (
                 Scope::tree(&board),
-                ["meta", "tag", "link", "tag", "link", "meta"],
+                ["meta", "tag", "link", "tag", "link", "meta", "tag", "meta"],
             ),
-            _ => (Scope::overlay(replica.account(), &board), ["mark"; 6]),
+            _ => (Scope::overlay(replica.account(), &board), ["mark"; 8]),
         };
         let writer = Writer::Replica(replica.actor());
         if may_mint {
@@ -304,7 +342,7 @@ impl Generator {
             deltas.push(self.delta(held, &scope, t, writer));
         }
         let intent = Members::new().str("scope", scope.reference());
-        let intent = self.guarded(held, &scope, intent, &deltas);
+        let intent = self.guarded(held, &scope, intent, &mut deltas);
         intent.json("d", Json::Array(deltas.into()))
     }
 
@@ -316,15 +354,19 @@ impl Generator {
                 let scope = Scope::product(account);
                 return self.minting_intent(held, &scope, Writer::Server).object();
             }
-            20..60 => (
+            20..26 => {
+                let scope = Scope::tree(&board);
+                return self.minting_intent(held, &scope, Writer::Server).object();
+            }
+            26..60 => (
                 Scope::product(account),
-                ["board", "card", "run", "lap", "day", "fact"],
+                ["board", "card", "card", "card", "run", "lap", "day", "fact"],
             ),
             60..95 => (
                 Scope::tree(&board),
-                ["meta", "tag", "link", "meta", "meta", "tag"],
+                ["meta", "tag", "link", "meta", "meta", "tag", "link", "tag"],
             ),
-            _ => (Scope::overlay(account, &board), ["mark"; 6]),
+            _ => (Scope::overlay(account, &board), ["mark"; 8]),
         };
 
         let count = 1 + self.draws.below(2);
@@ -334,13 +376,17 @@ impl Generator {
             deltas.push(self.delta(held, &scope, t, Writer::Server));
         }
         let intent = Members::new().str("scope", scope.reference());
+        let intent = self.guarded(held, &scope, intent, &mut deltas);
         intent.json("d", Json::Array(deltas.into())).object()
     }
 
-    // A command of the probe, or a delta that kills an alive run and so its laps.
+    // A command of the probe, an inverse, or a delta that kills an alive run and so its laps.
     fn minting_intent(&mut self, held: Held<'_>, scope: &Scope, writer: Writer) -> Members {
         let intent = Members::new().str("scope", scope.reference());
         if !scope.is_product() {
+            if self.draws.percent(60) {
+                return self.inverse(held, scope, writer, intent);
+            }
             let tag = *self.draws.choose(&Self::TAGS);
             let label = *self.draws.choose(&["Oak", "Ash", "Elm"]);
             let args = Members::new().str("tag", tag).str("label", label);
@@ -353,12 +399,16 @@ impl Generator {
         let run = run.unwrap_or_else(|| self.fresh_id("run"));
         let board = self.board(held, None);
         let child = *self.draws.choose(&Self::BOARDS);
-        let command = match (self.draws.below(7), alive_run) {
-            (0 | 1, _) => {
+        let command = match (self.draws.below(13), alive_run) {
+            (0..=2, _) => {
                 let started_before = *self.draws.choose(&[0, 5_000, Self::RUN_TICKED_MS]);
+                let started_at = match self.draws.below(8) {
+                    0 => self.server_now + self.skew_ms + 9_000,
+                    _ => self.server_now.saturating_sub(started_before),
+                };
                 let args = Members::new()
                     .json("id", self.fresh_id("run"))
-                    .count("startedAt", self.server_now.saturating_sub(started_before))
+                    .count("startedAt", started_at)
                     .bool("join", self.draws.percent(60));
                 let args = if self.draws.percent(50) {
                     args.str("label", "Morning")
@@ -381,7 +431,7 @@ impl Generator {
                 let args = Members::new().str("board", &board).str("tag", tag).str("child", child);
                 Self::command("probe.sprout", args)
             }
-            (6.., Some(alive_run)) => {
+            (6 | 7, Some(alive_run)) => {
                 let life = Json::Array([Json::String("dead".into()), self.stamp(writer)].into());
                 let death = Members::new()
                     .str("t", "run")
@@ -390,15 +440,287 @@ impl Generator {
                     .json("life", life);
                 return intent.json("d", Json::Array([death.object()].into()));
             }
+            (8..=10, _) => return self.inverse(held, scope, writer, intent),
+            (11, _) => Self::command("probe.tick", Members::new()),
             (_, _) => {
                 let ended_before = *self.draws.choose(&[0, 0, Self::RUN_TICKED_MS * 2]);
-                let args = Members::new()
-                    .json("runId", run)
-                    .count("endedAt", self.server_now.saturating_sub(ended_before));
+                let ended_at = match self.draws.below(6) {
+                    0 => self.server_now + self.skew_ms + 1_000,
+                    _ => self.server_now.saturating_sub(ended_before),
+                };
+                let args = Members::new().json("runId", run).count("endedAt", ended_at);
                 Self::command("probe.end", args)
             }
         };
         intent.json("cmd", command)
+    }
+
+    // An inverse of the probe's: a capture beside the delta it records, a restore of what the scope holds, or,
+    // in a product scope, the unbranch of a board over the evidence a branch would have left.
+    fn inverse(
+        &mut self,
+        held: Held<'_>,
+        scope: &Scope,
+        writer: Writer,
+        intent: Members,
+    ) -> Members {
+        let (capture, restore, types) = match (scope.is_product(), scope.is_tree()) {
+            (true, _) => (
+                "probe.capture",
+                "probe.restore",
+                ["card", "run", "lap", "board"],
+            ),
+            (false, true) => (
+                "probe.captureTree",
+                "probe.restoreTree",
+                ["meta", "tag", "link", "tag"],
+            ),
+            (false, false) => ("probe.captureOverlay", "probe.restoreOverlay", ["mark"; 4]),
+        };
+
+        match self.draws.below(10) {
+            0..4 => {
+                let t = *self.draws.choose(&types);
+                let records = held.records(scope, t);
+                let delta = match self.draws.pick(&records).copied() {
+                    Some(record) if self.draws.percent(70) => self.rewrite(record, t, writer),
+                    Some(_) | None => self.delta(held, scope, t, writer),
+                };
+                let command = Self::command(capture, Members::new());
+                intent.json("d", Json::Array([delta].into())).json("cmd", command)
+            }
+            8.. if scope.is_product() => {
+                let command = Self::command("probe.unbranch", self.unbranch(held, scope));
+                intent.json("cmd", command)
+            }
+            _ => {
+                let count = 1 + self.draws.below(3);
+                let mut operations = Vec::new();
+                for _ in 0..count {
+                    let t = *self.draws.choose(&types);
+                    let records = held.records(scope, t);
+                    let target = self.draws.pick(&records).copied();
+                    operations.push(self.restore_operation(t, target));
+                }
+                let epoch = if self.draws.percent(95) {
+                    "ep-1"
+                } else {
+                    "ep-0"
+                };
+                let args = Members::new()
+                    .str("expectedEpoch", epoch)
+                    .json("operations", Json::Array(operations.into()));
+                intent.json("cmd", Self::command(restore, args))
+            }
+        }
+    }
+
+    // A card created under an id no card held before, so that a few of them in a row reach the cap.
+    fn new_card(&mut self, scope: &Scope, writer: Writer) -> Members {
+        self.cards += 1;
+        let stamp = self.stamp(writer);
+        let life = Json::Array([Json::String("alive".into()), stamp.clone()].into());
+        let title = Json::Array([Json::String("Big task".into()), stamp.clone()].into());
+        let card = Members::new()
+            .str("t", "card")
+            .str("id", &format!("cardx{:04}", self.cards))
+            .json("born", stamp)
+            .json("life", life)
+            .json("f", Members::new().json("title", title).object());
+        let intent = Members::new().str("scope", scope.reference());
+        intent.json("d", Json::Array([card.object()].into()))
+    }
+
+    // A run the server starts, and two laps under it, each numbered by step 11.
+    fn run_with_laps(&mut self) -> Vec<Json> {
+        self.cards += 1;
+        let run = format!("runx{:04}", self.cards);
+        let start =
+            Members::new().str("id", &run).count("startedAt", self.server_now).bool("join", false);
+        let started = Members::new().str("scope", "self/probe");
+        let started = started.json("cmd", Self::command("probe.start", start));
+
+        let alive = Json::Array([Json::String("alive".into()), Json::Null].into());
+        let laps = ["a", "b"].map(|lap| {
+            let at = Json::Array([Json::Number(Number::count(self.server_now)), Json::Null].into());
+            let fields = Members::new().json(
+                "runId",
+                Json::Array([Json::String(run.as_str().into()), Json::Null].into()),
+            );
+            let lap = Members::new()
+                .str("t", "lap")
+                .str("id", &format!("lapx{:04}{lap}", self.cards))
+                .json("born", Json::Null)
+                .json("life", alive.clone())
+                .json("f", fields.json("at", at).object());
+            let intent = Members::new().str("scope", "self/probe");
+            intent.json("d", Json::Array([lap.object()].into())).object()
+        });
+        [started.object()].into_iter().chain(laps).collect()
+    }
+
+    // A write over a record as stored: a client field under a fresh stamp, or a mark's memo over its revision.
+    fn rewrite(&mut self, record: Record<'_>, t: &str, writer: Writer) -> Json {
+        let delta = Members::new().str("t", t).json("id", record.id());
+        let delta = match record.born() {
+            Some(born) => delta.json("born", born),
+            None => delta,
+        };
+        if t == "mark" {
+            let memo = self.memo(Some(record));
+            return delta.json("x", Members::new().json("memo", memo).object()).object();
+        }
+
+        let registers = Self::registers(t);
+        let client: Vec<&str> = registers
+            .iter()
+            .filter(|(name, server_written)| !server_written && *name != "runId")
+            .map(|(name, _)| *name)
+            .collect();
+        let Some(name) = self.draws.pick(&client).copied() else {
+            return delta.object();
+        };
+        let register = Json::Array([self.value(t, name), self.stamp(writer)].into());
+        delta.json("f", Members::new().json(name, register).object()).object()
+    }
+
+    // One operation of a restore: a field, a text or a life taken back at the version it is held at or another,
+    // a created record killed over its footprint, or a record created again.
+    fn restore_operation(&mut self, t: &str, target: Option<Record<'_>>) -> Json {
+        let operation = Members::new().str("t", t);
+        let Some(record) = target.filter(|_| self.draws.percent(80)) else {
+            let registers = Self::registers(t);
+            let mut fields = Members::new();
+            if let Some((name, _)) = self.draws.pick(&registers).copied() {
+                fields = fields.json(name, self.value(t, name));
+            }
+            let values = Members::new().json("f", fields.object());
+            let operation = operation.str("kind", "createRecord").json("id", self.fresh_id(t));
+            return operation.json("values", values.object()).object();
+        };
+        let operation = operation.json("id", record.id());
+        let stamped = |stamp: Option<Json>| {
+            let stamp = stamp.unwrap_or_else(|| Json::String("1000:0:r_aaaaaaaaaaaa".into()));
+            Members::new().str("kind", "stamp").json("stamp", stamp).object()
+        };
+
+        if let (Some(born), 0..2) = (record.born(), self.draws.below(10)) {
+            let row_seq = record.seq().unwrap_or(1);
+            let row_seq = if self.draws.percent(80) {
+                row_seq
+            } else {
+                row_seq + 1
+            };
+            let born_slot = Members::new().str("kind", "born").object();
+            let life_slot = Members::new().str("kind", "life").object();
+            let footprint = [
+                Members::new().json("slot", born_slot).json("version", stamped(Some(born))),
+                Members::new()
+                    .json("slot", life_slot)
+                    .json("version", stamped(record.life_stamp())),
+            ];
+            let footprint = footprint.map(Members::object);
+            let operation = operation.str("kind", "createdRecord").count("rowSeq", row_seq);
+            return operation.json("footprint", Json::Array(footprint.into())).object();
+        }
+
+        let operation = operation.str("kind", "field");
+        if t == "mark" {
+            let revision = record.text_rev("memo").unwrap_or(0);
+            let revision = if self.draws.percent(80) {
+                revision
+            } else {
+                revision + 1
+            };
+            let slot = Members::new().str("kind", "text").str("name", "memo");
+            let expected = Members::new().str("kind", "text").count("revision", revision);
+            let before = *self.draws.choose(&["", "red", "blue green"]);
+            let operation =
+                operation.json("slot", slot.object()).json("expected", expected.object());
+            return operation.str("before", before).object();
+        }
+
+        let registers = Self::registers(t);
+        let field = self.draws.pick(&registers).map(|(name, _)| *name);
+        let (slot, stored, before) = match field.filter(|_| self.draws.percent(70)) {
+            Some(name) => {
+                let slot = Members::new().str("kind", "field").str("name", name);
+                (slot, record.stamp(name), self.value(t, name))
+            }
+            None => {
+                let before = if record.is_alive() { "dead" } else { "alive" };
+                let slot = Members::new().str("kind", "life");
+                (slot, record.life_stamp(), Json::String(before.into()))
+            }
+        };
+        let expected = match (stored, self.draws.below(10)) {
+            (Some(stored), 0..7) => stamped(Some(stored)),
+            (_, 7..9) => {
+                let born = record.born().unwrap_or(Json::Null);
+                Members::new().str("kind", "absent").json("born", born).object()
+            }
+            (_, _) => stamped(None),
+        };
+        let operation = operation.json("slot", slot.object()).json("expected", expected);
+        operation.json("before", before).object()
+    }
+
+    // The arguments of an unbranch: a parent and the child a branch would have created under it, with the
+    // evidence the branch would have left, as the state holds it or not.
+    fn unbranch(&mut self, held: Held<'_>, product: &Scope) -> Members {
+        let parent = self.board(held, None);
+        let child = self.board(held, None);
+        let parent_tree = Scope::tree(&parent);
+        let child_tree = Scope::tree(&child);
+        let stamp = |stamp: Option<Json>| {
+            let stamp = stamp.unwrap_or_else(|| Json::String("1000:0:r_aaaaaaaaaaaa".into()));
+            Members::new().str("kind", "stamp").json("stamp", stamp).object()
+        };
+
+        let metas = held.records(&parent_tree, "meta");
+        let title = metas.first().and_then(|meta| meta.stamp("title"));
+        let target = Members::new()
+            .str("scope", parent_tree.reference())
+            .str("t", "meta")
+            .str("id", "meta")
+            .json(
+                "slot",
+                Members::new().str("kind", "field").str("name", "title").object(),
+            );
+        let owned = Members::new().json("target", target.object()).json("version", stamp(title));
+
+        let boards = held.records(product, "board");
+        let board = boards.iter().find(|board| board.id() == Json::String(child.as_str().into()));
+        let born = board.and_then(Record::born);
+        let life = board.and_then(Record::life_stamp);
+        let row_seq = board.and_then(Record::seq).unwrap_or(1);
+        let footprint = [("born", born), ("life", life)].map(|(slot, version)| {
+            let slot = Members::new().str("kind", slot).object();
+            Members::new().json("slot", slot).json("version", stamp(version)).object()
+        });
+        let record = Members::new().str("scope", "self/probe").str("t", "board").str("id", &child);
+        let created = Members::new()
+            .json("record", record.object())
+            .count("rowSeq", row_seq)
+            .json("footprint", Json::Array(footprint.into()));
+        let created_scope = Members::new()
+            .str("scope", child_tree.reference())
+            .count("seq", held.seq(&child_tree).unwrap_or(1));
+
+        let evidence = Members::new()
+            .str("expectedEpoch", "ep-1")
+            .json("ownedFields", Json::Array([owned.object()].into()))
+            .json(
+                "unchangedCreatedRecords",
+                Json::Array([created.object()].into()),
+            )
+            .json(
+                "unchangedCreatedScopes",
+                Json::Array([created_scope.object()].into()),
+            );
+        let title = *self.draws.choose(&["Plan", "Root"]);
+        let input = Members::new().str("parent", &parent).str("child", &child).str("title", title);
+        Members::new().json("input", input.object()).json("evidence", evidence.object())
     }
 
     fn command(name: &str, args: Members) -> Json {
@@ -408,6 +730,10 @@ impl Generator {
     // One delta of type `t`: a create, an edit, a kill or a revival of a record that may exist, a keyed put, or
     // a write to a record with no life.
     fn delta(&mut self, held: Held<'_>, scope: &Scope, t: &str, writer: Writer) -> Json {
+        if t == "lap" {
+            let runs = held.records(scope, "run");
+            self.runs = runs.iter().filter(|run| run.is_alive()).map(Record::id).collect();
+        }
         let records = held.records(scope, t);
         let target = self.draws.percent(60).then(|| self.draws.pick(&records).copied()).flatten();
         let id = target.map_or_else(|| self.fresh_id(t), |record| record.id());
@@ -458,7 +784,7 @@ impl Generator {
             }
             "mark" => {
                 let delta = self.fields(delta, t, writer, &stamp, false);
-                if !self.draws.percent(60) {
+                if !self.draws.percent(75) {
                     return delta.object();
                 }
                 let memo = self.memo(target);
@@ -521,7 +847,7 @@ impl Generator {
         let words = ["red", "blue", "green", "pink", "oak", "é", "日本"];
         let count = self.draws.below(6);
         let text: Vec<&str> = (0..count).map(|_| *self.draws.choose(&words)).collect();
-        let text = if self.draws.percent(4) {
+        let text = if self.draws.percent(8) {
             "z".repeat(41)
         } else {
             text.join(" ")
@@ -529,18 +855,20 @@ impl Generator {
         Members::new().str("text", &text).json("base", base.object()).object()
     }
 
-    // At times a guard on a field of the first delta's type, at the stamp stored there or another.
+    // At times a guard on a field of the first delta's type, at the stamp stored there or another, or on a
+    // register a delta put first writes again under the stamp stored there, so that the delta carries it.
     fn guarded(
         &mut self,
         held: Held<'_>,
         scope: &Scope,
         intent: Members,
-        deltas: &[Json],
+        deltas: &mut Vec<Json>,
     ) -> Members {
         let t = deltas.first().and_then(|delta| delta.get("t")).and_then(Json::as_str);
-        let Some(t) = t.filter(|_| self.draws.percent(15)) else {
+        let Some(t) = t.filter(|_| self.draws.percent(15)).map(str::to_string) else {
             return intent;
         };
+        let t = t.as_str();
         let registers = Self::registers(t);
         let Some((field, _)) = self.draws.pick(&registers).copied() else {
             return intent;
@@ -548,10 +876,21 @@ impl Generator {
 
         let records = held.records(scope, t);
         let target = self.draws.pick(&records).copied();
-        let stamp = match target.and_then(|record| record.stamp(field)) {
-            Some(stored) if self.draws.percent(60) => stored,
-            Some(_) | None if self.draws.percent(50) => Json::Null,
-            Some(_) | None => self.stamp(Writer::Replica(Self::SERVER_ACTOR)),
+        let carried = target.and_then(|record| Some((record, record.register(field)?)));
+        let stamp = match (carried, target.and_then(|record| record.stamp(field))) {
+            (Some((record, register)), _) if self.draws.percent(30) => {
+                let delta = Members::new().str("t", t).json("id", record.id());
+                let delta = match record.born() {
+                    Some(born) => delta.json("born", born),
+                    None => delta,
+                };
+                let fields = Members::new().json(field, register);
+                deltas.insert(0, delta.json("f", fields.object()).object());
+                Json::Null
+            }
+            (_, Some(stored)) if self.draws.percent(60) => stored,
+            (_, Some(_) | None) if self.draws.percent(50) => Json::Null,
+            (_, Some(_) | None) => self.stamp(Writer::Replica(Self::SERVER_ACTOR)),
         };
         let id = target.map_or_else(|| self.fresh_id(t), |record| record.id());
         let guard =
@@ -563,16 +902,16 @@ impl Generator {
     // ahead within the skew bound or past it, long ago, or no stamp at all.
     fn stamp(&mut self, writer: Writer) -> Json {
         let actor = match writer {
-            Writer::Server if self.draws.percent(85) => return Json::Null,
+            Writer::Server if self.draws.percent(80) => return Json::Null,
             Writer::Server => Self::SERVER_ACTOR,
             Writer::Replica(actor) => actor,
         };
-        let skew = u64::try_from(MAX_SKEW.as_millis()).unwrap_or(u64::MAX);
+        let skew = self.skew_ms;
         let ms = match self.draws.below(200) {
-            0..2 => self.server_now + skew + 1 + self.draws.below(3),
-            2..6 => self.server_now + self.draws.below(skew),
-            6..16 => 500 + self.draws.below(500),
-            16..17 => return Json::String("garbage".into()),
+            0..4 => self.server_now + skew + 1 + self.draws.below(3),
+            4..8 => self.server_now + self.draws.below(skew),
+            8..18 => 500 + self.draws.below(500),
+            18..19 => return Json::String("garbage".into()),
             _ => self.server_now - self.draws.below(5_000),
         };
         let counter = if self.draws.percent(30) {
@@ -608,9 +947,20 @@ impl Generator {
             }
             ("run", "label", _) => vec![Json::Null, text("Morning"), text("Evening")],
             ("run", "endedAt", _) => vec![Json::Null, count(self.server_now)],
-            ("run", "startedAt", _) => vec![count(self.server_now), count(5_000)],
-            ("lap", "runId", _) => vec![self.fresh_id("run")],
-            ("lap", "at", _) => vec![count(1_200), count(self.server_now)],
+            ("run", "startedAt", _) => vec![
+                count(self.server_now),
+                count(5_000),
+                count(self.server_now + self.skew_ms + 7_000),
+            ],
+            ("lap", "runId", _) => match self.draws.pick(&self.runs).cloned() {
+                Some(run) if self.draws.percent(75) => vec![run],
+                Some(_) | None => vec![self.fresh_id("run")],
+            },
+            ("lap", "at", _) => vec![
+                count(1_200),
+                count(self.server_now),
+                count(self.server_now + self.skew_ms + 7_000),
+            ],
             ("lap", "weight", false) => vec![count(10), number(-2.5), number(99.99)],
             ("lap", "weight", true) => vec![number(0.001)],
             ("day", "score", false) => vec![count(self.draws.below(11))],

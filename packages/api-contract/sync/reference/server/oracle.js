@@ -4,15 +4,17 @@
 // {op, error}, naming the request.
 //
 //   {op: 'seed', state}                                         -> {op, seeded: true}
-//   {op: 'push', account, credential?, serverNow, request}      -> {op, response, live}
+//   {op: 'push', account, credential?, schema?, serverNow, request} -> {op, response, live}
 //   {op: 'call', account, requestId?, tool, args, intents, serverNow} -> {op, result, live}
-//   {op: 'pull', account, credential?, serverNow, request}      -> {op, response, live}
-//   {op: 'hello', account, credential?, serverNow}              -> {op, response}
+//   {op: 'pull', account, credential?, schema?, serverNow, request} -> {op, response, live}
+//   {op: 'hello', account, credential?, schema?, serverNow}     -> {op, response}
 //   {op: 'dump'}                                                -> {op, state}
 //   {op: 'digests'}                                             -> {op, digests: {[scope]: {head, rows}}}
 //
 // `live` is the request's live events in order, {key, frame} for a change and {key, dead: true} for a death; a
-// digest's `rows` is the sum over the rows the scope holds, beside the one its head keeps.
+// digest's `rows` is the sum over the rows the scope holds, beside the one its head keeps. `schema` is the registry
+// version a request's `Sync-Schema` carries where it is not the probe's own; one the server refuses is answered
+// before the request is served, with no live events.
 
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -24,6 +26,7 @@ import { hello, pull } from './pull.js';
 import { push } from './push.js';
 import { serverCall } from './requests.js';
 import { ServerState } from './state.js';
+import { versionResponse } from './version.js';
 
 const registry = new Registry(JSON.parse(readFileSync(new URL('../../probe.registry.json', import.meta.url), 'utf8')));
 const product = new ProbeProduct();
@@ -36,6 +39,10 @@ function served(request) {
     return { seeded: true };
   }
   if (state === null) throw new Error('no state is seeded yet');
+  const refused = request.schema === undefined || !['push', 'pull', 'hello'].includes(request.op)
+    ? null
+    : versionResponse(request.schema, registry.minVersion, { epoch: state.epoch, serverTime: request.serverNow });
+  if (refused !== null) return request.op === 'hello' ? { response: refused } : { response: refused, live: [] };
   switch (request.op) {
     case 'push': {
       const out = push({ state, registry, product, account: request.account, credential: request.credential, request: request.request, serverNow: request.serverNow });

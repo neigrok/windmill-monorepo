@@ -435,10 +435,6 @@ impl TypeDecl {
         self.cap
     }
 
-    pub fn visible_when(&self) -> &[FieldId] {
-        &self.visible_when
-    }
-
     pub fn visibility(&self) -> Visibility<'_> {
         if self.identity.kind() == IdentityKind::Singleton {
             return Visibility::Always;

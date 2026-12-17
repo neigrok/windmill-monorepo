@@ -1738,13 +1738,20 @@ mod tests {
     use crate::declarations::pattern::Pattern;
     use crate::digest::Digest;
     use crate::id::{AccountId, RecordId, ReplicaId, RequestId, ScopeRef, TreeId};
-    use crate::number::Number;
+    use crate::number::{self, Number};
     use crate::stamp::Stamp;
+    use crate::text::script::ScriptWork;
+    use crate::text::tokens::Tokens;
 
     #[test]
-    fn a_refused_number_digest_pattern_merge_or_composition_names_its_fault() {
+    fn a_refused_number_digest_pattern_merge_script_or_composition_names_its_fault() {
+        let past_bound = "a ".repeat(1_024);
+        let past_bound = Tokens::new(&past_bound);
+
         let refusals = [
             Number::new(f64::INFINITY).unwrap_err().to_string(),
+            number::plain_decimal("007").unwrap_err().to_string(),
+            number::plain_decimal("18446744073709551616").unwrap_err().to_string(),
             Json::parse(b"[1e400]").unwrap_err().to_string(),
             Digest::parse("abc").unwrap_err().to_string(),
             Digest::parse(&format!("{}G", "0".repeat(63))).unwrap_err().to_string(),
@@ -1754,6 +1761,7 @@ mod tests {
                 head_rev: 5,
             }
             .to_string(),
+            ScriptWork::new(&past_bound, &past_bound).map(|_| ()).unwrap_err().to_string(),
             CompositionError::RepeatedRegistry("probe.registry.json".into()).to_string(),
         ];
 
@@ -1761,11 +1769,14 @@ mod tests {
             refusals,
             [
                 "an infinity is not a JSON number",
+                "not plain decimal: digits only, without sign or leading zero",
+                "plain decimal beyond 2^64 - 1",
                 "a number literal rounds to infinity at byte 1",
                 "a digest is 64 hexadecimal characters, not 3 bytes",
                 "'G' at 63 is not a lowercase hexadecimal digit",
                 r#"the pattern "abc" is not anchored by ^ and $"#,
                 "the base rev 2 is neither the head rev 5 nor a kept revision",
+                "an edit script of 4198401 cells is over the bound of 4194304",
                 "the composition lists probe.registry.json twice",
             ]
         );

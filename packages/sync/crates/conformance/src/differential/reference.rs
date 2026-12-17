@@ -1,19 +1,23 @@
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::io::{self, BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
 
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 
 use crate::differential::server::DifferentialServer;
-use crate::differential::step::Members;
-use crate::errors::OracleError;
+use crate::differential::step::Step;
+use crate::errors::{OracleError, ServerFault};
 
 // The JS reference server as a process (`reference/server/oracle.js`), the oracle the Rust server runs beside:
-// one line in, one line out. A line it cannot be sent or never answers is answered as an error line.
+// one line in, one line out. Its answers are read on a thread of their own, so a process that hangs is
+// stopped once it has kept a step waiting `PATIENCE`, and the run fails at that step.
 pub struct ReferenceServer {
     process: Child,
     input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    answers: Receiver<io::Result<String>>,
 }
 
 impl ReferenceServer {
@@ -22,6 +26,7 @@ impl ReferenceServer {
         env!("CARGO_MANIFEST_DIR"),
         "/../../../api-contract/sync/reference/server/oracle.js"
     );
+    pub const PATIENCE: Duration = Duration::from_secs(10);
 
     pub fn start() -> Result<Self, OracleError> {
         let started = Command::new(Self::PROGRAM)
@@ -38,38 +43,58 @@ impl ReferenceServer {
         let (Some(input), Some(output)) = (process.stdin.take(), process.stdout.take()) else {
             unreachable!("both pipes are asked for");
         };
+        let (sender, answers) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(output).lines() {
+                if sender.send(line).is_err() {
+                    return;
+                }
+            }
+        });
         Ok(Self {
             process,
             input,
-            output: BufReader::new(output),
+            answers,
         })
     }
 }
 
 impl DifferentialServer for ReferenceServer {
-    async fn answer(&mut self, line: &Json) -> Json {
-        let op = line.get("op").and_then(Json::as_str).unwrap_or_default();
-        let failed = |reason: String| {
-            let error = format!("{op}: the reference process {reason}");
-            Members::new().str("op", op).str("error", &error).object()
-        };
+    async fn answer(&mut self, step: &Step) -> Result<Json, ServerFault> {
+        let op = step.op();
+        let failed = |reason: String| ServerFault::new("reference process", &reason);
 
-        let mut sent = Canonical::new(line).into_string();
+        let mut sent = Canonical::new(&step.line()).into_string();
         sent.push('\n');
         if let Err(error) = self.input.write_all(sent.as_bytes()).and_then(|()| self.input.flush())
         {
-            return failed(format!("took no line: {error}"));
+            return Err(failed(format!("took no {op} line: {error}")));
         }
 
-        let mut answered = String::new();
-        match self.output.read_line(&mut answered) {
-            Ok(0) => failed("ended without an answer".to_string()),
-            Ok(_) => match Json::parse(answered.trim_end_matches('\n').as_bytes()) {
-                Ok(answer) => answer,
-                Err(error) => failed(format!("answered no JSON: {error}")),
-            },
-            Err(error) => failed(format!("could not be read: {error}")),
-        }
+        let answered = match self.answers.recv_timeout(Self::PATIENCE) {
+            Ok(Ok(answered)) => answered,
+            Ok(Err(error)) => {
+                return Err(failed(format!(
+                    "could not be read answering its {op} line: {error}"
+                )));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let _ = self.process.kill();
+                let patience = Self::PATIENCE.as_secs();
+                return Err(failed(format!(
+                    "gave no answer to its {op} line within {patience} s, and was stopped"
+                )));
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(failed(format!("ended without answering its {op} line")));
+            }
+        };
+        Json::parse(answered.as_bytes())
+            .map_err(|error| failed(format!("answered its {op} line with no JSON: {error}")))
+    }
+
+    async fn finish(&mut self) -> Result<(), ServerFault> {
+        Ok(())
     }
 }
 

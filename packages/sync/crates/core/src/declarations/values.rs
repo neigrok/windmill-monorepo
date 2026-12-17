@@ -243,7 +243,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_typed_leaf_holds_a_string_id_even_where_its_key_leads_to_a_tuple() {
+    fn a_typed_leaf_holds_a_string_id_and_no_null_even_where_its_key_leads_to_a_tuple() {
         let document = Json::parse(
             br#"{
                 "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
@@ -271,6 +271,7 @@ mod tests {
         let tuple = Json::parse(br#"["c1", "c2"]"#).unwrap();
         let off_pattern = Json::parse(br#"["c1", "x9"]"#).unwrap();
         let held = Json::parse(br#"{"p": ["c1", "c2"]}"#).unwrap();
+        let null = Json::parse(br#"{"p": null}"#).unwrap();
 
         assert_eq!(registry.check_id(wrap, &tuple), Ok(()));
         assert_eq!(
@@ -280,6 +281,10 @@ mod tests {
         assert_eq!(
             registry.check_field_value(data, &held),
             Err(ValueError::new(ValueFault::NotAStringId("an array")).within("p"))
+        );
+        assert_eq!(
+            registry.check_field_value(data, &null),
+            Err(ValueError::new(ValueFault::Null).within("p"))
         );
     }
 

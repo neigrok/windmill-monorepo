@@ -3,9 +3,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use sync_conformance::differential::reference::ReferenceServer;
-use sync_conformance::differential::run::{Differential, Ran};
+use sync_conformance::differential::run::{Compared, Differential, Ran, Stopped};
 use sync_conformance::differential::rust_server::RustServer;
 use sync_conformance::differential::server::DifferentialServer;
+use sync_conformance::differential::step::Step;
+use sync_conformance::errors::ServerFault;
 use sync_conformance::postgres::InPostgres;
 use sync_conformance::probe::load_probe_registry;
 use sync_conformance::stores::{CorpusStore, InMemory};
@@ -18,7 +20,7 @@ use sync_server::ports::store::Store;
 
 use crate::database::with_database;
 
-// The reference, whose answer to the `at`-th push it serves comes back with one member more.
+// The reference, whose answer to the `at`-th push since its last seed comes back with one member more.
 struct Planted {
     reference: ReferenceServer,
     pushes: usize,
@@ -36,23 +38,34 @@ impl Planted {
 }
 
 impl DifferentialServer for Planted {
-    async fn answer(&mut self, line: &Json) -> Json {
-        let answer = self.reference.answer(line).await;
-        if line.get("op").and_then(Json::as_str) != Some("push") {
-            return answer;
+    async fn answer(&mut self, step: &Step) -> Result<Json, ServerFault> {
+        let answer = self.reference.answer(step).await?;
+        match step {
+            Step::Seed { .. } => self.pushes = 0,
+            Step::Push { .. } => self.pushes += 1,
+            Step::Call { .. }
+            | Step::Pull { .. }
+            | Step::Hello { .. }
+            | Step::Dump
+            | Step::Digests => {
+                return Ok(answer);
+            }
+        }
+        if self.pushes != self.at {
+            return Ok(answer);
         }
 
-        self.pushes += 1;
-        if self.pushes != self.at {
-            return answer;
-        }
         let Json::Object(members) = answer else {
-            return answer;
+            return Ok(answer);
         };
         let mut members: BTreeMap<Box<str>, Json> =
             members.into_members().into_vec().into_iter().collect();
         members.insert("planted".into(), Json::Bool(true));
-        Json::Object(Object::new(members))
+        Ok(Json::Object(Object::new(members)))
+    }
+
+    async fn finish(&mut self) -> Result<(), ServerFault> {
+        self.reference.finish().await
     }
 }
 
@@ -69,7 +82,7 @@ where
 
         let answered = differential.run(*seed, steps).await;
 
-        ran = ran.merge(answered.unwrap_or_else(|disagreement| panic!("{disagreement}")));
+        ran = ran.merge(answered.unwrap_or_else(|stopped| panic!("{stopped}")));
     }
 
     println!(
@@ -82,14 +95,21 @@ where
 
 #[test]
 fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
-    let ran = finished(run_seeds(&InMemory, &[1, 2, 3, 4, 5, 6, 7, 8], 300));
+    let ran = finished(run_seeds(
+        &InMemory,
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        400,
+    ));
 
     let outcomes: Vec<&str> = ran.outcomes().keys().map(String::as_str).collect();
     assert_eq!(
         outcomes,
         [
             "call ok",
+            "call ok with a scoped receipt",
             "call ok with a write map",
+            "call refused cap",
+            "call refused clock-skew",
             "call refused forbidden",
             "call refused id-spent",
             "call refused id-taken",
@@ -99,6 +119,7 @@ fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
             "call refused record-dead",
             "call refused request-conflict",
             "call refused scope-dead",
+            "call refused stale",
             "call refused unknown-record",
             "hello 200",
             "hello 401",
@@ -113,11 +134,16 @@ fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
             "pull page rows",
             "pull unauthenticated",
             "push 200",
+            "push 400",
             "push 401",
             "push 409",
+            "push 413",
+            "push 426",
             "push account-mismatch",
             "push gap",
+            "push malformed",
             "push ok",
+            "push ok with a scoped receipt",
             "push ok with a write map",
             "push refused base-unknown",
             "push refused cap",
@@ -135,7 +161,9 @@ fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
             "push refused unknown-record",
             "push replica-foreign",
             "push replica-forked",
+            "push request-too-large",
             "push unauthenticated",
+            "push upgrade-required",
             "text merged",
             "the Rust clock ahead after a refusal"
         ]
@@ -149,21 +177,26 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
         let registry = Arc::new(load_probe_registry().unwrap());
         let stores = InPostgres::new(&options, registry).await.unwrap();
 
-        let ran = run_seeds(&stores, &[13, 14], 200).await;
+        let ran = run_seeds(&stores, &[4, 12, 30], 400).await;
 
         let outcomes: Vec<&str> = ran.outcomes().keys().map(String::as_str).collect();
         assert_eq!(
             outcomes,
             [
                 "call ok",
+                "call ok with a scoped receipt",
                 "call ok with a write map",
+                "call refused cap",
                 "call refused forbidden",
                 "call refused id-spent",
                 "call refused id-taken",
                 "call refused invalid",
                 "call refused not-found",
+                "call refused parent-dead",
                 "call refused record-dead",
                 "call refused request-conflict",
+                "call refused scope-dead",
+                "call refused stale",
                 "call refused unknown-record",
                 "hello 200",
                 "hello 401",
@@ -172,19 +205,27 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
                 "live death",
                 "pull 200",
                 "pull 401",
+                "pull page gone",
                 "pull page not-found",
                 "pull page reset",
                 "pull page rows",
                 "pull unauthenticated",
                 "push 200",
+                "push 400",
                 "push 401",
                 "push 409",
+                "push 413",
+                "push 426",
                 "push account-mismatch",
                 "push gap",
+                "push malformed",
                 "push ok",
+                "push ok with a scoped receipt",
                 "push ok with a write map",
                 "push refused base-unknown",
+                "push refused cap",
                 "push refused clock-skew",
+                "push refused forbidden",
                 "push refused id-spent",
                 "push refused id-taken",
                 "push refused invalid",
@@ -193,10 +234,14 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
                 "push refused record-dead",
                 "push refused scope-dead",
                 "push refused stale",
+                "push refused too-large",
                 "push refused unknown-record",
                 "push replica-foreign",
                 "push replica-forked",
+                "push request-too-large",
                 "push unauthenticated",
+                "push upgrade-required",
+                "text merged",
                 "the Rust clock ahead after a refusal"
             ]
         );
@@ -207,28 +252,25 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
 }
 
 #[test]
-fn a_reference_answer_changed_on_one_step_fails_the_run_at_that_step_with_both_answers() {
+fn a_reference_answer_changed_on_one_step_fails_the_run_at_that_step_with_its_shortest_prefix() {
     let planted = Planted::new(ReferenceServer::start().unwrap(), 3);
     let mut differential = Differential::new(planted, RustServer::new(&InMemory));
 
-    let disagreement = finished(differential.run(7, 100)).unwrap_err();
+    let stopped = finished(differential.run(7, 100)).unwrap_err();
 
-    let ops: Vec<&str> = disagreement
-        .lines()
-        .iter()
-        .filter_map(|line| line.get("op"))
-        .filter_map(Json::as_str)
-        .collect();
-    let pushes = ops.iter().filter(|op| **op == "push").count();
+    let Stopped::Disagreed(disagreement) = stopped else {
+        panic!("the planted answer disagrees: {stopped}");
+    };
+    let ops: Vec<&str> = disagreement.prefix().iter().map(Step::op).collect();
     assert_eq!(
         (
             disagreement.seed(),
             disagreement.step(),
             disagreement.compared()
         ),
-        (7, 3, "answer")
+        (7, 4, Compared::Answer)
     );
-    assert_eq!((pushes, ops.last()), (3, Some(&"push")));
+    assert_eq!(ops, ["seed", "push", "push", "push"]);
 
     let Json::Object(rust) = disagreement.rust().clone() else {
         panic!("the Rust server answers an object");
@@ -243,11 +285,10 @@ fn a_reference_answer_changed_on_one_step_fails_the_run_at_that_step_with_both_a
 
     let shown = disagreement.to_string();
     let heading = shown.lines().next();
-    let expected = format!(
-        "seed 7 step {}: the servers answer the answer otherwise",
-        disagreement.step()
+    assert_eq!(
+        heading,
+        Some("seed 7 step 4: the servers answer it otherwise")
     );
-    assert_eq!(heading, Some(expected.as_str()));
     let last_shown: Vec<&str> = shown.lines().rev().take(4).collect();
     let reference = Canonical::new(disagreement.reference());
     let rust = Canonical::new(disagreement.rust());

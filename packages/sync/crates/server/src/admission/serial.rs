@@ -67,7 +67,7 @@ mod tests {
     use crate::ports::store::{HeldScope, LockMode, ScopeHead};
 
     #[test]
-    fn new_laps_number_past_their_groups_stored_greatest_and_each_other_in_join_order() {
+    fn new_alive_laps_number_past_their_groups_stored_greatest_and_each_other_in_join_order() {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
         let john = AccountId::new("John Doe").unwrap();
@@ -83,7 +83,8 @@ mod tests {
                 {"t": "lap", "id": "lap00008", "born": "5000:0:r_aaaaaaaaaaaa", "life": ["alive", "5000:0:r_aaaaaaaaaaaa"],
                  "f": {"runId": ["run00001", "5000:0:r_aaaaaaaaaaaa"], "at": [5000, "5000:0:r_aaaaaaaaaaaa"]}},
                 {"t": "lap", "id": "lap00007", "born": "5000:0:r_aaaaaaaaaaaa", "life": ["alive", "5000:0:r_aaaaaaaaaaaa"],
-                 "f": {"runId": ["run00002", "5000:0:r_aaaaaaaaaaaa"], "at": [5000, "5000:0:r_aaaaaaaaaaaa"]}}]}"#,
+                 "f": {"runId": ["run00002", "5000:0:r_aaaaaaaaaaaa"], "at": [5000, "5000:0:r_aaaaaaaaaaaa"]}},
+                {"t": "lap", "id": "lap00006", "born": "5000:0:r_aaaaaaaaaaaa", "life": ["dead", "5000:0:r_aaaaaaaaaaaa"]}]}"#,
         )
         .unwrap();
         let intent = shape::check(&registry, &john, &origin, &intent, server_now).unwrap();

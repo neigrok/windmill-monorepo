@@ -111,6 +111,14 @@ mod tests {
                        "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}}],
                 "guard": [{"t": "card", "id": "card0001", "field": "title", "stamp": "900:0:r_aaaaaaaaaaaa"}]}"#,
         );
+        let on_the_stamp_written_after_another_card = guarded(
+            &registry,
+            r#"{"scope": "self/probe",
+                "d": [{"t": "card", "id": "card0002", "born": "1000:0:r_aaaaaaaaaaaa", "f": {"body": ["Small task", null]}},
+                      {"t": "card", "id": "card0001", "born": "1000:0:r_aaaaaaaaaaaa",
+                       "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}}],
+                "guard": [{"t": "card", "id": "card0001", "field": "title", "stamp": "900:0:r_aaaaaaaaaaaa"}]}"#,
+        );
         let on_an_older_stamp = guarded(
             &registry,
             r#"{"scope": "self/probe",
@@ -124,8 +132,13 @@ mod tests {
         .unwrap();
         let stale = Refusal::new(RefusalCode::Stale).with_detail(detail);
         assert_eq!(
-            [on_the_stored_stamp, on_the_written_stamp, on_an_older_stamp],
-            [Ok(()), Ok(()), Err(stale)]
+            [
+                on_the_stored_stamp,
+                on_the_written_stamp,
+                on_the_stamp_written_after_another_card,
+                on_an_older_stamp
+            ],
+            [Ok(()), Ok(()), Ok(()), Err(stale)]
         );
     }
 }

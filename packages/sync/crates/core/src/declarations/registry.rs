@@ -705,6 +705,86 @@ mod tests {
     }
 
     #[test]
+    fn a_default_on_a_field_no_lattice_holds_or_off_its_domain_is_refused_naming_the_field() {
+        let registry = |fields: &str| {
+            let document = format!(
+                r#"{{
+                    "registry": "mini", "version": 1, "minVersion": 1, "products": {{"p": {{}}}}, "commands": [],
+                    "types": [
+                        {{"type": "card", "scope": "product:p", "identity": "keyed", "idPattern": "^c[0-9]$",
+                         "life": false, "origins": ["replica"], "fields": {fields}}}
+                    ]
+                }}"#
+            );
+            Json::parse(document.as_bytes()).unwrap()
+        };
+        let on_text = registry(
+            r#"{"notes": {"kind": "text", "writer": "client", "unit": "bytes", "max": 100, "default": "Big task"}}"#,
+        );
+        let off_domain = registry(
+            r#"{"size": {"kind": "lww", "writer": "client", "domain": {"type": "number", "max": 10}, "default": 20}}"#,
+        );
+
+        let refused = [on_text, off_domain]
+            .map(|document| Registry::load(&document).err().map(|error| error.to_string()));
+
+        assert_eq!(
+            refused,
+            [
+                Some(
+                    "types.card.notes: a default is for a lattice field, not a text one"
+                        .to_string()
+                ),
+                Some(
+                    "types.card.size: the default is off the field's domain: 20 is above 10"
+                        .to_string()
+                )
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mint_drawing_off_its_pattern_or_a_whole_put_unkeyed_or_merging_is_refused_naming_it() {
+        let registry = |task: &str| {
+            let document = format!(
+                r#"{{
+                    "registry": "mini", "version": 1, "minVersion": 1, "products": {{"p": {{}}}}, "commands": [],
+                    "types": [{{"type": "task", "scope": "product:p", "life": true, "revivable": false,
+                        "deadRows": "spent", "origins": ["replica"], {task}}}]
+                }}"#
+            );
+            Json::parse(document.as_bytes()).unwrap()
+        };
+        let minted =
+            r#""identity": "minted", "idSpace": "global", "idPattern": "^[a-z]{8}$", "fields": {}"#;
+        let off_pattern = registry(&format!(
+            r#"{minted}, "mint": {{"prefix": "", "alphabet": "abcX", "length": 8}}"#
+        ));
+        let minted_whole_put = registry(&format!(
+            r#"{minted}, "mint": {{"prefix": "", "alphabet": "abc", "length": 8}}, "wholePut": true"#
+        ));
+        let merging_whole_put = registry(
+            r#""identity": "keyed", "idPattern": "^[a-z]{8}$", "wholePut": true,
+                "fields": {"claim": {"kind": "fww", "writer": "client", "domain": {"type": "string"}}}"#,
+        );
+
+        let refused = [off_pattern, minted_whole_put, merging_whole_put]
+            .map(|document| Registry::load(&document).err().map(|error| error.to_string()));
+
+        assert_eq!(
+            refused,
+            [
+                Some("types.task.mint: an id drawn from 'X' does not match ^[a-z]{8}$".to_string()),
+                Some("types.task: wholePut is for keyed types, not minted ones".to_string()),
+                Some(
+                    "types.task: a wholePut type's client fields are lww, but claim is not"
+                        .to_string()
+                )
+            ]
+        );
+    }
+
+    #[test]
     fn an_unknown_identity_or_kind_is_refused_as_unknown_before_the_rules_that_read_it() {
         let unknown_identity = Json::parse(
             br#"{

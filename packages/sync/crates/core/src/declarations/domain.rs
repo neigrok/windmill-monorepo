@@ -622,12 +622,26 @@ mod tests {
             cents.round(Number::new(2.675).unwrap()),
             cents.round(Number::new(-0.005).unwrap()),
             cents.round(Number::new(1e-7).unwrap()),
+            cents.round(Number::new(35_200_000_000_000.2).unwrap()),
             fives.round(Number::new(12.5).unwrap()),
+            fives.round(Number::new(22.0).unwrap()),
             fives.round(Number::new(-12.5).unwrap()),
         ];
         let refused = Quantum::new(Number::new(0.3).unwrap(), "thirds").err();
 
-        assert_eq!(rounded, [0.3, 2.68, -0.01, 0.0, 15.0, -15.0]);
+        assert_eq!(
+            rounded,
+            [
+                0.3,
+                2.68,
+                -0.01,
+                0.0,
+                35_200_000_000_000.2,
+                15.0,
+                20.0,
+                -15.0
+            ]
+        );
         assert_eq!(
             refused,
             Some(RegistryError::new("thirds", Violation::Quantum(0.3)))
