@@ -2,14 +2,14 @@ use std::net;
 use std::thread;
 use std::time::Duration;
 
-use sync_core::limits::PUSH_MAX_BYTES;
+use sync_core::limits::{PUSH_MAX_BYTES, REQUEST_TIMEOUT};
 use sync_http::connections::ConnectionLimits;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{sleep, timeout};
 
-use crate::{Client, Server, hello, post, pull, push};
+use crate::{Client, Server, elapse, hello, post, pull, push};
 
 #[tokio::test]
 async fn an_address_of_two_thousand_slow_refused_bodies_keeps_sixteen_and_no_one_else_waits() {
@@ -104,8 +104,18 @@ async fn one_client_whose_answers_are_made_side_by_side_leaves_the_others_their_
 #[tokio::test]
 async fn one_client_has_half_the_engines_turns_and_waits_for_them_in_its_order_without_a_place() {
     let mut server = Server::start_on(4, ConnectionLimits::new()).await;
+
+    // Its two turns run side by side, so each is seen to begin before the next is sent.
     let mut johns = Vec::new();
-    for length in ["10", "20", "30", "40", "50"] {
+    let mut began = Vec::new();
+    for length in ["10", "20"] {
+        let mut client = server.connect().await;
+        client.send(&pull("John-Doe", &format!("wait, {length}"))).await;
+        johns.push(client);
+        began.push(server.began.recv().await.unwrap());
+    }
+
+    for length in ["30", "40", "50"] {
         let mut client = server.connect().await;
         client.send(&pull("John-Doe", &format!("wait, {length}"))).await;
         johns.push(client);
@@ -115,16 +125,23 @@ async fn one_client_has_half_the_engines_turns_and_waits_for_them_in_its_order_w
     let jane = timeout(Duration::from_secs(5), server.ask(&push("Jane-Doe", "[]"))).await;
     assert_eq!(jane.as_deref(), Ok(r#"200 {"received":2}"#));
 
+    // The request whose client left ends, and with it its wait, before any turn is given back.
     drop(johns.remove(2));
-    sleep(Duration::from_millis(50)).await;
-    let mut began = Vec::new();
-    while let Ok(told) = timeout(Duration::from_millis(200), server.began.recv()).await {
-        began.push(told.unwrap());
-        if began.len() > 1 {
-            server.let_go.add_permits(1);
-        }
+    let ended = server.logged(2).await;
+
+    // Each turn given back goes to the next that still waits, so the one whose client left is passed over.
+    for _ in 0..2 {
+        server.let_go.add_permits(1);
+        began.push(server.began.recv().await.unwrap());
     }
 
+    assert_eq!(
+        ended,
+        [
+            "INFO a sync request ended operation=push outcome=ok status=200 addressed=true received=2 sent=14",
+            "INFO a sync request ended operation=pull outcome=unanswered addressed=true received=8 sent=0",
+        ]
+    );
     assert_eq!(
         began,
         [
@@ -138,17 +155,16 @@ async fn one_client_has_half_the_engines_turns_and_waits_for_them_in_its_order_w
 
 #[tokio::test]
 async fn an_answer_no_one_takes_is_held_until_its_deadline_and_then_given_back() {
-    let limits = ConnectionLimits::new().with_exchange(Duration::from_secs(3));
-    let server = Server::start(limits).await;
+    let server = Server::start(ConnectionLimits::new()).await;
     let short = pull("John-Doe", "5");
 
     let mut unread = server.connect().await;
     unread.send(&pull("John-Doe", "71000000")).await;
-    unread.stream.readable().await.unwrap();
+    unread.stream.peek(&mut [0; 1]).await.unwrap();
     let meanwhile = server.ask(&short).await;
     let others = server.ask(&pull("Jane-Doe", "5")).await;
 
-    server.logged(3).await;
+    elapse(REQUEST_TIMEOUT).await;
     let afterwards = server.ask(&short).await;
 
     assert_eq!(
@@ -278,21 +294,28 @@ async fn a_client_the_edge_names_no_address_for_takes_its_peers_share() {
 // connection's buffer, so the next request begins while none of that answer has to have left.
 #[tokio::test]
 async fn a_second_exchange_begins_before_the_first_answer_has_left_and_puts_nothing_off() {
-    let limits = ConnectionLimits::new().with_exchange(Duration::from_secs(3));
-    let server = Server::start(limits).await;
+    let server = Server::start(ConnectionLimits::new()).await;
     let first = "GET /v1/sync/hello HTTP/1.1\r\nHost: localhost\r\nSync-Schema: 6\r\nX-Length: 30000000\r\n\
                  CF-Connecting-IP: 192.0.2.10\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n";
 
     let mut unread = server.connect().await;
-    let began = Instant::now();
     unread.send(first).await;
-    unread.stream.readable().await.unwrap();
-    sleep(Duration::from_secs(2)).await;
-    unread.send(&hello("")).await;
-    server.logged(1).await;
+    unread.stream.peek(&mut [0; 1]).await.unwrap();
 
-    let ended = began.elapsed();
-    assert!(ended < Duration::from_secs(4), "it ended after {ended:?}");
+    // The second begins forty seconds into the first, whose own deadline, a minute in, still ends the connection.
+    elapse(Duration::from_secs(40)).await;
+    unread.send(&hello("")).await;
+    elapse(Duration::from_secs(30)).await;
+
+    // How much had left is not asked: a connection cut at its deadline may lose what was still on its way.
+    let lines = server.log.lines();
+    let ended: Vec<&str> = lines.iter().map(|line| line.split_once(" sent=").unwrap().0).collect();
+    assert_eq!(
+        ended,
+        [
+            "INFO a sync request ended operation=hello outcome=untaken status=200 addressed=true received=0"
+        ]
+    );
 }
 
 #[tokio::test]

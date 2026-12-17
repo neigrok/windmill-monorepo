@@ -3,7 +3,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use sync_core::id::{AccountId, ProductName};
 use sync_core::json::Json;
-use sync_core::limits::{ENGINE_QUEUE, LIVE_FRAME_BYTES};
+use sync_core::limits::{ENGINE_QUEUE, LIVE_FRAME_BYTES, LIVE_PING, LIVE_SILENCE};
 use sync_core::number::Number;
 use sync_core::seq::Seq;
 use sync_http::connections::ConnectionLimits;
@@ -20,7 +20,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
-use crate::{Server, push, upgrade};
+use crate::{Server, elapse, push, upgrade};
 
 // The code of the close frame a socket ends with, read past every text before it, or none where its
 // connection ends without one. Its client leaves at once.
@@ -214,8 +214,7 @@ async fn a_stop_closes_a_socket_held_in_its_sub_with_1001_inside_the_stop() {
 
 #[tokio::test]
 async fn hostile_clients_leave_no_socket_or_task_behind_and_each_is_closed_as_its_fault_says() {
-    let live = LiveLimits::new().with_silence(Duration::from_millis(300));
-    let server = Server::start_live(1, ConnectionLimits::new(), live).await;
+    let server = Server::start(ConnectionLimits::new()).await;
     let at_start = server.running();
     let john = [("Authorization", "Bearer John-Doe")];
     let mut ended = Vec::new();
@@ -235,6 +234,7 @@ async fn hostile_clients_leave_no_socket_or_task_behind_and_each_is_closed_as_it
 
     let mut socket = server.open_live("192.0.2.10", &john).await;
     socket.get_mut().write_all(&[0x81, 0xfe, 0x01]).await.unwrap();
+    elapse(LIVE_SILENCE).await;
     let code = close_code(socket).await;
     ended.push((
         "half a frame, then nothing",
@@ -388,17 +388,21 @@ async fn hostile_clients_leave_no_socket_or_task_behind_and_each_is_closed_as_it
 #[tokio::test]
 async fn a_socket_kept_alive_by_protocol_pings_alone_outlives_its_silence_and_goes_silent_once_they_stop()
  {
-    let live = LiveLimits::new().with_silence(Duration::from_millis(400));
-    let server = Server::start_live(1, ConnectionLimits::new(), live).await;
+    let server = Server::start(ConnectionLimits::new()).await;
     let mut socket = server.open_live("192.0.2.10", &[("Authorization", "Bearer John-Doe")]).await;
 
+    // A ping's pong comes back once the ping is read, so none is on its way while time passes.
+    let mut ponged = Vec::new();
     for _ in 0..8 {
+        elapse(LIVE_PING).await;
         socket.send(Message::Ping("John Doe".into())).await.unwrap();
-        sleep(Duration::from_millis(100)).await;
+        ponged.push(socket.next().await.unwrap().unwrap());
     }
     let pinged = server.running().0;
+    elapse(LIVE_SILENCE).await;
     let code = close_code(socket).await;
 
+    assert_eq!(ponged, vec![Message::Pong("John Doe".into()); 8]);
     assert_eq!(pinged, 1);
     assert_eq!(code, Some(1001));
     assert_eq!(*server.hub.metrics().closes(), [("silent", 1)].into());
