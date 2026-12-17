@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
+
 use sync_core::clock::EpochMs;
+use sync_core::digest::Digest;
 use sync_core::id::AccountId;
 use sync_core::jcs::ObjectWriter;
-use sync_core::json::Json;
-use sync_memory::errors::StateError;
+use sync_core::json::{Json, Object};
+use sync_core::row::Row;
+use sync_memory::errors::{StateError, StateFault};
 use sync_memory::session_replicas::MemorySessionReplicas;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::memory::MemoryProbeTables;
@@ -19,6 +23,7 @@ use sync_server::ports::store::Store;
 use crate::families::corpus_engine::CorpusEngine;
 use crate::families::cut_store::Cuts;
 use crate::families::live::LiveDevice;
+use crate::families::requests::CallVector;
 use crate::families::sent::SentRequest;
 use crate::stores::CorpusStore;
 
@@ -38,10 +43,16 @@ where
         Ok(Self { started, version })
     }
 
-    // The state its requests left, as the corpus writes one.
+    // The state its requests left, as the corpus writes one, once it has seeded its store again.
     pub async fn state(&self) -> Result<Json, StateError> {
         let clock = self.started.engine().clock().current();
         self.started.state(clock).await?.to_json()
+    }
+
+    // The state its requests left, as the corpus writes one, read alone.
+    pub async fn read_state(&self) -> Result<Json, StateError> {
+        let clock = self.started.engine().clock().current();
+        self.started.read_state(clock).await?.to_json()
     }
 
     // Each push is a session of its own, which has brought no replica yet.
@@ -58,7 +69,7 @@ where
 
         self.started.wall().set(sent.server_now());
         let headers = sent.headers();
-        let received = Received::new(Some(&self.version), &headers, sent.body());
+        let received = Received::new(Some(sent.schema(&self.version)), &headers, sent.body());
         let pushed = engine.store().run(cuts, push.run(&received, sent.server_now())).await;
 
         SentRequest::response(pushed.ok_or("a push crashed, which no push of the corpus does")?)
@@ -76,9 +87,42 @@ where
 
         self.started.wall().set(sent.server_now());
         let headers = sent.headers();
-        let received = Received::new(Some(&self.version), &headers, sent.body());
+        let received = Received::new(Some(sent.schema(&self.version)), &headers, sent.body());
 
         SentRequest::response(pull.run(&received, sent.server_now()).await)
+    }
+
+    pub async fn call(&self, call: CallVector<'_>) -> Json {
+        call.run(&self.started).await
+    }
+
+    // Each scope's digest as its head keeps it and as the rows it holds sum: `{head, rows}` by key.
+    pub async fn digests(&self) -> Result<Json, StateError> {
+        let state = self.read_state().await?;
+        let registry = self.started.engine().binding().registry();
+        let scopes = state.get("scopes").and_then(Json::as_object).map(Object::members);
+        let held = state.get("rows");
+
+        let mut digests = BTreeMap::new();
+        for (key, scope) in scopes.unwrap_or_default() {
+            let rows = held.and_then(|held| held.get(key)).and_then(Json::as_array);
+            let rows = rows.unwrap_or_default().iter().map(|row| Row::decode(registry, row));
+            let rows = rows.collect::<Result<Vec<Row>, _>>().map_err(|error| {
+                StateError::new(&format!("rows.{key}"), StateFault::Record(error))
+            })?;
+            let summed = rows
+                .iter()
+                .filter_map(|row| row.page_form().hash())
+                .fold(Digest::ZERO, Digest::add_hash);
+
+            let head = scope.get("digest").cloned().unwrap_or(Json::Null);
+            let sums = BTreeMap::from([
+                (Box::from("head"), head),
+                (Box::from("rows"), Json::String(summed.to_string().into())),
+            ]);
+            digests.insert(key.clone(), Json::Object(Object::new(sums)));
+        }
+        Ok(Json::Object(Object::new(digests)))
     }
 
     pub async fn hello(&self, sent: &SentRequest<'_>) -> Result<Json, &'static str> {
@@ -86,7 +130,7 @@ where
         let hello = Hello::new(self.started.engine().store(), &credentials);
 
         let headers = sent.headers();
-        let received = Received::new(Some(&self.version), &headers, sent.body());
+        let received = Received::new(Some(sent.schema(&self.version)), &headers, sent.body());
 
         SentRequest::response(hello.run(&received, sent.server_now()).await)
     }

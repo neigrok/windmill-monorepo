@@ -96,4 +96,24 @@ mod tests {
 
         assert_eq!((merged.text(), merged.conflict()), (head.as_str(), false));
     }
+
+    #[test]
+    fn a_write_from_an_empty_base_keeps_whichever_text_extends_the_other() {
+        let stored = Text::new("Big task", Seq::new(7).unwrap(), false);
+        let longer = TextWrite::new("Big task list", TextBase::Text("".into()));
+        let shorter = TextWrite::new("Big", TextBase::Text("".into()));
+
+        let merged = [&longer, &shorter].map(|write| {
+            let merged = MergedText::new(&stored, write, None).unwrap();
+            (merged.text().to_string(), merged.conflict())
+        });
+
+        assert_eq!(
+            merged,
+            [
+                ("Big task list".to_string(), false),
+                ("Big task".to_string(), false),
+            ]
+        );
+    }
 }

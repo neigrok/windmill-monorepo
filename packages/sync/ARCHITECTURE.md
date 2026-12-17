@@ -480,7 +480,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   the state held, and say how many statements were sent. `InMemory` is the memory store; `postgres` holds
   `InPostgres`, one database emptied for each state, whose engine runs on one connection through a
   `relay` while the seeding and the dump go past it. It seeds each dump again and compares every column
-  of every table its catalog names with what the engine left. `Relay` reads the protocol between the two: it counts
+  of every table its catalog names with what the engine left, but a scope's clock floor: it keeps the
+  server stamps of rows overwritten since, which no dump holds, so it only has to stay at or above the
+  server stamps the scope's rows hold. `Relay` reads the protocol between the two: it counts
   statements and trips, and breaks the k-th statement as told (`Break`), failing it with an SQLSTATE,
   ending its session, or running it and losing its answer. `budgets` reads and writes `budgets.json`.
   The corpus README's role table is input: client holds exactly the client-role files, and the other
@@ -521,6 +523,25 @@ links it yet: the C++ server in `backend/platform` serves every product.
   The `corpus` tests hold every file to its standing, serve the served ones over both stores, count what
   PostgreSQL is sent against `budgets.json`, break each statement of an admission and of a call in turn,
   and damage each text a row stores before every reader of it.
+  `differential` runs the JS reference server and a `ProbeServer` side by side over the same steps. The
+  reference runs as a Node process, `api-contract/sync/reference/server/oracle.js`, that reads one JSON
+  line per request on stdin, `seed`, `push`, `call`, `pull`, `hello`, `dump` or `digests`, and answers each
+  with one line on stdout, `{op, error}` where it fails. `step` holds `Step`, a line of that protocol, and
+  `Served`, who sends it and when; `server` holds `DifferentialServer`, which `ReferenceServer`
+  (`reference`) and `RustServer` (`rust_server`, over a `CorpusStore`) answer through. `generator` draws a
+  seed's steps from a SplitMix64 `Draws` over what the reference holds (`held`): three replicas of two
+  accounts push creates, edits, kills, revivals, keyed puts, tree, overlay and text writes, guards,
+  commands and run deaths, over ids both accounts share, with stamps stale, skewed or broken, values their
+  domain refuses, gaps, forks, foreign replicas, mismatched accounts and unresolved credentials; the
+  server calls with and without a request id; pulls start from a cursor, from none or from a broken one;
+  hellos; and pushes and calls go again. An intent that may mint comes last in its push. `run`'s
+  `Differential` sends each step to both, then a dump and the digests, and compares every answer by
+  JCS, a dump's clock on its own. The two clocks are equal after every step: the oracle's state shares
+  one clock across every copy an admission works on, so a refused admission's ticks stay in it as they
+  stay in the Rust engine's. The first step answered otherwise ends the run as a `Disagreement`: the
+  seed, the step, what was compared, every line sent up to it, each a line of the protocol, and both
+  answers. The corpus test `differential` runs a fixed list of seeds over the memory store and over
+  PostgreSQL, and plants a clock one tick on to show it is caught.
   The `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
   memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
   every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep
@@ -549,7 +570,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, and `budgets.json` |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, and the `differential` run against the reference |
 
 ## Dependency rule
 
@@ -614,4 +635,22 @@ diff:
 ```sh
 SYNC_WRITE_BUDGETS=1 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
   cargo test --locked -p sync_conformance --test corpus budget
+```
+
+The differential run needs `node` on the path, the version `.github/workflows/sync.yml` sets up.
+
+Mutants of `sync_core` and of `sync_server`'s admission are not run in CI: there are over two thousand
+and they take hours. The crates' tests read the probe registry from `../api-contract`, so the mutants' copies
+go beside `packages/sync`, where that path still reaches it. Cargo names a workspace crate's build by its path
+inside the workspace, so every copy builds to the same file: two jobs sharing a target directory test each
+other's mutants. One job to a target directory, `sync_core`'s mutants judged by its own tests and admission's by
+the corpus. cargo-mutants runs its baseline over the mutated crate's tests alone, where no `corpus` target is,
+so admission's run skips it and states its timeout:
+
+```sh
+TMPDIR="$PWD/.." CARGO_TARGET_DIR=<a target directory of their own> \
+  cargo mutants -j 1 -f 'crates/core/src/**'
+TMPDIR="$PWD/.." CARGO_TARGET_DIR=<another> \
+  cargo mutants -j 1 -f 'crates/server/src/admission/**' \
+  --test-workspace=true --baseline=skip -t 300 -- --test corpus
 ```

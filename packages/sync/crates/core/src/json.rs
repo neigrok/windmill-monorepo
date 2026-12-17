@@ -134,6 +134,43 @@ impl Object {
     }
 }
 
+// A JSON object built member by member, in any order.
+#[derive(Debug, Default)]
+pub struct ObjectBuilder {
+    members: BTreeMap<Box<str>, Json>,
+}
+
+impl ObjectBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn json(mut self, name: &str, value: Json) -> Self {
+        self.members.insert(name.into(), value);
+        self
+    }
+
+    pub fn str(self, name: &str, text: &str) -> Self {
+        self.json(name, Json::String(text.into()))
+    }
+
+    pub fn count(self, name: &str, count: u64) -> Self {
+        self.json(name, Json::Number(Number::count(count)))
+    }
+
+    pub fn bool(self, name: &str, value: bool) -> Self {
+        self.json(name, Json::Bool(value))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.members.is_empty()
+    }
+
+    pub fn object(self) -> Json {
+        Json::Object(Object::new(self.members))
+    }
+}
+
 struct Reader<'a> {
     text: &'a str,
     at: usize,
@@ -505,6 +542,55 @@ mod tests {
                 Err(JsonError::TrailingText { at: 2 }),
             ]
         );
+    }
+
+    #[test]
+    fn every_literal_and_escape_reads_as_its_value_and_a_cut_literal_is_no_value() {
+        let read = Json::parse(br#"[true, false, null, "\" \\ \/ \b \f \n \r \t \u00e9"]"#);
+        let cut = ["[tru]", "[fals]", "[nul]"].map(|text| Json::parse(text.as_bytes()));
+
+        assert_eq!(
+            read,
+            Ok(Json::Array(
+                [
+                    Json::Bool(true),
+                    Json::Bool(false),
+                    Json::Null,
+                    Json::String("\" \\ / \u{8} \u{c} \n \r \t \u{e9}".into()),
+                ]
+                .into()
+            ))
+        );
+        assert_eq!(
+            cut,
+            [
+                Err(JsonError::Expected {
+                    at: 1,
+                    what: "a value"
+                }),
+                Err(JsonError::Expected {
+                    at: 1,
+                    what: "a value"
+                }),
+                Err(JsonError::Expected {
+                    at: 1,
+                    what: "a value"
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_nul_is_found_in_a_string_or_a_member_name_at_any_depth() {
+        let texts = [
+            r#"{"a": [1, {"b": "x\u0000"}]}"#,
+            r#"[{"\u0000": 1}]"#,
+            r#"{"a": [null, true, 1, "x"]}"#,
+        ];
+
+        let held = texts.map(|text| Json::parse(text.as_bytes()).unwrap().holds_nul());
+
+        assert_eq!(held, [true, true, false]);
     }
 
     #[test]

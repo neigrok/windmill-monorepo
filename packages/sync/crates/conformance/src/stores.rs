@@ -20,8 +20,16 @@ pub trait CorpusStore<P: ProductSection> {
         state: ServerState<P>,
     ) -> impl Future<Output = Result<Self::Store, StoreFault>> + Send;
 
-    // Everything the store holds, beside the clock of the engine over it.
+    // Everything the store holds, beside the clock of the engine over it, once its dump has seeded the store
+    // again and the store holds the same.
     fn state(
+        &self,
+        store: &Self::Store,
+        clock: ServerClock,
+    ) -> impl Future<Output = Result<ServerState<P>, StateError>> + Send;
+
+    // Everything the store holds, beside the clock of the engine over it, read alone: nothing is written.
+    fn read_state(
         &self,
         store: &Self::Store,
         clock: ServerClock,
@@ -48,6 +56,14 @@ impl<P: ProductSection> CorpusStore<P> for InMemory {
     ) -> Result<ServerState<P>, StateError> {
         let held = MemoryStore::new(Arc::clone(store.registry()), store.snapshot()?);
         Ok(ServerState::new(held, clock))
+    }
+
+    async fn read_state(
+        &self,
+        store: &MemoryStore<P>,
+        clock: ServerClock,
+    ) -> Result<ServerState<P>, StateError> {
+        self.state(store, clock).await
     }
 
     async fn take_statements(&self) -> Result<usize, CorpusError> {

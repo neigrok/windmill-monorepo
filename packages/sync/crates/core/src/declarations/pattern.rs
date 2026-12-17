@@ -640,6 +640,7 @@ mod tests {
         let date = Pattern::new("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").unwrap();
         let slug = Pattern::new("^[a-z][a-z0-9]*(-[a-z0-9]+)*$").unwrap();
         let choice = Pattern::new("^(?:ab|a)(c|)\\.?$").unwrap();
+        let escaped = Pattern::new("^[\\.\\-]$").unwrap();
 
         let matched = [
             id.matches("abcd_-12"),
@@ -653,12 +654,16 @@ mod tests {
             choice.matches("abc."),
             choice.matches("a"),
             choice.matches("b"),
+            escaped.matches("."),
+            escaped.matches("-"),
+            escaped.matches("\\"),
         ];
 
         assert_eq!(
             matched,
             [
-                true, false, false, false, true, false, true, false, true, true, false
+                true, false, false, false, true, false, true, false, true, true, false, true, true,
+                false
             ]
         );
     }
@@ -697,6 +702,7 @@ mod tests {
             "^()*$",
             "^a{65535}$",
             "^[a-b-]$",
+            "^[a-a]$",
         ]
         .map(|source| Pattern::new(source).is_ok());
 
@@ -737,19 +743,26 @@ mod tests {
                 Some(PatternFault::UnclosedClass(0)),
             ]
         );
-        assert_eq!(admitted, [true; 7]);
+        assert_eq!(admitted, [true; 8]);
     }
 
     #[test]
     fn a_pattern_beyond_the_step_bound_is_refused_before_it_is_built() {
-        let refused = Pattern::new("^(a{65535}){65535}$").err().map(|error| error.fault());
+        let refused = ["^(a{65535}){65535}$", "^(a|b|c|d){65535}$"]
+            .map(|source| Pattern::new(source).err().map(|error| error.fault()));
 
         assert_eq!(
             refused,
-            Some(PatternFault::TooLarge {
-                steps: 4_294_836_226,
-                max_steps: 262_144
-            })
+            [
+                Some(PatternFault::TooLarge {
+                    steps: 4_294_836_226,
+                    max_steps: 262_144
+                }),
+                Some(PatternFault::TooLarge {
+                    steps: 655_351,
+                    max_steps: 262_144
+                }),
+            ]
         );
     }
 
@@ -758,6 +771,7 @@ mod tests {
         let unbounded = Pattern::new("^x_[a-z]+$").unwrap();
         let bounded = Pattern::new("^x_[a-z]{1,16}$").unwrap();
         let even = Pattern::new("^(aa)+$").unwrap();
+        let thirds = Pattern::new("^(aaa)+$").unwrap();
 
         let runs = [
             (&unbounded, "x_", 1_000_000_000),
@@ -765,6 +779,9 @@ mod tests {
             (&bounded, "x_", 17),
             (&even, "", 10),
             (&even, "", 11),
+            (&thirds, "", 12),
+            (&thirds, "", 13),
+            (&thirds, "", 18),
         ];
         let answers = runs.map(|(pattern, prefix, times)| {
             let mut matcher = Matcher::new(pattern);
@@ -773,6 +790,6 @@ mod tests {
             matcher.accepts()
         });
 
-        assert_eq!(answers, [true, true, false, true, false]);
+        assert_eq!(answers, [true, true, false, true, false, true, false, true]);
     }
 }

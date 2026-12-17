@@ -185,10 +185,6 @@ impl<'a> FieldNames<'a> {
         Ok(Self { ids })
     }
 
-    pub fn length(&self) -> usize {
-        self.ids.len()
-    }
-
     pub fn contains(&self, name: &str) -> bool {
         self.ids.contains_key(name)
     }
@@ -214,19 +210,84 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_grammar_admits_only_the_names_it_spells_and_a_refusal_quotes_it() {
+        let candidates = [
+            "mini",
+            "p7",
+            "moveCard",
+            "probe-2",
+            "a--b",
+            "-a",
+            "7-up",
+            "Probe",
+            "probe.moveCard",
+            "probe.Move",
+            "",
+        ];
+        let grammars = [
+            Name::Registry,
+            Name::Product,
+            Name::Member,
+            Name::Command,
+            Name::Code,
+            Name::Fallback,
+            Name::Text,
+        ];
+
+        let admitted = grammars.map(|grammar| {
+            candidates
+                .iter()
+                .copied()
+                .filter(|candidate| grammar.admits(candidate))
+                .collect::<Vec<_>>()
+        });
+        let refusal = Name::Code.refusal("Probe").to_string();
+
+        assert_eq!(
+            admitted,
+            [
+                vec!["mini", "p7", "probe-2", "a--b"],
+                vec!["mini", "p7"],
+                vec!["mini", "p7", "moveCard"],
+                vec!["probe.moveCard"],
+                vec!["mini", "p7", "probe-2"],
+                vec!["mini", "p7", "probe-2", "7-up"],
+                candidates.to_vec(),
+            ]
+        );
+        assert_eq!(
+            refusal,
+            r#""Probe" does not match ^[a-z][a-z0-9]*(-[a-z0-9]+)*$"#
+        );
+    }
+
+    #[test]
     fn names_past_an_ids_range_are_refused_naming_the_range() {
-        let product_names: Vec<String> = (0..=65_536).map(|rank| format!("p{rank}")).collect();
-        let products: BTreeMap<&str, &Json> =
-            product_names.iter().map(|name| (name.as_str(), &Json::Null)).collect();
-        let types = BTreeMap::from([("card", &Json::Null)]);
+        let names: Vec<String> = (0..=65_536).map(|rank| format!("n{rank}")).collect();
+        let past_range: BTreeMap<&str, &Json> =
+            names.iter().map(|name| (name.as_str(), &Json::Null)).collect();
+        let one = BTreeMap::from([("card", &Json::Null)]);
 
-        let refused = Names::new(&products, &types, &BTreeMap::new()).err();
+        let refusals = [
+            Names::new(&past_range, &one, &one).err(),
+            Names::new(&one, &past_range, &one).err(),
+            Names::new(&one, &one, &past_range).err(),
+            FieldNames::new(&past_range, 0, "types.card").err(),
+        ];
 
-        let violation = Violation::TooMany {
-            what: "products",
+        let too_many = |what| Violation::TooMany {
+            what,
             length: 65_537,
             most: 65_536,
         };
-        assert_eq!(refused, Some(RegistryError::new("products", violation)));
+        assert_eq!(
+            refusals,
+            [
+                Some(RegistryError::new("products", too_many("products"))),
+                Some(RegistryError::new("types", too_many("types"))),
+                Some(RegistryError::new("commands", too_many("commands"))),
+                Some(RegistryError::new("types.card", too_many("fields"))),
+            ]
+        );
     }
 }

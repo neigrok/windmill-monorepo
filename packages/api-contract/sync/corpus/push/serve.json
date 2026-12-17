@@ -305,6 +305,347 @@
     }
   },
   {
+    "name": "an intent's change frame lists the rows it wrote by type, then id, whatever order its deltas take",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "card": 1
+            },
+            "digest": "c5f75ee2d183e6b9c0c7fdc9cc53f293143285305bf005394272eb42c89fa20f"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        }
+      },
+      "account": "A",
+      "request": {
+        "replica": "rp_0000000000000000000000000000000a",
+        "account": "A",
+        "ackThrough": 0,
+        "intents": [
+          {
+            "n": 1,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "fact",
+                "id": "2027-01-02",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "at": [
+                    600,
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "value": [
+                    2,
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              },
+              {
+                "t": "card",
+                "id": "card0002",
+                "born": "2000:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Two",
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              },
+              {
+                "t": "fact",
+                "id": "2027-01-01",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "at": [
+                    600,
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "value": [
+                    1,
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g1"
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 1000000,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 1,
+          "results": [
+            {
+              "n": 1,
+              "s": "ok",
+              "seq": 2
+            }
+          ]
+        }
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "card": 2
+            },
+            "digest": "23c01726c678b0d14a9ccf0a72a07388b81e02e7eab558cc2e138bc2c4e212bf"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            },
+            {
+              "t": "card",
+              "id": "card0002",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Two",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "fact",
+              "id": "2027-01-01",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "at": [
+                  600,
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "value": [
+                  1,
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "fact",
+              "id": "2027-01-02",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "at": [
+                  600,
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "value": [
+                  2,
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            }
+          ]
+        },
+        "replicas": {
+          "rp_0000000000000000000000000000000a": {
+            "account": "A",
+            "lastN": 1
+          }
+        },
+        "results": {
+          "rp_0000000000000000000000000000000a": [
+            {
+              "n": 1,
+              "digest": "d074f9f3d6777b56ed8b329beb96eeec960b2c5b2365a2ad9cc3a3a744c2158c",
+              "result": {
+                "s": "ok",
+                "seq": 2
+              },
+              "faults": 0
+            }
+          ]
+        }
+      },
+      "frames": [
+        {
+          "key": "acct:A/probe",
+          "frame": {
+            "op": "change",
+            "scope": "self/probe",
+            "epoch": "ep-1",
+            "seq": 2,
+            "digest": "23c01726c678b0d14a9ccf0a72a07388b81e02e7eab558cc2e138bc2c4e212bf",
+            "rows": [
+              {
+                "t": "card",
+                "id": "card0002",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "born": "2000:0:r_aaaaaaaaaaaa",
+                "f": {
+                  "title": [
+                    "Two",
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                },
+                "seq": 2,
+                "rc": 1000000,
+                "ru": 1000000
+              },
+              {
+                "t": "fact",
+                "id": "2027-01-01",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "at": [
+                    600,
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "value": [
+                    1,
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                },
+                "seq": 2,
+                "rc": 1000000,
+                "ru": 1000000
+              },
+              {
+                "t": "fact",
+                "id": "2027-01-02",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "at": [
+                    600,
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "value": [
+                    2,
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                },
+                "seq": 2,
+                "rc": 1000000,
+                "ru": 1000000
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
     "name": "a resend of admitted n's is answered from sync_results and changes nothing",
     "input": {
       "state": {

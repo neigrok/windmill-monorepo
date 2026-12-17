@@ -83,6 +83,14 @@ function serve() {
     pushed('a fresh replica is bound and its intents are admitted in order, each with a change frame', {
       state: base(), request: request([cardCreate(1, 'card0002', 2000), cardCreate(2, 'card0003', 2001)]),
     }),
+    pushed('an intent\'s change frame lists the rows it wrote by type, then id, whatever order its deltas take', {
+      state: base(),
+      request: request([{ n: 1, scope: 'self/probe', d: [
+        { t: 'fact', id: '2027-01-02', life: ['alive', st(2000)], f: { at: [600, st(2000)], value: [2, st(2000)] } },
+        { t: 'card', id: 'card0002', born: st(2000), life: ['alive', st(2000)], f: { title: ['Two', st(2000)] } },
+        { t: 'fact', id: '2027-01-01', life: ['alive', st(2000)], f: { at: [600, st(2000)], value: [1, st(2000)] } },
+      ], gestureId: 'g1' }]),
+    }),
     pushed('a resend of admitted n\'s is answered from sync_results and changes nothing', {
       state: two, request: request([cardCreate(1, 'card0002', 2000), cardCreate(2, 'card0003', 2001)]),
     }),

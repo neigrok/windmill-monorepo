@@ -410,10 +410,6 @@ impl Bounds {
         self.unit
     }
 
-    pub fn min(&self) -> Option<u64> {
-        self.min
-    }
-
     pub fn max(&self) -> Option<u64> {
         self.max
     }
@@ -528,6 +524,95 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_domain_admits_the_values_inside_it_and_names_the_first_fault_of_one_outside() {
+        let domain = |text: &str| Domain::new(&Json::parse(text.as_bytes()).unwrap(), "d").unwrap();
+        let title = domain(r#"{"type":"string","unit":"chars","min":2,"max":4}"#);
+        let stage = domain(r#"{"type":"string","enum":["draft","done"]}"#);
+        let code = domain(r#"{"type":"string","pattern":"^[a-z]+$"}"#);
+        let weight = domain(r#"{"type":"number","min":0,"max":500,"quantum":0.5,"nullable":true}"#);
+        let reps = domain(r#"{"type":"number","integer":true}"#);
+        let tags = domain(r#"{"type":"array","items":{"type":"string"},"maxItems":2}"#);
+        let note = domain(
+            r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#,
+        );
+        let order = domain(r#"{"type":"fracKey"}"#);
+        let smallest_order = format!("A{}", "0".repeat(26));
+        let widest_order = format!("A{}1", "0".repeat(25));
+
+        let checks = [
+            title.check(&Json::String("ab".into())),
+            title.check(&Json::String("abcd".into())),
+            title.check(&Json::String("a".into())),
+            title.check(&Json::String("abcde".into())),
+            stage.check(&Json::String("done".into())),
+            stage.check(&Json::String("dusk".into())),
+            code.check(&Json::String("oak".into())),
+            code.check(&Json::String("Oak".into())),
+            weight.check(&Json::Null),
+            weight.check(&Json::parse(b"82.5").unwrap()),
+            weight.check(&Json::parse(b"0").unwrap()),
+            weight.check(&Json::parse(b"500").unwrap()),
+            weight.check(&Json::parse(b"82.25").unwrap()),
+            weight.check(&Json::parse(b"-0.5").unwrap()),
+            weight.check(&Json::parse(b"500.5").unwrap()),
+            reps.check(&Json::parse(b"5.5").unwrap()),
+            reps.check(&Json::Null),
+            tags.check(&Json::parse(br#"["oak","ash"]"#).unwrap()),
+            tags.check(&Json::parse(br#"["oak","ash","elm"]"#).unwrap()),
+            tags.check(&Json::parse(br#"["oak",1]"#).unwrap()),
+            note.check(&Json::parse(br#"{"text":"Big task"}"#).unwrap()),
+            note.check(&Json::parse(br#"{}"#).unwrap()),
+            note.check(&Json::parse(br#"{"text":"Big task","owner":"John Doe"}"#).unwrap()),
+            order.check(&Json::String("a0V".into())),
+            order.check(&Json::String("Y00".into())),
+            order.check(&Json::String("a0".into())),
+            order.check(&Json::String("Zz".into())),
+            order.check(&Json::String(widest_order.as_str().into())),
+            order.check(&Json::String(smallest_order.as_str().into())),
+            order.check(&Json::String("a0V0".into())),
+            order.check(&Json::String("a".into())),
+        ];
+
+        let checks = checks.map(|check| check.map_err(|error| error.to_string()));
+        assert_eq!(
+            checks,
+            [
+                Ok(()),
+                Ok(()),
+                Err("1 chars is shorter than 2".to_string()),
+                Err("5 chars is longer than 4".to_string()),
+                Ok(()),
+                Err(r#""dusk" is not one of the domain's values"#.to_string()),
+                Ok(()),
+                Err("does not match ^[a-z]+$".to_string()),
+                Ok(()),
+                Ok(()),
+                Ok(()),
+                Ok(()),
+                Err("82.25 is off the quantum 0.5".to_string()),
+                Err("-0.5 is below 0".to_string()),
+                Err("500.5 is above 500".to_string()),
+                Err("5.5 is not a safe integer".to_string()),
+                Err("null is outside the domain".to_string()),
+                Ok(()),
+                Err("3 items, more than 2".to_string()),
+                Err("1: a number, not a string".to_string()),
+                Ok(()),
+                Err("missing property text".to_string()),
+                Err(r#"unknown property "owner""#.to_string()),
+                Ok(()),
+                Ok(()),
+                Ok(()),
+                Ok(()),
+                Ok(()),
+                Err(format!("{smallest_order:?} is not an order key")),
+                Err(r#""a0V0" is not an order key"#.to_string()),
+                Err(r#""a" is not an order key"#.to_string()),
+            ]
+        );
+    }
+
+    #[test]
     fn a_quantum_rounds_half_away_from_zero_and_keeps_values_already_on_its_decimal_step() {
         let cents = Quantum::new(Number::new(0.01).unwrap(), "cents").unwrap();
         let fives = Quantum::new(Number::new(5.0).unwrap(), "fives").unwrap();
@@ -537,12 +622,26 @@ mod tests {
             cents.round(Number::new(2.675).unwrap()),
             cents.round(Number::new(-0.005).unwrap()),
             cents.round(Number::new(1e-7).unwrap()),
+            cents.round(Number::new(35_200_000_000_000.2).unwrap()),
             fives.round(Number::new(12.5).unwrap()),
+            fives.round(Number::new(22.0).unwrap()),
             fives.round(Number::new(-12.5).unwrap()),
         ];
         let refused = Quantum::new(Number::new(0.3).unwrap(), "thirds").err();
 
-        assert_eq!(rounded, [0.3, 2.68, -0.01, 0.0, 15.0, -15.0]);
+        assert_eq!(
+            rounded,
+            [
+                0.3,
+                2.68,
+                -0.01,
+                0.0,
+                35_200_000_000_000.2,
+                15.0,
+                20.0,
+                -15.0
+            ]
+        );
         assert_eq!(
             refused,
             Some(RegistryError::new("thirds", Violation::Quantum(0.3)))

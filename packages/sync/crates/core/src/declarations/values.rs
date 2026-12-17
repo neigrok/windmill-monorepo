@@ -243,7 +243,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_typed_leaf_holds_a_string_id_even_where_its_key_leads_to_a_tuple() {
+    fn a_typed_leaf_holds_a_string_id_and_no_null_even_where_its_key_leads_to_a_tuple() {
         let document = Json::parse(
             br#"{
                 "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
@@ -269,12 +269,96 @@ mod tests {
         let data = holder.field("data").unwrap();
 
         let tuple = Json::parse(br#"["c1", "c2"]"#).unwrap();
+        let off_pattern = Json::parse(br#"["c1", "x9"]"#).unwrap();
         let held = Json::parse(br#"{"p": ["c1", "c2"]}"#).unwrap();
+        let null = Json::parse(br#"{"p": null}"#).unwrap();
 
         assert_eq!(registry.check_id(wrap, &tuple), Ok(()));
         assert_eq!(
+            registry.check_id(wrap, &off_pattern),
+            Err(ValueError::new(ValueFault::OffPattern("^c[0-9]$".into())).within("right"))
+        );
+        assert_eq!(
             registry.check_field_value(data, &held),
             Err(ValueError::new(ValueFault::NotAStringId("an array")).within("p"))
+        );
+        assert_eq!(
+            registry.check_field_value(data, &null),
+            Err(ValueError::new(ValueFault::Null).within("p"))
+        );
+    }
+
+    #[test]
+    fn a_step_names_its_tree_only_through_the_leaf_its_tree_from_names() {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "board", "scope": "product:p", "identity": "minted", "idSpace": "global",
+                     "idPattern": "^b_[0-9a-f]{8}$", "mint": {"prefix": "b_", "alphabet": "0123456789abcdef", "length": 8},
+                     "life": true, "revivable": false, "deadRows": "keep", "governs": "tree", "origins": ["replica"],
+                     "fields": {"route": {"kind": "lww", "writer": "client", "domain": {"type": "json"},
+                                          "refPaths": [
+                                              {"path": ["from"], "type": "board", "scope": {"kind": "fixed", "value": "self/p"}},
+                                              {"path": ["tree"], "type": "board", "scope": {"kind": "fixed", "value": "self/p"}},
+                                              {"path": ["step"], "type": "node", "scope": {"kind": "treeFrom", "path": ["tree"]}}
+                                          ]}}},
+                    {"type": "node", "scope": "tree", "identity": "derived", "idSpace": "scope",
+                     "idDomain": {"type": "string", "unit": "chars", "min": 1, "max": 8}, "derive": {"fallback": "node"},
+                     "mint": {"prefix": "", "alphabet": "ab", "length": 4}, "life": true, "revivable": true,
+                     "deadRows": "keep", "origins": ["replica"], "fields": {}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&document).unwrap();
+        let route = registry.type_decl("board").unwrap().field("route").unwrap();
+
+        let routes = [
+            br#"{"from": "b_00000001", "tree": "b_00000002", "step": "oak"}"#.as_slice(),
+            br#"{"from": "b_00000001", "step": "oak"}"#,
+        ]
+        .map(|value| registry.check_field_value(route, &Json::parse(value).unwrap()));
+
+        assert_eq!(
+            routes,
+            [
+                Ok(()),
+                Err(ValueError::new(ValueFault::NamesNoTree("tree".into())).within("step")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_serial_field_holds_only_a_serial() {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "task", "scope": "product:p", "identity": "keyed", "idPattern": "^t[0-9]$",
+                     "life": false, "origins": ["replica"],
+                     "fields": {"number": {"kind": "serial", "writer": "server", "serialNext": []}}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&document).unwrap();
+        let number = registry.type_decl("task").unwrap().field("number").unwrap();
+
+        let checks = [b"7".as_slice(), b"0", b"\"seven\""]
+            .map(|value| registry.check_field_value(number, &Json::parse(value).unwrap()));
+
+        assert_eq!(
+            checks,
+            [
+                Ok(()),
+                Err(ValueError::new(ValueFault::NotASerial(
+                    Json::parse(b"0").unwrap()
+                ))),
+                Err(ValueError::new(ValueFault::NotASerial(Json::String(
+                    "seven".into()
+                )))),
+            ]
         );
     }
 

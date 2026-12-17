@@ -1,5 +1,6 @@
 pub mod budgets;
 pub mod corpus;
+pub mod differential;
 pub mod errors;
 pub mod families;
 pub mod findings;

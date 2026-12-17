@@ -201,7 +201,7 @@ impl TypeDecl {
         };
         let field_names = FieldNames::new(&field_documents, first_field, &place)?;
         let tree_singleton = scope == ScopeKind::Tree && kind == IdentityKind::Singleton;
-        let mut fields = Vec::with_capacity(field_names.length());
+        let mut fields = Vec::new();
         for (field, field_document) in &field_documents {
             let field_place = format!("{place}.{field}");
             let declared =
@@ -433,10 +433,6 @@ impl TypeDecl {
 
     pub fn cap(&self) -> Option<u64> {
         self.cap
-    }
-
-    pub fn visible_when(&self) -> &[FieldId] {
-        &self.visible_when
     }
 
     pub fn visibility(&self) -> Visibility<'_> {

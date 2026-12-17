@@ -184,21 +184,9 @@ impl<'a> Joined<'a> {
         self.before
     }
 
-    pub fn life(&self) -> Option<&'a Life> {
-        self.life
-    }
-
-    pub fn born(&self) -> Option<&'a Born> {
-        self.born
-    }
-
     pub fn registers(&self) -> impl Iterator<Item = (&FieldDecl, &'a Register)> {
         let registers = self.registers.iter(self.before.type_decl());
         registers.map(|(field, register)| (field, *register))
-    }
-
-    pub fn is_unchanged(&self) -> bool {
-        self.life.is_none() && self.born.is_none() && self.registers.is_empty()
     }
 
     pub fn after(&self) -> Record {
@@ -454,8 +442,6 @@ mod tests {
 
         let changed: Vec<&str> = joined.registers().map(|(field, _)| field.name()).collect();
         assert_eq!(changed, ["owner"]);
-        assert_eq!(joined.life(), None);
-        assert_eq!(joined.born(), None);
         assert_eq!(joined.after().encode().as_str(), after);
     }
 
@@ -505,9 +491,10 @@ mod tests {
 
             let unchanged = Joined::new(&before, &equal).unwrap();
             let changed = Joined::new(&before, &greater).unwrap();
+            let changes = [&unchanged, &changed].map(|joined| joined.registers().count());
             let after = changed.after().encode();
 
-            assert!(unchanged.is_unchanged());
+            assert_eq!(changes, [0, 1]);
             assert_eq!(after.as_str(), record("2"));
         });
 

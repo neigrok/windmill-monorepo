@@ -165,6 +165,7 @@ function sets() {
     admitted('a set in a finished workout is deleted', { state: base(), intent: gym([{ t: 'set', id: 'set00000001', born: s(T + 3), life: ['dead', s(T + 9 * H)] }]) }),
     admitted('a fix that writes completedAt is invalid: only a correction moves a set\'s instant', { state: base(), intent: gym([update('set', 'set00000001', s(T + 3), s(T + 9 * H), { completedAt: T + 700_000 })]) }),
     admitted('a set naming another account\'s movement is refused unknown-exercise', { state: state(open), intent: newSet('session0002', T + 9 * H, 'beltsquat1') }),
+    admitted('a new set naming no movement is refused unknown-exercise', { state: state(open), intent: gym([create('set', 'set00000002', s(T + 9 * H), { sessionId: 'session0002', weightKg: 85, reps: 5, note: '', completedAt: T + 9 * H })]) }),
     admitted('a set naming its account\'s own movement lands', { state: state(open), intent: newSet('session0002', T + 9 * H, 'sledpush01') }),
   ];
 }

@@ -53,6 +53,6 @@
     {"file": "protocol/whole.jsonl", "statements": 213},
     {"file": "pull/hello.json", "statements": 79},
     {"file": "pull/serve.json", "statements": 642},
-    {"file": "push/serve.json", "statements": 439}
+    {"file": "push/serve.json", "statements": 457}
   ]
 }

@@ -67,14 +67,6 @@ impl<'a> Tokens<'a> {
         &self.tokens
     }
 
-    pub fn len(&self) -> usize {
-        self.tokens.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.tokens.is_empty()
-    }
-
     // `self` extends `other` when other's tokens are a prefix of its own.
     pub fn extends(&self, other: &Tokens<'a>) -> bool {
         self.tokens.starts_with(&other.tokens)

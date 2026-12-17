@@ -467,11 +467,14 @@ engine-wide threshold is a version no composition has reached when it is introdu
 - **References** (E-8). A field of kind `lww`, `fww` or `const` without a scalar `ref`, and a command,
   MAY declare `refPaths`: typed leaves `{path, type, scope, nullable?, role?}`. `path` is literal object
   property names, relative to the field's value or to the command's `args`, whose first name is a `json`
-  argument; it holds no array index, wildcard or expression. A leaf holds a string id of `type`, a type
-  whose ids are not tuples, or null when `nullable: true`. `scope` names where the identity lives:
+  argument; it holds no array index, wildcard or expression. A declared leaf holds a string id of
+  `type`, a type whose ids are not tuples, or null when `nullable: true`. `scope` names where the
+  identity lives:
   - `{kind: "origin"}`: where its type lives, seen from the holder's scope: its product scope, or the
     tree or overlay of the holder's own tree; a holder in a product scope names no tree or overlay type
-    so. Every key part, `ref` field and `ref<t>` argument is a leaf of this kind;
+    so. Every key part, `ref` field and `ref<t>` argument names its record so, and a client compiles
+    each as a leaf of this kind, beside one for the record's own id (none for a singleton), which holds
+    that id in whatever shape it takes, a tuple included;
   - `{kind: "fixed", value: "self/<product>"}`: that declared product's scope, which holds `type`;
   - `{kind: "treeFrom", path}`: `tree/<id>`, or the caller's `self/overlay/<id>` for an overlay type,
     where `<id>` is what the leaf at `path` holds: an ordinary leaf of the same declaration (a
@@ -485,11 +488,13 @@ engine-wide threshold is a version no composition has reached when it is introdu
   `string`, `id` or `json` domain; a `json` domain leaves the rest open. A registry that breaks any of
   these is refused as it loads.
 
-  Each implementation compiles every leaf of a registry once, and that one traversal serves admission's
-  checks (§6.1 step 2), the commit's (§7.1 step 4), dependents (§7.7 step 3) and every id map (§7.7 write
-  map). A leaf is found by walking its path from the holder's value: absent, null under a null object on
-  the way (which names nothing), null, a value, or malformed where something other than an object stands
-  where the path continues. Unannotated JSON and text are never read.
+  Admission checks the declared leaves at §6.1 step 2, and a record's id, key parts, `ref` fields and
+  `ref<t>` arguments there as values, by their patterns and domains. A client compiles every leaf of a
+  registry once, those included, and that one traversal serves the commit's checks (§7.1 step 4),
+  dependents (§7.7 step 3) and every id map (§7.7 write map). A leaf is found by walking its path from the
+  holder's value: absent, null under a null object on the way (which names nothing), null, a value, or
+  malformed where something other than an object stands where the path continues. Unannotated JSON and
+  text are never read.
 
 The engine applies:
 - `parent: true` marks the one `ref` field whose target must be alive (§6.1 step 10).
@@ -1155,18 +1160,19 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
      present unless `optional`.
    - At least one delta or a command, and at most one delta per `(type, id)`.
    - `idPattern`, bounds, units, domains and quanta (a number off its quantum, §7.1 step 4), and
-     every integer a safe integer (§9.1), a text base's `rev` included. A text field's `max`
-     applies to its merge result (§6.11 step 3).
+     every integer a safe integer (§9.1), a text base's `rev` included. A scalar `ref` value and a
+     `ref<t>` argument hold an id of their target type, its pattern or domain and so E-2's bounds
+     included. A text field's `max` applies to its merge result (§6.11 step 3).
    - §4.1, and §4.4's serial and server-field rules.
    - A delta of a `wholePut` type carries a life. An alive one carries every client-written lattice
      field of its type, every register at the life's stamp; a dead one carries no field register, so
      a losing delete plants nothing (§2.4).
    - The `<T>` of a `tree/<T>` or `self/overlay/<T>` reference matches the governing type's
      `idPattern`.
-   - Every typed leaf of a field value or of a command's arguments (§2.4 References) that is present
-     holds an id of its type, its pattern or domain and so E-2's bounds included; it is null only where
-     `nullable`, and lies under objects all the way down. A present `treeFrom` leaf's source is present
-     and not null.
+   - Every typed leaf a `refPaths` entry declares on a field value or on a command's arguments (§2.4
+     References) that is present holds an id of its type, its pattern or domain and so E-2's bounds
+     included; it is null only where `nullable`, and lies under objects all the way down. A present
+     `treeFrom` leaf's source is present and not null.
    - No string of the intent, a key or a value at any depth, holds U+0000.
 
    Failure → `invalid`. Then a stamp with `ms > serverNow + MAX_SKEW_MS` in any delta's life, born
@@ -1657,6 +1663,9 @@ subscribed to the scope that still holds read access. Frames of one scope so lea
   When the same intent changes and kills a scope, its authoritative owner receives the final change
   before `gone`. Former readers receive only `not-found`, including when the final change makes
   the tree private. This exception never admits a delayed change from another intent.
+- `rows` holds each row the intent wrote in the scope, as stored, ordered by type name, then by the `jcs`
+  bytes of its id, as a pull page orders rows of one seq (§6.7); never in the order the intent wrote them,
+  nor in any order a registry's numbering of types gives.
 - `rows` is omitted when the `jcs` of the rows array exceeds `LIVE_INLINE_BYTES`.
 - A scope that dies sends each subscriber the page kind a pull of it would answer (§6.7 step 1):
   `gone` to the tree's owner, for the tree and for that owner's overlay, and `not-found` to

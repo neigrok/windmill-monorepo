@@ -31,10 +31,6 @@ impl FieldId {
     pub(crate) fn new(index: u16) -> Self {
         Self(index)
     }
-
-    pub fn index(self) -> usize {
-        usize::from(self.0)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -483,14 +479,6 @@ impl DeriveRule {
             fallback: fallback.into(),
             max_chars,
         })
-    }
-
-    pub fn fallback(&self) -> &str {
-        &self.fallback
-    }
-
-    pub fn max_chars(&self) -> Option<usize> {
-        self.max_chars
     }
 
     pub fn derive(&self, label: &str, taken: &HashSet<&str>) -> Result<String, IdError> {
