@@ -281,9 +281,9 @@ import WindmillPlatform
     return true
   }
 
-  func begin(_ handoff: CoachHandoff) -> Bool {
+  func begin(_ handoff: CoachHandoff, from place: AskPlace) -> Bool {
     guard allowed, draftReadable, handoff.account == owner, coach?.running == nil, fresh(door: "handoff", seed: handoff.question) else { return false }
-    if handoff.send { send() }
+    if handoff.send { send(from: place) }
     return true
   }
 

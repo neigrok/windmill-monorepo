@@ -13,6 +13,7 @@ import SyncModelServer
 import SyncSchema
 import SyncStore
 import SyncTesting
+import WindmillPlatform
 @testable import Windmill
 
 @Suite(.serialized) @MainActor struct GymModelTests {
@@ -108,6 +109,7 @@ import SyncTesting
     #expect(try await runtime.gymEngine.signIn(account: identity.account, token: identity.token).isComplete)
     let suite = "gym-inactive-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
+    AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
     let gym = model.gym, id = gym.runner.mint(Note.self)
     gym.start()

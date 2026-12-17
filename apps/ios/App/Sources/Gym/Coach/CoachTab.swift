@@ -99,12 +99,12 @@ struct CoachTab: View {
       .task(id: "\(gym.account ?? ""):\(gym.authPaused):\(gym.accountTransition):\(handoff?.id.uuidString ?? "")") {
         if !CoachFixture.setup, !fixturePrepared { fixturePrepared = await CoachFixture.prepare(gym) }
         await coach.activate(); CoachFixture.seedDraft(coach)
-        if let handoff, coach.begin(handoff) { self.handoff = nil; composing = !handoff.send }
+        if let handoff, coach.begin(handoff, from: askPlace) { self.handoff = nil; composing = !handoff.send }
         coach.noteOffline()
       }
       .onChange(of: coach.coach?.running?.turn.thread) { _, running in
         if running == nil { CoachFixture.afterTurn(gym, coach) }
-        if running == nil, let handoff, coach.begin(handoff) { self.handoff = nil; composing = !handoff.send }
+        if running == nil, let handoff, coach.begin(handoff, from: askPlace) { self.handoff = nil; composing = !handoff.send }
       }
       .onChange(of: coach.offline) { _, offline in
         if offline { coach.noteOffline() } else { coach.noteOnline() }
