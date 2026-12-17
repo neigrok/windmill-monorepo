@@ -1,7 +1,7 @@
 # Turning on an AI feature — Web
 
 Status: ✅ Ready for dev, approved by the owner on 2026-12-16. Drawn that day and redrawn after the owner's answer
-that each ask names only the feature that asks, then in the owner's "Turn on" wording. Nothing here is built yet.
+that each ask names only the feature that asks, then in the owner's "Turn on" wording.
 
 The web behaves as the iPhone does (owner ruling Q3, 2026-12-13). It shows the same ask at the same moments,
 with the same words, the same per-feature answers and the same three switches. There is no server-only gate.
@@ -66,7 +66,7 @@ reuse the shipped Settings row, Group label and Ctl / Switch from
 `prefers-reduced-motion`, it only fades.
 
 **Where Coach asks.** At Send in gym Coach, in roadmap Coach and on a public roadmap from the gallery, signed in
-or out (36Wa). The gallery stays on the web, so the web's Coach ask also covers Coach on a public roadmap signed
+or out (36Wa). While the ask is on its way or stands, Send is disabled and `aria-busy`, so a second Enter waits with it. The gallery stays on the web, so the web's Coach ask also covers Coach on a public roadmap signed
 out; the iPhone's first release has no gallery.
 
 **Where Talk asks.** At the press on the journal rail's Talk button, as on the iPhone, option (i). A press while
@@ -75,7 +75,8 @@ dialog takes ends like a lift. After *Turn on*, the next press is the first take
 prompt. Talk's checks in [Talk — Web Journal](journal-talk.md) run first. Talk's own boards are not redrawn.
 
 **Where the journal asks.** As the journal mounts while Echoes is unasked, whatever Coach and Talk hold, before
-first-run's empty page takes input (36Wc). The web journal shows an echo as a passage under its page, not as a count, so 37Wc and 37Wd draw the
+first-run's empty page takes input (36Wc). While the account's first read is on its way and this browser holds Echoes
+unasked, the journal is `inert`; the read then raises the ask or lets the journal take input. The web journal shows an echo as a passage under its page, not as a count, so 37Wc and 37Wd draw the
 passage: a new one after *Turn on*; after *Leave off*, none under today's page and the earlier one still in place.
 
 **Where the answers live.**
@@ -83,15 +84,21 @@ passage: a new one after *Turn on*; after *Leave off*, none under today's page a
 - **Signed in:** they are the account's. A flip or an answer is an account write, so the iPhone shows the same.
 - **Signed out:** they are this browser's, in `localStorage`.
 
-At sign-in, feature by feature, the account's answer stands, and where the account is unasked this browser's
-becomes the account's. Sign-out keeps them.
+At sign-in, feature by feature, the account's answer stands. Where the account is unasked, only an answer given in
+this browser while signed out becomes the account's; one the browser kept from another account stays for signed-out
+use and never enters this one, which is asked. At a sign-in, until the account's answers are read, that kept answer
+decides nothing: the feature asks. A page that opens on the session this browser last read keeps its answers, so an
+offline reload asks nothing again. Sign-out keeps them.
+
+An answer given signed in that has not reached its account when another account signs in here is let go, since the
+first account's session is gone: the browser sends `ai_consent_dropped` for it and writes it nowhere.
 
 **Settings.**
 
 - **Signed in (38Wa):** AI & connections gains a group after AI allowance and before Connected tools. Its Group
   label is an `<h3 id="ai-services">` reading *AI services*, with no count. Under it, the three Settings rows are a
-  `<ul>`. Each row has its feature's Instrument icon as Mark, the sheet's title and subtitle, and a Ctl / Switch as
-  Control: `<button role="switch" aria-checked>`, labelled by the row. Under the group is the *Privacy policy* link.
+  `<ul>`. Each row has its feature's Instrument icon as Mark, the sheet's title and subtitle, and the shipped Ctl / Switch
+  as Control: the design system's `Switch`, a checkbox with `role="switch"`, labelled by the row. Under the group is the *Privacy policy* link.
   The section's purpose line becomes *Your AI allowance, the AI services Coach, Talk and Echoes use, and the tools
   that reach your account.*
 - **Signed out (38Wb):** Settings gains an AI & connections section holding only AI services, with the purpose line
@@ -115,7 +122,9 @@ The iPhone's, letter for letter, plus the two Settings purpose lines above:
 ## Events
 
 The iPhone's three events, with the same labels: `ai_consent_shown`, `ai_consent_answered` and
-`ai_consent_changed`. On the web, Escape and a backdrop click send `answer` `dismissed`.
+`ai_consent_changed`. On the web, Escape and a backdrop click send `answer` `dismissed`, and a backdrop click is a
+press and a lift both outside the dialog's box. The web adds `ai_consent_dropped` with `feature` for an answer let go
+at another account's sign-in.
 
 ## Open questions
 

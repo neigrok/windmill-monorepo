@@ -104,5 +104,12 @@
   "shell.syncDecisions.signOutClean": "Deine Seiten und dein Protokoll bleiben in deinem Konto und verlassen dieses Gerät.",
   "shell.syncDecisions.signOutTitle": "Abmelden?",
   "shell.syncDecisions.signOutUnsent": "{count, plural, one {# Änderung wurde} other {# Änderungen wurden}} von deinem Konto noch nicht bestätigt. Behalte {count, plural, one {sie} other {sie}} auf diesem Gerät, bis du dich wieder anmeldest, oder verwirf {count, plural, one {sie} other {sie}} von diesem Gerät. Alles andere ist in deinem Konto und verlässt dieses Gerät.",
-  "shell.syncDecisions.unsaved": "{count, plural, one {# ungespeicherte Änderung} other {# ungespeicherte Änderungen}}"
+  "shell.syncDecisions.unsaved": "{count, plural, one {# ungespeicherte Änderung} other {# ungespeicherte Änderungen}}",
+  "shell.aiServices.coach": "Coach",
+  "shell.aiServices.coachShares": "Chats und Fotos, mit der Roadmap, dem Protokoll oder den Notizen, um die es geht",
+  "shell.aiServices.talk": "Talk",
+  "shell.aiServices.talkShares": "Deine Stimme, während du sprichst",
+  "shell.aiServices.echoes": "Echos",
+  "shell.aiServices.echoesShares": "Journalseiten, nachdem du sie speicherst",
+  "shell.aiServices.privacy": "Datenschutzerklärung"
 }

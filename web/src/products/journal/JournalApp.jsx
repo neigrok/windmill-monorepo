@@ -2,6 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { Search, Bell, CalendarRange } from 'lucide-react';
+import { pageAiServices } from '../../platform/ai-services/aiServices.js';
+import { useOpeningAsk } from '../../platform/ai-services/react.js';
+import { API_BASE } from '../../shell/apiBase.js';
 import { ProductSwitcher } from '../../shell/ProductSwitcher.jsx';
 import { useAuth } from '../../shell/auth/AuthProvider.jsx';
 import { useSignInDoorHost } from '../../shell/auth/SignInDoor.jsx';
@@ -22,7 +25,7 @@ import { openPosition, documentEntry } from './openPosition.js';
 import { t } from './i18n/index.js';
 import './journal.css';
 
-export function JournalApp({ hash }) {
+export function JournalApp({ hash, aiServices = pageAiServices(API_BASE) }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
   const [nudgeOpen, setNudgeOpen] = useState(false);
@@ -54,6 +57,9 @@ export function JournalApp({ hash }) {
   // press, and feedback lands at once rather than waiting out a fade.
   const shownPage = echoes.shownDay ? echoes.pageOf(echoes.shownDay) : null;
 
+  // While Echoes is unasked the journal opens on its ask (36Wc), inert until it is answered; leaving takes the ask down.
+  const askingFirst = useOpeningAsk(aiServices, 'open-journal');
+
   // ⌘K / Ctrl-K opens search.
   useEffect(() => {
     const onKey = (event) => {
@@ -72,6 +78,7 @@ export function JournalApp({ hash }) {
       ref={lendDoorSkin}
       data-theme={theme}
       data-brand="journal"
+      inert={askingFirst ? '' : undefined}
     >
       <Canvas
         focusDate={focusDate}

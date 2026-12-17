@@ -104,5 +104,12 @@
   "shell.syncDecisions.signOutClean": "Your pages and log stay in your account and leave this device.",
   "shell.syncDecisions.signOutTitle": "Sign out?",
   "shell.syncDecisions.signOutUnsent": "{count, plural, one {# change hasn’t} other {# changes haven’t}} been confirmed by your account yet. Keep {count, plural, one {it} other {them}} on this device until you sign back in, or discard {count, plural, one {it} other {them}} from this device. Everything else is in your account and leaves this device.",
-  "shell.syncDecisions.unsaved": "{count, plural, one {# unsaved change} other {# unsaved changes}}"
+  "shell.syncDecisions.unsaved": "{count, plural, one {# unsaved change} other {# unsaved changes}}",
+  "shell.aiServices.coach": "Coach",
+  "shell.aiServices.coachShares": "Chats and photos, with the roadmap, log or notes they’re about",
+  "shell.aiServices.talk": "Talk",
+  "shell.aiServices.talkShares": "Your voice, as you speak",
+  "shell.aiServices.echoes": "Echoes",
+  "shell.aiServices.echoesShares": "Journal pages, after you save",
+  "shell.aiServices.privacy": "Privacy policy"
 }

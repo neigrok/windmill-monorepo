@@ -10,6 +10,7 @@
 
 import { AiClient } from '../../../platform/ai/client.js';
 import { HttpAiTransport } from '../../../platform/ai/wire.js';
+import { pageAiServices } from '../../../platform/ai-services/aiServices.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
 import { API_BASE } from '../../../shell/apiBase.js';
 import { Talk } from '../domain/talk.js';
@@ -209,13 +210,14 @@ export class ScreenAwake {
 // checked, waiting for the journal's copy or for the browser's question on the microphone; and the band's day.
 const EMPTY = Object.freeze({ phase: null, page: null, microphoneOpen: false, listeningSince: null, trace: Object.freeze([]), refusal: null,
   ended: null, endedWhy: null, stop: null, offersUndo: false, undone: null, mustEndBy: null, checking: false, waiting: false, asking: false,
-  band: null });
+  asksToTurnOn: false, band: null });
 
 export class TalkDriver {
-  constructor({ store, access, capture, client, telemetry, tabs, awake, clock = defaultClock(), mint = mintCallId,
+  constructor({ store, access, aiServices, capture, client, telemetry, tabs, awake, clock = defaultClock(), mint = mintCallId,
     offsetSeconds = (at) => -new Date(at).getTimezoneOffset() * 60, recoversEndedTakes = true,
     connected = () => globalThis.navigator?.onLine !== false }) {
-    Object.assign(this, { store, access, capture, client, telemetry, tabs, awake, clock, mint, offsetSeconds, recoversEndedTakes, connected });
+    Object.assign(this, { store, access, aiServices, capture, client, telemetry, tabs, awake, clock, mint, offsetSeconds, recoversEndedTakes,
+      connected });
     this.room = null;
     // What the shell says of the account: `signedIn`, `signedOut`, or null until it has settled.
     this.shell = null;
@@ -295,7 +297,7 @@ export class TalkDriver {
   press({ touched = false } = {}) {
     if (this.pressing !== null || this.running || this.seatChanging) return;
     this.capture.prepare();
-    const quick = this.access.opensQuick();
+    const quick = this.aiServices.asksAt('press-talk') === null && this.access.opensQuick();
     const number = ++this.presses;
     this.pressing = { number, quick };
     this.pressedAs = 'tap';
@@ -335,6 +337,13 @@ export class TalkDriver {
       if (session === null) return refuse(new TalkRefusal('signedOut'));
       this.seat = session.account;
       if (!quick) {
+        // Talk turned on (D-7), read once the account's answers came: a press that finds it off opens no take, and the room asks.
+        await this.aiServices.settled();
+        if (!current()) return undefined;
+        if (this.aiServices.asksAt('press-talk') !== null) {
+          this.publish({ asksToTurnOn: true });
+          return undefined;
+        }
         this.publish({ asking: true });
         const microphone = await this.capture.acquire();
         if (!current()) return undefined;
@@ -380,6 +389,12 @@ export class TalkDriver {
     this.told.checked = new TalkRefusal('busy');
     this.telemetry.refused(this.told.checked, 'before', { quick: this.told.microphoneOpened });
     await this.feed({ kind: 'checked', passed: false });
+  }
+
+  // The ask a press that found Talk off left for the room once its pointer lifted: true once Talk is on, for the next press.
+  askToTurnOn(signal) {
+    this.publish({ asksToTurnOn: false });
+    return this.aiServices.ask('press-talk', { signal });
   }
 
   // A pointer's touch on Talk, before its press: its instant, the audio context made in the gesture, and whether the browser lets audio
@@ -1084,6 +1099,7 @@ export function talkDriverOf(engine) {
     run: (save, binding) => journalRunner(engine, binding).run(save),
   };
   driver = new TalkDriver({ store, client, telemetry, access: new TalkAccess({ session, client, telemetry }),
+    aiServices: pageAiServices(API_BASE),
     capture: new MicrophoneCapture({ report: (step) => telemetry.failure('journal-talk-capture', step) }),
     tabs: new TabLock(), awake: new ScreenAwake() });
   // A change of seat lets everything go, but in a driver that holds nothing of a seat yet, such as a press waiting for the account to

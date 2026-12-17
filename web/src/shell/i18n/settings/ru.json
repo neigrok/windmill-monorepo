@@ -160,7 +160,7 @@
   "shell.settings.accountPurpose": "Кто ты здесь и как входишь.",
   "shell.settings.accountPurposeSignedOut": "Войди, чтобы увидеть имя, сеансы и подключённые инструменты.",
   "shell.settings.ai": "ИИ и подключения",
-  "shell.settings.aiPurpose": "{allowance, select, shown {Твой лимит ИИ и инструменты с доступом к аккаунту.} other {Инструменты с доступом к аккаунту.}}",
+  "shell.settings.aiPurpose": "{allowance, select, shown {Твой лимит ИИ, ИИ-сервисы, которыми пользуются Coach, Talk и Отголоски, и инструменты с доступом к аккаунту.} other {ИИ-сервисы, которыми пользуются Coach, Talk и Отголоски, и инструменты с доступом к аккаунту.}}",
   "shell.settings.danger": "Опасная зона",
   "shell.settings.dangerPurpose": "Закрытие аккаунта. Сначала экспортируй то, что хочешь сохранить.",
   "shell.settings.lapsed": "Сеанс завершён — войди снова, чтобы это изменить.",
@@ -170,5 +170,7 @@
   "shell.time.daysAgo": "{days} дн. назад",
   "shell.time.hoursAgo": "{hours} ч назад",
   "shell.time.justNow": "только что",
-  "shell.time.minutesAgo": "{minutes} мин назад"
+  "shell.time.minutesAgo": "{minutes} мин назад",
+  "shell.settings.aiServices": "ИИ-сервисы",
+  "shell.settings.aiPurposeSignedOut": "ИИ-сервисы, которыми пользуются Coach, Talk и Отголоски в этом браузере."
 }

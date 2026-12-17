@@ -98,5 +98,12 @@
   "shell.oauth.unknownClientTitle": "Мы не знаем это приложение",
   "shell.oauth.unreachableBody": "Проверь подключение и попробуй снова — ничего не авторизовано.",
   "shell.oauth.unreachableTitle": "Нет связи с windmill.works",
-  "shell.switcher.label": "Продукты"
+  "shell.switcher.label": "Продукты",
+  "shell.aiServices.ask.coachTitle": "Включить Coach?",
+  "shell.aiServices.ask.talkTitle": "Включить Talk?",
+  "shell.aiServices.ask.echoesTitle": "Включить отголоски?",
+  "shell.aiServices.ask.line": "Работает через ИИ-сервис, которым мы пользуемся. Всё остальное работает и без него.",
+  "shell.aiServices.ask.turnOn": "Включить",
+  "shell.aiServices.ask.notNow": "Не сейчас",
+  "shell.aiServices.ask.leaveOff": "Оставить выключенным"
 }

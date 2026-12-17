@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/ai_consent/AiConsent.h"
 #include "platform/ai_passes/AiPasses.h"
 #include "platform/ai_service/AiText.h"
 #include "platform/application/FailureWindow.h"
@@ -28,10 +29,13 @@ namespace wm {
 // alone; once calls have gone unanswered for kUnansweredReportMs with none answered between, the next is reported as
 // `ai_service.unreachable`, at most once in FailureWindow's window, so a service that is down or an address that is
 // wrong is seen while a blip, or a deploy restarting the service, stays a line.
+//
+// A question for an account whose answer for its feature is not on ends `feature_unasked` or `feature_off`, unasked.
 class AiServiceClient : public AiText {
 public:
   // `url` is the service's origin, http or https; any other throws std::invalid_argument.
-  AiServiceClient(std::string url, std::shared_ptr<const AiPasses> passes, Clock& clock, FailureReporter& reporter);
+  AiServiceClient(std::string url, std::shared_ptr<const AiPasses> passes, std::shared_ptr<AiConsentRepository> consent,
+                  Clock& clock, FailureReporter& reporter);
 
   TextAnswer ask(const UserId& account, const TextQuestion& question) override;
 
@@ -54,6 +58,7 @@ private:
 
   std::string url_;
   std::shared_ptr<const AiPasses> passes_;
+  std::shared_ptr<AiConsentRepository> consent_;
   Clock& clock_;
   std::mutex lock_;
   std::map<std::string, KeptPass> kept_;

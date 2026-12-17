@@ -20,6 +20,7 @@ import AuthProvider, { useAuth } from '/src/shell/auth/AuthProvider.jsx';
 import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import EntitlementsProvider from '/src/shell/billing/EntitlementsProvider.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
+import { AiServiceAskHost } from '/src/shell/ai-services/AiServiceAskHost.jsx';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
 import { deviceReplicas } from '/src/shell/replicas.js';
@@ -63,10 +64,14 @@ window.mount = () => {
   const replicas = deviceReplicas();
   window.replicas = replicas;
   window.replica = () => replicas.seat.engine?.getSnapshot() ?? null;
-  createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, { replicas },
+  window.room = createRoot(document.getElementById('root'));
+  window.room.render(React.createElement(AuthProvider, { replicas },
     React.createElement(EntitlementsProvider, null, React.createElement(SignInDoorProvider, null, React.createElement(Seat),
       React.createElement(Shell, { location: { pathname: '/app/journal', hash: '#/journal', search: '' } })))));
+  createRoot(document.getElementById('asks')).render(React.createElement(AiServiceAskHost));
 };
+// The person leaves the journal: its room goes, the shell's ask host stays.
+window.leave = () => window.room.unmount();
 window.entryReady = true;
 `;
 
@@ -88,7 +93,7 @@ const ready = (async () => {
       configureServer(server) {
         server.middlewares.use('/journal-boot', (_request, response) => {
           response.setHeader('Content-Type', 'text/html');
-          response.end('<!doctype html><title>Journal boot test</title><div id="root"></div><script type="module" src="/journal-boot-entry.js"></script>');
+          response.end('<!doctype html><title>Journal boot test</title><div id="root"></div><div id="asks"></div><script type="module" src="/journal-boot-entry.js"></script>');
         });
       },
     }], optimizeDeps: { include: ['react', 'react-dom/client'] },
@@ -113,9 +118,12 @@ function visit(page, account, { signOutFirst = false } = {}) {
   });
 }
 
-// One visit of account A's, then a fresh document whose `/v1/me` answers A and its sync hello. Every other `/v1` request
-// is held.
-async function boot(t, { height = 1000 } = {}) {
+const unasked = { answer: 'unasked', answeredAt: null };
+
+// One visit of account A's, then a fresh document whose `/v1/me` answers A and its sync hello, and whose read of A's AI services
+// `readAiServices` answers, by default with echoes left off. Every other `/v1` request is held.
+async function boot(t, { height = 1000, readAiServices = (route) => route.fulfill({ status: 200, contentType: 'application/json',
+  body: JSON.stringify({ coach: unasked, talk: unasked, echoes: { answer: 'off', answeredAt: 1797000000000 } }) }) } = {}) {
   await ready;
   const context = await browser.newContext({ viewport: { width: 1440, height } });
   context.setDefaultTimeout(20000);
@@ -123,6 +131,7 @@ async function boot(t, { height = 1000 } = {}) {
   await context.route('**/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/v1/me') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"}}' });
+    if (path === '/v1/me/ai-services') return readAiServices(route);
     if (path === '/v1/sync/hello') return route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify(hello({ state: ServerState.empty({ epoch: 'journal-boot', accounts: { A: { name: 'A' } } }), registry, account: 'A', serverTime: Date.now() }).body) });
     return undefined;
@@ -160,6 +169,32 @@ test('Chromium: another tab’s account is not drawn under this tab’s: the jou
       sawOther: window.sawOther, days: document.querySelectorAll('.journal-day:not(.journal-today)').length,
       today: document.querySelector('textarea.journal-input').value, issues: window.issues ?? [] })),
     { seat: 'signed-in', bound: 'B', sawOther: false, days: 0, today: '', issues: [] });
+  });
+});
+
+test('Chromium: a journal opened while echoes is unasked takes no input until the account is read, then asks, blocking; leaving takes the ask down', async (t) => {
+  let read;
+  const reading = new Promise((resolve) => { read = resolve; });
+  const { page } = await boot(t, { readAiServices: read });
+  await withBrowserErrors(page, async () => {
+    const route = await reading;
+    const waiting = await page.evaluate(() => ({ inert: document.querySelector('.journal-root').inert, dialogs: document.querySelectorAll('dialog').length }));
+
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ coach: unasked, talk: unasked, echoes: unasked }) });
+    const dialog = page.getByRole('dialog', { name: 'Turn on echoes?' });
+    await dialog.waitFor();
+    const asked = { inert: await page.evaluate(() => document.querySelector('.journal-root').inert), buttons: await dialog.getByRole('button').allInnerTexts() };
+
+    await page.evaluate(() => window.leave());
+    await dialog.waitFor({ state: 'detached' });
+
+    assert.deepEqual({ waiting, asked, told: await page.evaluate(() => (window.events ?? []).filter((event) => event.name.startsWith('ai_consent'))),
+      issues: await page.evaluate(() => window.issues ?? []) }, {
+      waiting: { inert: true, dialogs: 0 },
+      asked: { inert: true, buttons: ['Leave off', 'Turn on'] },
+      told: [{ name: 'ai_consent_shown', props: { feature: 'echoes' } }],
+      issues: [],
+    });
   });
 });
 

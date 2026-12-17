@@ -82,11 +82,15 @@ person is told. Then the retirement of the backend's transcription route.
   and its take ends when the finger lifts, unless the finger has first slid `LOCK_TRAVEL` upward to
   the lock: the take is then *locked* and runs as a tapped one. A screen reader's activation, a
   switch, voice control and a key each start a take as a tap does, and are offered no lock. (R-21)
-- **D-7 Quick and slow open.** A press opens *quick* when the microphone is allowed already, the
+- **D-7 Quick and slow open.** A press opens *quick* when the person has turned Talk on (its answer
+  in AI services, [AI consent](../design/web/ai-consent.md)), the microphone is allowed already, the
   last read of §4 this device made for the account found Windmill One, `capabilities.transcription`
   true and the allowance not used, and the device has a connection. That read is kept on the device
   until the account changes; a take the live door ends with `funding_required` or
-  `subject_exhausted` keeps what that code says instead. Any other press opens *slow*. (R-22)
+  `subject_exhausted` keeps what that code says instead. Any other press opens *slow*. A slow press
+  made while Talk is not on runs §4's check and, once it passes, opens no take and no microphone: the
+  ask to turn Talk on opens when the finger lifts, and after *Turn on* the next press is the first
+  take. (R-22)
 
 ## §3 Where things live
 
@@ -557,4 +561,4 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | R-19 | What the Talk line shows while a take runs | No word: the spinner while connecting and finishing, the level and the take's time while listening, dim while a connection is bridged. Its state is given to the screen reader, as the line's accessibility label, and never written on screen. A refusal, and a take that ended by itself, keep their one sentence in the band (R-12). (2026-12-05; held on 2026-12-12, when the line moved into the bar's row) |
 | R-20 | The web's live Talk | Its boards, Journal · Web 03W, are approved, with "Talk is part of Windmill One." on the web as R-13 says it on the iPhone, the web's own wordings, Escape stopping a take, and a screen wake lock held while a take runs. (2026-12-05) |
 | R-21 | How Talk is pressed | A tap starts a take that runs until Stop. A press held runs a take while the finger is down and ends it when the finger lifts; sliding the finger up to the lock while holding locks it, with a haptic and an animation, and the take then runs until Stop. (2026-12-12) |
-| R-22 | When the microphone opens | At the press, when the microphone is allowed already, this device's last check found Windmill One with Talk funded, and the device has a connection: what it captures is kept in memory until `started` and sent ahead of the live audio, and the first words reach the page a little late. Otherwise after every check, at `started`. R-10 still decides when the microphone is asked for. (2026-12-12) |
+| R-22 | When the microphone opens | At the press, when the person has turned Talk on, the microphone is allowed already, this device's last check found Windmill One with Talk funded, and the device has a connection: what it captures is kept in memory until `started` and sent ahead of the live audio, and the first words reach the page a little late. Otherwise after every check, at `started`; while Talk is not on, never: the press asks to turn it on, and the next press opens. R-10 still decides when the microphone is asked for. (2026-12-12; Talk turned on, 2026-12-16) |

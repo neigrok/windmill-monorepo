@@ -72,7 +72,7 @@ TEST(the_segmenter_groups_numbered_atoms_and_never_touches_the_text) {
                                       "4. но это ничего не решит.\n"});
   CHECK(question.system.find("idea units") != std::string::npos);
   CHECK(question.system.find(kBody) == std::string::npos);
-  CHECK_EQ(question.label + " " + question.operation + " " + question.model + " " + question.effort + " " +
+  CHECK_EQ(std::string(aiFeatureName(question.feature)) + " " + question.operation + " " + question.model + " " + question.effort + " " +
                (question.cache ? "cached" : "uncached") + " " + std::to_string(question.maxTokens) + " " + dump(question.schema),
            std::string{R"(echoes echo.segment medium low uncached 16000 {"additionalProperties":false,)"
                        R"("properties":{"starts":{"items":{"type":"integer"},"type":"array"}},"required":["starts"],"type":"object"})"});

@@ -189,6 +189,45 @@ test('the Enter that commits an input method\'s composition asks nothing, in the
     { committed: { asked: 0, log: 1, draft: '日本語' }, asked: 1, failures: [] });
 });
 
+test('where Coach is not on, Enter asks first: Not now leaves the question in the field with the focus and asks the AI service nothing; Turn on asks it with no second press', async (t) => {
+  const page = await room.ownersRoom(t, DESK, { coach: 'unasked' });
+  await page.locator('[data-room-action="coach"]').click();
+  await ask(page, 'Where do I start?');
+  const dialog = page.getByRole('dialog', { name: 'Turn on Coach?' });
+  await dialog.waitFor();
+  const asking = { said: await dialog.innerText(), focus: await page.evaluate(() => document.activeElement.innerText) };
+
+  await dialog.getByRole('button', { name: 'Not now', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  const putOff = { draft: await page.locator('.st-coach-input').inputValue(), focus: await focus(page), log: await log(page),
+    asked: await page.evaluate(() => window.aiAsked.length) };
+
+  await play(page, { text: 'Start with the course.' });
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await answered(page, 'Start with the course.');
+  await settled(page);
+  assert.deepEqual({ asking, putOff, log: await log(page), told: await told(page, 'ai_consent'), doors: room.host.aiDoors, failures: page.failures }, {
+    asking: {
+      said: 'Turn on Coach?\n\nIt works with an AI service we use. Everything else works without it.\n\nCoach\n'
+        + 'Chats and photos, with the roadmap, log or notes they’re about\nPrivacy policy\nNot now\nTurn on',
+      focus: 'Turn on Coach?',
+    },
+    putOff: { draft: 'Where do I start?', focus: 'Coach: Ask about your roadmap', asked: 0,
+      log: ['Hi, I’m Coach. I know Learn to sail — every step, and where you are on it.'] },
+    log: ['Where do I start?', 'Start with the course. | Read Learn to sail · 8 steps · your progress'],
+    told: [
+      'ai_consent_shown {"feature":"coach"}',
+      'ai_consent_answered {"feature":"coach","answer":"not_now"}',
+      'ai_consent_shown {"feature":"coach"}',
+      'ai_consent_answered {"feature":"coach","answer":"turn_on"}',
+      'ai_consent_changed {"feature":"coach","to":"on","where":"ask"}',
+    ],
+    doors: [],
+    failures: [],
+  });
+});
+
 test('⌘K with a step\'s menu open closes the menu as it opens Coach', async (t) => {
   const page = await room.ownersRoom(t);
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();

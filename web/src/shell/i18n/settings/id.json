@@ -160,7 +160,7 @@
   "shell.settings.accountPurpose": "Siapa kamu di sini dan bagaimana kamu masuk.",
   "shell.settings.accountPurposeSignedOut": "Masuk untuk namamu, sesi, dan alat yang terhubung.",
   "shell.settings.ai": "AI & koneksi",
-  "shell.settings.aiPurpose": "{allowance, select, shown {Jatah AI-mu dan alat yang menjangkau akunmu.} other {Alat yang menjangkau akunmu.}}",
+  "shell.settings.aiPurpose": "{allowance, select, shown {Jatah AI-mu, layanan AI yang dipakai Coach, Talk, dan Gema, serta alat yang menjangkau akunmu.} other {Layanan AI yang dipakai Coach, Talk, dan Gema, serta alat yang menjangkau akunmu.}}",
   "shell.settings.danger": "Bahaya",
   "shell.settings.dangerPurpose": "Menutup akunmu. Ekspor dulu yang ingin kamu simpan.",
   "shell.settings.lapsed": "Sesimu sudah berakhir — masuk lagi untuk membuat perubahan ini.",
@@ -170,5 +170,7 @@
   "shell.time.daysAgo": "{days} hari lalu",
   "shell.time.hoursAgo": "{hours} jam lalu",
   "shell.time.justNow": "baru saja",
-  "shell.time.minutesAgo": "{minutes} mnt lalu"
+  "shell.time.minutesAgo": "{minutes} mnt lalu",
+  "shell.settings.aiServices": "Layanan AI",
+  "shell.settings.aiPurposeSignedOut": "Layanan AI yang dipakai Coach, Talk, dan Gema di browser ini."
 }

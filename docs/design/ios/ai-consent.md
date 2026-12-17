@@ -80,8 +80,8 @@ and to the web. Signed out, they are this phone's.
 - **The moment an account signs in**, the phone keeps only the answers given on it signed out; every other feature
   stands unasked until the account's answers are read, so a returning person may be asked again, never answered for.
 - **At sign-in**, feature by feature: where the account has an answer, it stands and the phone follows it.
-  Where the account is unasked, only an answer given on this phone while signed out becomes the account's; one the
-  phone kept from an account stays for signed-out use and never enters another account, which is asked.
+  Where the account is unasked, only an answer the person gave on this phone while signed out becomes the account's.
+  An answer the phone kept from another account stays for signed-out use but never enters this one, which is asked.
 - **Sign-out keeps the answers.** The phone keeps the answers it showed while signed in (38e).
 - **An answer that has not reached its account** when another account signs in is let go: it is written nowhere,
   and the phone sends `ai_consent_dropped` for it.

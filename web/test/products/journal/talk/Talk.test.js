@@ -11,13 +11,18 @@ const { TalkTake, TalkTool, holdsOf } = await loadScreen('products/journal/talk/
 function railed(t, snapshot) {
   const hadWindow = 'window' in globalThis;
   if (!hadWindow) globalThis.window = new EventTarget();
-  const driver = { presses: [], ends: 0, touched: () => true, press(options) { this.presses.push(options ?? {}); }, end() { this.ends += 1; },
-    pressed() {}, getSnapshot: () => snapshot, now: () => 0 };
+  const driver = { presses: [], ends: 0, asks: 0, touched: () => true, press(options) { this.presses.push(options ?? {}); },
+    end() { this.ends += 1; }, pressed() {}, getSnapshot: () => snapshot, now: () => 0,
+    askToTurnOn() {
+      this.asks += 1;
+      snapshot.asksToTurnOn = false;
+      return Promise.resolve(true);
+    } };
   const run = renderHook(t, () => TalkTool({ talk: { driver, snapshot, elsewhere: false, running: false, holdsRail: false } }));
   t.after(() => { if (!hadWindow) delete globalThis.window; });
   const button = () => elementsOf(run.tree).find((element) => element.type === 'button');
   const pointer = { button: 0, clientY: 400, pointerId: 1, currentTarget: { setPointerCapture() {} } };
-  return { driver, button, pointer };
+  return { driver, button, pointer, run };
 }
 
 test('a pointer’s click after its own touch is the finger’s, and a key’s or a screen reader’s click after a touch the browser took presses', (t) => {
@@ -34,6 +39,18 @@ test('a pointer’s click after its own touch is the finger’s, and a key’s o
   button().props.onPointerUp();
   button().props.onClick({ detail: 0 });
   assert.deepEqual(driver.presses, [{ touched: true }, { touched: true }, {}, { touched: true }, {}]);
+});
+
+test('a press that found Talk off asks to turn it on once the pointer that pressed has lifted, and once', (t) => {
+  const snapshot = { phase: null, checking: false, waiting: false, asking: false, microphoneOpen: false, asksToTurnOn: false };
+  const { driver, button, pointer, run } = railed(t, snapshot);
+  button().props.onPointerDown(pointer);
+  snapshot.asksToTurnOn = true;
+  run.redraw();
+  const held = driver.asks;
+
+  button().props.onPointerUp();
+  assert.deepEqual({ held, lifted: driver.asks, presses: driver.presses }, { held: 0, lifted: 1, presses: [{ touched: true }] });
 });
 
 test('a quick take that ends while its check still runs holds the page, gives the rail back and its line finishes', (t) => {

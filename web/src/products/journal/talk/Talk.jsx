@@ -7,6 +7,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppWindow, ChevronUp, LoaderCircle, Lock, LockOpen, Mic, X } from 'lucide-react';
+import { useAskSignal } from '../../../platform/ai-services/react.js';
 import { useSyncReplica } from '../../../platform/sync/react.js';
 import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { useAuth } from '../../../shell/auth/AuthProvider.jsx';
@@ -163,7 +164,15 @@ export function TalkTool({ talk }) {
   const { driver, snapshot, elsewhere, holdsRail } = talk;
   const resting = !driver || elsewhere || talk.running || Boolean(snapshot?.checking);
   const mode = useRef('talk');
+  const button = useRef(null);
   const { down, handlers } = useTalkFinger(driver, mode);
+  const askSignal = useAskSignal();
+  const asksToTurnOn = snapshot?.asksToTurnOn === true;
+  // A press that found Talk off asks once its pointer lifted, so the lift never lands on the dialog; the focus comes back to Talk.
+  useEffect(() => {
+    if (!asksToTurnOn || down !== null) return;
+    driver.askToTurnOn(askSignal()).then(() => button.current?.focus());
+  }, [asksToTurnOn, down, driver, askSignal]);
   const held = down !== null && (holdsRail || !down.holds);
   const current = held ? 'held' : holdsRail ? 'stop' : resting ? 'resting' : 'talk';
   mode.current = current === 'held' ? 'talk' : current;
@@ -180,7 +189,7 @@ export function TalkTool({ talk }) {
           {lock.press !== 'lock' && <ChevronUp className="journal-talk-lock-chevron" size={16} strokeWidth={1.9} />}
         </div>
       )}
-      <button type="button" {...handlers}
+      <button ref={button} type="button" {...handlers}
         className={'journal-tool journal-talk-tool' + (stop ? ' is-stop' : '') + (held ? ' is-held' : '') + (elsewhere ? ' is-elsewhere' : '')}
         aria-label={stop ? t('journal.talk.stop') : t('journal.talk.title')}
         aria-description={stop ? microphone?.spoken : t('journal.talk.description')}

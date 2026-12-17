@@ -8,6 +8,7 @@ import { ReplicaTransitions } from './replicaTransitions.js';
 import { requestNavigation } from '../navigation.js';
 import { PRODUCTS } from '../products.js';
 import { installationOf } from '../../platform/ai/installation.js';
+import { pageAiServices } from '../../platform/ai-services/aiServices.js';
 import { SyncReplicasContext } from '../../platform/sync/react.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
@@ -46,7 +47,7 @@ function readAccount(replicas) {
 // The provider opens every replica of the device (`replicas`) once for this document, and wires what an account change
 // across them (`ReplicaTransitions`) decides into the shell's state; the seat's replica (`replicas.seat`) answers who holds
 // the browser, and the rooms below reach their product's replica through `SyncReplicasContext`.
-export default function AuthProvider({ replicas, children }) {
+export default function AuthProvider({ replicas, aiServices = pageAiServices(API_BASE), children }) {
   const [user, setUser] = useState(hint);
   const [status, setStatus] = useState('loading');
   const [account, setAccount] = useState(null);
@@ -175,8 +176,10 @@ export default function AuthProvider({ replicas, children }) {
     // The page's AI installation hears who holds the seat once it is settled, so a sign-in binds it only when the engine's
     // has completed, and one cancelled at its question binds nothing. It waits for nothing here and reports its own failures.
     installationOf(API_BASE).signedInAs(value.account?.id ?? null);
+    // Whether Coach, Talk and Echoes may use an AI service follows the same seat: an account that arrives is read and merged.
+    aiServices.signedInAs(value.account?.id ?? null);
     if (value.confirmed) remember(value.user);
-  }, [replicas, seat, dataScope]);
+  }, [replicas, seat, dataScope, aiServices]);
   const signedOut = useCallback(() => {
     transitions.forgetSignIn(); setQuestion(null); setError(false); settle(null, { signedOut: true });
     channel.current?.postMessage({ type: 'signed-out' });
@@ -276,6 +279,7 @@ export default function AuthProvider({ replicas, children }) {
     return null;
   }), [replicas, room, transitions, enqueue, settle, settleSignIn, seat, finishClosure, confirmRoom, dataScope]);
   const signIn = useCallback((me) => {
+    aiServices.signInStarts();
     const revision = confirmRoom(me);
     return enqueue(async () => {
       await Promise.all(replicas.sessions.map((session) => session.opening));
@@ -285,7 +289,7 @@ export default function AuthProvider({ replicas, children }) {
       settleSignIn(await transitions.signIn(me, revision));
       channel.current?.postMessage({ type: 'signed-in' });
     });
-  }, [replicas, room, transitions, enqueue, settleSignIn, finishClosure, seat, confirmRoom]);
+  }, [replicas, room, transitions, enqueue, settleSignIn, finishClosure, seat, confirmRoom, aiServices]);
   // A Cancel of the sign-in question: where the sign-in was given up, the browser holds no account; where another tab
   // answered it first, nothing changed, and the read of the account settles what that tab bound.
   const cancelSignIn = useCallback(async () => {

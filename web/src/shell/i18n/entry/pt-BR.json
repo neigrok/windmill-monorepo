@@ -104,5 +104,12 @@
   "shell.syncDecisions.signOutClean": "Suas páginas e seu registro continuam na sua conta e são removidos deste dispositivo.",
   "shell.syncDecisions.signOutTitle": "Sair da conta?",
   "shell.syncDecisions.signOutUnsent": "{count, plural, one {# alteração ainda não foi confirmada} many {# de alterações ainda não foram confirmadas} other {# alterações ainda não foram confirmadas}} pela sua conta. Mantenha neste dispositivo até entrar de novo, ou descarte deste dispositivo. Todo o resto está na sua conta e é removido deste dispositivo.",
-  "shell.syncDecisions.unsaved": "{count, plural, one {# alteração não salva} many {# de alterações não salvas} other {# alterações não salvas}}"
+  "shell.syncDecisions.unsaved": "{count, plural, one {# alteração não salva} many {# de alterações não salvas} other {# alterações não salvas}}",
+  "shell.aiServices.coach": "Coach",
+  "shell.aiServices.coachShares": "Conversas e fotos, com o roteiro, o registro ou as notas de que tratam",
+  "shell.aiServices.talk": "Talk",
+  "shell.aiServices.talkShares": "Sua voz, enquanto você fala",
+  "shell.aiServices.echoes": "Ecos",
+  "shell.aiServices.echoesShares": "Páginas do diário, depois que você salva",
+  "shell.aiServices.privacy": "Política de privacidade"
 }

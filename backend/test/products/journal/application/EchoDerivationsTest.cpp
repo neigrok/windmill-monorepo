@@ -1,6 +1,7 @@
 #include "products/journal/application/EchoDerivations.h"
 
 #include "test/platform/Fakes.h"
+#include "test/platform/ai_consent/FakeAiConsent.h"
 #include "test/products/journal/Fakes.h"
 #include "test/testing.h"
 
@@ -32,7 +33,8 @@ struct LiveStack {
   FakeCurator curator;
   FakeClock clock;
   FakeSegmenter segmenter;
-  EchoSweep sweep{echoes, segmenter, embedder, curator, clock, SelectionRules{}, SweepBudget{}};
+  EveryAccountOn consent;
+  EchoSweep sweep{echoes, consent, segmenter, embedder, curator, clock, SelectionRules{}, SweepBudget{}};
 };
 
 constexpr std::uint64_t kQuietMs = 8'000;

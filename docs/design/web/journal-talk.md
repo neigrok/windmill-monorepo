@@ -85,9 +85,10 @@ A press begins when the pointer goes down on Talk (R-21).
 
 ## The take
 
-- **A quick open** (03TW.11, 03TW.53). The microphone opens at the press when the browser says it is
-  allowed already, this browser's last check found Windmill One with Talk funded and the allowance
-  not used, and the browser is online (R-22). The Talk line opens lit at once: the microphone in the
+- **A quick open** (03TW.11, 03TW.53). The microphone opens at the press when Talk is turned on
+  (Settings › AI services, [AI consent](ai-consent.md)), the browser says it is allowed already, this
+  browser's last check found Windmill One with Talk funded and the allowance not used, and the
+  browser is online (R-22). A press while Talk is not on opens slow, and its ask opens at the lift. The Talk line opens lit at once: the microphone in the
   lamp, the level moving with the voice and the time from *0:00*. Nothing is drawn for the wait while
   Talk connects.
 - **Listening** (03TW.12, 03TW.13, 03TW.22, 03TW.55). Words appear on today's page after a blank line.

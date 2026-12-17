@@ -98,5 +98,12 @@
   "shell.oauth.unknownClientTitle": "Wir kennen diese App nicht",
   "shell.oauth.unreachableBody": "Prüfe deine Verbindung und versuch es noch einmal — nichts wurde autorisiert.",
   "shell.oauth.unreachableTitle": "windmill.works ist nicht erreichbar",
-  "shell.switcher.label": "Produkte"
+  "shell.switcher.label": "Produkte",
+  "shell.aiServices.ask.coachTitle": "Coach einschalten?",
+  "shell.aiServices.ask.talkTitle": "Talk einschalten?",
+  "shell.aiServices.ask.echoesTitle": "Echos einschalten?",
+  "shell.aiServices.ask.line": "Es arbeitet mit einem KI-Dienst, den wir nutzen. Alles andere funktioniert ohne ihn.",
+  "shell.aiServices.ask.turnOn": "Einschalten",
+  "shell.aiServices.ask.notNow": "Nicht jetzt",
+  "shell.aiServices.ask.leaveOff": "Aus lassen"
 }

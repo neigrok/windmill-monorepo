@@ -100,6 +100,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-frame);
 }
+ul.wm-settings-group { margin: 0; padding: 0; list-style: none; }
 .wm-settings-group > * { position: relative; }
 .wm-settings-group > :not(:last-child)::after {
   content: '';

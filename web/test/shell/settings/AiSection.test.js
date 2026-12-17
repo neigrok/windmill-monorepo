@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import React from 'react';
 
 import { elementsOf, loadScreen, renderHook, settle, textOf } from '../../products/gym/harness.mjs';
+import { AiServices } from '../../../src/platform/ai-services/aiServices.js';
 import { formatMoney, shortDayMonth } from '../../../src/shell/settings/format.js';
 
 // The page's host: its window, the event intake, and the pass door and the AI service the meter reads, the pass door
@@ -62,26 +63,29 @@ function allowance(name, fields = {}) {
   return { ...fixtures.allowances[name], ...fields };
 }
 
-// The section as drawn, its own parts opened; the tools' and the keys' groups, which read their own servers, left as they are.
+// The section as drawn, its own parts opened; the AI services', the tools' and the keys' groups, which read their own stores
+// and servers, left as they are.
 function expand(node) {
   if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map(expand);
   if (!React.isValidElement(node)) return node;
-  if (['ConnectedTools', 'ApiKeys'].includes(node.type?.name)) return node;
+  if (['AiServices', 'ConnectedTools', 'ApiKeys'].includes(node.type?.name)) return node;
   if (typeof node.type === 'function') return expand(node.type(node.props));
   return { ...node, props: { ...node.props, children: expand(node.props.children) } };
 }
 
-test('AI & connections draws no meter where this Windmill runs no AI, and its purpose names only the tools', async (t) => {
+test('AI & connections draws no meter where this Windmill runs no AI, and its purpose names the AI services and the tools', async (t) => {
   installHost(t, async () => assert.fail('the allowance is not asked'), { pass: { status: 404, body: null } });
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
-  const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' } } });
+  const view = renderHook(t, () => AiSection({}), { context: { user: { id: 'account-A' } } });
   assert.equal(textOf(expand(view.tree)).includes('Checking…'), true);
   await settle();
   const drawn = expand(view.tree);
   assert.equal(elementsOf(drawn).some((el) => el.props?.role === 'meter' || el.props?.className === 'wm-settings-group'), false);
-  assert.equal(textOf(drawn).includes('The tools that reach your account.'), true);
+  assert.equal(textOf(drawn).includes('The AI services Coach, Talk and Echoes use, and the tools that reach your account.'), true);
   assert.equal(textOf(drawn).includes('AI allowance'), false);
+  const held = React.Children.toArray(view.tree.props.children).map((child) => child.type?.name ?? child.type);
+  assert.deepEqual(held, ['AiServices', 'ConnectedTools', 'ApiKeys']);
   view.unmount();
 });
 
@@ -94,7 +98,7 @@ test('the allowance shows unavailable + Retry on error (never $0) and emits plan
   });
 
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
-  const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' } } });
+  const view = renderHook(t, () => AiSection({}), { context: { user: { id: 'account-A' } } });
   await settle();
 
   const errDom = expand(view.tree);
@@ -134,7 +138,7 @@ test('the allowance shows its Resets date for free calendar month, handles $0 wi
   });
 
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
-  const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' } } });
+  const view = renderHook(t, () => AiSection({}), { context: { user: { id: 'account-A' } } });
   await settle();
   assert.equal(calls, 1);
 
@@ -159,7 +163,7 @@ test('the allowance resets to checking and refetches when the signed-in account 
   installHost(t, () => new Promise((resolve) => { resolvers.push(resolve); }));
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
   const authContext = { user: { id: 'account-A' } };
-  const view = renderHook(t, () => AiSection(), { context: authContext });
+  const view = renderHook(t, () => AiSection({}), { context: authContext });
   await settle();
 
   resolvers[0]({ status: 200, body: allowance('one_subscription', { used: '0', reserved: '0', remaining: '7' }) });
@@ -189,7 +193,7 @@ test('while the store retries a payment and the allowance shown is the free one,
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
 
   const noteFor = async (name) => {
-    const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' }, subscriptionStatus: 'ready', subscription: subscriptions[name] } });
+    const view = renderHook(t, () => AiSection({}), { context: { user: { id: 'account-A' }, subscriptionStatus: 'ready', subscription: subscriptions[name] } });
     await settle();
     const note = textOf(elementsOf(expand(view.tree)).find((el) => el.props?.className === 'wm-settings-meter-note'));
     view.unmount();
@@ -210,4 +214,73 @@ test('while the store retries a payment and the allowance shown is the free one,
     graceOnWindmillOneAllowance: `Until ${shortDayMonth(1793491200000)}. Hand editing and on-device search never spend it.`,
     graceOnHeldAllowance: resets,
   });
+});
+
+test('signed out, AI & connections holds the browser\'s AI services: a switch per feature, off until turned on, kept and told as it turns', async (t) => {
+  installHost(t, async () => assert.fail('the allowance is not asked'));
+
+  const kept = new Map();
+  const events = [];
+  const aiServices = new AiServices({
+    door: { read: async () => assert.fail('no account is read'), write: async () => assert.fail('no account is written') },
+    storage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) },
+    events: null,
+    clock: () => 1797000000000,
+    track: (name, props) => events.push({ name, props }),
+    report: (operation) => assert.fail(`${operation} failed`),
+  });
+  aiServices.signedInAs(null);
+
+  // The section with every part of the shell's opened inside the render, so the group's store is read there; the switch,
+  // the design system's, stays as it is handed.
+  const opened = (node) => {
+    if (node == null || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(opened);
+    if (!React.isValidElement(node)) return node;
+    if (node.type?.name === 'Switch') return node;
+    if (typeof node.type === 'function') return opened(node.type(node.props));
+    return { ...node, props: { ...node.props, children: opened(node.props.children) } };
+  };
+  const { SignedOutAiSection } = await loadScreen('shell/settings/AiSection.jsx');
+  const view = renderHook(t, () => opened(SignedOutAiSection({ aiServices })), { live: true });
+  const drawn = () => {
+    const elements = elementsOf(view.tree);
+    return {
+      purpose: textOf(elements.find((el) => el.type === 'header')),
+      group: textOf(elements.find((el) => el.props?.id === 'ai-services')),
+      rows: elements.filter((el) => el.props?.className === 'wm-settings-row').map((row) => {
+        const switched = elementsOf(row).find((el) => el.type?.name === 'Switch');
+        return `${textOf(row)} [${switched.props.checked ? 'on' : 'off'}, by ${switched.props.labelledBy}]`;
+      }),
+      privacy: elements.filter((el) => el.type === 'a').map((link) => `${textOf(link)} ${link.props.href}`),
+    };
+  };
+
+  assert.deepEqual(drawn(), {
+    purpose: 'AI & connectionsThe AI services Coach, Talk and Echoes use in this browser.',
+    group: 'AI services',
+    rows: [
+      'CoachChats and photos, with the roadmap, log or notes they’re about [off, by ai-services-coach]',
+      'TalkYour voice, as you speak [off, by ai-services-talk]',
+      'EchoesJournal pages, after you save [off, by ai-services-echoes]',
+    ],
+    privacy: ['Privacy policy /privacy.html#processors'],
+  });
+
+  const coach = elementsOf(view.tree).find((el) => el.props?.labelledBy === 'ai-services-coach');
+  coach.props.onChange(true);
+  await settle();
+
+  assert.deepEqual(drawn().rows, [
+    'CoachChats and photos, with the roadmap, log or notes they’re about [on, by ai-services-coach]',
+    'TalkYour voice, as you speak [off, by ai-services-talk]',
+    'EchoesJournal pages, after you save [off, by ai-services-echoes]',
+  ]);
+  assert.deepEqual(JSON.parse(kept.get('windmill:ai-services')), {
+    answers: { coach: { answer: 'on', answeredAt: 1797000000000 }, talk: { answer: 'unasked', answeredAt: null }, echoes: { answer: 'unasked', answeredAt: null } },
+    givenSignedOut: ['coach'],
+    pending: null,
+    mirrorsSession: false,
+  });
+  assert.deepEqual(events, [{ name: 'ai_consent_changed', props: { feature: 'coach', to: 'on', where: 'settings' } }]);
 });

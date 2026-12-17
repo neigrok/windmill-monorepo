@@ -348,6 +348,7 @@ INSERT INTO gym_exercise_updates (user_id, request_id, arguments, exercise) VALU
 INSERT INTO gym_bodyweight (user_id, date_local, weight_kg, recorded_at) VALUES ('SAM', '2026-01-01', 80, 1);
 INSERT INTO feedback (user_id, message, email) VALUES ('EVE', 'erase eve typed sam', 'erase-sam-pgtest@example.com');
 INSERT INTO ai_installation_accounts (device_id, account_id, bound_at_ms) VALUES ('erase-pgtest-device', 'SAM', 1);
+INSERT INTO ai_consent (user_id, feature, answer, answered_at_ms, stored_at_ms) VALUES ('SAM', 'echoes', 'on', 1, 1);
 )SQL"));
     // Stamped closed by hand: a close revokes the account's credentials first, and this inventory needs the erasure to
     // take every table itself.

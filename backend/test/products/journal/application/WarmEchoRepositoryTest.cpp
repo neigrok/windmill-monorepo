@@ -2,6 +2,7 @@
 
 #include "products/journal/application/EchoSweep.h"
 #include "test/platform/Fakes.h"
+#include "test/platform/ai_consent/FakeAiConsent.h"
 #include "test/products/journal/Fakes.h"
 #include "test/testing.h"
 
@@ -172,7 +173,8 @@ TEST(two_derivations_for_one_user_cost_one_corpus_load) {
 
   WarmEchoRepository warm{storage, clock, kTtlMs};
   FakeSegmenter segmenter;
-  EchoSweep sweep{warm, segmenter, embedder, curator, clock, SelectionRules{}, SweepBudget{}};
+  EveryAccountOn consent;
+  EchoSweep sweep{warm, consent, segmenter, embedder, curator, clock, SelectionRules{}, SweepBudget{}};
 
   CHECK_EQ(sweep.derivePage(uid("u1"), ld(kMay)).pagesDerived, 1);
   CHECK_EQ(sweep.derivePage(uid("u1"), ld("2026-06-01")).pagesDerived, 1);

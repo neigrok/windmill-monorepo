@@ -1,6 +1,7 @@
 #include "products/journal/application/EchoSweep.h"
 
 #include "test/platform/Fakes.h"
+#include "test/platform/ai_consent/FakeAiConsent.h"
 #include "test/products/journal/Fakes.h"
 #include "test/testing.h"
 
@@ -31,14 +32,15 @@ void armReachingBack(FakeEchoRepository& echoes, FakeEmbedder& embedder) {
 }
 
 // The rule segmenter by default; `sweepCutBy` is the overload for tests that hand the sweep a segmenter of their own.
-EchoSweep sweepOver(FakeEchoRepository& echoes, FakeEmbedder& embedder, FakeCurator& curator, FakeClock& clock) {
+EchoSweep sweepOver(FakeEchoRepository& echoes, AiConsentRepository& consent, FakeEmbedder& embedder,
+                    FakeCurator& curator, FakeClock& clock) {
   static FakeSegmenter rule;
-  return EchoSweep{echoes, rule, embedder, curator, clock, SelectionRules{}, SweepBudget{}};
+  return EchoSweep{echoes, consent, rule, embedder, curator, clock, SelectionRules{}, SweepBudget{}};
 }
 
-EchoSweep sweepOver(FakeEchoRepository& echoes, FakeSegmenter& segmenter, FakeEmbedder& embedder,
-                    FakeCurator& curator, FakeClock& clock) {
-  return EchoSweep{echoes, segmenter, embedder, curator, clock, SelectionRules{}, SweepBudget{}};
+EchoSweep sweepOver(FakeEchoRepository& echoes, AiConsentRepository& consent, FakeSegmenter& segmenter,
+                    FakeEmbedder& embedder, FakeCurator& curator, FakeClock& clock) {
+  return EchoSweep{echoes, consent, segmenter, embedder, curator, clock, SelectionRules{}, SweepBudget{}};
 }
 
 }
@@ -50,7 +52,9 @@ TEST(a_page_that_reaches_back_writes_an_echo_pointing_at_the_older_passage) {
   FakeClock clock;
   armReachingBack(echoes, embedder);
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.usersScanned, 1);
@@ -73,7 +77,9 @@ TEST(an_unwired_embedder_makes_the_whole_pass_a_no_op) {
   armReachingBack(echoes, embedder);
   embedder.isConfigured = false;
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.usersScanned, 0);
@@ -94,7 +100,8 @@ TEST(echo_background_noops_are_silent_and_committed_curation_is_observed) {
   FakeEmbedder embedder;
   FakeCurator curator;
   FakeClock clock;
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   std::vector<WriteCompletion> completions;
   installWriteSink([&](const WriteCompletion& completion) { completions.push_back(completion); });
   sweep.run(kNow - kDay);
@@ -126,7 +133,9 @@ TEST(an_unwired_curator_makes_the_whole_pass_a_no_op) {
   armReachingBack(echoes, embedder);
   curator.isConfigured = false;
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.usersScanned, 0);
@@ -143,7 +152,9 @@ TEST(a_failed_curate_is_recorded_as_a_failure_and_never_as_an_empty_page) {
   curator.callSucceeds = false;
   curator.failure = "provider_failed";
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.pagesFailed, 1);
@@ -163,7 +174,9 @@ TEST(a_refused_page_is_finished_rather_than_asked_again_every_night) {
   curator.callSucceeds = false;
   curator.failure = "declined";
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.pagesRefused, 1);
@@ -188,7 +201,9 @@ TEST(a_refusal_leaves_the_page_carrying_no_echoes_at_all) {
   FakeClock clock;
   armReachingBack(echoes, embedder);
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   sweep.run(kNow - kDay);
   REQUIRE_EQ(echoes.rowsOn(uid("u1"), ld(kNewDay)).size(), std::size_t{1});
 
@@ -208,7 +223,9 @@ TEST(a_curator_that_finds_nothing_finishes_the_page_rather_than_failing_it) {
   armReachingBack(echoes, embedder);
   curator.keepEverything = false;
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.pagesFailed, 0);
@@ -226,7 +243,9 @@ TEST(a_short_embedder_result_is_a_failed_call_not_a_page_with_fewer_passages) {
   armReachingBack(echoes, embedder);
   embedder.failNext = true;
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.pagesFailed, 1);
@@ -241,7 +260,9 @@ TEST(re_deriving_the_older_page_keeps_the_identity_the_echo_points_at) {
   FakeClock clock;
   armReachingBack(echoes, embedder);
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   sweep.run(kNow - kDay);
   CHECK_EQ(echoes.rowsOn(uid("u1"), ld(kNewDay))[0].matchSpanId, std::int64_t{11});
 
@@ -261,7 +282,9 @@ TEST(a_pairing_the_reader_waved_away_is_never_proposed_again) {
   FakeClock clock;
   armReachingBack(echoes, embedder);
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   sweep.run(kNow - kDay);
   const std::vector<EchoRow> first = echoes.rowsOn(uid("u1"), ld(kNewDay));
   REQUIRE_EQ(first.size(), std::size_t{1});
@@ -288,7 +311,9 @@ TEST(a_page_within_the_gap_is_too_near_to_echo) {
   echoes.plantSpan(uid("u1"), ld("2026-04-28"), 11, kOldLine, embedder.embed({kOldLine})[0]);
   echoes.addDuePage(uid("u1"), ld(kNewDay), kNewLine);
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.pagesDerived, 1);
@@ -304,7 +329,9 @@ TEST(an_empty_page_is_finished_without_spending_anything) {
   echoes.addUser(uid("u1"));
   echoes.addDuePage(uid("u1"), ld(kNewDay), "   \n  ");
 
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.pagesDerived, 1);
@@ -325,8 +352,8 @@ TEST(a_night_stops_at_the_page_budget_and_says_how_much_it_left) {
   }
 
   FakeSegmenter segmenter;
-  EchoSweep sweep{echoes,  segmenter,           embedder,         curator,
-                  clock,   SelectionRules{}, SweepBudget{5, 20}};
+  EveryAccountOn consent;
+  EchoSweep sweep{echoes, consent, segmenter, embedder, curator, clock, SelectionRules{}, SweepBudget{5, 20}};
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.pagesDerived, 5);
@@ -354,7 +381,9 @@ TEST(the_reverse_edge_re_derives_the_page_pointing_at_the_one_that_moved) {
   echoes.replaceEchoes(uid("u1"), ld(february), standing);
   echoes.inbound[FakeEchoRepository::pageKey(uid("u1"), ld(kOldDay))] = {ld(february)};
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.inboundEnqueued, 1);
@@ -376,7 +405,9 @@ TEST(a_segmenter_that_fails_leaves_the_page_owed_and_its_passages_alone) {
   segmenter.callSucceeds = false;
   segmenter.failure = "provider_failed";
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   // A failed CUT is a failed call: nothing is written, the page's stamps never move, and the next pass owes it.
@@ -397,7 +428,9 @@ TEST(a_unit_the_model_invented_never_becomes_a_passage_of_the_writers) {
   armReachingBack(echoes, embedder);
   segmenter.units = {kNewLine, "and i have never been happier about it"};
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(report.unitsDiscarded, 1);
@@ -413,7 +446,9 @@ TEST(a_pairing_the_curator_now_refuses_is_taken_off_the_page) {
   FakeClock clock;
   armReachingBack(echoes, embedder);
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   sweep.run(kNow - kDay);
   REQUIRE_EQ(echoes.rowsOn(uid("u1"), ld(kNewDay)).size(), std::size_t{1});
 
@@ -434,7 +469,9 @@ TEST(a_pairing_this_pass_never_asked_about_survives_it) {
   FakeClock clock;
   armReachingBack(echoes, embedder);
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   sweep.run(kNow - kDay);
   const std::vector<EchoRow> first = echoes.rowsOn(uid("u1"), ld(kNewDay));
   REQUIRE_EQ(first.size(), std::size_t{1});
@@ -470,7 +507,9 @@ TEST(a_rejudge_takes_every_page_and_re_cuts_none_of_them) {
   // older page has to exist as a page for this to be the two-page account it describes.
   echoes.plantPage(uid("u1"), ld(kOldDay), kOldLine);
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   sweep.run(kNow - kDay);
   REQUIRE_EQ(echoes.rowsOn(uid("u1"), ld(kNewDay)).size(), std::size_t{1});
 
@@ -502,7 +541,9 @@ TEST(a_pairing_selection_itself_now_refuses_is_taken_off_the_page) {
   armReachingBack(echoes, embedder);
   echoes.plantPage(uid("u1"), ld(kOldDay), kOldLine);
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   sweep.run(kNow - kDay);
   REQUIRE_EQ(echoes.rowsOn(uid("u1"), ld(kNewDay)).size(), std::size_t{1});
 
@@ -543,7 +584,9 @@ TEST(a_second_echo_into_the_same_past_day_is_taken_off_the_page) {
                    static_cast<int>(first.size()) + 1);
   echoes.addDuePage(uid("u1"), ld(kNewDay), kNewLine);
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   sweep.run(kNow - kDay);
 
   const std::vector<EchoRow> rows = echoes.rowsOn(uid("u1"), ld(kNewDay));
@@ -575,7 +618,9 @@ TEST(a_save_that_moved_no_bytes_buys_neither_a_cut_nor_an_embedding) {
   echoes.plantSpan(uid("u1"), ld(kNewDay), 21, kNewLine, marker(), 0, kNewLine);
   echoes.addDuePage(uid("u1"), ld(kNewDay), kNewLine, /*bodyMoved=*/false);
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(segmenter.calls, 0);
@@ -610,7 +655,9 @@ TEST(a_save_that_moved_no_bytes_still_pays_the_curator_on_a_page_that_reaches_ba
   embedder.asked.clear();
   echoes.addDuePage(uid("u1"), ld(kNewDay), kNewLine, /*bodyMoved=*/false);
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(segmenter.calls, 0);
@@ -637,7 +684,9 @@ TEST(a_carried_passage_is_not_embedded_again_and_only_the_new_one_is) {
   echoes.plantSpan(uid("u1"), ld(kNewDay), 21, kept, marker(), 0, kept);
   echoes.addDuePage(uid("u1"), ld(kNewDay), kept + "\n" + added);   // the writer appended a line
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(segmenter.calls, 1);   // the bytes DID move, so the cut is bought — that is unavoidable
@@ -666,7 +715,9 @@ TEST(a_vector_held_under_another_embedding_version_is_never_reused) {
   echoes.plantSpan(uid("u1"), ld(kNewDay), 21, kNewLine, marker(), 0, kNewLine, "fake-embedder-v0");
   echoes.addDuePage(uid("u1"), ld(kNewDay), kNewLine, /*bodyMoved=*/false);
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   CHECK_EQ(segmenter.calls, 0);   // the BYTES still did not move, so the cut is still not bought
@@ -711,7 +762,9 @@ TEST(the_reverse_edge_re_cuts_a_page_whose_body_moved_instead_of_settling_the_ol
   embedder.asked.clear();   // planting a vector is not something the sweep bought
   embedder.calls = 0;
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
   REQUIRE_EQ(report.inboundEnqueued, 1);   // the walk did reach the edited page
@@ -750,7 +803,9 @@ TEST(a_rejudge_re_cuts_only_the_page_whose_stored_cut_is_of_other_bytes) {
   echoes.plantSpan(uid("u1"), ld(kNewDay), 21, settled, embedder.embed({settled})[0], 0, settled);
   echoes.plantPage(uid("u1"), ld(kNewDay), moved);            // cut does NOT match the body
 
-  EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+  EveryAccountOn consent;
+
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
   sweep.run(kNow - kDay, /*rejudgeAll=*/true);
 
   CHECK_EQ(segmenter.calls, 1);   // the moved page only, never the settled one
@@ -762,6 +817,7 @@ TEST(a_rejudge_re_cuts_only_the_page_whose_stored_cut_is_of_other_bytes) {
 // (echoes-on-ai-service.md §4, §5): how the pass counts it, the status and the attempts storage holds, the outcome and
 // code of the page's line, the Issue Sentry is told it under, and how much of the pass it stops. Either step failing
 // reads the same.
+// The client's two words for a call it never let leave close the table.
 TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_says) {
   struct Failures : FailureReporter {
     std::vector<std::string> issues;
@@ -791,7 +847,7 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
                                    "subject_exhausted", "concurrency_exhausted", "rate_limited", "background_exhausted",
                                    "busy", "paused", "accounting_unavailable", "provider_unavailable", "unreachable",
                                    "pass_expired", "pass_malformed", "pass_signature", "free_month_exhausted",
-                                   "free_day_exhausted", "funding_required"}) {
+                                   "free_day_exhausted", "funding_required", "feature_unasked", "feature_off"}) {
       FakeEchoRepository echoes;
       FakeSegmenter segmenter;
       FakeEmbedder embedder;
@@ -802,7 +858,8 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
       segmenter.failure = code;
       curator.callSucceeds = segmentFails;
       curator.failure = code;
-      EchoSweep sweep = sweepOver(echoes, segmenter, embedder, curator, clock);
+      EveryAccountOn consent;
+      EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
       WriteCompletion line;
       installWriteSink([&](const WriteCompletion& completion) {
         if (completion.operation == "journal.echo.derive") line = completion;
@@ -810,12 +867,16 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
       const std::size_t issuesBefore = reporter.failures->issues.size();
       const EchoSweepReport report = sweep.derivePage(uid("u1"), ld(kNewDay));
       installWriteSink({});
-      const auto& stored = echoes.curations[FakeEchoRepository::pageKey(uid("u1"), ld(kNewDay))];
-      const char* counted = report.pagesRefused ? "refused" : report.pagesFailed ? "failed" : report.pagesDeferred ? "deferred" : "derived";
+      const auto recorded = echoes.curations.find(FakeEchoRepository::pageKey(uid("u1"), ld(kNewDay)));
+      const std::string stored = recorded == echoes.curations.end()
+          ? std::string("none")
+          : word(recorded->second.status) + std::string(" attempts=") + std::to_string(recorded->second.attempts);
+      const char* counted = report.pagesRefused ? "refused" : report.pagesFailed ? "failed" : report.pagesDeferred ? "deferred"
+          : report.pagesWithheld ? "withheld" : "derived";
       const std::string issue = reporter.failures->issues.size() > issuesBefore ? reporter.failures->issues.back() : "none";
-      const std::string stops = report.accountsStopped ? "account" : report.passStoppedBy == code ? "pass" : "page";
-      landed += code + " " + counted + " " + word(stored.status) + " attempts=" + std::to_string(stored.attempts) +
-          " line=" + line.outcome + " code=" + line.code + " issue=" + issue + " stops=" + stops + "\n";
+      const std::string stops = report.accountsStopped ? "account"
+          : report.accountsWithheld ? "account withheld" : report.passStoppedBy == code ? "pass" : "page";
+      landed += code + " " + counted + " " + stored + " line=" + line.outcome + " code=" + line.code + " issue=" + issue + " stops=" + stops + "\n";
     }
     return landed;
   };
@@ -846,9 +907,52 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
       "pass_signature deferred budget_limited attempts=0 line=budget_limited code=pass_signature issue=journal.echo.pass_refused stops=pass\n"
       "free_month_exhausted deferred budget_limited attempts=0 line=budget_limited code=free_month_exhausted issue=journal.echo.unexpected_answer stops=pass\n"
       "free_day_exhausted deferred budget_limited attempts=0 line=budget_limited code=free_day_exhausted issue=journal.echo.unexpected_answer stops=pass\n"
-      "funding_required deferred budget_limited attempts=0 line=budget_limited code=funding_required issue=journal.echo.unexpected_answer stops=pass\n";
+      "funding_required deferred budget_limited attempts=0 line=budget_limited code=funding_required issue=journal.echo.unexpected_answer stops=pass\n"
+      "feature_unasked withheld none line= code= issue=none stops=account withheld\n"
+      "feature_off withheld none line= code= issue=none stops=account withheld\n";
   CHECK_EQ(table(true), expected);
   CHECK_EQ(table(false), expected);
+}
+
+namespace {
+
+// Storage as Postgres meets the line: every span it replaces is a write the page's line counts.
+struct CountedSpans : FakeEchoRepository {
+  std::vector<Vectored> replaceSpans(const UserId& user, const LocalDate& day, const std::vector<SpanWrite>& writes,
+                                     const std::string& embedVersion, const std::string& body,
+                                     std::uint64_t bodyStampMs) override {
+    markCurrentWrite();
+    return FakeEchoRepository::replaceSpans(user, day, writes, embedVersion, body, bodyStampMs);
+  }
+};
+
+}
+
+TEST(a_page_the_gate_met_after_storing_its_spans_lands_a_withheld_line_and_no_curation) {
+  CountedSpans echoes;
+  FakeSegmenter segmenter;
+  FakeEmbedder embedder;
+  FakeCurator curator;
+  FakeClock clock;
+  armReachingBack(echoes, embedder);
+  curator.callSucceeds = false;
+  curator.failure = "feature_off";
+
+  std::vector<std::string> lines;
+  installWriteSink([&](const WriteCompletion& line) {
+    lines.push_back(line.operation + " " + line.outcome + " code=" + line.code);
+  });
+  EveryAccountOn consent;
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
+  const EchoSweepReport report = sweep.derivePage(uid("u1"), ld(kNewDay));
+  installWriteSink({});
+
+  CHECK_EQ(lines, (std::vector<std::string>{"journal.echo.derive withheld code=feature_off",
+                                            "journal.echo.derive_page withheld code="}));
+  CHECK_EQ(std::to_string(report.pagesWithheld) + " " + std::to_string(report.accountsWithheld) + " " +
+               std::to_string(report.accountsStopped),
+           std::string("1 1 0"));
+  CHECK(echoes.outcomes.empty());
 }
 
 namespace {
@@ -882,7 +986,8 @@ TEST(an_accounts_own_refusal_ends_its_part_of_the_pass_and_the_next_account_is_d
   echoes.addUser(uid("u2"));
   echoes.plantSpan(uid("u2"), ld(kOldDay), 21, kOldLine, embedder.embed({kOldLine})[0]);
   echoes.addDuePage(uid("u2"), ld(kNewDay), kNewLine);
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
 
   const EchoSweepReport report = sweep.run(kNow - kDay);
 
@@ -911,7 +1016,8 @@ TEST(the_services_own_refusal_or_no_answer_ends_the_whole_pass) {
     echoes.addUser(uid("u2"));
     echoes.plantSpan(uid("u2"), ld(kOldDay), 21, kOldLine, embedder.embed({kOldLine})[0]);
     echoes.addDuePage(uid("u2"), ld(kNewDay), kNewLine);
-    EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+    EveryAccountOn consent;
+    EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
     std::string sweepCode;
     installWriteSink([&](const WriteCompletion& completion) {
       if (completion.operation == "journal.echo.sweep") sweepCode = completion.code;
@@ -938,7 +1044,8 @@ TEST(a_deferred_page_stays_due_and_is_derived_once_the_service_answers) {
   armReachingBack(echoes, embedder);
   curator.callSucceeds = false;
   curator.failure = "background_exhausted";
-  EchoSweep sweep = sweepOver(echoes, embedder, curator, clock);
+  EveryAccountOn consent;
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
 
   const EchoSweepReport deferred = sweep.run(kNow - kDay);
   curator.callSucceeds = true;
