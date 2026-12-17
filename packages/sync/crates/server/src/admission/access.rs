@@ -8,8 +8,8 @@ use crate::ports::product::Origin;
 use crate::ports::store::{LockMode, ScopeLocks};
 use crate::refusal::{Refusal, RefusalCode};
 
-// One step's locks on scopes: first the tree of each overlay, guarded against the death that locks a tree before
-// its overlays, then every scope in one ascending pass.
+// One step's locks on scopes: first trees, each overlay's guarded against the death that locks a tree before its
+// overlays and each an inverse may kill held as that death holds it, then every other scope in one ascending pass.
 #[derive(Debug, Default, PartialEq)]
 pub struct ScopePasses {
     guards: ScopeLocks,
@@ -17,9 +17,10 @@ pub struct ScopePasses {
 }
 
 impl ScopePasses {
-    // Scopes to write, and others of the caller's whose rows must stay still. An overlay that is only kept has its
-    // tree guarded where the pass after it asks for that tree too.
-    pub fn new(written: &[Writable], kept: &[Writable]) -> Self {
+    // Trees an inverse may kill, held as their death holds them; scopes to write; and others of the caller's whose
+    // rows must stay still. An overlay that is only kept has its tree guarded where the pass after it asks for that
+    // tree too.
+    pub fn new(dying: &[Writable], written: &[Writable], kept: &[Writable]) -> Self {
         let mut scopes = ScopeLocks::new();
         for scope in written {
             scopes.lock(scope, LockMode::NoKeyUpdate);
@@ -29,6 +30,9 @@ impl ScopePasses {
         }
 
         let mut guards = ScopeLocks::new();
+        for tree in dying {
+            guards.lock(tree, LockMode::Update);
+        }
         for tree in written.iter().filter_map(Writable::overlaid_tree) {
             guards.guard(&tree);
         }

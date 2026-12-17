@@ -241,9 +241,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     admission and for `locked`'s view of it alike: locked in a held scope of the caller's, and in any other
     read with the scope's head as of one moment, which judges them (engine.md §6.1 step 8).
     `Clearance` at step 3 and `Targets` at step 8 judge the heads `scopes().find` read, make the
-    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. `gates` holds the
-    owner gates and the scope mutexes in stripes, each key's by the `KeyHash` it is given, `RandomKeyHash`
-    in a service.
+    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. Trees go first: each
+    overlay's guarded, and each tree an inverse's `Evidence` names as created and its caller may write held
+    `Update`, as its death would hold it. The `Evidence`'s scopes take in the caller's overlay of each such
+    tree, so the step holds it after the tree, and an inverse reads its head through `Locked::declared`.
+    `gates` holds the owner gates and the scope mutexes in stripes, each key's by the `KeyHash` it is given,
+    `RandomKeyHash` in a service.
     `scoped_receipt` builds the receipt of a `scopedEffects` command from the rows as locked and as
     applied and holds it to its two bounds. `bounds` is the admission's four byte bounds, which a test
     can only shrink (`Engine::with_bounds`).
@@ -446,7 +449,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `probe` schema its own `MIGRATOR` creates. `rules`, `elsewhere` and `projection` each hold one port's
   implementation, and `commands` one file per command behind `dispatch`'s `ProbeCommands`;
   `unbranch` is its one inverse, behind `ProbeInverses`: it asks its evidence for the board and the
-  tree the branch made, and writes the parent's title back where the evidence still owns it. `projection`
+  tree the branch made, skips while its caller's overlay of that tree has moved, and writes the parent's
+  title back where the evidence still owns it. `projection`
   keeps the probe's one read model, the `Finding` a command finds an alive record by: an open run by
   when it started, a board by the step that owns it, a tag by its label. An admission's changes and a
   seeded state's rows project it alike, so the corpus's state JSON does not carry it, and its migration

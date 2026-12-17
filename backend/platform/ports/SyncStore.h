@@ -39,7 +39,7 @@ private:
 };
 
 // §6.1 step 3's row modes: a tree held while an overlay writes (keyShare), a tree a command reads (share),
-// the intent's scope (noKeyUpdate), a dying tree and its overlays (update).
+// the intent's scope (noKeyUpdate), a dying tree, one an inverse may kill, and their overlays (update).
 enum class RowLock { none, keyShare, share, noKeyUpdate, update };
 
 // A lock on one scope's row. Nobody asks for one on a scope he may not write or on a tree he does not read, so an
@@ -53,6 +53,8 @@ public:
   // The rows of his own an inverse's evidence names, kept still.
   static ScopeLock keep(const Writable& scope) { return ScopeLock(scope.scope(), RowLock::share); }
   static ScopeLock write(const Writable& scope) { return ScopeLock(scope.scope(), RowLock::noKeyUpdate); }
+  // A tree an inverse may kill, held from its start as its death holds it: no overlay of it takes a write meanwhile.
+  static ScopeLock kill(const Writable& tree) { return ScopeLock(tree.scope(), RowLock::update); }
   // Maintenance's and an import's, which answer no caller.
   static ScopeLock maintain(const ScopeKey& scope) { return ScopeLock(scope, RowLock::update); }
 

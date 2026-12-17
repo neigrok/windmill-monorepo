@@ -888,8 +888,9 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    - step 3.5's pass;
    - the rows;
    - the global ids the scope does not hold, ascending;
-   - the governing ids of step 8's absent target trees, then its targets in ascending order, overlays' trees
-     first, and with them the scopes of an inverse's evidence that its caller may write `FOR SHARE`;
+   - the governing ids of step 8's absent target trees, then its trees in ascending order, overlays' `FOR KEY
+     SHARE` and those an inverse may kill `FOR UPDATE`, then its other targets, and with them the scopes of an
+     inverse's evidence that its caller may write `FOR SHARE`, in ascending order;
    - lifecycle scopes, tree first.
 
 Step 3.5's single ascending pass takes each row in its own mode: the scope row `FOR NO KEY UPDATE`, an
@@ -907,7 +908,7 @@ sync.lock_scopes(keys text[], kinds text[], owners text[], trees text[], governo
 It walks the keys in byte order. A key whose columns are null is only locked; one whose columns are
 set is a head to create, inserted `on conflict do nothing` first. It returns each head as it locks it,
 with `inserted` read from that insert's own `found`: the store says which scopes this pass created.
-Step 8's target pass is the same function.
+Step 8's two passes, its trees' and the rest's, are the same function.
 
 A key's stripe comes from the `KeyHash` the `Gates` are built with. A service gives `RandomKeyHash`, seeded
 per process, since an attacker may choose the keys. A test gives each key its own number, so that no

@@ -1248,8 +1248,11 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    heads of their trees that 3.4 did not. The governing id of a target tree that does not exist is
    locked and the tree read again, so it cannot race another owner's governing create. A stored target
    answers as the caller's intent in it would at 3.7, and an overlay, stored or not, as its tree. Then
-   one ascending pass locks the targets, each overlay's tree `FOR KEY SHARE` before it, and the
-   evidence's scopes that the caller may write `FOR SHARE`, and all are judged again. An absent target
+   trees are locked first, ascending: each target overlay's `FOR KEY SHARE`, and each the evidence names as
+   created that the caller may write `FOR UPDATE`, as its death would. An overlay write holds its tree
+   shared, so it lands before the inverse reads the owner's overlay, or is refused `scope-dead`. One
+   ascending pass then locks the other targets and the evidence's scopes that the caller may write
+   `FOR SHARE`, and all are judged again. An absent target
    is allowed only when that tree has a governing create in this intent; otherwise the whole intent is
    `not-found`, after step 14. A `scopedEffects` command may also declare an absent target it leaves as
    it is, which its receipt records as `beforeSeq: null, seq: null, rows: []` (§6.4), while any delta
@@ -3932,15 +3935,16 @@ Undo of a creation reads them to skip while any stands, so only a delete and a s
   (`progress`, `pointer`, `subtask`, `stepLink`, `stepNote`). A restored node life counts for *reach*, and a
   restored `visibility` for *Visibility*: Undo of a visibility is this generic restore.
 - **Product inverses** (replica origin, `scopedEffects`, `inverse: true`, §6.4). Evidence that does not name
-  what each lists → `invalid`; evidence that no longer holds, as the platform reads it (§6.4), skips whole.
+  what each lists → `invalid`; evidence that no longer holds, as the platform reads it (§6.4), skips whole. Past
+  its own refusal, an Undo of a creation skips `scope-changed` while the owner's overlay of the roadmap it kills
+  is past seq 0, read once step 8 holds that roadmap to die, or a step its death would kill stands. The Rust
+  library's `Evidence::scopes` takes that overlay in; the inverse reads its head through `Locked::declared`.
   - `roadmap.undoCreateRoadmap {input: {tree}}` (`self/roadmap`, predicts `tree`): evidence proves the created
-    record `tree` and the created scope `tree/<tree>`. A place → `not-a-root`; the owner's overlay of it past
-    seq 0, or a step its death would kill → skipped `scope-changed`. Then `tree` dies, as a root dies.
+    record `tree` and the created scope `tree/<tree>`. A place → `not-a-root`. Then `tree` dies, as a root dies.
   - `roadmap.undoCreateSubtree {input: {tree, step, subtree}}` (`self/roadmap`, predicts `tree`, `node`):
     evidence owns the step's `branch` and proves the created record `subtree` and its scope. `subtree` not
-    placed at `{tree, step}` → `invalid`; the owner's overlay of it past seq 0, or a step its death would kill,
-    `step` read as owning none → skipped `scope-changed`. Then `subtree` dies, as any roadmap dies, and the
-    step's `branch := null`, together (R-8).
+    placed at `{tree, step}` → `invalid`; its death's steps are read with `step` owning none. Then `subtree`
+    dies, as any roadmap dies, and the step's `branch := null`, together (R-8).
   - `roadmap.redoCreateSubtree {input: {tree, root, step, subtree}}` (`self/roadmap`, predicts `tree`, `meta`,
     `node`, `kind`; `subtree` proposed): evidence owns the step's `branch` the Undo wrote. Then as
     `createSubtree` steps 5 and 6.

@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::id::{RecordId, RecordKey, ScopeKey};
+use sync_core::id::{RecordId, RecordKey, ScopeKey, ScopePlace};
 use sync_core::json::Json;
 use sync_core::record::LifeState;
 use sync_core::row::Row;
 use sync_core::versions::Slot;
 use sync_server::errors::RuleError;
-use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
+use sync_server::ports::inverse::{InverseCall, Inverses, SkipCode, Undo};
 use sync_server::ports::product::{
     CommandDelta, Declared, Effects, Locked, ServerDelta, WriteStamp,
 };
@@ -22,7 +22,8 @@ use crate::fields::ProbeField;
 use crate::tables::ProbeTables;
 
 // `probe.unbranch`, the inverse of a branch: the board it made dies, and the parent's tree takes back its
-// title where the branch's is still the last one written.
+// title where the branch's is still the last one written. A mark its owner wrote into the board's tree since
+// keeps the board.
 pub struct UnbranchBoard {
     board: Arc<TypeDecl>,
     title: ProbeField,
@@ -76,6 +77,15 @@ impl<T: ProbeTables> Inverses<T> for UnbranchBoard {
         let input = Arguments::new(call.args()).within("input")?;
         let child = input.id("child")?;
         let scope = locked.own_scope();
+
+        let overlay = ScopeKey::named(&ScopePlace::Overlay {
+            account: call.intent().caller().clone(),
+            tree: input.tree("child")?,
+        });
+        let overlay = locked.declared(&overlay)?;
+        if locked.head(&overlay).is_some_and(|head| head.seq().get() > 0) {
+            return Ok(Undo::Skipped(SkipCode::ScopeChanged));
+        }
 
         let stored = locked.find_stored(&scope, self.board.id(), slice::from_ref(&child)).await?;
         let board = stored.iter().find_map(Stored::alive_row).map(Row::record);

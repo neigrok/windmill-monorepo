@@ -322,7 +322,7 @@ where
             (replay, [by_rules, by_command])
         };
         let intent = working.intent();
-        let targets = Targets::new(intent.scope(), &declared, &intent.evidence_scopes());
+        let targets = Targets::new(intent.scope(), &declared, intent.evidence());
         let working = self.hold_targets(transaction, working, &targets).await?;
 
         let evidence = working.intent().evidence().map(Evidence::addresses).unwrap_or_default();

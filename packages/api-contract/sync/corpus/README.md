@@ -127,7 +127,8 @@ characters; `tag` is 12 of `0-9a-z`.
   1. Evidence that names no created record `self/probe` board `child`, or no created scope `tree/child`,
      or `parent = child` → `invalid`.
   2. Evidence that no longer holds (engine.md §6.4) → `ok`, no change; detail `{inverse: {outcomes:
-     [{index: 0, s: "skipped", code}]}}`.
+     [{index: 0, s: "skipped", code}]}}`. The caller's overlay of `tree:child` past seq 0 skips so too,
+     with code `scope-changed`.
   3. Otherwise board `child` dies at the server stamp, which kills `tree:child`; when the evidence owns
      `tree/parent`'s `meta.title`, it takes `input.title` at the server stamp; detail `{inverse:
      {outcomes: [{index: 0, s: "applied"}]}}`.

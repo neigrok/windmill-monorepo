@@ -162,10 +162,13 @@ fn restore_title(title: &str, expected: &str) -> Json {
 #[test]
 fn an_inverse_asks_the_store_the_same_of_a_tree_its_caller_cannot_read_as_of_an_absent_one() {
     let unreadable = ["b_00000001", "b_00000002", "b_00000009"];
+    let johns_marked_overlay = r#""acct:John Doe/overlay/b_00000004": {"kind": "overlay", "owner": "John Doe", "state": "alive", "seq": 1,"#;
+    let johns_unmarked_overlay = johns_marked_overlay.replace(r#""seq": 1,"#, r#""seq": 0,"#);
+    let state = four_trees().replace(johns_marked_overlay, &johns_unmarked_overlay);
     let admitted = |child: &str, named: &str, owned: &str| {
         let watch = Arc::new(Watch::default());
         let engine = ProbeEngine::new(
-            &four_trees(),
+            &state,
             EpochMs::new(1_000_000).unwrap(),
             &watch,
             ProbeBinding::new().unwrap().into_binding(),
@@ -472,6 +475,7 @@ fn a_restore_reads_its_records_in_the_one_call_of_step_5_and_an_inverse_its_scop
             "meta.find_epoch",
             "scopes.find",
             "scopes.lock",
+            "scopes.lock",
             "rows.lock",
             "scopes.lock",
             "scopes.lock_governed",
@@ -768,6 +772,47 @@ async fn an_unbranch_racing_a_write_into_its_tree_kills_the_tree_before_it_or_sk
             r#"dead under ["Plan","1000000:1:srv"]"#,
             r#"alive under ["Big plan","1000000:0:srv"]"#
         ]
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_unbranch_racing_its_owners_mark_in_the_tree_kills_the_tree_before_it_or_skips_after_it()
+{
+    let mark = json(
+        r#"{"scope": "self/overlay/b_00000002", "d": [{"t": "mark", "id": "oak",
+            "f": {"done": [true, "5000:0:r_bbbbbbbbbbbb"]}}]}"#,
+    );
+
+    let (undone_first, after_undo) = raced("unbranch_then_mark", |evidence| {
+        [unbranch(evidence), mark.clone()]
+    })
+    .await;
+    let (marked_first, after_mark) = raced("mark_then_unbranch", |evidence| {
+        [mark.clone(), unbranch(evidence)]
+    })
+    .await;
+
+    let [undone, marked] = undone_first.map(Result::unwrap);
+    assert_eq!(outcomes(&undone), "applied");
+    assert_eq!(marked.code(), "scope-dead");
+
+    let [marked, undone] = marked_first.map(Result::unwrap);
+    assert_eq!(marked.code(), "ok");
+    assert_eq!(outcomes(&undone), "scope-changed");
+
+    let left = [&after_undo, &after_mark].map(|state| {
+        let scopes = state.get("scopes").unwrap();
+        let tree = scopes.get("tree:b_00000002").and_then(|tree| tree.get("state")).unwrap();
+        let overlay = scopes.get("acct:John Doe/overlay/b_00000002").map_or_else(
+            || "no overlay".to_string(),
+            |overlay| format!("its overlay at seq {}", text(overlay.get("seq").unwrap())),
+        );
+        format!("{} with {overlay}", tree.as_str().unwrap())
+    });
+    assert_eq!(
+        left,
+        ["dead with no overlay", "alive with its overlay at seq 1"]
     );
 }
 
