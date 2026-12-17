@@ -30,8 +30,7 @@ struct CommittedChange {
   std::vector<ScopeKey> killed;
 };
 
-// Where committed changes go: the live channel in-process, a relay once several processes run the engine.
-// Published after COMMIT under the caller's owner gate, so an owner's changes of a scope arrive in seq order.
+// Where changes go after COMMIT, under the caller's owner gate: an owner's changes of a scope arrive in seq order.
 class ChangeFeed {
 public:
   virtual ~ChangeFeed() = default;

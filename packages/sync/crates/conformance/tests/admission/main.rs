@@ -15,6 +15,7 @@ mod guarded;
 mod imports;
 #[path = "../../../postgres/tests/support/measured.rs"]
 mod measured;
+mod probe_publisher;
 mod product;
 mod publication;
 mod push_faults;
@@ -32,7 +33,7 @@ mod swept;
 mod watched;
 
 use std::error::Error;
-use std::sync::{Arc, Barrier, Mutex, PoisonError};
+use std::sync::Arc;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sync_conformance::families::sent::{SentIntent, Unanswered};
@@ -42,7 +43,6 @@ use sync_core::id::AccountId;
 use sync_core::json::Json;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::gates::MemoryKeyHash;
-use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::ServerState;
 use sync_memory::store::{MemoryStore, MemoryWrite, finished};
 use sync_postgres::migrate::migrate;
@@ -61,6 +61,7 @@ use sync_server::ports::publisher::{Frame, Publisher};
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::{ReadTransaction, Store};
 
+use crate::probe_publisher::{HeldPublication, ProbePublisher};
 use crate::watched::{Watch, WatchedStore, WatchedWrite};
 
 // The engine over a watched store seeded with a probe state: in memory, or in a PostgreSQL database.
@@ -89,7 +90,7 @@ where
         runtime: Rt,
     ) -> Result<Self, BindingError> {
         let wall = Arc::new(MemoryClock::new(now));
-        let publisher = Arc::new(ProbePublisher::default());
+        let publisher = Arc::new(ProbePublisher::new());
         let engine = Engine::new(
             store,
             binding,
@@ -133,7 +134,7 @@ where
     }
 
     pub(crate) fn frames(&self) -> Vec<Frame> {
-        self.publisher.published.frames()
+        self.publisher.frames()
     }
 
     pub(crate) fn hold_next_publication(&self) -> Arc<HeldPublication> {
@@ -235,52 +236,5 @@ where
         let clock = self.engine.clock().current();
         let state = ServerState::new(MemoryStore::new(registry, tables), clock);
         Ok(state.dump()?.as_str().to_string())
-    }
-}
-
-// Every frame the engine published, in order; the next publication can be held, as a slow socket would hold it.
-#[derive(Default)]
-struct ProbePublisher {
-    published: MemoryPublisher,
-    hold: Mutex<Option<Arc<HeldPublication>>>,
-}
-
-// A publication held at two meetings with the test: once it has arrived, and once the test releases it.
-pub(crate) struct HeldPublication {
-    arrival: Barrier,
-    release: Barrier,
-}
-
-impl ProbePublisher {
-    fn hold_next(&self) -> Arc<HeldPublication> {
-        let publication = Arc::new(HeldPublication {
-            arrival: Barrier::new(2),
-            release: Barrier::new(2),
-        });
-        *self.hold.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&publication));
-
-        publication
-    }
-}
-
-impl Publisher for ProbePublisher {
-    fn publish(&self, frames: &[Frame]) {
-        let hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner).take();
-        if let Some(publication) = hold {
-            publication.arrival.wait();
-            publication.release.wait();
-        }
-
-        self.published.publish(frames);
-    }
-}
-
-impl HeldPublication {
-    pub(crate) fn wait_arrival(&self) {
-        self.arrival.wait();
-    }
-
-    pub(crate) fn release(&self) {
-        self.release.wait();
     }
 }

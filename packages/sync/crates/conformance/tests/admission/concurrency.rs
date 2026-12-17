@@ -123,19 +123,19 @@ fn an_owners_next_admission_times_out_at_her_gate_while_her_last_one_waits_to_pu
 
     let publication = engine.hold_next_publication();
     let first_admission = admit("card0001");
-    let first = thread::spawn(move || {
+    let first_thread = thread::spawn(move || {
         Builder::new_current_thread().enable_time().build().unwrap().block_on(first_admission)
     });
-    publication.wait_arrival();
+    publication.wait_arrival(Duration::from_secs(5));
     watch.clear();
 
     let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
-    let next = runtime.block_on(admit("card0002"));
+    let second = runtime.block_on(admit("card0002"));
     let calls_while_held = watch.calls();
 
     publication.release();
-    let first = first.join().unwrap();
-    let after = runtime.block_on(admit("card0003"));
+    let first = first_thread.join().unwrap();
+    let third = runtime.block_on(admit("card0003"));
 
     let frames: Vec<String> = engine
         .frames()
@@ -147,6 +147,7 @@ fn an_owners_next_admission_times_out_at_her_gate_while_her_last_one_waits_to_pu
             }
         })
         .collect();
+
     let ok = |seq: u64| {
         Ok(Admitted::Answered(IntentResult::Ok {
             seq: Seq::new(seq).unwrap(),
@@ -159,7 +160,7 @@ fn an_owners_next_admission_times_out_at_her_gate_while_her_last_one_waits_to_pu
 
     assert_eq!(calls_while_held, Vec::<&str>::new());
     assert_eq!(
-        [first, next, after],
+        [first, second, third],
         [
             ok(1),
             Err(Unanswered::Server(CallError::Transient(timeout))),
