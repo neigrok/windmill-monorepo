@@ -141,6 +141,7 @@ where
                 drop(held);
 
                 attempts = attempts.rerun_after(&contention)?;
+                // Waits holding nothing: the rerun's ascending hold would wait with the lower gates taken.
                 self.engine.gates().wait_out(contention.contended()).await?;
                 continue;
             }

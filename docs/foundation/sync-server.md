@@ -934,7 +934,7 @@ each account its own number, so that no collision decides its outcome.
 Stripes keep the gates' memory constant whatever the number of accounts. A collision only serializes
 two admissions that could have run side by side. The origin scope, an overlay and every target are the
 caller's own (§6.1 steps 3.7 and 8), so the owner gate keeps the frames of every scope one admission
-touches in seq order. Step 15's deaths and an erasure's second act (§9.4) alone reach other accounts'
+touches in seq order. Step 15's deaths and an erasure's second act (§9.4) alone kill other accounts'
 overlays, and a death frame leaves after every frame those owners committed first because each holds their
 gates too. Each only tries them, without waiting, once the dying scopes are locked (`Held::try_owners`).
 When one is held, the attempt rolls back and awaits the rollback, so every row lock it took is free, drops

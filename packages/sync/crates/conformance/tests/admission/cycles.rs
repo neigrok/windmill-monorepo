@@ -54,6 +54,27 @@ pub(crate) fn state() -> &'static str {
         "tree:b_00000002": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "2500:0:srv"]}, "seq": 1, "rc": 1000, "ru": 1000}]}}"#
 }
 
+// John's board with Jane's overlay, and Kate, Lee and Mia to overlay it too.
+pub(crate) fn four_owners_state() -> &'static str {
+    r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
+    "accounts": {"John Doe": {"name": "John Doe"}, "Jane Doe": {"name": "Jane Doe"},
+        "Kate Roe": {"name": "Kate Roe"}, "Lee Roe": {"name": "Lee Roe"}, "Mia Roe": {"name": "Mia Roe"}},
+    "scopes": {
+        "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+            "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
+        "tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+            "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "governedBy": "acct:John Doe/probe#board#b_00000001"},
+        "acct:Jane Doe/overlay/b_00000001": {"kind": "overlay", "owner": "Jane Doe", "state": "alive", "seq": 1,
+            "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "governedBy": "tree:b_00000001"}},
+    "rows": {
+        "acct:John Doe/probe": [{"t": "board", "id": "b_00000001", "life": ["alive", "2000:0:r_aaaaaaaaaaaa"],
+            "born": "2000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 1000, "ru": 1000}],
+        "tree:b_00000001": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "2500:0:srv"]},
+            "seq": 1, "rc": 1000, "ru": 1000}]}}"#
+}
+
 pub(crate) fn board_death(board: &str, actor: &str) -> Result<Json, JsonError> {
     let intent = format!(
         r#"{{"scope": "self/probe", "d": [
@@ -62,12 +83,13 @@ pub(crate) fn board_death(board: &str, actor: &str) -> Result<Json, JsonError> {
     Json::parse(intent.as_bytes())
 }
 
-fn described(frames: &[Frame]) -> Vec<String> {
+// Each frame by its kind and scope, a change with its seq, in the order they were published.
+pub(crate) fn described(frames: &[Frame]) -> Vec<String> {
     frames
         .iter()
         .map(|frame| match frame {
             Frame::Birth { head } => format!("birth {}", head.key()),
-            Frame::Change { head, .. } => format!("change {}", head.key()),
+            Frame::Change { head, .. } => format!("change {} at {}", head.key(), head.seq().get()),
             Frame::Death { head } => format!("death {}", head.key()),
             Frame::Erased { account } => format!("erasure of {}", account.as_str()),
         })
@@ -75,7 +97,7 @@ fn described(frames: &[Frame]) -> Vec<String> {
 }
 
 // The other tasks run until each waits, the paused clock held still while this one keeps yielding.
-fn settle(runtime: &Runtime) {
+pub(crate) fn settle(runtime: &Runtime) {
     runtime.block_on(async {
         for _ in 0..1_000 {
             task::yield_now().await;
@@ -140,11 +162,11 @@ fn two_crossing_deaths_each_reaching_the_others_overlay_both_commit_with_no_lock
     assert_eq!(
         described(&engine.frames()),
         [
-            "change acct:John Doe/probe",
+            "change acct:John Doe/probe at 2",
             "death acct:Jane Doe/overlay/b_00000001",
             "death acct:Kate Roe/overlay/b_00000001",
             "death tree:b_00000001",
-            "change acct:Jane Doe/probe",
+            "change acct:Jane Doe/probe at 2",
             "death acct:John Doe/overlay/b_00000002",
             "death tree:b_00000002",
         ]
@@ -223,8 +245,8 @@ fn a_death_finding_an_overlay_whose_owner_waits_for_the_tree_rolls_back_and_comm
     assert_eq!(
         described(&engine.frames()),
         [
-            "change acct:Kate Roe/overlay/b_00000001",
-            "change acct:John Doe/probe",
+            "change acct:Kate Roe/overlay/b_00000001 at 2",
+            "change acct:John Doe/probe at 2",
             "death acct:Jane Doe/overlay/b_00000001",
             "death acct:Kate Roe/overlay/b_00000001",
             "death tree:b_00000001",
@@ -315,8 +337,8 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
         assert_eq!(
             described(&engine.frames()),
             [
-                "change acct:Kate Roe/overlay/b_00000001",
-                "change acct:John Doe/probe",
+                "change acct:Kate Roe/overlay/b_00000001 at 2",
+                "change acct:John Doe/probe at 2",
                 "death acct:Jane Doe/overlay/b_00000001",
                 "death acct:Kate Roe/overlay/b_00000001",
                 "death tree:b_00000001",
@@ -623,9 +645,9 @@ fn a_death_rerunning_takes_every_owner_gate_it_learned_first_so_it_waits_there_f
     assert_eq!(
         described(&engine.frames()),
         [
-            "change acct:Jane Doe/overlay/b_00000001",
-            "change acct:Kate Roe/overlay/b_00000001",
-            "change acct:John Doe/probe",
+            "change acct:Jane Doe/overlay/b_00000001 at 2",
+            "change acct:Kate Roe/overlay/b_00000001 at 2",
+            "change acct:John Doe/probe at 2",
             "death acct:Jane Doe/overlay/b_00000001",
             "death acct:Kate Roe/overlay/b_00000001",
             "death tree:b_00000001",
@@ -639,23 +661,7 @@ fn a_death_meeting_a_new_overlay_owner_at_each_attempt_answers_transient_past_th
     let watch = Arc::new(Watch::default());
     let engine = Arc::new(
         ProbeEngine::new(
-            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
-            "accounts": {"John Doe": {"name": "John Doe"}, "Jane Doe": {"name": "Jane Doe"},
-                "Kate Roe": {"name": "Kate Roe"}, "Lee Roe": {"name": "Lee Roe"}, "Mia Roe": {"name": "Mia Roe"}},
-            "scopes": {
-                "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
-                    "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
-                "tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
-                    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
-                    "governedBy": "acct:John Doe/probe#board#b_00000001"},
-                "acct:Jane Doe/overlay/b_00000001": {"kind": "overlay", "owner": "Jane Doe", "state": "alive", "seq": 1,
-                    "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
-                    "governedBy": "tree:b_00000001"}},
-            "rows": {
-                "acct:John Doe/probe": [{"t": "board", "id": "b_00000001", "life": ["alive", "2000:0:r_aaaaaaaaaaaa"],
-                    "born": "2000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 1000, "ru": 1000}],
-                "tree:b_00000001": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "2500:0:srv"]},
-                    "seq": 1, "rc": 1000, "ru": 1000}]}}"#,
+            four_owners_state(),
             EpochMs::new(1_000_000).unwrap(),
             &watch,
             ProbeBinding::new().unwrap().into_binding(),

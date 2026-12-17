@@ -559,11 +559,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
   every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep
   against a push, a replay, a restore, a pull and another sweeper, and cuts one at every store call;
   `sweep_failures` fails one kind at a time. `erasures` runs two erasures against an account's first push,
-  call and its resumption, pull, another's overlay write and claim of its global id, and a sweep, cuts
-  one at every store call, and holds an overlay owner's publication, and then her wait for the tree row, as
-  the erasure's second act meets her gate; the corpus test `erasures` holds what is left on both stores, what is listed once
-  the account is closed, and breaks each statement of an erasure. The corpus test `sweeps` holds each horizon and the batch's bound
-  on both stores, and breaks each statement of a turn. `imports` fills a store with random admissions, exports
+  call and its resumption, pull, another's overlay write and claim of its global id, and a sweep,
+  cuts one at every store call, and holds an overlay owner's publication, and then her wait for
+  the tree row, as the erasure's second act meets her gate; the corpus test `erasures` holds what
+  is left on both stores, what is listed once the account is closed, and breaks each statement of
+  an erasure. The corpus test `sweeps` holds each horizon and the batch's bound on both stores,
+  and breaks each statement of a turn. `imports` fills a store with random admissions, exports
   it through `ImportWriter`, imports it beside, and compares the two, columns, pages and answers to more
   admissions alike. `tests/support/database.rs` gives each test binary its `sync_pg_test_*` database.
   The `live` tests race two threads at a live socket over an engine of either store (`LiveServer`), the
