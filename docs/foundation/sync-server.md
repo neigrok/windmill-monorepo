@@ -91,7 +91,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_http` | the doors `/v1/sync/hello`, `push`, `pull` and `live`, what their requests may hold, the connections they come over, the live sockets upgraded from them and the stop | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `form_urlencoded`, `futures-util`, `tokio`, `tokio-tungstenite`, `tokio-util`, `tracing` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
-| `sync_conformance` | the corpus runner, the differential driver against the JS reference and the statement-budget harness (test-only) | every crate above, `sqlx`, `tokio` |
+| `sync_conformance` | the corpus runner, the differential driver against the JS reference, the statement-budget harness and the latency load test (test-only) | every crate above, `sqlx`, `tokio` |
 
 `check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. A
 product service's domain crate depends on none of these: only its binding crate does
@@ -135,7 +135,7 @@ packages/sync/
                      errors.rs  (+ migrations/0001_probe.sql 0002_findings.sql)
                      commands/    dispatch.rs arguments.rs start.rs end.rs tick.rs copy.rs branch.rs
                                   unbranch.rs sprout.rs adopt.rs
-    conformance/     src/ (runner, stores, relay, families, budgets)  budgets.json
+    conformance/     src/ (runner, stores, relay, families, budgets, latency, bin/latencies)  benches/  budgets.json
                      tests/ (corpus/, admission/, live/, doors/: a binary each)
   check-dependencies.sh
 ```
@@ -2103,6 +2103,44 @@ Latency budgets are measured by a `criterion` suite and a load test in CI:
 
 CI fails at twice a budget, which catches a regression of shape rather than noise. Statement counts are
 exact.
+
+The load test (`sync_conformance`'s `latencies`) times each budget's scenario in rounds of a fixed number of
+runs, after a warm-up, and beside it a reference: the same kind of work done without the library, which says
+how fast the machine is. Noise only adds time, so the least of each stands: the p99 of the quietest round,
+and the reference's fastest run. Each scenario carries pins for each platform it runs on, macOS and Linux,
+CI's: its p99 and its reference's fastest run, as one machine measured them. The p99 is read as that machine
+would have read it, scaled by how much faster or slower the reference runs here, so a runner slower than that
+machine reads the same budget. It fails at twice its budget, and past 1.5 times its pinned p99, so a doubled
+cost fails even where it stays within twice its budget. A scenario past either after five rounds is given
+more, up to fifteen: a busy runner settles in one of them, a doubled cost in none. A pin moves only with a
+change that means to move it, as a statement budget does.
+
+Pinned on an Apple M3 Pro with no other load: on macOS beside PostgreSQL 14 on its local socket, and on Linux
+in a container of four of its cores beside PostgreSQL 16 in another:
+
+| Budget | macOS p99 | macOS reference | Linux p99 | Linux reference |
+|---|---|---|---|---|
+| decision stages, intent of 16 deltas | 125 µs | 32 µs | 140 µs | 32 µs |
+| push of one intent | 1.5 ms | 330 µs | 1.6 ms | 490 µs |
+| boot page of 1 MiB, 10 000 rows | 12.5 ms | 1.2 ms | 9.2 ms | 1.7 ms |
+| one frame to 1 000 followers | 240 µs | 23 µs | 220 µs | 24 µs |
+
+Decision stages run past their budget, at 1.25 to 1.4 times it, and within twice it.
+
+Two reads grow with a scope's rows: every boot page's `total` (engine.md §6.7 step 3) counts the boot's rows,
+and hello's `holdings` (engine.md §9.2) counts the headline type's visible rows. Measured on the same Mac
+against PostgreSQL 14, without statistics, as an import leaves a store, and after `vacuum analyze`:
+
+| Read | 10 000 rows | 100 000 rows |
+|---|---|---|
+| the boot's count, p50 | 0.5–0.9 ms | 7.4–9.2 ms |
+| the first boot page, p99 | 11.3–11.6 ms | 15.2–16.6 ms |
+| every page of a boot, median | 6.7–9.0 ms (2 pages) | 15.0–18.4 ms (19 pages) |
+| the holdings tally, p50 | 0.9–1.0 ms | 10.9–12.8 ms |
+| hello, p99 | 1.3–1.4 ms | 14.6–18.2 ms |
+
+Both stay within the boot page's 20 ms at 100 000 rows. Each is a count of index entries, linear in the rows
+it counts, which is half of a boot page's time at 100 000 rows: past about 150 000 the page passes its budget.
 
 ### §12.6 Mutants
 

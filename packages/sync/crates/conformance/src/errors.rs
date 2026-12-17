@@ -5,7 +5,13 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use sync_core::errors::{CompositionError, JoinError, JsonError, RecordError, RegistryError};
+use sync_core::errors::{
+    AccountNameError, CompositionError, IdError, JoinError, JsonError, RecordError, RegistryError,
+    StampError,
+};
+use sync_postgres::errors::MigrateError;
+use sync_probe::errors::ProbeError;
+use sync_server::errors::{ActionFault, BindingError, StoreFault};
 
 use crate::names::{CorpusPath, EntryName};
 
@@ -330,3 +336,162 @@ impl fmt::Display for ServerFault {
 }
 
 impl Error for ServerFault {}
+
+// Why a latency was not measured.
+#[derive(Debug)]
+pub enum LatencyError {
+    Probe(ProbeError),
+    Id(IdError),
+    AccountName(AccountNameError),
+    Json(JsonError),
+    Record(RecordError),
+    Stamp(StampError),
+    Binding(BindingError),
+    Store(StoreFault),
+    Migrate(MigrateError),
+    Action(ActionFault),
+    Database(sqlx::Error),
+    Undeclared(&'static str),
+    Unopened(&'static str),
+    Unexpected {
+        scenario: &'static str,
+        answer: String,
+    },
+    PastBudget {
+        scenario: &'static str,
+        scaled_p99: Duration,
+        limit: Duration,
+        budget: Duration,
+        p99: Duration,
+        reference: Duration,
+        pinned_reference: Duration,
+    },
+    PastPin {
+        scenario: &'static str,
+        scaled_p99: Duration,
+        limit: Duration,
+        pinned_p99: Duration,
+        p99: Duration,
+        reference: Duration,
+        pinned_reference: Duration,
+    },
+}
+
+impl fmt::Display for LatencyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Probe(error) => write!(formatter, "the probe is not bound: {error}"),
+            Self::Id(error) => write!(formatter, "an id is refused: {error}"),
+            Self::AccountName(error) => write!(formatter, "a name is refused: {error}"),
+            Self::Json(error) => write!(formatter, "a text is not JSON: {error}"),
+            Self::Record(error) => write!(formatter, "a row is refused: {error}"),
+            Self::Stamp(error) => write!(formatter, "a clock is refused: {error}"),
+            Self::Binding(error) => write!(formatter, "the engine is not built: {error}"),
+            Self::Store(error) => write!(formatter, "the store failed: {error}"),
+            Self::Migrate(error) => write!(formatter, "the store is not migrated: {error}"),
+            Self::Action(error) => write!(formatter, "a request failed: {error}"),
+            Self::Database(error) => write!(formatter, "the database failed: {error}"),
+            Self::Undeclared(name) => write!(formatter, "the probe declares no type {name}"),
+            Self::Unopened(reason) => write!(formatter, "a live socket did not open: {reason}"),
+            Self::Unexpected { scenario, answer } => {
+                write!(formatter, "{scenario} answered otherwise: {answer}")
+            }
+            Self::PastBudget {
+                scenario,
+                scaled_p99,
+                limit,
+                budget,
+                p99,
+                reference,
+                pinned_reference,
+            } => write!(
+                formatter,
+                "{scenario} takes {scaled_p99:.1?} at p99 on the pins' machine, past {limit:.1?} for its budget \
+                 of {budget:.1?} (here {p99:.1?}, with its reference work at {reference:.1?} here and \
+                 {pinned_reference:.1?} there)"
+            ),
+            Self::PastPin {
+                scenario,
+                scaled_p99,
+                limit,
+                pinned_p99,
+                p99,
+                reference,
+                pinned_reference,
+            } => write!(
+                formatter,
+                "{scenario} takes {scaled_p99:.1?} at p99 on the pins' machine, past {limit:.1?} for its pinned \
+                 {pinned_p99:.1?} (here {p99:.1?}, with its reference work at {reference:.1?} here and \
+                 {pinned_reference:.1?} there)"
+            ),
+        }
+    }
+}
+
+impl Error for LatencyError {}
+
+impl From<ProbeError> for LatencyError {
+    fn from(error: ProbeError) -> Self {
+        Self::Probe(error)
+    }
+}
+
+impl From<IdError> for LatencyError {
+    fn from(error: IdError) -> Self {
+        Self::Id(error)
+    }
+}
+
+impl From<AccountNameError> for LatencyError {
+    fn from(error: AccountNameError) -> Self {
+        Self::AccountName(error)
+    }
+}
+
+impl From<JsonError> for LatencyError {
+    fn from(error: JsonError) -> Self {
+        Self::Json(error)
+    }
+}
+
+impl From<RecordError> for LatencyError {
+    fn from(error: RecordError) -> Self {
+        Self::Record(error)
+    }
+}
+
+impl From<StampError> for LatencyError {
+    fn from(error: StampError) -> Self {
+        Self::Stamp(error)
+    }
+}
+
+impl From<BindingError> for LatencyError {
+    fn from(error: BindingError) -> Self {
+        Self::Binding(error)
+    }
+}
+
+impl From<StoreFault> for LatencyError {
+    fn from(error: StoreFault) -> Self {
+        Self::Store(error)
+    }
+}
+
+impl From<MigrateError> for LatencyError {
+    fn from(error: MigrateError) -> Self {
+        Self::Migrate(error)
+    }
+}
+
+impl From<ActionFault> for LatencyError {
+    fn from(error: ActionFault) -> Self {
+        Self::Action(error)
+    }
+}
+
+impl From<sqlx::Error> for LatencyError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
