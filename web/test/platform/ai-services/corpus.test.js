@@ -18,7 +18,7 @@ const handlers = {
     return { device: deviceOut(copy), write: write === null ? null : writeOut(write), dropped };
   },
   'ai-services/sign-in-merge.json': ({ device, account }) => {
-    const { copy, writes, dropped } = deviceIn(device).merged(account.id, answersIn(account.answers));
+    const { copy, writes, dropped } = deviceIn(device).merged(account.id, account.answers === null ? null : answersIn(account.answers));
     return { device: deviceOut(copy), writes: writes.map(writeOut), dropped };
   },
   'ai-services/put-replies.json': ({ device, account, written, reply }) => ({

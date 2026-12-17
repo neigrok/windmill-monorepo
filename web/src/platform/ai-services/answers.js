@@ -138,11 +138,16 @@ export class DeviceCopy {
     return { copy, write: { feature, answer }, dropped: [] };
   }
 
-  // The account's answers, `held`, read while `account` is signed in, merged by the rules the vectors' README states.
+  // The account's answers, `held`, read while `account` is signed in, or null before a read lands, merged by the vectors' rules.
   merged(account, held) {
     const waiting = this.pending?.account === account ? this.pending.features : [];
     const dropped = this.pending === null || this.pending.account === account ? [] : this.pending.features;
-    const kept = this.#resolved(held, waiting);
+    const kept = this.#resolved(held ?? AiServiceAnswers.unasked(), waiting);
+
+    if (held === null) {
+      const pending = waiting.length === 0 ? null : { account, features: waiting };
+      return { copy: new DeviceCopy(kept.answers, kept.givenSignedOut, pending), writes: [], dropped };
+    }
 
     const writes = FEATURES.filter((feature) => !kept.answers.answer(feature).equals(held.answer(feature)))
       .map((feature) => ({ feature, answer: kept.answers.answer(feature) }));

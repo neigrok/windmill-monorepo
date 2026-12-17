@@ -177,6 +177,27 @@ test('an account\'s answers stand through sign-out, and the next account that ne
   assert.deepEqual({ feature: ask.feature, kind: ask.kind }, { feature: 'coach', kind: 'ask' });
 });
 
+test('a read that fails after sign-in leaves the answers the browser kept from another account unused, and the use asks', async () => {
+  const browser = page({
+    kept: { answers: { coach: on(1797000000000), talk: on(1797000000000), echoes: off(1797000000000) }, givenSignedOut: ['talk'], pending: null },
+  });
+
+  browser.door.reachable = false;
+  browser.store.signedInAs('account-B');
+  const sent = browser.store.ask('send-to-coach');
+  await browser.idle();
+
+  assert.deepEqual({ asking: browser.asking(), talk: browser.store.asksAt('press-talk'), kept: browser.kept(), reports: browser.reports }, {
+    asking: { feature: 'coach', kind: 'ask' },
+    talk: null,
+    kept: { answers: { coach: unasked(), talk: on(1797000000000), echoes: unasked() }, givenSignedOut: ['talk'], pending: null },
+    reports: [],
+  });
+
+  browser.store.answer('not_now');
+  assert.equal(await sent, false);
+});
+
 test('an answer that finds no connection waits in this browser and is written once when the tab returns online', async () => {
   const browser = page();
   browser.store.signedInAs('account-A');

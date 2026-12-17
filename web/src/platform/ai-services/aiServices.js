@@ -81,11 +81,17 @@ export class AiServices {
 
   getSnapshot = () => this.#snapshot;
 
-  // Who the browser is signed in as, an account's id or null, as the shell settles it; an account that arrives is read at once.
+  // Who the browser is signed in as, an account's id or null; an account that arrives keeps only what was given signed out until read.
   signedInAs(account) {
     if (account === this.#account) return;
     this.#account = account;
     this.#publish();
+
+    if (account !== null) {
+      const { copy, dropped } = this.#copy.merged(account, null);
+      this.#keep(copy);
+      for (const lost of dropped) this.#track('ai_consent_dropped', { feature: lost });
+    }
 
     this.#firstRead = account === null ? Promise.resolve() : this.#queueRead(account);
     this.#firstSettled();

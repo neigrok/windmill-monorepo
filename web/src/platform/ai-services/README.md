@@ -15,7 +15,8 @@ belongs to no product. It holds no copy.
 
 - **The device copy** lives in `localStorage` under `windmill:ai-services`. It outlives every sign-in, sign-out and
   account change: no product's `forgetDevice` takes it. Another tab's change arrives through the `storage` event.
-- **Signed in**, the shell's settle calls `signedInAs(account)` (`shell/auth/AuthProvider.jsx`), and the store reads the
+- **Signed in**, the shell's settle calls `signedInAs(account)` (`shell/auth/AuthProvider.jsx`). From that moment until a
+  read lands the copy holds only answers given signed out or waiting for that account, the rest unasked; then the store reads the
   account's answers, merges them and writes what the merge took from the device: an answer waiting for this account, and
   where the account is unasked one given here signed out, never one mirrored from another account. It reads again on the
   window's `focus` and `online`, one read queued at a time. A person's answer is written at once; one that finds no
