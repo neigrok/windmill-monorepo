@@ -1,0 +1,43 @@
+[package]
+name = "server"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "windmill-roadmap"
+path = "src/main.rs"
+
+# The functional tests sit at the service's root, laid out as the routes are (roadmap-service.md §4).
+[[test]]
+name = "api"
+path = "../../tests/api/main.rs"
+
+[dependencies]
+sync_core = { path = "../../../../packages/sync/crates/core" }
+sync_http = { path = "../../../../packages/sync/crates/http" }
+sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
+sync_server = { path = "../../../../packages/sync/crates/server" }
+
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+getrandom = "0.3.4"
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+sentry = { version = "0.49.5", default-features = false, features = ["backtrace", "contexts", "reqwest", "rustls", "tracing"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = { version = "0.11.3", default-features = false }
+sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { version = "0.7.15", default-features = false }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["json"] }
+url = "2.5"
+
+[dev-dependencies]
+sync_memory = { path = "../../../../packages/sync/crates/memory" }
+
+futures-util = "0.3.31"
+tower = { version = "0.5.3", features = ["util"] }
+
+[lints]
+workspace = true
