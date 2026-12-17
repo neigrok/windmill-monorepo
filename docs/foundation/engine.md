@@ -1255,8 +1255,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    overlay's tree `FOR KEY SHARE`, a target `FOR NO KEY UPDATE`, a tree of the evidence that the caller may
    write `FOR SHARE`, and one the evidence names as created that the caller may write `FOR UPDATE`, as its
    death would. Then the other scopes are locked, ascending, in the same modes, and all are judged again. An
-   overlay write holds its tree shared, so it lands before the inverse reads the owner's overlay, or is
-   refused `scope-dead`. An absent target
+   overlay write holds its tree shared, so it lands before the inverse reads the owner's overlay, or waits for
+   the inverse to commit. An absent target
    is allowed only when that tree has a governing create in this intent; otherwise the whole intent is
    `not-found`, after step 14. A `scopedEffects` command may also declare an absent target it leaves as
    it is, which its receipt records as `beforeSeq: null, seq: null, rows: []` (§6.4), while any delta
@@ -3941,8 +3941,7 @@ Undo of a creation reads them to skip while any stands, so only a delete and a s
 - **Product inverses** (replica origin, `scopedEffects`, `inverse: true`, §6.4). Evidence that does not name
   what each lists → `invalid`; evidence that no longer holds, as the platform reads it (§6.4), skips whole. Past
   its own refusal, an Undo of a creation skips `scope-changed` while the owner's overlay of the roadmap it kills
-  is past seq 0, read once step 8 holds that roadmap to die, or a step its death would kill stands. The Rust
-  library's `Evidence::scopes` takes that overlay in; the inverse reads its head through `Locked::declared`.
+  is past seq 0, read once step 8 holds that roadmap to die, or a step its death would kill stands.
   - `roadmap.undoCreateRoadmap {input: {tree}}` (`self/roadmap`, predicts `tree`): evidence proves the created
     record `tree` and the created scope `tree/<tree>`. A place → `not-a-root`. Then `tree` dies, as a root dies.
   - `roadmap.undoCreateSubtree {input: {tree, step, subtree}}` (`self/roadmap`, predicts `tree`, `node`):

@@ -8,8 +8,8 @@ use crate::ports::product::Origin;
 use crate::ports::store::{LockMode, ScopeLocks};
 use crate::refusal::{Refusal, RefusalCode};
 
-// One step's locks on scopes: every tree first, as a death locks a tree before its overlays, then every other scope,
-// each pass ascending and each scope in the strongest mode asked of it.
+// One step's locks on scopes, in two passes, each ascending and each scope in the strongest mode asked of it. Step 8
+// puts every tree in the first, as a death locks a tree before its overlays; step 3.5 only an overlay's tree.
 #[derive(Debug, Default, PartialEq)]
 pub struct ScopePasses {
     trees: ScopeLocks,
