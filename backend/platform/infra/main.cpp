@@ -3,6 +3,8 @@
 #include "platform/adapters/oidc/AppleOAuthClient.h"
 #include "platform/adapters/oidc/GoogleOAuthClient.h"
 #include "platform/adapters/postgres/PgAccountFootprint.h"
+#include "platform/ai_consent/AiConsentApi.h"
+#include "platform/ai_consent/PgAiConsent.h"
 #include "platform/ai_installations/AiInstallationApi.h"
 #include "platform/ai_passes/AiPassApi.h"
 #include "platform/ai_service/AiGrantsClient.h"
@@ -1149,11 +1151,12 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // Echoes' two model calls go to the AI service's text door (AI_SERVICE_URL) as each writer's background work, under a
   // pass the backend signs for the writer's account (docs/foundation/echoes-on-ai-service.md). Without the pass signer
   // or the address, the line-and-sentence rule cuts the page and no curator is configured, so no echo pass runs.
+  auto aiConsent = std::make_shared<PgAiConsent>(pool);
   const char* aiServiceUrlEnv = std::getenv("AI_SERVICE_URL");
   std::shared_ptr<Curator> journalCurator = std::make_shared<NullCurator>();
   std::shared_ptr<Segmenter> journalSegmenter = std::make_shared<RuleSegmenter>();
   if (aiPasses && aiServiceUrlEnv && *aiServiceUrlEnv) {
-    auto aiService = std::make_shared<AiServiceClient>(aiServiceUrlEnv, aiPasses, *systemClock, *sentry);
+    auto aiService = std::make_shared<AiServiceClient>(aiServiceUrlEnv, aiPasses, aiConsent, *systemClock, *sentry);
     journalCurator = std::make_shared<AiServiceCurator>(aiService);
     journalSegmenter = std::make_shared<AiServiceSegmenter>(aiService);
   }
@@ -1162,16 +1165,30 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // reads a staler copy.
   auto journalEchoes = std::make_shared<WarmEchoRepository>(*journalSpans, *systemClock);
   const char* journalEchoAdminEnv = std::getenv("JOURNAL_ECHO_ADMIN_TOKEN");
-  auto journalEchoSweep = std::make_shared<EchoSweep>(*journalEchoes, *journalSegmenter, *journalEmbedder,
+  auto journalEchoSweep = std::make_shared<EchoSweep>(*journalEchoes, *aiConsent, *journalSegmenter, *journalEmbedder,
                                                       *journalCurator, *systemClock, SelectionRules{}, SweepBudget{});
-  lifetime.watch(journalEchoSweep, journalEchoes, journalSpans, journalSegmenter, journalEmbedder, journalCurator,
-                 systemClock, sentry);
+  lifetime.watch(journalEchoSweep, journalEchoes, journalSpans, aiConsent, journalSegmenter, journalEmbedder,
+                 journalCurator, systemClock, sentry);
   journalEchoSweep->start();
   // Derives on its own thread, never a drogon request thread: a curator call is seconds long.
   auto journalEchoDerivations =
       std::make_shared<EchoDerivations>(*journalEchoSweep, *systemClock, LiveDerivationRules{});
   lifetime.watch(journalEchoDerivations, journalEchoSweep, systemClock);
   journalEchoDerivations->start();
+  // Turning Echoes on is the one answer some backend work waits on: the sweep catches the account up.
+  std::map<AiFeature, std::reference_wrapper<AiConsentWatcher>> aiConsentWatchers{{AiFeature::echoes, *journalEchoSweep}};
+  auto aiConsentAnswering = std::make_shared<AnswerAiFeature>(*aiConsent, aiConsentWatchers, *systemClock);
+  auto aiConsentApi = std::make_shared<AiConsentApi>(authService, aiConsent, aiConsentAnswering);
+  routes.registerHandler(
+      "/v1/me/ai-services",
+      [aiConsentApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { aiConsentApi->get(req, std::move(cb)); },
+      {drogon::Get});
+  routes.registerWriteHandler(
+      "ai.consent.answer", "/v1/me/ai-services/{feature}",
+      [aiConsentApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& feature) {
+        aiConsentApi->put(req, std::move(cb), feature);
+      },
+      {drogon::Put});
   syncEngine->watcher = journalEchoDerivations;
   syncEngine->changes.target = std::make_shared<journal::engine::JournalFeed>(
       *journalEchoDerivations, *syncEngine->live);

@@ -1,18 +1,23 @@
 #pragma once
 
+#include "platform/ai_consent/AiConsent.h"
 #include "platform/domain/Ids.h"
 
 #include <json/json.h>
 
 #include <string>
+#include <string_view>
 
 namespace wm {
 
 // One question the backend asks the AI service's text door for work nobody waits on (ai-service.md §6.2): one system
 // prompt and one user message, answered as JSON held to `schema`. `model` is a class (`large`, `medium`, `small`).
-// `label` is the service's reporting label for the call, and `operation` names it on the backend's own log line.
+// `operation` names the call on the backend's own log line.
+// The account's answer for `feature` decides whether the question is asked at all; its name is the call's label.
 struct TextQuestion {
-  std::string label;
+  explicit TextQuestion(AiFeature feature) : feature(feature) {}
+
+  AiFeature feature;
   std::string operation;
   std::string model;
   std::string effort;
@@ -31,6 +36,10 @@ struct TextAnswer {
   std::string code;
   std::string text;
 };
+
+// The ends of a question never asked, because the account's answer for its feature is not on.
+inline constexpr std::string_view kFeatureUnasked = "feature_unasked";
+inline constexpr std::string_view kFeatureOff = "feature_off";
 
 // The AI service's text door as the backend reaches it for an account's background work (ai-service.md §3).
 struct AiText {

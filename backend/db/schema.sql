@@ -605,6 +605,17 @@ create index if not exists ai_installation_network_limits_expiry on ai_installat
 -- An installation's pass is counted by its network alone.
 drop table if exists ai_installation_network_admissions;
 
+-- An account's answers to the asks before an AI service is used for it (AUTH.md, AI services); unasked is no row.
+create table if not exists ai_consent (
+  user_id        uuid not null references users(id) on delete cascade,
+  feature        text not null check (feature in ('coach', 'talk', 'echoes')),
+  answer         text not null check (answer in ('on', 'off')),
+  answered_at_ms bigint not null check (answered_at_ms between 1 and 9007199254740991),
+  stored_at_ms   bigint not null check (stored_at_ms > 0),
+  primary key (user_id, feature)
+);
+create index if not exists ai_consent_turned_on on ai_consent (feature, stored_at_ms) where answer = 'on';
+
 -- Anonymous onboarding's requests go with the server's Coach (gym Coach on the AI service §8, §9).
 drop table if exists gym_coach_onboarding;
 
