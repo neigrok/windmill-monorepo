@@ -56,3 +56,16 @@ test('a schema the server refuses is answered before the request is served, with
   ]);
   assert.equal(answers[3].response.status, 200);
 });
+
+test('the ticks of a refused admission stay in the oracle\'s clock, as in the Rust engine\'s', () => {
+  const state = { epoch: 'ep-1', clock: { ms: 0, counter: 0 }, accounts: { A: { name: 'Ann' } } };
+  const card = (id) => ({ scope: 'self/probe', d: [{ t: 'card', id, born: null, life: ['alive', null], f: { title: ['Big task', null] } }] });
+
+  const { answers } = answered([
+    JSON.stringify({ op: 'seed', state }),
+    JSON.stringify({ op: 'call', account: 'A', tool: 'probe.fuzz', args: {}, intents: ['card0001', 'card0002', 'card0003', 'card0004'].map(card), serverNow: 1000 }),
+    JSON.stringify({ op: 'dump' }),
+  ]);
+
+  assert.deepEqual([answers[1].result, answers[2].state.clock], [{ s: 'refused', code: 'cap', detail: { cap: 3, type: 'card' } }, { ms: 1000, counter: 3 }]);
+});

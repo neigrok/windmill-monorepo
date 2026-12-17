@@ -1,7 +1,8 @@
 // The reference server as a process, the oracle a server is run beside: one JSON request
 // per line on stdin, one canonical JSON answer per line on stdout, over the probe. It serves with the reference's
-// own functions and adds no rule of its own. It never throws: a request it cannot serve is answered
-// {op, error}, naming the request.
+// own functions and adds no rule of its own. Its clock is the process's (`ProcessState`), so a refused
+// admission's ticks stay in it, as they stay in the Rust engine's. It never throws: a request it cannot serve is
+// answered {op, error}, naming the request.
 //
 //   {op: 'seed', state}                                         -> {op, seeded: true}
 //   {op: 'push', account, credential?, schema?, serverNow, request} -> {op, response, live}
@@ -31,11 +32,33 @@ import { versionResponse } from './version.js';
 const registry = new Registry(JSON.parse(readFileSync(new URL('../../probe.registry.json', import.meta.url), 'utf8')));
 const product = new ProbeProduct();
 
+// The state as a server process holds it, beside the one clock of the process (sync-server.md R-10): every copy an
+// admission works on shares that clock, so the ticks of its passes stay whether the copy commits or is dropped
+// with a refusal. engine.md §10.3 lets a refused intent's ticks stay or go; the Rust engine keeps them.
+class ProcessState extends ServerState {
+  #shared;
+
+  constructor(json, shared = { clock: { ...json.clock } }) {
+    super(json);
+    this.#shared = shared;
+    Object.defineProperty(this, 'clock', {
+      get: () => this.#shared.clock,
+      set: (clock) => {
+        this.#shared.clock = clock;
+      },
+    });
+  }
+
+  clone() {
+    return new ProcessState(this.toJSON(), this.#shared);
+  }
+}
+
 let state = null;
 
 function served(request) {
   if (request.op === 'seed') {
-    state = new ServerState(request.state);
+    state = new ProcessState(request.state);
     return { seeded: true };
   }
   if (state === null) throw new Error('no state is seeded yet');

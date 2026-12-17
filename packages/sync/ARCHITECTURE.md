@@ -536,11 +536,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
   server calls with and without a request id; pulls start from a cursor, from none or from a broken one;
   hellos; and pushes and calls go again. An intent that may mint comes last in its push. `run`'s
   `Differential` sends each step to both, then a dump and the digests, and compares every answer by
-  JCS. Only a dump's clock may differ: after a refusal the Rust server's may run ahead, since a refused
-  admission may have minted, and the next step is served past it. The first step answered otherwise
-  ends the run as a `Disagreement`: the seed, the step, what was compared, every line sent up to it,
-  each a line of the protocol, and both answers. The corpus test `differential` runs a fixed list of
-  seeds over the memory store and over PostgreSQL, and plants a changed answer to show it is caught.
+  JCS, a dump's clock on its own. The two clocks are equal after every step: the oracle's state shares
+  one clock across every copy an admission works on, so a refused admission's ticks stay in it as they
+  stay in the Rust engine's. The first step answered otherwise ends the run as a `Disagreement`: the
+  seed, the step, what was compared, every line sent up to it, each a line of the protocol, and both
+  answers. The corpus test `differential` runs a fixed list of seeds over the memory store and over
+  PostgreSQL, and plants a clock one tick on to show it is caught.
   The `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
   memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
   every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep

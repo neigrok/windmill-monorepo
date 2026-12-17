@@ -11,9 +11,9 @@ use crate::differential::step::{Served, Step};
 // pulls from a cursor and from none, hellos, and requests sent again. Each step is drawn over the state the
 // servers hold, so it names records that exist as often as ones that do not, and ids both accounts share. Now
 // and then a request carries a version the server refuses, or a push body malformed or too large. An intent
-// that may mint server stamps comes last in its push: one refused after it minted may have advanced the server's
-// clock, and an intent after it would mint from another counter. Inverses restore what the state holds, under
-// the versions it holds or others, and times past the skew bound reach step 2's clamp.
+// that may mint server stamps comes last in its push, the draw the CI seeds' reach was measured on. Inverses
+// restore what the state holds, under the versions it holds or others, and times past the skew bound reach step
+// 2's clamp.
 pub struct Generator {
     draws: Draws,
     server_now: u64,
@@ -97,11 +97,9 @@ impl Generator {
         }
     }
 
-    // The next step over the state `held`, served past `clock_floor`, the ms of a clock one server advanced
-    // beyond the other's, so that both mint from the same counter again.
-    pub fn next(&mut self, held: &Json, clock_floor: Option<u64>) -> Step {
-        let advanced = self.server_now + self.draws.below(Self::STEP_MAX_MS);
-        self.server_now = clock_floor.map_or(advanced, |floor| advanced.max(floor + 1));
+    // The next step over the state `held`.
+    pub fn next(&mut self, held: &Json) -> Step {
+        self.server_now += self.draws.below(Self::STEP_MAX_MS);
 
         let held = Held::new(held);
         match self.draws.below(100) {

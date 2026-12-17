@@ -33,25 +33,11 @@ impl<'s> Held<'s> {
         last_n.and_then(Number::safe_count).unwrap_or(0)
     }
 
-    // Whether an account's requests hold one under this id, in whatever state.
-    pub fn holds_request(&self, account: &str, request_id: &str) -> bool {
-        let requests = self.state.get("requests").and_then(|requests| requests.get(account));
-        let requests = requests.and_then(Json::as_array).unwrap_or_default();
-        requests
-            .iter()
-            .any(|request| request.get("requestId").and_then(Json::as_str) == Some(request_id))
-    }
-
-    // The rows a scope holds, alive or dead.
-    pub fn rows(&self, scope: &Scope) -> &'s [Json] {
-        let rows = self.state.get("rows").and_then(|rows| rows.get(&scope.key));
-        rows.and_then(Json::as_array).unwrap_or_default()
-    }
-
     // The rows of type `t` a scope holds, alive or dead.
     pub fn records(&self, scope: &Scope, t: &str) -> Vec<Record<'s>> {
-        let rows = self.rows(scope).iter().map(Record::new);
-        rows.filter(|record| record.t() == Some(t)).collect()
+        let rows = self.state.get("rows").and_then(|rows| rows.get(&scope.key));
+        let rows = rows.and_then(Json::as_array).unwrap_or_default();
+        rows.iter().map(Record::new).filter(|record| record.t() == Some(t)).collect()
     }
 
     // The seq a scope's head holds, none for a scope it does not hold.
@@ -132,19 +118,6 @@ impl<'s> Record<'s> {
 }
 
 impl Scope {
-    // The scope a reference names as an account sees it, none for a reference to no scope.
-    pub fn new(account: &str, reference: &str) -> Option<Self> {
-        if reference == "self/probe" {
-            return Some(Self::product(account));
-        }
-        if let Some(board) = reference.strip_prefix("tree/") {
-            return Some(Self::tree(board));
-        }
-
-        let board = reference.strip_prefix("self/overlay/")?;
-        Some(Self::overlay(account, board))
-    }
-
     pub fn product(account: &str) -> Self {
         Self {
             reference: "self/probe".to_string(),

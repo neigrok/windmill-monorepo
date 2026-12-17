@@ -135,7 +135,7 @@ impl Object {
 }
 
 // A JSON object built member by member, in any order.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Debug, Default)]
 pub struct ObjectBuilder {
     members: BTreeMap<Box<str>, Json>,
 }

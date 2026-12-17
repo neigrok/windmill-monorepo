@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -12,7 +11,8 @@ use sync_conformance::postgres::InPostgres;
 use sync_conformance::probe::load_probe_registry;
 use sync_conformance::stores::{CorpusStore, InMemory};
 use sync_core::jcs::Canonical;
-use sync_core::json::{Json, Object};
+use sync_core::json::Json;
+use sync_core::number::Number;
 use sync_memory::store::finished;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::tables::ProbeTables;
@@ -20,7 +20,7 @@ use sync_server::ports::store::Store;
 
 use crate::database::with_database;
 
-// The reference, whose answer to the `at`-th push since its last seed comes back with one member more.
+// The reference, whose dumps hold its clock one tick on from its `at`-th push since its last seed until the next.
 struct Planted {
     reference: ReferenceServer,
     pushes: usize,
@@ -43,25 +43,25 @@ impl DifferentialServer for Planted {
         match step {
             Step::Seed { .. } => self.pushes = 0,
             Step::Push { .. } => self.pushes += 1,
+            Step::Dump if self.pushes == self.at => {
+                let clock = answer.get("state").and_then(|state| state.get("clock")).unwrap();
+                let ms = clock.get("ms").and_then(Json::as_number);
+                let counter = clock.get("counter").and_then(Json::as_number);
+                let ms = ms.and_then(Number::safe_count).unwrap();
+                let counter = counter.and_then(Number::safe_count).unwrap();
+
+                let ticked = format!(r#"{{"counter":{},"ms":{ms}}}"#, counter + 1);
+                let shown = Canonical::new(&answer);
+                let planted = shown.as_str().replacen(Canonical::new(clock).as_str(), &ticked, 1);
+                return Ok(Json::parse(planted.as_bytes()).unwrap());
+            }
             Step::Call { .. }
             | Step::Pull { .. }
             | Step::Hello { .. }
             | Step::Dump
-            | Step::Digests => {
-                return Ok(answer);
-            }
+            | Step::Digests => {}
         }
-        if self.pushes != self.at {
-            return Ok(answer);
-        }
-
-        let Json::Object(members) = answer else {
-            return Ok(answer);
-        };
-        let mut members: BTreeMap<Box<str>, Json> =
-            members.into_members().into_vec().into_iter().collect();
-        members.insert("planted".into(), Json::Bool(true));
-        Ok(Json::Object(Object::new(members)))
+        Ok(answer)
     }
 
     async fn finish(&mut self) -> Result<(), ServerFault> {
@@ -78,8 +78,7 @@ where
     let mut ran = Ran::default();
     for seed in seeds {
         let reference = ReferenceServer::start().unwrap();
-        let registry = load_probe_registry().unwrap();
-        let mut differential = Differential::new(reference, RustServer::new(stores), registry);
+        let mut differential = Differential::new(reference, RustServer::new(stores));
 
         let answered = differential.run(*seed, steps).await;
 
@@ -165,8 +164,7 @@ fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
             "push request-too-large",
             "push unauthenticated",
             "push upgrade-required",
-            "text merged",
-            "the Rust clock ahead after a refusal"
+            "text merged"
         ]
     );
 }
@@ -242,8 +240,7 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
                 "push request-too-large",
                 "push unauthenticated",
                 "push upgrade-required",
-                "text merged",
-                "the Rust clock ahead after a refusal"
+                "text merged"
             ]
         );
 
@@ -253,15 +250,15 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
 }
 
 #[test]
-fn a_reference_answer_changed_on_one_step_fails_the_run_at_that_step_with_its_shortest_prefix() {
+fn a_reference_clock_one_tick_on_after_one_step_fails_the_run_at_that_step_with_its_shortest_prefix()
+ {
     let planted = Planted::new(ReferenceServer::start().unwrap(), 3);
-    let registry = load_probe_registry().unwrap();
-    let mut differential = Differential::new(planted, RustServer::new(&InMemory), registry);
+    let mut differential = Differential::new(planted, RustServer::new(&InMemory));
 
     let stopped = finished(differential.run(7, 100)).unwrap_err();
 
     let Stopped::Disagreed(disagreement) = stopped else {
-        panic!("the planted answer disagrees: {stopped}");
+        panic!("the planted clock disagrees: {stopped}");
     };
     let ops: Vec<&str> = disagreement.prefix().iter().map(Step::op).collect();
     assert_eq!(
@@ -270,7 +267,7 @@ fn a_reference_answer_changed_on_one_step_fails_the_run_at_that_step_with_its_sh
             disagreement.step(),
             disagreement.compared()
         ),
-        (7, 3, Compared::Answer)
+        (7, 3, Compared::Clock)
     );
     assert_eq!(ops, ["seed", "push", "push", "push"]);
     let Shrinking::Shrunk { from, .. } = disagreement.shrinking() else {
@@ -278,22 +275,20 @@ fn a_reference_answer_changed_on_one_step_fails_the_run_at_that_step_with_its_sh
     };
     assert_eq!(from, 4);
 
-    let Json::Object(rust) = disagreement.rust().clone() else {
-        panic!("the Rust server answers an object");
+    let clock = |dump: &Json| {
+        let clock = dump.get("state").and_then(|state| state.get("clock")).unwrap();
+        Canonical::new(clock).as_str().to_string()
     };
-    let mut planted: BTreeMap<Box<str>, Json> =
-        rust.into_members().into_vec().into_iter().collect();
-    planted.insert("planted".into(), Json::Bool(true));
     assert_eq!(
-        *disagreement.reference(),
-        Json::Object(Object::new(planted))
+        [clock(disagreement.reference()), clock(disagreement.rust())],
+        [r#"{"counter":1,"ms":0}"#, r#"{"counter":0,"ms":0}"#]
     );
 
     let shown = disagreement.to_string();
     let heading = shown.lines().next();
     assert_eq!(
         heading,
-        Some("seed 7 step 3: the servers answer it otherwise")
+        Some("seed 7 step 3: the servers' clocks stand apart after it")
     );
     let last_shown: Vec<&str> = shown.lines().rev().take(4).collect();
     let reference = Canonical::new(disagreement.reference());

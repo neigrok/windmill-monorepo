@@ -217,10 +217,11 @@ export class ProbeProduct {
     };
   }
 
-  // Runs before every pull of the product scope (beforePull): open runs started TICK_AFTER_MS ago end.
+  // Runs before every pull of the product scope (beforePull): open runs started TICK_AFTER_MS ago end. A run a
+  // restore created without `startedAt` has no start to measure from, and stays open.
   tick(ctx) {
     const deltas = ctx.rowsOf('run')
-      .filter((run) => isOpen(run) && run.f.startedAt[0] <= ctx.serverNow - TICK_AFTER_MS)
+      .filter((run) => isOpen(run) && run.f?.startedAt !== undefined && run.f.startedAt[0] <= ctx.serverNow - TICK_AFTER_MS)
       .map((run) => ({ t: 'run', id: run.id, born: run.born, f: { endedAt: [ctx.serverNow, null] } }));
     return { deltas, write: [] };
   }

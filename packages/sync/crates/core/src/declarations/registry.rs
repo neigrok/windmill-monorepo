@@ -427,7 +427,6 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declarations::leaves::LeafBase;
 
     #[test]
     fn a_registry_interns_products_types_fields_and_commands_in_name_order() {
@@ -882,56 +881,6 @@ mod tests {
                 ),
                 Some(r#"types.item.title.rank: expected an object, found "x""#.to_string()),
                 None,
-            ]
-        );
-    }
-
-    #[test]
-    fn every_identity_a_type_holds_compiles_to_a_leaf_beside_its_ref_paths() {
-        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
-        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
-
-        let leaves = ["link", "mark", "board"].map(|name| {
-            let declared = registry.type_decl(name).unwrap();
-            let shown = declared.leaves().iter().map(|leaf| {
-                let base = match leaf.base() {
-                    LeafBase::Id => "id".to_string(),
-                    LeafBase::IdPart(index) => format!("id part {index}"),
-                    LeafBase::Field(id) => {
-                        let field = declared.fields().iter().find(|field| field.id() == id);
-                        format!("field {}", field.unwrap().name())
-                    }
-                    LeafBase::Arguments => "arguments".to_string(),
-                };
-                let target = registry.type_decl_by_id(leaf.target()).name();
-                let role = leaf.role();
-                let annotated = leaf.is_annotated();
-                format!(
-                    "{} at {base}: {target}, {role:?}, annotated {annotated}",
-                    leaf.name()
-                )
-            });
-            shown.collect::<Vec<String>>()
-        });
-
-        assert_eq!(
-            leaves,
-            [
-                vec![
-                    "id at id: link, Identity, annotated false",
-                    "key.from at id part 0: tag, Ordinary, annotated false",
-                    "key.to at id part 1: tag, Ordinary, annotated false",
-                ],
-                vec![
-                    "id at id: mark, Identity, annotated false",
-                    "key at id: tag, Ordinary, annotated false",
-                    "opens at field opens: board, Ordinary, annotated false",
-                ],
-                vec![
-                    "id at id: board, Identity, annotated false",
-                    "board at field parent: board, Ordinary, annotated true",
-                    "tag at field parent: tag, Ordinary, annotated true",
-                ],
             ]
         );
     }

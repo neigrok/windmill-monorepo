@@ -629,8 +629,9 @@ pub trait Store: Send + Sync + 'static {
 ### §6.2 Clock, ids and publication
 
 - `Clock` gives wall time in milliseconds. The engine owns the one `Hlc` of its process (R-10).
-  Every scope keeps `clock_ms`, the greatest ms of a server stamp it stores, which apply raises with
-  each stamp it writes there. `ScopeHead::with_server_stamp` takes a `ServerStamp`, which only a
+  A refused admission's ticks stay in it, as engine.md §10.3 allows: no transaction holds it, so no
+  rollback takes them back. Every scope keeps `clock_ms`, the greatest ms of a server stamp it stores,
+  which apply raises with each stamp it writes there. `ScopeHead::with_server_stamp` takes a `ServerStamp`, which only a
   stamp of the server's own actor builds, so no replica's stamp raises the floor. At startup the engine reads the `ClockFloor`, `max(clock_ms)` over
   `sync.scopes`, and seeds its `Hlc` at `(max + 1, 0)`, so a restart never stamps at or below a
   stored stamp, whatever the wall clock says.

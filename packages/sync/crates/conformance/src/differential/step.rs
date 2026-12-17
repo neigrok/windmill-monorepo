@@ -94,39 +94,6 @@ impl Step {
             Self::Seed { .. } | Self::Dump | Self::Digests => None,
         }
     }
-
-    // The same request, served at another time.
-    pub fn at(self, server_now: u64) -> Self {
-        match self {
-            Self::Push { served, request } => Self::Push {
-                served: served.at(server_now),
-                request,
-            },
-            Self::Pull { served, request } => Self::Pull {
-                served: served.at(server_now),
-                request,
-            },
-            Self::Hello { served } => Self::Hello {
-                served: served.at(server_now),
-            },
-            Self::Call {
-                account,
-                request_id,
-                tool,
-                args,
-                intents,
-                ..
-            } => Self::Call {
-                account,
-                request_id,
-                tool,
-                args,
-                intents,
-                server_now,
-            },
-            Self::Seed { .. } | Self::Dump | Self::Digests => self,
-        }
-    }
 }
 
 impl Served {
