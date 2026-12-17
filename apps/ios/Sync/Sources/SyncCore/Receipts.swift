@@ -177,19 +177,6 @@ public enum ScopedDetail {
     ["v": 1, "effects": .array(effects.map(\.json))]
   }
 
-  // The UTF-8 bytes of a push response carrying `result` alone, its envelope at the widest safe integers, which
-  // SCOPED_RESPONSE_MAX_BYTES bounds before the result commits.
-  public static func responseBytes(of result: JSON, epoch: String, account: String) -> Int {
-    let widest = JSON(JSON.maxSafeInteger)
-    var numbered = (try? result.asObject()) ?? JSON.Object()
-    numbered["n"] = widest
-    let response: JSON = [
-      "serverTime": widest, "epoch": .string(epoch), "as": .string(account), "lastN": widest, "results": [.object(numbered)],
-      "retry": ["n": widest, "retryAfterMs": widest],
-    ]
-    return response.jcs.count
-  }
-
   // §7.4 the receipt of an opted entry's success, checked whole before the answer changes anything: the metadata alone
   // beside the handler's detail, within RECEIPT_MAX_BYTES and holding no U+0000; each scope a product, tree or overlay
   // reference named once, the origin first at `seq` and the rest in byte order; each row a type of its scope with a valid

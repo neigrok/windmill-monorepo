@@ -35,6 +35,11 @@ object ServerCorpus {
                 return Json.objectOf("fault" to Json.of(true), "state" to state.json)
             }
         }
+        fun push(input: Json): Json {
+            val s = server(input); val faults = input["faults"]?.arr()?.associate { it.member("n").long() to it.member("kind").str() }.orEmpty()
+            val reply = s.push(input.member("request"), credential(input), input.member("serverNow").long(), PushFaults(input["budget"]?.long()?.toInt(), faults))
+            return Json.objectOf("response" to reply.json, "state" to s.state.json, "frames" to Json.Arr(reply.events.map { it.json }))
+        }
         val handlers = corpus.paths.filter { it.startsWith("admit/") && it != "admit/requests.json" }.associateWith { { input: Json -> admit(input) } }.toMutableMap<String, Handler>()
         handlers += mapOf(
             "identity/table.json" to { input ->
@@ -87,11 +92,8 @@ object ServerCorpus {
                 }
                 Json.objectOf("results" to Json.Arr(results), "state" to s.state.json)
             },
-            "push/serve.json" to { input ->
-                val s = server(input); val faults = input["faults"]?.arr()?.associate { it.member("n").long() to it.member("kind").str() }.orEmpty()
-                val reply = s.push(input.member("request"), credential(input), input.member("serverNow").long(), PushFaults(input["budget"]?.long()?.toInt(), faults))
-                Json.objectOf("response" to reply.json, "state" to s.state.json, "frames" to Json.Arr(reply.events.map { it.json }))
-            },
+            "push/serve.json" to { input -> push(input) },
+            "push/response-bound.json" to { input -> push(input) },
             "pull/serve.json" to { input ->
                 val s = server(input); val before = s.state.json; val reply = s.pull(input.member("request"), credential(input), input.member("serverNow").long())
                 Json.objectOf("response" to reply.json).with("state" to s.state.json.takeIf { it != before }, "live" to Json.Arr(reply.events.map { it.json }).takeIf { s.state.json != before })

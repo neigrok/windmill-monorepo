@@ -53,6 +53,7 @@ enum ServerHandlers {
     "gym/admit.json": { try admit($0, registry: gym, rules: GymServerRules()) },
     "roadmap/admit.json": { try admit($0, registry: roadmap, rules: RoadmapServerRules()) },
     "push/serve.json": { try push($0) },
+    "push/response-bound.json": { try push($0) },
     "pull/serve.json": { try pull($0) },
     "live/death.json": { input in
       let server = try makeServer(input)

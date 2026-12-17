@@ -88,6 +88,7 @@ public struct ServerLimits: Sendable, Hashable {
   public var effectMaxBytes = Constants.effectMaxBytes
   public var receiptMaxBytes = Constants.receiptMaxBytes
   public var scopedResponseMaxBytes = Constants.scopedResponseMaxBytes
+  public var pushResponseMaxBytes = Constants.pushResponseMaxBytes
   public var pullPageBytes = Constants.pullPageBytes
   public var pullMaxScopes = Constants.pullMaxScopes
   public var pullMaxBytes = Constants.pullMaxBytes
@@ -96,12 +97,12 @@ public struct ServerLimits: Sendable, Hashable {
 
   public init() {}
 
-  // The corpus's `limits` knobs, by their spec names. The effect, receipt and scoped response bounds only shrink.
+  // The corpus's `limits` knobs, by their spec names. The effect, receipt and response bounds only shrink.
   public init(json: JSON?) throws {
     let knobs = try json?.asObject() ?? JSON.Object()
     try knobs.expectKeys(required: [], optional: [
       "MAX_RECORD_BYTES", "PUSH_MAX_INTENTS", "PUSH_MAX_BYTES", "EFFECT_MAX_BYTES", "RECEIPT_MAX_BYTES", "SCOPED_RESPONSE_MAX_BYTES",
-      "PULL_PAGE_BYTES", "PULL_MAX_BYTES",
+      "PUSH_RESPONSE_MAX_BYTES", "PULL_PAGE_BYTES", "PULL_MAX_BYTES",
     ])
     let shrunk = { (name: String, bound: Int) throws -> Int in
       let value = try knobs[name].map { Int(try $0.asInteger(atLeast: 1)) } ?? bound
@@ -114,6 +115,7 @@ public struct ServerLimits: Sendable, Hashable {
     effectMaxBytes = try shrunk("EFFECT_MAX_BYTES", Constants.effectMaxBytes)
     receiptMaxBytes = try shrunk("RECEIPT_MAX_BYTES", Constants.receiptMaxBytes)
     scopedResponseMaxBytes = try shrunk("SCOPED_RESPONSE_MAX_BYTES", Constants.scopedResponseMaxBytes)
+    pushResponseMaxBytes = try shrunk("PUSH_RESPONSE_MAX_BYTES", Constants.pushResponseMaxBytes)
     pullPageBytes = try knobs["PULL_PAGE_BYTES"].map { Int(try $0.asInteger(atLeast: 1)) } ?? pullPageBytes
     pullMaxBytes = try knobs["PULL_MAX_BYTES"].map { Int(try $0.asInteger(atLeast: 1)) } ?? pullMaxBytes
   }
@@ -255,8 +257,12 @@ struct AdmissionRun {
       outcome.write.map { $0.json(minted: firstPassStamp, born: touched[Place(scope: scope, key: $0.key)]?.joined?.lattice.born) }
     }
     let result = AdmitResult.ok(seq: state.scopes[scope]!.seq, write: write, detail: outcome?.detail)
-    guard let command = intent.command?.definition, command.scopedEffects else { return result }
-    return try scoped(result)
+    if let command = intent.command?.definition, command.scopedEffects { return try scoped(result) }
+    // §6.1 step 16: any other success is refused before anything commits when a push response could not carry it alone.
+    guard PushResponse.aloneBytes(of: result.json, epoch: state.epoch, account: origin.account) <= admission.limits.pushResponseMaxBytes else {
+      throw Refusal(.tooLarge)
+    }
+    return result
   }
 
   // §6.4 an opted command's success: its detail wrapped beside the receipt of every scope it declared, created or killed
@@ -278,7 +284,7 @@ struct AdmissionRun {
     }
     let scoped = AdmitResult.ok(seq: seq, write: write, detail: ScopedDetail.wrapping(effects, command: detail))
     let receiptBytes = ScopedDetail.metadata(effects).jcs.count
-    let responseBytes = ScopedDetail.responseBytes(of: scoped.json, epoch: state.epoch, account: origin.account)
+    let responseBytes = PushResponse.aloneBytes(of: scoped.json, epoch: state.epoch, account: origin.account)
     guard receiptBytes <= admission.limits.receiptMaxBytes, responseBytes <= admission.limits.scopedResponseMaxBytes else {
       throw Refusal(.tooLarge)
     }

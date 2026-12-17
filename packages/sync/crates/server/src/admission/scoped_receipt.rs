@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sync_core::id::{AccountId, RecordKey, ScopeKey};
+use sync_core::id::{RecordKey, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
@@ -10,17 +10,14 @@ use sync_core::versions::SlotVersion;
 
 use crate::admission::apply::Applied;
 use crate::admission::bounds::Bounds;
-use crate::admission::result::IntentResult;
 use crate::admission::working::{HeldRow, Working};
-use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored};
+use crate::ports::store::{RowAddress, ScopeHead, Stored};
 use crate::refusal::{Refusal, RefusalCode};
 
 // §6.4's receipt of a `scopedEffects` command: each scope of the caller's it wrote or declared, the
 // origin first, then by reference. It names the caller's ids, so it goes into the result alone.
 pub struct ScopedReceipt {
     effects: Vec<EffectReceipt>,
-    epoch: Epoch,
-    caller: AccountId,
 }
 
 // One scope's seq before and after the admission, each none while no scope stood there, and the
@@ -44,12 +41,7 @@ pub struct RowReceipt {
 impl ScopedReceipt {
     // Read once every scope's seq is final: the scopes the batch writes that the caller owns, and the
     // declared ones it leaves alone. Another reader's overlay that died with a tree is not named.
-    pub fn new(
-        working: &Working,
-        applied: &Applied,
-        declared: &BTreeSet<ScopeKey>,
-        epoch: &Epoch,
-    ) -> Self {
+    pub fn new(working: &Working, applied: &Applied, declared: &BTreeSet<ScopeKey>) -> Self {
         let origin = working.intent().scope();
         let written = applied.batch().scopes();
         let caller = working.caller();
@@ -81,8 +73,6 @@ impl ScopedReceipt {
         });
         Self {
             effects: effects.collect(),
-            epoch: epoch.clone(),
-            caller: caller.clone(),
         }
     }
 
@@ -98,41 +88,6 @@ impl ScopedReceipt {
             detail.insert(Box::from("command"), command.clone());
         }
         Ok(Json::Object(Object::new(detail)))
-    }
-
-    // Refused when the push response that carries the result alone could pass §9.7's bound on it.
-    pub fn refuse_wide(&self, result: &IntentResult, bounds: Bounds) -> Result<(), Refusal> {
-        let response = self.widest_response(result);
-        if Canonical::new(&response).as_str().len() > bounds.response().get() {
-            return Err(Refusal::new(RefusalCode::TooLarge));
-        }
-        Ok(())
-    }
-
-    // The push response that carries the result alone, every count in it at its widest.
-    pub fn widest_response(&self, result: &IntentResult) -> Json {
-        let widest = || Json::Number(Number::count(Number::MAX_SAFE_COUNT));
-
-        let result = result.to_json();
-        let members = result.as_object().map_or(&[][..], Object::members);
-        let numbered = [(Box::from("n"), widest())].into_iter().chain(members.iter().cloned());
-        let retry = BTreeMap::from([
-            (Box::from("n"), widest()),
-            (Box::from("retryAfterMs"), widest()),
-        ]);
-
-        let response = BTreeMap::from([
-            (Box::from("serverTime"), widest()),
-            (Box::from("epoch"), Json::String(self.epoch.as_str().into())),
-            (Box::from("as"), Json::String(self.caller.as_str().into())),
-            (Box::from("lastN"), widest()),
-            (
-                Box::from("results"),
-                Json::Array([Json::Object(Object::new(numbered.collect()))].into()),
-            ),
-            (Box::from("retry"), Json::Object(Object::new(retry))),
-        ]);
-        Json::Object(Object::new(response))
     }
 
     // `{v: 1, effects}`.

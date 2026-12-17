@@ -5,6 +5,7 @@ use sync_core::id::{AccountId, ReplicaId};
 use sync_core::limits::{ByteCount, PUSH_MAX_BYTES, PUSH_MAX_INTENTS, PUSH_WORK};
 use sync_core::seq::IntentNumber;
 
+use crate::admission::widest_answer::NumberedResult;
 use crate::engine::Engine;
 use crate::envelope::{Answer, ErrorCode, Received};
 use crate::errors::{ActionFault, AdmitError, OpenError, Panic, StoreFault};
@@ -13,8 +14,8 @@ use crate::ports::principal::{Credentials, Session, SessionReplicas};
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
 use crate::ports::store::{
-    Batch, Bound, ReadTransaction, Replica, ReplicaRepository, ResultKey, ResultRepository, Store,
-    WriteTransaction,
+    Batch, Bound, Epoch, ReadTransaction, Replica, ReplicaRepository, ResultKey, ResultRepository,
+    Store, WriteTransaction,
 };
 use crate::push::{PushAnswer, PushIntent, PushRequest, Retry};
 
@@ -158,7 +159,7 @@ where
             return refused(ErrorCode::ReplicaForeign);
         }
 
-        let answer = match self.take(&request, bound.replica(), server_now).await {
+        let answer = match self.take(&request, bound.replica(), &epoch, server_now).await {
             Ok(answer) => answer,
             Err(ErrorCode::Unauthenticated) => return erased(),
             Err(conflict) => {
@@ -171,22 +172,25 @@ where
 
         self.prune(answer.replica(), request.ack_through()).await;
         self.record(sessions.served(), request.replica()).await;
-        Ok(Answer::ok(answer.body(&epoch, server_now)))
+        Ok(Answer::ok(answer.body(server_now)))
     }
 
     // Steps 4 and 5: the batch's turns admitted in ascending `n`, each against `last_n` as its own
-    // admission reads it, until one has no answer or the work bound is spent. The replica goes on from
-    // the first intent the push leaves, unless a gap stands before it.
+    // admission reads it, until one has no answer, the work bound is spent, or an ordinary result has no
+    // room in the answer. The replica goes on from the first intent the push leaves, unless a gap stands
+    // before it.
     async fn take(
         &self,
         request: &PushRequest,
         bound: &Replica,
+        epoch: &Epoch,
         server_now: EpochMs,
     ) -> Result<PushAnswer, ErrorCode> {
         let (batch, left) = request.split_batch(self.engine.store().registry());
         let mut left = left.map(PushIntent::n);
 
-        let mut answer = PushAnswer::new(bound.clone());
+        let push_response = self.engine.bounds().push_response();
+        let mut answer = PushAnswer::new(bound.clone(), epoch.clone(), push_response);
         let mut has_admitted = false;
         for turn in batch.turns() {
             if has_admitted && self.limits.is_spent(server_now, self.engine.clock().server_now()) {
@@ -206,7 +210,12 @@ where
                 Err(error) => return answer.stopped(turn.n(), &error),
             };
             has_admitted |= !admitted.is_stored();
-            answer = answer.answered(turn, admitted)?;
+
+            let result = NumberedResult::new(turn.n(), &admitted.into_json());
+            if !answer.has_room(turn, &result) {
+                return Ok(answer.full(turn.n()));
+            }
+            answer = answer.answered(turn, result)?;
         }
 
         let Some(n) = left else {

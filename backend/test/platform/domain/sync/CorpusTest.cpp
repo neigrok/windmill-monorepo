@@ -471,6 +471,7 @@ Json::Value liveDeathOverFakes(const Json::Value& input) {
       {"journal/claim-edit.json", corpus::ClientRole{"A.3 pending claim reconciliation"}},
       {"admit/requests.json", requestsOverFakes},
       {"push/serve.json", pushOverFakes},
+      {"push/response-bound.json", corpus::Pending{"§6.2 step 5's PUSH_RESPONSE_MAX_BYTES: the C++ server is unreleased and takes no new rules"}},
       {"pull/serve.json", pullOverFakes},
       {"pull/hello.json", helloOverFakes},
       {"live/death.json", liveDeathOverFakes},

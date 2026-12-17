@@ -388,6 +388,24 @@ public struct PushResponse: Hashable, ResponseBody {
     }
   }
 
+  // §9.3: the UTF-8 bytes of a push response carrying `results`, each already under its `n`, its envelope at the widest
+  // safe integers, as the account it is served as in the epoch it answers from.
+  public static func widestBytes(of results: [JSON], epoch: String, account: String) -> Int {
+    let widest = JSON(JSON.maxSafeInteger)
+    let response: JSON = [
+      "serverTime": widest, "epoch": .string(epoch), "as": .string(account), "lastN": widest, "results": .array(results),
+      "retry": ["n": widest, "retryAfterMs": widest],
+    ]
+    return response.jcs.count
+  }
+
+  // §6.1 step 16: the bytes of that response carrying `result` alone, under the widest `n`.
+  public static func aloneBytes(of result: JSON, epoch: String, account: String) -> Int {
+    var numbered = (try? result.asObject()) ?? JSON.Object()
+    numbered["n"] = JSON(JSON.maxSafeInteger)
+    return widestBytes(of: [.object(numbered)], epoch: epoch, account: account)
+  }
+
   // The answer as the wire carries it, which an opted command's answer is bounded by (§9.3).
   public var json: JSON {
     var object: JSON.Object = [

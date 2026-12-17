@@ -114,6 +114,7 @@ pub const LEDGER: Ledger = {
         ("pull/pages.json", Client),
         ("pull/serve.json", Served(Vectors(Pull))),
         ("push/conform.json", Client),
+        ("push/response-bound.json", Served(Vectors(Push))),
         ("push/serve.json", Served(Vectors(Push))),
         ("refs/traversal.json", Client),
         ("refusal/base-unknown.json", Client),

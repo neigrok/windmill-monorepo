@@ -32,6 +32,8 @@ export const CONSTANTS = Object.freeze({
   // Canonical receipt metadata bytes; scoped push responses reserve another 4 MiB for the envelope.
   RECEIPT_MAX_BYTES: 67_108_864,
   SCOPED_RESPONSE_MAX_BYTES: 71_303_168,
+  // A push response of ordinary results with its envelope.
+  PUSH_RESPONSE_MAX_BYTES: 4_194_304,
   PUSH_WORK_MS: 50,
   WRITER_SLICE_MS: 25,
   PULL_PAGE_BYTES: 1_048_576,

@@ -73,10 +73,14 @@ class Admission(val registry: Registry, val rules: ServerRules, val limits: Serv
             events.addAll(deaths.sortedBy { it.key })
             val result = Json.objectOf("s" to Json.of("ok"), "seq" to Json.of(state.scopes.getValue(scope.text).seq)).with(
                 "write" to outcome?.let { Json.Arr(it.write.map { claim -> claim.json(stamp, touched[Place(scope, claim.key)]?.row?.lattice?.born) }) }, "detail" to outcome?.detail)
-            if (intent.command?.definition?.scopedEffects != true) return result
+            if (intent.command?.definition?.scopedEffects != true) {
+                // §6.1 step 16: any other success is refused before anything commits when a push response could not carry it alone.
+                if (PushResult.aloneResponseBytes(result, state.epoch, origin.account) > limits.pushResponseMaxBytes) throw Refusal("too-large")
+                return result
+            }
             val receipted = result.with("detail" to Json.objectOf("windmillKit" to receipts()).with("command" to outcome?.detail))
             if (receipted.member("detail").member("windmillKit").jcs.encodeToByteArray().size > limits.receiptMaxBytes ||
-                EffectReceipt.responseBytes(receipted, state.epoch, origin.account) > limits.scopedResponseMaxBytes) throw Refusal("too-large")
+                PushResult.aloneResponseBytes(receipted, state.epoch, origin.account) > limits.scopedResponseMaxBytes) throw Refusal("too-large")
             state.putBack(unreadable)
             return receipted
         }
