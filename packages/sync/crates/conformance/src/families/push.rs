@@ -16,8 +16,7 @@ use crate::families::probe_server::ProbeServer;
 use crate::families::sent::SentRequest;
 use crate::stores::CorpusStore;
 
-// `push/serve.json` and `push/response-bound.json`: the vector's request pushed over its seeded state,
-// `{response, state, frames}`.
+// `push/serve.json` and `push/response-bound.json`: a request pushed, `{response, state, frames}`.
 pub async fn served<C>(file: &CorpusFile, vector: &Vector, stores: &C) -> Result<Json, CorpusError>
 where
     C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
@@ -48,8 +47,7 @@ where
     Ok(Json::Object(Object::new(answer)))
 }
 
-// `PUSH_MAX_INTENTS` and `PUSH_MAX_BYTES` as the vector shrinks them, and the engine's bounds with
-// `PUSH_RESPONSE_MAX_BYTES` as it shrinks that, which bounds admission and the batch alike.
+// The push's limits and the engine's bounds, each as the vector shrinks it.
 fn limits(file: &CorpusFile, vector: &Vector) -> Result<(PushLimits, Bounds), CorpusError> {
     let limits = vector.input().get("limits").and_then(Json::as_object);
 

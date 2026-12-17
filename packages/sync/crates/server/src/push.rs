@@ -1,4 +1,5 @@
 use std::iter;
+use std::ops::ControlFlow;
 use std::slice;
 use std::time::Duration;
 
@@ -198,9 +199,7 @@ impl<'r> PushTurn<'r> {
     }
 }
 
-// What a push answers `200`: its replica at the durable `last_n` in its epoch, each result under its
-// `n`, as many as its bound holds measured at their widest, and the intent the replica goes on from when
-// the push stopped short of it.
+// A push's `200`: the replica at its durable `last_n`, the results its bound holds, and the retry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PushAnswer {
     replica: Replica,
@@ -225,43 +224,29 @@ impl PushAnswer {
         }
     }
 
-    // Whether a turn's result goes in, once for each of its answers: always into an answer that carries
-    // none yet, otherwise while the answer stays within its bound.
-    pub fn has_room(&self, turn: &PushTurn<'_>, result: &NumberedResult) -> bool {
-        if self.results.is_empty() {
-            return true;
-        }
-
-        let answers = iter::repeat_n(result, turn.answers());
-        let widest = answers.fold(self.widest, WidestAnswer::with_result);
-        widest.bytes() <= self.bound
-    }
-
-    // With a turn's result, once for each of its answers, which makes its `n` durable; a `409` when the
-    // request gave that `n` to another intent too.
+    // A turn's stored result, once per answer: carried while it fits or comes first, else a stop.
     pub fn answered(
         mut self,
         turn: &PushTurn<'_>,
         result: NumberedResult,
-    ) -> Result<Self, ErrorCode> {
-        if turn.is_forked() {
-            let forked = AdmitError::Forked {
-                replica: *self.replica.id(),
-                n: turn.n(),
-            };
-            return self.stopped(turn.n(), &forked);
+    ) -> Result<ControlFlow<Self, Self>, ErrorCode> {
+        let n = turn.n();
+        let answers = iter::repeat_n(&result, turn.answers());
+        let widest = answers.fold(self.widest, WidestAnswer::with_result);
+        if !self.results.is_empty() && widest.bytes() > self.bound {
+            let full = self.with_last_n(n).with_retry(Retry::at_once(n));
+            return Ok(ControlFlow::Break(full));
         }
 
-        let answers = iter::repeat_n(&result, turn.answers());
-        self.widest = answers.fold(self.widest, WidestAnswer::with_result);
-        self.results.extend(iter::repeat_n(result, turn.answers()));
-        Ok(self.with_last_n(turn.n()))
-    }
+        if turn.is_forked() {
+            let replica = *self.replica.id();
+            let stopped = self.stopped(n, &AdmitError::Forked { replica, n })?;
+            return Ok(ControlFlow::Break(stopped));
+        }
 
-    // Full before a turn whose result has no room: its `n` is durable, and the replica sends it again at
-    // once, to be answered first.
-    pub fn full(self, n: IntentNumber) -> Self {
-        self.with_last_n(n).with_retry(Retry::at_once(n))
+        self.widest = widest;
+        self.results.extend(iter::repeat_n(result, turn.answers()));
+        Ok(ControlFlow::Continue(self.with_last_n(n)))
     }
 
     // Stopped at an intent without an answer: a `409`, or the results so far and when to send it again.
@@ -484,11 +469,13 @@ mod tests {
     fn an_answer_writes_each_result_under_its_n_and_the_greatest_last_n_it_learned() {
         let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+
         let request = request(r#"{"n": 1}, {"n": 2}, {"n": 2}"#);
         let (batch, _) = request.split_batch(&registry);
         let [first, second] = batch.turns() else {
             panic!("two numbers are two turns");
         };
+
         let stored = br#"{"code": "invalid", "detail": {"n": 7}, "s": "refused"}"#;
         let stored = Admitted::Stored(Json::parse(stored).unwrap());
         let created = IntentResult::Ok {
@@ -500,20 +487,20 @@ mod tests {
             NumberedResult::new(turn.n(), &admitted.into_json())
         };
 
-        let answer = johns_answer(4_000).answered(first, numbered(first, stored)).unwrap();
+        let answer = johns_answer(4_000).answered(first, numbered(first, stored));
+        let answer = answer.unwrap().continue_value().unwrap();
         let created = numbered(second, Admitted::Answered(created));
-        let answer = answer.answered(second, created).unwrap();
+        let answer = answer.answered(second, created).unwrap().continue_value().unwrap();
         let left =
             answer.clone().left(IntentNumber::new(3).unwrap(), IntentNumber::new(4).unwrap());
 
         let resent = johns_answer(4_000).with_last_n(IntentNumber::new(9).unwrap());
         let empty = numbered(first, Admitted::Stored(Json::Object(Object::default())));
-        let resent = resent.answered(first, empty);
+        let resent = resent.answered(first, empty).unwrap().continue_value().unwrap();
 
         let server_time = EpochMs::new(1_000_000).unwrap();
         assert_eq!(
-            [answer, left, resent.unwrap()]
-                .map(|answer| answer.body(server_time).as_str().to_string()),
+            [answer, left, resent].map(|answer| answer.body(server_time).as_str().to_string()),
             [
                 r#"{"as":"John Doe","epoch":"Epoch one","lastN":2,"results":[{"code":"invalid","detail":{"n":7},"n":1,"s":"refused"},{"n":2,"s":"ok","seq":1},{"n":2,"s":"ok","seq":1}],"serverTime":1000000}"#,
                 r#"{"as":"John Doe","epoch":"Epoch one","lastN":4,"results":[{"code":"invalid","detail":{"n":7},"n":1,"s":"refused"},{"n":2,"s":"ok","seq":1},{"n":2,"s":"ok","seq":1}],"retry":{"n":3,"retryAfterMs":0},"serverTime":1000000}"#,
@@ -570,36 +557,53 @@ mod tests {
     fn an_answer_takes_each_n_with_its_copies_while_they_fit_and_its_first_whatever_its_size() {
         let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+
         let request = request(r#"{"n": 1}, {"n": 2}, {"n": 3}, {"n": 3}"#);
         let (batch, _) = request.split_batch(&registry);
         let [first, second, third] = batch.turns() else {
             panic!("three numbers are three turns");
         };
+
         let created = Json::parse(br#"{"s": "ok", "seq": 10}"#).unwrap();
         let numbered = |turn: &PushTurn<'_>| NumberedResult::new(turn.n(), &created);
 
         let epoch = Epoch::new("Epoch one");
         let account = AccountId::new("John Doe").unwrap();
+
         let one = WidestAnswer::new(&epoch, &account).with_result(&numbered(first));
         let two = one.with_result(&numbered(second));
         let four = two.with_result(&numbered(third)).with_result(&numbered(third));
         let [one, two, four] = [one, two, four].map(|widest| widest.bytes().get());
 
-        let room = |bound: usize, turn: &PushTurn<'_>| {
-            let answer = johns_answer(bound).answered(first, numbered(first)).unwrap();
-            let answer = answer.answered(second, numbered(second)).unwrap();
-            answer.has_room(turn, &numbered(turn))
+        let answer_all = |bound: usize| {
+            let mut answer = johns_answer(bound);
+            for turn in [first, second, third] {
+                answer = match answer.answered(turn, numbered(turn)).unwrap() {
+                    ControlFlow::Continue(answer) => answer,
+                    ControlFlow::Break(full) => return full,
+                };
+            }
+            answer
         };
-        let empty_room = johns_answer(one - 1).has_room(first, &numbered(first));
 
+        let carried = [one - 1, two, four - 1, four].map(|bound| {
+            let answer = answer_all(bound);
+            (
+                answer.results.len(),
+                answer.replica.last_n().get(),
+                answer.retry,
+            )
+        });
+
+        let at_once = |n: u64| Some(Retry::at_once(IntentNumber::new(n).unwrap()));
         assert_eq!(
+            carried,
             [
-                empty_room,
-                room(two, third),
-                room(four - 1, third),
-                room(four, third)
-            ],
-            [true, false, false, true]
+                (1, 2, at_once(2)),
+                (2, 3, at_once(3)),
+                (2, 3, at_once(3)),
+                (4, 3, None)
+            ]
         );
     }
 }

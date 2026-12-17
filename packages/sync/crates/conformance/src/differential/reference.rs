@@ -5,7 +5,8 @@ use std::thread;
 use std::time::Duration;
 
 use sync_core::jcs::Canonical;
-use sync_core::json::Json;
+use sync_core::json::{Json, ObjectBuilder};
+use sync_core::limits::ByteCount;
 
 use crate::differential::server::DifferentialServer;
 use crate::differential::step::Step;
@@ -28,9 +29,14 @@ impl ReferenceServer {
     );
     pub const PATIENCE: Duration = Duration::from_secs(10);
 
-    pub fn start() -> Result<Self, OracleError> {
+    pub fn start(push_response: ByteCount) -> Result<Self, OracleError> {
+        let limits =
+            ObjectBuilder::new().count("PUSH_RESPONSE_MAX_BYTES", push_response.get() as u64);
+        let limits = Canonical::new(&limits.object()).into_string();
+
         let started = Command::new(Self::PROGRAM)
             .arg(Self::ORACLE)
+            .arg(limits)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

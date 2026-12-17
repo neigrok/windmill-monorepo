@@ -1403,9 +1403,10 @@ The owner gates are held until step R's transaction, or a fault path's (§6.6), 
    next distinct intent. Return `retry` naming that next intent. Ordinary results fill a batch while
    the response stays within `PUSH_RESPONSE_MAX_BYTES` (§9.3): stop before an `n` whose results, one
    for each copy of it the request carries, would pass it, and return `retry {n, retryAfterMs: 0}`
-   naming that `n`, whose result is stored. The first `n` of a batch always goes. Apply these rules
-   equally to stored result replay; duplicate copies of the returned opted `n` verify its digest
-   without repeating its result. `lastN` still reports durable `last_n`, even beyond the returned batch.
+   naming that `n`, whose result is stored. The first `n` of a batch always goes, with every copy of
+   it. Apply these rules equally to stored result replay; duplicate copies of the returned opted `n`
+   verify its digest without repeating its result. `lastN` still reports durable `last_n`, even beyond
+   the returned batch.
 6. **Prune.** In a request answered `200`, delete this replica's `sync_results` rows with
    `n ≤ min(ackThrough, last_n)`.
 7. **The session's replica.** In a request answered `200`, the session the push was served through
@@ -3615,9 +3616,11 @@ empty pushes return no saved successful result.
 Any other push response is bounded by `PUSH_RESPONSE_MAX_BYTES` (§9.7), measured the same way: the
 full canonical UTF-8 response, `serverTime`, `lastN`, `retry.n` and `retry.retryAfterMs` at
 2^53 − 1, beside its results under their `n`. Admission measures a result alone under the widest `n`
-(§6.1 step 16); a push fills its batch with results under their own (§6.2 step 5). A response over
-`PUSH_RESPONSE_MAX_BYTES` of actual UTF-8 bytes to a push that names no scoped command is a transport
-failure.
+(§6.1 step 16); a push fills its batch with results under their own (§6.2 step 5). The one exception
+is the copies of a batch's first `n`, which go together whatever their size: that response holds one
+result per copy, each within the bound alone, and only a client that does not conform sends copies.
+A response over `PUSH_RESPONSE_MAX_BYTES` of actual UTF-8 bytes to a push that names no scoped command
+is a transport failure.
 
 ### §9.4 Pull: `POST /v1/sync/pull`
 
@@ -3729,7 +3732,7 @@ product copy shows its generic refusal line.
 | `EFFECT_MAX_BYTES` | 67 108 864 bytes (64 MiB), summed JCS `{scope, delta}` bytes of generated command and check effects across all scopes, independent of the input body; supports bulk changes carrying maximal Unicode ids. Local scoped predictions use the same bound on their canonical grouped deltas. Tests may shrink it. |
 | `RECEIPT_MAX_BYTES` | 67 108 864 UTF-8 bytes (64 MiB) of canonical `windmillKit` metadata. Positive test overrides may only shrink it. |
 | `SCOPED_RESPONSE_MAX_BYTES` | 71 303 168 UTF-8 bytes (68 MiB), one complete opted result plus its push envelope. Positive test overrides may only shrink it. |
-| `PUSH_RESPONSE_MAX_BYTES` | 4 194 304 UTF-8 bytes (4 MiB), a complete push response of ordinary results with its envelope (§9.3): a batch stops before a result that would pass it (§6.2 step 5), and an ordinary result that would pass it alone is refused (§6.1 step 16). Positive test overrides may only shrink it. |
+| `PUSH_RESPONSE_MAX_BYTES` | 4 194 304 UTF-8 bytes (4 MiB), a complete push response of ordinary results with its envelope (§9.3): a batch stops before a result that would pass it (§6.2 step 5), and an ordinary result that would pass it alone is refused (§6.1 step 16). The copies of a batch's first `n` go together whatever their size. Positive test overrides may only shrink it. |
 | `PUSH_WORK_MS` | 50 |
 | `PULL_PAGE_BYTES` | 1 048 576 (at least one row) |
 | `PULL_MAX_SCOPES` / `PULL_MAX_BYTES` | 64 / 65 536 (admits `PULL_MAX_SCOPES` scopes with their cursors) |

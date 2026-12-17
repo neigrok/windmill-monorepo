@@ -965,8 +965,8 @@ None of these changes the state. Then an absent binding is inserted, bound to th
 batch while the response, `serverTime`, `lastN` and `retry` at 2^53 − 1, stays within it: the push stops before
 an `n` whose results, one for each copy of it the request carries, would pass it, and answers
 `retry {n, retryAfterMs: 0}` naming that `n`, admitted and stored; the first `n` of a batch goes whatever its
-size. A stored result replays under the same rule. An ordinary `ok` that alone, under `n` 2^53 − 1, would
-pass it is refused `too-large` and writes nothing (§6.1 step 16).
+size, with every copy of it. A stored result replays under the same rule. An ordinary `ok` that alone, under
+`n` 2^53 − 1, would pass it is refused `too-large` and writes nothing (§6.1 step 16).
 
 ### envelope/credentials.json (server)
 

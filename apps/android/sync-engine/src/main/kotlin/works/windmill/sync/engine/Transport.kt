@@ -112,8 +112,10 @@ internal fun failureKind(failure: Throwable): String? {
         else -> null
     }
 }
+// engine.md bounds no hello answer, a few tallies per product: the transport's own ceiling, apart from the push bound a test shrinks.
+private const val HELLO_MAX_BYTES = 4L * 1024 * 1024
 // `scopedCommands`: the registry's opted command names (§2.4). A push carrying one may be answered with a whole receipt, so its answer may
-// reach `scopedResponseMaxBytes`; every other push and a hello keep `pushResponseMaxBytes` (§9.7). A test may only shrink either.
+// reach `scopedResponseMaxBytes`; every other push keeps `pushResponseMaxBytes` (§9.7). A test may only shrink either.
 class HTTPTransport(baseURL: String, private val schema: Int, telemetry: EngineTelemetry = NoEngineTelemetry,
     client: OkHttpClient = OkHttpClient(), private val requestTimeoutMs: Long = Constants.REQUEST_TIMEOUT_MS.toLong(),
     webSocketFactory: WebSocket.Factory? = null, private val scopedCommands: Set<String> = emptySet(),
@@ -157,6 +159,7 @@ class HTTPTransport(baseURL: String, private val schema: Int, telemetry: EngineT
         val scoped = kind == "push" && body?.items("intents")?.any { (it["cmd"]?.get("name") as? Json.Str)?.value in scopedCommands } == true
         val max = when {
             kind == "pull" -> Constants.PULL_MAX_SCOPES.toLong() * Constants.PULL_PAGE_BYTES + 65_536
+            kind == "hello" -> HELLO_MAX_BYTES
             scoped -> scopedResponseMaxBytes
             else -> pushResponseMaxBytes
         }

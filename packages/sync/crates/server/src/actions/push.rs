@@ -1,3 +1,4 @@
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
@@ -175,10 +176,7 @@ where
         Ok(Answer::ok(answer.body(server_now)))
     }
 
-    // Steps 4 and 5: the batch's turns admitted in ascending `n`, each against `last_n` as its own
-    // admission reads it, until one has no answer, the work bound is spent, or an ordinary result has no
-    // room in the answer. The replica goes on from the first intent the push leaves, unless a gap stands
-    // before it.
+    // Steps 4 and 5: the turns in ascending `n` until one stops the push, then the intent left.
     async fn take(
         &self,
         request: &PushRequest,
@@ -212,10 +210,10 @@ where
             has_admitted |= !admitted.is_stored();
 
             let result = NumberedResult::new(turn.n(), &admitted.into_json());
-            if !answer.has_room(turn, &result) {
-                return Ok(answer.full(turn.n()));
-            }
-            answer = answer.answered(turn, result)?;
+            answer = match answer.answered(turn, result)? {
+                ControlFlow::Continue(answer) => answer,
+                ControlFlow::Break(stopped) => return Ok(stopped),
+            };
         }
 
         let Some(n) = left else {

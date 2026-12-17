@@ -416,8 +416,8 @@ impl fmt::Display for Disagreement {
 }
 
 impl Ran {
-    // A step's outcomes: its status or its result, each result of a push, each page of a pull, each live event,
-    // and each text a change frame carries merged.
+    // A step's outcomes: its status or result, each result and retry of a push, each page of a pull, each live
+    // event, and each text a change frame carries merged.
     pub fn count(&mut self, step: &Step, answer: &Json) {
         let response = answer.get("response");
         let body = response.and_then(|response| response.get("body"));
@@ -425,6 +425,7 @@ impl Ran {
         let results = body.and_then(|body| body.get("results")).and_then(Json::as_array);
         let pages = body.and_then(|body| body.get("pages")).and_then(Json::as_array);
         let error = body.and_then(|body| body.get("error")).and_then(Json::as_str);
+        let retry = body.and_then(|body| body.get("retry"));
         let live = answer.get("live").and_then(Json::as_array).unwrap_or_default();
 
         let mut outcomes = Vec::new();
@@ -433,6 +434,9 @@ impl Ran {
         }
         if let Some(error) = error {
             outcomes.push(format!("{} {error}", step.op()));
+        }
+        if retry.is_some() {
+            outcomes.push(format!("{} retry", step.op()));
         }
         let result = answer.get("result").into_iter();
         for result in results.unwrap_or_default().iter().chain(result) {

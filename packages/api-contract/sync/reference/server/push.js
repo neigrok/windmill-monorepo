@@ -57,11 +57,16 @@ export function push({ state, registry, product, account = null, credential, req
   let scopedResult = false;
   const intents = [...request.intents].sort((a, b) => a.n - b.n);
   const responseBound = Math.min(limits.PUSH_RESPONSE_MAX_BYTES, CONSTANTS.PUSH_RESPONSE_MAX_BYTES);
-  // Whether the batch carries `result` under `n`, once for each copy of `n` the request holds.
-  const carries = (n, result) => {
-    if (results.length === 0 || results.at(-1).n === n) return true;
+  // §6.2 step 5: carries `n`'s result with every copy while they fit or `n` comes first, else stops before `n` (false).
+  const carry = (n, result) => {
     const copies = intents.filter((intent) => intent.n === n).map(() => ({ n, ...result }));
-    return pushResponseBytes([...results, ...copies], state.epoch, account) <= responseBound;
+    const follows = results.length === 0 || results.at(-1).n === n;
+    if (!follows && pushResponseBytes([...results, ...copies], state.epoch, account) > responseBound) {
+      retry = { n, retryAfterMs: 0 };
+      return false;
+    }
+    results.push({ n, ...result });
+    return true;
   };
   for (const intent of intents) {
     const { n } = intent;
@@ -81,11 +86,7 @@ export function push({ state, registry, product, account = null, credential, req
     if (n <= binding.lastN) {
       const stored = work.resultOf(replica, n);
       if (!stored || stored.result === null || stored.digest !== digest) return conflict('replica-forked');
-      if (!carries(n, stored.result)) {
-        retry = { n, retryAfterMs: 0 };
-        break;
-      }
-      results.push({ n, ...stored.result });
+      if (!carry(n, stored.result)) break;
       continue;
     }
     if (n > binding.lastN + 1) return conflict('gap');
@@ -110,11 +111,7 @@ export function push({ state, registry, product, account = null, credential, req
       const poisoned = { s: 'refused', code: 'internal' };
       work.putResult(replica, { n, digest, result: poisoned, faults });
       binding.lastN = n;
-      if (!carries(n, poisoned)) {
-        retry = { n, retryAfterMs: 0 };
-        break;
-      }
-      results.push({ n, ...poisoned });
+      if (!carry(n, poisoned)) break;
       continue;
     }
     const outcome = admit({ state: work, registry, product, origin: { kind: 'replica', account, replica, n }, intent, serverNow, limits });
@@ -122,11 +119,7 @@ export function push({ state, registry, product, account = null, credential, req
     work.putResult(replica, { n, digest, result: outcome.result, faults: 0 });
     work.replicas[replica].lastN = n;
     live.push(...liveEventsOf(work, outcome, limits));
-    if (!carries(n, outcome.result)) {
-      retry = { n, retryAfterMs: 0 };
-      break;
-    }
-    results.push({ n, ...outcome.result });
+    if (!carry(n, outcome.result)) break;
   }
   work.pruneResults(replica, Math.min(request.ackThrough, work.replicas[replica].lastN));
   const body = { ...head, lastN: work.replicas[replica].lastN, results };

@@ -33,8 +33,7 @@ impl NumberedResult {
     }
 }
 
-// A push's `200` measured at its widest: canonical UTF-8, `serverTime`, `lastN`, `retry.n` and
-// `retry.retryAfterMs` at the largest safe integer, beside the numbered results it carries.
+// The UTF-8 bytes of a push's `200` with every count at 2^53 − 1, beside the results it carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WidestAnswer {
     bytes: usize,

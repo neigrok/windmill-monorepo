@@ -55,12 +55,14 @@ class ModelServer(val registry: Registry, val rules: ServerRules = NoServerRules
             if (bound && lastN() == 0L && tables.results[replica] == null) tables.replicas.remove(replica)
             return failure(409, error, account, now).copy(events = events.toList())
         }
-        // §6.2 step 5: a result goes in with every copy of its n while the answer stays within PUSH_RESPONSE_MAX_BYTES; the first of a
-        // batch goes whatever its size, and a copy follows its first.
-        fun carries(n: Long, result: Json): Boolean {
-            if (results.isEmpty() || results.last().member("n").long() == n) return true
+        // §6.2 step 5: carries n's result with every copy while they fit or n comes first, else stops the push before n (false).
+        fun carry(n: Long, result: Json): Boolean {
             val copies = intents.filter { it.member("n").long() == n }.map { result.with("n" to Json.of(n)) }
-            return PushResult.widestResponseBytes(results + copies, tables.epoch, account) <= limits.pushResponseMaxBytes
+            val follows = results.isEmpty() || results.last().member("n").long() == n
+            if (!follows && PushResult.widestResponseBytes(results + copies, tables.epoch, account) > limits.pushResponseMaxBytes) {
+                retry = Json.objectOf("n" to Json.of(n), "retryAfterMs" to Json.of(0)); return false
+            }
+            results.add(result.with("n" to Json.of(n))); return true
         }
         // §6.2: an opted command's result rides alone, so its receipt has the whole response to itself; a continuation asks for the rest.
         var scopedResult = false
@@ -77,8 +79,8 @@ class ModelServer(val registry: Registry, val rules: ServerRules = NoServerRules
             if (n <= lastN()) {
                 val stored = tables.results[replica]?.get(n)
                 if (stored == null || stored.member("digest").str() != digest || stored.member("result") === Json.Null) return stop("replica-forked")
-                if (!carries(n, stored.member("result"))) { retry = Json.objectOf("n" to Json.of(n), "retryAfterMs" to Json.of(0)); break }
-                results.add(stored.member("result").with("n" to Json.of(n))); continue
+                if (!carry(n, stored.member("result"))) break
+                continue
             }
             if (faults.budget != null && admissions >= faults.budget) { retry = Json.objectOf("n" to Json.of(n), "retryAfterMs" to Json.of(0)); break }
             admissions++
@@ -95,14 +97,13 @@ class ModelServer(val registry: Registry, val rules: ServerRules = NoServerRules
                 tables.results.getOrPut(replica) { mutableMapOf() }[n] = storedResult(n, digest, if (poisoned) refused("internal") else Json.Null, count)
                 if (!poisoned) { retry = Json.objectOf("n" to Json.of(n), "retryAfterMs" to Json.of(0)); break }
                 tables.replicas[replica] = tables.replicas.getValue(replica).with("lastN" to Json.of(n))
-                if (!carries(n, refused("internal"))) { retry = Json.objectOf("n" to Json.of(n), "retryAfterMs" to Json.of(0)); break }
-                results.add(refused("internal").with("n" to Json.of(n))); continue
+                if (!carry(n, refused("internal"))) break
+                continue
             }
             tables.results.getOrPut(replica) { mutableMapOf() }[n] = storedResult(n, digest, admitted.result, counted)
             tables.replicas[replica] = tables.replicas.getValue(replica).with("lastN" to Json.of(n))
             publish(admitted.events); events.addAll(admitted.events)
-            if (!carries(n, admitted.result)) { retry = Json.objectOf("n" to Json.of(n), "retryAfterMs" to Json.of(0)); break }
-            results.add(admitted.result.with("n" to Json.of(n)))
+            if (!carry(n, admitted.result)) break
         }
         val last = lastN(); tables.results[replica]?.keys?.removeAll { it <= minOf(ack, last) }
         if (tables.results[replica]?.isEmpty() == true) tables.results.remove(replica)

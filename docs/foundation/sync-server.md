@@ -1133,10 +1133,12 @@ gives to `EngineThreads::run`.
     a copy with another payload answers `replica-forked` after its first is admitted, as a resend would.
   - **Its answer** is `PushAnswer`, measured as `WidestAnswer` is: the envelope with `serverTime`, `lastN`
     and `retry` at 2^53 − 1, and each result as written under its own `n`. An ordinary batch takes each
-    turn's results, one per copy, while they keep it within `PUSH_RESPONSE_MAX_BYTES`. Its first turn always
-    goes; a later one that would pass it stops the push after its admission, with `retry {n, retryAfterMs:
-    0}` naming that `n`, which the next push answers from its stored result. Admission refused alone what
-    could pass the bound, so a stop never leaves a result that no answer can carry.
+    turn's results, one per copy, while they keep it within `PUSH_RESPONSE_MAX_BYTES`. Its first turn
+    always goes with every copy; a later one that would pass it stops the push after its admission, with
+    `retry {n, retryAfterMs: 0}` naming that `n`, which the next push answers from its stored result.
+    Admission refused alone what could pass the bound, so a stop never leaves a result that no answer can
+    carry. `PushAnswer::answered` makes that one decision and measures once: it carries the turn and the
+    push goes on, or it stops the push.
   - **Its decisions** on an `n` (stored, forked, a gap) are the admission's alone, under the replica's
     lock. For an intent the push leaves, it locks the replica's row and reads it, never binding it, so
     the answer is a `409 gap` or a `retry` by what the replica has admitted by then. The row's account is
@@ -1843,8 +1845,12 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 **Who can fill the doors.** Of 256 MiB, three accounts that read none of their answers leave 52 MiB to
 everyone else, and it takes a fourth to fill them. They hold it until `REQUEST_TIMEOUT` at most, and may ask
 again. An account needs few rows for it: a pull may name one scope `PULL_MAX_SCOPES` times, so 1 MiB is enough.
-Every answer fits one allowance: an ordinary push's stops within `PUSH_RESPONSE_MAX_BYTES`, 4 MiB, and a
-scoped push's and a pull's within `SCOPED_RESPONSE_MAX_BYTES`, which `Allowance::CLIENT_HELD` is.
+An answer engine.md bounds fits one allowance: an ordinary push's stops within `PUSH_RESPONSE_MAX_BYTES`,
+4 MiB, and a scoped push's and a pull's within `SCOPED_RESPONSE_MAX_BYTES`, which `Allowance::CLIENT_HELD`
+is. One answer can pass it: the copies of a batch's first `n` go together whatever their size, up to
+`PUSH_MAX_INTENTS` results of 4 MiB each, and only a client that does not conform sends copies. An
+account whose one answer is longer than `Allowance::CLIENT_HELD` holds that much alone, up to all the
+doors hold, and may ask for it again from its stored results.
 
 **What is in memory beside what is held:**
 - **Answers while they are made.** Room is asked for an answer once it is there, and one that finds none is

@@ -472,9 +472,7 @@ where
         self.settle(transaction, admission, receipt, &working, applied, scoped).await
     }
 
-    // Step 16, for an intent applied and for a builder that found nothing to write: the one `ok`, refused
-    // when an intent's would pass its bound in the push response carrying it alone, kept where its
-    // sender finds it again, and the product's tables.
+    // Step 16: the one `ok`, refused past its bound alone, kept for its sender, and the projection.
     async fn settle(
         &self,
         transaction: &mut S::Write,

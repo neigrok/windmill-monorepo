@@ -12,13 +12,13 @@ use crate::ports::product::{Change, Committed, Origin, RevisionsKept};
 use crate::ports::publisher::Frame;
 use crate::ports::store::{Batch, Epoch, ScopeHead, TextField};
 
-// Steps 13 to 15: the batch to commit, the changes a projection reads, and the frames to publish, in
-// the epoch the admission read; none for a builder's answer that admitted no intent.
+// Steps 13 to 15: the batch to commit, the changes a projection reads, and the frames to publish.
 #[derive(Debug)]
 pub struct Applied {
     batch: Batch,
     changes: Vec<Change>,
     frames: Vec<Frame>,
+    // The epoch the admission read; none for a builder's answer that admitted no intent.
     epoch: Option<Epoch>,
 }
 
