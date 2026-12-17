@@ -656,11 +656,11 @@ import WindmillPlatform
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                           deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
 
-    let services = AiServicesModel()
+    let services = AiServicesModel.answered(on: [])
     let ask = try #require(services.ask(at: .openJournal))
     let answer = services.answer(ask, with: .leaveOff)
 
-    let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, echoService: fixture.service, aiServices: services)
+    let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, aiServices: services, echoService: fixture.service)
     defer { journal.saveTask?.cancel(); journal.echoes.suspend() }
     journal.echoes.activate(JournalEchoAccess(account: "account-a", today: Self.today, available: true))
     journal.echoes.updateBodies(Self.bodies)
@@ -676,7 +676,7 @@ import WindmillPlatform
     let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                           deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, echoService: fixture.service)
+    let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, aiServices: .answered(on: []), echoService: fixture.service)
     defer { journal.saveTask?.cancel(); journal.echoes.suspend() }
     journal.echoes.activate(JournalEchoAccess(account: "account-a", today: journal.today.text, available: true))
     journal.echoes.updateBodies(journal.echoBodies)

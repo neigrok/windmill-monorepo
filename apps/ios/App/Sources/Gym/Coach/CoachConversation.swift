@@ -11,6 +11,11 @@ import WindmillPlatform
 // the one turn the phone runs through Coach. One instance serves the room; History opens another conversation
 // into it, and a fresh canvas keeps the previous one in the archive.
 @Observable @MainActor final class CoachConversation {
+  // The presenters an ask to turn Coach on may stand over, one at a time: the Coach tab, and Coach's sheet over the workout.
+  enum AskPlace {
+    case tab, workout
+  }
+
   let gym: GymModel
   let store: CoachDraftStore
   var owner: String?
@@ -19,8 +24,8 @@ import WindmillPlatform
   var draftReadable = true
   // A send between its admission and its record, while the composer holds still.
   var sending = false
-  // The ask to turn Coach on, raised by a send while Coach is not on; the question waits in the field for its answer.
-  private(set) var ask: AiAsk?
+  // The ask to turn Coach on a send raised while Coach is not on, over the place it came from; the question waits in the field.
+  private(set) var raisedAsk: (ask: AiAsk, over: AskPlace)?
   @ObservationIgnored var messagesView: RecordsView?
   @ObservationIgnored var threadsView: RecordsView?
   @ObservationIgnored var allMessagesView: RecordsView?
@@ -156,11 +161,23 @@ import WindmillPlatform
   // Coach §4.1: the question and its picture go to Coach; once the turn is recorded the field clears and this conversation
   // is the thread the turn opened. A refused send keeps the draft, and Coach's refusal says why. While Coach is not turned
   // on, a send asks to turn it on first, and nothing leaves the phone.
-  func send() {
+  func send(from place: AskPlace) {
     guard allowed, draftReadable, !asking, !answeringElsewhere, let coach, tooLongBy == 0, CoachCopy.sendable(saved.text, photo: saved.photo != nil) else { return }
     if closed { return }
+
+    // A read of the account's answers in flight may still change Coach's: the send holds still until it lands, then goes on as pressed.
+    if gym.aiServices.readInFlight {
+      sending = true
+      Task {
+        await gym.aiServices.settle()
+        sending = false
+        send(from: place)
+      }
+      return
+    }
+
     if let ask = gym.aiServices.ask(at: .sendToCoach) {
-      self.ask = ask
+      raisedAsk = (ask, place)
       return
     }
     let question = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -185,11 +202,24 @@ import WindmillPlatform
     }
   }
 
-  // The ask answered: after Turn on the waiting question goes with no second press (37a); after Not now or a swipe down it
-  // stays in the field, unsent (37b).
-  func answered(_ ask: AiAsk, _ answer: AiSwitch?) {
-    self.ask = nil
-    if answer == .on { send() }
+  // The ask that stands over `place`, none where it was raised elsewhere.
+  func ask(over place: AskPlace) -> AiAsk? {
+    guard let raisedAsk, raisedAsk.over == place else { return nil }
+
+    return raisedAsk.ask
+  }
+
+  // The ask answered: after Turn on the waiting question goes with no second press (37a), after Not now it stays in the field (37b).
+  func answered(_ ask: AiAsk, _ answer: AiPosition?) {
+    guard let raisedAsk, raisedAsk.ask == ask else { return }
+
+    self.raisedAsk = nil
+    if answer == .on { send(from: raisedAsk.over) }
+  }
+
+  // The place gone, its ask goes unanswered with it: the next send asks again.
+  func withdrawAsk(over place: AskPlace) {
+    if raisedAsk?.over == place { raisedAsk = nil }
   }
 
   // A turn the AI service refused before it started never happened: the question and its photo return to the field, and a

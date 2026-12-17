@@ -192,7 +192,7 @@ import WindmillPlatform
     let client = WitnessedAiClient(ServiceAiClient(transport: answering, clock: AiSystemClock(), diagnostics: ports,
                                                    credentials: { _ in AiCredentials(session: "session") }, connection: { online }))
     let relay = Relay(client)
-    let turn = Turn(host: host, client: relay, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), expired: {}))
+    let turn = Turn(host: host, client: relay, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), answers: services, expired: {}))
     let coach = RoadmapCoach(runner: runner, engine: .init(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: installation, online: { online }, services: services, freshness: { SyncFreshness() })
     coach.played = played
@@ -1007,37 +1007,54 @@ import WindmillPlatform
     #expect(phone.coach.picture == nil && events(phone, "roadmap_coach_picture_removed") == [[:]])
   }
 
-  // Coach not yet turned on (ai-consent.md): opening it reads no allowance, and a send asks first while nothing leaves the
-  // phone, the installation's credential included. The ask stands over Coach's sheet while the sheet is up. Not now keeps
-  // the question in the field; Turn on sends a suggestion's words with no second press.
+  // Coach not on: no allowance read, a send asks over its place with nothing sent, and the place going takes its ask.
   @Test func aSendAsksToTurnCoachOnAndNothingLeavesThePhoneBeforeIt() async throws {
     var installations = 0
-    let services = AiServicesModel()
+    let services = AiServicesModel.answered(on: [])
     let phone = try await phone(seat: { Agent.Seat(kind: .anon, key: "installation") }, installation: { installations += 1 }, services: services)
     phone.answering.allowance = phone.answering.played.allowanceJSON
 
     phone.coach.open(in: phone.room, from: .foot)
     phone.coach.field = "Half a question"
-    await phone.coach.send("What’s next?")
-    let ask = try #require(phone.coach.asks(over: .room))
     phone.coach.sheet = true
-    let overSheet = phone.coach.asks(over: .sheet)
-    let overRoom = phone.coach.asks(over: .room)
+    await phone.coach.send()
+    let overSheet = phone.coach.ask(over: .sheet)
+    let overRoom = phone.coach.ask(over: .room)
+    phone.coach.withdrawAsk(over: .sheet)
     phone.coach.sheet = false
+
+    #expect(overSheet == AiAsk(feature: .coach, kind: .ask) && overRoom == nil)
+    #expect(phone.coach.ask(over: .sheet) == nil && phone.coach.field == "Half a question" && phone.coach.thread == nil)
+
+    await phone.coach.send("What’s next?")
+    let ask = try #require(phone.coach.ask(over: .room))
     phone.coach.answered(ask, services.answer(ask, with: .notNow))
     for _ in 0..<10 { await Task.yield() }
 
-    #expect(ask == AiAsk(feature: .coach, kind: .ask) && overSheet == ask && overRoom == nil)
-    #expect(phone.coach.asks(over: .room) == nil && phone.coach.field == "Half a question" && phone.coach.thread == nil)
+    #expect(phone.coach.ask(over: .room) == nil && phone.coach.field == "Half a question" && phone.coach.thread == nil)
     #expect(installations == 0 && phone.answering.reads == 0)
 
     await phone.coach.send("What’s next?")
-    let again = try #require(phone.coach.asks(over: .room))
+    let again = try #require(phone.coach.ask(over: .room))
     await phone.coach.answered(again, services.answer(again, with: .turnOn))?.value
 
     let conversation = try #require(phone.coach.conversation)
     #expect(conversation.thread.title == "What’s next?" && conversation.messages.map(\.role) == ["person", "coach"])
     #expect(installations == 1)
+  }
+
+  // Coach turned off while a send signed out takes the installation's credential: no turn opens, and the question stays in the field.
+  @Test func coachTurnedOffWhileTheInstallationIsTakenOpensNoTurn() async throws {
+    let services = AiServicesModel.answered(on: [.coach])
+    let phone = try await phone(seat: { Agent.Seat(kind: .anon, key: "installation") },
+                                installation: { services.change(.coach, to: .off, from: .settings) }, services: services)
+
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Half a question"
+    await phone.coach.send()
+
+    #expect(phone.coach.field == "Half a question" && phone.coach.thread == nil && phone.coach.conversation == nil)
+    #expect(phone.coach.running == nil && phone.coach.ask(over: .room) == nil)
   }
 
   // The first question signed out waits for the installation: the draft as it stands once it is taken goes, a photo removed

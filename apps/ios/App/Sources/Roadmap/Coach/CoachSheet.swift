@@ -52,8 +52,9 @@ struct CoachSheet: View {
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
     .onChange(of: coach.focused) { _, focused in if focused { detent = .large } }
-    // A send from the sheet's composer asks to turn Coach on over the sheet itself.
-    .aiServicesAsk(coach.asks(over: .sheet), services: coach.services) { ask, answer in coach.answered(ask, answer) }
+    // A send from the sheet's composer asks to turn Coach on over the sheet itself; the sheet gone, a review in its place included, takes the ask.
+    .aiServicesAsk(coach.ask(over: .sheet), services: coach.services) { ask, answer in coach.answered(ask, answer) }
+    .onDisappear { coach.withdrawAsk(over: .sheet) }
   }
 
   // The scope, written only here (11.5): what the conversation is about, the roadmap's name, About the step it started from,
@@ -399,7 +400,8 @@ struct CoachSheets: ViewModifier {
             }
           }.environment(app)
         }
-        .aiServicesAsk(coach.asks(over: .room), services: coach.services) { ask, answer in coach.answered(ask, answer) }
+        .aiServicesAsk(coach.ask(over: .room), services: coach.services) { ask, answer in coach.answered(ask, answer) }
+        .onDisappear { coach.withdrawAsk(over: .room) }
     } else {
       content
     }

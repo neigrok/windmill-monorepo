@@ -1096,10 +1096,9 @@ extension Contract {
     Self.leavesWhole(rig)
   }
 
-  // Talk not turned on (ai-consent.md): a press opens slow though the last check would open it quick, its microphone never
-  // opens, and its check answers with the ask to turn Talk on, felt as the sign-in door is: by no one.
+  // Talk not on: a press opens slow though it would open quick, no microphone opens, and its check answers with the ask.
   @Test func aPressWhileTalkIsNotOnOpensSlowAndAsksInPlaceOfTheMicrophone() async throws {
-    let rig = try rig(services: AiServicesModel())
+    let rig = try rig(services: .answered(on: []))
     rig.driver.access.standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
 
     let quick = rig.driver.access.opensQuick()

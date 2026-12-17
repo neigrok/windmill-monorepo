@@ -29,7 +29,7 @@ import SyncTesting
     #expect(saved.weightKg == 62.5 && saved.reps == 9 && saved.setID != previous.setID)
     workout.weightKg = 65
     #expect(gym.flush())
-    let reopened = GymModel(runner: harness.runner)
+    let reopened = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     #expect(reopened.workout.weightKg == 65 && reopened.workout.reps == 9)
     #expect(!workout.logActivityOffer(previous) && workout.sets.isEmpty)
   }
@@ -151,7 +151,7 @@ import SyncTesting
     let reading = clock.reading()
     _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + offset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
     #expect(try runtime.storageRead { try $0.device().activeReplica.meta.serverOffsetMs } == offset)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: fixtures.first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     let workout = try fixtures.begin(gym), session = try #require(workout.session)
     let controller = WorkoutActivityController(gym: gym), offer = try #require(workout.activityOffer())
@@ -206,7 +206,7 @@ import SyncTesting
     let clock = SimClock(wallMs: fixtures.start.ms), runtime = try WorkoutStateTests.faultRuntime(WorkoutFaultTransport(), clock: clock.engineClock)
     let reading = clock.reading(), firstOffset: Int64 = 3_600_000
     _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + firstOffset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: fixtures.first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     let workout = try fixtures.begin(gym), session = try #require(workout.session), controller = WorkoutActivityController(gym: gym)
     let offer = try #require(workout.activityOffer())
@@ -227,7 +227,7 @@ import SyncTesting
 
   @Test func activityPayloadRefusesAnUnreadableClockCorrection() throws {
     let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime), workout = try fixtures.begin(gym)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), workout = try fixtures.begin(gym)
     let session = try #require(workout.session), controller = WorkoutActivityController(gym: gym)
     let previous = try controller.content(session: session, offer: workout.activityOffer())
     fault.point.withLock { $0 = .read }
@@ -402,7 +402,7 @@ import SyncTesting
     let (harness, gym) = try fixtures.fixture(anonymous: false), workout = try fixtures.begin(gym)
     let offer = try #require(workout.activityOffer()), other = harness.device()
     harness.sync()
-    let otherGym = GymModel(runner: other.runner), restored = otherGym.workout
+    let otherGym = GymModel(runner: other.runner, aiServices: .answered(on: [])), restored = otherGym.workout
     #expect(restored.sessionId == workout.sessionId && restored.session?.isOpen == true)
     #expect(try restored.activityRecord() == nil)
     #expect(restored.activityOffer() == nil && !restored.logActivityOffer(offer))
@@ -414,7 +414,7 @@ import SyncTesting
     let old = try #require(workout.activityOffer()), sessionID = try #require(workout.sessionId)
     let other = harness.device()
     harness.sync()
-    let otherGym = GymModel(runner: other.runner), restored = otherGym.workout
+    let otherGym = GymModel(runner: other.runner, aiServices: .answered(on: [])), restored = otherGym.workout
     otherGym.refresh(); restored.reconcile()
     #expect(restored.sessionId == sessionID && restored.selected == fixtures.first)
     #expect(try restored.activityRecord() == nil)
@@ -454,7 +454,7 @@ import SyncTesting
     _ = try fixtures.begin(gym)
     let other = harness.device()
     harness.sync()
-    let otherGym = GymModel(runner: other.runner, telemetry: recorder), restored = otherGym.workout
+    let otherGym = GymModel(runner: other.runner, aiServices: .answered(on: []), telemetry: recorder), restored = otherGym.workout
     #expect(try restored.activityRecord() == nil && restored.activityOffer() == nil)
     other.failNextCommit()
     #expect(!otherGym.restoreWorkout())
@@ -491,7 +491,7 @@ import SyncTesting
       directory: directory, service: "works.windmill.activity-test." + UUID().uuidString, syncTransport: transport)
     defer { try? runtime.gymEngine.tokens.delete(for: owner.account) }
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
     let workout = gym.workout, replica = try runtime.gymEngine.activeReplica()
     gym.startWorkoutActivity()
@@ -529,12 +529,12 @@ import SyncTesting
     let fault = WorkoutFaultTransport(), owner = fault.model.identity(email: "activity-adoption@example.com")
     let accountRuntime = try GymModelTests().runtime(transport: fault.model)
     #expect(try await accountRuntime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
-    let accountGym = GymModel(runner: accountRuntime.runner, runtime: accountRuntime)
+    let accountGym = GymModel(runner: accountRuntime.runner, aiServices: .answered(on: []), runtime: accountRuntime)
     #expect(accountGym.run(SaveNoteCall(Note(id: accountGym.runner.mint(Note.self), title: "Account note")))?.receipt != nil)
     await accountRuntime.gymEngine.flushOnLeave()
 
     let runtime = try WorkoutStateTests.faultRuntime(fault), recorder = TelemetryRecorder()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: recorder)
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
     let workout = gym.workout
     let old = try #require(workout.activityOffer()), replica = try runtime.gymEngine.activeReplica()
@@ -583,7 +583,7 @@ import SyncTesting
     #expect(!workout.logActivityOffer(stale) && workout.sets == original)
     workout.weightKg = 62.5; workout.reps = 9
     #expect(workout.flushRack())
-    let coldGym = GymModel(runner: local.runner, runtime: local.runtime), cold = coldGym.workout
+    let coldGym = GymModel(runner: local.runner, aiServices: .answered(on: []), runtime: local.runtime), cold = coldGym.workout
     #expect(cold.weightKg == 62.5 && cold.reps == 9)
     #expect(cold.activityOffer() == nil && !cold.logActivityOffer(stale))
     #expect(workout.logSet())
@@ -757,7 +757,7 @@ import SyncTesting
     var dismissed = try #require(try workout.activityRecord())
     dismissed.dismissed = true; dismissed.activityID = nil
     #expect(workout.keepActivity(dismissed))
-    let reopened = GymModel(runner: harness.runner), restored = reopened.workout
+    let reopened = GymModel(runner: harness.runner, aiServices: .answered(on: [])), restored = reopened.workout
     #expect(try restored.activityRecord() == dismissed)
     restored.weightKg += 5
     let next = try #require(restored.activityOffer())
@@ -848,12 +848,12 @@ import SyncTesting
     let workout = try fixtures.begin(gym)
     workout.weightKg = 62.5; workout.reps = 9
     let offer = try #require(workout.activityOffer())
-    let reopened = GymModel(runner: harness.runner, telemetry: recorder), restored = reopened.workout
+    let reopened = GymModel(runner: harness.runner, aiServices: .answered(on: []), telemetry: recorder), restored = reopened.workout
     #expect(restored.weightKg == 62.5 && restored.reps == 9)
     #expect(restored.activityOffer() == offer)
     #expect(restored.logActivityOffer(offer))
     let retained = restored.sets
-    let secondReopen = GymModel(runner: harness.runner, telemetry: recorder)
+    let secondReopen = GymModel(runner: harness.runner, aiServices: .answered(on: []), telemetry: recorder)
     #expect(secondReopen.workout.logActivityOffer(offer) && secondReopen.workout.sets == retained)
     #expect(retained.map { $0.id.description } == [offer.setID])
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_set_logged" }.map(\.properties) } == [["surface": "activity", "moved_on": "false"]])
@@ -864,7 +864,7 @@ import SyncTesting
     let offer = try #require(workout.activityOffer())
     workout.wheelOpen = true
     #expect(try workout.activityRecord()?.offer == nil)
-    let reopened = GymModel(runner: harness.runner), restored = reopened.workout
+    let reopened = GymModel(runner: harness.runner, aiServices: .answered(on: [])), restored = reopened.workout
     #expect(!restored.logActivityOffer(offer) && restored.sets.isEmpty)
     #expect(restored.activityOffer()?.setID != offer.setID)
   }
@@ -945,7 +945,7 @@ import SyncTesting
     let offer = try #require(workout.activityOffer()), frozen = try #require(workout.session?.plan)
     let other = harness.device()
     harness.sync()
-    let remote = GymModel(runner: other.runner)
+    let remote = GymModel(runner: other.runner, aiServices: .answered(on: []))
     var edit = Draft(opening: try #require(remote.routines.first { $0.id == plan.id }))
     edit.current.entries[0].sets = [SetTarget(reps: 9, weightKg: 45)]
     #expect(saved(remote.save(&edit)))
@@ -988,7 +988,7 @@ import SyncTesting
     let session = try #require(workout.session), controller = WorkoutActivityController(gym: gym)
     #expect(workout.selected == fixtures.first)
     #expect(workout.logActivityOffer(try #require(workout.activityOffer())))
-    #expect(workout.selected == fixtures.second && GymModel(runner: harness.runner).workout.selected == fixtures.second)
+    #expect(workout.selected == fixtures.second && GymModel(runner: harness.runner, aiServices: .answered(on: [])).workout.selected == fixtures.second)
     let next = try #require(workout.activityOffer()), card = try controller.content(session: session, offer: next).state
     let name = try #require(gym.catalogue.find(fixtures.second)?.name)
     #expect([card.movement, card.load, card.place, card.effort] == [name, "60 kg", "Set 1 of 2", "60 × 5"])
@@ -1039,7 +1039,7 @@ import SyncTesting
     _ = try #require(workout.activityOffer())
     let other = harness.device()
     harness.sync()
-    let remote = GymModel(runner: other.runner), session = try #require(remote.openSession)
+    let remote = GymModel(runner: other.runner, aiServices: .answered(on: [])), session = try #require(remote.openSession)
     #expect(remote.run(ReviseWorkoutPlan(sessionId: session.id, base: session.plan, operations: [.removeMovement(index: 1)]))?.refusal == nil)
     harness.sync(); gym.refresh(); workout.reconcile()
     #expect(workout.session?.plan?.entries.map(\.exerciseId) == [fixtures.first, fixtures.third])

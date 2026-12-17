@@ -7,8 +7,7 @@ nonisolated enum TalkPress: String, CaseIterable, Equatable, Sendable {
   case tap, hold, lock
 }
 
-// What a press answered that opens once its finger lifts: the sign-in door for a press signed out, and the ask to turn Talk
-// on for one while Talk is not on (ai-consent.md); none for every other answer, which the band says at once.
+// What opens at a press's lift: the sign-in door signed out, the ask to turn Talk on while it is not on; none otherwise.
 nonisolated enum TalkLift: Equatable, Sendable {
   case signIn, ask
 

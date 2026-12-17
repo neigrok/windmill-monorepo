@@ -35,7 +35,7 @@ import SyncTesting
   func fixture() -> (Harness, GymModel) {
     let h = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "coach-owner",
                     rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
-    let gym = GymModel(runner: h.runner); gym.account = "coach-owner"
+    let gym = GymModel(runner: h.runner, aiServices: .answered(on: [])); gym.account = "coach-owner"
     return (h, gym)
   }
   func store() -> CoachDraftStore { CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)) }
@@ -45,7 +45,7 @@ import SyncTesting
     let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, connectivity: connectivity)
     let identity = transport.identity(email: "coach-test@example.com")
     _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
     let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CoachTestProtocol.self]
     config.timeoutIntervalForRequest = timeout
     CoachTestProtocol.state.withLock { $0 = .init(reply: reply) }
@@ -360,7 +360,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "removal-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     let exercise = ID<Exercise>("bench-press")
     var draft = Draft(new: Routine(id: ID("removal-routine"), name: "Push A",
@@ -412,7 +412,7 @@ import SyncTesting
       gym.refresh()
       try expectProposal(gym.proposals.first, equals: answer)
       #expect(gym.proposals.count == 1)
-      let cold = GymModel(runner: runtime.runner, runtime: runtime)
+      let cold = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
       #expect(cold.proposals.first?.state == "applied" && cold.sets == logged && cold.routines.isEmpty)
       #expect(cold.coachRemovalReceipts.count == 1)
     }
@@ -431,7 +431,7 @@ import SyncTesting
     window.rootViewController = RemovalReceiptHost(rootView: card.environment(\.scenePhase, .active))
     try await settle { (try? runtime.runner.read(Gym.scope) { try RoutineRemovalReceipt.read($0).isEmpty }) == true }
     #expect(card.proposal?.state == (refused ? "pending" : "applied"))
-    let shownCold = GymModel(runner: runtime.runner, runtime: runtime)
+    let shownCold = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     #expect(shownCold.proposals.count == (refused ? 1 : 0) && shownCold.coachRemovalReceipts.isEmpty)
     #expect(telemetry.entries.withLock { $0.filter { $0.name == "gym_proposal_outcome" }.map { $0.properties["outcome"] } } == [refused ? "failed" : "decided"])
   }
@@ -445,7 +445,7 @@ import SyncTesting
     var runtime: AppRuntime? = try AppRuntime(settings: settings, directory: directory, service: service, syncTransport: transport)
     #expect(try await runtime!.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime!.gymEngine.start()
-    var warm: GymModel? = GymModel(runner: runtime!.runner, runtime: runtime!)
+    var warm: GymModel? = GymModel(runner: runtime!.runner, aiServices: .answered(on: []), runtime: runtime!)
     var draft = Draft(new: Routine(id: ID("durable-routine"), name: "Retained plan", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(warm!.save(&draft)))
     await runtime!.gymEngine.flushOnLeave(); runtime!.gymEngine.foreground()
@@ -475,7 +475,7 @@ import SyncTesting
     do {
       let reopened = try AppRuntime(settings: settings, directory: directory, service: service, syncTransport: transport)
       await reopened.gymEngine.start()
-      let gym = GymModel(runner: reopened.runner, runtime: reopened)
+      let gym = GymModel(runner: reopened.runner, aiServices: .answered(on: []), runtime: reopened)
       gym.start()
       closedReopened = { [weak gym, weak runtime = reopened, weak engine = reopened.gymEngine, weak store = reopened.gymEngine.store] in
         gym == nil && runtime == nil && engine == nil && store == nil
@@ -508,7 +508,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "removal-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("removal-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect({ if case .saved = gym.save(&routine) { return true }; return false }())
@@ -643,7 +643,7 @@ import SyncTesting
   // asked an assisted load of it, so nothing is applied and the proposal still waits.
   @Test func anApplyTheLoadFloorRefusesSaysTheEditorsLine() throws {
     let (h, _) = fixture(), telemetry = TelemetryRecorder()
-    let gym = GymModel(runner: h.runner, telemetry: telemetry); gym.account = "coach-owner"
+    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: telemetry); gym.account = "coach-owner"
     #expect(gym.run(CreateExercise(Exercise(id: ID("floor-press"), name: "Press", pattern: "press", equipment: "machine", stepKg: 2.5)))?.receipt != nil)
     var routine = Draft(new: Routine(id: ID("floor-routine"), name: "Push", entries: [RoutineEntry(exerciseId: ID("floor-press"), sets: [SetTarget(reps: 5, weightKg: 40)])]))
     #expect(saved(gym.save(&routine)))
@@ -687,7 +687,7 @@ import SyncTesting
   @Test(arguments: [false, true])
   func aSettledRemovalIsRecordedOnceAcrossLaunches(refused: Bool) throws {
     let (h, _) = fixture(), first = TelemetryRecorder()
-    let gym = GymModel(runner: h.runner, telemetry: first); gym.account = "coach-owner"
+    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: first); gym.account = "coach-owner"
     gym.run(CreateExercise(Exercise(id: ID("recorded-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: ID("recorded-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("recorded-bench"))]))
     #expect(saved(gym.save(&routine)))
@@ -703,7 +703,7 @@ import SyncTesting
     #expect(gym.coachRemovalReceipts.map(\.outcome) == [refused ? .refused : .applied])
     #expect(outcomes(first) == [refused ? "failed" : "decided"])
     for _ in 0..<2 {
-      let relaunch = TelemetryRecorder(), cold = GymModel(runner: h.runner, telemetry: relaunch)
+      let relaunch = TelemetryRecorder(), cold = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: relaunch)
       cold.refresh()
       #expect(cold.coachRemovalReceipts.count == 1 && outcomes(relaunch).isEmpty)
     }
@@ -716,7 +716,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "retry-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("retry-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
@@ -824,7 +824,7 @@ import SyncTesting
   // decision made again after the log refused the first stalls afresh.
   @Test func aDecisionRecordsItsStallOnceHoweverManyWaitsRunOut() throws {
     let (h, _) = fixture(), telemetry = TelemetryRecorder()
-    let gym = GymModel(runner: h.runner, telemetry: telemetry); gym.account = "coach-owner"
+    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: telemetry); gym.account = "coach-owner"
     gym.run(CreateExercise(Exercise(id: ID("stall-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: ID("stall-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("stall-bench"))]))
     #expect(saved(gym.save(&routine)))
@@ -869,7 +869,7 @@ import SyncTesting
   // Only an Apply this phone sent that the log took lands, with the bounce and the haptic: one refused before it was sent,
   // one the log refused and one applied elsewhere settle without them.
   @Test func onlyAnApplyThisPhoneSentAndTheLogTookLands() throws {
-    let (h, gym) = fixture(), elsewhere = GymModel(runner: h.runner)
+    let (h, gym) = fixture(), elsewhere = GymModel(runner: h.runner, aiServices: .answered(on: []))
     elsewhere.account = "coach-owner"
     gym.run(CreateExercise(Exercise(id: ID("landed-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routines = ["push", "pull"].map { Draft(new: Routine(id: ID(RecordID("landed-" + $0)), name: $0.capitalized, entries: [RoutineEntry(exerciseId: ID("landed-bench"))])) }
@@ -899,7 +899,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "refused-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("noticed-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
@@ -935,7 +935,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "removal-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("waiting-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
@@ -973,7 +973,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "decided-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("decided-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
@@ -998,7 +998,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "workout-proposal-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     let bench = RoutineEntry(exerciseId: ID("dumbbell-bench-press"), sets: [SetTarget(reps: 8, weightKg: 16)], restSeconds: 120)
     let row = RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 10, weightKg: 50)])
@@ -1052,7 +1052,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "workout-queued-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     let row = RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 10, weightKg: 50)])
     var routine = Draft(new: Routine(id: ID("queued-routine"), name: "Upper A", entries: [row]))
@@ -1082,7 +1082,7 @@ import SyncTesting
 
   // An Apply the log refuses as out of date says the refusal's own reason, in its card's sentence.
   @Test func aRefusedApplySaysWhyTheProposalIsOutOfDate() throws {
-    let gym = GymModel(runner: Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000)).runner)
+    let gym = GymModel(runner: Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000)).runner, aiServices: .answered(on: []))
     let said = { (reason: String) in
       gym.message(.proposalSuperseded(Refused(Gym.Codes.proposalSuperseded, subject: ID<WorkoutProposal>("unseen").ref, detail: ["reason": .string(reason)], path: .notice)))
     }
@@ -1101,7 +1101,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "workout-edited-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     let bench = RoutineEntry(exerciseId: ID("dumbbell-bench-press"), sets: [SetTarget(reps: 8, weightKg: 16)], restSeconds: 120)
     let row = RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 10, weightKg: 50)])
@@ -1142,7 +1142,7 @@ import SyncTesting
     let owner = transport.model.identity(email: "retry-owner@example.com")
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime.gymEngine.start()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("retry-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
@@ -1170,7 +1170,7 @@ import SyncTesting
   }
   @Test func anUnreadableQueueReportsOnceAndCountsAsWaiting() throws {
     let fault = GymStoreFault(), telemetry = TelemetryRecorder()
-    let gym = GymModel(runner: try GymModelTests().runtime(failing: fault, telemetry: telemetry).runner, telemetry: telemetry)
+    let gym = GymModel(runner: try GymModelTests().runtime(failing: fault, telemetry: telemetry).runner, aiServices: .answered(on: []), telemetry: telemetry)
     fault.point.withLock { $0 = .read }
     #expect(gym.coachProposalAwaitingReceipt(ID("unreadable-proposal")) && gym.coachProposalAwaitingReceipt(ID("unreadable-proposal")))
     #expect(gym.coachQueuedDecision(ID("unreadable-proposal")) == .unreadable && gym.coachDecisionStalled(ID("unreadable-proposal")))
@@ -1259,7 +1259,7 @@ actor RemovalDeliveryGate {
 extension CoachTests {
   func connected() async throws -> (CoachConversation, SwitchedConnectivity) {
     let connectivity = SwitchedConnectivity(), runtime = try GymModelTests().runtime(connectivity: connectivity)
-    let coach = CoachConversation(gym: GymModel(runner: runtime.runner, runtime: runtime), store: store())
+    let coach = CoachConversation(gym: GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), store: store())
     await coach.activate()
     return (coach, connectivity)
   }

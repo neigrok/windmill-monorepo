@@ -15,7 +15,7 @@ import SyncTesting
   func fixture(account: String? = nil) -> (Harness, GymModel) {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: account,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    return (harness, GymModel(runner: harness.runner))
+    return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
 
   @Test func nameRefusalsNoChangeAndCounterMatchAndroidCodePoints() {
@@ -208,7 +208,7 @@ import SyncTesting
     defer { try? engine.leave() }
     let identity = transport.identity(email: "movement-owner@example.com")
     _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     let seed = try #require(gym.catalogue.find(ID("back-squat")))
     #expect(gym.renameMovement(seed, to: "My squat"))
     #expect(gym.catalogue.find(seed.id)?.aliases == ["Back Squat"])

@@ -1,8 +1,6 @@
 import XCTest
 
-// Shell · iOS 9, Turning on an AI feature (docs/design/ios/ai-consent.md): the ask over Coach and the journal, what each
-// answer leaves, and You › Settings › AI services. A board starts with every feature on but those `-ai-services-unasked`
-// names.
+// Shell · iOS 9 (ai-consent.md): the asks over Coach and the journal, what each answer leaves, and Settings › AI services.
 final class AiConsentCaptures: DesignCapture {
   // 36a, 37b: gym Coach signed out asks at Send, and Not now leaves the question in the field, unsent.
   func testCoachAsks() {
@@ -23,8 +21,7 @@ final class AiConsentCaptures: DesignCapture {
     }
   }
 
-  // 36c, 36d, 37c, 37d: the journal's blocking ask at its first open, at the largest text too, and the journal after each
-  // answer.
+  // 36c, 36d, 37c, 37d: the journal's blocking ask at its first open, at the largest text too, and the journal after each answer.
   func openJournalAsk(_ look: Look) -> XCUIApplication {
     let app = launch("05-journal-first-open", look, arguments: ["-ai-services-unasked", "echoes"])
     XCTAssertTrue(app.staticTexts["ai-consent-title"].waitForExistence(timeout: 30))

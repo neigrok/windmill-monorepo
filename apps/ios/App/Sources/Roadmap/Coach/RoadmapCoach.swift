@@ -199,8 +199,7 @@ import WindmillPlatform
   let seat: @MainActor () throws -> Agent.Seat
   let installation: @MainActor () async throws -> Void
   let online: @MainActor () -> Bool
-  // Whether Coach is turned on: nothing leaves the phone while it is not, the allowance's read and the installation's
-  // credential included, and a send asks to turn it on.
+  // Whether Coach is turned on: while it is not, nothing leaves the phone, the allowance and the installation included.
   let services: AiServicesModel
   let freshness: @MainActor () -> SyncFreshness
   weak var room: RoadmapModel?
@@ -218,9 +217,8 @@ import WindmillPlatform
   // The running answer's words as the engine hands them over, ahead of its record.
   var live: (message: ID<CoachMessage>, text: String)?
   var notice: Notice?
-  // The ask to turn Coach on a send raised, with the suggestion's words it sends, none for the field's; it stands over
-  // Coach's sheet while the sheet is up, over the New step form while it stands, and over the room otherwise.
-  private(set) var asking: (ask: AiAsk, words: String?)?
+  // The ask to turn Coach on a send raised, over the place it came from, with the suggestion's words it sends, none for the field's.
+  private(set) var raisedAsk: (ask: AiAsk, over: AskPlace, words: String?)?
   // How many times the room has read its records since Coach opened: what a screen of Coach's draws again by, since it
   // reads the copy through the runner.
   var revision = 0 {
@@ -295,10 +293,11 @@ import WindmillPlatform
   }
 
   // The form closes, by Create, Cancel, Discard or a swipe: a turn it asked is stopped, and a call that still reaches the
-  // host finds no form and fills nothing (`no-draft`); its band goes with it. The room's composer comes back as it was.
+  // host finds no form and fills nothing (`no-draft`); its band and its ask go with it. The room's composer comes back as it was.
   func leave(_ form: StepDraft) {
     guard self.form === form else { return }
     if running?.drafting == true { stop(.formClosed) }
+    withdrawAsk(over: .form)
     if room?.band?.says == .draftUpdated { room?.endBand() }
     self.form = nil
     composing = held ?? Composing()
@@ -350,8 +349,11 @@ import WindmillPlatform
   // where there are words for it (11.21).
   func send(_ words: String? = nil) async {
     guard running == nil, !holds, !TextSpec.isBlank(words ?? field) || (words == nil && picture != nil) else { return }
+    // A read of the account's answers in flight may still change Coach's: the send waits for it before it asks.
+    if services.readInFlight { await services.settle() }
     if let ask = services.ask(at: .sendToCoach) {
-      asking = (ask, words)
+      let place: AskPlace = sheet ? .sheet : form != nil ? .form : .room
+      raisedAsk = (ask, place, words)
       return
     }
     guard online() else { return refuse(.offline) }
@@ -361,6 +363,8 @@ import WindmillPlatform
     do {
       if try self.seat().kind == .anon {
         do { try await installation() } catch { return refuse(online() ? .signIn : .offline) }
+        // Coach turned off while the installation was taken: nothing is written, and the question stays in the field.
+        guard services.ask(at: .sendToCoach) == nil else { return }
       }
       seat = try self.seat()
     } catch {
@@ -433,21 +437,26 @@ import WindmillPlatform
   // Coach holds while a turn this replica marked is read back, or the seat changes.
   var holds: Bool { recovering || seatChanges > 0 }
 
-  // Where the ask stands: over Coach's sheet while it is up, over the New step form while it stands, else over the room.
-  func asks(over place: AskPlace) -> AiAsk? {
-    guard let asking else { return nil }
-    let standing: AskPlace = sheet || reviewing != nil ? .sheet : form != nil ? .form : .room
-    return standing == place ? asking.ask : nil
+  // The ask that stands over `place`, none where it was raised elsewhere.
+  func ask(over place: AskPlace) -> AiAsk? {
+    guard let raisedAsk, raisedAsk.over == place else { return nil }
+
+    return raisedAsk.ask
   }
 
-  // The ask answered: after Turn on the question goes with no second press, the field's or the suggestion's, and the send
-  // is handed back for whoever waits on it; after Not now or a swipe down it stays in the field, unsent.
+  // The ask answered: after Turn on the question goes with no second press, its send handed back; after Not now it stays in the field.
   @discardableResult
-  func answered(_ ask: AiAsk, _ answer: AiSwitch?) -> Task<Void, Never>? {
-    let words = asking?.words
-    asking = nil
+  func answered(_ ask: AiAsk, _ answer: AiPosition?) -> Task<Void, Never>? {
+    guard let raisedAsk, raisedAsk.ask == ask else { return nil }
+
+    self.raisedAsk = nil
     guard answer == .on else { return nil }
-    return Task { await send(words) }
+    return Task { await send(raisedAsk.words) }
+  }
+
+  // The place gone, its ask goes unanswered with it: the next send asks again.
+  func withdrawAsk(over place: AskPlace) {
+    if raisedAsk?.over == place { raisedAsk = nil }
   }
 
   // A turn ended: given back to the field where it never began, its refusal said where a cap or a door stopped it, with the
@@ -1015,7 +1024,7 @@ extension RoadmapCoach {
     }
     let client = WitnessedAiClient(ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: ports, credentials: credentials,
                                                    connection: { engine.status.online }))
-    let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), expired: {}))
+    let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), answers: services, expired: {}))
     let coach = RoadmapCoach(runner: runtime.roadmapRunner, engine: Engine(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: { if played == nil { _ = try await runtime.installation.credential() } }, online: { engine.status.online },
                              services: services, freshness: { (try? engine.read(CoachThread.scope) { try $0.freshness() }) ?? SyncFreshness() })

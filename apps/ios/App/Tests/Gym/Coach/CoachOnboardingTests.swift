@@ -38,7 +38,7 @@ extension CoachTests {
     CoachTestProtocol.state.withLock { $0 = .init(reply: .stalled) }
     let service = installation(store: InstallationMemoryStore(String(repeating: "a", count: 43)))
     let runtime = try GymModelTests().runtime(installation: service)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     let cache = store()
     let coach = CoachConversation(gym: gym, store: cache)
     await coach.activate()

@@ -1,7 +1,7 @@
 # Turning on an AI feature — iOS
 
 Status: ✅ Ready for dev, approved by the owner on 2026-12-16, after the owner's rulings of 2026-12-12,
-2026-12-13 and 2026-12-16, in the owner's "Turn on" wording. Nothing here is built yet. The web behaves the same
+2026-12-13 and 2026-12-16, in the owner's "Turn on" wording. The web behaves the same
 way; [its file](../web/ai-consent.md) gives only what differs.
 
 The boards are in [9 · Turning on an AI feature](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=688-8469)
@@ -78,8 +78,11 @@ Signed in, the answers are the account's. They are account settings, so they fol
 and to the web. Signed out, they are this phone's.
 
 - **At sign-in**, feature by feature: where the account has an answer, it stands and the phone follows it.
-  Where the account is unasked, the phone's answer becomes the account's.
+  Where the account is unasked, only an answer given on this phone while signed out becomes the account's; one the
+  phone kept from an account stays for signed-out use and never enters another account, which is asked.
 - **Sign-out keeps the answers.** The phone keeps the answers it showed while signed in (38e).
+- **An answer that has not reached its account** when another account signs in is let go: it is written nowhere,
+  and the phone sends `ai_consent_dropped` for it.
 - **The server honours the account's answers** for anything it does on its own: Echoes reads a saved page only
   while the account's Echoes is on. Coach and Talk are asked on the device before any request leaves it.
 

@@ -127,8 +127,8 @@ import WindmillPlatform
     CoachTestProtocol.state.withLock { $0 = .init(reply: .http(404, #"{"error":"not found","code":"not-found"}"#)) }
     let rest = GymRESTClient(runtime: runtime, telemetry: telemetry, session: URLSession(configuration: config))
     let service = ScriptedService()
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry, rest: rest,
-                       aiServices: services, coach: { try GymCoach.make(gym: $0, runtime: $1, transport: service) })
+    let gym = GymModel(runner: runtime.runner, aiServices: services, runtime: runtime, telemetry: telemetry, rest: rest,
+                       coach: { try GymCoach.make(gym: $0, runtime: $1, transport: service) })
     for (id, name) in [("rt_00000001", "Push A"), ("rt_00000002", "Pull A")] {
       var routine = Draft(new: Routine(id: ID(RecordID(id)), name: name, entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
       _ = gym.save(&routine)
@@ -154,7 +154,7 @@ import WindmillPlatform
   }
 
   func send(_ phone: Phone, _ question: String) async throws {
-    phone.conversation.edit(question); phone.conversation.send()
+    phone.conversation.edit(question); phone.conversation.send(from: .tab)
     try await settle { !phone.conversation.sending }
     try await settle { phone.coach.running == nil }
   }
@@ -202,7 +202,7 @@ import WindmillPlatform
     let profile = try GymProfile()
     let seat = { @MainActor () throws -> Agent.Seat in controls.seat }
     let ports = GymCoachTelemetry(telemetry: phone.gym.telemetry)
-    let ids = CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), expired: {})
+    let ids = CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), answers: phone.gym.aiServices, expired: {})
     let host = GymTurnHost(runner: phone.gym.runner, profile: profile, shares: phone.gym.rest, appBaseUrl: "https://gym.invalid",
                            telemetry: ports, seat: seat, pictureId: given ?? { try ids.callID() })
     let client = WitnessedAiClient(ServiceAiClient(transport: phone.service, clock: AiSystemClock(), diagnostics: ports,
@@ -286,21 +286,20 @@ import WindmillPlatform
     #expect(events(phone, "client_error").isEmpty)
   }
 
-  // Coach not yet turned on (ai-consent.md): a send asks first and nothing leaves the phone, the installation's credential not
-  // even read; Not now keeps the question in the field, and Turn on sends it with no second press. Coach's own door refuses a
-  // send that never asked, as a defect.
+  // Coach not on: a send asks over its place with nothing sent, the credential unread; Not now keeps the question, Turn on sends it.
   @Test func aSendAsksToTurnCoachOnAndNothingLeavesThePhoneBeforeIt() async throws {
-    let phone = try await phone(seat: "anon", services: AiServicesModel())
+    let phone = try await phone(seat: "anon", services: .answered(on: []))
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.rounds = [.events(try said("Start at 40 kg."))]
 
     phone.conversation.edit("How heavy should I squat?")
-    phone.conversation.send()
-    let ask = try #require(phone.conversation.ask)
+    phone.conversation.send(from: .tab)
+    let ask = try #require(phone.conversation.ask(over: .tab))
+    let overWorkout = phone.conversation.ask(over: .workout)
     phone.conversation.answered(ask, phone.gym.aiServices.answer(ask, with: .notNow))
 
-    #expect(ask == AiAsk(feature: .coach, kind: .ask))
-    #expect(phone.conversation.ask == nil && phone.conversation.saved.text == "How heavy should I squat?")
+    #expect(ask == AiAsk(feature: .coach, kind: .ask) && overWorkout == nil)
+    #expect(phone.conversation.ask(over: .tab) == nil && phone.conversation.saved.text == "How heavy should I squat?")
     #expect(phone.service.requests.isEmpty && phone.installation.reads == 0)
 
     let bypassed = await phone.coach.send("How heavy should I squat?", picture: nil, thread: nil) { _ in }
@@ -308,14 +307,60 @@ import WindmillPlatform
     #expect(bypassed == nil && phone.service.requests.isEmpty && phone.installation.reads == 0)
     #expect(events(phone, "client_error") == [["operation": "gym_coach_turn", "failure_kind": "unexpected"]])
 
-    phone.conversation.send()
-    let again = try #require(phone.conversation.ask)
+    phone.conversation.send(from: .tab)
+    let again = try #require(phone.conversation.ask(over: .tab))
     phone.conversation.answered(again, phone.gym.aiServices.answer(again, with: .turnOn))
     try await settle { !phone.conversation.sending }
     try await settle { phone.coach.running == nil }
 
     #expect(try messages(phone).map(\.text) == ["How heavy should I squat?", "Start at 40 kg."])
-    #expect(phone.service.requests.first?.path == "/v1/ai/passes")
+    #expect(phone.service.requests.map { "\($0.method) \($0.path.hasPrefix("/v1/calls/") ? "/v1/calls/…" : $0.path)" } == ["POST /v1/ai/passes", "PUT /v1/calls/…"])
+  }
+
+  // The ask stands over its send's place alone: Coach over the workout asks over itself, and its sheet closing takes the ask.
+  @Test func anAskOverTheWorkoutStandsThereAloneAndGoesWithItsSheet() async throws {
+    let phone = try await phone(seat: "anon", services: .answered(on: []))
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+
+    phone.conversation.edit("Swap the bench?")
+    phone.conversation.send(from: .workout)
+    let overWorkout = phone.conversation.ask(over: .workout)
+    let overTab = phone.conversation.ask(over: .tab)
+    phone.conversation.withdrawAsk(over: .tab)
+    let keptByTheTab = phone.conversation.ask(over: .workout)
+    phone.conversation.withdrawAsk(over: .workout)
+
+    #expect(overWorkout == AiAsk(feature: .coach, kind: .ask) && overTab == nil && keptByTheTab == overWorkout)
+    #expect(phone.conversation.ask(over: .workout) == nil && phone.conversation.saved.text == "Swap the bench?")
+    #expect(phone.service.requests.isEmpty && phone.installation.reads == 0)
+  }
+
+  // An account signing in is asked though the phone kept Coach on from another: a send holds until its read lands, then asks.
+  @Test func aSendWaitsForTheAccountsAnswersAndAsksWhereTheAccountHasNone() async throws {
+    let door = PlayedAiServicesDoor()
+    door.held["account-A"] = AiServiceAnswers(coach: .answered(.on, at: 1_000), talk: .unasked, echoes: .unasked)
+    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), clock: SimClock(wallMs: 5_000),
+                                   telemetry: NoopTelemetry())
+    services.accountChanged(to: "account-A")
+    await services.settle()
+    services.accountChanged(to: nil)
+    let phone = try await phone(seat: "anon", services: services)
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try said("Start at 40 kg."))]
+
+    door.holdsReads = true
+    services.accountChanged(to: "account-B")
+    phone.conversation.edit("How heavy should I squat?")
+    phone.conversation.send(from: .tab)
+    let held = phone.conversation.sending
+
+    door.releaseReads()
+    try await settle { !phone.conversation.sending }
+
+    #expect(held && phone.conversation.ask(over: .tab) == AiAsk(feature: .coach, kind: .ask))
+    #expect(phone.conversation.saved.text == "How heavy should I squat?")
+    #expect(phone.service.requests.isEmpty && phone.installation.reads == 0)
+    #expect(door.requests == ["GET account-A", "GET account-B"])
   }
 
   // Signed out, the turn is offered what needs no account, at low effort, and its pass is asked with the installation alone.
@@ -443,7 +488,7 @@ import WindmillPlatform
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.rounds = [.held([["event": "text", "data": ["delta": "On it."]]])]
-    phone.conversation.edit("Add three new days."); phone.conversation.send()
+    phone.conversation.edit("Add three new days."); phone.conversation.send(from: .tab)
     try await settle { (try? messages(phone).last?.text) == "On it." }
     phone.conversation.stopResponse()
     #expect(phone.conversation.stopping)
@@ -461,7 +506,7 @@ import WindmillPlatform
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.rounds = [.held([["event": "text", "data": ["delta": "On it."]]])]
-    phone.conversation.edit("Add three new days."); phone.conversation.send()
+    phone.conversation.edit("Add three new days."); phone.conversation.send(from: .tab)
     try await settle { (try? messages(phone).last?.text) == "On it." }
     await phone.coach.seatWillChange()
     #expect(phone.coach.running == nil && phone.coach.holds)
@@ -547,7 +592,7 @@ import WindmillPlatform
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.rounds = [.held([["event": "text", "data": ["delta": "On it."]]])]
-    phone.conversation.edit("Add three new days."); phone.conversation.send()
+    phone.conversation.edit("Add three new days."); phone.conversation.send(from: .tab)
     try await settle { (try? messages(phone).last?.text) == "On it." }
     let turn = try #require(phone.coach.running?.turn)
     if refused == "a receipt past its bound" {
@@ -675,12 +720,12 @@ import WindmillPlatform
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.connectivity.set(online: false)
     try await settle { phone.conversation.offline }
-    phone.conversation.edit("Private question"); phone.conversation.send()
+    phone.conversation.edit("Private question"); phone.conversation.send(from: .tab)
     try await settle { phone.coach.refusal == .offline }
     #expect(!phone.conversation.asking && phone.conversation.saved.text == "Private question")
     phone.connectivity.set(online: true)
     try await settle { !phone.conversation.offline }
-    phone.conversation.edit(String(repeating: "x", count: CoachRules.maxQuestionBytes + 1)); phone.conversation.send()
+    phone.conversation.edit(String(repeating: "x", count: CoachRules.maxQuestionBytes + 1)); phone.conversation.send(from: .tab)
     try await settle { !phone.conversation.sending }
     #expect(!phone.conversation.asking && phone.conversation.saved.text.utf8.count == CoachRules.maxQuestionBytes + 1)
     #expect(phone.service.requests.isEmpty)

@@ -85,7 +85,7 @@ struct FinishAheadOfSets: Action {
     #expect(gym.run(SaveSignedOutWorkouts(workouts: [copy]))?.receipt != nil)
     #expect(gym.discardWorkout(copy.session.id))
     #expect(gym.waitingWorkouts.isEmpty && gym.workoutsToReview.isEmpty && gym.adoptionWorkouts.isEmpty)
-    #expect(GymModel(runner: gym.runner).adoptionWorkouts.isEmpty)
+    #expect(GymModel(runner: gym.runner, aiServices: .answered(on: [])).adoptionWorkouts.isEmpty)
     #expect(recovered(recorder) == [["action": "discard", "reason": "unsent", "outcome": "completed"]])
   }
 
@@ -507,7 +507,7 @@ struct FinishAheadOfSets: Action {
     let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "recovery-read-once@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     let copy = finished("read-once", exercise: WorkoutStateTests().first, from: 1_000_000, to: 2_000_000, sets: [1_000])
     #expect(gym.run(SaveSignedOutWorkouts(workouts: [copy]))?.receipt != nil)
     #expect(gym.adoptionWorkouts == [copy])

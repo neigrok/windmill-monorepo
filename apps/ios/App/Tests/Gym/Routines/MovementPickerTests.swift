@@ -32,7 +32,7 @@ import SyncModelServer
   func fixture() -> (Harness, GymModel) {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: now, account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    return (harness, GymModel(runner: harness.runner))
+    return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
 
   @Test func blankQueryShowsTheSixThenEveryOtherMovement() {
@@ -172,7 +172,7 @@ import SyncModelServer
     gym.workout.add(ID("bench-press")); gym.workout.weightKg = 80; gym.workout.reps = 8
     #expect(gym.workout.logSet() && picker.firstSession)
 
-    let reopened = GymModel(runner: harness.runner), workout = reopened.workout
+    let reopened = GymModel(runner: harness.runner, aiServices: .answered(on: [])), workout = reopened.workout
     let restoredPicker = MovementPicker(gym: reopened, purpose: .workout)
     #expect(restoredPicker.firstSession && workout.sessionId == id)
     #expect(workout.sets.map(\.weightKg) == [100, 100, 102.5, 80])

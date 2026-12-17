@@ -99,14 +99,23 @@ final class GymModel {
   @ObservationIgnored var lostProposals: Set<ID<WorkoutProposal>> = []
   @ObservationIgnored var awaitedRecoveries: [ID<Session>: RecoveryAction] = [:]
 
-  init(runner: ActionRunner, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale? = nil, rest: GymRESTClient? = nil,
-       phone: UserDefaults? = nil, aiServices: AiServicesModel = AiServicesModel(), coach: ((GymModel, AppRuntime) throws -> GymCoach)? = nil) {
-    self.runner = runner; self.runtime = runtime; self.telemetry = telemetry; self.fixedLocale = locale; self.phone = phone
+  init(runner: ActionRunner, aiServices: AiServicesModel, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale? = nil,
+       rest: GymRESTClient? = nil, phone: UserDefaults? = nil, coach: ((GymModel, AppRuntime) throws -> GymCoach)? = nil) {
+    self.runner = runner
     self.aiServices = aiServices
+    self.runtime = runtime
+    self.telemetry = telemetry
+    self.fixedLocale = locale
+    self.phone = phone
     self.rest = rest ?? GymRESTClient(runtime: runtime, telemetry: telemetry)
     runtime?.gymBinding.gym = self
+
     if let runtime {
-      do { self.coach = try (coach ?? { try GymCoach.make(gym: $0, runtime: $1) })(self, runtime) } catch { telemetry.failure("gym_coach_turn", kind: "unexpected") }
+      do {
+        self.coach = try (coach ?? { try GymCoach.make(gym: $0, runtime: $1) })(self, runtime)
+      } catch {
+        telemetry.failure("gym_coach_turn", kind: "unexpected")
+      }
     }
     refresh()
   }

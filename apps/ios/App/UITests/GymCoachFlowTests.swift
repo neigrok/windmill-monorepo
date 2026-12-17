@@ -111,8 +111,7 @@ import XCTest
     XCTAssertTrue(app.navigationBars[previousTitle].waitForNonExistence(timeout: 5))
   }
 
-  // Coach not yet turned on (ai-consent.md): Send asks first; Not now keeps the question in the field, unsent, and after
-  // Turn on the same question goes with no second press.
+  // Coach not on: Send asks; Not now keeps the question in the field unsent, and Turn on sends it with no second press.
   func testSendAsksToTurnCoachOnAndTurnOnSendsTheQuestion() {
     let app = launch(arguments: ["-ai-services-unasked", "coach"])
     let field = app.descendants(matching: .any)["coach-question"]

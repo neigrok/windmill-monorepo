@@ -173,8 +173,15 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   init(runner: ActionRunner, engine: Engine, profile: GymProfile, telemetry: any EventTelemetry, seat: @escaping @MainActor () throws -> Agent.Seat,
        prepare: @escaping @MainActor (Agent.Seat) async throws -> Void, online: @escaping @MainActor () -> Bool, services: AiServicesModel,
        freshness: @escaping @MainActor () -> SyncFreshness) {
-    self.runner = runner; self.engine = engine; self.profile = profile; self.telemetry = telemetry; self.seat = seat
-    self.prepare = prepare; self.online = online; self.services = services; self.freshness = freshness
+    self.runner = runner
+    self.engine = engine
+    self.profile = profile
+    self.telemetry = telemetry
+    self.seat = seat
+    self.prepare = prepare
+    self.online = online
+    self.services = services
+    self.freshness = freshness
   }
 
   var offline: Bool { CoachFixture.offline || !online() }
@@ -217,6 +224,8 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
       else { self.error = (error as? AppFailure)?.message ?? CoachCopy.noAnswer; outcome("refused") }
       return nil
     }
+    // Coach turned off while the installation was taken: nothing is written, and the question stays in the field.
+    guard services.ask(at: .sendToCoach) == nil else { return nil }
     guard running == nil, !holds, (try? self.seat()) == seat else { error = Self.busy; return nil }
     let turn: GymDomain.OpenTurn.Turn
     do {
@@ -544,7 +553,7 @@ extension GymCoach {
     }
     let ports = GymCoachTelemetry(telemetry: gym.telemetry)
     let appBaseUrl = runtime.settings.baseURL?.absoluteString ?? "https://windmill.works"
-    let callIDs = CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), expired: {})
+    let callIDs = CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), answers: gym.aiServices, expired: {})
     let host = GymTurnHost(runner: gym.runner, profile: profile, shares: CoachFixture.rest(gym), appBaseUrl: appBaseUrl, telemetry: ports,
                            seat: seat, pictureId: { try callIDs.callID() })
     #if DEBUG && targetEnvironment(simulator)

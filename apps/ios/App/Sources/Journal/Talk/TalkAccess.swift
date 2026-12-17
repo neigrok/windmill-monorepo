@@ -364,6 +364,8 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       if case .stale = allowanceRead { continue }
       guard self.session() == session else { continue }
       standings.keep(Standing(account: session.account, subscriptionRead.answer, allowanceRead.answer))
+      // A read of the account's answers in flight may still change Talk's: its row waits for it.
+      if services.readInFlight { await services.settle() }
       if let held = held(subscriptionRead, allowanceRead) {
         if let report = held.report, report.filedUnder.allSatisfy({ telemetry.filed[$0] == filed[$0] }) {
           telemetry.failure("journal-talk-access", kind: report.kind, properties: report.properties)

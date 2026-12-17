@@ -118,7 +118,7 @@ struct RoadmapStepForm: View {
           if let coach = roadmap.coach { CoachSheet(coach: coach, roadmap: roadmap).environment(app) }
         }
         // A send from the form's composer asks to turn Coach on over the form.
-        .aiServicesAsk(roadmap.coach.flatMap { $0.form === draft ? $0.asks(over: .form) : nil }, services: app.aiServices) { ask, answer in
+        .aiServicesAsk(roadmap.coach.flatMap { $0.form === draft ? $0.ask(over: .form) : nil }, services: app.aiServices) { ask, answer in
           roadmap.coach?.answered(ask, answer)
         }
     }.tint(RoadmapPalette.accent).presentationDetents([.large]).presentationDragIndicator(.visible)

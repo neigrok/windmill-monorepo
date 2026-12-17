@@ -19,7 +19,7 @@ import SyncTesting
   func fixture() -> (Harness, GymModel) {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    return (harness, GymModel(runner: harness.runner))
+    return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
 
   func runtime(failing: GymStoreFault = GymStoreFault(), telemetry: any Telemetry = NoopTelemetry(), transport: any SyncTransport = JournalModelTransport(), drivesLoops: Bool = false,
@@ -45,7 +45,7 @@ import SyncTesting
     harness.sync(); gym.refresh()
     #expect(gym.notes.map(\.id) == [id])
     #expect(harness.server.rows(Gym.scope, of: nil).isEmpty)
-    let reopened = GymModel(runner: harness.runner)
+    let reopened = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     #expect(reopened.notes.map(\.title) == ["Local"] && reopened.isAnonymous)
   }
 
@@ -84,7 +84,7 @@ import SyncTesting
     let receipt = try #require(gym.run(DeleteNote(id))?.receipt)
     #expect(receipt.releaseAt == nil && gym.notes.isEmpty)
     #expect(try harness.stored(Note.self).isEmpty)
-    #expect(GymModel(runner: harness.runner).notes.isEmpty)
+    #expect(GymModel(runner: harness.runner, aiServices: .answered(on: [])).notes.isEmpty)
     #expect(try !gym.runner.cancelHeld(receipt.gestureId))
   }
 
@@ -127,7 +127,7 @@ import SyncTesting
     let storedDraft = try runtime.runner.read(Journal.scope) { try $0.device(EditorDraft.key).map(EditorDraft.init(json:)) }
     let draft = try #require(storedDraft)
     #expect(draft.document == model.journal.document && draft.day == model.journal.editorDay)
-    let restored = try JournalModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let restored = try JournalModel(runner: runtime.runner, preferences: preferences, aiServices: .answered(on: []), runtime: runtime)
     #expect(restored.dirty && restored.document == draft.document)
     try await Task.sleep(for: .milliseconds(20))
     #expect(model.journal.dirty)
@@ -145,19 +145,19 @@ import SyncTesting
   }
 
   @Test func backgroundKeepsImmediateDeletesDurable() throws {
-    let runtime = try runtime(), gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let runtime = try runtime(), gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     let id = gym.runner.mint(Note.self)
     gym.run(SaveNoteCall(Note(id: id, title: "Gone")))
     let receipt = try #require(gym.run(DeleteNote(id))?.receipt)
     gym.background()
     #expect(receipt.releaseAt == nil && gym.notes.isEmpty)
     #expect(try runtime.gymEngine.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.state != .held } })
-    #expect(GymModel(runner: runtime.runner, runtime: runtime).notes.isEmpty)
+    #expect(GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime).notes.isEmpty)
   }
 
   @Test func failedFlushReportsFailureAndCanRetry() throws {
     let fault = GymStoreFault(), runtime = try runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime), id = gym.runner.mint(Note.self)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), id = gym.runner.mint(Note.self)
     gym.run(SaveNoteCall(Note(id: id, title: "Pending delete")))
     let receipt = try #require(gym.run(DeleteNote(id))?.receipt)
     fault.point.withLock { $0 = .beforeCommit(.release) }
@@ -170,7 +170,7 @@ import SyncTesting
   @Test func failedReadPreservesLastStateAndReportsOnlyBoundedFailure() throws {
     let fault = GymStoreFault(), telemetry = TelemetryRecorder()
     let runtime = try runtime(failing: fault, telemetry: telemetry)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry), id = gym.runner.mint(Note.self)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry), id = gym.runner.mint(Note.self)
     gym.run(SaveNoteCall(Note(id: id, title: "Private title")))
     fault.point.withLock { $0 = .read }; gym.refresh()
     #expect(gym.readFailed && gym.notes.map(\.id) == [id])
@@ -181,7 +181,7 @@ import SyncTesting
   }
 
   @Test func observesGymChangesFromTheSharedRuntime() async throws {
-    let runtime = try runtime(), gym = GymModel(runner: runtime.runner, runtime: runtime), id = runtime.runner.mint(Note.self)
+    let runtime = try runtime(), gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), id = runtime.runner.mint(Note.self)
     gym.start()
     _ = try runtime.runner.run(SaveNoteCall(Note(id: id, title: "Observed")))
     for _ in 0..<100 where gym.notes.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
@@ -191,7 +191,7 @@ import SyncTesting
 
   // Fix set closes as its save returns, so the session behind it shows the fix from the save alone: no tick, event or sync runs between.
   @Test func aFixedSetIsOnTheLogTheMomentItSaves() throws {
-    let runtime = try runtime(), gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let runtime = try runtime(), gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     gym.start(); defer { gym.stop() }
     let now = try runtime.runner.moment().now.ms, session = gym.runner.mint(Session.self)
     let set = ImportedSet(id: gym.runner.mint(TrainingSet.self), exerciseId: SeedExercises.all.first!.id, weightKg: 107.5, reps: 5,
@@ -217,7 +217,7 @@ import SyncTesting
     let identity = transport.identity(email: "gym-owner@example.com")
     let signIn = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
     #expect(signIn.isComplete)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     transport.state.withLock { $0.server.refuse(code: .cap, detail: ["type": .string(Note.type), "cap": 10]) }
     gym.run(SaveNoteCall(Note(id: gym.runner.mint(Note.self), title: "Refused by server")))
     await runtime.gymEngine.flushOnLeave(); gym.refresh()
@@ -297,7 +297,7 @@ import SyncTesting
 
   @Test func aRecordViewsReadOnEveryRenderReportsItsFailureOncePerLaunch() throws {
     let fault = GymStoreFault(), telemetry = TelemetryRecorder()
-    let gym = GymModel(runner: try runtime(failing: fault, telemetry: telemetry).runner, telemetry: telemetry)
+    let gym = GymModel(runner: try runtime(failing: fault, telemetry: telemetry).runner, aiServices: .answered(on: []), telemetry: telemetry)
     let reports = { telemetry.entries.withLock { $0.filter { $0.name == "client_error" }.map(\.properties) } }
     #expect(reports().isEmpty)
     fault.point.withLock { $0 = .read }
@@ -382,7 +382,7 @@ nonisolated final class GymLifecycleTransport: SyncTransport {
 extension GymModelTests {
   func faulted() throws -> (GymStoreFault, GymModel, Routine) {
     let fault = GymStoreFault(), runtime = try runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     let exercise = Exercise(id: ID("cause-squat"), name: "Cause squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)
     #expect(try runtime.runner.run(CreateExercise(exercise)).receipt != nil)
     gym.refresh()

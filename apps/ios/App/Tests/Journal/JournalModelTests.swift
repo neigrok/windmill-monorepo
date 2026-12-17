@@ -29,7 +29,7 @@ import WindmillPlatform
     let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: account,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                           deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    return (harness, try JournalModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: telemetry))
+    return (harness, try JournalModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []), telemetry: telemetry))
   }
 
   @Test func firstOpenShowsPrivacyAndNothingToKeepYet() throws {
@@ -53,8 +53,7 @@ import WindmillPlatform
     ])
   }
 
-  // Echoes unasked (ai-consent.md): the journal in front asks, blocking, and the first open's ink notes wait for the answer;
-  // Leave off is told by label alone, the notes draw in after it, and the journal does not ask again.
+  // Echoes unasked: the journal asks, blocking, before its ink notes; Leave off is told by label, the notes draw, and it asks once.
   @Test func theJournalAsksAboutEchoesBeforeItsInkNotesAndOnlyOnce() throws {
     let recorder = TelemetryRecorder()
     let (_, app) = try fixture(telemetry: recorder, answered: [])
@@ -76,6 +75,48 @@ import WindmillPlatform
     ])
   }
 
+  // Signed in, a read of the account's answers in flight holds the page and the ink notes; once it lands the ask rises and stands until answered.
+  @Test func signedInTheJournalWaitsForTheAccountsAnswersAndThenAsksUntilAnswered() async throws {
+    let (harness, app) = try fixture(answered: [])
+    app.selectedRoom = .journal
+    app.welcome = false
+
+    let door = PlayedAiServicesDoor()
+    door.holdsReads = true
+    let services = AiServicesModel(door: door, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), clock: SimClock(wallMs: 5_000),
+                                   telemetry: NoopTelemetry())
+    services.accountChanged(to: "account-A")
+    let journal = try JournalModel(runner: harness.runner, preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), aiServices: services)
+    journal.app = app
+    for _ in 0..<100 where door.heldReads.isEmpty { await Task.yield() }
+
+    journal.openJournal()
+    journal.type("Typed while the answers are read")
+    let heldAsk = journal.aiAsk
+    let heldEditable = journal.editorEditable
+    let heldBody = journal.document.body
+    let heldInk = journal.inkVisible
+
+    door.releaseReads()
+    for _ in 0..<100 where journal.aiAsk == nil { await Task.yield() }
+    let ask = try #require(journal.aiAsk)
+
+    door.holdsReads = true
+    let readAgain = Task { await services.read() }
+    for _ in 0..<100 where door.heldReads.isEmpty { await Task.yield() }
+    let standing = journal.aiAsk
+
+    _ = services.answer(ask, with: .turnOn)
+    journal.aiAskAnswered(ask)
+    door.releaseReads()
+    await readAgain.value
+
+    #expect(heldAsk == nil && !heldEditable && heldBody.isEmpty && !heldInk)
+    #expect(ask == AiAsk(feature: .echoes, kind: .blocking) && standing == ask)
+    #expect(journal.aiAsk == nil && journal.editorEditable && journal.inkVisible)
+    #expect(door.requests == ["GET account-A", "GET account-A", "PUT account-A echoes on 5000"])
+  }
+
   @Test(arguments: [false, true]) func previouslyOpenedInstallNeverShowsInkWithoutPresentationPreference(clearOpenedMarker: Bool) throws {
     let (harness, _) = try inkFixture()
     let suite = "journal-ink-upgrade-tests.\(UUID())", preferences = UserDefaults(suiteName: suite)!
@@ -83,7 +124,7 @@ import WindmillPlatform
     preferences.set(true, forKey: "journalOpened")
     #expect(preferences.object(forKey: "inkShown") == nil)
     let recorder = TelemetryRecorder()
-    let model = try JournalModel(runner: harness.runner, preferences: preferences, telemetry: recorder)
+    let model = try JournalModel(runner: harness.runner, preferences: preferences, aiServices: .answered(on: []), telemetry: recorder)
     #expect(!model.welcome && model.room?.firstRunKnown == true && model.room?.stance == .empty && model.room?.days.isEmpty == true)
     if clearOpenedMarker { preferences.removeObject(forKey: "journalOpened") }
     model.automaticallyShowInk(); model.openJournal()
@@ -109,7 +150,7 @@ import WindmillPlatform
       first.automaticallyShowInk()
       #expect(first.inkVisible && preferences.bool(forKey: "inkShown"))
     }
-    let reopened = try JournalModel(runner: harness.runner, preferences: UserDefaults(suiteName: suite)!, telemetry: recorder)
+    let reopened = try JournalModel(runner: harness.runner, preferences: UserDefaults(suiteName: suite)!, aiServices: .answered(on: []), telemetry: recorder)
     reopened.automaticallyShowInk(); reopened.openJournal()
     #expect(!reopened.welcome && !reopened.inkVisible && preferences.bool(forKey: "inkShown") == showBeforeExit)
     if !showBeforeExit { #expect(preferences.object(forKey: "inkShown") == nil) }
@@ -128,13 +169,13 @@ import WindmillPlatform
     defer { preferences.removePersistentDomain(forName: suite) }
     #expect(preferences.object(forKey: "journalOpened") == nil && preferences.object(forKey: "inkShown") == nil)
     let recorder = TelemetryRecorder()
-    let model = try JournalModel(runner: runner, preferences: preferences, telemetry: recorder)
+    let model = try JournalModel(runner: runner, preferences: preferences, aiServices: .answered(on: []), telemetry: recorder)
     #expect(preferences.bool(forKey: "journalOpened") && preferences.object(forKey: "inkShown") == nil)
     #expect(model.room?.days.count == 1 && model.document.body == "Earlier writing.")
     _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: pending.key, value: nil)]))
     model.refresh(); model.refresh()
     #expect(model.room?.stance == .empty && model.room?.days.isEmpty == true && model.room?.state.firstPage == "pending" && !model.document.isWritten)
-    let reopened = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: suite)!, telemetry: recorder)
+    let reopened = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: suite)!, aiServices: .answered(on: []), telemetry: recorder)
     #expect(!reopened.welcome && reopened.room?.days.isEmpty == true && !reopened.document.isWritten)
     reopened.automaticallyShowInk(); reopened.openJournal()
     #expect(!reopened.inkVisible && preferences.object(forKey: "inkShown") == nil)
@@ -150,7 +191,7 @@ import WindmillPlatform
     defer { preferences.removePersistentDomain(forName: suite) }
     #expect(preferences.object(forKey: "journalOpened") == nil && preferences.object(forKey: "inkShown") == nil)
     let recorder = TelemetryRecorder()
-    let model = try JournalModel(runner: harness.runner, preferences: preferences, telemetry: recorder)
+    let model = try JournalModel(runner: harness.runner, preferences: preferences, aiServices: .answered(on: []), telemetry: recorder)
     #expect(preferences.bool(forKey: "journalOpened") && preferences.object(forKey: "inkShown") == nil)
     #expect(model.room?.stance == .empty && model.room?.days.isEmpty == true && model.room?.state.firstPage == "retired" && !model.document.isWritten)
     model.automaticallyShowInk(); model.openJournal()
@@ -162,13 +203,13 @@ import WindmillPlatform
     let (harness, _) = try inkFixture()
     let suite = "journal-ink-tests.\(UUID())", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
-    let first = try JournalModel(runner: harness.runner, preferences: preferences)
+    let first = try JournalModel(runner: harness.runner, preferences: preferences, aiServices: .answered(on: []))
     first.openJournal()
     #expect(first.inkVisible)
     if dismissBeforeExit { first.liftInk() }
     let restoredPreferences = UserDefaults(suiteName: suite)!
     #expect(restoredPreferences.bool(forKey: "inkShown"))
-    let reopened = try JournalModel(runner: harness.runner, preferences: restoredPreferences)
+    let reopened = try JournalModel(runner: harness.runner, preferences: restoredPreferences, aiServices: .answered(on: []))
     reopened.automaticallyShowInk(); reopened.openJournal()
     #expect(!reopened.inkVisible && !reopened.welcome && reopened.document.body.isEmpty)
   }
@@ -222,7 +263,7 @@ import WindmillPlatform
                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                               deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let model = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
+    let model = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
     model.preferences.set(true, forKey: "journalOpened")
     if saved {
       let pending = PendingClaim(day: model.today, claimId: "ink-existing-claim", document: PageDocument(body: "Writing already on this phone."),
@@ -236,7 +277,7 @@ import WindmillPlatform
       model.saveTask?.cancel()
     }
     #expect(!model.preferences.bool(forKey: "inkShown"))
-    let reopened = try JournalModel(runner: runner, preferences: model.preferences)
+    let reopened = try JournalModel(runner: runner, preferences: model.preferences, aiServices: .answered(on: []))
     #expect(reopened.document.body == "Writing already on this phone.")
     #expect(reopened.dirty == !saved && reopened.room?.stance == .empty)
     if saved { #expect(reopened.room?.days.count == 1) }

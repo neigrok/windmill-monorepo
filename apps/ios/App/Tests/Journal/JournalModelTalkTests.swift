@@ -49,7 +49,7 @@ import WindmillPlatform
     let app = inApp ? try AppModel(runner: runner, preferences: preferences, telemetry: told) : nil
     app?.selectedRoom = .journal
     app?.welcome = false
-    let model = try app?.journal ?? JournalModel(runner: runner, preferences: preferences, telemetry: told, aiServices: services)
+    let model = try app?.journal ?? JournalModel(runner: runner, preferences: preferences, aiServices: services, telemetry: told)
     var minted = [Self.first, Self.second][...]
     let applied = Applied()
     let awake = ScreenAwake { applied.values.append($0) }
@@ -391,10 +391,9 @@ import WindmillPlatform
     #expect(room.rig.telemetry.all == [TalkDriverTests.started(), TalkDriverTests.ended("person", pressed: press.rawValue)])
   }
 
-  // Talk not turned on (ai-consent.md): a touch's press is checked to the ask, which opens once the finger lifts, never
-  // while it is down, and with no microphone opened; after Turn on the next press takes.
+  // Talk not on: a press is checked to the ask, which opens at the lift with no microphone; after Turn on the next press takes.
   @Test func aPressWhileTalkIsNotOnAsksOnceTheFingerLifts() async throws {
-    let services = AiServicesModel()
+    let services = AiServicesModel.answered(on: [])
     let room = try room(services: services)
 
     room.model.touchTalk()
@@ -1020,7 +1019,7 @@ import WindmillPlatform
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to\n\nZebra kite.", "the typing, saved before the answer")
     #expect(try room.rig.stored().mark == nil)
     let again = try JournalModel(runner: ActionRunner(replica: room.rig.engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
-                                 preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: TelemetryLog())
+                                 preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []), telemetry: TelemetryLog())
     Self.same(again.document.body, "Up early.\n\nWalked to\n\nZebra kite.", "the page launched again")
   }
 

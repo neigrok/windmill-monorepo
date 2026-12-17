@@ -51,9 +51,13 @@ struct CoachTab: View {
     _fixturePrepared = State(initialValue: !gym.isAnonymous)
   }
 
+  // Where this room's sends raise their ask: over the workout when it closes from its bar, else over the Coach tab.
+  var askPlace: CoachConversation.AskPlace { close == nil ? .tab : .workout }
+
   var body: some View {
     room.modifier(GymPage()).navigationTitle("Coach").accessibilityIdentifier("gym-coach")
-      .aiServicesAsk(coach.ask, services: gym.aiServices) { ask, answer in coach.answered(ask, answer) }
+      .aiServicesAsk(coach.ask(over: askPlace), services: gym.aiServices) { ask, answer in coach.answered(ask, answer) }
+      .onDisappear { coach.withdrawAsk(over: askPlace) }
       .toolbar {
         if let close {
           ToolbarItem(placement: .cancellationAction) {
@@ -279,7 +283,7 @@ struct CoachTab: View {
 
   func recover(_ recovery: CoachRecovery) {
     switch recovery {
-    case .tryAgain: coach.send()
+    case .tryAgain: coach.send(from: askPlace)
     case .signIn: signIn()
     case .windmillOne: openWindmillOne?()
     case .ownAgent:
@@ -331,7 +335,7 @@ struct CoachTab: View {
         .disabled(coach.stopping || coach.sending).accessibilityLabel("Stop response").accessibilityIdentifier("coach-stop")
     } else if CoachCopy.sendable(coach.saved.text, photo: coach.saved.photo != nil) || coach.tooLongBy > 0 {
       let held = preparing || coach.answeringElsewhere || coach.tooLongBy > 0 || !coach.allowed
-      Button { if coach.sendHint == nil { composing = false }; coach.send() } label: {
+      Button { if coach.sendHint == nil { composing = false }; coach.send(from: askPlace) } label: {
         circle("arrow.up", fill: GymPalette.accent, ink: GymPalette.onAccent, dimmed: held || coach.sendHint != nil)
       }.buttonStyle(.plain).disabled(held)
         .accessibilityLabel("Ask Coach").accessibilityHint(coach.sendHint ?? "").accessibilityIdentifier("coach-send")

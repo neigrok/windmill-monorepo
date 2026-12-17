@@ -88,25 +88,34 @@ and no buy control appears while `purchasable` is empty or in a non-allowlisted 
 **The answers about AI services** (`docs/design/ios/ai-consent.md`). Coach, Talk and Echoes work with an AI service, and
 each waits for the person to turn it on. The answers model is pure and product-neutral, so it lives in the platform beside
 the AI client (`WindmillKit/Sources/WindmillPlatform/AiServices.swift`): the three answers, which ask a use raises
-(`AiServiceAnswers.ask(at:)`), the choices each ask offers, what Settings draws, the sign-in merge and the adoption of a
-PUT's reply (`AiDeviceCopy`), each claiming the shared vectors in `packages/api-contract/ai-services/`.
-`AiServicesModel` (`Sources/AiServices/AiServicesModel.swift`) holds the phone's copy under the `aiServices` preference,
-which no account change clears: the answers are the person's on this phone, signed in or out. Signed in, it reads the
-account's answers at sign-in and at each foreground and merges them by the contract, and writes each answer through
-`AiServicesDoor` (`AiServicesREST` in `Sources/AiServices/AiServicesDoor.swift`); a write that has not landed stays in
-the copy as pending, across launches, until it does, and the newest `answeredAt` wins. A board's model server and the unit
-tests compose `UnreachableAiServicesDoor`, and automated launches start with all three on but those
-`-ai-services-unasked` names (`-ai-services-unasked coach,echoes`).
-The ask is one sheet (`AiServicesAskSheet` in `Sources/AiServices/AiServicesAsk.swift`, raised by `.aiServicesAsk`), and
-each room holds the ask it raised:
-- gym Coach (`CoachConversation.ask`) and roadmap Coach (`RoadmapCoach.asking`, standing over the room, the New step form
-  or Coach's own sheet) ask at Send and at a photo's send while Coach is not on; the question stays in the field on Not
-  now and goes with no second press after Turn on. `GymCoach.send` and `RoadmapCoach.send` refuse before the installation
-  credential or any request, and `RoadmapCoach.readAllowance` reads nothing while Coach is not on;
+(`AiServiceAnswers.ask(at:)`), the choices each ask offers, what Settings draws, and the device copy (`AiDeviceCopy`) with
+where each answer came from: given here signed out, or mirrored from an account. Its operations (`answer`, `merge`,
+`adopt`, `writes(owedTo:)`) claim the shared vectors in `packages/api-contract/ai-services/`. At sign-in only the answers
+given signed out carry into an account that has none; every other feature follows the account, unasked included, so the
+next use asks, and an answer still waiting for another account is dropped and told (`ai_consent_dropped`).
+`AiServicesModel` (`Sources/AiServices/AiServicesModel.swift`) keeps the copy under the `aiServices` preference, which no
+account change clears. Signed in, one run makes the door's requests one at a time (`AiServicesDoor`, `AiServicesREST`):
+the account's answers read at sign-in, at each foreground and whenever the door can be reached again, then each answer
+still waiting for the account, written as it stands. A write the door cannot reach stays waiting in the copy, across
+launches, and goes at the next read; a write the account refuses is passed over and not sent again in that launch. The
+newest `answeredAt` wins. A board's model server and the unit tests compose `UnreachableAiServicesDoor`, and automated
+launches start with all three on, as given signed out, but those `-ai-services-unasked` names
+(`-ai-services-unasked coach,echoes`, `AiServicesFixture` in `Sources/ShellFixtures.swift`).
+The ask is one sheet (`AiServicesAskSheet` in `Sources/AiServices/AiServicesAsk.swift`, raised by `.aiServicesAsk`). Each
+ask stands over the one presenter its use came from, and goes when that presenter goes, so it comes back only at a use.
+Every use waits for a read of the account's answers in flight (`AiServicesModel.readInFlight`), since another account's
+answers kept on the phone may not stand for this one:
+- gym Coach (`CoachConversation.ask(over:)`, the Coach tab or Coach over the workout) and roadmap Coach
+  (`RoadmapCoach.ask(over:)`, the room, the New step form or Coach's own sheet) ask at Send and at a photo's send while
+  Coach is not on; the question stays in the field on Not now and goes with no second press after Turn on. `GymCoach.send`
+  and `RoadmapCoach.send` refuse before the installation credential or any request, and again after the credential is
+  taken; a turn asks `TurnRuntime.mayShare` before its upload and each round (coach-engine.md R-7), and
+  `RoadmapCoach.readAllowance` reads nothing while Coach is not on;
 - Talk asks once a press while Talk is not on has lifted: `TalkAccess` holds `notTurnedOn` after every other row of its
   check and before the microphone's prompt, and opens no press quick while Talk is not on;
-- the journal asks, blocking, whenever it stands in front while Echoes is unasked (`JournalModel.aiAsk`), and the first
-  open's ink notes wait for the answer. Echoes found before stay and open while Echoes is off; the server finds no new ones.
+- the journal asks, blocking, whenever it stands in front while Echoes is unasked (`JournalModel.echoesAsk`): a read of the
+  account's answers in flight only delays the ask, the page takes no input and the ink notes wait until it is answered.
+  Echoes found before stay and open while Echoes is off; the server finds no new ones.
 
 You › Settings › AI services (`AiServicesView`) is a Toggle per feature over the privacy policy, signed in and signed out;
 its row's value (`AiServicesSummary`) is the symbols of the features that are on, or Off.

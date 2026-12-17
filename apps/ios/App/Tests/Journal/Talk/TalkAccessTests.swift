@@ -205,11 +205,10 @@ extension Contract {
 
   // MARK: - Talk not turned on (ai-consent.md)
 
-  // Every row of §4 holds first, signed out with no read; once every read passed, Talk not turned on holds in the place of
-  // the microphone's prompt, which is never asked.
+  // Every row of §4 holds first; once every read passed, Talk not on holds in the place of the microphone's prompt.
   @Test func talkNotTurnedOnHoldsAfterEveryCheckAndBeforeTheMicrophone() async throws {
-    let signedOut = try await rig(try active(), try Contract.allowance("one_subscription"), signedIn: false, services: AiServicesModel())
-    let passed = try await rig(try active(), try Contract.allowance("one_subscription"), permission: .undetermined, services: AiServicesModel())
+    let signedOut = try await rig(try active(), try Contract.allowance("one_subscription"), signedIn: false, services: .answered(on: []))
+    let passed = try await rig(try active(), try Contract.allowance("one_subscription"), permission: .undetermined, services: .answered(on: []))
 
     #expect(try await press(signedOut) == Outcome(answer: .signedOut, reads: 0, ai: [], telemetry: [refused("signedOut")]))
     #expect(try await press(passed) == Outcome(answer: .notTurnedOn, telemetry: [refused("notTurnedOn")]))
@@ -618,9 +617,9 @@ extension Contract {
     rig.network.set(online: true)
     for _ in 0..<200 where !rig.runtime.journalEngine.status.online { try await Task.sleep(for: .milliseconds(5)) }
     #expect(rig.access.opensQuick())
-    rig.access.services.turn(.talk, on: false)
+    rig.access.services.change(.talk, to: .off, from: .settings)
     #expect(!rig.access.opensQuick(), "Talk turned off")
-    rig.access.services.turn(.talk, on: true)
+    rig.access.services.change(.talk, to: .on, from: .settings)
     #expect(rig.access.opensQuick())
     try await signOut(rig)
     try await signIn(rig, as: "another-talk-access@example.com")

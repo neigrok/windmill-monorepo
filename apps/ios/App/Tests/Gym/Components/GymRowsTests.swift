@@ -49,7 +49,7 @@ import SyncTesting
   @Test(arguments: [false, true]) func aDestructiveDoorAsksFirstAndCancelKeepsTheWorkout(dialog: Bool) async throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    let telemetry = TelemetryRecorder(), gym = GymModel(runner: harness.runner, telemetry: telemetry)
+    let telemetry = TelemetryRecorder(), gym = GymModel(runner: harness.runner, aiServices: .answered(on: []), telemetry: telemetry)
     let id = gym.runner.mint(Session.self), started = Instant(ms: 1_790_420_000_000)
     let set = ImportedSet(id: gym.runner.mint(TrainingSet.self), exerciseId: ID("bench-press"), weightKg: 60, reps: 5,
                           completedAt: Instant(ms: started.ms + 600_000))

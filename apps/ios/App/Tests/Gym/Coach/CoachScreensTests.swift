@@ -14,7 +14,7 @@ import SyncTesting
   @Test func notesAndTheConnectedLogNeedTheAccount() {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    let gym = GymModel(runner: harness.runner)
+    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     let doors = { "\(gym.coachAccountAvailable ? "notes" : "sign in") | \(ConnectedLogScreen(gym: gym).connectTitle)" }
     #expect(doors() == "sign in | Sign in first")
     gym.account = "account"
