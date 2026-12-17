@@ -19,6 +19,26 @@ struct BuilderWriteCapture {
   ~BuilderWriteCapture() { installWriteSink({}); }
 };
 
+// A store that tells `moving`'s seq one higher at each read of it, or only from its second read on.
+class MovingScopeStore final : public fake::ForwardingStore {
+public:
+  MovingScopeStore(SyncStore& store, ScopeKey moving, bool always) : ForwardingStore(store), moving_(std::move(moving)), always_(always) {}
+
+  std::map<ScopeKey, ScopeRow> scopes(SyncTxn& txn, const std::set<ScopeKey>& keys) override {
+    std::map<ScopeKey, ScopeRow> found = ForwardingStore::scopes(txn, keys);
+    const auto row = found.find(moving_);
+    if (row == found.end()) return found;
+    row->second.seq += always_ ? reads_ : std::min(reads_, 1);
+    ++reads_;
+    return found;
+  }
+
+private:
+  ScopeKey moving_;
+  bool always_;
+  int reads_ = 0;
+};
+
 class BuilderScopeStore final : public fake::ForwardingStore {
 public:
   explicit BuilderScopeStore(SyncStore& store) : ForwardingStore(store) {}
@@ -39,7 +59,8 @@ TEST(server_builder_writes_the_owners_tree_under_its_scope_lock) {
   ServerCall call(admission, world.store(), world.account("A"), "req-tree-builder", "tree.rename", {});
   const auto placeholder = parseJson(R"({"scope":"tree/b_00000001","d":[{"t":"meta","id":"meta","f":{"title":["Plan",null]}}]})");
   int builds = 0;
-  const auto outcome = call.admitBuilt(placeholder, 1'000'000, [&](SyncTxn& txn) -> std::optional<Json::Value> {
+  const auto outcome = call.admitBuilt(placeholder, 1'000'000, [&](LockedBuild& build) -> std::optional<Json::Value> {
+    SyncTxn& txn = build.txn();
     ++builds;
     const auto tree = world.store().scope(txn, ScopeKey::tree("b_00000001"));
     CHECK(tree.has_value());
@@ -53,7 +74,7 @@ TEST(server_builder_writes_the_owners_tree_under_its_scope_lock) {
   const auto committed = world.dump();
   ServerCall takeover(admission, world.store(), world.account("A"), "req-tree-builder", "tree.rename", {});
   const auto resumed = takeover.admitBuilt(placeholder, 1'000'000 + admission.limits().requestLeaseMs,
-      [&](SyncTxn&) -> std::optional<Json::Value> { ++builds; return placeholder; });
+      [&](LockedBuild&) -> std::optional<Json::Value> { ++builds; return placeholder; });
   REQUIRE(std::holds_alternative<Admitted>(resumed));
   CHECK_EQ(jcs(std::get<Admitted>(resumed).result), jcs(std::get<Admitted>(outcome).result));
   CHECK_EQ(jcs(world.dump()), jcs(committed));
@@ -62,7 +83,7 @@ TEST(server_builder_writes_the_owners_tree_under_its_scope_lock) {
   const auto finished = world.dump();
   ServerCall replay(admission, world.store(), world.account("A"), "req-tree-builder", "tree.rename", {});
   const auto repeated = replay.admitBuilt(placeholder, 1'000'001 + admission.limits().requestLeaseMs,
-      [&](SyncTxn&) -> std::optional<Json::Value> { ++builds; return placeholder; });
+      [&](LockedBuild&) -> std::optional<Json::Value> { ++builds; return placeholder; });
   REQUIRE(std::holds_alternative<CallAnswered>(repeated));
   CHECK_EQ(jcs(std::get<CallAnswered>(repeated).result), jcs(std::get<Admitted>(outcome).result));
   CHECK_EQ(jcs(world.dump()), jcs(finished));
@@ -78,7 +99,8 @@ TEST(server_builder_reads_the_locked_scope_and_request_replay_skips_the_builder)
   const auto scope = ScopeKey::product(world.account("A"), "probe");
   const auto placeholder = parseJson(R"({"scope":"self/probe","d":[{"t":"card","id":"card0001","born":null,"life":["alive",null],"f":{"title":["One",null]}}]})");
   int builds = 0;
-  const auto builder = [&](SyncTxn& txn) -> std::optional<Json::Value> {
+  const auto builder = [&](LockedBuild& build) -> std::optional<Json::Value> {
+    SyncTxn& txn = build.txn();
     ++builds;
     const auto held = world.store().scope(txn, scope);
     CHECK(held.has_value());
@@ -98,6 +120,39 @@ TEST(server_builder_reads_the_locked_scope_and_request_replay_skips_the_builder)
   CHECK_EQ(builds, 1);
 }
 
+// Every run sets a step before commit and the first throws over what moved: only the admitted run's step is run, once.
+TEST(server_builder_that_read_a_scope_which_moved_since_is_run_again_and_one_that_always_moves_is_transient) {
+  BlockingThread::Mark blocking;
+  std::vector<std::string> told;
+  for (const bool always : {false, true}) {
+    test::FakeWorld world;
+    world.seed(parseJson(R"({"epoch":"e","accounts":{"A":{"name":"Ann"},"B":{"name":"Bo"}},"scopes":{
+        "acct:A/probe":{"kind":"product","owner":"A","state":"alive","seq":7,"counters":{},"digest":"0000000000000000000000000000000000000000000000000000000000000000"},
+        "tree:b_00000002":{"kind":"tree","owner":"B","state":"alive","seq":3,"counters":{},"digest":"0000000000000000000000000000000000000000000000000000000000000000","governedBy":"acct:B/probe#board#b_00000002"}}})"));
+    MovingScopeStore store(world.store(), ScopeKey::tree("b_00000002"), always);
+    Admission admission(world.catalog(), store, world.feed, world.clock(), world.failures);
+    ServerCall call(admission, store, world.account("A"), std::nullopt, "read", {});
+    const auto placeholder = parseJson(R"({"scope":"self/probe","d":[{"t":"card","id":"card0001","born":null,"life":["alive",null],"f":{"title":["One",null]}}]})");
+
+    std::vector<Seq> read;
+    int steps = 0;
+    const auto outcome = call.admitBuilt(placeholder, 1'000'000, [&](ReadingBuild& build) -> std::optional<Json::Value> {
+      read.push_back(build.reads().head(ScopeKey::tree("b_00000002"))->seq);
+      build.beforeCommit([&](SyncTxn&) { ++steps; });
+      if (read.size() == 1) throw std::runtime_error("a fault over what moved");
+      return std::nullopt;
+    });
+
+    std::string seqs;
+    for (const Seq seq : read) seqs += (seqs.empty() ? "" : " ") + std::to_string(seq);
+    const std::string answered = std::holds_alternative<Retry>(outcome) ? "retry" : jcs(std::get<Admitted>(outcome).result);
+    told.push_back(std::string(always ? "always" : "once") + ": read " + seqs + ", steps " + std::to_string(steps) + ", " + answered);
+    CHECK(world.failures.reports.empty());
+  }
+
+  CHECK_EQ(told, (std::vector<std::string>{R"(once: read 3 4, steps 1, {"s":"ok","seq":7})", "always: read 3 5 7, steps 0, retry"}));
+}
+
 TEST(server_builder_with_no_changes_leaves_seq_and_feed_unchanged) {
   BlockingThread::Mark blocking;
   test::FakeWorld world;
@@ -105,7 +160,7 @@ TEST(server_builder_with_no_changes_leaves_seq_and_feed_unchanged) {
   Admission admission(world.catalog(), world.store(), world.feed, world.clock(), world.failures);
   ServerCall call(admission, world.store(), world.account("A"), std::nullopt, "noop", {});
   const auto placeholder = parseJson(R"({"scope":"self/probe","d":[{"t":"card","id":"card0001","born":null,"life":["alive",null],"f":{"title":["One",null]}}]})");
-  const auto outcome = call.admitBuilt(placeholder, 1'000'000, [](SyncTxn&) -> std::optional<Json::Value> { return std::nullopt; });
+  const auto outcome = call.admitBuilt(placeholder, 1'000'000, [](LockedBuild&) -> std::optional<Json::Value> { return std::nullopt; });
   REQUIRE(std::holds_alternative<Admitted>(outcome));
   CHECK_EQ(std::get<Admitted>(outcome).result["seq"].asUInt64(), 7u);
   CHECK(world.feed.published.empty());
@@ -119,7 +174,7 @@ TEST(server_builder_storage_fault_finishes_the_request_with_internal) {
   ServerCall call(admission, world.store(), world.account("A"), "req-fault", "fault", {});
   const auto placeholder = parseJson(R"({"scope":"self/probe","d":[{"t":"card","id":"card0001","born":null,"life":["alive",null],"f":{"title":["One",null]}}]})");
   int builds = 0;
-  const auto builder = [&](SyncTxn&) -> std::optional<Json::Value> { ++builds; throw std::runtime_error("storage fault"); };
+  const auto builder = [&](LockedBuild&) -> std::optional<Json::Value> { ++builds; throw std::runtime_error("storage fault"); };
   const auto failed = call.admitBuilt(placeholder, 1'000'000, builder);
   REQUIRE(std::holds_alternative<Admitted>(failed));
   CHECK_EQ(jcs(std::get<Admitted>(failed).result), R"({"code":"internal","s":"refused"})");
@@ -141,7 +196,7 @@ TEST(server_builder_input_refusal_rolls_back_without_a_request_part) {
   const auto placeholder = parseJson(R"({"scope":"self/probe","d":[{"t":"card","id":"card0001","born":null,"life":["alive",null],"f":{"title":["One",null]}}]})");
   bool refused = false;
   try {
-    call.admitBuilt(placeholder, 1'000'000, [](SyncTxn&) -> std::optional<Json::Value> {
+    call.admitBuilt(placeholder, 1'000'000, [](LockedBuild&) -> std::optional<Json::Value> {
       throw ServerBuildAborted{std::make_exception_ptr(std::invalid_argument("bad input"))};
     });
   } catch (const std::invalid_argument& error) {
@@ -166,7 +221,8 @@ TEST(server_builder_tree_access_and_stamps_match_the_shared_server_vectors) {
       ServerCall call(admission, store, world.account(input["origin"]["account"].asString()), std::nullopt, "tree.edit", {});
       BuilderWriteCapture capture;
       int builds = 0;
-      const auto outcome = call.admitBuilt(input["intent"], input["serverNow"].asUInt64(), [&](SyncTxn& txn) -> std::optional<Json::Value> {
+      const auto outcome = call.admitBuilt(input["intent"], input["serverNow"].asUInt64(), [&](LockedBuild& build) -> std::optional<Json::Value> {
+        SyncTxn& txn = build.txn();
         ++builds;
         const auto scope = resolve(world.catalog().registry(), input["intent"]["scope"].asString(), world.account(input["origin"]["account"].asString()));
         CHECK(scope.has_value());
@@ -248,7 +304,8 @@ TEST(server_builder_creates_only_the_callers_overlay_of_a_readable_tree) {
     intent["d"][0]["f"]["done"][1] = Json::nullValue;
     ServerCall call(admission, store, account, std::nullopt, "overlay.mark", {});
     int builds = 0;
-    const auto outcome = call.admitBuilt(intent, 1'000'000, [&](SyncTxn& txn) -> std::optional<Json::Value> {
+    const auto outcome = call.admitBuilt(intent, 1'000'000, [&](LockedBuild& build) -> std::optional<Json::Value> {
+      SyncTxn& txn = build.txn();
       ++builds;
       const std::vector<std::pair<ScopeKey, RowLock>> expected{{scope.governingTree(), RowLock::keyShare}, {scope, RowLock::noKeyUpdate}};
       CHECK(store.locks == expected);
@@ -304,7 +361,7 @@ TEST(server_builder_builds_no_write_of_a_type_a_server_may_not_write) {
 
   const auto placeholder = parseJson(R"({"scope":"self/overlay/b_00000001","cmd":{"name":"probe.captureOverlay","args":{}}})");
   int builds = 0;
-  const auto outcome = call.admitBuilt(placeholder, 1'000'000, [&](SyncTxn&) -> std::optional<Json::Value> {
+  const auto outcome = call.admitBuilt(placeholder, 1'000'000, [&](LockedBuild&) -> std::optional<Json::Value> {
     ++builds;
     return parseJson(R"({"scope":"self/overlay/b_00000001","d":[{"t":"mark","id":"oak","f":{"done":[true,null]}}]})");
   });
@@ -326,7 +383,8 @@ TEST(server_builder_tree_noop_refusal_and_fault_preserve_state_and_replay) {
     Admission admission(world.catalog(), world.store(), world.feed, world.clock(), world.failures);
     const auto placeholder = parseJson(R"({"scope":"tree/b_00000001","d":[{"t":"meta","id":"meta","f":{"title":["Next",null]}}]})");
     int builds = 0;
-    const auto builder = [&](SyncTxn& txn) -> std::optional<Json::Value> {
+    const auto builder = [&](LockedBuild& build) -> std::optional<Json::Value> {
+      SyncTxn& txn = build.txn();
       ++builds;
       if (mode == "noop") return std::nullopt;
       fake::dbOf(txn).scopes.at(ScopeKey::tree("b_00000001")).seq = 99;
@@ -410,7 +468,7 @@ TEST(server_builder_commands_use_only_the_initial_ordered_tree_lock_pass) {
     if (mode == "changed") built["cmd"]["args"]["dst"] = "b_0000000f";
     ServerCall call(admission, store, world.account("A"), std::nullopt, "tree.copy", {});
     int builds = 0;
-    const auto outcome = call.admitBuilt(placeholder, copy["input"]["serverNow"].asUInt64(), [&](SyncTxn&) -> std::optional<Json::Value> {
+    const auto outcome = call.admitBuilt(placeholder, copy["input"]["serverNow"].asUInt64(), [&](LockedBuild&) -> std::optional<Json::Value> {
       ++builds;
       std::vector<std::pair<ScopeKey, RowLock>> expected{{ScopeKey::product(world.account("A"), "probe"), RowLock::noKeyUpdate}};
       // The copy's destination has no tree yet, so no lock is asked for it.

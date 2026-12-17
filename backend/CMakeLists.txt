@@ -108,6 +108,7 @@ add_library(windmill_platform
   platform/application/ProcessStop.cpp
   platform/application/ServerEventResender.cpp
   platform/application/sync/SyncCatalog.cpp
+  platform/application/sync/KnownRows.cpp
   platform/application/sync/KnownScopes.cpp
   platform/application/sync/Admission.cpp
   platform/application/sync/ServerCall.cpp

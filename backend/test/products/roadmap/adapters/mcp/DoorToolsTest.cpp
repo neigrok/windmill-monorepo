@@ -359,7 +359,7 @@ Json::Value opensOf(DoorHarness& h, const char* step) {
 }
 
 std::size_t marksIn(DoorHarness& h, const UserId& who) {
-  return h.door.read([&](sync::SyncTxn& txn) { return h.door.rows().tree(txn, h.tree, who).marks.size(); });
+  return h.door.read([&](const roadmap::RoadmapRows& rows) { return rows.tree(h.tree, who).marks.size(); });
 }
 
 // The steps `ids` of `tree` as its owner reads them: each one's id and `fields`.
@@ -502,7 +502,7 @@ TEST(door_a_pointer_at_a_roadmap_that_does_not_stand_as_the_callers_is_refused_w
 namespace {
 
 // A store that keeps the scopes the door reads.
-class ScopeReads final : public sync::fake::ForwardingStore {
+class ReadScopesStore final : public sync::fake::ForwardingStore {
 public:
   using ForwardingStore::ForwardingStore;
 
@@ -526,7 +526,7 @@ TEST(door_a_pointer_at_another_persons_roadmap_is_refused_before_any_of_its_rows
   DoorHarness h;
   const std::string theirs = h.plant(h.reader, "Theirs");
   const std::string mine = h.plant(h.caller, "Mine");
-  ScopeReads store(h.world.store());
+  ReadScopesStore store(h.world.store());
   roadmap::RoadmapDoor door(h.world.catalog(), store, h.world.feed, h.world.clock(), h.clock, h.world.failures);
   RoadmapDoorTools tools(door, h.tokens, h.clock, "https://app.example");
 
@@ -840,8 +840,8 @@ namespace {
 
 // The life of `step` in `tree` as the engine holds it: alive, dead, or missing where the roadmap holds no such step.
 std::string lifeOf(DoorHarness& h, const std::string& tree, const std::string& step) {
-  return h.door.read([&](sync::SyncTxn& txn) -> std::string {
-    for (const sync::Row& node : h.door.rows().tree(txn, tree, std::nullopt).nodes)
+  return h.door.read([&](const roadmap::RoadmapRows& rows) -> std::string {
+    for (const sync::Row& node : rows.tree(tree, std::nullopt).nodes)
       if (node.id.column() == step) return node.alive() ? "alive" : "dead";
     return "missing";
   });
@@ -910,7 +910,7 @@ TEST(door_a_push_that_deletes_roadmaps_counts_the_steps_they_took_on_its_line) {
     REQUIRE(!h.call("create_node", opener).isError);
   }
   const auto death = [&](const std::string& tree) {
-    const std::optional<Hlc> born = h.door.read([&](sync::SyncTxn& txn) { return h.door.rows().account(txn, h.caller).tree(tree)->lattice.born; });
+    const std::optional<Hlc> born = h.door.read([&](const roadmap::RoadmapRows& rows) { return rows.account(h.caller).tree(tree)->lattice.born; });
     Json::Value delta(Json::objectValue);
     delta["t"] = "tree";
     delta["id"] = tree;

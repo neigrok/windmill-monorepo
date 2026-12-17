@@ -202,7 +202,7 @@ struct Harness {
   // A write a phone makes through /v1/sync, admitted as the server's own intent: the deltas in, the result
   // out. GymDoor::delta builds one.
   Json::Value admit(const UserId& account, const std::vector<Json::Value>& deltas) {
-    return door.execute(account, [&](sync::SyncTxn&) {
+    return door.execute(account, [&](sync::LockedBuild&) {
       Json::Value intent = GymDoor::intent();
       for (const Json::Value& delta : deltas) intent["d"].append(delta);
       return std::optional<Json::Value>{intent};

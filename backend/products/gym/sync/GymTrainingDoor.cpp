@@ -82,7 +82,8 @@ StartOutcome GymDoor::start(const UserId& user, const SessionStart& incoming) {
   args["joinOpenSession"] = incoming.joinOpenSession;
   if (incoming.routine) args["routineId"] = incoming.routine->str();
   StartOutcome answer{std::nullopt, StartError::none};
-  const auto result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const auto result = execute(user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     auto& sql = sync::sqlOf(txn);
     const auto receipt = sql.exec("select user_id::text,session_id from gym_write_receipts where kind='session' and id=$1",
                                   pqxx::params{incoming.id.str()});
@@ -128,7 +129,8 @@ StartOutcome GymDoor::start(const UserId& user, const SessionStart& incoming) {
 AppendOutcome GymDoor::append(const UserId& user, const SessionId& session, const SetWrite& incoming) {
   AppendOutcome answer{std::nullopt, AppendError::none};
   std::string refusedCode;
-  const auto result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const auto result = execute(user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     const auto stored = log_.session(user, session);
     if (!stored) { answer.error = AppendError::notFound; return std::nullopt; }
     Set canonical{incoming.id, session, incoming.exercise, 0, incoming.weightKg, incoming.reps, incoming.note,
@@ -193,7 +195,8 @@ BatchLogOutcome GymDoor::appendSets(const UserId& user, const SessionId& session
   BatchLogOutcome answer;
   std::vector<bool> replayed(batch.sets.size(), false);
   std::string refusedCode;
-  const auto result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const auto result = execute(user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     answer.session = log_.session(user, session);
     if (!answer.session) { answer.error = BatchLogError::notFound; return std::nullopt; }
     batch.checkInterval(*answer.session, false);
@@ -277,7 +280,8 @@ BatchLogOutcome GymDoor::importSession(const UserId& user, const SessionImport& 
   for (auto& set : args["sets"]) set.removeMember("setNumber");
   BatchLogOutcome answer;
   std::string refusedCode;
-  const auto result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const auto result = execute(user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     auto& sql = sync::sqlOf(txn);
     const auto receipt = sql.exec("select user_id::text,request_hash,sync_args::text from gym_write_receipts "
                                   "where kind='session' and id=$1", pqxx::params{incoming.id.str()});
@@ -362,7 +366,7 @@ FinishOutcome GymDoor::finish(const UserId& user, const SessionId& session, std:
     refusedCode = std::move(code);
     return std::nullopt;
   };
-  const auto result = execute(user, [&](sync::SyncTxn&) -> std::optional<Json::Value> {
+  const auto result = execute(user, [&](sync::LockedBuild&) -> std::optional<Json::Value> {
     const auto stored = log_.session(user, session);
     if (!stored) return refuse(FinishError::notFound, sync::code::unknownRecord);
     if (!canFinishAt(*stored, log_.setsOf(stored->id), at)) return refuse(FinishError::badInstant, "bad-instant");
@@ -378,7 +382,7 @@ FinishOutcome GymDoor::finish(const UserId& user, const SessionId& session, std:
 
 DiscardOutcome GymDoor::discard(const UserId& user, const SessionId& session) {
   DiscardOutcome answer = DiscardOutcome::done;
-  const auto result = execute(user, [&](sync::SyncTxn&) -> std::optional<Json::Value> {
+  const auto result = execute(user, [&](sync::LockedBuild&) -> std::optional<Json::Value> {
     const auto stored = log_.session(user, session);
     if (!stored) { answer = DiscardOutcome::notFound; return std::nullopt; }
     if (!stored->finishedAtMs) { answer = DiscardOutcome::open; return std::nullopt; }

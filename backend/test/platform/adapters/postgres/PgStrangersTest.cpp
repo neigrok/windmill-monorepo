@@ -6,7 +6,9 @@
 #include "test/testing.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <future>
 #include <map>
 #include <set>
 #include <string>
@@ -289,7 +291,7 @@ TEST(a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it_is)
       "a copy as Jane closes it: not-found from scopes 1, ok from rows 4",
       "a branch as Jane closes it: not-found from scopes 1, forbidden from rows 4",
       "an undo into it as Jane closes it: ok record-changed from lockScope 1, forbidden from lockIds 3",
-      "an undo that read it as Jane closes it: ok version-changed from lockScope 1, ok record-changed from rows 8",
+      "an undo that read it as Jane closes it: ok version-changed from lockScope 1, ok record-changed from commit 9",
       "a push as Jane opens it: forbidden from scopes 1, not-found from commit 2",
       "a push to his overlay as Jane opens it: ok from scopes 1, not-found from commit 2",
       "a copy as Jane opens it: ok from scopes 1, not-found from lockScope 2",
@@ -301,13 +303,13 @@ TEST(a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it_is)
       "a copy as Jane deletes it: not-found from scopes 1, ok from rows 4",
       "a branch as Jane deletes it: not-found from scopes 1, forbidden from rows 4",
       "an undo into it as Jane deletes it: ok record-changed from lockScope 1, forbidden from lockIds 3",
-      "an undo that read it as Jane deletes it: ok version-changed from lockScope 1, ok record-changed from rows 8",
+      "an undo that read it as Jane deletes it: ok version-changed from lockScope 1, ok record-changed from commit 9",
       "a push as Jane makes it: forbidden from scopes 1, not-found from commit 2",
       "a push to his overlay as Jane makes it: ok from scopes 1, not-found from commit 2",
       "a copy as Jane makes it: ok from scopes 1, not-found from lockScope 2",
       "a branch as Jane makes it: forbidden from scopes 1, not-found from elsewhere 5",
       "an undo into it as Jane makes it: forbidden from lockScope 1, ok record-changed from scopes 4",
-      "an undo that read it as Jane makes it: ok record-changed from lockScope 1, ok version-changed from lockIds 3",
+      "an undo that read it as Jane makes it: ok record-changed from lockScope 1, ok version-changed from commit 7",
       "a push as he deletes his own: scope-dead from scopes 1, ok from rows 3",
       "a push to his overlay as he deletes his own: scope-dead from scopes 1, ok from insertScope 3",
       "a copy as he deletes his own: not-found from scopes 1, ok from lockScope 3",
@@ -421,4 +423,66 @@ TEST(an_intent_sent_again_once_its_tree_closed_or_died_gets_the_answer_stored_fo
   CHECK_EQ(pushes(1, calls), first);
   CHECK_EQ(pushes(3, calls), R"([{"code":"not-found","n":3,"s":"refused"},{"code":"scope-dead","n":4,"s":"refused"}])");
   CHECK(server.failures.reports.empty());
+}
+
+// Before one statement of his undo she closes her tree and plants a yew, and before the next she fells it and opens the
+// tree again: for every statement, and each time another yew. Evidence that names one alive holds while it stands, so
+// the undo comes to the board its call made, which is gone: `record-changed`. Since it is felled, the evidence is broken
+// and nothing tells what stood only while the tree was closed (engine.md §6.1 step 8).
+TEST(what_stood_in_a_tree_only_while_it_was_closed_is_told_to_nobody_though_it_is_open_again) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::Server one{world()};
+  test::Server another{world()};
+  growFourTrees(another);
+  const std::string tree = "b_00000003";
+  const auto writes = [&](const std::string& yew, const std::string& life) {
+    const Json::Value tag = filled(R"({"scope":"tree/{tree}","d":[{"t":"tag","id":"{yew}","born":"4000:0:r_bbbbbbbbbbbb","life":{life}}]})",
+                                   {{"tree", tree}, {"yew", yew}, {"life", life}});
+    CHECK_EQ(codeOf(another.admit(ServerOrigin{world().account("Jane"), std::nullopt}, tag)), "ok");
+  };
+  const std::string alive = R"(["alive","4000:0:r_bbbbbbbbbbbb"])";
+  const std::string dead = R"(["dead","6000:0:r_bbbbbbbbbbbb"])";
+  const auto asks = [&](const std::string& yew) {
+    const Json::Value undo = filled(R"({"scope":"self/probe","cmd":{"name":"probe.unbranch","args":{
+        "input":{"parent":"b_00000004","child":"b_0000000b","title":"Plan"},
+        "evidence":{"expectedEpoch":"ep-1",
+          "ownedFields":[{"target":{"scope":"tree/{tree}","t":"tag","id":"{yew}","slot":{"kind":"life"}},
+            "version":{"kind":"stamp","stamp":"4000:0:r_bbbbbbbbbbbb"}}],
+          "unchangedCreatedRecords":[{"record":{"scope":"self/probe","t":"board","id":"b_0000000b"},"rowSeq":1,
+            "footprint":[{"slot":{"kind":"born"},"version":{"kind":"stamp","stamp":"1000:0:srv"}}]}],
+          "unchangedCreatedScopes":[{"scope":"tree/b_0000000b","seq":2}]}}}})", {{"tree", tree}, {"yew", yew}});
+    return codeOf(one.admit(ServerOrigin{world().account("John"), std::nullopt}, undo));
+  };
+
+  writes("yew00", alive);
+  one.steps.clear();
+  const std::string whileItStood = asks("yew00");
+  const std::vector<std::string> statements = one.steps.names();
+  writes("yew00", dead);
+
+  std::set<std::string> onceFelled;
+  for (std::size_t nth = 0; nth < statements.size(); ++nth) {
+    const std::string yew = numbered("yew", static_cast<int>(nth + 1));
+    one.steps.holdBefore(nth);
+    std::future<std::string> told = std::async(std::launch::async, [&] { return asks(yew); });
+    const auto heldOrAnswered = [&] {
+      while (told.wait_for(std::chrono::milliseconds(1)) == std::future_status::timeout && !one.steps.arrives(std::chrono::milliseconds(1))) {
+      }
+    };
+    heldOrAnswered();
+    CHECK_EQ(does(another, "Jane", {Act::close}, tree), "ok");
+    writes(yew, alive);
+
+    one.steps.holdNext();
+    heldOrAnswered();
+    writes(yew, dead);
+    CHECK_EQ(does(another, "Jane", {Act::open}, tree), "ok");
+    one.steps.release();
+    onceFelled.insert(told.get());
+  }
+
+  CHECK_EQ(whileItStood, "ok record-changed");
+  CHECK_EQ(onceFelled, std::set<std::string>{"ok version-changed"});
+  CHECK(one.failures.reports.empty());
+  CHECK(another.failures.reports.empty());
 }

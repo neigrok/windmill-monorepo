@@ -7,6 +7,7 @@
 #include "platform/ports/ChangeFeed.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/FailureReporter.h"
+#include "platform/ports/ScopeReads.h"
 #include "platform/ports/SyncStore.h"
 
 #include <json/json.h>
@@ -18,7 +19,9 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <variant>
+#include <vector>
 
 namespace wm::sync {
 
@@ -53,6 +56,11 @@ private:
 
 // The in-process mutex of a scope (§6.1 step 3.4) not taken within LOCK_TIMEOUT_MS: transient (§6.6).
 struct ScopeLockTimeout : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+// Scopes a build or an inverse's evidence read beside their heads that moved under each of its reads: transient (§6.6).
+struct ScopeMoved : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
@@ -109,10 +117,43 @@ struct Replayed {
 };
 using AdmitOutcome = std::variant<Admitted, OutOfTurn, Retry, CallAnswered, Replayed>;
 
+// A reading builder's run: the scopes it reads beside the locks as of one moment, and no transaction to leave a trace in.
+class ReadingBuild {
+public:
+  explicit ReadingBuild(ScopeReads& reads) : reads_(reads) {}
+
+  ScopeReads& reads() { return reads_; }
+  // Run in the admit's transaction just before it commits, when this run is the one admitted; a later call replaces it.
+  void beforeCommit(std::function<void(SyncTxn&)> step) { beforeCommit_ = std::move(step); }
+  const std::function<void(SyncTxn&)>& stepBeforeCommit() const { return beforeCommit_; }
+
+private:
+  ScopeReads& reads_;
+  std::function<void(SyncTxn&)> beforeCommit_;
+};
+
+// A locked builder's run: the admit's transaction, to read what the intent's locks hold and reserve spent ids on.
+class LockedBuild {
+public:
+  explicit LockedBuild(SyncTxn& txn) : txn_(txn) {}
+
+  SyncTxn& txn() { return txn_; }
+  // Run in the admit's transaction just before it commits; a later call replaces it.
+  void beforeCommit(std::function<void(SyncTxn&)> step) { beforeCommit_ = std::move(step); }
+  const std::function<void(SyncTxn&)>& stepBeforeCommit() const { return beforeCommit_; }
+
+private:
+  SyncTxn& txn_;
+  std::function<void(SyncTxn&)> beforeCommit_;
+};
+
 // §6.1: admits one intent atomically, whatever its origin, and publishes what it committed (§6.8).
 class Admission {
 public:
-  using ServerBuilder = std::function<std::optional<Json::Value>(SyncTxn&)>;
+  // Run again, each run handed a build of its own, until no head it read beside the locks moved under it.
+  using ReadingBuilder = std::function<std::optional<Json::Value>(ReadingBuild&)>;
+  // Run once: what the intent's locks hold does not move before commit.
+  using LockedBuilder = std::function<std::optional<Json::Value>(LockedBuild&)>;
   Admission(const SyncCatalog& catalog, SyncStore& store, ChangeFeed& feed, ServerClock& clock, FailureReporter& failures,
             Limits limits = {});
 
@@ -121,7 +162,8 @@ public:
   AdmitOutcome admit(const Origin& origin, const Json::Value& intent, Ms serverNow);
   // §6.3: builds after scope access and replay checks; the result keeps the scope and adds no tree
   // argument outside scopeIntent's ordered lock pass.
-  AdmitOutcome admitBuilt(const ServerOrigin&, const Json::Value& scopeIntent, Ms serverNow, const ServerBuilder&);
+  AdmitOutcome admitBuilt(const ServerOrigin&, const Json::Value& scopeIntent, Ms serverNow, const ReadingBuilder&);
+  AdmitOutcome admitBuilt(const ServerOrigin&, const Json::Value& scopeIntent, Ms serverNow, const LockedBuilder&);
 
   const Limits& limits() const { return limits_; }
 

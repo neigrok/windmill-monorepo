@@ -1188,6 +1188,13 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    of the tree. His command that copies her open tree holds off her writes to it: it holds the tree
    `FOR SHARE` to copy one state, 2.7 s for 12 000 rows, and for as long as copies overlap. His call that
    creates a tree, or targets one that does not exist, holds off her creation of the same one.
+   An owner holds a stranger off in one way. His built call reads, without holding them (§6.3), her tree,
+   the trees its steps open and theirs in turn, every tree above one of those, her overlay of each, and
+   her account scope, which holds her roadmaps and her Coach threads and so changes whenever a tree or
+   subtree of hers is made or deleted, a step goes or comes back with its subtree, a fork lands, or a Coach
+   message of hers is saved. While one of her writes to any of those lands under each build of his, his
+   call answers transient (§6.6) and is sent again. A write of hers that changes none of them never holds
+   him off.
    Two scopes that share a stripe of the mutex also wait for each other, and whoever waits there holds a
    connection.
    1. Every admission door takes, in one ascending pass, the catalog's owner admission gates of the
@@ -1411,7 +1418,17 @@ MCP tools, REST writes and server-internal commands call
   within `REQUEST_LEASE_MS` answers `request-running`.
 - **Builders** that read records (sibling order, derived ids, whole-graph edits) read under the
   scope lock, from rows or from a cache whose seq equals `scope.seq`, in product, tree or overlay
-  scopes. Admission checks the origin's access and the call's replay before invoking the builder;
+  scopes. A builder reads only the scopes its intent and its answer rest on, in one of two shapes. A
+  locked builder holds the admission's transaction and reads what the intent's locks hold, which nothing
+  moves before commit, and beyond them only what admission checks again under its own locks (an id taken
+  elsewhere, §4.2, step 3.6), so it runs once; it may reserve spent ids. A reading builder holds no
+  transaction: it reads scopes the locks do not hold with their heads, as an inverse's evidence is read
+  (§6.1 step 8). Its build stands only while no head it read has moved by its end, and is otherwise made
+  again, a bounded number of times, past which the intent is transient (§6.6). So it may run more than
+  once in one admit; each run builds from what it reads, rebuilds whatever it captured in an earlier
+  run, and leaves only the intent it returns and one step its admit runs once before commit, those of
+  the run admitted. What a run throws stands only where no head it read moved. Either shape may leave
+  one such step. Admission checks the origin's access and the call's replay before invoking the builder;
   a server origin gains no access beyond its account. `self/overlay/<T>` always names that account's
   own overlay of a readable tree. The built intent MUST resolve to the initial intent's scope,
   otherwise `invalid`. Any tree named by a built command's governing-type argument MUST be one the
@@ -1562,7 +1579,8 @@ scope's started at C.6's counts. Only step 13 changes them. The cap check reads 
   share (SQLSTATE class 53: its lock table, memory, disk or connections), a mutex or `lock_timeout` timeout,
   a statement that only waits for locks, on ids (§4.2) or on scopes it names (§6.1), past
   `statement_timeout`, serialization failure, deadlock, contention past `ADMISSION_ATTEMPTS`
-  (§6.1 step 3.1) or shutdown.
+  (§6.1 step 3.1), scopes a build or an inverse's evidence read beside their heads that moved under each
+  of its bounded reads (§6.3), or shutdown.
   Roll back, record nothing, stop the request, and return the results so far with
   `retry {n, retryAfterMs: 1000}`. A transient failure before the push takes its first intent, in
   the bind (§6.2 step 3) included, answers `503 unavailable` with `retryAfterMs: 1000` instead. A fault

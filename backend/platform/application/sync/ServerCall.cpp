@@ -51,7 +51,16 @@ AdmitOutcome ServerCall::admit(Json::Value intent, Ms serverNow) {
   return outcome;
 }
 
-AdmitOutcome ServerCall::admitBuilt(Json::Value scopeIntent, Ms serverNow, const Admission::ServerBuilder& builder) {
+AdmitOutcome ServerCall::admitBuilt(Json::Value scopeIntent, Ms serverNow, const Admission::ReadingBuilder& builder) {
+  return admitBuiltBy(std::move(scopeIntent), serverNow, builder);
+}
+
+AdmitOutcome ServerCall::admitBuilt(Json::Value scopeIntent, Ms serverNow, const Admission::LockedBuilder& builder) {
+  return admitBuiltBy(std::move(scopeIntent), serverNow, builder);
+}
+
+template <typename Build>
+AdmitOutcome ServerCall::admitBuiltBy(Json::Value scopeIntent, Ms serverNow, const std::function<std::optional<Json::Value>(Build&)>& builder) {
   ++k_;
   if (requestId_ && !isRequestId(*requestId_)) {
     WriteObservation invalid("sync.server_call.admit", product_, "server-origin");
@@ -59,8 +68,8 @@ AdmitOutcome ServerCall::admitBuilt(Json::Value scopeIntent, Ms serverNow, const
     return CallAnswered{refusedResult(Refused{code::invalid, {}})};
   }
   scopeIntent["gestureId"] = gestureId_;
-  const auto build = [&](SyncTxn& txn) -> std::optional<Json::Value> {
-    auto built = builder(txn);
+  const std::function<std::optional<Json::Value>(Build&)> build = [&](Build& run) -> std::optional<Json::Value> {
+    auto built = builder(run);
     if (built) (*built)["gestureId"] = gestureId_;
     return built;
   };

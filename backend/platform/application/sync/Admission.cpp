@@ -2,6 +2,7 @@
 
 #include "platform/application/WorkerPool.h"
 #include "platform/application/WriteObservation.h"
+#include "platform/application/sync/KnownRows.h"
 #include "platform/application/sync/KnownScopes.h"
 
 #include "platform/domain/sync/Admit.h"
@@ -11,11 +12,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -68,7 +71,10 @@ HlcClock::State ServerClock::state() const {
 // SyncReader a product's check and command read through.
 class Admission::Attempt final : public SyncReader {
 public:
-  Attempt(Admission& admission, const Origin& origin, const Json::Value& wire, Ms now, const ServerBuilder* builder = nullptr)
+  // A server builder of either shape: which one says whether it may be run again.
+  using Builder = std::variant<const ReadingBuilder*, const LockedBuilder*>;
+
+  Attempt(Admission& admission, const Origin& origin, const Json::Value& wire, Ms now, std::optional<Builder> builder = std::nullopt)
       : a_(admission),
         registry_(admission.catalog_.registry()),
         origin_(origin),
@@ -252,10 +258,11 @@ private:
     checkAccess();                                                        // 3.7
     if (std::optional<AdmitOutcome> answered = lookUpCall()) return *answered;  // 4
     if (builder_) {
-      const std::optional<Json::Value> built = (*builder_)(*txn_);
+      const std::optional<Json::Value> built = std::visit([this](const auto* builder) { return build(*builder); }, *builder_);
       if (!built && txn_->reservedSpent().empty()) {
         const Json::Value result = okResult(scopeRow().seq, std::nullopt, {});
         recordResult(result);
+        if (beforeCommit_) beforeCommit_(*txn_);
         txn_->commit();
         return Admitted{result};
       }
@@ -329,6 +336,51 @@ private:
 
   void seeScopes(const std::set<ScopeKey>& keys) {
     if (!keys.empty()) known_.see(keys, store().scopes(*txn_, keys));
+  }
+
+  // A reading builder, made again while a scope it read beside the locks moved; the step of the run admitted is kept.
+  std::optional<Json::Value> build(const ReadingBuilder& builder) {
+    return readAsOfOneMoment([&](KnownRows& rows) {
+      ReadingBuild run(rows);
+      std::optional<Json::Value> wire = builder(run);
+      beforeCommit_ = run.stepBeforeCommit();
+      return wire;
+    });
+  }
+
+  // A locked builder records no head, and what the locks hold cannot move before commit: run once, its throw standing.
+  std::optional<Json::Value> build(const LockedBuilder& builder) {
+    LockedBuild run(*txn_);
+    std::optional<Json::Value> wire = builder(run);
+    beforeCommit_ = run.stepBeforeCommit();
+    return wire;
+  }
+
+  // `read` as of one moment: run again while a head it read moved, KnownRows::kReads times; a throw stands where none did.
+  template <typename Read>
+  std::invoke_result_t<const Read&, KnownRows&> readAsOfOneMoment(const Read& read) {
+    std::set<ScopeKey> moved;
+    for (int made = 0; made < KnownRows::kReads; ++made) {
+      KnownRows rows(a_.catalog_, store(), *txn_, known_);
+      try {
+        auto told = read(rows);
+        moved = rows.moved();
+        if (moved.empty()) return told;
+      } catch (...) {
+        const std::exception_ptr thrown = std::current_exception();
+        try {
+          moved = rows.moved();
+        } catch (...) {
+          std::rethrow_exception(thrown);
+        }
+        if (moved.empty()) std::rethrow_exception(thrown);
+      }
+    }
+
+    std::string named;
+    for (const ScopeKey& key : moved) named += (named.empty() ? "" : ", ") + key.text();
+    throw ScopeMoved("the scopes read beside their heads moved under each of " + std::to_string(KnownRows::kReads) +
+                     " reads; under the last: " + named);
   }
 
   void holdScope(const ScopeLock& lock) { known_.hold(lock, store().lockScope(*txn_, lock)); }
@@ -498,47 +550,43 @@ private:
     return named;
   }
 
-  // The scope a reference of the evidence names, while it is alive and the caller reads it.
-  std::optional<ScopeRow> standing(const std::string& ref) {
+  // The scope a reference of the evidence names, as it stands beside its rows, while it is alive and the caller reads it.
+  std::optional<ScopeRow> standing(KnownRows& rows, const std::string& ref) const {
     const std::optional<ScopeKey> key = resolve(registry_, ref, caller_.account);
-    const std::optional<ScopeRow> row = key ? scope(*key) : std::nullopt;
+    const std::optional<ScopeRow> row = key ? rows.head(*key) : std::nullopt;
     if (!row || row->dead) return std::nullopt;
-    if (key->kind() == ScopeKind::overlay) scope(key->governingTree());
-    return known_.accessTo(*key).read ? row : std::nullopt;
+    const std::optional<ScopeRow> tree = key->kind() == ScopeKind::product ? std::nullopt : rows.head(key->governingTree());
+    const std::optional<ScopeFacts> facts = tree ? std::optional(tree->facts()) : std::nullopt;
+    return accessOf(*key, facts, caller_.account).read ? row : std::nullopt;
   }
 
-  // The first condition an inverse command's evidence breaks against the scopes it names as its caller reads them.
-  // Each statement sees what committed before it, so a scope no lock holds is judged after the row read in it: what
-  // its owner writes once it is closed is never told.
+  // The first condition an inverse command's evidence breaks against the scopes it names as its caller reads them,
+  // all of one moment. A row is read where its scope stands, and with the records of its type the evidence names
+  // there; no row lock is asked for, as the lock on a scope its caller owns holds its rows still.
   std::optional<std::string> brokenEvidence() {
     const std::map<std::pair<ScopeKey, std::string>, std::set<RecordId>> named = evidenceIds();
-    std::map<std::pair<ScopeKey, std::string>, std::map<std::string, Row>> found;
-    const EvidenceReader read{
-        .row = [&](const std::string& ref, const std::string& type, const RecordId& id) -> std::optional<Row> {
-          const std::optional<ScopeKey> key = resolve(registry_, ref, caller_.account);
-          if (!key) return std::nullopt;
-          const auto [rows, unread] = found.try_emplace({*key, type});
-          if (unread) rows->second = evidenceRows(*key, *registry_.type(type), named.at({*key, type}));
-          const auto row = rows->second.find(id.key());
-          if (!standing(ref) || row == rows->second.end()) return std::nullopt;
-          return row->second;
-        },
-        .seq = [this](const std::string& ref) -> std::optional<Seq> {
-          const std::optional<ScopeRow> named = standing(ref);
-          return named ? std::optional(named->seq) : std::nullopt;
-        },
-    };
-    return evidenceSkip(read, intent().cmd->args["evidence"], *epoch_);
-  }
-
-  // The records of one type an inverse's evidence names in one scope, a spent id where no typed row holds it. No row
-  // lock is asked for: the lock on a scope its caller owns holds its rows still, and any other scope's are read as they
-  // stand (§6.1 step 8).
-  std::map<std::string, Row> evidenceRows(const ScopeKey& in, const TypeDef& type, const std::set<RecordId>& named) {
-    const std::vector<RecordId> ids{named.begin(), named.end()};
-    std::map<std::string, Row> rows = a_.catalog_.store(type.name).rows(*txn_, in, ids, RowLock::none);
-    if (type.deadRows == DeadRows::spent) rows.merge(store().spentIn(*txn_, in, type, ids));
-    return rows;
+    return readAsOfOneMoment([&](KnownRows& rows) {
+      std::map<std::pair<ScopeKey, std::string>, std::map<std::string, Row>> found;
+      const EvidenceReader read{
+          .row = [&](const std::string& ref, const std::string& type, const RecordId& id) -> std::optional<Row> {
+            if (!standing(rows, ref)) return std::nullopt;
+            const ScopeKey key = *resolve(registry_, ref, caller_.account);
+            const auto [ofType, unread] = found.try_emplace({key, type});
+            if (unread) {
+              const std::set<RecordId>& ids = named.at({key, type});
+              ofType->second = rows.find(key, *registry_.type(type), std::vector<RecordId>(ids.begin(), ids.end()));
+            }
+            const auto row = ofType->second.find(id.key());
+            if (row == ofType->second.end()) return std::nullopt;
+            return row->second;
+          },
+          .seq = [&](const std::string& ref) -> std::optional<Seq> {
+            const std::optional<ScopeRow> scope = standing(rows, ref);
+            return scope ? std::optional(scope->seq) : std::nullopt;
+          },
+      };
+      return evidenceSkip(read, intent().cmd->args["evidence"], *epoch_);
+    });
   }
 
   // Every record an inverse's evidence names, by its scope and type.
@@ -858,6 +906,7 @@ private:
   // 17: commit, then publish while the owner gate and origin mutex remain held. The
   // intent is admitted once COMMIT returns: a publish that fails is reported, never answered as a fault.
   void commitAndPublish() {
+    if (beforeCommit_) beforeCommit_(*txn_);
     if (published_.empty() && killed_.empty()) {
       txn_->commit();
       a_.clock_.fold(clock_.state());
@@ -902,8 +951,8 @@ private:
   // that re-checks the origin as step 3.3 does, and ends a server-origin call refused internal: its part k and its
   // row, done, in one transaction, unless the store already holds this admit's answer.
   AdmitOutcome answerFault(const std::exception& error) {
-    const bool transient = dynamic_cast<const ScopeLockTimeout*>(&error) || dynamic_cast<const WorkerPoolStopping*>(&error) ||
-                           a_.store_.classify(error) == FaultClass::transient;
+    const bool transient = dynamic_cast<const ScopeLockTimeout*>(&error) || dynamic_cast<const ScopeMoved*>(&error) ||
+                           dynamic_cast<const WorkerPoolStopping*>(&error) || a_.store_.classify(error) == FaultClass::transient;
     if (transient) return Retry{Retry::kTransientMs};
     report(error);
     const Json::Value internal = refusedResult(Refused{code::internal, {}});
@@ -1054,7 +1103,8 @@ private:
   const Ms now_;
   const Sender caller_;
   KnownScopes known_;
-  const ServerBuilder* builder_;
+  std::optional<Builder> builder_;
+  std::function<void(SyncTxn&)> beforeCommit_;
   WriteObservation observation_;
   WriteContext context_;
   std::unique_ptr<WriteObservation> commandObservation_;
@@ -1081,9 +1131,14 @@ AdmitOutcome Admission::admit(const Origin& origin, const Json::Value& intent, M
   return Attempt(*this, origin, intent, serverNow).run();
 }
 
-AdmitOutcome Admission::admitBuilt(const ServerOrigin& origin, const Json::Value& scopeIntent, Ms serverNow, const ServerBuilder& builder) {
+AdmitOutcome Admission::admitBuilt(const ServerOrigin& origin, const Json::Value& scopeIntent, Ms serverNow, const ReadingBuilder& builder) {
   const Origin server = origin;
-  return Attempt(*this, server, scopeIntent, serverNow, &builder).run();
+  return Attempt(*this, server, scopeIntent, serverNow, Attempt::Builder{&builder}).run();
+}
+
+AdmitOutcome Admission::admitBuilt(const ServerOrigin& origin, const Json::Value& scopeIntent, Ms serverNow, const LockedBuilder& builder) {
+  const Origin server = origin;
+  return Attempt(*this, server, scopeIntent, serverNow, Attempt::Builder{&builder}).run();
 }
 
 std::unique_lock<std::timed_mutex> Admission::takeStripe(const Writable& writes) {

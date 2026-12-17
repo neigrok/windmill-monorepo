@@ -53,11 +53,11 @@ struct Source {
   }
 };
 
-Source sourceOf(const roadmap::RoadmapRows& rows, sync::SyncTxn& txn, const TreeId& source, const UserId& forker) {
+Source sourceOf(const roadmap::RoadmapRows& rows, const TreeId& source, const UserId& forker) {
   const auto refused = [](TreeForks::Result result) { return Source{{}, {}, {}, false, std::move(result)}; };
-  const TreeRows root = rows.tree(txn, source.str(), std::nullopt);
+  const TreeRows root = rows.tree(source.str(), std::nullopt);
   if (!root.exists()) return refused({TreeForks::Outcome::noSource, {}, std::nullopt});
-  Source found{{}, {}, rows.account(txn, root.owner()), root.owner() == forker, std::nullopt};
+  Source found{{}, {}, rows.account(root.owner()), root.owner() == forker, std::nullopt};
   if (!found.owner.isAlive(source.str()) || !(found.ownsSource || opensToReaders(root.reach())))
     return refused({TreeForks::Outcome::noSource, {}, std::nullopt});
   if (const std::optional<read::Parent> place = found.owner.placeOf(source.str()))
@@ -65,7 +65,7 @@ Source sourceOf(const roadmap::RoadmapRows& rows, sync::SyncTxn& txn, const Tree
                     NotARoot{OwningStep{TreeId{place->tree}, NodeId{place->step}}, TreeId{found.owner.rootOf(source.str())}}});
   std::vector<read::RoadmapTree> roadmaps;
   for (const auto& [id, record] : found.owner.trees) {
-    TreeRows treeRows = rows.tree(txn, id, std::nullopt);
+    TreeRows treeRows = rows.tree(id, std::nullopt);
     roadmaps.emplace_back(roadmap::recordsOf(treeRows, found.owner));
     found.trees.emplace(id, std::move(treeRows));
   }
@@ -150,13 +150,13 @@ std::optional<Json::Value> intentOf(const std::string& scope, Json::Value deltas
 // The fork's copies the account holds, by the roadmap each copies: `rootCopy` copies `source`, and each alive subtree
 // under it that the fork described copies its meta's `forkedFrom`. Read from the store, so a send, a resend and a replay
 // of the fork agree.
-std::map<std::string, std::string> heldCopies(const roadmap::RoadmapRows& rows, sync::SyncTxn& txn, const UserId& owner,
+std::map<std::string, std::string> heldCopies(const roadmap::RoadmapRows& rows, const UserId& owner,
                                               const std::string& rootCopy, const std::string& source) {
-  const AccountRows mine = rows.account(txn, owner);
+  const AccountRows mine = rows.account(owner);
   std::map<std::string, std::string> held{{source, rootCopy}};
   for (const auto& [id, record] : mine.trees) {
     if (id == rootCopy || !mine.isAlive(id) || mine.rootOf(id) != rootCopy) continue;
-    const std::string from = rows.tree(txn, id, std::nullopt).metaText("forkedFrom");
+    const std::string from = rows.tree(id, std::nullopt).metaText("forkedFrom");
     if (!from.empty()) held.emplace(from, id);
   }
   return held;
@@ -181,7 +181,7 @@ DoorForks::DoorForks(roadmap::RoadmapDoor& door, TokenGenerator& tokens) : door_
 TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& requestedId, const std::string& requestedTitle,
                                   const UserId& owner, const std::optional<std::string>& requestKey) {
   const auto started = std::chrono::steady_clock::now();
-  const Source origin = door_.read([&](sync::SyncTxn& txn) { return sourceOf(door_.rows(), txn, source, owner); });
+  const Source origin = door_.read([&](const roadmap::RoadmapRows& reads) { return sourceOf(reads, source, owner); });
   if (origin.refused) return *origin.refused;
   const auto mint = [&](const std::string& tree) {
     return requestKey ? copyOf(owner, *requestKey, tree) : "t_" + tokens_.mint().digest.substr(0, 16);
@@ -212,24 +212,24 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
       const Json::Value planted = call.admit(roadmap::intentIn("self/roadmap", records));
       if (!roadmap::landed(planted)) return Json::Value(roadmap::refusalOf(planted));
 
-      const std::vector<Copy> copies = door_.read([&](sync::SyncTxn& txn) {
-        return copiesOf(door_.rows().account(txn, owner), rootCopy, origin);
+      const std::vector<Copy> copies = door_.read([&](const roadmap::RoadmapRows& reads) {
+        return copiesOf(reads.account(owner), rootCopy, origin);
       });
       std::map<std::string, std::map<std::string, std::string>> subtrees;  // per copy: the copy each of its steps owns
       for (const Copy& copy : copies)
         if (copy.parent) subtrees[copy.parent->tree][copy.parent->step] = copy.id;
 
       for (const Copy& copy : copies) {
-        const Json::Value seeded = call.admitBuilt(roadmap::treePlaceholder(copy.id), [&](sync::SyncTxn& txn) {
-          return intentOf("tree/" + copy.id, missingFrom(copy, door_.rows().tree(txn, copy.id, std::nullopt), subtrees[copy.id]));
+        const Json::Value seeded = call.admitBuilt(roadmap::treePlaceholder(copy.id), [&](const roadmap::RoadmapRows& reads) {
+          return intentOf("tree/" + copy.id, missingFrom(copy, reads.tree(copy.id, std::nullopt), subtrees[copy.id]));
         });
         if (!roadmap::landed(seeded)) return Json::Value(roadmap::refusalOf(seeded));
       }
 
       // A copy's meta, written once: a copy whose source no longer stands is described by nothing.
       const auto describe = [&](const Copy& copy) -> Json::Value {
-        return call.admitBuilt(roadmap::treePlaceholder(copy.id), [&](sync::SyncTxn& txn) {
-          const TreeRows held = door_.rows().tree(txn, copy.id, std::nullopt);
+        return call.admitBuilt(roadmap::treePlaceholder(copy.id), [&](const roadmap::RoadmapRows& reads) {
+          const TreeRows held = reads.tree(copy.id, std::nullopt);
           Json::Value deltas(Json::arrayValue);
           if (!copy.source || !held.exists() || (held.meta && held.meta->lattice.f.count("forkedFrom")))
             return intentOf("tree/" + copy.id, deltas);
@@ -256,8 +256,8 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
         const Json::Value described = describe(copies[index]);
         if (!roadmap::landed(described)) return Json::Value(roadmap::refusalOf(described));
       }
-      const Json::Value cleared = call.admitBuilt(roadmap::accountPlaceholder(rootCopy), [&](sync::SyncTxn& txn) {
-        const AccountRows mine = door_.rows().account(txn, owner);
+      const Json::Value cleared = call.admitBuilt(roadmap::accountPlaceholder(rootCopy), [&](const roadmap::RoadmapRows& reads) {
+        const AccountRows mine = reads.account(owner);
         Json::Value deaths(Json::arrayValue);
         for (const Copy& copy : copies)
           if (!copy.source && mine.isAlive(copy.id))
@@ -270,14 +270,14 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
       // The owner's pointers, in each copy the deaths left alive: what a resend finds alive here is what the send it
       // finishes found, as the deaths before are replayed or made by the resend itself.
       if (origin.ownsSource) {
-        const AccountRows kept = door_.read([&](sync::SyncTxn& txn) { return door_.rows().account(txn, owner); });
+        const AccountRows kept = door_.read([&](const roadmap::RoadmapRows& reads) { return reads.account(owner); });
         for (const Copy& copy : copies) {
           if (!kept.isAlive(copy.id)) continue;
-          const Json::Value opened = call.admitBuilt(roadmap::overlayPlaceholder(copy.id), [&](sync::SyncTxn& txn) {
+          const Json::Value opened = call.admitBuilt(roadmap::overlayPlaceholder(copy.id), [&](const roadmap::RoadmapRows& reads) {
             Json::Value pointers(Json::arrayValue);
             if (!copy.source) return intentOf("self/overlay/" + copy.id, pointers);
-            const std::map<std::string, std::string> held = heldCopies(door_.rows(), txn, owner, rootCopy, source.str());
-            const TreeRows copied = door_.rows().tree(txn, copy.id, std::nullopt);
+            const std::map<std::string, std::string> held = heldCopies(reads, owner, rootCopy, source.str());
+            const TreeRows copied = reads.tree(copy.id, std::nullopt);
             for (const sync::Row& pointer : copy.source->pointers) {
               if (!pointer.alive() || holds(copied.pointers, pointer.id.column())) continue;
               const Json::Value opens = valueOf(pointer, "opens");
@@ -310,7 +310,7 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
 
   // The owner's answer opens the copies the account holds once the run ends, a replayed run's included.
   const std::map<std::string, std::string> held =
-      origin.ownsSource ? door_.read([&](sync::SyncTxn& txn) { return heldCopies(door_.rows(), txn, owner, rootCopy, source.str()); })
+      origin.ownsSource ? door_.read([&](const roadmap::RoadmapRows& reads) { return heldCopies(reads, owner, rootCopy, source.str()); })
                         : std::map<std::string, std::string>{};
   TreeData data = roadmap::documentOf(rootSource, title);
   data.id = TreeId{rootCopy};
@@ -329,11 +329,11 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
 }
 
 std::optional<TreeForks::Description> DoorForks::describe(const TreeId& source) {
-  return door_.read([&](sync::SyncTxn& txn) -> std::optional<Description> {
-    const TreeRows rows = door_.rows().tree(txn, source.str(), std::nullopt);
+  return door_.read([&](const roadmap::RoadmapRows& reads) -> std::optional<Description> {
+    const TreeRows rows = reads.tree(source.str(), std::nullopt);
     if (!rows.exists() || !opensToReaders(rows.reach())) return std::nullopt;
-    const AccountRows trees = door_.rows().account(txn, rows.owner());
-    if (trees.placeOf(source.str()) || door_.rows().standingOf(txn, trees, source.str()).standing != read::Standing::standing)
+    const AccountRows trees = reads.account(rows.owner());
+    if (trees.placeOf(source.str()) || reads.standingOf(trees, source.str()).standing != read::Standing::standing)
       return std::nullopt;
     const std::size_t steps = std::count_if(rows.nodes.begin(), rows.nodes.end(), [](const sync::Row& node) { return node.alive(); });
     return Description{rows.metaText("title"), steps};

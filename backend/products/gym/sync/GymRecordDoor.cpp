@@ -55,7 +55,8 @@ RoutineWriteOutcome GymDoor::createRoutine(const UserId& user, const RoutineWrit
     refusedCode = std::move(code);
     return std::nullopt;
   };
-  const Json::Value result = execute(incoming.user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const Json::Value result = execute(incoming.user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     held = program_.routine(incoming.user, incoming.id);
     if (held) return std::nullopt;
     if (recordTaken(txn, incoming.user, "routine", incoming.id.str())) return refuse(RoutineWriteError::idTaken, sync::code::idTaken);
@@ -120,7 +121,8 @@ ProposalMintOutcome GymDoor::mintProposal(const UserId& user, const ProposalId& 
     return std::nullopt;
   };
   std::optional<RoutineProposal> held;
-  const Json::Value result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const Json::Value result = execute(user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     const auto base = program_.routine(user, routine);
     if (!base) return refuse(ProposalMintError::unknownRoutine, sync::code::unknownRecord);
     const std::optional<RoutineProposal> proposal = proposalOf(*base);
@@ -161,7 +163,8 @@ WorkoutProposalOutcome GymDoor::proposeWorkout(const UserId& user, const Workout
     refusedCode = std::move(code);
     return std::nullopt;
   };
-  const Json::Value result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const Json::Value result = execute(user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     const std::optional<sync::Row> session = locked(txn, user, "session", incoming.session.str());
     if (!session || !session->alive()) return refuse(WorkoutProposalError::unknownSession, sync::code::unknownRecord);
     const std::optional<PlanSnapshot> plan = planFrom(engine::value(&*session, "plan"));
@@ -214,7 +217,8 @@ ExerciseInsertOutcome GymDoor::createExercise(const UserId& user, const Exercise
   const Exercise incoming{write.id, write.name, write.pattern, write.equipment,
                           write.stepKg.value_or(defaultStepKg(write.equipment)), true};
   std::optional<Exercise> held;
-  const Json::Value result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const Json::Value result = execute(user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     for (const auto& exercise : catalog_.catalog(user)) if (exercise.id == incoming.id && exercise.custom) { held = exercise; return std::nullopt; }
     Json::Value fields(Json::objectValue); fields["name"] = incoming.name; fields["pattern"] = toString(incoming.pattern);
     fields["equipment"] = toString(incoming.equipment);
@@ -242,7 +246,8 @@ std::optional<Exercise> GymDoor::updateExercise(const UserId& user, const Exerci
   if (update.loadCount) arguments["loadCount"] = *update.loadCount;
   std::optional<Exercise> saved;
   bool found = false;
-  const auto result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const auto result = execute(user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     if (update.requestId) {
       const auto rows = sync::sqlOf(txn).exec("select arguments::text,exercise::text from gym_exercise_updates where user_id=$1::uuid and request_id=$2",
                                             pqxx::params{user.str(), *update.requestId});
@@ -268,8 +273,8 @@ std::optional<Exercise> GymDoor::updateExercise(const UserId& user, const Exerci
     }
     if (!fields.empty()) built["d"].append(delta("exerciseName", update.id.str(), fields));
     if (built["d"].empty()) return std::nullopt;
-    if (update.requestId) dynamic_cast<sync::PgSyncTxn&>(txn).beforeCommit([&, txnPtr = &txn] {
-      auto& sql = sync::sqlOf(*txnPtr);
+    if (update.requestId) build.beforeCommit([&](sync::SyncTxn& committing) {
+      auto& sql = sync::sqlOf(committing);
       const auto rows = sql.exec("select " + std::string(kExerciseColumns) + " from " + std::string(kExerciseFrom) +
         " where e.id=$2 and (e.created_by is null or e.created_by=$1::uuid)", pqxx::params{user.str(), update.id.str()});
       if (rows.empty()) throw std::logic_error("admitted exercise update is missing");
@@ -298,7 +303,8 @@ NoteWriteOutcome GymDoor::saveInsight(const Note& incoming) {
     if (saved->title != incoming.title || saved->body != incoming.body) error = NoteWriteError::idTaken;
     return true;
   };
-  const Json::Value result = execute(incoming.user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+  const Json::Value result = execute(incoming.user, [&](sync::LockedBuild& build) -> std::optional<Json::Value> {
+    sync::SyncTxn& txn = build.txn();
     if (receipt(txn)) return std::nullopt;
     const auto ids = sync::sqlOf(txn).exec("select title,body,user_id=$2::uuid from gym_notes where id=$1", pqxx::params{incoming.id.str(), incoming.user.str()});
     if (!ids.empty() && (!ids[0][2].as<bool>() || ids[0][0].as<std::string>() != incoming.title || ids[0][1].as<std::string>() != incoming.body)) {
@@ -312,15 +318,15 @@ NoteWriteOutcome GymDoor::saveInsight(const Note& incoming) {
     }
     if (!saved && recordTaken(txn, incoming.user, "note", incoming.id.str())) { error = NoteWriteError::idTaken; return std::nullopt; }
     if (!saved && standing.size() >= kMaxNotes) { error = NoteWriteError::full; return std::nullopt; }
-    dynamic_cast<sync::PgSyncTxn&>(txn).beforeCommit([&, txnPtr = &txn] {
-      auto& sql = sync::sqlOf(*txnPtr);
+    build.beforeCommit([&](sync::SyncTxn& committing) {
+      auto& sql = sync::sqlOf(committing);
       if (!saved) {
         const auto rows = sql.exec("select title,body,position,(extract(epoch from updated_at)*1000)::bigint as updated_ms from gym_notes where id=$1 and user_id=$2::uuid", pqxx::params{incoming.id.str(), incoming.user.str()});
         if (rows.empty()) throw std::logic_error("admitted insight note is missing");
         saved = Note{Stored{}, incoming.id, incoming.user, rows[0]["title"].as<std::string>(), rows[0]["body"].as<std::string>(), rows[0]["position"].as<int>(), rows[0]["updated_ms"].as<std::uint64_t>()};
       }
       const auto inserted = sql.exec("insert into gym_note_saves(id,user_id,note) values($1,$2::uuid,$3::jsonb) on conflict do nothing returning id", pqxx::params{incoming.id.str(), incoming.user.str(), sync::jcs(toJson(*saved))});
-      if (inserted.empty() && (!receipt(*txnPtr) || error != NoteWriteError::none)) throw sync::Refusal("id-taken");
+      if (inserted.empty() && (!receipt(committing) || error != NoteWriteError::none)) throw sync::Refusal("id-taken");
     });
     if (saved) {
       if (ids.empty() && saved->id != incoming.id) txn.reserveSpent("note", sync::RecordId{incoming.id.str()});

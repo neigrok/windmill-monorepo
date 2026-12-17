@@ -3,6 +3,7 @@
 #include "platform/application/WorkerPool.h"
 #include "platform/application/sync/Admission.h"
 #include "platform/application/sync/ServerCall.h"
+#include "platform/application/sync/SnapshotReads.h"
 #include "platform/application/sync/SyncCatalog.h"
 #include "platform/domain/Ids.h"
 #include "platform/ports/ChangeFeed.h"
@@ -41,11 +42,9 @@ public:
   // Takes no more calls, runs the ones already queued and joins its workers.
   void stop();
 
-  const RoadmapRows& rows() const { return rows_; }
-
   class Call;
   // What a call's admit read and built under its scope's lock: the intent to admit, or nothing to admit nothing.
-  using Build = std::function<std::optional<Json::Value>(sync::SyncTxn&)>;
+  using Build = std::function<std::optional<Json::Value>(const RoadmapRows&)>;
 
   // One call of `account`'s, run on the door's workers from first admit to its reply: `body` admits its intents in order
   // and answers the call's reply, which a call with a requestId stores. A call sent again under that requestId with the
@@ -57,8 +56,9 @@ public:
   // A read of one consistent snapshot, on the caller's thread.
   template <typename Read>
   auto read(Read&& read) const {
-    std::unique_ptr<sync::SyncTxn> txn = store_.begin(sync::TxnMode::snapshot);
-    return read(*txn);
+    sync::SnapshotReads snapshot(catalog_, store_);
+    const RoadmapRows rows(snapshot);
+    return read(rows);
   }
 
 private:
@@ -67,7 +67,6 @@ private:
   Clock& clock_;
   sync::PhysicalClock now_;
   sync::Admission admission_;
-  RoadmapRows rows_;
   WorkerPool workers_{"roadmap-door", 4, 256};
 };
 
@@ -82,7 +81,6 @@ public:
 
   Json::Value admit(Json::Value intent);
   Json::Value admitBuilt(Json::Value placeholder, const Build& build);
-  const RoadmapRows& rows() const { return door_.rows_; }
   sync::Ms now() const { return now_; }
 
 private:
