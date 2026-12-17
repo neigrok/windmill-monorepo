@@ -122,8 +122,7 @@ impl Gates {
 }
 
 impl<'g> Held<'g> {
-    // Step 3.4: the scope's mutex, in `LOCK_TIMEOUT_MS`, asked for only by a caller who may write the scope. The
-    // one an earlier transaction of the attempt took is let go first.
+    // Step 3.4: the scope's mutex in `LOCK_TIMEOUT_MS`, for one who may write it, the attempt's earlier one let go.
     pub async fn hold_scope(&mut self, scope: &Writable) -> Result<(), StoreFault> {
         self._scope = None;
 

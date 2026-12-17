@@ -16,9 +16,7 @@
 #include <variant>
 #include <vector>
 
-// §6.1 step 3 and INV-7(e) over Postgres: nobody asks for a lock on a scope he may not write or on a tree he may not
-// read, so no stranger waits for an owner's write; and a tree he names but does not write is read beside its head, never
-// locked, so she waits for none of his.
+// §6.1 step 3 and INV-7(e) over Postgres: no stranger locks what he may not write, so neither waits for the other's write.
 
 using namespace wm;
 using namespace wm::sync;
@@ -234,8 +232,7 @@ TEST(an_owner_waits_for_no_call_of_a_strangers_that_names_her_tree) {
   CHECK(another.failures.reports.empty());
 }
 
-// His copy of her open tree, held once it has read her rows, holds none of her writes: her push commits within a second
-// while the copy stands held, and the copy, made again, holds what she pushed (§6.1 step 8).
+// His copy of her open tree, held after reading her rows, holds none of her writes, and made again holds what she pushed.
 TEST(an_owners_push_commits_within_a_second_while_a_strangers_copy_of_her_tree_is_held_after_its_rows) {
   if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
   test::Server one{world()};
@@ -271,9 +268,7 @@ TEST(an_owners_push_commits_within_a_second_while_a_strangers_copy_of_her_tree_i
   CHECK(another.failures.reports.empty());
 }
 
-// Before each statement of his copy, each read of her rows among them, she adds a tag, removes one, renames the tree or
-// kills it: the copy holds the tree as it was before her write or as it is after it, never some of each, and no copy
-// lands of a tree that died before its end (§6.1 step 8).
+// She writes or kills her tree before each statement of his copy, which holds it as before or after, never some of each.
 TEST(a_copy_of_a_tree_its_owner_writes_at_any_step_of_it_is_the_tree_as_it_was_or_as_it_is_and_never_a_mix) {
   if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
   test::Server one{world()};
@@ -590,9 +585,7 @@ TEST(what_stood_in_a_tree_only_while_it_was_closed_is_told_to_nobody_though_it_i
   CHECK(another.failures.reports.empty());
 }
 
-// John copies a tree of Jane's that is not there when his copy starts, and before each of its statements she makes it:
-// creates the board, plants its oak and opens it. His copy reads the tree absent, and the closing read sees it come, so
-// the copy is made again and holds it; past the closing read it answers as where no tree is. Her making never waits.
+// She makes the tree his copy found absent before each of its statements; the closing read sees it come, and she never waits.
 TEST(a_copy_of_a_tree_made_meanwhile_is_of_one_moment_and_never_holds_its_owner_off) {
   if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
   test::Server one{world()};

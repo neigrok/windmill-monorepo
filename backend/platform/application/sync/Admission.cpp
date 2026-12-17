@@ -42,8 +42,7 @@ const std::string& withheldRefusal(const ScopeKey& scope) {
   return scope.kind() == ScopeKind::product ? code::forbidden : code::notFound;
 }
 
-// An attempt whose command read a scope beside its head that moved by the command's end. A command runs once in its
-// transaction, so the attempt is made again whole (§6.1 step 8).
+// A command read a scope beside a head that moved by its end, so the attempt is made again whole (§6.1 step 8).
 struct CommandMoved {};
 
 }
@@ -185,8 +184,7 @@ public:
   }
 
   std::optional<ScopeRow> scope(const ScopeKey& key) override {
-    // A command reads a scope the admission only sees beside its head. Elsewhere what no lock holds still is read again
-    // each time, and an absent tree stays absent.
+    // Read beside its head where the admission only sees the scope, else again each time unless held or known absent.
     if (commandRows_ && known_.sees(key)) return commandRows_->head(key);
     if (!known_.held(key) && (!known_.knows(key) || known_.find(key))) seeScopes({key});
     const ScopeRow* row = known_.find(key);
@@ -411,8 +409,7 @@ private:
     return named;
   }
 
-  // 3.5, in the one order of every pass (§6.1 step 3): an overlay's tree against its death, then the intent's scope,
-  // inserted where it is an absent product or overlay. An argument tree is never locked: step 8 reads it beside its head.
+  // 3.5 locks an overlay's tree, then the intent's scope, and no argument tree; step 8 locks one only as a target or as evidence.
   void lockScopes(const Writable& writes) {
     if (scope().kind() == ScopeKind::overlay) holdScope(ScopeLock::guard(*known_.accessTo(scope()).tree));
 
@@ -491,8 +488,7 @@ private:
     return std::nullopt;
   }
 
-  // 5: every record the deltas, guards and restored slots of the intent's scope touch. A command locks the records it
-  // reads or writes itself as it runs, its arguments among them, so an id a call only names is claimed by nobody.
+  // 5: the records the intent's deltas, guards and restored slots touch; a command locks those it reads or writes as it runs.
   void lockIntentRecords() {
     std::vector<std::pair<std::string, RecordId>> touched;
     for (const Delta& delta : intent().d) touched.emplace_back(delta.t, delta.id);
@@ -545,9 +541,7 @@ private:
     admitEffects(effects, Source::command);
   }
 
-  // A command run once, as of one moment: a scope it reads that the admission only sees is read beside its head, and one
-  // statement reads those heads again at its end. Where one moved, the attempt is made again whole, KnownRows::kReads
-  // times at most, unless a locked builder made its intent; a throw stands where none did.
+  // A command as of one moment: where a head it read beside moved by its end, the attempt is made again, kReads times at most.
   template <typename Run>
   std::invoke_result_t<const Run&> commandAsOfOneMoment(const Run& run) {
     KnownRows rows(a_.catalog_, store(), *txn_, known_);

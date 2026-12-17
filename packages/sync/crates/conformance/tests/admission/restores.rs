@@ -344,9 +344,7 @@ fn an_inverse_reads_no_row_twice_and_none_of_a_tree_its_caller_cannot_read_whate
     );
 }
 
-// `probe.unbranch` sent in an overlay: the overlay's tree is held against its death alone, so its caller's own is
-// locked still with the rest of the evidence, and another's open one is read beside its head in one statement, of one
-// moment, so no read finds it again before the commit.
+// An unbranch sent in an overlay locks the evidence of its caller's own tree, and reads another's beside its head once.
 #[test]
 fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns_it() {
     let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
@@ -1150,6 +1148,135 @@ async fn an_inverse_never_tells_what_was_written_into_a_tree_once_it_closed() {
     let relabelled = answered_as_its_tree_closes("closed_then_relabelled", Some(&relabels)).await;
 
     assert_eq!([closed, relabelled], ["version-changed"; 2]);
+}
+
+// An inverse that reads the alive rows of its overlay's tree again in its undo, and writes nothing.
+struct Rereading {
+    tree: TreeId,
+}
+
+impl<T: Send> Inverses<T> for Rereading {
+    async fn declare<L: Locked<T>>(
+        &self,
+        _call: &InverseCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        Ok(Declared::new(BTreeSet::new()))
+    }
+
+    fn proves(&self, _call: &InverseCall<'_>) -> bool {
+        true
+    }
+
+    async fn undo<L: Locked<T>>(
+        &self,
+        _call: &InverseCall<'_>,
+        locked: &mut L,
+    ) -> Result<Undo, RuleError> {
+        let tree = locked.readable(&self.tree)?;
+        locked.find_alive_rows(&tree).await?;
+
+        Ok(Undo::Applied {
+            effects: Effects::new(),
+            write: Vec::new(),
+        })
+    }
+}
+
+// John's inverse in his overlay of Jane's open tree, its evidence her oak and the tree's seq, as she retitles it at `at`.
+async fn answered_as_its_owner_retitles(database: &str, at: &'static str) -> String {
+    let mut answered = None;
+    with_database(database, async |options, _| {
+        let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
+        let probe = text(&json(probe));
+        let (before, unbranch) = probe.split_once(r#""name":"probe.unbranch""#).unwrap();
+        let unbranch = unbranch.replacen(r#""scope":"product:probe""#, r#""scope":"overlay""#, 1);
+        let registry = json(&format!(r#"{before}"name":"probe.unbranch"{unbranch}"#));
+        let registry = Arc::new(Registry::load(&registry).unwrap());
+        let binding = || {
+            let rereading = Rereading {
+                tree: TreeId::new("b_00000003").unwrap(),
+            };
+            Binding::new(
+                Arc::clone(&registry),
+                ProbeRules::new(&registry).unwrap(),
+                ProbeCommands::new(&registry).unwrap(),
+                rereading,
+                ProbeElsewhere::new(),
+                ProbeProjection::new(&registry).unwrap(),
+                ProbeBinding::REVISIONS_KEPT,
+            )
+        };
+
+        let state = four_trees();
+        let now = EpochMs::new(1_000_000).unwrap();
+        let johns_watch = Arc::new(Watch::default());
+        let johns_server = ProbeEngine::in_postgres(
+            options.clone(),
+            &state,
+            now,
+            &johns_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let johns_server = johns_server.await.unwrap();
+        let janes_watch = Arc::new(Watch::default());
+        let janes_server = ProbeEngine::beside(
+            options,
+            PgPoolOptions::new(),
+            now,
+            &janes_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let janes_server = janes_server.await.unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let undo = json(
+            r#"{"scope": "self/overlay/b_00000003", "cmd": {"name": "probe.unbranch", "args": {
+                "input": {"parent": "b_0000000a", "child": "b_0000000b", "title": "Plan"},
+                "evidence": {"expectedEpoch": "ep-1",
+                    "ownedFields": [{"target": {"scope": "tree/b_00000003", "t": "tag", "id": "oak", "slot": {"kind": "field", "name": "label"}},
+                        "version": {"kind": "stamp", "stamp": "1000:0:r_bbbbbbbbbbbb"}}],
+                    "unchangedCreatedRecords": [], "unchangedCreatedScopes": [{"scope": "tree/b_00000003", "seq": 2}]}}}}"#,
+        );
+        let retitles = json(
+            r#"{"scope": "tree/b_00000003", "d": [{"t": "meta", "id": "meta", "f": {"title": ["Grove", null]}}]}"#,
+        );
+
+        let valve = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&valve).lock_owned().await;
+        johns_watch.pause(at, valve);
+        let johns_origin = replica('a', 1);
+        let johns_call = johns_server.admit(&john, &johns_origin, &undo);
+        let janes_call = async {
+            johns_watch.reach_pause().await;
+            let janes_origin = Origin::Server { request: None };
+            let written = janes_server.admit(&jane, &janes_origin, &retitles).await;
+            assert_eq!(written.unwrap().code(), "ok");
+            drop(held);
+        };
+        let (undone, ()) = tokio::join!(johns_call, janes_call);
+        answered = Some(outcomes(&undone.unwrap()));
+    })
+    .await;
+    answered.unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_inverse_answers_as_of_the_read_of_its_evidence_whether_the_owner_writes_before_it_or_after()
+ {
+    let before_the_evidence =
+        answered_as_its_owner_retitles("retitled_before_evidence", "rows.find").await;
+    let before_the_undo_reads =
+        answered_as_its_owner_retitles("retitled_before_undo", "rows.find_alive").await;
+
+    assert_eq!(
+        [before_the_evidence, before_the_undo_reads],
+        ["scope-changed"; 2]
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -733,9 +733,7 @@ async fn a_copy_of_a_tree_its_owner_writes_at_any_step_of_it_is_the_tree_as_it_w
     .await;
 }
 
-// John copies a tree of Jane's that is not there when his copy starts, and before each of its calls she makes it: creates
-// the board, plants its oak and opens it. His copy reads the tree absent, and the closing read sees it come, so the copy
-// is made again and holds it; past the closing read it answers as where no tree is. Her making never waits for it.
+// Jane makes the tree John's copy found absent before each call; the closing read sees it come, and she never waits.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_copy_of_a_tree_made_meanwhile_is_of_one_moment_and_never_holds_its_owner_off() {
@@ -833,8 +831,7 @@ async fn a_copy_of_a_tree_made_meanwhile_is_of_one_moment_and_never_holds_its_ow
     .await;
 }
 
-// Jane relabels her open tree before every head read of John's copy, the closing read among them, so each time it is
-// made the tree moves under it: the copy reads her rows three times and answers transient.
+// Jane relabels her tree before every head read of John's copy, so it reads her rows three times and answers transient.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_copy_of_a_tree_written_under_each_attempt_is_made_three_times_and_answers_transient() {

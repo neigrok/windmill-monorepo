@@ -586,8 +586,7 @@ impl ScopeHead {
         self.seq
     }
 
-    // Whether a later read of the scope finds it where this one did: a row written there bumps its seq, and a death
-    // changes its state without one.
+    // Whether a later read finds the scope where this one did: a write bumps its seq, a death changes its state.
     pub fn stands_in(&self, later: &ScopeHead) -> bool {
         self.seq == later.seq && self.state == later.state
     }

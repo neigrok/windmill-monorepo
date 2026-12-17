@@ -24,8 +24,8 @@ use crate::ports::product::{
     ServerDelta, Source, TextReplacement,
 };
 use crate::ports::store::{
-    Epoch, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead, ScopeLocks, Stored,
-    StoredRow, TextField,
+    Epoch, FoundRows, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead,
+    ScopeLocks, Stored, StoredRow, TextField,
 };
 
 // One admission's working set: the intent, what its locks loaded and what its stages decided.
@@ -86,6 +86,11 @@ impl Working {
 
     pub fn with_seen(self, asked: &[ScopeKey], seen: Vec<ScopeHead>) -> Self {
         let scopes = self.scopes.with_seen(asked, seen);
+        Self { scopes, ..self }
+    }
+
+    pub fn with_found(self, found: &FoundRows) -> Self {
+        let scopes = self.scopes.with_found(found);
         Self { scopes, ..self }
     }
 

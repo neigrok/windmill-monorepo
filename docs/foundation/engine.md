@@ -1195,9 +1195,12 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    it may kill, as that death's; a record's row is locked only under its scope's own lock. No overlay
    outlives its tree.
    Past the gates (3.1), a stranger holds an owner off in two ways. His overlay call holds off her death
-   of the tree. His call that creates a tree, or targets one that does not exist, holds off her creation
-   of the same one. His command that copies her open tree holds off none of her writes: it reads the tree
-   as of one moment (step 8).
+   of the tree. And his call that claims a global id holds off her creation of the same one until it ends:
+   a tree or record it creates, a tree it targets that does not exist, an absent id its command reads
+   (step 5). A keyed id is claimed only within his own scope, so it never reaches her; a global one he can
+   name before it exists only by guessing it, as gym's ids are 16 random base62 characters and roadmap's
+   trees 64 random bits. His command that copies her open tree holds off none of her writes: it reads the
+   tree as of one moment (step 8).
    An owner holds a stranger off in two ways. Her Undo of a tree's creation holds the tree `FOR UPDATE`
    from step 8 until it commits, even when it skips, so his overlay call there waits for it. And his
    command that names her tree, and his built call, read without holding them (step 8, §6.3) what they
@@ -1247,8 +1250,9 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
 4. **Server origin.** With a `requestId`, run §6.3's lookup, then build the deltas.
 5. **Rows.** Call `lock` for every `(type, id)` that the deltas, guards and a restore's operations touch,
    then lock and look up the global ids it did not find (3.6). A command calls `lock` itself as it runs
-   (step 8), for each record it reads or writes, its `ref<t>` arguments among them: an id a call only
-   names is locked by nobody, so no other account's creation of it waits for that call.
+   (step 8), for each record it reads or writes, a `ref<t>` argument among them where it reads or writes
+   that record: an id a call only names is locked by nobody, so no other account's creation of it waits
+   for that call.
 6. **Identity.** Apply §4.3 to each delta, and §4.4's const and time rule against the locked
    row.
 7. **Guards.** A command's replay is determined first, by its replay rule (Appendix A) from the

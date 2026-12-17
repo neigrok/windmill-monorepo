@@ -16,9 +16,7 @@ use crate::ports::store::{
 };
 use crate::refusal::{Refusal, RefusalCode};
 
-// What an admission knows as a builder, rule or command reads it: its transaction and working set, the targets step 8
-// cleared, none before it, and the moment its reads of scopes no lock holds stand beside. A product may read such a
-// scope in several statements, so each read keeps the head it stood beside for the closing read.
+// What a product reads through: its transaction, working set, step 8's targets and the moment of its unlocked reads.
 pub struct LockedView<'a, W, E> {
     transaction: &'a mut W,
     elsewhere: &'a E,
@@ -63,8 +61,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
     }
 
-    // Step 3 or step 8 judged every tree the intent names, so what is known of it is the answer. One found absent
-    // stands so while the closing read finds it absent too: its owner may make it meanwhile.
+    // Step 3 or 8 judged each tree the intent names; one found absent stands while the closing read finds it absent.
     fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
         let intent = self.working.intent();
         let named = intent.tree() == Some(tree)

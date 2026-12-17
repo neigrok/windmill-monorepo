@@ -524,9 +524,7 @@ async fn what_stood_in_a_tree_only_while_it_was_closed_is_told_to_nobody_though_
     .await;
 }
 
-// He reads oak and then elm, and between the two she fells the oak and plants an elm in one push: the two never stood
-// alive together. His reads stand beside her tree's head, and the closing read finds it moved, so his call is made again
-// and tells the elm alone: through his overlay as a builder, as a command in the overlay, and as a builder naming it.
+// She fells the oak and plants an elm between his reads; the closing read sees her tree move, so he tells the elm.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn two_reads_of_an_unlocked_tree_answer_as_of_one_moment_though_its_owner_writes_between() {

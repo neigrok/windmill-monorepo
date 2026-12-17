@@ -8,8 +8,7 @@ use crate::ports::product::Origin;
 use crate::ports::store::{LockMode, ScopeLocks};
 use crate::refusal::{Refusal, RefusalCode};
 
-// One step's locks on scopes, in two passes, each ascending and each scope in the strongest mode asked of it: every
-// tree first, as a death locks a tree before its overlays, then every other scope.
+// A step's scope locks in two ascending passes, trees then the rest, each scope in the strongest mode asked of it.
 #[derive(Debug, Default, PartialEq)]
 pub struct ScopePasses {
     trees: ScopeLocks,
@@ -45,9 +44,7 @@ impl ScopePasses {
     }
 }
 
-// Step 3's judgement of an intent, by what its working set knows: as read before anything is locked, and
-// again as locked. What it clears is all the step may lock: the scope to write, and an overlay's tree. An argument
-// tree is only read, beside its head.
+// Step 3's judgement, before and after locking: it clears the scope to write and an overlay's tree, nothing else.
 pub struct Clearance {
     scope: Writable,
 }

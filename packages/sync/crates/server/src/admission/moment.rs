@@ -5,12 +5,11 @@ use sync_core::id::ScopeKey;
 use crate::admission::scopes::KnownScopes;
 use crate::ports::store::{FoundRows, ScopeHead};
 
-// The heads a product's reads stood beside in scopes no lock of the admission holds, each as its first such read found
-// it: an argument tree, a tree a builder names, an overlay's tree, and one of them found absent. A product may read such
-// a scope in several statements, so its answer is of one moment while one closing read finds every head where it stood.
+// The first head a product's reads found of each scope no lock holds, or the evidence's, for the closing read.
 #[derive(Default)]
 pub struct Moment {
     heads: BTreeMap<ScopeKey, Option<ScopeHead>>,
+    kept: BTreeMap<ScopeKey, Option<ScopeHead>>,
 }
 
 impl Moment {
@@ -18,17 +17,26 @@ impl Moment {
         Self::default()
     }
 
-    // The heads a read found beside its rows, of the scopes the admission only sees.
-    pub fn stand_beside(&mut self, found: &FoundRows, scopes: &KnownScopes) {
+    // The heads the working set's rows were read beside, which a product's later read of their scope stands on.
+    pub fn keep_beside(&mut self, found: &FoundRows, scopes: &KnownScopes) {
         for (scope, head) in found.heads() {
             if scopes.only_sees(scope) {
-                self.heads.entry(scope.clone()).or_insert_with(|| head.clone());
+                self.kept.entry(scope.clone()).or_insert_with(|| head.clone());
             }
         }
     }
 
-    // A tree read and found absent, which its owner may make meanwhile. One hidden from the caller stays hidden for the
-    // whole admission (INV-7(e)), so it stands nowhere.
+    // The heads a product's read found beside its rows, of the scopes the admission only sees, unless one was kept.
+    pub fn stand_beside(&mut self, found: &FoundRows, scopes: &KnownScopes) {
+        for (scope, head) in found.heads() {
+            if scopes.only_sees(scope) {
+                let kept = self.kept.get(scope).unwrap_or(head);
+                self.heads.entry(scope.clone()).or_insert_with(|| kept.clone());
+            }
+        }
+    }
+
+    // A tree found absent, which its owner may make meanwhile; one hidden from the caller stays hidden (INV-7(e)).
     pub fn stand_absent(&mut self, tree: &ScopeKey, scopes: &KnownScopes) {
         if scopes.finds_absent(tree) {
             self.heads.entry(tree.clone()).or_insert(None);
