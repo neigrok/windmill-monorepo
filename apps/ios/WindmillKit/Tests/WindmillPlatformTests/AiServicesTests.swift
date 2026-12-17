@@ -29,34 +29,20 @@ import SyncCore
     }
   }
 
-  @Test func theAccountsAnswersMergeFeatureByFeature() throws {
+  @Test func aSignInKeepsWhatWasGivenSignedOutUntilTheAccountsAnswersMergeFeatureByFeature() throws {
     for (name, input, expect) in try Self.cases("sign-in-merge.json") {
       let copy = try AiDeviceCopy(json: input.member("device"))
       let account = try input.member("account").member("id").asString()
-      let held = try AiServiceAnswers(json: input.member("account").member("answers"))
+      let held = try input.member("account").member("answers").nullable { try AiServiceAnswers(json: $0) }
 
-      let change = copy.merge(held, of: account)
+      let change = held.map { copy.merge($0, of: account) } ?? copy.signIn(account)
 
       let actual: JSON = ["device": change.copy.json, "writes": .array(change.writes.map(\.json)), "dropped": Self.json(change.dropped)]
       #expect(actual == expect, "\(name)")
-      #expect(change.copy.writes(owedTo: account) == change.writes, "\(name) owes what it writes")
+      if held != nil {
+        #expect(change.copy.writes(owedTo: account) == change.writes, "\(name) owes what it writes")
+      }
     }
-  }
-
-  @Test func aSignInKeepsOnlyWhatWasGivenSignedOutOrWaitsForThatAccount() {
-    let kept = AiDeviceCopy(answers: AiServiceAnswers(coach: .answered(.on, at: 1_000), talk: .answered(.on, at: 2_000), echoes: .answered(.off, at: 3_000)),
-                            givenSignedOut: [.talk], pending: AiDeviceCopy.Pending(features: [.echoes], account: "account-A"))
-
-    let sameAccount = kept.signIn("account-A")
-    let anotherAccount = kept.signIn("account-B")
-
-    #expect(sameAccount == AiDeviceCopy.Change(
-      copy: AiDeviceCopy(answers: AiServiceAnswers(coach: .unasked, talk: .answered(.on, at: 2_000), echoes: .answered(.off, at: 3_000)),
-                         givenSignedOut: [.talk], pending: AiDeviceCopy.Pending(features: [.echoes], account: "account-A")),
-      writes: [AiWrite(feature: .echoes, answer: .off, answeredAt: 3_000)], dropped: []))
-    #expect(anotherAccount == AiDeviceCopy.Change(
-      copy: AiDeviceCopy(answers: AiServiceAnswers(coach: .unasked, talk: .answered(.on, at: 2_000), echoes: .unasked), givenSignedOut: [.talk], pending: nil),
-      writes: [], dropped: [.echoes]))
   }
 
   @Test func aWritesReplyIsAdoptedUnlessTheFeatureWasAnsweredSince() throws {
