@@ -3,8 +3,7 @@ import Testing
 import SyncCore
 @testable import WindmillPlatform
 
-// The answers model claims every case of packages/api-contract/ai-services, each file by the rule it pins, its inputs and
-// expectations read in the contract's forms and compared whole.
+// The answers model claims every case of packages/api-contract/ai-services, compared whole in the contract's forms.
 @Suite struct AiServicesTests {
   @Test func claimsEverySharedFile() throws {
     let files = try FileManager.default.contentsOfDirectory(atPath: Self.contract().path(percentEncoded: false))
@@ -24,8 +23,9 @@ import SyncCore
       let change = copy.answer(feature, position, at: now, account: account)
 
       let actual: JSON = ["device": change.copy.json, "write": change.writes.first?.json ?? .null, "dropped": Self.json(change.dropped)]
-      #expect(change.writes.count <= 1, "\(name)")
       #expect(actual == expect, "\(name)")
+      #expect(change.writes.count <= 1, "\(name)")
+      #expect(change.writes.allSatisfy { write in account.map { change.copy.writes(owedTo: $0).contains(write) } ?? false }, "\(name) owes its write")
     }
   }
 
@@ -39,6 +39,7 @@ import SyncCore
 
       let actual: JSON = ["device": change.copy.json, "writes": .array(change.writes.map(\.json)), "dropped": Self.json(change.dropped)]
       #expect(actual == expect, "\(name)")
+      #expect(change.copy.writes(owedTo: account) == change.writes, "\(name) owes what it writes")
     }
   }
 

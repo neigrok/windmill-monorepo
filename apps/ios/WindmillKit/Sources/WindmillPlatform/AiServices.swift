@@ -221,6 +221,13 @@ nonisolated public struct AiDeviceCopy: Equatable, Sendable {
     self.pending = pending
   }
 
+  // The answers waiting for `account`, each as it stands now: what the phone still owes the account's door.
+  public func writes(owedTo account: String) -> [AiWrite] {
+    guard let pending, pending.account == account else { return [] }
+
+    return pending.features.compactMap { AiWrite(feature: $0, answered: answers.answer($0)) }
+  }
+
   // A person's answer, after the one it replaces: signed out the phone's own; signed in written, dropping another account's.
   public func answer(_ feature: AiFeature, _ position: AiPosition, at now: Int64, account: String?) -> Change {
     let answeredAt = answers.answer(feature).answeredAt.map { max(now, $0 + 1) } ?? now
