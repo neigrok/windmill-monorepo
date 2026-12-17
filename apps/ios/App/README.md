@@ -104,7 +104,8 @@ newest `answeredAt` wins. A board's model server and the unit tests compose `Unr
 launches start with all three on, as given signed out, but those `-ai-services-unasked` names
 (`-ai-services-unasked coach,echoes`, `AiServicesFixture` in `Sources/ShellFixtures.swift`).
 The ask is one sheet (`AiServicesAskSheet` in `Sources/AiServices/AiServicesAsk.swift`, raised by `.aiServicesAsk`). Each
-ask stands over the one presenter its use came from, and goes when that presenter goes, so it comes back only at a use.
+ask stands over the one presenter its use came from, and goes when that presenter goes, so it comes back only at a use; a
+followed roadmap link sends the roadmap's ask away unanswered with the room's other sheets (`RoadmapModel.Raised.aiAsk`).
 Every use waits for a read of the account's answers in flight (`AiServicesModel.readInFlight`), since the account may have
 answered on another device:
 - gym Coach (`CoachConversation.ask(over:)`, the Coach tab or Coach over the workout) and roadmap Coach

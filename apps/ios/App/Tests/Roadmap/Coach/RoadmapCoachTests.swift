@@ -1043,6 +1043,25 @@ import WindmillPlatform
     #expect(installations == 1)
   }
 
+  // A followed link sends the ask away with the room's other sheets, unanswered: the question stays in the field, and the next send asks again.
+  @Test func aLinkSendsTheAskAwayUnansweredWithTheRoomsSheets() async throws {
+    let telemetry = TelemetryLog()
+    let services = AiServicesModel(door: UnreachableAiServicesDoor(), preferences: try #require(UserDefaults(suiteName: UUID().uuidString)), account: nil,
+                                   clock: SimClock(wallMs: 5_000), telemetry: telemetry)
+    let phone = try await phone(seat: { Agent.Seat(kind: .anon, key: "installation") }, services: services)
+
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Half a question"
+    phone.coach.sheet = true
+    await phone.coach.send()
+    let raised = phone.room.raisesSheet
+
+    phone.room.sendSheetsAway()
+
+    #expect(raised && !phone.room.raisesSheet && phone.coach.ask(over: .sheet) == nil && !phone.coach.sheet)
+    #expect(phone.coach.field == "Half a question" && telemetry.all.isEmpty)
+  }
+
   // Coach turned off while a send signed out takes the installation's credential: no turn opens, and the question stays in the field.
   @Test func coachTurnedOffWhileTheInstallationIsTakenOpensNoTurn() async throws {
     let services = AiServicesModel.answered(on: [.coach])
