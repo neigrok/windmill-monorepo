@@ -104,5 +104,12 @@
   "shell.syncDecisions.signOutClean": "Halaman dan log kamu tetap tersimpan di akunmu dan tidak lagi ada di perangkat ini.",
   "shell.syncDecisions.signOutTitle": "Keluar?",
   "shell.syncDecisions.signOutUnsent": "{count, plural, other {# perubahan}} belum dikonfirmasi oleh akunmu. Simpan {count, plural, other {perubahan itu}} di perangkat ini sampai kamu masuk lagi, atau buang {count, plural, other {perubahan itu}} dari perangkat ini. Semua yang lain ada di akunmu dan tidak lagi ada di perangkat ini.",
-  "shell.syncDecisions.unsaved": "{count, plural, other {# perubahan belum tersimpan}}"
+  "shell.syncDecisions.unsaved": "{count, plural, other {# perubahan belum tersimpan}}",
+  "shell.aiServices.coach": "Coach",
+  "shell.aiServices.coachShares": "Obrolan dan foto, beserta roadmap, log, atau catatan yang dibahas",
+  "shell.aiServices.talk": "Talk",
+  "shell.aiServices.talkShares": "Suaramu, saat kamu bicara",
+  "shell.aiServices.echoes": "Gema",
+  "shell.aiServices.echoesShares": "Halaman jurnal, setelah kamu simpan",
+  "shell.aiServices.privacy": "Kebijakan privasi"
 }

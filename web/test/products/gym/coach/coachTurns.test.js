@@ -26,6 +26,7 @@ const { BrowserSyncEngine } = await import('../../../../src/platform/sync/engine
 const { CoachTurns, coachSeatWillChange } = await import('../../../../src/products/gym/coach/coachTurns.js');
 const { GymTurn } = await import('../../../../src/products/gym/coach/turnHost.js');
 const { HostUnavailable } = await import('../../../../src/platform/agent/turn.js');
+const { AiServices } = await import('../../../../src/platform/ai-services/aiServices.js');
 const { GymProfile } = await import('../../../../src/products/gym/coach/profile.js');
 const { GymTurnTelemetry } = await import('../../../../src/products/gym/coach/turnTelemetry.js');
 const { Harness } = await import('../../../platform/domain-kit/harness.js');
@@ -36,8 +37,8 @@ async function room(t, ai, { anonymous = false, ...options } = {}) {
   t.after(() => phone.close());
   const told = { events: [], reports: [] };
   const profile = new GymProfile();
-  const turns = new CoachTurns({ engine: phone.engine, ai, runtime: runtime(), profile, appBaseUrl: 'https://windmill.works', online: () => true,
-    now: () => 0, textEvery: 0,
+  const turns = new CoachTurns({ engine: phone.engine, ai, aiServices: { ask: async () => true, asksAt: () => null }, runtime: runtime(), profile,
+    appBaseUrl: 'https://windmill.works', online: () => true, now: () => 0, textEvery: 0,
     telemetry: new GymTurnTelemetry({ catalog: profile.catalog, event: (name, props) => told.events.push([name, props]), report: (...args) => told.reports.push(args) }),
     ...options });
   return { phone, turns, told };
@@ -78,6 +79,55 @@ test('a question is answered in the browser: the context reads and the answer la
   assert.deepEqual(turnTold(told), { state: 'completed', seat: 'bound', rounds: 1, ability_calls: 0, refusals: 0, answer_bytes: 9, duration_ms: 0 });
   assert.deepEqual(told.events.at(-1), ['gym_ask_outcome', { screen: 'coach', outcome: 'answered', duration_ms: 0 }]);
   assert.deepEqual(told.reports, []);
+});
+
+test('where Coach is not on, Send asks first: left or put off, nothing is kept or sent and the question stays in the field; a press while it asks waits with it; turned on, the same press sends it, and the next asks nothing', async (t) => {
+  const kept = new Map();
+  const told = [];
+  const aiServices = new AiServices({ door: { read: async () => assert.fail('signed out, no account is read') }, events: null,
+    storage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) }, clock: () => 1797000000000,
+    track: (name, props) => told.push([name, props]), report: (...args) => assert.fail(`reported ${args}`) });
+  aiServices.signedInAs(null);
+  const said = (words) => async ({ onText }) => { await onText(words); return ended('completed', [{ text: words }]); };
+  const ai = playedAi([said('Rest a day.'), said('Squat.')]);
+  const { phone, turns } = await room(t, ai, { anonymous: true, aiServices });
+  turns.setDraft('Should I train today?');
+
+  const leaving = new AbortController();
+  const left = turns.send({ question: 'Should I train today?', signal: leaving.signal });
+  await until(() => aiServices.getSnapshot().asking !== null);
+  leaving.abort();
+  assert.deepEqual({ left: await left, asking: aiServices.getSnapshot().asking, askingFirst: turns.getSnapshot().askingFirst },
+    { left: null, asking: null, askingFirst: false });
+
+  const putOff = turns.send({ question: 'Should I train today?' });
+  await until(() => aiServices.getSnapshot().asking !== null);
+  aiServices.answer('not_now');
+  assert.equal(await putOff, null);
+  assert.deepEqual({ draft: turns.getSnapshot().draft, refusal: turns.getSnapshot().refusal, messages: messages(phone).length, rounds: ai.requests.length },
+    { draft: 'Should I train today?', refusal: null, messages: 0, rounds: 0 });
+
+  const sent = turns.send({ question: 'Should I train today?' });
+  await until(() => aiServices.getSnapshot().asking !== null);
+  const pressedAgain = await turns.send({ question: 'Should I train today?' });
+  const waiting = { askingFirst: turns.getSnapshot().askingFirst, pressedAgain, refusal: turns.getSnapshot().refusal };
+  aiServices.answer('turn_on');
+  const turn = await sent;
+  await settle(turns);
+  assert.deepEqual({ waiting, draft: turns.getSnapshot().draft, answer: coachOf(phone, turn).text, rounds: ai.requests.length },
+    { waiting: { askingFirst: true, pressedAgain: null, refusal: null }, draft: '', answer: 'Rest a day.', rounds: 1 });
+
+  const next = await turns.send({ question: 'And tomorrow?' });
+  await settle(turns);
+  assert.equal(coachOf(phone, next).text, 'Squat.');
+  assert.deepEqual(told, [
+    ['ai_consent_shown', { feature: 'coach' }],
+    ['ai_consent_shown', { feature: 'coach' }],
+    ['ai_consent_answered', { feature: 'coach', answer: 'not_now' }],
+    ['ai_consent_shown', { feature: 'coach' }],
+    ['ai_consent_answered', { feature: 'coach', answer: 'turn_on' }],
+    ['ai_consent_changed', { feature: 'coach', to: 'on', where: 'ask' }],
+  ]);
 });
 
 test('an ability that writes creates the routine at once, under the id its turn seeds, recorded on the Coach message', async (t) => {
@@ -580,7 +630,8 @@ test('one gym turn runs at a time across a browser\'s tabs: a second tab is refu
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   const { phone, turns } = await room(t, playedAi([async () => { await held; return ended('completed', [{ text: 'Done.' }]); }]));
-  const other = new CoachTurns({ engine: phone.engine, ai: playedAi([]), runtime: runtime(), online: () => true, now: () => 0,
+  const other = new CoachTurns({ engine: phone.engine, ai: playedAi([]), aiServices: { ask: async () => true, asksAt: () => null }, runtime: runtime(),
+    online: () => true, now: () => 0,
     telemetry: new GymTurnTelemetry({ catalog: turns.catalog, event() {}, report() {} }) });
   await turns.send({ question: 'First?' });
   assert.equal(await other.send({ question: 'Second?' }), null);

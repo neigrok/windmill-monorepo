@@ -65,7 +65,7 @@ const transport = new HttpAiTransport({ base: config.origin, installation: () =>
     return fetch(url, { ...options, headers });
   } });
 let index = 0;
-engine = new TurnRunner({ host, ai: new AiClient({ transport, telemetry }), telemetry,
+engine = new TurnRunner({ aiServices: { asksAt: () => null }, host, ai: new AiClient({ transport, telemetry }), telemetry,
   runtime: { now: () => performance.now(), newId: () => config.runtime.callIds[index++], withLock: (_, options, body) => body(true) } });
 try {
   output.end = await engine.run(config.input, config.profile, { recover: config.scenario.startsWith('recover') });

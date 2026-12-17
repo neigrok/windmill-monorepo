@@ -28,7 +28,11 @@ with its reads alone.
 the person moves between the Board, the Graph, a step and the Coach page. Its AI transport is told the seat that asks,
 the engine's `bound` or `anon`, so a signed-out page's pass request sends no cookie, and presents the page's one
 installation credential (`installationOf(API_BASE)`, `platform/ai/installation.js`), which a signed-out seat asks its
-pass on. A test gives `roadmapCoachOf(engine, { installation })` another.
+pass on. Before it, a question asks the page's store of the AI services' answers (`pageAiServices(API_BASE)`,
+[`platform/ai-services`](../../../platform/ai-services/README.md)) whether Coach is on: where it is not, once no refusal of
+the question's own stands, the shell's ask opens, and nothing is kept or sent, the installation's issue included, until
+the person turns Coach on, when the same question goes on. *Not now* returns null with the question still in the field. A
+test gives `roadmapCoachOf(engine, { installation, aiServices })` others.
 
 The room calls `coach.settleApplying()` as it mounts on a seat, which settles a row found `applying` (`SettleApplying`,
 §7: its Apply landed in a tab that closed since). A screen subscribes with

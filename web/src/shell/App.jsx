@@ -10,6 +10,7 @@ import { ProductSessions } from './ProductSessions.jsx';
 import { PageFrame } from './PageFrame.jsx';
 import { navigate, readNavigation, subscribeNavigation, replaceLocation } from './navigation.js';
 import { arrivedPage } from './arrival.jsx';
+import { AiServiceAskHost } from './ai-services/AiServiceAskHost.jsx';
 
 const Showcase = lazy(() => import('../showcase/Showcase.jsx'));
 const AuthLanding = lazy(() => import('./auth/AuthLanding.jsx').then((m) => ({ default: m.AuthLanding })));
@@ -222,6 +223,7 @@ export default function App({ replicas }) {
       <EntitlementsProvider>
         <SignInDoorProvider>
           <AppSession />
+          <AiServiceAskHost />
         </SignInDoorProvider>
       </EntitlementsProvider>
     </AuthProvider>

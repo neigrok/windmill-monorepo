@@ -98,5 +98,12 @@
   "shell.oauth.unknownClientTitle": "No reconocemos esta app",
   "shell.oauth.unreachableBody": "Revisa tu conexión y vuelve a intentarlo; no se autorizó nada.",
   "shell.oauth.unreachableTitle": "No se puede conectar con windmill.works",
-  "shell.switcher.label": "Productos"
+  "shell.switcher.label": "Productos",
+  "shell.aiServices.ask.coachTitle": "¿Activar Coach?",
+  "shell.aiServices.ask.talkTitle": "¿Activar Talk?",
+  "shell.aiServices.ask.echoesTitle": "¿Activar los ecos?",
+  "shell.aiServices.ask.line": "Funciona con un servicio de IA que usamos. Todo lo demás funciona sin él.",
+  "shell.aiServices.ask.turnOn": "Activar",
+  "shell.aiServices.ask.notNow": "Ahora no",
+  "shell.aiServices.ask.leaveOff": "Dejar desactivado"
 }

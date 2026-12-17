@@ -5,6 +5,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, BookOpen, Check, ImageOff, Plus, RotateCcw, Square, X } from 'lucide-react';
 import { pictureSource } from '../../../platform/agent/pictures.js';
+import { useAskSignal } from '../../../platform/ai-services/react.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
@@ -60,6 +61,7 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
   const running = chat.thread !== null && snapshot.turn?.thread.record === chat.thread;
   const [picture, setPicture] = useState(null);
   const [photoFault, setPhotoFault] = useState(null);
+  const askSignal = useAskSignal();
 
   // A turn taken back before it began gives the field its picture again, with its question.
   const withdrawn = snapshot.withdrawn;
@@ -77,10 +79,11 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
     if ((question === '' && !sent) || elsewhere) return;
     setPicture(null);
     setPhotoFault(null);
-    const turn = await turns.send({ question, picture: sent,
+    const turn = await turns.send({ question, picture: sent, signal: askSignal(),
       ...(chat.thread === null ? { about: { treeId: coach.treeId, stepId: stepOfChat } } : { thread: new Id(chat.thread, CoachThread) }) });
     if (turn === null) setPicture(sent);
     else if (chat.thread === null) coach.show(turn.thread.record);
+    return turn;
   };
 
   const step = {
@@ -273,6 +276,12 @@ function Composer({ coach, snapshot, picture, running, closed, placeholder, onAs
     field.current.style.height = `${field.current.scrollHeight}px`;
   }, [draft, placeholder]);
 
+  // A question refused or put off stays in the field, which takes the focus back from Send or the ask's dialog.
+  const askHere = async (question) => {
+    if (snapshot.askingFirst) return;
+    if (await onAsk(question) === null) field.current?.focus({ preventScroll: true });
+  };
+
   const attach = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -292,7 +301,7 @@ function Composer({ coach, snapshot, picture, running, closed, placeholder, onAs
   };
 
   return (
-    <form className="st-coach-composer" onSubmit={(event) => { event.preventDefault(); onAsk(draft.trim()); }}>
+    <form className="st-coach-composer" onSubmit={(event) => { event.preventDefault(); askHere(draft.trim()); }}>
       <div className={`st-coach-field${closed ? ' is-closed' : ''}`}>
         {picture && (
           <div className="st-coach-draft-picture">
@@ -312,12 +321,13 @@ function Composer({ coach, snapshot, picture, running, closed, placeholder, onAs
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
-            if (!running) onAsk(draft.trim());
+            if (!running) askHere(draft.trim());
           }} />
         {running
           ? <button type="button" className="st-coach-send" aria-label={t('roadmap.coach.stop')} disabled={snapshot.stopping} onClick={() => turns.stop()}>
             <Square size={12} fill="currentColor" aria-hidden /></button>
-          : <button type="submit" className="st-coach-send" aria-label={t('roadmap.coach.send')} disabled={closed || preparing || (draft.trim() === '' && picture === null)}>
+          : <button type="submit" className="st-coach-send" aria-label={t('roadmap.coach.send')} aria-busy={snapshot.askingFirst || undefined}
+            disabled={closed || preparing || snapshot.askingFirst || (draft.trim() === '' && picture === null)}>
             <ArrowUp size={16} strokeWidth={2} aria-hidden /></button>}
       </div>
       {frame !== 'page' && <p className="st-coach-hint">{t('roadmap.coach.hint', { chord: detectPlatform() === 'windows' ? 'Ctrl-K' : '⌘K' })}</p>}

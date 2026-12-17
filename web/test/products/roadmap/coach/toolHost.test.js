@@ -366,6 +366,7 @@ async function turnOver(tools, name, input) {
   const profile = { ...story.profile, groups: [], refusals: { ...story.profile.refusals, 'no-change': 'no-change.' },
     tools: [{ name, description: name, input: { type: 'object', additionalProperties: true }, countsAsWrite: true }] };
   const runner = new TurnRunner({
+    aiServices: { asksAt: () => null },
     ai: { clearPass() {}, connected: () => true, text: async () => (round++ === 0
       ? { event: 'ended', data: { stop: 'tool_calls', message: { role: 'assistant', parts: [{ toolCall: { id: 'c1', name, input } }], carry: 'c' } } }
       : { event: 'ended', data: { stop: 'completed', message: { role: 'assistant', parts: [{ text: 'Done' }], carry: 'c' } } }) },

@@ -34,13 +34,16 @@ export function Section({ id, title, purpose, children }) {
   );
 }
 
-export function Group({ children }) {
+// A group whose rows are items of one kind (`list`) is a list, each row in its own item.
+export function Group({ list = false, children }) {
+  if (list) return <ul className="wm-settings-group">{children}</ul>;
   return <div className="wm-settings-group">{children}</div>;
 }
 
-export function GroupLabel({ label, count = null }) {
+// `id` names a group an address or another control points at.
+export function GroupLabel({ id, label, count = null }) {
   return (
-    <h3 className="wm-settings-group-label">
+    <h3 id={id} className="wm-settings-group-label">
       <span>{label}</span>
       {count != null && <span className="wm-settings-count">{count}</span>}
     </h3>

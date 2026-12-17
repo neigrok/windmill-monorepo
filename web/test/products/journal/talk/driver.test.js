@@ -127,7 +127,20 @@ class PlayedAccess {
   }
 }
 
-function talking({ body = 'Up early.', refusal = null, quick = false } = {}) {
+// Whether Talk is on, as the page's answers hold it; the shell's ask turns it on.
+class PlayedAnswers {
+  constructor(talk) {
+    this.talk = talk;
+  }
+  asksAt(use) { return use === 'press-talk' && this.talk !== 'on' ? { feature: 'talk', kind: 'ask' } : null; }
+  async settled() {}
+  async ask() {
+    this.talk = 'on';
+    return true;
+  }
+}
+
+function talking({ body = 'Up early.', refusal = null, quick = false, talk = 'on' } = {}) {
   const clock = new PlayedClock();
   const store = new PageStore(clock, body);
   const client = new PlayedClient();
@@ -140,13 +153,42 @@ function talking({ body = 'Up early.', refusal = null, quick = false } = {}) {
   const awake = { kept: [], keep(kept) { this.kept.push(kept); } };
   let minted = 0;
   const driver = new TalkDriver({ store, client, telemetry, capture, tabs, awake, clock,
-    access: new PlayedAccess(refusal, { quick }), mint: () => `call-${++minted}-aaaaaaaaaaaaaaa`, offsetSeconds: () => 0 });
+    access: new PlayedAccess(refusal, { quick }), aiServices: new PlayedAnswers(talk), mint: () => `call-${++minted}-aaaaaaaaaaaaaaa`, offsetSeconds: () => 0 });
   const room = { settles: 0, began: 0, saved: true, async settle() { this.settles += 1; return this.saved; }, takeBegan() { this.began += 1; } };
   driver.attach(room);
   return { clock, store, client, capture, events, failures, tabs, awake, driver, room };
 }
 
 const named = (events, name) => events.filter(([event]) => event === name).map(([, properties]) => properties);
+
+test('a press that finds Talk off opens no take and no microphone and asks to turn it on; after Turn on the next press is the first take', async () => {
+  const { capture, client, driver, events, tabs } = talking({ talk: 'off' });
+  driver.press();
+  await settled();
+  const off = driver.getSnapshot();
+  const found = { asks: off.asksToTurnOn, phase: off.phase, refusal: off.refusal, band: off.band, checking: off.checking, acquired: capture.acquired,
+    held: tabs.held, doors: client.doors.length, events: events.map(([name]) => name) };
+
+  assert.equal(await driver.askToTurnOn(), true);
+  const asked = driver.getSnapshot().asksToTurnOn;
+  driver.press();
+  await settled();
+  assert.deepEqual({ found, asked, acquired: capture.acquired, phase: driver.getSnapshot().phase, doors: client.doors.map((door) => door.use) }, {
+    found: { asks: true, phase: null, refusal: null, band: null, checking: false, acquired: 0, held: 0, doors: 0, events: [] },
+    asked: false, acquired: 1, phase: 'connecting', doors: ['journal.talk/1/talk'],
+  });
+});
+
+test('a press this browser would open quick opens nothing at the touch while Talk is unasked, and asks', async () => {
+  const { capture, client, driver } = talking({ quick: true, talk: 'unasked' });
+
+  driver.press({ touched: true });
+  await settled();
+
+  const pressed = driver.getSnapshot();
+  assert.deepEqual({ asks: pressed.asksToTurnOn, phase: pressed.phase, microphoneOpen: pressed.microphoneOpen, acquired: capture.acquired,
+    doors: client.doors.length }, { asks: true, phase: null, microphoneOpen: false, acquired: 0, doors: 0 });
+});
 
 test('a take writes what is said on today’s page as it settles, Stop ends it, and Undo takes it back', async () => {
   const { clock, store, client, capture, events, tabs, awake, driver, room } = talking();
@@ -331,7 +373,7 @@ test('a recovery holds the day’s lock while it reads, and a tab whose day anot
   const client = new PlayedClient();
   const tabs = { held: 0, released: 0, free: false, async hold() { this.held += 1; return this.free; }, release() { this.released += 1; } };
   const other = new TalkDriver({ store: first.store, client, telemetry: new TalkTelemetry({ event() {}, report() {} }),
-    capture: new PlayedCapture(), tabs, awake: { keep() {} }, clock: first.clock, access: new PlayedAccess(),
+    capture: new PlayedCapture(), tabs, awake: { keep() {} }, clock: first.clock, access: new PlayedAccess(), aiServices: new PlayedAnswers('on'),
     mint: () => 'call-9-aaaaaaaaaaaaaaa', offsetSeconds: () => 0 });
 
   await other.recover();
@@ -619,7 +661,7 @@ test('an Undo while another tab’s take holds today’s page is busy and writes
     const events = [];
     let minted = 0;
     const driver = new TalkDriver({ store, client, capture, clock, telemetry: new TalkTelemetry({ event: (event, properties) => events.push([event, properties]), report() {} }),
-      tabs: new TabLock({ locks, Channel: null, timers }), awake: { keep() {} }, access: new PlayedAccess(),
+      tabs: new TabLock({ locks, Channel: null, timers }), awake: { keep() {} }, access: new PlayedAccess(), aiServices: new PlayedAnswers('on'),
       mint: () => `${name}-call-${++minted}-aaaaaaaaaaaa`, offsetSeconds: () => 0, recoversEndedTakes: false });
     driver.attach({ async settle() { return true; }, takeBegan() {} });
     return { client, capture, events, driver };

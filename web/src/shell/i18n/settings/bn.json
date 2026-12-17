@@ -160,7 +160,7 @@
   "shell.settings.accountPurpose": "এখানে আপনি কে আর কীভাবে সাইন ইন করেন।",
   "shell.settings.accountPurposeSignedOut": "আপনার নাম, সেশন আর যুক্ত টুলের জন্য সাইন ইন করুন।",
   "shell.settings.ai": "AI ও সংযোগ",
-  "shell.settings.aiPurpose": "{allowance, select, shown {আপনার AI বরাদ্দ আর যেসব টুল আপনার অ্যাকাউন্টে পৌঁছায়।} other {যেসব টুল আপনার অ্যাকাউন্টে পৌঁছায়।}}",
+  "shell.settings.aiPurpose": "{allowance, select, shown {আপনার AI বরাদ্দ, Coach, Talk ও প্রতিধ্বনি যেসব AI পরিষেবা ব্যবহার করে, আর যেসব টুল আপনার অ্যাকাউন্টে পৌঁছায়।} other {Coach, Talk ও প্রতিধ্বনি যেসব AI পরিষেবা ব্যবহার করে, আর যেসব টুল আপনার অ্যাকাউন্টে পৌঁছায়।}}",
   "shell.settings.danger": "বিপদ",
   "shell.settings.dangerPurpose": "আপনার অ্যাকাউন্ট বন্ধ করা। যা রাখতে চান, আগে তা এক্সপোর্ট করুন।",
   "shell.settings.lapsed": "আপনার সেশন শেষ হয়েছে — এই পরিবর্তন করতে আবার সাইন ইন করুন।",
@@ -170,5 +170,7 @@
   "shell.time.daysAgo": "{days} দিন আগে",
   "shell.time.hoursAgo": "{hours} ঘণ্টা আগে",
   "shell.time.justNow": "এইমাত্র",
-  "shell.time.minutesAgo": "{minutes} মিনিট আগে"
+  "shell.time.minutesAgo": "{minutes} মিনিট আগে",
+  "shell.settings.aiServices": "AI পরিষেবা",
+  "shell.settings.aiPurposeSignedOut": "এই ব্রাউজারে Coach, Talk ও প্রতিধ্বনি যেসব AI পরিষেবা ব্যবহার করে।"
 }

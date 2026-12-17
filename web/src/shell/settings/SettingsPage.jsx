@@ -1,8 +1,8 @@
 // Settings: one page, a section each for the account, every product and the account's AI tools, then Danger, with a rail
 // (a jump menu on a phone) to move through it. Signed in it is the account's; signed out it opens on the browser's own
-// copy, with the products' sections that run on it and a way to sign in; a lapsed session's page, signed out over a copy
-// that is still the account's, holds the way to sign in alone. An address that names a section (/app/settings#roadmap)
-// lands on it. The page's one verb, Send feedback, sits in the shell's head.
+// copy, with the products' sections that run on it, its AI services and a way to sign in; a lapsed session's page, signed
+// out over a copy that is still the account's, holds the way to sign in alone. An address that names a section
+// (/app/settings#roadmap) lands on it. The page's one verb, Send feedback, sits in the shell's head.
 
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -14,7 +14,7 @@ import { readNavigation } from '../navigation.js';
 import { PRODUCTS } from '../products.js';
 import { registerRoomActions } from '../roomActions.jsx';
 import { AccountSection } from './AccountSection.jsx';
-import { AiSection } from './AiSection.jsx';
+import { AiSection, SignedOutAiSection } from './AiSection.jsx';
 import { DangerSection } from './DangerSection.jsx';
 import { JumpMenu, SectionRail } from './SectionNav.jsx';
 import { useSettingsSeat } from './Section.jsx';
@@ -31,6 +31,7 @@ export function SettingsPage() {
       { id: 'ai', label: t('shell.settings.ai'), icon: Plug },
       { id: 'danger', label: t('shell.settings.danger'), icon: TriangleAlert, danger: true },
     ] : []),
+    ...(seat === 'browsers-own' ? [{ id: 'ai', label: t('shell.settings.ai'), icon: Plug }] : []),
   ];
   const [current, jump] = useCurrentSection(sections.map((section) => section.id));
   const [asking, setAsking] = useState(false);
@@ -53,6 +54,7 @@ export function SettingsPage() {
           <AiSection />
           <DangerSection />
         </>}
+        {seat === 'browsers-own' && <SignedOutAiSection />}
       </div>
       {sections.length > 0 && <JumpMenu sections={sections} current={current} onJump={jump} />}
       {/* The dialog stands in the document: the room's layout containment would hold it to the room's scrolled top. */}

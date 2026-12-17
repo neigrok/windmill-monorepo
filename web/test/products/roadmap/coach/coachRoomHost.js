@@ -5,6 +5,8 @@
 //   /room?account=u_owner|u_reader   who is signed in; none is the signed-out browser
 //   &seed       plants Learn to sail in the engine's replica as the page opens (an account's syncs before the room mounts)
 //   &theme=dark|light  &offline
+//   &coach=unasked  leaves Coach as a browser that never answered its ask holds it; else Coach is on, as this browser's
+//               answer, and the shell's ask stands over the page when a question raises it
 // A test plays the AI service through `window.aiRounds`: each round `{ text }` or `{ chunks }` streams an answer;
 // `{ calls: [{ name, input }] }` asks for abilities; `{ failure }` answers the service's failure. `pause` holds a round
 // until `window.aiResume()`, an answer after its first chunk and a round of calls before it answers.
@@ -50,6 +52,10 @@ import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { roadmapCoachOf } from '/src/products/roadmap/coach/roadmapCoach.js';
+import { pageAiServices, StoredCopyOut } from '/src/platform/ai-services/aiServices.js';
+import { DeviceCopy } from '/src/platform/ai-services/answers.js';
+import { API_BASE } from '/src/shell/apiBase.js';
+import { AiServiceAskHost } from '/src/shell/ai-services/AiServiceAskHost.jsx';
 import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { RoomActions, useRoomActions } from '/src/shell/roomActions.jsx';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
@@ -73,6 +79,12 @@ window.connect = (state) => {
   online = state;
   window.dispatchEvent(new Event(state ? 'online' : 'offline'));
 };
+// The page's answers are this browser's: no account is signed in to them, so a question asks or goes on at once.
+if (params.get('coach') !== 'unasked') {
+  const { copy } = DeviceCopy.empty().answered('coach', 'on', Date.now(), null);
+  localStorage.setItem('windmill:ai-services', JSON.stringify(new StoredCopyOut(copy)));
+}
+pageAiServices(API_BASE).signedInAs(null);
 const boot = crypto.randomUUID();
 const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
@@ -121,7 +133,8 @@ createRoot(document.getElementById('root')).render(React.createElement(SyncRepli
   dataScope: scope.read, products: [{ session: { Provider: StepDraftProvider, Notice: StepDraftNotice } }],
 }, React.createElement('div', { className: 'wm-page-frame wm-shell', 'data-brand': 'roadmap', 'data-theme': theme },
   React.createElement(Head),
-  React.createElement('div', { className: 'wm-page-content wm-room' }, React.createElement('main', { className: 'wm-room-content' }, React.createElement(Room)))))));
+  React.createElement('div', { className: 'wm-page-content wm-room' }, React.createElement('main', { className: 'wm-room-content' }, React.createElement(Room))),
+  React.createElement(AiServiceAskHost)))));
 window.mounted = true;
 `;
 
@@ -281,7 +294,7 @@ export async function startCoachRoom({ realScene = false } = {}) {
       return room.open(context, { account: 'u_owner', seed: true, ...open });
     },
     // The room in a context of its own, once its roadmap shows; every page error and console error is kept in `failures`.
-    async open(context, { account = '', address = `#/app/${TREE}`, seed = false, theme = 'dark', offline = false } = {}) {
+    async open(context, { account = '', address = `#/app/${TREE}`, seed = false, theme = 'dark', offline = false, coach = 'on' } = {}) {
       const page = await context.newPage();
       page.setDefaultTimeout(30000);
       page.failures = [];
@@ -291,6 +304,7 @@ export async function startCoachRoom({ realScene = false } = {}) {
       if (account) params.set('account', account);
       if (seed) params.set('seed', '1');
       if (offline) params.set('offline', '1');
+      if (coach === 'unasked') params.set('coach', 'unasked');
       await page.goto(`${origin}/room?${params}${address}`);
       await page.locator('.st-roadmap-progress').waitFor({ timeout: 60000 });
       await page.evaluate(async () => { await document.fonts.ready; });

@@ -98,5 +98,12 @@
   "shell.oauth.unknownClientTitle": "আমরা এই অ্যাপটি চিনি না",
   "shell.oauth.unreachableBody": "আপনার ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন — কিছুই অনুমোদন করা হয়নি।",
   "shell.oauth.unreachableTitle": "windmill.works-এ পৌঁছানো যাচ্ছে না",
-  "shell.switcher.label": "প্রোডাক্ট"
+  "shell.switcher.label": "প্রোডাক্ট",
+  "shell.aiServices.ask.coachTitle": "Coach চালু করবেন?",
+  "shell.aiServices.ask.talkTitle": "Talk চালু করবেন?",
+  "shell.aiServices.ask.echoesTitle": "প্রতিধ্বনি চালু করবেন?",
+  "shell.aiServices.ask.line": "এটি আমাদের ব্যবহার করা একটি AI পরিষেবা দিয়ে কাজ করে। বাকি সবকিছু এটি ছাড়াই চলে।",
+  "shell.aiServices.ask.turnOn": "চালু করুন",
+  "shell.aiServices.ask.notNow": "এখন না",
+  "shell.aiServices.ask.leaveOff": "বন্ধ থাকুক"
 }

@@ -11,6 +11,7 @@ test('a tool goes to the AI service strict as the profile says, and unsaid where
   const profile = { ...story.profile, tools: [{ ...read, strict: false }, write] };
   const requests = [];
   const runner = new TurnRunner({
+    aiServices: { asksAt: () => null },
     ai: { clearPass() {}, connected: () => true, text: async ({ request }) => {
       requests.push(request);
       return { event: 'ended', data: { stop: 'completed', message: { role: 'assistant', parts: [{ text: 'Hi' }], carry: 'c' } } };
@@ -27,6 +28,47 @@ test('a tool goes to the AI service strict as the profile says, and unsaid where
   await assert.rejects(runner.run(story.input, { ...profile, tools: [{ ...read, strict: 'yes' }] }), /invalid profile tool/);
 });
 
+test('Coach turned off mid-turn sends no new round: the round already sent finishes and the turn ends interrupted', async () => {
+  const story = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/agent/turns/text.json', import.meta.url), 'utf8'));
+  const [read] = story.profile.tools;
+  let coach = 'on';
+  let rounds = 0;
+  const ends = [];
+  const runner = new TurnRunner({
+    aiServices: { asksAt: (use) => (use === 'send-to-coach' && coach !== 'on' ? { feature: 'coach', kind: 'ask' } : null) },
+    ai: { clearPass() {}, connected: () => true, text: async () => {
+      rounds++;
+      coach = 'off';
+      return { event: 'ended', data: { stop: 'tool_calls', message: { role: 'assistant', parts: [{ toolCall: { id: 'call-1', name: read.name, input: {} } }], carry: 'c' } } };
+    } },
+    telemetry: { failure() {}, turn() {}, ability() {} },
+    runtime: { now: () => 0, newId: () => story.runtime.callIds[0], withLock: (_, options, body) => body(true) },
+    host: { open: async () => ({ ...story.host.open, lease: 'lease' }), beginRound: async () => {}, check: async () => null,
+      execute: async () => ({ ok: true, content: '{}' }), end: async (lease, end) => { ends.push(end); }, withdraw: async () => ends.push('withdrawn') },
+  });
+
+  const ended = await runner.run(story.input, story.profile);
+
+  assert.deepEqual({ state: ended.state, rounds, ends }, { state: 'interrupted', rounds: 1, ends: [{ state: 'interrupted', text: '', truncated: false, code: null }] });
+});
+
+test('Coach turned off before the first round takes the question back, sending nothing', async () => {
+  const story = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/agent/turns/text.json', import.meta.url), 'utf8'));
+  const ends = [];
+  const runner = new TurnRunner({
+    aiServices: { asksAt: () => ({ feature: 'coach', kind: 'ask' }) },
+    ai: { clearPass() {}, connected: () => true, text: async () => assert.fail('a round went to the AI service') },
+    telemetry: { failure() {}, turn() {}, ability() {} },
+    runtime: { now: () => 0, newId: () => story.runtime.callIds[0], withLock: (_, options, body) => body(true) },
+    host: { open: async () => ({ ...story.host.open, lease: 'lease' }), beginRound: async () => assert.fail('a round began'),
+      end: async (lease, end) => { ends.push(end); }, withdraw: async () => ends.push('withdrawn') },
+  });
+
+  const ended = await runner.run(story.input, story.profile);
+
+  assert.deepEqual({ state: ended.state, ends }, { state: 'interrupted', ends: ['withdrawn'] });
+});
+
 test('the seat barrier resolves when the active record has disappeared', async () => {
   const story = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/agent/turns/text.json', import.meta.url), 'utf8'));
   const events = [];
@@ -34,6 +76,7 @@ test('the seat barrier resolves when the active record has disappeared', async (
   let enter;
   const dispatched = new Promise((resolve) => { enter = resolve; });
   const runner = new TurnRunner({
+    aiServices: { asksAt: () => null },
     ai: { clearPass() {}, connected: () => true, text: async () => { enter(); await new Promise((resolve) => { release = resolve; }); return { failure: { code: null } }; } },
     telemetry: { failure: (operation) => events.push({ failure: operation }), turn: (event) => events.push(event) },
     runtime: { now: () => 0, newId: () => story.runtime.callIds[0], withLock: (_, options, body) => body(true) },
@@ -54,6 +97,7 @@ test('an unexpected seat-barrier write failure reports immediately and once befo
   let release; let enter;
   const dispatched = new Promise((resolve) => { enter = resolve; });
   const runner = new TurnRunner({
+    aiServices: { asksAt: () => null },
     ai: { clearPass() {}, connected: () => true, text: async () => { enter(); await new Promise((resolve) => { release = resolve; }); return { failure: { code: null } }; } },
     telemetry: { failure: (operation) => reports.push(operation) },
     runtime: { now: () => 0, newId: () => story.runtime.callIds[0], withLock: (_, options, body) => body(true) },
@@ -89,7 +133,7 @@ test('the awaited seat barrier permits a new turn while the old provider finishe
       })() };
     },
   } });
-  const runner = new TurnRunner({ ai, telemetry, runtime: { now: () => 0, newId: () => story.runtime.callIds[ids++], withLock: (_, options, body) => body(true) }, host: {
+  const runner = new TurnRunner({ aiServices: { asksAt: () => null }, ai, telemetry, runtime: { now: () => 0, newId: () => story.runtime.callIds[ids++], withLock: (_, options, body) => body(true) }, host: {
     open: async (input) => ({ lease: input.seat.key, history: '', context: [], pictures: [] }),
     beginRound: async () => {},
     text: async (lease, text) => writes.push({ lease, text }),
@@ -199,7 +243,7 @@ for (const file of readdirSync(new URL('../../../../packages/api-contract/agent/
       if (signal.aborted) return false;
       now += ms; return true;
     } });
-    engine = new TurnRunner({ host, ai, telemetry, runtime: { now: () => now, newId: () => story.runtime.callIds[idIndex++],
+    engine = new TurnRunner({ aiServices: { asksAt: () => null }, host, ai, telemetry, runtime: { now: () => now, newId: () => story.runtime.callIds[idIndex++],
       withLock: (_, options, body) => body(story.runtime.lockAvailable) } });
     trace.end = await engine.run(story.input, story.profile, { recover: Boolean(story.host.recovery) });
     await barrier;
@@ -215,6 +259,7 @@ test('a host fault mid-turn ends it failed as host-fault and reports the error t
   const reports = [];
   const ends = [];
   const runner = new TurnRunner({
+    aiServices: { asksAt: () => null },
     ai: { clearPass() {}, connected: () => true, text: async ({ onText }) => { await onText('Hi'); return { failure: { code: null } }; } },
     telemetry: { failure: (operation, error) => reports.push([operation, error]) },
     runtime: { now: () => 0, newId: () => story.runtime.callIds[0], withLock: (_, options, body) => body(true) },
@@ -230,6 +275,7 @@ test('a host fault the host told of itself ends the turn failed as host-fault, a
   const story = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/agent/turns/text.json', import.meta.url), 'utf8'));
   const reports = [];
   const runner = new TurnRunner({
+    aiServices: { asksAt: () => null },
     ai: { clearPass() {}, connected: () => true, text: async ({ onText }) => { await onText('Hi'); return { failure: { code: null } }; } },
     telemetry: { failure: (operation, error) => reports.push([operation, error]), turn() {} },
     runtime: { now: () => 0, newId: () => story.runtime.callIds[0], withLock: (_, options, body) => body(true) },
@@ -247,6 +293,7 @@ test('the end a host answers is the turn\'s end only when it is an end: the turn
   for (const [answer, end] of [[undefined, asked], [true, asked], [{ state: 'failed' }, asked], [{ ...held, code: 5 }, asked], [held, held]]) {
     const told = [];
     const runner = new TurnRunner({
+      aiServices: { asksAt: () => null },
       ai: { clearPass() {}, connected: () => true, text: async ({ onText }) => {
         await onText('Hi there');
         return { event: 'ended', data: { stop: 'completed', message: { role: 'assistant', parts: [{ text: 'Hi there' }], carry: 'c' } } };

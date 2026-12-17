@@ -1,0 +1,110 @@
+[
+  {
+    "name": "a reply that stored the write leaves nothing waiting",
+    "input": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": {"account": "account-A", "features": ["coach"]}},
+      "account": "account-A",
+      "written": {"feature": "coach", "answer": "on", "answeredAt": 1797000000000},
+      "reply": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}
+    },
+    "expect": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": null}
+    }
+  },
+  {
+    "name": "a reply that kept a newer answer is adopted",
+    "input": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": {"account": "account-A", "features": ["coach"]}},
+      "account": "account-A",
+      "written": {"feature": "coach", "answer": "on", "answeredAt": 1797000000000},
+      "reply": {"coach": {"answer": "off", "answeredAt": 1797000060000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}
+    },
+    "expect": {
+      "device": {"answers": {"coach": {"answer": "off", "answeredAt": 1797000060000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": null}
+    }
+  },
+  {
+    "name": "a time the server clamped to its own clock is adopted",
+    "input": {
+      "device": {"answers": {"coach": {"answer": "unasked", "answeredAt": null}, "talk": {"answer": "on", "answeredAt": 1797000900000}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": {"account": "account-A", "features": ["talk"]}},
+      "account": "account-A",
+      "written": {"feature": "talk", "answer": "on", "answeredAt": 1797000900000},
+      "reply": {"coach": {"answer": "unasked", "answeredAt": null}, "talk": {"answer": "on", "answeredAt": 1797000060000}, "echoes": {"answer": "unasked", "answeredAt": null}}
+    },
+    "expect": {
+      "device": {"answers": {"coach": {"answer": "unasked", "answeredAt": null}, "talk": {"answer": "on", "answeredAt": 1797000060000}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": null}
+    }
+  },
+  {
+    "name": "a feature answered again while its write was on its way keeps waiting",
+    "input": {
+      "device": {"answers": {"coach": {"answer": "off", "answeredAt": 1797000060000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": {"account": "account-A", "features": ["coach"]}},
+      "account": "account-A",
+      "written": {"feature": "coach", "answer": "on", "answeredAt": 1797000000000},
+      "reply": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}
+    },
+    "expect": {
+      "device": {"answers": {"coach": {"answer": "off", "answeredAt": 1797000060000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": {"account": "account-A", "features": ["coach"]}}
+    }
+  },
+  {
+    "name": "the other waiting features keep the device's answers",
+    "input": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "on", "answeredAt": 1797000000000}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": {"account": "account-A", "features": ["coach", "talk"]}},
+      "account": "account-A",
+      "written": {"feature": "coach", "answer": "on", "answeredAt": 1797000000000},
+      "reply": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}
+    },
+    "expect": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "on", "answeredAt": 1797000000000}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": {"account": "account-A", "features": ["talk"]}}
+    }
+  },
+  {
+    "name": "a feature that waits for nothing follows the reply",
+    "input": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "off", "answeredAt": 1797000000000}}, "givenSignedOut": [], "pending": {"account": "account-A", "features": ["coach"]}},
+      "account": "account-A",
+      "written": {"feature": "coach", "answer": "on", "answeredAt": 1797000000000},
+      "reply": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "on", "answeredAt": 1797000060000}}
+    },
+    "expect": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "on", "answeredAt": 1797000060000}}, "givenSignedOut": [], "pending": null}
+    }
+  },
+  {
+    "name": "an answer given signed out stands where the reply holds it unasked, for the next read to send",
+    "input": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "off", "answeredAt": 1797000000000}}, "givenSignedOut": ["echoes"], "pending": {"account": "account-A", "features": ["coach"]}},
+      "account": "account-A",
+      "written": {"feature": "coach", "answer": "on", "answeredAt": 1797000000000},
+      "reply": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}
+    },
+    "expect": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "off", "answeredAt": 1797000000000}}, "givenSignedOut": ["echoes"], "pending": null}
+    }
+  },
+  {
+    "name": "a reply for an account that no longer waits changes nothing",
+    "input": {
+      "device": {"answers": {"coach": {"answer": "off", "answeredAt": 1797000060000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": {"account": "account-B", "features": ["coach"]}},
+      "account": "account-A",
+      "written": {"feature": "coach", "answer": "on", "answeredAt": 1797000000000},
+      "reply": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "on", "answeredAt": 1797000000000}, "echoes": {"answer": "unasked", "answeredAt": null}}
+    },
+    "expect": {
+      "device": {"answers": {"coach": {"answer": "off", "answeredAt": 1797000060000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": {"account": "account-B", "features": ["coach"]}}
+    }
+  },
+  {
+    "name": "an answer mirrored from an account follows a reply that holds it unasked",
+    "input": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "on", "answeredAt": 1797000000000}}, "givenSignedOut": [], "pending": {"account": "account-A", "features": ["coach"]}},
+      "account": "account-A",
+      "written": {"feature": "coach", "answer": "on", "answeredAt": 1797000000000},
+      "reply": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}
+    },
+    "expect": {
+      "device": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "unasked", "answeredAt": null}}, "givenSignedOut": [], "pending": null}
+    }
+  }
+]
