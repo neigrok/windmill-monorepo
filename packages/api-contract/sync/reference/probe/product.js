@@ -100,10 +100,11 @@ export class ProbeProduct {
       write: [{ t: 'board', id: child, born: null }], detail: { created: true } };
   }
 
-  // K-3: the inverse of probe.branch, all or nothing. While the created board and its tree are unchanged
-  // since the branch, and the parent's title is still the one the branch wrote where it wrote one, the board
-  // dies, killing its tree, and the parent takes back its earlier title. The evidence must prove the board
-  // and its tree; an owned parent title is restored only when the evidence names it.
+  // K-3: the inverse of probe.branch, all or nothing. While the created board, its tree and its owner's
+  // overlay of it are unchanged since the branch, and the parent's title is still the one the branch wrote
+  // where it wrote one, the board dies, killing its tree, and the parent takes back its earlier title. The
+  // evidence must prove the board and its tree; an owned parent title is restored only when the evidence
+  // names it.
   unbranch(ctx, { input: { parent, child, title }, evidence }) {
     const proves = evidence.unchangedCreatedRecords.some(({ record }) => record.scope === 'self/probe' && record.t === 'board' && record.id === child)
       && evidence.unchangedCreatedScopes.some(({ scope }) => scope === `tree/${child}`);
@@ -111,6 +112,7 @@ export class ProbeProduct {
     const outcome = (s, code) => ({ inverse: { outcomes: [{ index: 0, s, ...(code ? { code } : {}) }] } });
     const skip = ctx.evidenceSkip(evidence);
     if (skip) return { deltas: [], write: [], detail: outcome('skipped', skip) };
+    if ((ctx.scope(`acct:${ctx.account}/overlay/${child}`)?.seq ?? 0) > 0) return { deltas: [], write: [], detail: outcome('skipped', 'scope-changed') };
     const restoresTitle = evidence.ownedFields.some(({ target }) => target.scope === `tree/${parent}` && target.t === 'meta' && target.slot.name === 'title');
     return {
       deltas: [{ t: 'board', id: child, born: ctx.stored('board', child).born, life: ['dead', null] }],

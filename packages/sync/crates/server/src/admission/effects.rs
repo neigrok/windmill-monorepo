@@ -7,34 +7,43 @@ use crate::access::Writable;
 use crate::admission::access::ScopePasses;
 use crate::admission::scopes::KnownScopes;
 use crate::admission::working::Working;
+use crate::ports::inverse::Evidence;
 use crate::ports::product::Declared;
 use crate::refusal::{Refusal, RefusalCode};
 
-// Step 8: the scopes beyond its own that an intent's rules and command declare, its effects' only reach, and those
-// an inverse's evidence names beside them.
+// Step 8: the scopes beyond its own that an intent's rules and command declare, its effects' only reach, those
+// an inverse's evidence names beside them, and the trees it names as created, which the inverse may kill.
 #[derive(Default)]
 pub struct Targets {
     scopes: BTreeSet<ScopeKey>,
     evidence: BTreeSet<ScopeKey>,
+    created_trees: BTreeSet<ScopeKey>,
 }
 
 impl Targets {
     // The union of what the rules and the command declared, and what the evidence names, less the intent's own
     // scope: step 3 holds it.
-    pub fn new(origin: &ScopeKey, declared: &[Declared], evidence: &BTreeSet<ScopeKey>) -> Self {
+    pub fn new(origin: &ScopeKey, declared: &[Declared], evidence: Option<&Evidence>) -> Self {
         let declared = declared.iter().flat_map(|declared| declared.scopes().iter());
         let scopes: BTreeSet<ScopeKey> =
             declared.filter(|scope| *scope != origin).cloned().collect();
 
-        let evidence = evidence.difference(&scopes).filter(|scope| *scope != origin);
+        let named = evidence.map(Evidence::scopes).unwrap_or_default();
+        let named = named.difference(&scopes).filter(|scope| *scope != origin);
         Self {
-            evidence: evidence.cloned().collect(),
+            evidence: named.cloned().collect(),
+            created_trees: evidence.map(Evidence::created_trees).unwrap_or_default(),
             scopes,
         }
     }
 
     pub fn scopes(&self) -> &BTreeSet<ScopeKey> {
         &self.scopes
+    }
+
+    // Whether step 8 declared it: a target, or a scope the inverse's evidence names.
+    pub fn declares(&self, scope: &ScopeKey) -> bool {
+        self.scopes.contains(scope) || self.evidence.contains(scope)
     }
 
     // Whether a target is the tree or an overlay of it, whose tree is held with it.
@@ -75,13 +84,17 @@ impl Targets {
         governing.collect()
     }
 
-    // Each target answers as an intent in it would (§6.4), the first in key order, and one cleared is all the step
-    // may lock to write. An absent tree waits for step 14, as does one hidden from an inverse's caller. Of the
-    // evidence only what the caller may write is held still; the rest is read.
+    // A created tree its caller may write dies as the inverse may kill it. A target answers as an intent in it would
+    // (§6.4), the first in key order, and one cleared is all the step may lock to write. An absent tree waits for
+    // step 14, as does one hidden from an inverse's caller. Of the evidence only what the caller may write is held
+    // still; the rest is read.
     pub fn clear(&self, working: &Working) -> Result<ScopePasses, Refusal> {
         let scopes = working.scopes();
         let absent: BTreeSet<ScopeKey> = self.absent_trees(scopes).into_iter().collect();
         let is_inverse = working.intent().evidence().is_some();
+
+        let dying = self.created_trees.iter().filter_map(|tree| scopes.writable(tree).ok());
+        let dying: Vec<Writable> = dying.collect();
 
         let mut written = Vec::new();
         for target in &self.scopes {
@@ -91,10 +104,9 @@ impl Targets {
             written.push(scopes.writable(target)?);
         }
 
-        let evidence = self.evidence.iter();
-        let kept = evidence.filter_map(|scope| scopes.writable(scope).ok());
+        let kept = self.evidence.iter().filter_map(|scope| scopes.writable(scope).ok());
         let kept: Vec<Writable> = kept.collect();
-        Ok(ScopePasses::new(&written, &kept))
+        Ok(ScopePasses::new(&dying, &written, &kept))
     }
 
     // After step 14: a target no scope holds and no governing create here made is `not-found`, but
@@ -191,12 +203,11 @@ mod tests {
         ];
         let answers = targets.map(|target| {
             let declared = Declared::new(BTreeSet::from([target.clone()]));
-            let cleared = Targets::new(working.intent().scope(), &[declared], &BTreeSet::new())
-                .clear(&working);
+            let cleared = Targets::new(working.intent().scope(), &[declared], None).clear(&working);
             cleared.map(|_| ())
         });
         let absent = Declared::new(BTreeSet::from([absent_tree.key().clone()]));
-        let absent = Targets::new(working.intent().scope(), &[absent], &BTreeSet::new());
+        let absent = Targets::new(working.intent().scope(), &[absent], None);
         let before_created = absent.refuse_absent(&working);
         let working = working.with_created_tree(absent_tree.clone());
         let after_created = absent.refuse_absent(&working);
@@ -259,7 +270,7 @@ mod tests {
         let held =
             [origin, held_tree].map(|head| HeldScope::new(head, LockMode::NoKeyUpdate, false));
         let working = Working::new(&john, intent, server_now).with_locked(held.to_vec());
-        let targets = Targets::new(working.intent().scope(), &[declared], &BTreeSet::new());
+        let targets = Targets::new(working.intent().scope(), &[declared], None);
 
         let trees = targets.trees_to_read(working.scopes());
         let working = working.with_seen(&trees, vec![marked_tree]);
@@ -276,16 +287,15 @@ mod tests {
         assert_eq!(
             pass_names(&cleared),
             [
-                "tree:b_00000001 KeyShare",
-                "acct:John Doe/overlay/b_00000001 NoKeyUpdate",
                 "tree:b_00000001 NoKeyUpdate",
-                "tree:b_00000003 NoKeyUpdate"
+                "tree:b_00000003 NoKeyUpdate",
+                "acct:John Doe/overlay/b_00000001 NoKeyUpdate"
             ]
         );
     }
 
     #[test]
-    fn an_inverse_locks_the_evidence_its_caller_may_write_and_nothing_else_that_only_its_evidence_names()
+    fn an_inverse_locks_every_tree_first_each_in_its_strongest_use_and_only_the_evidence_its_caller_may_write()
      {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
@@ -318,9 +328,10 @@ mod tests {
                      "version": {"kind": "stamp", "stamp": "1000:0:srv"}}],
                 "unchangedCreatedRecords": [],
                 "unchangedCreatedScopes": [{"scope": "tree/b_00000001", "seq": 1}, {"scope": "tree/b_00000005", "seq": 1},
-                    {"scope": "tree/b_00000006", "seq": 1}, {"scope": "self/overlay/b_00000004", "seq": 1},
-                    {"scope": "self/overlay/b_00000005", "seq": 1}, {"scope": "self/overlay/b_00000006", "seq": 1},
-                    {"scope": "self/overlay/b_00000007", "seq": 1}, {"scope": "self/overlay/b_00000008", "seq": 1}]}}}}"#,
+                    {"scope": "tree/b_00000006", "seq": 1}, {"scope": "tree/b_00000007", "seq": 1},
+                    {"scope": "self/overlay/b_00000004", "seq": 1}, {"scope": "self/overlay/b_00000005", "seq": 1},
+                    {"scope": "self/overlay/b_00000006", "seq": 1}, {"scope": "self/overlay/b_00000007", "seq": 1},
+                    {"scope": "self/overlay/b_00000008", "seq": 1}]}}}}"#,
         )
         .unwrap();
         let server_now = EpochMs::new(1_000_000).unwrap();
@@ -331,8 +342,10 @@ mod tests {
             absent_target.key().clone(),
             janes_private_target.key().clone(),
             johns_unnamed_target.key().clone(),
+            ScopeKey::parse("acct:John Doe/overlay/b_00000005").unwrap(),
+            ScopeKey::parse("acct:John Doe/overlay/b_00000008").unwrap(),
         ]));
-        let targets = Targets::new(intent.scope(), &[declared], &intent.evidence_scopes());
+        let targets = Targets::new(intent.scope(), &[declared], intent.evidence());
 
         let working = Working::new(&john, intent, server_now)
             .with_locked(vec![HeldScope::new(origin, LockMode::NoKeyUpdate, false)])
@@ -370,15 +383,16 @@ mod tests {
         assert_eq!(
             pass_names(&cleared),
             [
-                "tree:b_00000004 KeyShare",
-                "tree:b_00000008 KeyShare",
-                "acct:John Doe/overlay/b_00000004 Share",
-                "acct:John Doe/overlay/b_00000005 Share",
-                "acct:John Doe/overlay/b_00000007 Share",
-                "acct:John Doe/overlay/b_00000008 Share",
-                "tree:b_00000001 NoKeyUpdate",
+                "tree:b_00000001 Update",
                 "tree:b_00000004 Share",
-                "tree:b_00000008 NoKeyUpdate"
+                "tree:b_00000005 KeyShare",
+                "tree:b_00000007 Update",
+                "tree:b_00000008 NoKeyUpdate",
+                "acct:John Doe/overlay/b_00000001 Share",
+                "acct:John Doe/overlay/b_00000004 Share",
+                "acct:John Doe/overlay/b_00000005 NoKeyUpdate",
+                "acct:John Doe/overlay/b_00000007 Share",
+                "acct:John Doe/overlay/b_00000008 NoKeyUpdate"
             ]
         );
     }

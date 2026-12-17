@@ -151,6 +151,7 @@ pub struct Evidence {
     owned_fields: Vec<(RowAddress, SlotVersion)>,
     created_records: Vec<(RowAddress, Footprint)>,
     created_scopes: Vec<(ScopeKey, Seq)>,
+    overlays: Vec<ScopeKey>,
 }
 
 impl Evidence {
@@ -189,6 +190,7 @@ impl Evidence {
         }
 
         let mut created_scopes = Vec::new();
+        let mut overlays = Vec::new();
         for created in members.get("unchangedCreatedScopes")?.as_array()? {
             let created = ObjectMembers::new(created, &["scope", "seq"]).ok()?;
             let scope = ScopeRef::new(created.get("scope")?.as_str()?).ok()?;
@@ -197,7 +199,11 @@ impl Evidence {
             let scope = ScopeKey::new(&scope, Some(caller)).ok()?;
             match scope.place() {
                 ScopePlace::Product { .. } => return None,
-                ScopePlace::Tree(_) | ScopePlace::Overlay { .. } => {}
+                ScopePlace::Tree(tree) => overlays.push(ScopeKey::named(&ScopePlace::Overlay {
+                    account: caller.clone(),
+                    tree,
+                })),
+                ScopePlace::Overlay { .. } => {}
             }
             created_scopes.push((scope, Seq::parse(created.get("seq")?)?));
         }
@@ -207,6 +213,7 @@ impl Evidence {
             owned_fields,
             created_records,
             created_scopes,
+            overlays,
         })
     }
 
@@ -270,11 +277,22 @@ impl Evidence {
         addresses.into_iter().cloned().collect()
     }
 
-    // Every scope its conditions read, each once.
+    // Every scope its conditions read, each once, and its caller's overlay of each tree it created, which an
+    // inverse that kills the tree reads.
     pub fn scopes(&self) -> BTreeSet<ScopeKey> {
         let records = self.addresses().into_iter().map(|address| address.scope().clone());
         let created = self.created_scopes.iter().map(|(scope, _)| scope.clone());
-        records.chain(created).collect()
+        records.chain(created).chain(self.overlays.iter().cloned()).collect()
+    }
+
+    // Each tree it names as created, which the call may kill.
+    pub fn created_trees(&self) -> BTreeSet<ScopeKey> {
+        let created = self.created_scopes.iter().map(|(scope, _)| scope);
+        let trees = created.filter(|scope| match scope.place() {
+            ScopePlace::Tree(_) => true,
+            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
+        });
+        trees.cloned().collect()
     }
 }
 

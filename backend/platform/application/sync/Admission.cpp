@@ -550,6 +550,17 @@ private:
     return named;
   }
 
+  // The trees an inverse command's evidence names as created (§6.4), which the call may kill.
+  std::set<ScopeKey> createdTrees() const {
+    std::set<ScopeKey> trees;
+    if (!inverse()) return trees;
+    for (const Json::Value& created : intent().cmd->args["evidence"]["unchangedCreatedScopes"]) {
+      const std::optional<ScopeKey> key = resolve(registry_, created["scope"].asString(), caller_.account);
+      if (key && key->kind() == ScopeKind::tree) trees.insert(*key);
+    }
+    return trees;
+  }
+
   // The scope a reference of the evidence names, as it stands beside its rows, while it is alive and the caller reads it.
   std::optional<ScopeRow> standing(KnownRows& rows, const std::string& ref) const {
     const std::optional<ScopeKey> key = resolve(registry_, ref, caller_.account);
@@ -652,7 +663,7 @@ private:
     }
 
     const EffectLocks locks = checkEffectAccess(targets, evidence);
-    for (const auto& [key, lock] : locks.guards) holdScope(lock);
+    for (const auto& [key, lock] : locks.trees) holdScope(lock);
     for (const auto& [key, lock] : locks.scopes) holdScope(lock);
     checkEffectAccess(targets, evidence);
     effectScopes_ = targets;
@@ -664,33 +675,40 @@ private:
     }
   }
 
-  // 8's locks: the tree of each overlay first, as a death locks the two, then every scope in one ascending pass.
+  // 8's locks: every tree first, as a death locks a tree before its overlays, then every other scope, each pass
+  // ascending. A row is asked for once, in the strongest mode its uses ask.
   struct EffectLocks {
-    std::map<ScopeKey, ScopeLock> guards;
+    std::map<ScopeKey, ScopeLock> trees;
     std::map<ScopeKey, ScopeLock> scopes;
+
+    void ask(const ScopeLock& lock) {
+      std::map<ScopeKey, ScopeLock>& pass = lock.scope().kind() == ScopeKind::tree ? trees : scopes;
+      const auto [asked, first] = pass.emplace(lock.scope(), lock);
+      if (!first && asked->second.mode() < lock.mode()) asked->second = lock;
+    }
   };
 
-  // A target answers as the caller's intent in it would (§6.4), the first in key order; an absent tree waits for step 14,
-  // as one hidden from an inverse's caller does. Of the evidence only what the caller may write is held still. An overlay
-  // there has its tree guarded only where the pass asks for that tree too, which nothing else would lock first.
+  // A tree an inverse's evidence names as created, which its caller may write, is held as its death would hold it, so
+  // no write reaches its owner's overlay of it from then on. A target answers as the caller's intent in it would (§6.4),
+  // the first in key order, and an overlay there has its tree guarded; an absent tree waits for step 14, as one hidden
+  // from an inverse's caller does. Of the evidence only what the caller may write is held still.
   EffectLocks checkEffectAccess(const std::set<ScopeKey>& targets, const std::set<ScopeKey>& evidence) const {
     EffectLocks locks;
+    for (const ScopeKey& key : createdTrees()) {
+      if (const Access access = known_.accessTo(key); access.write) locks.ask(ScopeLock::kill(*access.write));
+    }
     for (const ScopeKey& key : targets) {
       if (key == scope()) continue;
       if (!resolve(registry_, key.ref(), caller_.account)) throw Refusal(code::invalid);
       if (key.kind() == ScopeKind::tree && !known_.find(key) && (inverse() || !known_.hides(key))) continue;
       const Access access = known_.accessTo(key);
       if (!access.write) throw Refusal(access.refusal);
-      locks.scopes.emplace(key, ScopeLock::write(*access.write));
+      locks.ask(ScopeLock::write(*access.write));
+      if (key.kind() == ScopeKind::overlay) locks.ask(ScopeLock::guard(*access.tree));
     }
     for (const ScopeKey& key : evidence) {
       if (targets.contains(key)) continue;
-      if (const Access access = known_.accessTo(key); access.write) locks.scopes.emplace(key, ScopeLock::keep(*access.write));
-    }
-    for (const auto& [key, lock] : locks.scopes) {
-      if (key.kind() != ScopeKind::overlay) continue;
-      const ScopeKey tree = key.governingTree();
-      if (targets.contains(key) || locks.scopes.contains(tree)) locks.guards.emplace(tree, ScopeLock::guard(*known_.accessTo(key).tree));
+      if (const Access access = known_.accessTo(key); access.write) locks.ask(ScopeLock::keep(*access.write));
     }
     return locks;
   }

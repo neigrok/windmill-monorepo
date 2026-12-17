@@ -5,6 +5,7 @@
 #include "platform/domain/sync/Digest.h"
 #include "platform/domain/sync/Jcs.h"
 #include "test/platform/adapters/postgres/PgSyncWorld.h"
+#include "test/platform/adapters/postgres/SteppedServer.h"
 #include "test/platform/application/sync/SyncCorpusRunners.h"
 #include "test/testing.h"
 
@@ -13,6 +14,7 @@
 #include <chrono>
 #include <functional>
 #include <future>
+#include <iostream>
 #include <mutex>
 #include <numeric>
 #include <set>
@@ -197,6 +199,25 @@ std::size_t aliveOverlaysOf(const std::string& tree) {
   PgLease connection{*pgTestPool()};
   pqxx::work txn{*connection};
   return txn.exec("select count(*) from sync_scopes where governed_by = $1 and state = 'alive'", pqxx::params{tree})[0][0].as<std::size_t>();
+}
+
+// The deadlocks PostgreSQL has counted in the test database, once every backend has reported its own.
+int deadlocksSoFar() {
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  PgLease connection{*pgTestPool()};
+  pqxx::work txn{*connection};
+  txn.exec("select pg_stat_clear_snapshot()");
+  return txn.exec("select deadlocks from pg_stat_database where datname = current_database()")[0][0].as<int>();
+}
+
+// What one admission was answered: retry, the code that refused it, how its inverse ended, or ok.
+std::string answerOf(const AdmitOutcome& outcome) {
+  if (!std::holds_alternative<Admitted>(outcome)) return "retry";
+  const Json::Value& result = std::get<Admitted>(outcome).result;
+  if (result["s"] != "ok") return result["code"].asString();
+  const Json::Value& inverse = result["detail"]["command"]["inverse"];
+  if (inverse.isNull()) return "ok";
+  return inverse["outcomes"][0]["s"] == "applied" ? "applied" : inverse["outcomes"][0]["code"].asString();
 }
 
 }
@@ -834,6 +855,120 @@ TEST(pg_an_inverse_holds_the_evidence_its_caller_owns_alone_and_waits_for_no_tre
   CHECK_EQ(whileItCloses, "forbidden");
   CHECK_EQ(intoBobs(), "version-changed");
   CHECK(pg.failures.reports.empty());
+}
+
+// Ann's unbranch and a mark her phone writes into her overlay of the child, on two server processes, each held before
+// every statement in turn while the other runs: once with evidence of the child alone, once with evidence that she
+// created the overlay as well. The inverse holds the child as its death would before it reads or holds the overlay, as
+// the mark holds the child before it writes there, so neither loses the other's work nor waits for it in a circle: the
+// mark lands first and the inverse skips, or the child dies first and the mark is refused.
+TEST(pg_an_unbranch_racing_its_owners_mark_in_the_board_kills_the_board_before_it_or_skips_after_it_and_never_deadlocks) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::PgWorld pg;
+  test::Server laptop{pg};
+  test::Server phone{pg};
+  const auto seed = [&] {
+    Json::Value state = parseJson(R"({"epoch": "ep-1", "accounts": {"A": {"name": "Ann"}}})");
+    growTrees(state, "A", {"b_00000004", "b_00000006"}, {});
+    state["scopes"]["acct:A/overlay/b_00000006"] = scopeJson("overlay", "A", 0, {}, "tree:b_00000006");
+    pg.seed(state);
+  };
+  const Json::Value childAlone = unbranch("b_00000004", "b_00000006", "b_00000004", "b_00000006");
+  Json::Value withOverlay = childAlone;
+  withOverlay["cmd"]["args"]["evidence"]["unchangedCreatedScopes"].append(test::object({{"scope", "self/overlay/b_00000006"}, {"seq", 0}}));
+  const Json::Value mark = intentOf("self/overlay/b_00000006", R"({"t":"mark","id":"oak","f":{"done":[true,"5000:0:r_bbbbbbbbbbbb"]}})");
+  const auto marks = [&] { return answerOf(phone.admit(ReplicaOrigin{pg.account("A"), "rp_" + std::string(32, 'b'), 1, intentDigest(mark)}, mark)); };
+
+  const int deadlocks = deadlocksSoFar();
+  seed();
+  phone.steps.clear();
+  marks();
+  const std::vector<std::string> marking = phone.steps.names();
+
+  std::vector<std::string> lines;
+  for (const auto& [evidence, undo] : {std::pair{"child alone", childAlone}, std::pair{"with overlay", withOverlay}}) {
+    const auto undoes = [&] { return answerOf(laptop.admit(ServerOrigin{pg.account("A"), std::nullopt}, undo)); };
+
+    seed();
+    laptop.steps.clear();
+    undoes();
+    const std::vector<std::string> undoing = laptop.steps.names();
+
+    for (std::size_t nth = 0; nth < marking.size(); ++nth) {
+      seed();
+      const test::Passed passed = test::pass(phone, nth, marks, undoes);
+      lines.push_back(std::string(evidence) + ", mark held before " + marking[nth] + ": mark " + passed.held + ", undo " + passed.passing);
+    }
+    for (std::size_t nth = 0; nth < undoing.size(); ++nth) {
+      seed();
+      const test::Passed passed = test::pass(laptop, nth, undoes, marks);
+      lines.push_back(std::string(evidence) + ", undo held before " + undoing[nth] + ": mark " + passed.passing + ", undo " + passed.held);
+    }
+  }
+
+  std::vector<std::string> unlike;
+  for (const std::string& line : lines) {
+    if (!line.ends_with(": mark ok, undo scope-changed") && !line.ends_with(": mark scope-dead, undo applied")) unlike.push_back(line);
+  }
+  for (const std::string& line : unlike) std::cerr << "  met: " << line << "\n";
+  CHECK_EQ(unlike, std::vector<std::string>{});
+  CHECK_EQ(deadlocksSoFar(), deadlocks);
+  CHECK(laptop.failures.reports.empty());
+  CHECK(phone.failures.reports.empty());
+}
+
+// Ann unbranches her open board b_00000006 off her open b_00000004 while Bob, who reads both, calls probe.branch naming
+// the two as its argument trees, on two server processes, each held before every statement in turn while the other
+// runs. Both hold every tree they lock before any other scope and in key order, so neither waits for the other in a
+// circle: her board dies, and his call is refused whether it reads the board before or after.
+TEST(pg_an_unbranch_and_a_strangers_branch_naming_its_parent_and_child_lock_the_two_trees_in_one_order) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::PgWorld pg;
+  test::Server anns{pg};
+  test::Server bobs{pg};
+  const auto seed = [&] {
+    Json::Value state = parseJson(R"({"epoch": "ep-1", "accounts": {"A": {"name": "Ann"}, "B": {"name": "Bob"}}})");
+    growTrees(state, "A", {"b_00000004", "b_00000006"}, {"b_00000004", "b_00000006"});
+    pg.seed(state);
+  };
+  const Json::Value undo = unbranch("b_00000004", "b_00000006", "b_00000004", "b_00000006");
+  const Json::Value branch = parseJson(R"({"scope":"self/probe","cmd":{"name":"probe.branch","args":{"parent":"b_00000004","child":"b_00000006","title":"Copy"}}})");
+  const auto undoes = [&] { return answerOf(anns.admit(ServerOrigin{pg.account("A"), std::nullopt}, undo)); };
+  const auto branches = [&] { return answerOf(bobs.admit(ServerOrigin{pg.account("B"), std::nullopt}, branch)); };
+
+  const int deadlocks = deadlocksSoFar();
+  seed();
+  anns.steps.clear();
+  undoes();
+  const std::vector<std::string> undoing = anns.steps.names();
+  seed();
+  bobs.steps.clear();
+  branches();
+  const std::vector<std::string> branching = bobs.steps.names();
+
+  std::vector<std::string> lines;
+  for (std::size_t nth = 0; nth < undoing.size(); ++nth) {
+    seed();
+    const test::Passed passed = test::pass(anns, nth, undoes, branches);
+    lines.push_back("undo held before " + undoing[nth] + ": undo " + passed.held + ", branch " + passed.passing);
+  }
+  for (std::size_t nth = 0; nth < branching.size(); ++nth) {
+    seed();
+    const test::Passed passed = test::pass(bobs, nth, branches, undoes);
+    lines.push_back("branch held before " + branching[nth] + ": undo " + passed.passing + ", branch " + passed.held);
+  }
+
+  std::vector<std::string> unlike;
+  for (const std::string& line : lines) {
+    if (!line.ends_with(": undo applied, branch forbidden")) unlike.push_back(line);
+  }
+  for (const std::string& line : unlike) std::cerr << "  met: " << line << "\n";
+  CHECK(undoing == std::vector<std::string>({"lockScope", "scopes", "lockScope", "lockScope", "rows", "rows", "scopes", "rows", "saveScope", "apply",
+                                             "scopes", "killTrees", "commit"}));
+  CHECK_EQ(unlike, std::vector<std::string>{});
+  CHECK_EQ(deadlocksSoFar(), deadlocks);
+  CHECK(anns.failures.reports.empty());
+  CHECK(bobs.failures.reports.empty());
 }
 
 // Ann's other device writes into a tree of hers that her inverse says it created. The inverse read the tree before that

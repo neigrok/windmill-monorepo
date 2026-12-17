@@ -8,9 +8,11 @@
 #include "platform/infra/SyncProducts.h"
 #include "test/platform/Fakes.h"
 #include "test/platform/adapters/postgres/PgSyncWorld.h"
+#include "test/platform/adapters/postgres/SteppedServer.h"
 #include "test/testing.h"
 
 #include <algorithm>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -236,4 +238,111 @@ TEST(a_coach_conversation_reaches_every_replica_of_its_account_and_no_other_and_
   Json::Value left(Json::arrayValue);
   for (const Json::Value& row : after["rows"]["acct:A/roadmap"]) left.append(row["t"].asString() + " " + row["life"][0].asString());
   CHECK_EQ(jcs(left), jcs(parseJson(R"(["tree dead"])")));
+}
+
+namespace {
+
+// John's roadmap t_0000000000000001 with its step `basics`, as the gesture that created it left it, and no mark yet.
+Json::Value johnsNewRoadmap() {
+  return parseJson(R"({"epoch": "ep-1", "clock": {"ms": 3000, "counter": 0}, "accounts": {"John": {"name": "John Doe"}},
+      "scopes": {
+        "acct:John/roadmap": {"kind": "product", "owner": "John", "state": "alive", "seq": 1, "counters": {},
+                              "digest": "0000000000000000000000000000000000000000000000000000000000000000"},
+        "tree:t_0000000000000001": {"kind": "tree", "owner": "John", "state": "alive", "seq": 1, "counters": {"node": 1},
+                                    "governedBy": "acct:John/roadmap#tree#t_0000000000000001",
+                                    "digest": "0000000000000000000000000000000000000000000000000000000000000000"}},
+      "rows": {
+        "acct:John/roadmap": [{"t": "tree", "id": "t_0000000000000001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"],
+                               "born": "1000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 100, "ru": 100}],
+        "tree:t_0000000000000001": [{"t": "node", "id": "basics", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+                                     "f": {"label": ["Basics", "1000:0:r_aaaaaaaaaaaa"], "ord": ["a0", "1000:0:r_aaaaaaaaaaaa"]},
+                                     "seq": 1, "rc": 100, "ru": 100}]}})");
+}
+
+// `ok`, or an inverse's outcome: `applied` or the code it skipped for; otherwise what refused the intent, or `retry`.
+std::string undoneAs(const AdmitOutcome& outcome) {
+  if (std::holds_alternative<Retry>(outcome)) return "retry";
+  if (std::holds_alternative<OutOfTurn>(outcome)) return "out of turn";
+  const Json::Value& result = std::get<Admitted>(outcome).result;
+  if (result["s"] != "ok") return result["code"].asString();
+  const Json::Value& inverse = result["detail"]["command"]["inverse"];
+  if (inverse.isNull()) return "ok";
+  const Json::Value& undone = inverse["outcomes"][0];
+  return undone["s"] == "applied" ? "applied" : undone["code"].asString();
+}
+
+}
+
+// John's laptop undoes the roadmap's creation while his phone marks its step, on two server processes, each held
+// before every statement in turn while the other runs. The Undo holds the tree as its death would before it reads his
+// overlay of it, and a mark holds the tree shared, so either the mark lands first and the Undo skips `scope-changed`, or
+// the tree dies first and the mark is refused `scope-dead`: no mark is acknowledged and then lost.
+TEST(an_undo_of_a_roadmaps_creation_and_its_owners_mark_on_two_processes_never_lose_the_mark) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::PgWorld world(test::WorldProduct::roadmap);
+  test::Server laptop{world};
+  test::Server phone{world};
+  const UserId john = world.account("John");
+  const Json::Value undo = parseJson(R"({"scope": "self/roadmap", "cmd": {"name": "roadmap.undoCreateRoadmap", "args": {
+      "input": {"tree": "t_0000000000000001"},
+      "evidence": {"expectedEpoch": "ep-1", "ownedFields": [],
+                   "unchangedCreatedRecords": [{"record": {"scope": "self/roadmap", "t": "tree", "id": "t_0000000000000001"}, "rowSeq": 1,
+                                                "footprint": [{"slot": {"kind": "born"}, "version": {"kind": "stamp", "stamp": "1000:0:r_aaaaaaaaaaaa"}},
+                                                              {"slot": {"kind": "life"}, "version": {"kind": "stamp", "stamp": "1000:0:r_aaaaaaaaaaaa"}}]}],
+                   "unchangedCreatedScopes": [{"scope": "tree/t_0000000000000001", "seq": 1}]}}}})");
+  const Json::Value mark = parseJson(R"({"scope": "self/overlay/t_0000000000000001", "d": [{"t": "progress", "id": "basics",
+      "f": {"mark": [{"status": "complete", "outOfOrder": false}, "5000:0:r_bbbbbbbbbbbb"]}}]})");
+  const auto undoes = [&] {
+    const ReplicaOrigin origin{john, "rp_" + std::string(32, 'a'), 1, intentDigest(undo)};
+    return undoneAs(laptop.admit(origin, undo));
+  };
+  const auto marks = [&] {
+    const ReplicaOrigin origin{john, "rp_" + std::string(32, 'b'), 1, intentDigest(mark)};
+    return undoneAs(phone.admit(origin, mark));
+  };
+
+  world.seed(johnsNewRoadmap());
+  phone.steps.clear();
+  marks();
+  const std::vector<std::string> marking = phone.steps.names();
+
+  world.seed(johnsNewRoadmap());
+  laptop.steps.clear();
+  undoes();
+  const std::vector<std::string> undoing = laptop.steps.names();
+
+  std::vector<std::string> markHeld;
+  for (std::size_t nth = 0; nth < marking.size(); ++nth) {
+    world.seed(johnsNewRoadmap());
+    const test::Passed passed = test::pass(phone, nth, marks, undoes);
+    markHeld.push_back(marking[nth] + ": mark " + passed.held + ", undo " + passed.passing);
+  }
+
+  std::vector<std::string> undoHeld;
+  for (std::size_t nth = 0; nth < undoing.size(); ++nth) {
+    world.seed(johnsNewRoadmap());
+    const test::Passed passed = test::pass(laptop, nth, undoes, marks);
+    undoHeld.push_back(undoing[nth] + ": mark " + passed.passing + ", undo " + passed.held);
+  }
+
+  const auto lost = [](const std::vector<std::string>& lines) {
+    std::vector<std::string> unlike;
+    for (const std::string& line : lines) {
+      const bool markFirst = line.ends_with(": mark ok, undo scope-changed");
+      const bool undoFirst = line.ends_with(": mark scope-dead, undo applied");
+      if (!markFirst && !undoFirst) unlike.push_back(line);
+    }
+    for (const std::string& line : unlike) std::cerr << "  met: " << line << "\n";
+    return unlike;
+  };
+  CHECK_EQ(undoing, (std::vector<std::string>{"lockScope", "scopes", "lockScope", "rows", "rows", "scopes", "saveScope", "apply", "scopes",
+                                              "scopes", "killTrees", "commit"}));
+  CHECK_EQ(lost(markHeld), std::vector<std::string>{});
+  CHECK_EQ(lost(undoHeld), std::vector<std::string>{});
+  CHECK_EQ(markHeld.front(), marking.front() + ": mark scope-dead, undo applied");
+  CHECK_EQ(markHeld.back(), "commit: mark ok, undo scope-changed");
+  CHECK_EQ(undoHeld.front(), undoing.front() + ": mark ok, undo scope-changed");
+  CHECK_EQ(undoHeld.back(), "commit: mark scope-dead, undo applied");
+  CHECK(laptop.failures.reports.empty());
+  CHECK(phone.failures.reports.empty());
 }

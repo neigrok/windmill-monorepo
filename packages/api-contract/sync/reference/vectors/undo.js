@@ -375,24 +375,30 @@ function productInverse() {
       input: { parent: BOARD, child, title: 'Root' },
       evidence: { ownedFields: [metaTitle], unchangedCreatedRecords: [{ scope: 'self/probe', t: 'board', id: child }],
         unchangedCreatedScopes: [`tree/${child}`] } }] }] } } };
-  const run = (foreign) => {
+  const run = (...meanwhile) => {
     const session = new Session(world()).local(branch);
     session.flush();
-    if (foreign) session.elsewhere({ scope: `tree/${child}`, d: [{ t: 'tag', id: 'pine', born: st(7500, 0, OTHER), life: ['alive', st(7500, 0, OTHER)], f: { label: ['Pine', st(7500, 0, OTHER)] } }] });
+    if (meanwhile.length) session.elsewhere(...meanwhile);
     session.local(requestStep('g1'));
     session.flush();
     session.pull(['self/probe', TREE]);
     return session.local({ op: 'readInverseResult', requestId: 'g3' }, viewStep('self/probe'), viewStep(TREE));
   };
-  const undone = run(false).vector('a product inverse runs over the engine\'s evidence: the created board dies with its tree and the parent takes back its title');
+  const skipped = { kind: 'settled', requestId: 'g3', inverseActId: 'g2', changed: false, appliedCount: 0, skippedCount: 1 };
+  const undone = run().vector('a product inverse runs over the engine\'s evidence: the created board dies with its tree and the parent takes back its title');
   assert.deepEqual(undone.expect.returns.at(-3), { kind: 'settled', requestId: 'g3', inverseActId: 'g2', changed: true, appliedCount: 1, skippedCount: 0 });
   assert.ok(!undone.expect.returns.at(-2).records.some((record) => record.id === child));
   assert.equal(titleIn(undone.expect.returns.at(-1), 'meta', 'meta'), 'Root');
   const sent = undone.expect.returns.filter((value) => value?.intents).flatMap(({ intents }) => intents).find(({ cmd }) => cmd?.name === 'probe.unbranch');
   assert.deepEqual(sent.cmd.args.evidence.unchangedCreatedScopes, [{ scope: `tree/${child}`, seq: 1 }]);
-  const grown = run(true).vector('a product inverse whose created tree grew since skips whole, and nothing changes');
-  assert.deepEqual(grown.expect.returns.at(-3), { kind: 'settled', requestId: 'g3', inverseActId: 'g2', changed: false, appliedCount: 0, skippedCount: 1 });
-  return [undone, grown];
+  const marked = run({ scope: `self/overlay/${child}`, d: [{ t: 'mark', id: 'oak', f: { done: [true, st(7500, 0, OTHER)] } }] })
+    .vector('a product inverse whose caller marked the created board since skips whole, and the board lives');
+  assert.deepEqual(marked.expect.returns.at(-3), skipped);
+  assert.ok(marked.expect.returns.at(-2).records.some((record) => record.id === child));
+  const grown = run({ scope: `tree/${child}`, d: [{ t: 'tag', id: 'pine', born: st(7500, 0, OTHER), life: ['alive', st(7500, 0, OTHER)], f: { label: ['Pine', st(7500, 0, OTHER)] } }] })
+    .vector('a product inverse whose created tree grew since skips whole, and nothing changes');
+  assert.deepEqual(grown.expect.returns.at(-3), skipped);
+  return [undone, marked, grown];
 }
 
 // An explicit replacement of the stored recipes, by source ordinal, as a product's Redo supplies them.

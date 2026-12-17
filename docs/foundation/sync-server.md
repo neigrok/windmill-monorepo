@@ -823,7 +823,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | the origin scope mutex, in-process; the overlay's tree `FOR KEY SHARE`; the scope and the argument trees in one ascending pass, each in its own mode (§7.2); what the builder reads under them |
 | 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
 | 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
-| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; the targets ascending, overlays' trees `FOR KEY SHARE` first and the caller's own evidence scopes `FOR SHARE` with them; the evidence's rows, then the target rows |
+| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; every tree first, ascending, each in its one mode (§7.2), then the other scopes, ascending; the evidence's rows, then the target rows |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |
@@ -888,8 +888,10 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    - step 3.5's pass;
    - the rows;
    - the global ids the scope does not hold, ascending;
-   - the governing ids of step 8's absent target trees, then its targets in ascending order, overlays' trees
-     first, and with them the scopes of an inverse's evidence that its caller may write `FOR SHARE`;
+   - the governing ids of step 8's absent target trees, then every tree it locks first, ascending, each in its
+     one mode: a target overlay's tree `FOR KEY SHARE`, a target `FOR NO KEY UPDATE`, a tree of an inverse's
+     evidence that its caller may write `FOR SHARE` and one it may kill `FOR UPDATE`, the strongest where a
+     tree has several uses; then its other scopes, ascending, in the same modes;
    - lifecycle scopes, tree first.
 
 Step 3.5's single ascending pass takes each row in its own mode: the scope row `FOR NO KEY UPDATE`, an
@@ -907,7 +909,7 @@ sync.lock_scopes(keys text[], kinds text[], owners text[], trees text[], governo
 It walks the keys in byte order. A key whose columns are null is only locked; one whose columns are
 set is a head to create, inserted `on conflict do nothing` first. It returns each head as it locks it,
 with `inserted` read from that insert's own `found`: the store says which scopes this pass created.
-Step 8's target pass is the same function.
+Step 8's two passes, its trees' and the rest's, are the same function.
 
 A key's stripe comes from the `KeyHash` the `Gates` are built with. A service gives `RandomKeyHash`, seeded
 per process, since an attacker may choose the keys. A test gives each key its own number, so that no

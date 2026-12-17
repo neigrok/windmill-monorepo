@@ -16,7 +16,7 @@
     {"operation": "admit a command", "statements": 16, "file": "admit/commands.json", "entry": "probe.start creates the run with a receipt and a write map"},
     {"operation": "admit a command into another scope", "statements": 28, "file": "admit/commands.json", "entry": "probe.copy creates the board, and writes the source title, tags and links into the new tree at its own seq"},
     {"operation": "admit a restore", "statements": 10, "file": "admit/restore.json", "entry": "a field holding its expected version takes back its earlier value under a fresh server stamp"},
-    {"operation": "admit an inverse", "statements": 14, "file": "admit/restore.json", "entry": "an unbranch whose evidence holds kills the created board and its tree and takes back the parent title"},
+    {"operation": "admit an inverse", "statements": 15, "file": "admit/restore.json", "entry": "an unbranch whose evidence holds kills the created board and its tree and takes back the parent title"},
     {"operation": "refuse a shape", "statements": 5, "file": "admit/shape.json", "entry": "an unregistered type is invalid"},
     {"operation": "refuse under locks", "statements": 10, "file": "admit/identity.json", "entry": "update of dead with equal born is record-dead"}
   ],
@@ -37,7 +37,7 @@
     {"file": "admit/record-bound.json", "statements": 100},
     {"file": "admit/references.json", "statements": 175},
     {"file": "admit/requests.json", "statements": 422},
-    {"file": "admit/restore.json", "statements": 646},
+    {"file": "admit/restore.json", "statements": 679},
     {"file": "admit/scoped-receipts.json", "statements": 237},
     {"file": "admit/serial.json", "statements": 134},
     {"file": "admit/server-stamps.json", "statements": 70},

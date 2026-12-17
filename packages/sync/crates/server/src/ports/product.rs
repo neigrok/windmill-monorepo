@@ -123,7 +123,8 @@ pub trait Locked<T>: Send + Sized {
     // The intent's own scope, which step 3.7 cleared.
     fn own_scope(&self) -> ReadScope<Self>;
 
-    // The intent's own scope or one step 8 declared and cleared; a scope never declared is a fault.
+    // The intent's own scope or one step 8 declared and cleared, an inverse's evidence's among them; a scope never
+    // declared is a fault.
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
 
     // A tree the intent names, if the caller may read it: `not-found` alike for one private to another,

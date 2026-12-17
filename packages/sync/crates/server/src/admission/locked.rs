@@ -50,7 +50,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
     }
 
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault> {
-        if scope == self.working.intent().scope() || self.targets.scopes().contains(scope) {
+        if scope == self.working.intent().scope() || self.targets.declares(scope) {
             return Ok(ReadScope::new(scope.clone()));
         }
 
