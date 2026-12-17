@@ -257,7 +257,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     the caller's overlay of each such tree, so the step holds it after the tree, and an inverse reads its head
     through `Locked::declared`.
     `gates` holds the owner gates in stripes, each account's by the `KeyHash` it is given, `RandomKeyHash` in a
-    service; no scope has a gate of its own.
+    service; no scope has a gate of its own. `Attempts` is step 15's reruns, an admission's or an erasure's
+    death of a tree: the owners each one learned, held from the next one's start, and their bound.
     `scoped_receipt` builds the receipt of a `scopedEffects` command from the rows as locked and as
     applied and holds it to its two bounds. `bounds` is the admission's four byte bounds, which a test
     can only shrink (`Engine::with_bounds`).
@@ -335,7 +336,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     tree and every overlay of it that die with it; `deaths` their frames, overlays first; and
     `ClosedAccount::purge` one scope's batch, a tree with every overlay of it, each `PurgeEnd::Goes`, which
     only the closed account's proof makes. `actions::erase_account` runs the three acts over it, each tree in
-    a transaction of its own, and `actions::put_account` names an account.
+    a transaction of its own, act 2's under the gates of the owners whose overlays die, and
+    `actions::put_account` names an account.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
@@ -557,8 +559,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep
   against a push, a replay, a restore, a pull and another sweeper, and cuts one at every store call;
   `sweep_failures` fails one kind at a time. `erasures` runs two erasures against an account's first push,
-  call and its resumption, pull, another's overlay write and claim of its global id, and a sweep, and cuts
-  one at every store call; the corpus test `erasures` holds what is left on both stores, what is listed once
+  call and its resumption, pull, another's overlay write and claim of its global id, and a sweep, cuts
+  one at every store call, and holds an overlay owner's publication, and then her wait for the tree row, as
+  the erasure's second act meets her gate; the corpus test `erasures` holds what is left on both stores, what is listed once
   the account is closed, and breaks each statement of an erasure. The corpus test `sweeps` holds each horizon and the batch's bound
   on both stores, and breaks each statement of a turn. `imports` fills a store with random admissions, exports
   it through `ImportWriter`, imports it beside, and compares the two, columns, pages and answers to more

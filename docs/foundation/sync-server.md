@@ -640,10 +640,10 @@ pub trait Store: Send + Sync + 'static {
   stored stamp, whatever the wall clock says.
 - `Entropy` gives random bytes for an epoch and for any id the server mints at random, such as the
   gesture of a call without a request (§9.1). The engine holds it beside its clock.
-- `Publisher` takes the `Frame`s one admission committed (§8.3): a `Change` of a scope with the rows it
-  inlines, the `Birth` of a tree created without a row of its own, and the `Death` of a scope, each with
-  the scope's head. The in-process live hub implements it. It is the boundary engine.md §6.1 step 3.1
-  names `ChangeFeed`, and a later multi-process relay plugs in there.
+- `Publisher` takes the `Frame`s one admission, or one act of an erasure, committed (§8.3): a `Change` of a
+  scope with the rows it inlines, the `Birth` of a tree created without a row of its own, and the `Death` of
+  a scope, each with the scope's head. The in-process live hub implements it. It is the boundary engine.md
+  §6.1 step 3.1 names `ChangeFeed`, and a later multi-process relay plugs in there.
 
 ### §6.3 Principal
 
@@ -934,14 +934,15 @@ each account its own number, so that no collision decides its outcome.
 Stripes keep the gates' memory constant whatever the number of accounts. A collision only serializes
 two admissions that could have run side by side. The origin scope, an overlay and every target are the
 caller's own (§6.1 steps 3.7 and 8), so the owner gate keeps the frames of every scope one admission
-touches in seq order. Step 15's deaths alone reach other accounts' overlays, and a death frame leaves
-after every frame those owners committed first because the admission holds their gates too. Step 15 only
-tries them, without waiting. When one is held, the attempt rolls back and awaits the rollback, so every
-row lock it took is free, drops every gate, waits for that gate holding nothing, releases it, and reruns,
-taking the owners it learned at step 3.1. So a death and every call of an owner whose overlay dies by it
-wait for each other. Past `ADMISSION_ATTEMPTS` it answers transient, naming the owner each attempt met.
-A gate is waited for only in step 3.1's ascending pass or alone, with nothing held, and never while a
-row lock is held, so the gates close no cycle.
+touches in seq order. Step 15's deaths and an erasure's second act (§9.4) alone reach other accounts'
+overlays, and a death frame leaves after every frame those owners committed first because each holds their
+gates too. Each only tries them, without waiting, once the dying scopes are locked (`Held::try_owners`).
+When one is held, the attempt rolls back and awaits the rollback, so every row lock it took is free, drops
+every gate, waits for that gate holding nothing, releases it, and reruns, taking the owners it learned in
+one ascending pass (`Attempts`). So a death and every call of an owner whose overlay dies by it wait for
+each other. Past `ADMISSION_ATTEMPTS` it answers transient, naming the owner each attempt met. A gate is
+waited for only in an ascending pass or alone, with nothing held, and never while a row lock is held, so
+the gates close no cycle.
 
 **How long a statement may take.** `LOCK_TIMEOUT_MS` bounds a statement's wait for one holder, and a statement
 may wait for one after another: a death would wait for as long as overlay calls on its tree overlap, holding
@@ -1515,7 +1516,7 @@ operations keep that copy, both called through the product service's internal do
 - **`Engine::erase_account(id)`** removes everything of the account for good, and nothing of anyone else's
   (engine.md G2). It is idempotent: an erased or unknown account answers as erased, with nothing removed.
   It runs as three acts, each tree and scope in a transaction of its own, so none holds more than one
-  tree and its overlays, and no act waits for a tree while it holds anything else:
+  tree and its overlays; no act waits for a tree while it holds another, or for a gate while it holds a row:
   1. **Close.** Under the account's gate (§7.2), a maintenance transaction takes the account's key whole,
      then locks its replicas, then its requests, each in the sweep's key order, before any scope: a push
      holds its replica and a call its request, and each then takes its scopes. It deletes them, the
@@ -1525,7 +1526,10 @@ operations keep that copy, both called through the product service's internal do
      after it. Then `Frame::Erased` closes the account's sockets (§8.2).
   2. **Kill.** Each tree of the account that is alive dies with every overlay of it, whoever's, one tree a
      transaction (`lock_with_overlays`), and its deaths are published as it commits: every other reader
-     hears `not-found`.
+     hears `not-found`. A tree dies under the account's gate and those of the owners whose overlays die,
+     trying theirs as step 15 does (§7.2): one held, it rolls back, waits for it holding nothing and goes
+     again, so the deaths leave after every change those owners committed first. Past
+     `ADMISSION_ATTEMPTS` the act is transient, and the platform calls again.
   3. **Purge.** Each tree, then each other scope the account owns, goes with its head, its rows, spent ids,
      serials and revisions, a tree with every overlay of it, one a transaction, the product's
      `scopes_purged` beside it. A tree's deaths are published again before its rows go, for one whose

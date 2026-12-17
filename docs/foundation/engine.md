@@ -1216,9 +1216,9 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       holding nothing, releases it, and reruns the admission with the owners it learned. Those only
       grow, and the attempts are bounded; past the bound the intent is transient (§6.6).
       No scope has a lock of its own in the process. An admission writes rows only in its caller's scopes
-      (3.7, step 8), under her gate, so her changes of a scope leave in seq order. A death of another
-      owner's overlay (step 15) is ordered against that owner's writes by their row locks, and it ends
-      every subscription to that overlay (§6.8), so no frame of the overlay reaches anyone after it.
+      (3.7, step 8), under her gate, and a death of another owner's overlay holds that owner's gate too:
+      step 15's as above, and an erasure's alike (G2). So every frame of a scope leaves in seq order, and
+      its death after every change of it that committed first.
       This contract has one active admitting process; `ChangeFeed` is the boundary for a future
       multi-process relay.
    2. `BEGIN`; `SET LOCAL lock_timeout`.
@@ -1338,7 +1338,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
     - A governing death marks `tree:<id>` and every `acct:*/overlay/<id>` dead, with `dead_at`.
     - An overlay row stores `governed_by = tree:<id>`. An intent's deaths lock their scope rows in one order,
       whatever order its deltas and the deaths the rules append name them in: every dying `tree:<id>` in
-      ascending key order, then every overlay of all of them in ascending key order, then the kills.
+      ascending key order, then every overlay of all of them in ascending key order; then the gate of each
+      other owner of a dying overlay is tried (3.1), then the kills.
     - No death depends on another: each marks only its tree and the overlays that name it, and a tree's
       `governed_by` names its governing record, never another tree.
 16. **Result.** `ok {seq: scope.seq, write?, detail?}`. A command's result always carries `write`,
@@ -1674,7 +1675,8 @@ change the pull: whatever it answers, the scope's page is read after it, from a 
 
 At step 17, after the commit and before the owner gates are released, the server publishes
 `{op: change, scope, epoch, seq, digest, rows}` at once, with no debounce, to every socket
-subscribed to the scope that still holds read access. Frames of one scope so leave in seq order.
+subscribed to the scope that still holds read access; an erasure publishes each tree's deaths so too (G2).
+Frames of one scope so leave in seq order.
 `digest` is the scope digest committed with `seq`.
 - One intent's origin frame comes first, then the other changed scopes in key order. Its lifecycle
   death frames follow; a terminal `gone` can never be followed by a valid live frame for that scope.
@@ -1722,6 +1724,9 @@ MUST be keyed by `(scope, seq)` and MUST NOT answer an admission.
   account's erasure, locks the scope's row in the transaction that frees its ids, so it waits for every
   admission that writes there (§4.2). An erased account is written no more: a push, a call, a bind or a
   `beforePull` of it that comes late, however long it waited, finds the erasure and writes nothing.
+  Before its scopes go, each alive tree of the account dies with every overlay of it, a tree a transaction,
+  under the gates of the account and of each other owner whose overlay dies, taken as step 15 takes them
+  (§6.1 step 3.1), with its bound and its transient answer.
 - **G3.** `sync_results` rows are deleted at `ackThrough` (§6.2). A replica unseen for `REPLICA_GC`
   is deleted with its results.
 - **G4.** `sync_requests` rows whose `started_at` is older than `REQUEST_RETENTION` are deleted.
