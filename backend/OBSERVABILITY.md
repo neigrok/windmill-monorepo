@@ -109,8 +109,8 @@ and SIGTRAP use a signal-safe path over the committed queue slots and preopened 
 the signal. Fatal delivery may leave a partial primary record; the emergency record carries the same
 request id. Queue overflow cannot recover an unqueued record and reports its count. If the emergency
 file cannot be opened, recoverable output and Sentry still receive shutdown counts; a fatal signal
-cannot send a network report. Admission keeps ordered feed publication inside the scope mutex and
-emits publication/digest completions after releasing the transaction and mutex.
+cannot send a network report. Admission keeps ordered feed publication inside the owner gate and
+emits publication/digest completions after releasing the transaction and gate.
 
 No completion or Issue contains request/response bodies, names, journal text, training notes,
 questions/answers, email addresses, cookies, tokens, raw exception messages, digest values, cursors,

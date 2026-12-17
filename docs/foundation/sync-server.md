@@ -539,8 +539,11 @@ pub trait Store: Send + Sync + 'static {
     Under `RevisionsKept::Latest(n)`, which every binding chooses, the batch prunes a field's history
     to its latest n in the commit; no admission loads a history.
   - **No lock before access.** A `ScopeLocks` entry is made of a `Writable`, a scope its caller may write, or
-    a `Readable`, a tree he reads, which only `Reader`, the one access rule, makes; the scope mutex asks for a
-    `Writable` too. So a lock on a scope nobody judged does not compile (engine.md §6.1 step 3).
+    a `Readable`, a tree he reads, which only `Reader`, the one access rule, makes. So a lock on a scope nobody
+    judged does not compile (engine.md §6.1 step 3). Two maintenances answer nobody and lock what nobody
+    judged: a sweep, through `ScopeLocks::purge`, `pub(crate)`, which only G5 asks for a dead scope (§9.3),
+    and an erasure, through `scopes.lock_with_overlays(&ScopeKey)`, a scope of the erased account with every
+    overlay of it.
     `scopes.find(&[ScopeKey])` reads the heads they are judged on and waits for nothing.
   - **Insert, then lock.** Two writes happen ahead of the commit, because a row must exist before it
     can be locked. `scopes.lock(&ScopeLocks)` takes a lock pass in ascending key order, each scope in
@@ -821,7 +824,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.1 | owner gates, the caller's and those an earlier attempt learned (§7.2) | in-process |
 | 3.2–3.3, 4 | the sender's row: a replica's next `n`, or `CallPart::claim` (§9.1) | `BEGIN`; the replica row, or the request lock and its row |
 | 3.4 | `Clearance`: the access engine.md §6.1 step 3.7 asks, and the locks it lets the intent ask for | the heads of the intent's scope and of the trees it names, unlocked; none for a product scope that names no tree |
-| 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | the origin scope mutex, in-process; in the one order (§7.2), the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`; no argument tree; what the builder reads under them |
+| 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | in the one order (§7.2), the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`; no argument tree; what the builder reads under them |
 | 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
 | 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
 | 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
@@ -891,11 +894,10 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    with `LOCK_TIMEOUT_MS` in one ascending pass: the calling account's, and every owner an earlier
    attempt learned at step 15. The caller is known before any read, and every scope an admission
    writes is the caller's own, so keying by the caller is keying by the owner of everything it touches.
+   The gates stay held through commit and publication, and they are the only lock an admission waits for
+   in the process: no scope has one of its own.
 2. **The sender's row:** the replica's, or the request's advisory lock.
-3. **The origin scope mutex.** A second striped set of 4 096, keyed by the hash of the scope key, also
-   taken with `LOCK_TIMEOUT_MS`, once step 3.4's read let the caller write the scope. The gates and the
-   mutex stay held through commit and publication.
-4. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
+3. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
    ascending, each once in its one mode, then the other scopes, ascending. `ScopePasses { trees, scopes }`
    is that order, and step 3.5's, step 8's and a death's all take it:
    - step 3.5's: the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`;
@@ -925,22 +927,21 @@ set is a head to create, inserted `on conflict do nothing` first. It returns eac
 with `inserted` read from that insert's own `found`: the store says which scopes this pass created.
 Each pass, step 3.5's two and step 8's two, is the same function.
 
-A key's stripe comes from the `KeyHash` the `Gates` are built with. A service gives `RandomKeyHash`, seeded
-per process, since an attacker may choose the keys. A test gives each key its own number, so that no
-collision decides its outcome.
+An account's stripe comes from the `KeyHash` the `Gates` are built with. A service gives `RandomKeyHash`,
+seeded per process, so nobody can steer two accounts onto one stripe, whoever mints their ids. A test gives
+each account its own number, so that no collision decides its outcome.
 
 Stripes keep the gates' memory constant whatever the number of accounts. A collision only serializes
 two admissions that could have run side by side. The origin scope, an overlay and every target are the
 caller's own (§6.1 steps 3.7 and 8), so the owner gate keeps the frames of every scope one admission
-touches in seq order; the scope mutex alone would order only the origin's. Step 15's deaths alone reach
-other accounts' overlays, and a death frame leaves after every frame those owners committed first because
-the admission holds their gates too. Step 15 only tries them, without waiting. When one is held, the
-attempt rolls back and awaits the rollback, so every row lock it took is free, drops every gate and the
-scope mutex, waits for that gate holding nothing, releases it, and reruns, taking the owners it learned
-at step 3.1. So a death and every call of an owner whose overlay dies by it wait for each other. Past
-`ADMISSION_ATTEMPTS` it answers transient, naming the owner each attempt met.
+touches in seq order. Step 15's deaths alone reach other accounts' overlays, and a death frame leaves
+after every frame those owners committed first because the admission holds their gates too. Step 15 only
+tries them, without waiting. When one is held, the attempt rolls back and awaits the rollback, so every
+row lock it took is free, drops every gate, waits for that gate holding nothing, releases it, and reruns,
+taking the owners it learned at step 3.1. So a death and every call of an owner whose overlay dies by it
+wait for each other. Past `ADMISSION_ATTEMPTS` it answers transient, naming the owner each attempt met.
 A gate is waited for only in step 3.1's ascending pass or alone, with nothing held, and never while a
-mutex or a row lock is held, so the gates close no cycle.
+row lock is held, so the gates close no cycle.
 
 **How long a statement may take.** `LOCK_TIMEOUT_MS` bounds a statement's wait for one holder, and a statement
 may wait for one after another: a death would wait for as long as overlay calls on its tree overlap, holding
@@ -949,11 +950,10 @@ that of every read, as the C++ server does on every connection. A sweep's claim 
 `SWEEP_TIMEOUT` instead (§9.3).
 
 **What a service must configure.** The pool's size, `max_connections`, no smaller than the admissions it runs at
-once: nothing in the library notices a smaller one. An admission waits for the scope mutex with its connection
-in hand, and the mutex's holder, once refused or faulted, asks the pool for another to store its answer. With
-fewer connections the waiters can hold them all: the holder then waits until they give up, and each of them ends
-transient after `LOCK_TIMEOUT_MS`. `sync_http` runs at most as many admissions at once as it has engine threads,
-so its service sizes the pool by that number.
+once: nothing in the library notices a smaller one. An admission asks the pool for a connection only once its
+gates are held, so none that waits at a gate holds one. With fewer connections the others wait for the pool,
+and past its timeout answer transient (`TransientCause::Pool`). `sync_http` runs at most as many admissions at
+once as it has engine threads, so its service sizes the pool by that number.
 
 This is one admitting process, as engine.md §6.1 step 3.1 contracts. The in-process gates make it fast,
 and the PostgreSQL locks make it correct. No other process writes rows while the service runs (S-3),
@@ -1237,7 +1237,7 @@ frame is written.
 
 ### §8.3 Publication
 
-- **When.** Publication runs at step 17, after `COMMIT` and while the owner gate and origin mutex are
+- **When.** Publication runs at step 17, after `COMMIT` and while the owner gates are
   still held, so a scope's frames leave in seq order.
 - **Encoding.** A change is written once, in full but for its `as`, and only when its scope has an
   audience. Its sockets share that text. `as` is the first member of a frame in jcs order, and each
@@ -1827,7 +1827,7 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `IMPORT_LINE_BYTES` | 8 MiB | the line is refused |
 | `TOOL_FINDINGS` | 100 | the import is read no further; the audit and the rebuild print no more, and say how many more there are |
 | `LAST_SEEN_STEP` | 1 day | a replica's next bind dates it; G3 keeps it that much longer than `REPLICA_GC` |
-| Owner gate and scope mutex stripes | 4 096 each | — |
+| Owner gate stripes | 4 096 | — |
 
 **Who can fill the doors.** Of 256 MiB, three accounts that read none of their answers leave 52 MiB to
 everyone else, and it takes a fourth to fill them. They hold it until `REQUEST_TIMEOUT` at most, and may ask

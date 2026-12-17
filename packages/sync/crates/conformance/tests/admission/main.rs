@@ -15,6 +15,7 @@ mod guarded;
 mod imports;
 #[path = "../../../postgres/tests/support/measured.rs"]
 mod measured;
+mod probe_publisher;
 mod product;
 mod publication;
 mod push_faults;
@@ -42,7 +43,6 @@ use sync_core::id::AccountId;
 use sync_core::json::Json;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::gates::MemoryKeyHash;
-use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::ServerState;
 use sync_memory::store::{MemoryStore, MemoryWrite, finished};
 use sync_postgres::migrate::migrate;
@@ -61,13 +61,14 @@ use sync_server::ports::publisher::{Frame, Publisher};
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::{ReadTransaction, Store};
 
+use crate::probe_publisher::{HeldPublication, ProbePublisher};
 use crate::watched::{Watch, WatchedStore, WatchedWrite};
 
 // The engine over a watched store seeded with a probe state: in memory, or in a PostgreSQL database.
 pub(crate) struct ProbeEngine<S, R, C, I, E, P, Rt> {
     engine: Engine<WatchedStore<S>, R, C, I, E, P, Rt>,
     wall: Arc<MemoryClock>,
-    publisher: Arc<MemoryPublisher>,
+    publisher: Arc<ProbePublisher>,
 }
 
 impl<S, R, C, I, E, P, Rt> ProbeEngine<S, R, C, I, E, P, Rt>
@@ -89,7 +90,7 @@ where
         runtime: Rt,
     ) -> Result<Self, BindingError> {
         let wall = Arc::new(MemoryClock::new(now));
-        let publisher = Arc::new(MemoryPublisher::new());
+        let publisher = Arc::new(ProbePublisher::new());
         let engine = Engine::new(
             store,
             binding,
@@ -134,6 +135,10 @@ where
 
     pub(crate) fn frames(&self) -> Vec<Frame> {
         self.publisher.frames()
+    }
+
+    pub(crate) fn hold_next_publication(&self) -> Arc<HeldPublication> {
+        self.publisher.hold_next()
     }
 }
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
 use sync_core::errors::JsonError;
-use sync_core::id::{AccountId, ReplicaId, ScopeKey, ScopeRef};
+use sync_core::id::{AccountId, ReplicaId};
 use sync_core::json::Json;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_probe::binding::ProbeBinding;
@@ -534,75 +534,6 @@ async fn over_postgres_overlay_writes_racing_the_deaths_of_their_trees_never_dea
         assert_eq!(overlays, written);
     })
     .await;
-}
-
-#[test]
-fn a_death_reaching_an_owner_whose_admission_waits_for_its_scope_mutex_lets_go_of_the_mutex_and_commits_after_it()
- {
-    let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
-    let watch = Arc::new(Watch::default());
-    let engine = Arc::new(
-        ProbeEngine::new(
-            state(),
-            EpochMs::new(1_000_000).unwrap(),
-            &watch,
-            ProbeBinding::new().unwrap().into_binding(),
-            TokioRuntime::new(),
-        )
-        .unwrap(),
-    );
-    let gates = engine.engine().gates();
-    let john = AccountId::new("John Doe").unwrap();
-    let jane = AccountId::new("Jane Doe").unwrap();
-    let server = Origin::Server { request: None };
-    let johns_product = ScopeKey::new(&ScopeRef::new("self/probe").unwrap(), Some(&john)).unwrap();
-    let sharing_johns_stripe = (0..1_000_000_u32).map(|n| format!("b_{n:08x}")).find(|tree| {
-        let key = ScopeKey::new(&ScopeRef::new(&format!("tree/{tree}")).unwrap(), None).unwrap();
-        gates.stripe(key.as_str()) == gates.stripe(johns_product.as_str())
-    });
-    let sharing_johns_stripe = sharing_johns_stripe.unwrap();
-    let started = runtime.block_on(async { Instant::now() });
-
-    let valve = Arc::new(tokio::sync::Mutex::new(()));
-    let held = runtime.block_on(Arc::clone(&valve).lock_owned());
-    watch.pause("write", Arc::clone(&valve));
-    let johns = {
-        let engine = Arc::clone(&engine);
-        let server = server.clone();
-        let death = board_death("b_00000001", "r_aaaaaaaaaaaa").unwrap();
-        runtime.spawn(async move { engine.admit(&john, &server, &death).await })
-    };
-    settle(&runtime);
-
-    let janes = {
-        let engine = Arc::clone(&engine);
-        let write = format!(
-            r#"{{"scope": "tree/{sharing_johns_stripe}", "d": [
-                {{"t": "meta", "id": "meta", "f": {{"title": ["Plan", null]}}}}]}}"#
-        );
-        let write = Json::parse(write.as_bytes()).unwrap();
-        runtime.spawn(async move { engine.admit(&jane, &server, &write).await })
-    };
-    settle(&runtime);
-    drop(held);
-
-    let answers = [johns, janes].map(|admission| runtime.block_on(admission).unwrap());
-    let elapsed = runtime.block_on(async { started.elapsed() });
-
-    let not_found = Ok(Admitted::Answered(IntentResult::Refused(Refusal::new(
-        RefusalCode::NotFound,
-    ))));
-    assert_eq!(answers, [ok(Seq::new(2).unwrap()), not_found]);
-    assert_eq!(elapsed, Duration::ZERO);
-    assert_eq!(
-        described(&engine.frames()),
-        [
-            "change acct:John Doe/probe",
-            "death acct:Jane Doe/overlay/b_00000001",
-            "death acct:Kate Roe/overlay/b_00000001",
-            "death tree:b_00000001",
-        ]
-    );
 }
 
 #[test]

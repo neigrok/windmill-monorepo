@@ -152,7 +152,7 @@ impl<'p> Reader<'p> {
 mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::declarations::registry::Registry;
-    use sync_core::id::{ScopeKey, TreeId};
+    use sync_core::id::{RecordKey, ScopeKey, TreeId};
     use sync_core::json::Json;
 
     use super::*;
@@ -261,5 +261,14 @@ mod tests {
                 ],
             ]
         );
+
+        let janes_product = ScopeKey::parse("acct:Jane Doe/probe").unwrap();
+        let board = RecordKey::governing(governor, &TreeId::new("b_00000001").unwrap()).unwrap();
+        let johns = Reader::new(Some(&john)).writable(&johns_product, None).unwrap();
+        let governed = [johns_product, janes_product]
+            .map(|scope| johns.governed_tree(&RowAddress::new(scope, board.clone())));
+        let governed_scopes = governed.map(|writable| writable.map(|found| found.scope().clone()));
+
+        assert_eq!(governed_scopes, [Some(tree), None]);
     }
 }

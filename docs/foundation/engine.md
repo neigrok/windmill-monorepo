@@ -1190,10 +1190,9 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    scopes, ascending. A tree is not locked for being named as a command's argument: step 8 reads it beside
    its head, and locks it only as a target or as evidence.
    Only a scope row or an id locked after 3.5's pass can close a cycle, which is retried as transient
-   (§6.6): step 15 never waits for an owner gate; the mutex's holder is past asking for any lock its
-   waiters hold; an overlay's hold on its tree conflicts only with a death, or with an Undo's hold on a tree
-   it may kill, as that death's; a record's row is locked only under its scope's own lock. No overlay
-   outlives its tree.
+   (§6.6): step 15 never waits for an owner gate; an overlay's hold on its tree conflicts only with a
+   death, or with an Undo's hold on a tree it may kill, as that death's; a record's row is locked only
+   under its scope's own lock. No overlay outlives its tree.
    Past the gates (3.1), a stranger holds an owner off in two ways. His overlay call holds off her death
    of the tree. And his call that claims a global id holds off her creation of the same one until it ends:
    a tree or record it creates, a tree it targets that does not exist, an absent id its command reads
@@ -1210,16 +1209,18 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    comes back with its subtree, a fork lands, or a Coach message of hers is saved. While one of her writes
    to any of those lands under each of his reads, his call answers transient (§6.6) and is sent again. A
    write of hers that changes none of them never holds him off.
-   Two scopes that share a stripe of the mutex also wait for each other, and whoever waits there holds a
-   connection.
    1. Every admission door takes, in one ascending pass, the catalog's owner admission gates of the
       caller and of every owner an earlier attempt of this admission learned at step 15, each with
       timeout `LOCK_TIMEOUT_MS`. Step 15 tries the gate of each other owner whose overlay dies without
-      waiting; when one is held, the attempt rolls back, releases every gate and the mutex, waits for
-      that gate while holding nothing, releases it, and reruns the admission with the owners it learned.
-      Those only grow, and the attempts are bounded; past the bound the intent is transient (§6.6).
-      Target scopes acquire no process mutex. This contract has one active admitting process;
-      `ChangeFeed` is the boundary for a future multi-process relay.
+      waiting; when one is held, the attempt rolls back, releases every gate, waits for that gate while
+      holding nothing, releases it, and reruns the admission with the owners it learned. Those only
+      grow, and the attempts are bounded; past the bound the intent is transient (§6.6).
+      No scope has a lock of its own in the process. An admission writes rows only in its caller's scopes
+      (3.7, step 8), under her gate, so her changes of a scope leave in seq order. A death of another
+      owner's overlay (step 15) is ordered against that owner's writes by their row locks, and it ends
+      every subscription to that overlay (§6.8), so no frame of the overlay reaches anyone after it.
+      This contract has one active admitting process; `ChangeFeed` is the boundary for a future
+      multi-process relay.
    2. `BEGIN`; `SET LOCAL lock_timeout`.
    3. A replica origin locks its `sync_replicas` row, inserting it with `last_n = 0` when absent,
       and re-checks, in this order, that the row is bound to the origin's account, else the push
@@ -1229,8 +1230,7 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       step 4 runs the lookup under it.
    4. One read that waits for nothing finds the heads of the intent's scope, its `tree:<T>` and, for
       each command argument typed `ref<t>` where `t` governs `tree`, `tree:<value>`; a product scope needs
-      none, its key names its owner. Once 3.7 is judged on them, the in-process mutex of the scope key is
-      taken, with timeout `LOCK_TIMEOUT_MS`. An argument tree the origin cannot read is an absent one to
+      none, its key names its owner. An argument tree the origin cannot read is an absent one to
       the admission's end; one he reads is read as of one moment by step 8, which locks it only as a
       target or as evidence.
    5. An overlay intent locks `tree:<T>` `FOR KEY SHARE`; its death takes `FOR UPDATE`. Its owner may
@@ -1350,7 +1350,7 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
     - Server origin with a `requestId`: store the result as the call's part `requestId#k` (§6.3).
 17. **`COMMIT`.** All scopes, product receipts and the result commit in one transaction. Publish
     the origin's frame first, other changed scopes in key order, then lifecycle deaths (§6.8), and
-    release the origin mutex and the owner gates. Any refusal or technical failure before commit
+    release the owner gates. Any refusal or technical failure before commit
     rolls back every effect and product receipt. Scope and lifecycle row locks can still deadlock in
     the database, never through a gate (3.1); Postgres deadlock, serialization and
     lock timeout failures remain transient (§6.6).
@@ -1361,7 +1361,7 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    row and re-checks it as step 3.3 does; a server origin with a `requestId` first takes its request
    lock and reads the row again as §6.3 does.
 
-The owner gates and the scope mutex are held until step R's transaction, or a fault path's (§6.6), ends.
+The owner gates are held until step R's transaction, or a fault path's (§6.6), ends.
 
 **Exceptions**, in steps 1–17 and in step R's transaction alike, are classified by §6.6.
 
@@ -1607,9 +1607,9 @@ scope's started at C.6's counts. Only step 13 changes them. The cap check reads 
 ### §6.6 Faults and poison
 
 - **Transient:** connection failure, pool exhaustion, a database out of a resource all its sessions
-  share (SQLSTATE class 53: its lock table, memory, disk or connections), a mutex or `lock_timeout` timeout,
-  a statement that only waits for locks, on ids (§4.2) or on scopes it names (§6.1), past
-  `statement_timeout`, serialization failure, deadlock, contention past `ADMISSION_ATTEMPTS`
+  share (SQLSTATE class 53: its lock table, memory, disk or connections), an owner gate's or
+  `lock_timeout` timeout, a statement that only waits for locks, on ids (§4.2) or on scopes it names
+  (§6.1), past `statement_timeout`, serialization failure, deadlock, contention past `ADMISSION_ATTEMPTS`
   (§6.1 step 3.1), scopes a build, an inverse's evidence or a command read beside their heads that moved
   under each of its bounded reads (§6.1 step 8, §6.3), or shutdown.
   Roll back, record nothing, stop the request, and return the results so far with
@@ -1672,7 +1672,7 @@ change the pull: whatever it answers, the scope's page is read after it, from a 
 
 ### §6.8 Live push
 
-At step 17, after the commit and before the owner gate and origin scope mutex are released, the server publishes
+At step 17, after the commit and before the owner gates are released, the server publishes
 `{op: change, scope, epoch, seq, digest, rows}` at once, with no debounce, to every socket
 subscribed to the scope that still holds read access. Frames of one scope so leave in seq order.
 `digest` is the scope digest committed with `seq`.

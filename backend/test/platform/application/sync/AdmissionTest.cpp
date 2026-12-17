@@ -288,7 +288,7 @@ Json::Value answeredOnly(const Json::Value& seeded, const Json::Value& intent, c
 
 }
 
-TEST(admission_doors_share_the_scope_mutex_until_commit_publication_finishes) {
+TEST(admission_doors_share_the_owner_gate_until_commit_publication_finishes) {
   test::FakeWorld world;
   struct HeldPublication final : ChangeFeed {
     std::promise<void> committed;
@@ -494,7 +494,7 @@ TEST(an_inverse_locks_the_tree_it_writes_before_the_overlay_of_it_its_evidence_n
   CHECK(world.failures.reports.empty());
 }
 
-TEST(admission_releases_the_scope_mutex_before_publication_completion_reaches_a_blocking_sink) {
+TEST(admission_releases_the_owner_gate_before_publication_completion_reaches_a_blocking_sink) {
   test::FakeWorld world;
   Limits limits;
   limits.lockTimeoutMs = 5;

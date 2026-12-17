@@ -256,8 +256,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Update`, as its death would hold it; then the other scopes. The `Evidence`'s scopes take in
     the caller's overlay of each such tree, so the step holds it after the tree, and an inverse reads its head
     through `Locked::declared`.
-    `gates` holds the owner gates and the scope mutexes in stripes, each key's by the `KeyHash` it is given,
-    `RandomKeyHash` in a service.
+    `gates` holds the owner gates in stripes, each account's by the `KeyHash` it is given, `RandomKeyHash` in a
+    service; no scope has a gate of its own.
     `scoped_receipt` builds the receipt of a `scopedEffects` command from the rows as locked and as
     applied and holds it to its two bounds. `bounds` is the admission's four byte bounds, which a test
     can only shrink (`Engine::with_bounds`).
@@ -274,8 +274,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `access`: the one access rule. `Reader`, for any principal, anonymous included, and the `Access` it
     answers: readable, `gone` to a dead tree's owner, or `not-found`. A pull answers an `Access` as a
     page kind, and admission through `Access::admitted` as a `Refusal` (`scope-dead`, `not-found`). It alone
-    makes `Readable`, a tree the reader reads, and `Writable`, a scope he may write, and a `ScopeLocks` entry is
-    made of nothing else, so no scope is locked before it is judged.
+    makes `Readable`, a tree the reader reads, and `Writable`, a scope he may write, and outside this crate a
+    `ScopeLocks` entry is made of nothing else, so no admission locks a scope before it is judged. Two
+    maintenances lock with nobody to judge: a sweep's `ScopeLocks::purge`, `pub(crate)`, a dead scope, and an
+    erasure's `ScopeRepository::lock_with_overlays`, a scope of the erased account with every overlay of it.
   - `pages`: engine.md §6.7's decisions, pure: `PullRequest` (the body's shape and count), `Target`
     (the scope a reference names, the heads it loads and what its reader reads, for a pull and a live
     `sub` alike), `Resume` (a cursor
@@ -357,8 +359,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   and its lock passes' inserts stay its own, overlays indexed by tree as the store's are; a commit copies a table only while an open snapshot
   still shares it, and the first of two overlapping writers wins, the other failing transient
   (`Serialization`); a transaction that wrote nothing commits without moving the store on. The
-  store names its registry and reads no row by it. `gates` holds `MemoryKeyHash`, which gives each key its
-  own number, so no two owners of a test share a stripe. `state` is the codec with the corpus's server
+  store names its registry and reads no row by it. `gates` holds `MemoryKeyHash`, which gives each owner
+  its own number, so no two owners of a test share a stripe. `state` is the codec with the corpus's server
   state: `ServerState` seeds a store and the engine's clock from it and dumps them back,
   delegating the product section to the product's `ProductSection`, which reads the section, the
   registry and the state's rows as `Change`s, so a product projects its read models from them;

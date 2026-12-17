@@ -78,7 +78,7 @@ std::string codeOf(const AdmitOutcome& outcome) {
   return result["s"].asString() == "ok" ? "ok" : result["code"].asString();
 }
 
-// Holds every saveScope of one scope until released: its admission then holds its stripe and its row locks.
+// Holds every saveScope of one scope until released: its admission then holds its owner gate and its row locks.
 class GateStore final : public fake::ForwardingStore {
 public:
   GateStore(SyncStore& inner, ScopeKey gated) : ForwardingStore(inner), gated_(std::move(gated)), released_(release_.get_future().share()) {}
@@ -166,7 +166,7 @@ std::string skipCode(const AdmitOutcome& outcome) {
   return result["s"] == "ok" ? result["detail"]["command"]["inverse"]["outcomes"][0]["code"].asString() : result["code"].asString();
 }
 
-// Another server's catalog over the same stores: it shares no mutex with `from`'s.
+// Another server's catalog over the same stores: it shares no owner gate with `from`'s.
 void bindAs(const SyncCatalog& from, SyncCatalog& catalog, const std::map<std::string, SyncCommand*>& instead = {}) {
   for (const auto& type : catalog.registry().types()) catalog.bindType(from.store(type.name), from.rules(type.name));
   for (const auto& def : catalog.registry().commands()) {
@@ -800,7 +800,7 @@ TEST(pg_an_inverse_holds_the_evidence_its_caller_owns_alone_and_waits_for_no_tre
     CHECK(ready);
     return skipCode(outcome);
   };
-  // Another server of the same store, which shares no mutex with the inverse's.
+  // Another server of the same store, which shares no owner gate with the inverse's.
   fake::RecordingChangeFeed feed;
   Admission second(pg.catalog(), pg.store(), feed, pg.clock(), pg.failures);
   const auto admits = [&](const std::string& account, const std::string& scope, const std::string& delta) {
@@ -1101,10 +1101,6 @@ TEST(pg_a_copy_holds_a_write_made_before_it_reads_the_tree_and_one_written_under
     Json::Value state = parseJson(R"({"epoch": "ep-1", "accounts": {"A": {"name": "Ann"}, "B": {"name": "Bob"}}})");
     growTrees(state, "A", {"b_00000005"}, {"b_00000005"});
     pg.seed(state);
-
-    // His copy waits for her write while it holds its stripe of the in-process scope mutex, so her tree sits on another.
-    const std::timed_mutex& bobsStripe = pg.catalog().scopeMutex(ScopeKey::product(pg.account("B"), "probe"));
-    REQUIRE(&bobsStripe != &pg.catalog().scopeMutex(ScopeKey::tree("b_00000005")));
 
     Admission anns(pg.catalog(), pg.store(), feed, pg.clock(), pg.failures);
     int k = 0;
