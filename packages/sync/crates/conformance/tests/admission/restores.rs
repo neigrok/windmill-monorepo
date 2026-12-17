@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::slice;
 use std::sync::Arc;
+use std::time::Duration;
 
+use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::relay::Relay;
 use sync_core::clock::EpochMs;
@@ -814,6 +816,129 @@ async fn an_unbranch_racing_its_owners_mark_in_the_tree_kills_the_tree_before_it
         left,
         ["dead with no overlay", "alive with its overlay at seq 1"]
     );
+}
+
+// John's open boards, b_00000002 branched off b_00000001, and Bob, who reads them.
+fn johns_open_boards() -> String {
+    let zero = "0".repeat(64);
+    format!(
+        r#"{{"epoch": "ep-1", "clock": {{"ms": 0, "counter": 0}},
+            "accounts": {{"John Doe": {{"name": "John Doe"}}, "Bob Doe": {{"name": "Bob Doe"}}}},
+            "scopes": {{
+                "acct:John Doe/probe": {{"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {{}}, "digest": "{zero}"}},
+                "tree:b_00000001": {{"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {{}}, "digest": "{zero}",
+                    "governedBy": "acct:John Doe/probe#board#b_00000001"}},
+                "tree:b_00000002": {{"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {{}}, "digest": "{zero}",
+                    "governedBy": "acct:John Doe/probe#board#b_00000002"}}}},
+            "rows": {{
+                "acct:John Doe/probe": [
+                    {{"t": "board", "id": "b_00000001", "life": ["alive", "1000:0:srv"], "born": "1000:0:srv", "seq": 1, "rc": 1000, "ru": 1000}},
+                    {{"t": "board", "id": "b_00000002", "life": ["alive", "1000:0:srv"], "born": "1000:0:srv", "seq": 1, "rc": 1000, "ru": 1000}}],
+                "tree:b_00000001": [
+                    {{"t": "meta", "id": "meta", "f": {{"title": ["Plan", "1000:0:srv"], "visibility": ["public", "1000:0:srv"]}},
+                      "seq": 1, "rc": 1000, "ru": 1000}}],
+                "tree:b_00000002": [
+                    {{"t": "meta", "id": "meta", "f": {{"title": ["Big plan", "1000:0:srv"], "visibility": ["public", "1000:0:srv"]}},
+                      "seq": 1, "rc": 1000, "ru": 1000}}]}}}}"#
+    )
+}
+
+// The deadlocks PostgreSQL has counted in the test's database, once every backend has reported its own.
+async fn deadlocks(pool: &PgPool) -> i64 {
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let counted = sqlx::query_scalar(
+        "select deadlocks from pg_stat_database where datname = current_database()",
+    );
+    counted.fetch_one(pool).await.unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_unbranch_holding_its_trees_and_a_strangers_branch_naming_them_take_the_two_in_one_order()
+ {
+    let undo = unbranch(&json(
+        r#"{"expectedEpoch": "ep-1", "ownedFields": [],
+            "unchangedCreatedRecords": [{"record": {"scope": "self/probe", "t": "board", "id": "b_00000002"}, "rowSeq": 1,
+                "footprint": [{"slot": {"kind": "born"}, "version": {"kind": "stamp", "stamp": "1000:0:srv"}},
+                              {"slot": {"kind": "life"}, "version": {"kind": "stamp", "stamp": "1000:0:srv"}}]}],
+            "unchangedCreatedScopes": [{"scope": "tree/b_00000002", "seq": 1}]}"#,
+    ));
+    let strangers_branch = json(
+        r#"{"scope": "self/probe", "cmd": {"name": "probe.branch",
+            "args": {"parent": "b_00000001", "child": "b_00000002", "title": "Copy"}}}"#,
+    );
+
+    let mut left = None;
+    with_database("unbranch_and_strangers_branch", async |options, pool| {
+        let boards = johns_open_boards();
+        let now = EpochMs::new(1_000_000).unwrap();
+        let binding = || ProbeBinding::new().unwrap().into_binding();
+        let johns_watch = Arc::new(Watch::default());
+        let johns_server = ProbeEngine::in_postgres(
+            options.clone(),
+            &boards,
+            now,
+            &johns_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let johns_server = johns_server.await.unwrap();
+        let bobs_watch = Arc::new(Watch::default());
+        let bobs_server = ProbeEngine::beside(
+            options,
+            PgPoolOptions::new(),
+            now,
+            &bobs_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let bobs_server = bobs_server.await.unwrap();
+        let deadlocks_before = deadlocks(&pool).await;
+
+        let past_the_trees = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&past_the_trees).lock_owned().await;
+        johns_watch.pause_after(2, "scopes.lock", past_the_trees);
+
+        let john = AccountId::new("John Doe").unwrap();
+        let bob = AccountId::new("Bob Doe").unwrap();
+        let johns_origin = replica('a', 1);
+        let johns = johns_server.admit(&john, &johns_origin, &undo);
+        let bobs = async {
+            johns_watch.reach_pause().await;
+            bobs_server.admit(&bob, &replica('b', 1), &strangers_branch).await
+        };
+        let (johns, bobs, ()) = tokio::join!(johns, bobs, let_go_at_a_lock_wait(&pool, held));
+
+        let deadlocks_after = deadlocks(&pool).await;
+        left = Some((
+            [johns, bobs],
+            johns_watch.calls(),
+            deadlocks_after - deadlocks_before,
+        ));
+    })
+    .await;
+    let ([johns, bobs], johns_calls, deadlocks) = left.unwrap();
+
+    assert_eq!(outcomes(&johns.unwrap()), "applied");
+    assert_eq!(bobs.unwrap().code(), "forbidden");
+    assert_eq!(
+        johns_calls,
+        [
+            "write",
+            "replicas.bind",
+            "scopes.lock",
+            "meta.find_epoch",
+            "scopes.find",
+            "scopes.lock",
+            "scopes.lock",
+            "rows.lock",
+            "scopes.lock",
+            "scopes.lock_governed",
+            "product.write",
+            "commit"
+        ]
+    );
+    assert_eq!(deadlocks, 0);
 }
 
 #[tokio::test(flavor = "current_thread")]

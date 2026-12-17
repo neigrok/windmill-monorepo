@@ -147,15 +147,16 @@ class ProbeServerRules : ServerRules {
                         putEntry(c.product, "branches", c.scope, child, branchReceipt(command)), listOf(parent, child).associate { ScopeKey("tree:$it") to listOf(title) })
                 }
             }
-            // K-3: the inverse of probe.branch, all or nothing. While the created board and its tree are unchanged since the branch, and
-            // the parent's title is still the one the branch wrote where the evidence owns it, the board dies, killing its tree, and the
-            // parent takes back its earlier title. Evidence that proves neither the board nor its tree is invalid.
+            // K-3: the inverse of probe.branch, all or nothing. While the created board, its tree and its caller's overlay of it are
+            // unchanged since the branch, and the parent's title is still the one the branch wrote where the evidence owns it, the board
+            // dies, killing its tree, and the parent takes back its earlier title. Evidence that proves neither the board nor its tree is
+            // invalid.
             "probe.unbranch" -> {
                 val input = command.args.getValue("input"); val parent = input.member("parent").str(); val child = input.member("child").str()
                 val evidence = command.evidence!!; val board = RecordKey("board", RecordID(child))
                 if (evidence.unchangedCreatedRecords.none { it.record == RecordAddress(c.scope.ref, board) } || evidence.unchangedCreatedScopes.none { it.scope == ScopeRef.tree(child) } ||
                     parent == child) throw Refusal("invalid")
-                val skip = c.evidenceSkip(evidence)
+                val skip = c.evidenceSkip(evidence) ?: "scope-changed".takeIf { (c.state.scopes["acct:${c.account}/overlay/$child"]?.seq ?: 0) > 0 }
                 if (skip != null) CommandOutcome(detail = InverseOutcome.detail(listOf(InverseOutcome(0, skip))), product = c.product)
                 else CommandOutcome(listOf(PlannedDelta.delete(board, c.record(board)?.lattice?.born)), detail = InverseOutcome.detail(listOf(InverseOutcome(0))), product = c.product,
                     into = if (evidence.ownedFields.none { it.target.scope == ScopeRef.tree(parent) && it.target.key.type == "meta" && it.target.slot.name == "title" }) emptyMap()

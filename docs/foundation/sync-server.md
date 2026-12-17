@@ -888,9 +888,10 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    - step 3.5's pass;
    - the rows;
    - the global ids the scope does not hold, ascending;
-   - the governing ids of step 8's absent target trees, then its trees in ascending order, overlays' `FOR KEY
-     SHARE` and those an inverse may kill `FOR UPDATE`, then its other targets, and with them the scopes of an
-     inverse's evidence that its caller may write `FOR SHARE`, in ascending order;
+   - the governing ids of step 8's absent target trees, then every tree it locks first, ascending, each in its
+     one mode: a target overlay's tree `FOR KEY SHARE`, a target `FOR NO KEY UPDATE`, a tree of an inverse's
+     evidence that its caller may write `FOR SHARE` and one it may kill `FOR UPDATE`, the strongest where a
+     tree has several uses; then its other scopes, ascending, in the same modes;
    - lifecycle scopes, tree first.
 
 Step 3.5's single ascending pass takes each row in its own mode: the scope row `FOR NO KEY UPDATE`, an

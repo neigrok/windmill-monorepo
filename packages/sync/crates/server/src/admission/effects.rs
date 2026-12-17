@@ -84,10 +84,10 @@ impl Targets {
         governing.collect()
     }
 
-    // A created tree its caller may write dies as the inverse may kill it. Each other target answers as an intent in
-    // it would (§6.4), the first in key order, and one cleared is all the step may lock to write. An absent tree
-    // waits for step 14, as does one hidden from an inverse's caller. Of the evidence only what the caller may write
-    // is held still; the rest is read.
+    // A created tree its caller may write dies as the inverse may kill it. A target answers as an intent in it would
+    // (§6.4), the first in key order, and one cleared is all the step may lock to write. An absent tree waits for
+    // step 14, as does one hidden from an inverse's caller. Of the evidence only what the caller may write is held
+    // still; the rest is read.
     pub fn clear(&self, working: &Working) -> Result<ScopePasses, Refusal> {
         let scopes = working.scopes();
         let absent: BTreeSet<ScopeKey> = self.absent_trees(scopes).into_iter().collect();
@@ -95,18 +95,16 @@ impl Targets {
 
         let dying = self.created_trees.iter().filter_map(|tree| scopes.writable(tree).ok());
         let dying: Vec<Writable> = dying.collect();
-        let is_dying = |scope: &ScopeKey| dying.iter().any(|tree| tree.scope() == scope);
 
         let mut written = Vec::new();
         for target in &self.scopes {
-            if absent.contains(target) || (is_inverse && scopes.hides(target)) || is_dying(target) {
+            if absent.contains(target) || (is_inverse && scopes.hides(target)) {
                 continue;
             }
             written.push(scopes.writable(target)?);
         }
 
-        let evidence = self.evidence.iter().filter(|scope| !is_dying(scope));
-        let kept = evidence.filter_map(|scope| scopes.writable(scope).ok());
+        let kept = self.evidence.iter().filter_map(|scope| scopes.writable(scope).ok());
         let kept: Vec<Writable> = kept.collect();
         Ok(ScopePasses::new(&dying, &written, &kept))
     }
@@ -289,16 +287,15 @@ mod tests {
         assert_eq!(
             pass_names(&cleared),
             [
-                "tree:b_00000001 KeyShare",
-                "acct:John Doe/overlay/b_00000001 NoKeyUpdate",
                 "tree:b_00000001 NoKeyUpdate",
-                "tree:b_00000003 NoKeyUpdate"
+                "tree:b_00000003 NoKeyUpdate",
+                "acct:John Doe/overlay/b_00000001 NoKeyUpdate"
             ]
         );
     }
 
     #[test]
-    fn an_inverse_holds_a_tree_it_created_first_as_its_death_would_and_only_the_evidence_its_caller_may_write()
+    fn an_inverse_locks_every_tree_first_each_in_its_strongest_use_and_only_the_evidence_its_caller_may_write()
      {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
@@ -345,6 +342,8 @@ mod tests {
             absent_target.key().clone(),
             janes_private_target.key().clone(),
             johns_unnamed_target.key().clone(),
+            ScopeKey::parse("acct:John Doe/overlay/b_00000005").unwrap(),
+            ScopeKey::parse("acct:John Doe/overlay/b_00000008").unwrap(),
         ]));
         let targets = Targets::new(intent.scope(), &[declared], intent.evidence());
 
@@ -385,16 +384,15 @@ mod tests {
             pass_names(&cleared),
             [
                 "tree:b_00000001 Update",
-                "tree:b_00000004 KeyShare",
+                "tree:b_00000004 Share",
+                "tree:b_00000005 KeyShare",
                 "tree:b_00000007 Update",
-                "tree:b_00000008 KeyShare",
+                "tree:b_00000008 NoKeyUpdate",
                 "acct:John Doe/overlay/b_00000001 Share",
                 "acct:John Doe/overlay/b_00000004 Share",
-                "acct:John Doe/overlay/b_00000005 Share",
+                "acct:John Doe/overlay/b_00000005 NoKeyUpdate",
                 "acct:John Doe/overlay/b_00000007 Share",
-                "acct:John Doe/overlay/b_00000008 Share",
-                "tree:b_00000004 Share",
-                "tree:b_00000008 NoKeyUpdate"
+                "acct:John Doe/overlay/b_00000008 NoKeyUpdate"
             ]
         );
     }

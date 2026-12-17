@@ -241,10 +241,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     admission and for `locked`'s view of it alike: locked in a held scope of the caller's, and in any other
     read with the scope's head as of one moment, which judges them (engine.md §6.1 step 8).
     `Clearance` at step 3 and `Targets` at step 8 judge the heads `scopes().find` read, make the
-    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. Trees go first: each
-    overlay's guarded, and each tree an inverse's `Evidence` names as created and its caller may write held
-    `Update`, as its death would hold it. The `Evidence`'s scopes take in the caller's overlay of each such
-    tree, so the step holds it after the tree, and an inverse reads its head through `Locked::declared`.
+    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. Every tree goes first,
+    ascending, each once in the strongest mode its uses ask: a target overlay's tree `KeyShare`, a target
+    `NoKeyUpdate`, kept evidence `Share`, and a tree an inverse's `Evidence` names as created and its caller
+    may write `Update`, as its death would hold it; then the other scopes. The `Evidence`'s scopes take in
+    the caller's overlay of each such tree, so the step holds it after the tree, and an inverse reads its head
+    through `Locked::declared`.
     `gates` holds the owner gates and the scope mutexes in stripes, each key's by the `KeyHash` it is given,
     `RandomKeyHash` in a service.
     `scoped_receipt` builds the receipt of a `scopedEffects` command from the rows as locked and as

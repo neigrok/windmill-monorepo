@@ -190,14 +190,17 @@ function malformed() {
 
 // The probe's product inverse: a branch created CHILD and its tree and titled the parent.
 function unbranch() {
-  const branched = serverState({
-    scopes: { 'acct:A/probe': productScope('A'), [`tree:${BOARD}`]: treeScope('A', BOARD), [`tree:${CHILD}`]: treeScope('A', CHILD) },
-    rows: {
-      'acct:A/probe': [row({ t: 'board', id: BOARD, born: st(1000), life: ['alive', st(1000)], seq: 1 }),
-        row({ t: 'board', id: CHILD, born: '5000:0:srv', life: ['alive', '5000:0:srv'], seq: 2 })],
-      [`tree:${BOARD}`]: [row({ t: 'meta', id: 'meta', f: { title: ['Branch', '5000:0:srv'] }, seq: 2 })],
-      [`tree:${CHILD}`]: [row({ t: 'meta', id: 'meta', f: { title: ['Branch', '5000:0:srv'] }, seq: 1 })],
-    },
+  const scopes = { 'acct:A/probe': productScope('A'), [`tree:${BOARD}`]: treeScope('A', BOARD), [`tree:${CHILD}`]: treeScope('A', CHILD) };
+  const rows = {
+    'acct:A/probe': [row({ t: 'board', id: BOARD, born: st(1000), life: ['alive', st(1000)], seq: 1 }),
+      row({ t: 'board', id: CHILD, born: '5000:0:srv', life: ['alive', '5000:0:srv'], seq: 2 })],
+    [`tree:${BOARD}`]: [row({ t: 'meta', id: 'meta', f: { title: ['Branch', '5000:0:srv'] }, seq: 2 })],
+    [`tree:${CHILD}`]: [row({ t: 'meta', id: 'meta', f: { title: ['Branch', '5000:0:srv'] }, seq: 1 })],
+  };
+  const branched = serverState({ scopes, rows });
+  const marked = serverState({
+    scopes: { ...scopes, [`acct:A/overlay/${CHILD}`]: overlayScope('A', CHILD) },
+    rows: { ...rows, [`acct:A/overlay/${CHILD}`]: [row({ t: 'mark', id: 'oak', f: { done: [true, st(6000)] }, seq: 1 })] },
   });
   const evidence = (seq = 1) => ({
     expectedEpoch: 'ep-1',
@@ -210,6 +213,9 @@ function unbranch() {
   const undone = admitted('an unbranch whose evidence holds kills the created board and its tree and takes back the parent title', branched, call(evidence()));
   assert.equal(undone.expect.state.scopes[`tree:${CHILD}`].state, 'dead');
   assert.deepEqual(undone.expect.result.detail.command, { inverse: { outcomes: [{ index: 0, s: 'applied' }] } });
+  const markedSince = admitted('an unbranch whose caller wrote into the created board\'s overlay since skips scope-changed, and the board lives', marked, call(evidence()));
+  assert.deepEqual(markedSince.expect.result.detail.command, { inverse: { outcomes: [{ index: 0, s: 'skipped', code: 'scope-changed' }] } });
+  assert.equal(markedSince.expect.state.scopes[`tree:${CHILD}`].state, 'alive');
   const grown = admitted('an unbranch whose created tree changed since skips whole', branched, call(evidence(0)));
   assert.deepEqual(grown.expect.result.detail.command, { inverse: { outcomes: [{ index: 0, s: 'skipped', code: 'scope-changed' }] } });
   const unproved = admitted('an unbranch without proof of the created tree is invalid', branched, call({ ...evidence(), unchangedCreatedScopes: [] }));
@@ -222,7 +228,7 @@ function unbranch() {
     /an inverse command reports no outcome/);
   const silent = vector('an inverse command whose detail reports no outcome is a technical contract fault, and commits nothing',
     { state: branched, origin: A, intent: call(evidence()), serverNow: NOW, effectPlan }, { fault: true, state: branched });
-  return [undone, grown, unproved, unprovedElsewhere, silent, ...standing(branched, evidence(), call)];
+  return [undone, markedSince, grown, unproved, unprovedElsewhere, silent, ...standing(branched, evidence(), call)];
 }
 
 // An inverse reads what its caller reads (§6.4, INV-7(e)): a tree the caller cannot read, and one that is dead, is an

@@ -487,10 +487,9 @@ TEST(an_inverse_locks_the_tree_it_writes_before_the_overlay_of_it_its_evidence_n
   const UserId ann = world.account("A");
   CHECK(store.locks == (std::vector<std::pair<ScopeKey, RowLock>>{
       {ScopeKey::product(ann, "probe"), RowLock::noKeyUpdate},
-      {ScopeKey::tree("b_00000004"), RowLock::keyShare},
+      {ScopeKey::tree("b_00000004"), RowLock::noKeyUpdate},
       {ScopeKey::overlay(ann, "b_00000004"), RowLock::share},
       {ScopeKey::overlay(ann, "b_00000005"), RowLock::share},
-      {ScopeKey::tree("b_00000004"), RowLock::noKeyUpdate},
   }));
   CHECK(world.failures.reports.empty());
 }
