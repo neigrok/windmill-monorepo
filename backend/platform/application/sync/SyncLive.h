@@ -44,7 +44,7 @@ public:
   // It reads the store, so it runs on a blocking thread.
   void subscribe(const LiveSocket& socket, const Json::Value& scopeRefs);
   void unsubscribe(const LiveSocket& socket, const Json::Value& scopeRefs);
-  // On the admitting worker, inside the scope's mutex, so it only queues frames.
+  // On the admitting worker, inside the owner gate, so it only queues frames.
   void publish(const CommittedChange& change) override;
 
 private:

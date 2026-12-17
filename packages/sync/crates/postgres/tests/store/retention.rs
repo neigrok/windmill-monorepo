@@ -5,16 +5,17 @@ use std::time::Duration;
 use sqlx::{AssertSqlSafe, PgPool};
 use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{AccountId, ReplicaId, RequestId, ScopeKey, TreeId};
+use sync_core::id::{AccountId, ReplicaId, RequestId, ScopeKey, ScopePlace, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_postgres::errors::store_fault;
 use sync_postgres::store::PgStore;
+use sync_server::access::Reader;
 use sync_server::errors::{FaultCause, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    Batch, Epoch, ReadTransaction, Replica, ReplicaRepository, Request, RequestKey,
+    Batch, Epoch, LockMode, ReadTransaction, Replica, ReplicaRepository, Request, RequestKey,
     RequestRepository, ScopeHead, ScopeLocks, ScopeRepository, Store, WriteTransaction,
 };
 use tokio::time::{sleep, timeout};
@@ -228,8 +229,12 @@ async fn a_batch_goes_past_what_the_batches_before_it_deleted_while_an_older_sna
         }
         let scopes = write.scopes().find_dead_before(None, horizon, 500).await.unwrap();
         for scope in &scopes {
+            let ScopePlace::Product { account, .. } = scope.key().place() else {
+                unreachable!("every dead scope filled is a product");
+            };
+            let owned = Reader::new(Some(&account)).writable(scope.key(), None).unwrap();
             let mut locks = ScopeLocks::new();
-            locks.purge(scope.key());
+            locks.lock(&owned, LockMode::Update);
             let held = write.scopes().lock(&locks).await.unwrap().remove(0);
             batch.purge(held.into_head().purged().unwrap());
         }

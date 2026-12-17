@@ -94,6 +94,81 @@ fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_o
     assert_eq!(results, [ok(2), ok(1), ok(1)]);
 }
 
+// Only its owner writes a scope, so her gate, held until her admission has published, keeps its frames in seq order.
+#[test]
+fn an_owners_next_admission_of_a_scope_waits_at_her_gate_until_her_last_one_has_published() {
+    let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+    let watch = Arc::new(Watch::default());
+    let engine = Arc::new(
+        ProbeEngine::new(
+            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .unwrap(),
+    );
+    let john = AccountId::new("John Doe").unwrap();
+    let admit = |id: &str| {
+        let engine = Arc::clone(&engine);
+        let john = john.clone();
+        let card = format!(
+            r#"{{"scope": "self/probe", "d": [{{"t": "card", "id": "{id}", "born": null,
+                "life": ["alive", null], "f": {{"title": ["Big task", null]}}}}]}}"#
+        );
+        let card = Json::parse(card.as_bytes()).unwrap();
+        async move { engine.admit(&john, &Origin::Server { request: None }, &card).await }
+    };
+
+    let valve = Arc::new(tokio::sync::Mutex::new(()));
+    let held = runtime.block_on(Arc::clone(&valve).lock_owned());
+    watch.pause("committed", Arc::clone(&valve));
+    let first = runtime.spawn(admit("card0001"));
+    runtime.block_on(watch.reach_pause());
+    watch.clear();
+
+    let next = runtime.spawn(admit("card0002"));
+    runtime.block_on(async {
+        for _ in 0..100 {
+            task::yield_now().await;
+        }
+    });
+    let calls_while_held = watch.calls();
+    let frames_while_held = engine.frames().len();
+
+    drop(held);
+    let results = [first, next].map(|admission| runtime.block_on(admission).unwrap());
+
+    let frames: Vec<String> = engine
+        .frames()
+        .iter()
+        .map(|frame| match frame {
+            Frame::Change { head, .. } => format!("change {} at {}", head.key(), head.seq().get()),
+            Frame::Birth { .. } | Frame::Death { .. } | Frame::Erased { .. } => {
+                unreachable!("two cards only change their scope")
+            }
+        })
+        .collect();
+    let ok = |seq: u64| {
+        Ok(Admitted::Answered(IntentResult::Ok {
+            seq: Seq::new(seq).unwrap(),
+            write: None,
+            detail: None,
+        }))
+    };
+    assert_eq!(calls_while_held, Vec::<&str>::new());
+    assert_eq!(frames_while_held, 0);
+    assert_eq!(results, [ok(1), ok(2)]);
+    assert_eq!(
+        frames,
+        [
+            "change acct:John Doe/probe at 1",
+            "change acct:John Doe/probe at 2"
+        ]
+    );
+}
+
 #[test]
 fn an_owners_admission_passes_a_strangers_on_his_scope_which_holds_nothing_of_it() {
     let runtime = Builder::new_current_thread().enable_time().build().unwrap();

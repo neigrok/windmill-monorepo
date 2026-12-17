@@ -82,10 +82,6 @@ impl Clearance {
         Ok(Self { scope })
     }
 
-    pub fn scope(&self) -> &Writable {
-        &self.scope
-    }
-
     // Step 3.5: an overlay's tree guarded, then the scope to write, inserted when it is an absent product or overlay.
     pub fn passes(&self) -> ScopePasses {
         let mut trees = ScopeLocks::new();

@@ -31,8 +31,8 @@ struct CommittedChange {
 };
 
 // Where committed changes go: the live channel in-process, a relay once several processes run the engine.
-// Admission publishes after COMMIT and before it releases the owner gate and origin mutex, so one scope's changes
-// arrive in seq order.
+// Admission publishes after COMMIT and before it releases the owner gate, which every writer of the scope holds, so one
+// scope's changes arrive in seq order.
 class ChangeFeed {
 public:
   virtual ~ChangeFeed() = default;

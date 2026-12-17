@@ -706,8 +706,8 @@ impl ScopeLocks {
         self.ask(tree.tree(), LockMode::KeyShare);
     }
 
-    // A dead scope a sweep purges. A sweep answers nobody, so there is no access to judge.
-    pub fn purge(&mut self, scope: &ScopeKey) {
+    // A dead scope a sweep purges. A sweep answers nobody, so there is no access to judge, and only this crate asks.
+    pub(crate) fn purge(&mut self, scope: &ScopeKey) {
         self.ask(scope, LockMode::Update);
     }
 

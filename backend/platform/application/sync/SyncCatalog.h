@@ -4,7 +4,6 @@
 #include "platform/domain/sync/Scope.h"
 #include "platform/ports/SyncType.h"
 
-#include <array>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -48,7 +47,6 @@ public:
   // Whether this deployment serves the product whose scopes `scope` names.
   bool serves(const RegistryScope& scope) const;
   bool serves(const std::string& product) const;
-  std::timed_mutex& scopeMutex(const ScopeKey& scope) const;
   std::timed_mutex& ownerMutex(const UserId& owner) const;
 
   // The registry's types of one scope kind, in registry order.
@@ -72,7 +70,6 @@ private:
   std::unique_ptr<SyncCommand> restore_;
   std::map<std::string, SyncCommand*> commands_;
   std::set<std::string> withheld_;
-  mutable std::array<std::timed_mutex, 256> scopeMutexes_;
   mutable std::mutex ownerMutexesLock_;
   // Gates live for this catalog's process lifetime; active admissions retain stable references.
   mutable std::map<std::string, std::unique_ptr<std::timed_mutex>> ownerMutexes_;

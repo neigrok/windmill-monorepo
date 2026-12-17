@@ -26,9 +26,9 @@
 namespace wm::sync {
 
 // §10.2: the server's one clock, actor `srv`. An admission mints on its own copy and folds the copy back
-// when it commits, so a refused intent moves nothing. Admissions of one scope run one at a time under the
-// scope's mutex, so each starts from its predecessor's stamps; admissions of different scopes may mint
-// equal stamps, which never meet in one register.
+// when it commits, so a refused intent moves nothing. Only its owner writes a scope, and her admissions run
+// one at a time under her gate, so each starts from its predecessor's stamps; admissions of different
+// owners may mint equal stamps, which never meet in one register.
 class ServerClock {
 public:
   explicit ServerClock(HlcClock::State state = {}) : state_(state) {}
@@ -54,8 +54,8 @@ private:
   std::atomic<std::uint64_t> highest_{0};
 };
 
-// The in-process mutex of a scope (§6.1 step 3.4) not taken within LOCK_TIMEOUT_MS: transient (§6.6).
-struct ScopeLockTimeout : std::runtime_error {
+// The owner gate (§6.1 step 3.1) not taken within LOCK_TIMEOUT_MS: transient (§6.6).
+struct OwnerGateTimeout : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
@@ -170,9 +170,8 @@ public:
 private:
   class Attempt;
 
-  // §6.1 step 3.4: the catalog's scope mutex, asked for only by who may write the scope and held across commit and
-  // publish by every admission door.
-  std::unique_lock<std::timed_mutex> takeStripe(const Writable& writes);
+  // §6.1 step 3.1: the catalog's gate of the caller, who owns every scope the admission writes, held across commit
+  // and publish by every admission door.
   std::unique_lock<std::timed_mutex> takeOwner(const UserId& owner);
 
   const SyncCatalog& catalog_;

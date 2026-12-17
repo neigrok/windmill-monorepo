@@ -310,7 +310,7 @@ where
         let origin = admission.origin();
 
         let receipt = self.bind(transaction, admission).await?;
-        let working = self.hold_scope(transaction, working, origin, held).await?;
+        let working = self.hold_scope(transaction, working, origin).await?;
 
         let no_targets = Targets::default();
         let elsewhere = self.binding().elsewhere();
@@ -615,15 +615,14 @@ where
         Ok(working.with_holders(holders).with_elsewhere(held_elsewhere).with_trees(governed_trees))
     }
 
-    // Steps 3.4 to 3.7: access is judged on what one read that locks nothing finds, so a caller asks for no mutex
-    // and no row of a scope he may not write, and judged again on what the locks hold. No read is owed to a product
-    // scope, which is its account's by name.
+    // Steps 3.4 to 3.7: access is judged on what one read that locks nothing finds, so a caller asks for no row of a
+    // scope he may not write, and judged again on what the locks hold. No read is owed to a product scope, which is
+    // its account's by name.
     async fn hold_scope(
         &self,
         transaction: &mut S::Write,
         working: Working,
         origin: &Origin,
-        held: &mut Held<'_>,
     ) -> Result<Working, Stop> {
         let registry = self.binding().registry();
 
@@ -631,7 +630,6 @@ where
         let working = self.see(transaction, working, &trees).await?;
         let cleared = Clearance::new(registry, &working, origin)?;
 
-        held.hold_scope(cleared.scope()).await?;
         let working = self.hold(transaction, working, &cleared.passes()).await?;
         Clearance::new(registry, &working, origin)?;
 

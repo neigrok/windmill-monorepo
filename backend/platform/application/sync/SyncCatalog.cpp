@@ -148,10 +148,6 @@ std::string SyncCatalog::observationOutcome(const Json::Value& result) const {
   return "failed";
 }
 
-std::timed_mutex& SyncCatalog::scopeMutex(const ScopeKey& scope) const {
-  return scopeMutexes_[std::hash<std::string>{}(scope.text()) % scopeMutexes_.size()];
-}
-
 std::timed_mutex& SyncCatalog::ownerMutex(const UserId& owner) const {
   std::lock_guard lock(ownerMutexesLock_);
   auto& gate = ownerMutexes_[owner.str()];
