@@ -655,6 +655,101 @@ fn a_death_rerunning_takes_every_owner_gate_it_learned_first_so_it_waits_there_f
     );
 }
 
+// John's death waits out Kate's gate, held by her publishing mark, without Jane's, learned and on a lower stripe.
+#[test]
+fn a_death_waits_for_a_contended_gate_holding_nothing_so_an_owner_it_learned_goes_on_meanwhile() {
+    let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+    let watch = Arc::new(Watch::default());
+    let engine = Arc::new(
+        ProbeEngine::new(
+            state(),
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .unwrap(),
+    );
+    let started = runtime.block_on(async { Instant::now() });
+    let janes_card = |id: &str| {
+        let engine = Arc::clone(&engine);
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let card = format!(
+            r#"{{"scope": "self/probe", "d": [{{"t": "card", "id": "{id}", "born": null,
+                "life": ["alive", null], "f": {{"title": ["Big task", null]}}}}]}}"#
+        );
+        let card = Json::parse(card.as_bytes()).unwrap();
+        runtime.spawn(
+            async move { engine.admit(&jane, &Origin::Server { request: None }, &card).await },
+        )
+    };
+
+    // The stripes are numbered as owners are first asked for: Jane's first card puts hers below Kate's and John's.
+    let first_card = runtime.block_on(janes_card("card0001")).unwrap();
+
+    let valve = Arc::new(tokio::sync::Mutex::new(()));
+    let kates_publication = runtime.block_on(Arc::clone(&valve).lock_owned());
+    watch.pause("committed", valve);
+
+    let kates = {
+        let engine = Arc::clone(&engine);
+        let kate = AccountId::new("Kate Roe").unwrap();
+        let replica = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000c").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let mark = Json::parse(
+            br#"{"scope": "self/overlay/b_00000001", "d": [
+                {"t": "mark", "id": "oak", "f": {"done": [true, "3000:0:r_cccccccccccc"]}}]}"#,
+        )
+        .unwrap();
+        runtime.spawn(async move { engine.admit(&kate, &replica, &mark).await })
+    };
+    settle(&runtime);
+
+    let johns = {
+        let engine = Arc::clone(&engine);
+        let john = AccountId::new("John Doe").unwrap();
+        let death = board_death("b_00000001", "r_aaaaaaaaaaaa").unwrap();
+        runtime.spawn(async move {
+            engine.admit(&john, &Origin::Server { request: None }, &death).await
+        })
+    };
+    settle(&runtime);
+
+    let second_card = janes_card("card0002");
+    settle(&runtime);
+    let finished_while_kate_publishes = second_card.is_finished();
+    drop(kates_publication);
+
+    let second_card = runtime.block_on(second_card).unwrap();
+    let answers = [kates, johns].map(|admission| runtime.block_on(admission).unwrap());
+    let elapsed = runtime.block_on(async { started.elapsed() });
+
+    assert!(finished_while_kate_publishes);
+    assert_eq!(
+        [first_card, second_card],
+        [ok(Seq::new(2).unwrap()), ok(Seq::new(3).unwrap())]
+    );
+    assert_eq!(
+        answers,
+        [ok(Seq::new(2).unwrap()), ok(Seq::new(2).unwrap())]
+    );
+    assert_eq!(elapsed, Duration::ZERO);
+    assert_eq!(
+        described(&engine.frames()),
+        [
+            "change acct:Jane Doe/probe at 2",
+            "change acct:Jane Doe/probe at 3",
+            "change acct:Kate Roe/overlay/b_00000001 at 2",
+            "change acct:John Doe/probe at 2",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death tree:b_00000001",
+        ]
+    );
+}
+
 #[test]
 fn a_death_meeting_a_new_overlay_owner_at_each_attempt_answers_transient_past_the_bound() {
     let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
