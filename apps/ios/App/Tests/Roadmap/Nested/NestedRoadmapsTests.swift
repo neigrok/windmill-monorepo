@@ -623,7 +623,7 @@ import Synchronization
     let sail = try RoadmapFixture.plantLearnToSail(runner)
     engine.sync()
     let telemetry = TelemetryRecorder()
-    let sources = RoadmapCover.Sources(follow: { _ in .subscribed }, letGo: { _ in }, online: { true }, signedIn: { true },
+    let sources = RoadmapCover.Sources(follow: { _ in .subscribed }, letGo: { _ in }, online: { true }, pulls: { true }, pulled: { _ in true }, signedIn: { true },
                                        credential: { SessionToken("session-1") }, requests: RoadmapCoverTests.Sharing(),
                                        site: URL(string: "https://windmill.works"))
     let model = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner,

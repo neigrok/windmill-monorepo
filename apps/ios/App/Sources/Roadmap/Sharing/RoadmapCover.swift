@@ -14,15 +14,19 @@ import SyncReplica
 // session the phone can send as; it asks for a sign-in otherwise, and a sign-in that ends with no fresh session ends it.
 @Observable @MainActor
 final class RoadmapCover: Identifiable {
-  // What a cover reads a shared roadmap through: the engine, which follows a scope while the cover stands and lets it go,
-  // and says whether Windmill can be reached, the network up and the server answering, and whether the phone is signed in,
-  // which the screens and the room's reads follow as it changes; the session the
+  // What a cover reads a shared roadmap through, and what a link asks before it is followed: the engine, which follows a
+  // scope while the cover stands and lets it go, says whether Windmill can be reached, the network up and the server
+  // answering, which the screens and the room's reads follow as it changes; whether it pulls now, Windmill reachable and
+  // the phone signed in with a session it can send, no upgrade or other composition holding it; whether its pull since
+  // the app came to the front brought a scope to its head (§7.9); and whether the phone is signed in; the session the
   // phone can send as now, none signed out or while the session waits to be renewed; the backend's sharing requests; and
   // the site whose address the cover hands out.
   struct Sources {
     let follow: (ScopeRef) throws -> SubscribeOutcome
     let letGo: (ScopeRef) throws -> Void
     let online: () -> Bool
+    let pulls: () -> Bool
+    let pulled: (ScopeRef) -> Bool
     let signedIn: () -> Bool
     let credential: () -> SessionToken?
     let requests: any RoadmapSharing

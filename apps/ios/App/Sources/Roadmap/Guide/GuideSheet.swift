@@ -25,7 +25,12 @@ final class GuideSheet: Identifiable {
   // The roadmap as the sheet last read it: the open one while it stands, and what it held once it is not the open one.
   private(set) var open: RoadmapModel.OpenRoadmap
   // The draft while the sheet writes; none while it reads.
-  private(set) var draft: GuideDraft?
+  private(set) var draft: GuideDraft? {
+    didSet {
+      // The words went, saved or let go: a link that waited on them is followed.
+      if draft == nil, oldValue != nil { room.root.links?.followPending(in: room.root) }
+    }
+  }
   // The guide this sheet has just written, which it reads until the phone's copy is read again and holds it (the note's
   // screen keeps what it opened on the same way while it leaves).
   private var lastWrite: String?

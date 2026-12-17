@@ -45,7 +45,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     let first = try #require(model.authTask)
     while AuthWireProtocol.state.withLock({ $0.requests.isEmpty }) { await Task.yield() }
     model.performAuthentication { await model.sendCode() }
-    model.cancelAuthentication(); model.sheet = nil
+    model.closeSheet()
     await first.value
     for _ in 0..<100 {
       if AuthWireProtocol.state.withLock({ $0.stopped > 0 }) { break }
@@ -68,7 +68,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     let request = Task { await model.sendCode() }
     model.authTask = request
     while AuthWireProtocol.state.withLock({ $0.requests.isEmpty }) { await Task.yield() }
-    if cancel { model.cancelAuthentication(); model.sheet = nil }
+    if cancel { model.closeSheet() }
     await request.value
     #expect(started.duration(to: .now) < .seconds(1))
     #expect(!model.working && !model.editorReadOnly && model.codeSentAt == nil)

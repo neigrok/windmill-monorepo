@@ -65,14 +65,14 @@ enum QuickAction: Equatable {
   static func perform(_ action: QuickAction) {
     OnboardingLaunch.current.doorOpened()
     guard let model else { waiting = action; return }
-    model.perform(action)
+    model.open(.quickAction(action))
   }
 
   static func present(_ app: AppModel) {
     model = app
     guard let waiting else { return }
     self.waiting = nil
-    app.perform(waiting)
+    app.open(.quickAction(waiting))
   }
 }
 

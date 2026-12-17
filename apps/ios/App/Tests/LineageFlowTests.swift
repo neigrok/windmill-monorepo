@@ -324,7 +324,7 @@ import Synchronization
     model.performAuthentication { await model.beginSignOut() }
     let request = try #require(model.authTask)
     await transport.gate.untilWaiting()
-    model.cancelAuthentication(); model.sheet = nil
+    model.closeSheet()
     await transport.gate.release(); await request.value
     #expect(model.account == "model-cancel-signout@example.com" && model.signOutSession == nil && model.sheet == nil)
     #expect(!model.editorReadOnly && model.journal.document.body == "Local writing")
