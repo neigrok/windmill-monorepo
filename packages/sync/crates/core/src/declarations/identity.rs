@@ -291,13 +291,6 @@ impl Identity {
         }
     }
 
-    pub fn mint(&self) -> Option<&MintRecipe> {
-        match self {
-            Self::Minted { mint, .. } | Self::Derived { mint, .. } => Some(mint),
-            Self::Keyed { .. } | Self::Singleton { .. } => None,
-        }
-    }
-
     // The types a keyed type's ids are made of, which its key leads to.
     pub fn key_targets(&self) -> Vec<TypeId> {
         match self {

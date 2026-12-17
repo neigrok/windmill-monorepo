@@ -14,8 +14,8 @@ impl<'t, 'a> ScriptWork<'t, 'a> {
     pub const MAX_CELLS: u64 = MERGE_WORK_CELLS as u64;
 
     pub fn new(from: &'t Tokens<'a>, to: &'t Tokens<'a>) -> Result<Self, ScriptError> {
-        let from_position_count = from.len() as u64 + 1;
-        let to_position_count = to.len() as u64 + 1;
+        let from_position_count = from.tokens().len() as u64 + 1;
+        let to_position_count = to.tokens().len() as u64 + 1;
         let cells = from_position_count.saturating_mul(to_position_count);
         if cells > Self::MAX_CELLS {
             return Err(ScriptError::OverWorkBound {

@@ -194,6 +194,56 @@ mod tests {
     }
 
     #[test]
+    fn a_time_past_the_skew_bound_is_stored_as_the_servers_now() {
+        let bound = SkewBound::new(EpochMs::new(1_000_000).unwrap());
+
+        let clamped = [b"1300000".as_slice(), b"1300001", b"\"soon\""]
+            .map(|time| bound.clamped(&Json::parse(time).unwrap()));
+
+        assert_eq!(
+            clamped,
+            [None, Some(Json::parse(b"1000000").unwrap()), None]
+        );
+    }
+
+    #[test]
+    fn a_tick_takes_the_physical_time_ahead_else_the_next_counter_else_the_next_ms() {
+        let actor = Actor::new("r_aaaaaaaaaaaa").unwrap();
+        let mut clock = Hlc::new(1_000, 7, actor).unwrap();
+        let mut full = Hlc::new(1_000, u32::MAX, actor).unwrap();
+
+        let stamps = [
+            clock.tick(1_000).unwrap(),
+            clock.tick(2_000).unwrap(),
+            clock.tick(1_500).unwrap(),
+            full.tick(1_000).unwrap(),
+        ];
+
+        assert_eq!(
+            stamps,
+            [
+                Stamp::new(1_000, 8, actor).unwrap(),
+                Stamp::new(2_000, 0, actor).unwrap(),
+                Stamp::new(2_000, 1, actor).unwrap(),
+                Stamp::new(1_001, 0, actor).unwrap(),
+            ]
+        );
+        assert_eq!([clock.ms(), full.ms()], [2_000, 1_001]);
+        assert_eq!([clock.counter(), full.counter()], [1, 0]);
+    }
+
+    #[test]
+    fn the_server_clock_ticks_past_a_stamp_it_observed_under_its_own_actor() {
+        let mut clock = ServerClock::new(1_000, 0).unwrap();
+
+        clock.observe(&Stamp::new(5_000, 3, Actor::new("r_aaaaaaaaaaaa").unwrap()).unwrap());
+        let stamp = clock.tick(EpochMs::new(2_000).unwrap()).unwrap();
+
+        assert_eq!(*stamp.stamp(), Stamp::new(5_000, 4, Actor::SERVER).unwrap());
+        assert_eq!([clock.ms(), u64::from(clock.counter())], [5_000, 4]);
+    }
+
+    #[test]
     fn a_clock_refuses_a_tick_past_two_to_the_fifty_three_naming_the_clock_or_the_time() {
         let actor = Actor::new("srv").unwrap();
         let mut exhausted = Hlc::new(9_007_199_254_740_991, u32::MAX, actor).unwrap();

@@ -206,15 +206,17 @@ impl Composition {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, process};
+
     use super::*;
 
     #[test]
     fn registries_that_disagree_on_their_versions_are_refused_with_both_intervals() {
         let manifest = Json::parse(br#"{"composition": "both", "registries": ["alpha.registry.json", "beta.registry.json"]}"#).unwrap();
 
-        let alpha = Json::parse(br#"{"registry": "alpha", "version": 2, "minVersion": 1, "products": {"alpha": {}}, "types": [], "commands": []}"#).unwrap();
-        let beta = Json::parse(br#"{"registry": "beta", "version": 2, "minVersion": 1, "products": {"beta": {}}, "types": [], "commands": []}"#).unwrap();
-        let later_beta = Json::parse(br#"{"registry": "beta", "version": 3, "minVersion": 1, "products": {"beta": {}}, "types": [], "commands": []}"#).unwrap();
+        let alpha = Json::parse(br#"{"registry": "alpha", "version": 3, "minVersion": 2, "products": {"alpha": {}}, "types": [], "commands": []}"#).unwrap();
+        let beta = Json::parse(br#"{"registry": "beta", "version": 3, "minVersion": 2, "products": {"beta": {}}, "types": [], "commands": []}"#).unwrap();
+        let later_beta = Json::parse(br#"{"registry": "beta", "version": 4, "minVersion": 2, "products": {"beta": {}}, "types": [], "commands": []}"#).unwrap();
 
         let shared_versions = BTreeMap::from([
             ("alpha.registry.json".into(), alpha.clone()),
@@ -232,18 +234,65 @@ mod tests {
             joined.registry().products().iter().map(|product| product.name().as_str()).collect();
         assert_eq!(
             (joined.name(), joined.version(), joined.min_version()),
-            ("both", 2, 1)
+            ("both", 3, 2)
         );
         assert_eq!(products, ["alpha", "beta"]);
         assert_eq!(
             refused,
             Some(CompositionError::VersionsDisagree {
                 file: "beta.registry.json".into(),
-                version: 3,
-                min_version: 1,
-                shared_version: 2,
-                shared_min_version: 1,
+                version: 4,
+                min_version: 2,
+                shared_version: 3,
+                shared_min_version: 2,
             })
+        );
+    }
+
+    #[test]
+    fn a_document_is_read_up_to_its_byte_bound_and_one_byte_past_it_is_refused() {
+        let directory = env::temp_dir().join(format!("sync-core-bound-{}", process::id()));
+        fs::create_dir_all(&directory).unwrap();
+
+        let at_bound = directory.join("at-bound.json");
+        fs::write(&at_bound, " ".repeat(1_048_574) + "{}").unwrap();
+        let past_bound = directory.join("past-bound.json");
+        fs::write(&past_bound, " ".repeat(1_048_575) + "{}").unwrap();
+
+        let read = [&at_bound, &past_bound].map(|path| Composition::read_document(path));
+        fs::remove_dir_all(&directory).unwrap();
+
+        assert_eq!(
+            read,
+            [
+                Ok(Json::parse(b"{}").unwrap()),
+                Err(CompositionError::TooLarge {
+                    path: past_bound,
+                    limit: 1_048_576
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_listed_file_that_is_no_registry_file_is_refused_by_its_name() {
+        let names = [r#""notes.json""#, r#""../alpha.registry.json""#];
+
+        let refusals = names.map(|name| {
+            let text = format!(r#"{{"composition": "both", "registries": [{name}]}}"#);
+            Composition::new(&Json::parse(text.as_bytes()).unwrap(), &BTreeMap::new()).err()
+        });
+
+        assert_eq!(
+            refusals,
+            [
+                Some(CompositionError::RegistryFileName(Json::String(
+                    "notes.json".into()
+                ))),
+                Some(CompositionError::RegistryFileName(Json::String(
+                    "../alpha.registry.json".into()
+                ))),
+            ]
         );
     }
 }

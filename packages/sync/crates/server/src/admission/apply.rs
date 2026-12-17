@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ScopeKey;
+use sync_core::id::{RecordKey, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::limits::LIVE_INLINE_BYTES;
 use sync_core::seq::Seq;
@@ -32,7 +32,7 @@ impl Applied {
         let mut batch = Batch::new();
         let mut changes = Vec::new();
         let mut heads: BTreeMap<ScopeKey, ScopeHead> = BTreeMap::new();
-        let mut written: BTreeMap<ScopeKey, Vec<Canonical>> = BTreeMap::new();
+        let mut written: BTreeMap<ScopeKey, BTreeMap<RecordKey, Canonical>> = BTreeMap::new();
 
         for record in working.records().in_order().filter(|record| record.changed()) {
             let scope = record.address().scope();
@@ -69,7 +69,8 @@ impl Applied {
                 }
             }
 
-            written.entry(scope.clone()).or_default().push(stored.wire().clone());
+            let wire = stored.wire().clone();
+            written.entry(scope.clone()).or_default().insert(record.address().key().clone(), wire);
             batch.put_row(row_write);
             let before = held.and_then(HeldRow::row).cloned();
             let created_by = record.created_by().clone();
@@ -86,6 +87,11 @@ impl Applied {
             });
             heads.insert(scope.clone(), head);
         }
+
+        let written: BTreeMap<ScopeKey, Vec<Canonical>> = written
+            .into_iter()
+            .map(|(scope, rows)| (scope, rows.into_values().collect()))
+            .collect();
 
         let origin = working.intent().scope();
         let origin_first = heads.get(origin).into_iter();

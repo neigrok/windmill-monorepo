@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::Arc;
 
@@ -6,6 +6,7 @@ use sqlx::AssertSqlSafe;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sync_core::clock::ServerClock;
 use sync_core::declarations::registry::Registry;
+use sync_core::id::ScopeKey;
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::{KeptSection, ProductSection, ServerState};
 use sync_memory::store::MemoryStore;
@@ -67,13 +68,15 @@ pub struct InPostgres {
 
 impl InPostgres {
     // Every table but the migrations', with its columns no server state names: those the database numbers
-    // or dates by itself, and when a replica was last seen.
+    // or dates by itself, when a replica was last seen, and a scope's clock floor, which keeps server stamps
+    // its rows may no longer hold.
     const TABLES: &str = "select c.oid::regclass::text,
             array(select a.attname::text from pg_attribute a
                   left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
                   where a.attrelid = c.oid and a.attnum > 0
                     and (a.attidentity <> '' or pg_get_expr(d.adbin, d.adrelid) = 'now()'
-                         or (c.relname = 'replicas' and a.attname = 'last_seen')))
+                         or (c.relname = 'replicas' and a.attname = 'last_seen')
+                         or (c.relname = 'scopes' and a.attname = 'clock_ms')))
          from pg_class c
          where c.relkind = 'r' and c.relname <> 'migrations'
            and c.relnamespace in ('sync'::regnamespace, 'probe'::regnamespace)";
@@ -209,7 +212,8 @@ impl<P: PgSection> CorpusStore<P> for InPostgres {
         Ok(self.served.with_registry(registry))
     }
 
-    // The dump is seeded again, and a column of the database that comes out otherwise is an error.
+    // The dump is seeded again, and a column of the database that comes out otherwise is an error. A scope's
+    // clock floor only has a bound there: the server stamps its rows hold.
     async fn state(
         &self,
         store: &PgStore,
@@ -218,9 +222,25 @@ impl<P: PgSection> CorpusStore<P> for InPostgres {
         let registry = store.registry();
         let left = self.contents().await?;
         let tables = Self::read(&self.direct.with_registry(Arc::clone(registry))).await?;
+        let left_floors: BTreeMap<ScopeKey, u64> =
+            tables.scopes().all().map(|head| (head.key().clone(), head.clock_ms())).collect();
         let state = ServerState::new(MemoryStore::new(Arc::clone(registry), tables), clock);
 
         let again = ServerState::<P>::seeded(&state.to_json()?, Arc::clone(registry))?;
+        for head in again.store().snapshot()?.scopes().all() {
+            let floor = left_floors.get(head.key()).copied().unwrap_or_default();
+            if floor < head.clock_ms() {
+                let reason = format!(
+                    "scope {} keeps clock floor {floor}, below the server stamp {} its rows hold",
+                    head.key(),
+                    head.clock_ms()
+                );
+                return Err(StateError::new(
+                    "tables",
+                    StateFault::Product(reason.into()),
+                ));
+            }
+        }
         self.seed(again).await?;
         let seeded = self.contents().await?;
         if left != seeded {

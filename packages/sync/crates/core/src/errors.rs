@@ -473,10 +473,6 @@ impl PatternError {
         }
     }
 
-    pub fn pattern(&self) -> &str {
-        &self.pattern
-    }
-
     pub fn fault(&self) -> PatternFault {
         self.fault
     }
@@ -757,14 +753,6 @@ impl RegistryError {
             place: place.into(),
             violation: Box::new(violation),
         }
-    }
-
-    pub fn place(&self) -> &str {
-        &self.place
-    }
-
-    pub fn violation(&self) -> &Violation {
-        &self.violation
     }
 }
 
@@ -1196,10 +1184,6 @@ impl ValueError {
         self
     }
 
-    pub fn path(&self) -> &[Box<str>] {
-        &self.path
-    }
-
     pub fn fault(&self) -> &ValueFault {
         &self.fault
     }
@@ -1477,10 +1461,6 @@ impl RecordError {
         Self::new(&place, self.fault)
     }
 
-    pub fn place(&self) -> &str {
-        &self.place
-    }
-
     pub fn fault(&self) -> &RecordFault {
         &self.fault
     }
@@ -1755,8 +1735,41 @@ impl Error for CursorError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::declarations::pattern::Pattern;
+    use crate::digest::Digest;
     use crate::id::{AccountId, RecordId, ReplicaId, RequestId, ScopeRef, TreeId};
+    use crate::number::Number;
     use crate::stamp::Stamp;
+
+    #[test]
+    fn a_refused_number_digest_pattern_merge_or_composition_names_its_fault() {
+        let refusals = [
+            Number::new(f64::INFINITY).unwrap_err().to_string(),
+            Json::parse(b"[1e400]").unwrap_err().to_string(),
+            Digest::parse("abc").unwrap_err().to_string(),
+            Digest::parse(&format!("{}G", "0".repeat(63))).unwrap_err().to_string(),
+            Pattern::new("abc").unwrap_err().to_string(),
+            MergeError::BaseUnknown {
+                rev: 2,
+                head_rev: 5,
+            }
+            .to_string(),
+            CompositionError::RepeatedRegistry("probe.registry.json".into()).to_string(),
+        ];
+
+        assert_eq!(
+            refusals,
+            [
+                "an infinity is not a JSON number",
+                "a number literal rounds to infinity at byte 1",
+                "a digest is 64 hexadecimal characters, not 3 bytes",
+                "'G' at 63 is not a lowercase hexadecimal digit",
+                r#"the pattern "abc" is not anchored by ^ and $"#,
+                "the base rev 2 is neither the head rev 5 nor a kept revision",
+                "the composition lists probe.registry.json twice",
+            ]
+        );
+    }
 
     #[test]
     fn a_refusal_prints_a_text_it_was_sent_whole_up_to_forty_bytes_and_past_that_by_its_kind() {

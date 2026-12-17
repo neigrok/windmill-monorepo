@@ -4,7 +4,9 @@ use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::memory::MemoryProbeTables;
+use sync_probe::rules::ProbeRules;
 use sync_probe::tables::ProbeTables;
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::store::Store;
@@ -27,8 +29,9 @@ where
     let Some(calls) = input.get("calls").and_then(Json::as_array) else {
         return Err(file.malformed(vector, "input has no calls"));
     };
-    let calls = calls.iter().map(|call| CallVector::new(file, vector, call));
-    let calls: Vec<CallVector<'_>> = calls.collect::<Result<_, _>>()?;
+    let calls = calls.iter().map(|call| CallVector::new(call));
+    let calls = calls.collect::<Result<Vec<CallVector<'_>>, _>>();
+    let calls = calls.map_err(|reason| file.malformed(vector, reason))?;
 
     let engine = match CorpusEngine::probe(stores, state, EpochMs::ZERO).await {
         Ok(engine) => engine,
@@ -36,20 +39,7 @@ where
     };
     let mut results = Vec::with_capacity(calls.len());
     for call in calls {
-        engine.wall().set(call.server_now);
-
-        let called = engine.engine().call(
-            &call.caller,
-            call.request,
-            call.tool,
-            call.args,
-            &call.admits,
-        );
-        let result = match engine.engine().store().run(call.cuts, called).await {
-            Some(Ok(answer)) => answer.to_json(),
-            Some(Err(_)) | None => Json::Null,
-        };
-        results.push(result);
+        results.push(call.run(&engine).await);
     }
 
     let stopped = |result: &Json| result.get("s").and_then(Json::as_str) != Some("ok");
@@ -78,25 +68,25 @@ pub struct CallVector<'v> {
 }
 
 impl<'v> CallVector<'v> {
-    // `{account, requestId?, tool, args, intents, serverNow, crashAfter?, transientAt?, faultAt?}`.
-    pub fn new(file: &CorpusFile, vector: &Vector, call: &'v Json) -> Result<Self, CorpusError> {
+    // `{account, requestId?, tool, args, intents, serverNow, crashAfter?, transientAt?, faultAt?}`, or what it lacks.
+    pub fn new(call: &'v Json) -> Result<Self, &'static str> {
         let account = call.get("account").and_then(Json::as_str);
         let Some(caller) = account.and_then(|account| AccountId::new(account).ok()) else {
-            return Err(file.malformed(vector, "a call's account is no account id"));
+            return Err("a call's account is no account id");
         };
         let Some(tool) = call.get("tool").and_then(Json::as_str) else {
-            return Err(file.malformed(vector, "a call names no tool"));
+            return Err("a call names no tool");
         };
         let Some(args) = call.get("args") else {
-            return Err(file.malformed(vector, "a call has no args"));
+            return Err("a call has no args");
         };
         let Some(server_now) = call.get("serverNow").and_then(EpochMs::parse) else {
-            return Err(file.malformed(vector, "a call's serverNow is not a safe count"));
+            return Err("a call's serverNow is not a safe count");
         };
 
         let intents = call.get("intents").and_then(Json::as_array);
         let Some((first, later)) = intents.and_then(<[Json]>::split_first) else {
-            return Err(file.malformed(vector, "a call has no intents"));
+            return Err("a call has no intents");
         };
         let first = InOrder::new(FixedIntent::new(first));
         let admits = later.iter().map(FixedIntent::new).fold(first, InOrder::then);
@@ -111,7 +101,7 @@ impl<'v> CallVector<'v> {
                 continue;
             };
             let Some(k) = part.as_number().and_then(Number::safe_count) else {
-                return Err(file.malformed(vector, "a call is cut at no part"));
+                return Err("a call is cut at no part");
             };
             cuts = cuts.with_cut(k, cut);
         }
@@ -125,5 +115,28 @@ impl<'v> CallVector<'v> {
             server_now,
             cuts,
         })
+    }
+
+    // The call over an engine whose wall clock stands at its time: its answer, or null where it was cut short.
+    pub async fn run<C>(
+        self,
+        engine: &CorpusEngine<'_, C, ProbeRules, ProbeCommands, ProbeInverses>,
+    ) -> Json
+    where
+        C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    {
+        engine.wall().set(self.server_now);
+
+        let called = engine.engine().call(
+            &self.caller,
+            self.request,
+            self.tool,
+            self.args,
+            &self.admits,
+        );
+        match engine.engine().store().run(self.cuts, called).await {
+            Some(Ok(answer)) => answer.to_json(),
+            Some(Err(_)) | None => Json::Null,
+        }
     }
 }

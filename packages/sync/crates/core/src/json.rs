@@ -508,6 +508,55 @@ mod tests {
     }
 
     #[test]
+    fn every_literal_and_escape_reads_as_its_value_and_a_cut_literal_is_no_value() {
+        let read = Json::parse(br#"[true, false, null, "\" \\ \/ \b \f \n \r \t \u00e9"]"#);
+        let cut = ["[tru]", "[fals]", "[nul]"].map(|text| Json::parse(text.as_bytes()));
+
+        assert_eq!(
+            read,
+            Ok(Json::Array(
+                [
+                    Json::Bool(true),
+                    Json::Bool(false),
+                    Json::Null,
+                    Json::String("\" \\ / \u{8} \u{c} \n \r \t \u{e9}".into()),
+                ]
+                .into()
+            ))
+        );
+        assert_eq!(
+            cut,
+            [
+                Err(JsonError::Expected {
+                    at: 1,
+                    what: "a value"
+                }),
+                Err(JsonError::Expected {
+                    at: 1,
+                    what: "a value"
+                }),
+                Err(JsonError::Expected {
+                    at: 1,
+                    what: "a value"
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_nul_is_found_in_a_string_or_a_member_name_at_any_depth() {
+        let texts = [
+            r#"{"a": [1, {"b": "x\u0000"}]}"#,
+            r#"[{"\u0000": 1}]"#,
+            r#"{"a": [null, true, 1, "x"]}"#,
+        ];
+
+        let held = texts.map(|text| Json::parse(text.as_bytes()).unwrap().holds_nul());
+
+        assert_eq!(held, [true, true, false]);
+    }
+
+    #[test]
     fn a_broken_string_names_the_byte_where_it_breaks() {
         let refused = [
             "\"a\tb\"",

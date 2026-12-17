@@ -625,6 +625,7 @@ function changed(record, field) {
 }
 
 function exerciseKnown(ctx, id, current = ctx.stored) {
+  if (typeof id !== 'string') return false;
   if (Object.hasOwn(ctx.productState.seeds ?? {}, id)) return true;
   const own = current('exercise', id);
   return own !== undefined && isAlive(own);

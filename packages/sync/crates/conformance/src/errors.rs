@@ -273,3 +273,27 @@ impl fmt::Display for BudgetError {
 }
 
 impl Error for BudgetError {}
+
+// Why the reference server's process did not start.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OracleError {
+    Unstarted {
+        program: &'static str,
+        kind: io::ErrorKind,
+    },
+}
+
+impl fmt::Display for OracleError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unstarted { program, kind } => {
+                write!(
+                    formatter,
+                    "the reference server's {program} did not start: {kind}"
+                )
+            }
+        }
+    }
+}
+
+impl Error for OracleError {}
