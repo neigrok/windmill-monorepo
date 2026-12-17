@@ -1,36 +1,40 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { AiServiceAnswers, Answer, Ask, DeviceCopy } from '../../../src/platform/ai-services/answers.js';
+import { AiServicesIn, AnswerOut } from '../../../src/platform/ai-services/accountDoor.js';
+import { StoredCopyIn, StoredCopyOut } from '../../../src/platform/ai-services/aiServices.js';
+import { Answer, Ask } from '../../../src/platform/ai-services/answers.js';
 import { Contract } from '../domain-kit/vectors.js';
 
-const writeJSON = (write) => ({ feature: write.feature, ...write.answer.toJSON() });
-const writeOf = (json) => ({ feature: json.feature, answer: new Answer(json.answer, json.answeredAt) });
+const writeOut = (write) => ({ feature: write.feature, ...new AnswerOut(write.answer) });
+const writeIn = (json) => ({ feature: json.feature, answer: new Answer(json.answer, json.answeredAt) });
+const deviceIn = (json) => new StoredCopyIn(json).copy;
+const deviceOut = (copy) => ({ ...new StoredCopyOut(copy) });
+const answersIn = (json) => new AiServicesIn(json).answers;
 
 const handlers = {
   'ai-services/answering.json': ({ device, account, feature, answer, at }) => {
-    const { copy, write } = DeviceCopy.fromJSON(device).answered(feature, answer, at, account);
-    return { device: copy.toJSON(), write: write === null ? null : writeJSON(write) };
+    const { copy, write, dropped } = deviceIn(device).answered(feature, answer, at, account);
+    return { device: deviceOut(copy), write: write === null ? null : writeOut(write), dropped };
   },
   'ai-services/sign-in-merge.json': ({ device, account }) => {
-    const { copy, writes } = DeviceCopy.fromJSON(device).merged(account.id, AiServiceAnswers.fromJSON(account.answers));
-    return { device: copy.toJSON(), writes: writes.map(writeJSON) };
+    const { copy, writes, dropped } = deviceIn(device).merged(account.id, answersIn(account.answers));
+    return { device: deviceOut(copy), writes: writes.map(writeOut), dropped };
   },
   'ai-services/put-replies.json': ({ device, account, written, reply }) => ({
-    device: DeviceCopy.fromJSON(device).adopted(account, writeOf(written), AiServiceAnswers.fromJSON(reply)).toJSON(),
+    device: deviceOut(deviceIn(device).adopted(account, writeIn(written), answersIn(reply))),
   }),
-  'ai-services/asks.json': ({ answers, use }) => ({ ask: AiServiceAnswers.fromJSON(answers).asksAt(use)?.toJSON() ?? null }),
-  'ai-services/choices.json': ({ ask, choice }) => {
-    try { return { answer: new Ask(ask.feature, ask.kind).answerFor(choice) }; }
-    catch (error) {
-      if (error instanceof RangeError) return { error: true };
-      throw error;
-    }
+  'ai-services/asks.json': ({ answers, use }) => {
+    const ask = answersIn(answers).asksAt(use);
+    return { ask: ask === null ? null : { feature: ask.feature, kind: ask.kind } };
   },
-  'ai-services/settings.json': ({ answers }) => ({ switches: AiServiceAnswers.fromJSON(answers).switches() }),
+  'ai-services/choices.json': ({ ask, choice }) => {
+    const raised = new Ask(ask.feature, ask.kind);
+    return raised.offers(choice) ? { answer: raised.answerFor(choice) } : { error: true };
+  },
+  'ai-services/settings.json': ({ answers }) => ({ switches: answersIn(answers).switches() }),
 };
 
-// One corpus, every client: a file under packages/api-contract/ai-services/ no handler here claims fails the suite.
 test('the web claims every ai-services file', () => {
   const files = Contract.files('ai-services');
 

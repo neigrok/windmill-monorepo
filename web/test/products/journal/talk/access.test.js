@@ -19,14 +19,13 @@ class PlayedStorage {
 }
 
 function checking({ session = { account: 'a', paused: false }, subscription = { answer: { windmillOne: true } }, allowance = funded,
-  microphone = 'granted', connected = true, timers = globalThis, storage = new PlayedStorage(), talk = 'on' } = {}) {
+  microphone = 'granted', connected = true, timers = globalThis, storage = new PlayedStorage() } = {}) {
   const events = [];
   const failures = [];
   const telemetry = new TalkTelemetry({ event: (name, properties) => events.push([name, properties]), report: (operation, tags) => failures.push([operation, tags]) });
   const client = { reads: 0, cleared: 0, forgot: 0, clearPass() { this.cleared += 1; }, forgetPass() { this.forgot += 1; },
     allowance() { this.reads += 1; return typeof allowance === 'function' ? allowance() : Promise.resolve(allowance); } };
   const access = new TalkAccess({ session: () => (typeof session === 'function' ? session() : session), client, telemetry,
-    aiServices: { asksAt: (use) => (talk === 'on' ? null : { use }) },
     subscription: async () => subscription, permission: { state: microphone, read: async () => microphone },
     standing: new TalkStanding({ storage: () => storage }), connected: () => connected, timers });
   return { access, client, events, failures, storage };
@@ -96,7 +95,7 @@ test('each door a check reports reaches Sentry named, through the reporter every
   ];
   for (const { allowance, subscription = { answer: { windmillOne: true } } } of checks) {
     const access = new TalkAccess({ session: () => ({ account: 'a', paused: false }), client: { ...client, allowance }, telemetry,
-      aiServices: { asksAt: () => null }, subscription: async () => subscription, permission: { state: 'granted', read: async () => 'granted' },
+      subscription: async () => subscription, permission: { state: 'granted', read: async () => 'granted' },
       standing: new TalkStanding({ storage: () => new PlayedStorage() }), connected: () => true });
     await access.check();
   }
@@ -152,7 +151,7 @@ test('a take’s end code reads as its row, and a cut Talk tells by its code rea
   assert.equal(TalkRefusal.endCode('subject_exhausted', allowance).returnsAt, 1_801_440_000_000);
 });
 
-test('a press opens quick only with Talk turned on, signed in and online, the microphone granted, and this browser’s last check found Talk funded for the account', async () => {
+test('a press opens quick only signed in and online, the microphone granted, and this browser’s last check found Talk funded for the account', async () => {
   const { access, storage } = checking();
   assert.equal(access.opensQuick(), false);
   assert.equal(await access.check(), null);
@@ -165,7 +164,6 @@ test('a press opens quick only with Talk turned on, signed in and online, the mi
     { connected: false },
     { microphone: 'prompt' },
     { microphone: null },
-    { talk: 'unasked' },
   ];
   for (const given of elsewhere) {
     const other = checking({ ...given, storage });

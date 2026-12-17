@@ -52,7 +52,7 @@ import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { roadmapCoachOf } from '/src/products/roadmap/coach/roadmapCoach.js';
-import { aiServicesOf } from '/src/platform/ai-services/aiServices.js';
+import { pageAiServices, StoredCopyOut } from '/src/platform/ai-services/aiServices.js';
 import { DeviceCopy } from '/src/platform/ai-services/answers.js';
 import { API_BASE } from '/src/shell/apiBase.js';
 import { AiServiceAskHost } from '/src/shell/ai-services/AiServiceAskHost.jsx';
@@ -82,9 +82,9 @@ window.connect = (state) => {
 // The page's answers are this browser's: no account is signed in to them, so a question asks or goes on at once.
 if (params.get('coach') !== 'unasked') {
   const { copy } = DeviceCopy.empty().answered('coach', 'on', Date.now(), null);
-  localStorage.setItem('windmill:ai-services', JSON.stringify(copy.toJSON()));
+  localStorage.setItem('windmill:ai-services', JSON.stringify(new StoredCopyOut(copy)));
 }
-aiServicesOf(API_BASE).signedInAs(null);
+pageAiServices(API_BASE).signedInAs(null);
 const boot = crypto.randomUUID();
 const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),

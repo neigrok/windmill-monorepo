@@ -3,6 +3,7 @@ import { ArrowUpRight, BookOpen, ChevronRight, CircleCheck, History as HistoryIc
 import { Button, Dialog, Menu, useMediaQuery } from '../../../design-system/index.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { pictureSource } from '../../../platform/agent/pictures.js';
+import { useAskSignal } from '../../../platform/ai-services/react.js';
 import { navigate } from '../../../shell/navigation.js';
 import { useSyncEngine } from '../../../platform/sync/react.js';
 import { CoachThread } from '../domain/coach/conversation.js';
@@ -156,6 +157,8 @@ function Conversation({ turns, snapshot, view, threadId, greet, movements, onOpe
   const form = useContext(CoachForm);
   const reading = useRef(null);
   const resend = useRef(null);
+  // The picture the field holds, where the greeting's comes back when its question is put off.
+  const [picture, setPicture] = useState(null);
   const messages = view.data?.messages ?? [];
   const last = messages.at(-1);
   // The newest words stay in sight: the room scrolls with the gym's page and Coach over a workout scrolls its reading alone,
@@ -166,7 +169,7 @@ function Conversation({ turns, snapshot, view, threadId, greet, movements, onOpe
   }, [messages.length, last?.text, snapshot?.live?.text, snapshot?.refusal, snapshot?.fault]);
   return <>
     <div className="gym-coach-reading" ref={reading}>
-      {greet && <Greeting turns={turns} onOpened={onOpened} />}
+      {greet && <Greeting turns={turns} onOpened={onOpened} onPutOff={setPicture} />}
       {threadId && view.phase === 'ready' && view.data === null && <p className="gym-quiet">{t('gym.threads.absent')}</p>}
       <ol className="gym-coach-thread" role="log">
         {messages.map((message, index) => {
@@ -182,14 +185,15 @@ function Conversation({ turns, snapshot, view, threadId, greet, movements, onOpe
     </div>
     <div className="gym-coach-bottom">
       <Notice snapshot={snapshot} onRetry={() => resend.current?.()} />
-      <Composer turns={turns} snapshot={snapshot} threadId={threadId} resend={resend} onOpened={onOpened} />
+      <Composer turns={turns} snapshot={snapshot} threadId={threadId} resend={resend} picture={picture} onPicture={setPicture} onOpened={onOpened} />
     </div>
   </>;
 }
 
 // Coach's greeting, which belongs to onboarding: it shows while the person has no conversation at all (08W.24).
-function Greeting({ turns, onOpened }) {
+function Greeting({ turns, onOpened, onPutOff }) {
   const picker = useRef(null);
+  const askSignal = useAskSignal();
   const offers = [
     t('gym.coach.greeting.build', { lead: <strong>{t('gym.coach.greeting.buildName')}</strong> }),
     t('gym.coach.greeting.goals', { lead: <strong>{t('gym.coach.greeting.goalsName')}</strong> }),
@@ -205,21 +209,18 @@ function Greeting({ turns, onOpened }) {
           const file = event.target.files?.[0];
           event.target.value = '';
           if (!file || !turns) return;
-          try { await sendPicture(turns, file, onOpened); }
-          catch (error) { turns.pictureFailed(error); }
+          try {
+            const picture = await prepareCoachPicture(file);
+            turns.tells.picture('attached');
+            const turn = await turns.send({ question: '', picture, thread: null, signal: askSignal() });
+            if (turn) onOpened(turn.thread.record);
+            else onPutOff(picture);
+          } catch (error) { turns.pictureFailed(error); }
         }} />
       <button type="button" className="gym-coach-pill" onClick={() => picker.current?.click()}><ImagePlus size={18} aria-hidden="true" />{t('gym.coach.greeting.addScreenshot')}</button>
       <a className="gym-coach-pill" href={routineHref(NEW_ROUTINE_ID)}><Plus size={18} aria-hidden="true" />{t('gym.coach.greeting.buildMyOwn')}</a>
     </div>
   </section>;
-}
-
-// A picture sent from the greeting, which stands only in a fresh chat: its turn opens a conversation.
-async function sendPicture(turns, file, onOpened) {
-  const picture = await prepareCoachPicture(file);
-  turns.tells.picture('attached');
-  const turn = await turns.send({ question: '', picture, thread: null });
-  if (turn) onOpened(turn.thread.record);
 }
 
 function LifterMessage({ message }) {
@@ -333,22 +334,23 @@ function Notice({ snapshot, onRetry }) {
 
 // The field and its Send, or Stop while this conversation's turn runs here. A question asked while a turn runs is refused
 // busy, said above the field, and stays in it. Over a workout the field is the board's filled one with a quiet Send (WD7.1).
-function Composer({ turns, snapshot, threadId, resend, onOpened }) {
+function Composer({ turns, snapshot, threadId, resend, picture, onPicture: setPicture, onOpened }) {
   const form = useContext(CoachForm);
   const field = useRef(null);
   const picker = useRef(null);
-  const [picture, setPicture] = useState(null);
+  const askSignal = useAskSignal();
   const [preparing, setPreparing] = useState(false);
   const draft = snapshot?.draft ?? '';
   const withdrawn = snapshot?.withdrawn;
   useEffect(() => { if (withdrawn?.picture) setPicture(withdrawn.picture); }, [withdrawn]);
   const answeringHere = threadId !== null && snapshot?.turn?.thread.record === threadId;
   const closed = ['allowance', 'capacity', 'update', 'sign-in'].includes(snapshot?.refusal?.state);
+  const asking = Boolean(snapshot?.askingFirst);
   const send = async () => {
-    if (!turns || closed || (!draft.trim() && !picture)) return;
+    if (!turns || closed || asking || (!draft.trim() && !picture)) return;
     const sent = picture;
     setPicture(null);
-    const turn = await turns.send({ question: draft.trim(), picture: sent, thread: threadId ? new Id(threadId, CoachThread) : null });
+    const turn = await turns.send({ question: draft.trim(), picture: sent, thread: threadId ? new Id(threadId, CoachThread) : null, signal: askSignal() });
     if (!turn) {
       // A question refused or put off stays in the field, which takes the focus back from Send or the ask's dialog.
       setPicture(sent);
@@ -388,8 +390,10 @@ function Composer({ turns, snapshot, threadId, resend, onOpened }) {
         ? <button type="button" className="gym-coach-stop" aria-label={t('gym.coach.stopResponse')} disabled={snapshot.stopping}
           onClick={() => turns.stop()}><Square size={14} aria-hidden="true" fill="currentColor" /></button>
         : form === 'workout'
-          ? <Button variant="secondary" size="sm" disabled={closed || preparing || (!draft.trim() && !picture)} onClick={send}>{t('gym.coach.send')}</Button>
-          : <button type="button" className="gym-coach-send" disabled={closed || preparing || (!draft.trim() && !picture)} onClick={send}>{t('gym.coach.send')}</button>}
+          ? <Button variant="secondary" size="sm" disabled={closed || preparing || asking || (!draft.trim() && !picture)} ariaBusy={asking}
+            onClick={send}>{t('gym.coach.send')}</Button>
+          : <button type="button" className="gym-coach-send" disabled={closed || preparing || asking || (!draft.trim() && !picture)} aria-busy={asking || undefined}
+            onClick={send}>{t('gym.coach.send')}</button>}
     </div>
   </>;
 }

@@ -5,6 +5,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, BookOpen, Check, ImageOff, Plus, RotateCcw, Square, X } from 'lucide-react';
 import { pictureSource } from '../../../platform/agent/pictures.js';
+import { useAskSignal } from '../../../platform/ai-services/react.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
@@ -60,6 +61,7 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
   const running = chat.thread !== null && snapshot.turn?.thread.record === chat.thread;
   const [picture, setPicture] = useState(null);
   const [photoFault, setPhotoFault] = useState(null);
+  const askSignal = useAskSignal();
 
   // A turn taken back before it began gives the field its picture again, with its question.
   const withdrawn = snapshot.withdrawn;
@@ -77,7 +79,7 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
     if ((question === '' && !sent) || elsewhere) return;
     setPicture(null);
     setPhotoFault(null);
-    const turn = await turns.send({ question, picture: sent,
+    const turn = await turns.send({ question, picture: sent, signal: askSignal(),
       ...(chat.thread === null ? { about: { treeId: coach.treeId, stepId: stepOfChat } } : { thread: new Id(chat.thread, CoachThread) }) });
     if (turn === null) setPicture(sent);
     else if (chat.thread === null) coach.show(turn.thread.record);
@@ -259,8 +261,7 @@ function Notice({ snapshot, elsewhere, photoFault, signedIn, onRetry, onSignIn }
 
 // The field (07.1, 08.1): attach one picture, ask with Enter and break a line with Shift-Enter, Stop in Send's place
 // while this conversation's turn runs here, with the turn's step line in the field's. The Enter that commits an input
-// method's composition asks nothing. The draft is the page's Coach's. A question refused or put off stays in the field,
-// which takes the focus back from Send or the ask's dialog.
+// method's composition asks nothing. The draft is the page's Coach's.
 function Composer({ coach, snapshot, picture, running, closed, placeholder, onAsk, onPicture, onPhotoFault }) {
   const { turns, frame } = coach;
   const field = useRef(null);
@@ -275,7 +276,9 @@ function Composer({ coach, snapshot, picture, running, closed, placeholder, onAs
     field.current.style.height = `${field.current.scrollHeight}px`;
   }, [draft, placeholder]);
 
+  // A question refused or put off stays in the field, which takes the focus back from Send or the ask's dialog.
   const askHere = async (question) => {
+    if (snapshot.askingFirst) return;
     if (await onAsk(question) === null) field.current?.focus({ preventScroll: true });
   };
 
@@ -323,7 +326,8 @@ function Composer({ coach, snapshot, picture, running, closed, placeholder, onAs
         {running
           ? <button type="button" className="st-coach-send" aria-label={t('roadmap.coach.stop')} disabled={snapshot.stopping} onClick={() => turns.stop()}>
             <Square size={12} fill="currentColor" aria-hidden /></button>
-          : <button type="submit" className="st-coach-send" aria-label={t('roadmap.coach.send')} disabled={closed || preparing || (draft.trim() === '' && picture === null)}>
+          : <button type="submit" className="st-coach-send" aria-label={t('roadmap.coach.send')} aria-busy={snapshot.askingFirst || undefined}
+            disabled={closed || preparing || snapshot.askingFirst || (draft.trim() === '' && picture === null)}>
             <ArrowUp size={16} strokeWidth={2} aria-hidden /></button>}
       </div>
       {frame !== 'page' && <p className="st-coach-hint">{t('roadmap.coach.hint', { chord: detectPlatform() === 'windows' ? 'Ctrl-K' : '⌘K' })}</p>}

@@ -13,5 +13,10 @@
     "name": "every switch draws on once every feature is on",
     "input": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "on", "answeredAt": 1797000000000}, "echoes": {"answer": "on", "answeredAt": 1797000060000}}},
     "expect": {"switches": [{"feature": "coach", "on": true}, {"feature": "talk", "on": true}, {"feature": "echoes", "on": true}]}
+  },
+  {
+    "name": "a feature the client does not know is passed over",
+    "input": {"answers": {"coach": {"answer": "on", "answeredAt": 1797000000000}, "talk": {"answer": "unasked", "answeredAt": null}, "echoes": {"answer": "off", "answeredAt": 1797000000000}, "music": {"answer": "on", "answeredAt": 1797000000000}}},
+    "expect": {"switches": [{"feature": "coach", "on": true}, {"feature": "talk", "on": false}, {"feature": "echoes", "on": false}]}
   }
 ]

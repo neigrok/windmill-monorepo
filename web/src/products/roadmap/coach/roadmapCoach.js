@@ -1,8 +1,7 @@
-// The browser's Roadmap Coach (Roadmap Coach §8): one per page, bound to no screen. It admits a question, asks the person
-// to turn Coach on where it is not (`aiServices`, platform/ai-services), opens its records and runs the turn on the Coach
-// engine's `TurnRunner` with roadmap's host and profile, each model round a call to the AI service; it recovers or ends
-// what a closed tab left running, ends what a sign-out cuts off, and keeps each direct write's Undo while the room holds
-// it. A screen reads its snapshot and the person's records; `coach/README.md` says how.
+// The browser's Roadmap Coach (Roadmap Coach §8): one per page, bound to no screen. It admits a question, opens its
+// records and runs the turn on the Coach engine's `TurnRunner` with roadmap's host and profile, each model round a call to
+// the AI service; it recovers or ends what a closed tab left running, ends what a sign-out cuts off, and keeps each direct
+// write's Undo while the room holds it. A screen reads its snapshot and the person's records; `coach/README.md` says how.
 
 import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { refusalOf, Witnessed } from '../../../platform/agent/access.js';
@@ -12,7 +11,7 @@ import { HostRefused, HostUnavailable, TurnRunner } from '../../../platform/agen
 import { AiClient } from '../../../platform/ai/client.js';
 import { installationOf } from '../../../platform/ai/installation.js';
 import { HttpAiTransport } from '../../../platform/ai/wire.js';
-import { aiServicesOf } from '../../../platform/ai-services/aiServices.js';
+import { pageAiServices } from '../../../platform/ai-services/aiServices.js';
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { TextSpec, precondition } from '../../../platform/domain-kit/values.js';
@@ -35,7 +34,7 @@ const OPENING = 'roadmap.coach.opening';
 // The refusals that stand until the seat's own state changes: Coach switched off, an update, a sign-in.
 const SEAT_REFUSALS = new Set(['off', 'update', 'sign-in']);
 const EMPTY = Object.freeze({ draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null,
-  writes: Object.freeze([]) });
+  writes: Object.freeze([]), askingFirst: false });
 
 // A file the browser cannot read as a picture, or cannot fit within a copy's bounds: the person's to choose again, no fault.
 export class PictureRefused extends Error {
@@ -75,7 +74,7 @@ export class RoadmapCoach {
     this.tells = telemetry;
     this.host = new RoadmapTurnHost({ engine, catalog: profile.catalog, profile, telemetry, zone, newPictureId: () => runtime.newId(), now, timers, textEvery });
     this.ai = new Witnessed(ai);
-    this.runner = new TurnRunner({ host: this.host, ai: this.ai, telemetry, runtime });
+    this.runner = new TurnRunner({ host: this.host, ai: this.ai, aiServices, telemetry, runtime });
     this.room = null;
     this.everyRoadmap = null;
     // The turn the seat this page draws runs here; a seat that left takes its turn with it.
@@ -272,12 +271,11 @@ export class RoadmapCoach {
   // the person's roadmaps. A picture is `{ original, model }` as `prepareCoachPicture` gives it. The question is the
   // seat's it was asked under: where that seat has left by the time the browser's opening lock comes, nothing is opened,
   // kept or sent, and the seat that came is told nothing of it. A standing refusal of the seat's own heals here: the
-  // allowance is read again first, and the question goes on where it now reads open. Where Coach is not on the person is
-  // asked once nothing else refuses the question, and nothing is kept or sent, the installation a signed-out seat asks with
-  // included, unless they turn it on; a question put off returns null with no reason and stays in the field.
-  async send({ question, picture = null, thread = null, about = null }) {
+  // allowance is read again first, and the question goes on where it now reads open.
+  async send({ question, picture = null, thread = null, about = null, signal = null }) {
     precondition((thread === null) !== (about === null), 'a question names its conversation, or what a new one is about');
     const binding = this.binding;
+    if (this.snapshot.askingFirst) return null;
     if (this.standing() !== null) await this.readAllowance();
     if (this.binding !== binding) return this.seatLeft();
     this.publish({ refusal: this.standing(), fault: null, withdrawn: null });
@@ -286,8 +284,12 @@ export class RoadmapCoach {
     if (lengthIn('bytes', question) > RoadmapLimits.questionBytes) return this.refusing({ state: 'too-long' });
     if (!this.online()) return this.refusing({ state: 'offline' });
 
-    if (!await this.aiServices.ask('send-to-coach')) return null;
+    // Coach is turned on first, before anything is kept or sent; a question put off returns null and stays in the field.
+    this.publish({ askingFirst: true });
+    const turnedOn = await this.aiServices.ask('send-to-coach', { signal });
     if (this.binding !== binding) return this.seatLeft();
+    this.publish({ askingFirst: false });
+    if (!turnedOn) return null;
 
     let scope;
     let everyRoadmap = null;
@@ -537,7 +539,7 @@ export class RoadmapCoach {
 // or the browser's own signed out, and presents the page's one installation credential, which a signed-out seat asks its
 // pass on; it asks the page's one store of the AI services' answers. A test gives `installation` and `aiServices` others.
 const pages = new WeakMap();
-export function roadmapCoachOf(engine, { installation = installationOf(API_BASE).credential, aiServices = aiServicesOf(API_BASE) } = {}) {
+export function roadmapCoachOf(engine, { installation = installationOf(API_BASE).credential, aiServices = pageAiServices(API_BASE) } = {}) {
   let coach = pages.get(engine);
   if (!coach) {
     const profile = new RoadmapProfile();

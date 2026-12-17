@@ -27,10 +27,10 @@ window.mount = () => createRoot(document.getElementById('root')).render(React.cr
 window.entryReady = true;
 `;
 const auth = `
-import { aiServicesOf } from '/src/platform/ai-services/aiServices.js';
+import { pageAiServices } from '/src/platform/ai-services/aiServices.js';
 import { API_BASE } from '/src/shell/apiBase.js';
 // The account as the provider settles it, which the page's answers to the AI services follow.
-aiServicesOf(API_BASE).signedInAs('account-A');
+pageAiServices(API_BASE).signedInAs('account-A');
 const auth = {
   status: 'signed-in', user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, roomChanging: false,
   refresh: async () => {},

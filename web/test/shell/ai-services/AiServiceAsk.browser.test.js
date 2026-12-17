@@ -1,6 +1,4 @@
-// The ask before an AI feature, in Chromium (docs/design/web/ai-consent.md, Figma 9W): the shell's host over a page, raised by a
-// use through the page's store of answers, at 1440 and at 390. Where it stands, where the focus goes, how it closes and what each
-// close answers; the journal's ask, which blocks.
+// The ask before an AI feature in Chromium, at 1440 and 390 (docs/design/web/ai-consent.md, Figma 9W).
 
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +24,7 @@ window.ask = (use) => { store.ask(use).then((on) => window.answers.push(on)); };
 window.kept = () => JSON.parse(localStorage.getItem('windmill:ai-services')).answers;
 createRoot(document.getElementById('root')).render(React.createElement(React.Fragment, null,
   React.createElement('main', null, React.createElement('textarea', { 'aria-label': 'Ask Coach' })),
-  React.createElement(AiServiceAskHost, { services: store })));
+  React.createElement(AiServiceAskHost, { aiServices: store })));
 `;
 
 let server, browser, origin;
@@ -120,7 +118,7 @@ test('at 1440 the ask stands centred and 440 wide, the focus on its title, Tab r
   });
 });
 
-test('below 640 the ask is a bottom sheet the width of the screen, Turn on over Not now; a tap on the backdrop puts it off, and Turn on turns Talk on', async (t) => {
+test('below 640 the ask is a bottom sheet the width of the screen, Turn on over Not now; a drag out of it stands, a tap on the backdrop puts it off, and Turn on turns Talk on', async (t) => {
   const page = await opened(t, 390);
   await page.evaluate(() => window.ask('press-talk'));
   const dialog = page.getByRole('dialog', { name: 'Turn on Talk?' });
@@ -129,14 +127,20 @@ test('below 640 the ask is a bottom sheet the width of the screen, Turn on over 
   const stacked = (await box(dialog.getByRole('button', { name: 'Turn on' }))).y < (await box(dialog.getByRole('button', { name: 'Not now' }))).y;
   const order = await dialog.getByRole('button').allInnerTexts();
 
+  await page.mouse.move(195, sheet.y + 24);
+  await page.mouse.down();
+  await page.mouse.move(195, 40, { steps: 4 });
+  await page.mouse.up();
+  const draggedOut = await dialog.isVisible();
+
   await page.mouse.click(195, 40);
   await answered(page);
   await page.evaluate(() => window.ask('press-talk'));
   await dialog.getByRole('button', { name: 'Turn on' }).click();
   await answered(page);
-  assert.deepEqual({ sheet: { x: sheet.x, width: sheet.width, bottom: sheet.y + sheet.height }, stacked, order, talk: await page.evaluate(() => window.kept().talk.answer),
-    told: await told(page), failures: page.failures }, {
-    sheet: { x: 0, width: 390, bottom: 844 }, stacked: true, order: ['Not now', 'Turn on'], talk: 'on',
+  assert.deepEqual({ sheet: { x: sheet.x, width: sheet.width, bottom: sheet.y + sheet.height }, stacked, order, draggedOut,
+    talk: await page.evaluate(() => window.kept().talk.answer), told: await told(page), failures: page.failures }, {
+    sheet: { x: 0, width: 390, bottom: 844 }, stacked: true, order: ['Not now', 'Turn on'], draggedOut: true, talk: 'on',
     told: { answers: [false, true], events: ['ai_consent_shown {"feature":"talk"}', 'ai_consent_answered {"feature":"talk","answer":"dismissed"}',
       'ai_consent_shown {"feature":"talk"}', 'ai_consent_answered {"feature":"talk","answer":"turn_on"}', 'ai_consent_changed {"feature":"talk","to":"on","where":"ask"}'] },
     failures: [],

@@ -63,8 +63,8 @@ export function accessState(failure) {
 }
 
 export class TurnRunner {
-  constructor({ host, ai, telemetry, runtime }) {
-    Object.assign(this, { host, ai, runtime });
+  constructor({ host, ai, aiServices, telemetry, runtime }) {
+    Object.assign(this, { host, ai, aiServices, runtime });
     this.telemetry = Object.fromEntries(['turn', 'ability', 'failure'].map((name) => [name, (value, error) => {
       try { telemetry?.[name]?.(value, error); } catch { /* Observers cannot interrupt a write. */ }
     }]));
@@ -122,6 +122,8 @@ export class TurnRunner {
           if (turn.stop) return await this.finish(turn, 'stopped');
           if (turn.seatChanged) return await this.finish(turn, 'interrupted');
           if (round === 0 && !this.ai.connected()) return await this.finish(turn, 'interrupted', { withdraw: true });
+          // Off is immediate: no new round goes to the AI service once Coach is not on, and one already sent finishes.
+          if (this.aiServices.asksAt('send-to-coach') !== null) return await this.finish(turn, 'interrupted', { withdraw: round === 0 });
           const callId = this.runtime.newId();
           const mark = { turnId: input.turnId, callId, textBytesBeforeRound: bytes(turn.text) };
           await this.mutate(() => this.host.beginRound(turn.lease, turn.text, mark));

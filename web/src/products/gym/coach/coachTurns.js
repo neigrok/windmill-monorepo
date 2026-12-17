@@ -1,7 +1,7 @@
 import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { AiClient } from '../../../platform/ai/client.js';
 import { HttpAiTransport } from '../../../platform/ai/wire.js';
-import { aiServicesOf } from '../../../platform/ai-services/aiServices.js';
+import { pageAiServices } from '../../../platform/ai-services/aiServices.js';
 import { refusalOf, Witnessed } from '../../../platform/agent/access.js';
 import { HostUnavailable, TurnRunner } from '../../../platform/agent/turn.js';
 import { browserRuntime, secureCallId } from '../../../platform/agent/runtime.js';
@@ -21,10 +21,9 @@ import { GymProfile } from './profile.js';
 import { GymTurn, GymTurnHost } from './turnHost.js';
 import { GymTurnTelemetry } from './turnTelemetry.js';
 
-// The browser's gym Coach: one per page, never bound to a screen. It admits a question, asks the person to turn Coach on
-// where it is not (`aiServices`, platform/ai-services), records it, and runs the turn on the Coach engine's `TurnRunner`
-// with gym's host and profile, each model round a call to the AI service; it recovers or ends what a closed tab left
-// running, and ends what a sign-out cuts off. The room reads its snapshot.
+// The browser's gym Coach: one per page, never bound to a screen. It admits a question, records it, and runs the turn on
+// the Coach engine's `TurnRunner` with gym's host and profile, each model round a call to the AI service; it recovers or
+// ends what a closed tab left running, and ends what a sign-out cuts off. The room reads its snapshot.
 export class CoachTurns {
   constructor({ engine, ai, aiServices, runtime = browserRuntime(), shares = shareDoor(), telemetry, profile = new GymProfile(),
     appBaseUrl = globalThis.location?.origin ?? '', zone = deviceZone, online = () => globalThis.navigator?.onLine !== false,
@@ -45,7 +44,7 @@ export class CoachTurns {
     this.host = new GymTurnHost({ engine, catalog: this.catalog, profile, shares, appBaseUrl, telemetry: this.tells, zone,
       newPictureId: () => runtime.newId(), now, timers, textEvery });
     this.ai = new Witnessed(ai);
-    this.runner = new TurnRunner({ host: this.host, ai: this.ai, telemetry: this.tells, runtime });
+    this.runner = new TurnRunner({ host: this.host, ai: this.ai, aiServices, telemetry: this.tells, runtime });
     this.running = null;
     this.started = false;
     this.sweep = null;
@@ -175,19 +174,22 @@ export class CoachTurns {
   }
 
   // gym Coach on the AI service §4.1, in order: the turn it opened, or null with the reason in the snapshot and the draft
-  // kept. A picture is `{ original, model }`, two `PictureCopy`s the room prepared. Where Coach is not on the person is
-  // asked first, and nothing is kept or sent unless they turn it on; a question put off, or one whose seat left while the
-  // person answered, returns null with no reason and the draft kept.
-  async send({ question, picture = null, thread = null }) {
+  // kept. A picture is `{ original, model }`, two `PictureCopy`s the room prepared.
+  async send({ question, picture = null, thread = null, signal = null }) {
+    if (this.snapshot.askingFirst) return null;
     this.publish({ refusal: this.standing(), fault: null, withdrawn: null });
     if (this.running) return this.refusing({ state: 'busy' });
     if (this.snapshot.refusal) return this.refusing(this.snapshot.refusal);
     if (lengthIn('bytes', question) > CoachRules.maxQuestionBytes) return this.refusing({ state: 'too-long' });
     if (!this.online()) return this.refusing({ state: 'offline' });
 
+    // Coach is turned on first, before anything is kept or sent; a question put off, or whose seat left, returns null.
     const seat = this.seatHeld;
-    if (!await this.aiServices.ask('send-to-coach')) return null;
+    this.publish({ askingFirst: true });
+    const turnedOn = await this.aiServices.ask('send-to-coach', { signal });
     if (this.seatHeld !== seat) return null;
+    this.publish({ askingFirst: false });
+    if (!turnedOn) return null;
 
     return this.runtime.withLock(OPENING, { ifAvailable: false }, () => this.open(question, picture, thread));
   }
@@ -357,7 +359,8 @@ export class CoachTurns {
 
 const OPENING = 'gym-opening';
 const SEAT_REFUSALS = new Set(['off', 'update', 'sign-in']);
-const EMPTY = Object.freeze({ draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null });
+const EMPTY = Object.freeze({ draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null,
+  askingFirst: false });
 
 // The open, refused as busy while the browser's mark names a turn its writer has not ended: one gym turn at a time
 // across a browser's tabs (gym Coach on the AI service §5).
@@ -401,7 +404,7 @@ export function coachTurnsOf(engine) {
   if (!turns) {
     const tells = new GymTurnTelemetry({ catalog: new GymProfile().catalog });
     turns = new CoachTurns({ engine, telemetry: tells, ai: new AiClient({ transport: new HttpAiTransport({ base: API_BASE }), telemetry: tells }),
-      aiServices: aiServicesOf(API_BASE) });
+      aiServices: pageAiServices(API_BASE) });
     pages.set(engine, turns);
   }
   return turns;

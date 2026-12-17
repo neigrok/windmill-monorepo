@@ -181,35 +181,26 @@ export class MicrophonePermission {
 // standing where the browser tells it. Nil when a take may open, else the first row that holds. A press made while another's check
 // runs waits for that check's answer: one set of reads, one event, which names how the first press opened. What both reads found for
 // the account is kept as its standing, which decides whether its next press opens quick (D-7). A check no press waits on any longer
-// stops at its next step and tells, keeps and reads nothing more. Whether the person has turned Talk on is asked of the page's
-// answers (`aiServices`, platform/ai-services) after the check, and a quick open needs it too.
+// stops at its next step and tells, keeps and reads nothing more.
 export class TalkAccess {
   // `session()` answers who is signed in and whether the server refused that session, or null signed out; `permission` the browser's
-  // word on the microphone; `standing` where this browser keeps the last check's standing; `aiServices` the page's answers to whether
-  // Talk may use its AI service.
-  constructor({ session, client, telemetry, aiServices,
+  // word on the microphone; `standing` where this browser keeps the last check's standing.
+  constructor({ session, client, telemetry,
     subscription = () => fetchSubscription({ report: (kind, status) => telemetry.failure('subscription_read', kind, { status: String(status) }) }),
     permission = new MicrophonePermission(), standing = new TalkStanding(), connected = () => globalThis.navigator?.onLine !== false,
     timers = globalThis, wait = 10_000 }) {
-    Object.assign(this, { session, client, telemetry, aiServices, subscription, permission, standing, connected, timers, wait });
+    Object.assign(this, { session, client, telemetry, subscription, permission, standing, connected, timers, wait });
     this.seen = session()?.account ?? null;
     this.running = null;
   }
 
-  // Whether a press now opens quick (D-7): Talk turned on, signed in with a session the server takes, the browser's microphone granted
-  // already, this browser's last check for the account found Talk funded, and a connection. Any other press opens slow.
+  // Whether a press now opens quick (D-7): signed in with a session the server takes, the browser's microphone granted already, this
+  // browser's last check for the account found Talk funded, and a connection. Any other press opens slow.
   opensQuick() {
-    if (this.talkIsOff()) return false;
     const session = this.session();
     if (session === null || session.paused || !this.connected() || this.permission.state !== 'granted') return false;
     return this.standing.opensQuick(session.account);
   }
-
-  // Whether the person has not turned Talk on (D-7): a press that passed its check then opens no take, and asks them to.
-  talkIsOff() { return this.aiServices.asksAt('press-talk') !== null; }
-
-  // The shell's ask to turn Talk on: true once it is on.
-  turnOn() { return this.aiServices.ask('press-talk'); }
 
   // A press's check, quick or slow, which waits on it while `current()` holds. A press after every press of the running check has
   // gone starts its own.

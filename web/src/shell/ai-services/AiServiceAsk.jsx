@@ -9,17 +9,13 @@ const FEATURES = {
   talk: { Icon: Mic, title: () => t('shell.aiServices.ask.talkTitle'), name: () => t('shell.aiServices.talk'), shares: () => t('shell.aiServices.talkShares') },
   echoes: { Icon: Quote, title: () => t('shell.aiServices.ask.echoesTitle'), name: () => t('shell.aiServices.echoes'), shares: () => t('shell.aiServices.echoesShares') },
 };
-const CHOICES = { ask: ['turn_on', 'not_now', 'dismissed'], blocking: ['turn_on', 'leave_off'] };
 
-// The ask a use raised (docs/design/web/ai-consent.md): a modal <dialog> in the top layer, centred from 640px and a bottom
-// sheet below, naming the one feature that asks, what it shares, and the privacy policy. It closes with the person's choice as
-// its return value, which `onAnswer` hears once, and the browser hands focus back to what held it. An ask closes on Escape and
-// on its backdrop as dismissed; the blocking ask closes only on its two buttons, and opens again where the browser closed it
-// on Escape regardless. A close the browser queued before the dialog opened again answers nothing.
+// The ask a use raised (docs/design/web/ai-consent.md): a modal <dialog> whose return value, the choice, `onAnswer` hears once.
 export function AiServiceAsk({ ask, onAnswer }) {
   const dialog = useRef(null);
   const heading = useRef(null);
   const leaving = useRef(false);
+  const pressedOutside = useRef(false);
   const titleId = useId();
   const lineId = useId();
   const blocking = ask.kind === 'blocking';
@@ -37,17 +33,27 @@ export function AiServiceAsk({ ask, onAnswer }) {
   }, []);
 
   const close = (choice) => dialog.current.close(choice);
+
+  // A close the ask does not offer, the browser's Escape on a blocking ask, opens it again; one queued as it left answers nothing.
   const closed = () => {
     const node = dialog.current;
     if (leaving.current || node.open) return;
+
     const choice = node.returnValue || 'dismissed';
     node.returnValue = '';
-    if (CHOICES[ask.kind].includes(choice)) {
+    if (ask.offers(choice)) {
       onAnswer(choice);
       return;
     }
+
     node.showModal();
     heading.current.focus();
+  };
+
+  // The backdrop dismisses an ask only where a pointer both pressed and lifted outside the dialog's box, never a drag out of it.
+  const outside = (event) => {
+    const box = dialog.current.getBoundingClientRect();
+    return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
   };
 
   return (
@@ -57,7 +63,12 @@ export function AiServiceAsk({ ask, onAnswer }) {
         if (!blocking) close('dismissed');
       }}
       onClose={closed}
-      onClick={(event) => { if (!blocking && event.target === event.currentTarget) close('dismissed'); }}>
+      onPointerDown={(event) => { pressedOutside.current = !blocking && outside(event); }}
+      onPointerUp={(event) => {
+        const dismissed = pressedOutside.current && outside(event);
+        pressedOutside.current = false;
+        if (dismissed) close('dismissed');
+      }}>
       <div className="wm-ai-ask-body">
         <div className="wm-ai-ask-head">
           <h2 ref={heading} id={titleId} className="wm-ai-ask-title" tabIndex={-1}>{title()}</h2>

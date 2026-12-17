@@ -59,7 +59,7 @@ export function coachOver(a, ai, options = {}) {
   let coach = null;
   const telemetry = new RoadmapTurnTelemetry({ catalog: profile.catalog, outcomes: Object.keys(profile.words.refusals), truncated: () => coach.host.lastEnd?.truncated === true,
     event: track, capture: (...args) => told.reports.push(args) });
-  coach = new RoadmapCoach({ engine: a.engine, ai, aiServices: { ask: async () => true }, runtime: browserLocks().tab('page'), profile, telemetry,
+  coach = new RoadmapCoach({ engine: a.engine, ai, aiServices: { ask: async () => true, asksAt: () => null }, runtime: browserLocks().tab('page'), profile, telemetry,
     online: () => true, now: () => 0, textEvery: 0,
     timers: quietTimers, track, ...options });
   return { coach, told, profile };

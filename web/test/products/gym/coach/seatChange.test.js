@@ -36,7 +36,7 @@ async function phone(t) {
 function coach(engine, ai, options = {}) {
   const told = { events: [], reports: [] };
   const profile = new GymProfile();
-  const turns = new CoachTurns({ engine, ai, aiServices: { ask: async () => true }, runtime: runtime(), profile, online: () => true,
+  const turns = new CoachTurns({ engine, ai, aiServices: { ask: async () => true, asksAt: () => null }, runtime: runtime(), profile, online: () => true,
     now: () => 0, textEvery: 0, timers: quietTimers,
     telemetry: new GymTurnTelemetry({ catalog: profile.catalog, event: (name, props) => told.events.push([name, props]), report: (...args) => told.reports.push(args) }),
     ...options });

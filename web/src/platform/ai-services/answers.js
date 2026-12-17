@@ -1,32 +1,26 @@
-// Whether Coach, Talk and Echoes may use an AI service: each feature's answer and when it was given, the device's copy of the
-// answers with the writes that wait for the account, and the rules that read them. The merge at every read of the account's
-// answers, a write's reply adopted, the ask a use raises and the switches Settings draws are the contract's
-// (packages/api-contract/ai-services). Pure: no storage, no network, no clock.
+// Whether Coach, Talk and Echoes may use an AI service, and the rules the shared vectors pin (packages/api-contract/ai-services).
 
 export const FEATURES = Object.freeze(['coach', 'talk', 'echoes']);
 
 const VALUES = new Set(['unasked', 'on', 'off']);
 
+const inFeatureOrder = (features) => Object.freeze(FEATURES.filter((feature) => features.includes(feature)));
+
 // One feature's answer: `unasked` until a person answers, then `on` or `off` from `answeredAt`, epoch milliseconds.
 export class Answer {
   constructor(value, answeredAt) {
     if (!VALUES.has(value)) throw new RangeError(`no answer is ${value}`);
-    if (value === 'unasked' ? answeredAt !== null : !Number.isSafeInteger(answeredAt) || answeredAt < 0) {
+    if (value === 'unasked' && answeredAt !== null) throw new RangeError(`an unasked answer is given at no time, not ${answeredAt}`);
+    if (value !== 'unasked' && (!Number.isSafeInteger(answeredAt) || answeredAt < 0)) {
       throw new RangeError(`an answer ${value} is given at ${answeredAt}`);
     }
+
     this.value = value;
     this.answeredAt = answeredAt;
     Object.freeze(this);
   }
 
   static unasked() { return new Answer('unasked', null); }
-
-  static fromJSON(json) {
-    if (json === null || typeof json !== 'object' || Object.keys(json).sort().join() !== 'answer,answeredAt') {
-      throw new RangeError('an answer is {answer, answeredAt}');
-    }
-    return new Answer(json.answer, json.answeredAt);
-  }
 
   get isOn() { return this.value === 'on'; }
 
@@ -36,156 +30,156 @@ export class Answer {
 
   // Last writer wins: an answer is newer than another given before it, and than none at all.
   newerThan(other) { return !this.isUnasked && (other.isUnasked || this.answeredAt > other.answeredAt); }
-
-  toJSON() { return { answer: this.value, answeredAt: this.answeredAt }; }
 }
 
-// An ask a use raises: the one feature it names, and whether it waits for an answer (`blocking`) or can be put off (`ask`).
+const ASK_CHOICES = Object.freeze({ turn_on: 'on', not_now: null, dismissed: null });
+const BLOCKING_CHOICES = Object.freeze({ turn_on: 'on', leave_off: 'off' });
+const CHOICES_BY_KIND = Object.freeze({ ask: ASK_CHOICES, blocking: BLOCKING_CHOICES });
+
+// An ask a use raises: the one feature it names, and whether it can be put off (`ask`) or waits for an answer (`blocking`).
 export class Ask {
   constructor(feature, kind) {
+    if (!FEATURES.includes(feature)) throw new RangeError(`no feature is ${feature}`);
+    if (!Object.hasOwn(CHOICES_BY_KIND, kind)) throw new RangeError(`no ask is ${kind}`);
+
     this.feature = feature;
     this.kind = kind;
     Object.freeze(this);
   }
 
-  // The answer a choice in the ask gives its feature: `on` for Turn on, `off` for Leave off, and none for Not now or the ask
-  // dismissed. A choice the ask does not offer is a defect.
-  answerFor(choice) {
-    switch (`${this.kind}:${choice}`) {
-      case 'ask:turn_on': case 'blocking:turn_on': return 'on';
-      case 'blocking:leave_off': return 'off';
-      case 'ask:not_now': case 'ask:dismissed': return null;
-      default: throw new RangeError(`an ${this.kind} for ${this.feature} offers no ${choice}`);
-    }
-  }
+  offers(choice) { return Object.hasOwn(CHOICES_BY_KIND[this.kind], choice); }
 
-  toJSON() { return { feature: this.feature, kind: this.kind }; }
+  // The answer a choice gives the feature: `on`, `off`, or null where the choice records nothing.
+  answerFor(choice) {
+    if (!this.offers(choice)) throw new RangeError(`an ${this.kind} for ${this.feature} offers no ${choice}`);
+    return CHOICES_BY_KIND[this.kind][choice];
+  }
 }
 
 // The three answers together, as the account's door and the device's copy hold them.
 export class AiServiceAnswers {
   constructor(byFeature) {
-    this.byFeature = Object.freeze({ ...byFeature });
+    for (const feature of FEATURES) {
+      if (!(byFeature[feature] instanceof Answer)) throw new RangeError(`the answers hold no answer for ${feature}`);
+    }
+
+    this.byFeature = Object.freeze(Object.fromEntries(FEATURES.map((feature) => [feature, byFeature[feature]])));
     Object.freeze(this);
   }
 
   static unasked() { return new AiServiceAnswers(Object.fromEntries(FEATURES.map((feature) => [feature, Answer.unasked()]))); }
 
-  static fromJSON(json) {
-    if (json === null || typeof json !== 'object' || Object.keys(json).sort().join() !== [...FEATURES].sort().join()) {
-      throw new RangeError(`the answers are {${FEATURES.join(', ')}}`);
-    }
-    return new AiServiceAnswers(Object.fromEntries(FEATURES.map((feature) => [feature, Answer.fromJSON(json[feature])])));
-  }
-
-  of(feature) {
+  answer(feature) {
     if (!FEATURES.includes(feature)) throw new RangeError(`no feature is ${feature}`);
     return this.byFeature[feature];
   }
 
   with(feature, answer) {
-    this.of(feature);
+    this.answer(feature);
     return new AiServiceAnswers({ ...this.byFeature, [feature]: answer });
   }
 
-  // The ask a use raises, or null where the use goes ahead: Coach's send and Talk's press ask while their feature is not on, and
-  // the journal's open asks, blocking, while Echoes is unasked, so Echoes left off never asks again.
+  // The ask a use raises, or null where it goes ahead: the journal asks, blocking, only while Echoes is unasked.
   asksAt(use) {
     switch (use) {
-      case 'send-to-coach': return this.of('coach').isOn ? null : new Ask('coach', 'ask');
-      case 'press-talk': return this.of('talk').isOn ? null : new Ask('talk', 'ask');
-      case 'open-journal': return this.of('echoes').isUnasked ? new Ask('echoes', 'blocking') : null;
+      case 'send-to-coach': return this.answer('coach').isOn ? null : new Ask('coach', 'ask');
+      case 'press-talk': return this.answer('talk').isOn ? null : new Ask('talk', 'ask');
+      case 'open-journal': return this.answer('echoes').isUnasked ? new Ask('echoes', 'blocking') : null;
       default: throw new RangeError(`no use is ${use}`);
     }
   }
 
-  // What Settings draws: a switch per feature, in order, on only where the feature is on; an unasked feature draws off.
+  // What Settings draws: a switch per feature, on only where the feature is on.
   switches() {
-    return FEATURES.map((feature) => ({ feature, on: this.of(feature).isOn }));
+    return FEATURES.map((feature) => ({ feature, on: this.answer(feature).isOn }));
   }
-
-  toJSON() { return Object.fromEntries(FEATURES.map((feature) => [feature, this.of(feature).toJSON()])); }
 }
 
-// The device's copy of the answers, which outlives every sign-in and sign-out, and `pending`: the features whose answer here was
-// given while `account` was signed in and has not landed on that account, `{ account, features }`, or null.
+// The device's answers through every sign-in and sign-out, which of them were given signed out, and what waits for an account.
 export class DeviceCopy {
-  constructor(answers, pending) {
-    if (pending !== null && (typeof pending.account !== 'string' || pending.features.length === 0
-      || pending.features.some((feature) => !FEATURES.includes(feature)))) {
-      throw new RangeError('pending answers name an account and the features that wait for it');
+  constructor(answers, givenSignedOut, pending) {
+    if (givenSignedOut.some((feature) => !FEATURES.includes(feature) || answers.answer(feature).isUnasked)) {
+      throw new RangeError('an answer given signed out names an answered feature');
     }
+    if (pending !== null && (typeof pending.account !== 'string' || pending.features.length === 0
+      || pending.features.some((feature) => !FEATURES.includes(feature) || givenSignedOut.includes(feature)))) {
+      throw new RangeError('pending answers name an account and features none of which was given signed out');
+    }
+
     this.answers = answers;
-    this.pending = pending === null ? null : Object.freeze({ account: pending.account, features: Object.freeze(FEATURES.filter((feature) => pending.features.includes(feature))) });
+    this.givenSignedOut = inFeatureOrder(givenSignedOut);
+    this.pending = pending === null ? null : Object.freeze({ account: pending.account, features: inFeatureOrder(pending.features) });
     Object.freeze(this);
   }
 
-  static empty() { return new DeviceCopy(AiServiceAnswers.unasked(), null); }
+  static empty() { return new DeviceCopy(AiServiceAnswers.unasked(), [], null); }
 
-  static fromJSON(json) {
-    if (json === null || typeof json !== 'object' || Object.keys(json).sort().join() !== 'answers,pending') {
-      throw new RangeError('a device copy is {answers, pending}');
-    }
-    const pending = json.pending;
-    if (pending !== null && (typeof pending !== 'object' || Object.keys(pending).sort().join() !== 'account,features' || !Array.isArray(pending.features))) {
-      throw new RangeError('pending answers are {account, features}');
-    }
-    return new DeviceCopy(AiServiceAnswers.fromJSON(json.answers), pending);
-  }
-
-  // A person's answer, at `at` or just after the answer it replaces, whatever the clock says, so the newer answer is always the
-  // later one. Signed in, it waits for the account and is the write to send; signed out (`account` null), it is the device's.
+  // A person's answer at `at`, or a millisecond after the one it replaces; signed in, the write to send and what it drops.
   answered(feature, value, at, account) {
     if (value !== 'on' && value !== 'off') throw new RangeError(`a person answers on or off, never ${value}`);
-    const replaced = this.answers.of(feature);
+    const replaced = this.answers.answer(feature);
     const answer = new Answer(value, replaced.isUnasked ? at : Math.max(at, replaced.answeredAt + 1));
     const answers = this.answers.with(feature, answer);
-
     const others = (this.pending?.features ?? []).filter((each) => each !== feature);
+
     if (account === null) {
       const pending = others.length === 0 ? null : { account: this.pending.account, features: others };
-      return { copy: new DeviceCopy(answers, pending), write: null };
+      const copy = new DeviceCopy(answers, [...this.givenSignedOut, feature], pending);
+      return { copy, write: null, dropped: [] };
     }
 
-    const waiting = this.pending?.account === account ? others : [];
-    return { copy: new DeviceCopy(answers, { account, features: [...waiting, feature] }), write: { feature, answer } };
+    const givenSignedOut = this.givenSignedOut.filter((each) => each !== feature);
+    if (this.pending !== null && this.pending.account !== account) {
+      const copy = new DeviceCopy(answers, givenSignedOut, { account, features: [feature] });
+      return { copy, write: { feature, answer }, dropped: this.pending.features };
+    }
+
+    const copy = new DeviceCopy(answers, givenSignedOut, { account, features: [...others, feature] });
+    return { copy, write: { feature, answer }, dropped: [] };
   }
 
-  // The account's answers read while `account` is signed in, at sign-in and at every read after, feature by feature: where the
-  // account is unasked the device's answer becomes the account's; an answer given here that has not landed stands where it is
-  // newer; otherwise the account's stands and the device follows. The writes teach the account what it took from the device, and
-  // wait until they land.
+  // The account's answers, `held`, read while `account` is signed in, merged by the rules the vectors' README states.
   merged(account, held) {
     const waiting = this.pending?.account === account ? this.pending.features : [];
-    const kept = DeviceCopy.resolved(this.answers, held, waiting);
-    const writes = FEATURES.filter((feature) => !kept.of(feature).equals(held.of(feature)))
-      .map((feature) => ({ feature, answer: kept.of(feature) }));
+    const dropped = this.pending === null || this.pending.account === account ? [] : this.pending.features;
+    const kept = this.#resolved(held, waiting);
+
+    const writes = FEATURES.filter((feature) => !kept.answers.answer(feature).equals(held.answer(feature)))
+      .map((feature) => ({ feature, answer: kept.answers.answer(feature) }));
     const pending = writes.length === 0 ? null : { account, features: writes.map((write) => write.feature) };
-    return { copy: new DeviceCopy(kept, pending), writes };
+    return { copy: new DeviceCopy(kept.answers, [], pending), writes, dropped };
   }
 
-  // The account's answers a write's reply carries, `reply`, after `written` was sent for `account`: the written feature waits no
-  // more unless it was answered again since, and every feature then resolves as a read's merge does. A reply for an account that
-  // is no longer the one waiting changes nothing.
+  // The account's answers a write's reply carries, `reply`, after `written` was sent for `account`; nothing is written.
   adopted(account, written, reply) {
     if (this.pending !== null && this.pending.account !== account) return this;
-    const landed = this.answers.of(written.feature).equals(written.answer);
+
+    const landed = this.answers.answer(written.feature).equals(written.answer);
     const waiting = (this.pending?.features ?? []).filter((feature) => !(landed && feature === written.feature));
+    const kept = this.#resolved(reply, waiting);
     const pending = waiting.length === 0 ? null : { account, features: waiting };
-    return new DeviceCopy(DeviceCopy.resolved(this.answers, reply, waiting), pending);
+    return new DeviceCopy(kept.answers, kept.givenSignedOut, pending);
   }
 
-  static resolved(device, held, waiting) {
-    return new AiServiceAnswers(Object.fromEntries(FEATURES.map((feature) => {
-      const here = device.of(feature);
-      const there = held.of(feature);
-      if (there.isUnasked) return [feature, here];
-      if (waiting.includes(feature) && here.newerThan(there)) return [feature, here];
-      return [feature, there];
-    })));
-  }
+  // Per feature: a waiting answer newer than the account's stands, one given signed out stands over an unasked account.
+  #resolved(held, waiting) {
+    const answers = {};
+    const givenSignedOut = [];
+    for (const feature of FEATURES) {
+      const here = this.answers.answer(feature);
+      const there = held.answer(feature);
 
-  toJSON() {
-    return { answers: this.answers.toJSON(), pending: this.pending === null ? null : { account: this.pending.account, features: [...this.pending.features] } };
+      if (waiting.includes(feature) && here.newerThan(there)) {
+        answers[feature] = here;
+        continue;
+      }
+      if (there.isUnasked && this.givenSignedOut.includes(feature)) {
+        answers[feature] = here;
+        givenSignedOut.push(feature);
+        continue;
+      }
+      answers[feature] = there;
+    }
+    return { answers: new AiServiceAnswers(answers), givenSignedOut };
   }
 }

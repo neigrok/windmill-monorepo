@@ -37,7 +37,7 @@ async function room(t, ai, { anonymous = false, ...options } = {}) {
   t.after(() => phone.close());
   const told = { events: [], reports: [] };
   const profile = new GymProfile();
-  const turns = new CoachTurns({ engine: phone.engine, ai, aiServices: { ask: async () => true }, runtime: runtime(), profile,
+  const turns = new CoachTurns({ engine: phone.engine, ai, aiServices: { ask: async () => true, asksAt: () => null }, runtime: runtime(), profile,
     appBaseUrl: 'https://windmill.works', online: () => true, now: () => 0, textEvery: 0,
     telemetry: new GymTurnTelemetry({ catalog: profile.catalog, event: (name, props) => told.events.push([name, props]), report: (...args) => told.reports.push(args) }),
     ...options });
@@ -81,7 +81,7 @@ test('a question is answered in the browser: the context reads and the answer la
   assert.deepEqual(told.reports, []);
 });
 
-test('where Coach is not on, Send asks first: put off, nothing is kept or sent and the question stays in the field; turned on, the same press sends it, and the next asks nothing', async (t) => {
+test('where Coach is not on, Send asks first: left or put off, nothing is kept or sent and the question stays in the field; a press while it asks waits with it; turned on, the same press sends it, and the next asks nothing', async (t) => {
   const kept = new Map();
   const told = [];
   const aiServices = new AiServices({ door: { read: async () => assert.fail('signed out, no account is read') }, events: null,
@@ -93,6 +93,13 @@ test('where Coach is not on, Send asks first: put off, nothing is kept or sent a
   const { phone, turns } = await room(t, ai, { anonymous: true, aiServices });
   turns.setDraft('Should I train today?');
 
+  const leaving = new AbortController();
+  const left = turns.send({ question: 'Should I train today?', signal: leaving.signal });
+  await until(() => aiServices.getSnapshot().asking !== null);
+  leaving.abort();
+  assert.deepEqual({ left: await left, asking: aiServices.getSnapshot().asking, askingFirst: turns.getSnapshot().askingFirst },
+    { left: null, asking: null, askingFirst: false });
+
   const putOff = turns.send({ question: 'Should I train today?' });
   await until(() => aiServices.getSnapshot().asking !== null);
   aiServices.answer('not_now');
@@ -102,16 +109,19 @@ test('where Coach is not on, Send asks first: put off, nothing is kept or sent a
 
   const sent = turns.send({ question: 'Should I train today?' });
   await until(() => aiServices.getSnapshot().asking !== null);
+  const pressedAgain = await turns.send({ question: 'Should I train today?' });
+  const waiting = { askingFirst: turns.getSnapshot().askingFirst, pressedAgain, refusal: turns.getSnapshot().refusal };
   aiServices.answer('turn_on');
   const turn = await sent;
   await settle(turns);
-  assert.deepEqual({ draft: turns.getSnapshot().draft, answer: coachOf(phone, turn).text, rounds: ai.requests.length },
-    { draft: '', answer: 'Rest a day.', rounds: 1 });
+  assert.deepEqual({ waiting, draft: turns.getSnapshot().draft, answer: coachOf(phone, turn).text, rounds: ai.requests.length },
+    { waiting: { askingFirst: true, pressedAgain: null, refusal: null }, draft: '', answer: 'Rest a day.', rounds: 1 });
 
   const next = await turns.send({ question: 'And tomorrow?' });
   await settle(turns);
   assert.equal(coachOf(phone, next).text, 'Squat.');
   assert.deepEqual(told, [
+    ['ai_consent_shown', { feature: 'coach' }],
     ['ai_consent_shown', { feature: 'coach' }],
     ['ai_consent_answered', { feature: 'coach', answer: 'not_now' }],
     ['ai_consent_shown', { feature: 'coach' }],
@@ -620,7 +630,7 @@ test('one gym turn runs at a time across a browser\'s tabs: a second tab is refu
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   const { phone, turns } = await room(t, playedAi([async () => { await held; return ended('completed', [{ text: 'Done.' }]); }]));
-  const other = new CoachTurns({ engine: phone.engine, ai: playedAi([]), aiServices: { ask: async () => true }, runtime: runtime(),
+  const other = new CoachTurns({ engine: phone.engine, ai: playedAi([]), aiServices: { ask: async () => true, asksAt: () => null }, runtime: runtime(),
     online: () => true, now: () => 0,
     telemetry: new GymTurnTelemetry({ catalog: turns.catalog, event() {}, report() {} }) });
   await turns.send({ question: 'First?' });

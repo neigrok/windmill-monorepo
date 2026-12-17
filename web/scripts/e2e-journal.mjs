@@ -65,7 +65,7 @@ async function journalContext(options) {
     if (localStorage.getItem('windmill:ai-services') !== null) return;
     const unasked = { answer: 'unasked', answeredAt: null };
     localStorage.setItem('windmill:ai-services', JSON.stringify({ answers: { coach: unasked, talk: unasked,
-      echoes: { answer: 'off', answeredAt: 1797000000000 } }, pending: null }));
+      echoes: { answer: 'off', answeredAt: 1797000000000 } }, givenSignedOut: ['echoes'], pending: null }));
   });
   return context;
 }

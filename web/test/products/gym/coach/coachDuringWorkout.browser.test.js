@@ -168,7 +168,7 @@ async function phoneAsks(phone) {
     } };
   let serial = 0;
   const profile = new GymProfile();
-  const turns = new CoachTurns({ engine: phone.engine, ai, aiServices: { ask: async () => true }, profile, appBaseUrl: 'https://windmill.works',
+  const turns = new CoachTurns({ engine: phone.engine, ai, aiServices: { ask: async () => true, asksAt: () => null }, profile, appBaseUrl: 'https://windmill.works',
     online: () => true, now: () => 0, textEvery: 0,
     runtime: { now: () => 0, newId: () => `call${String(++serial).padStart(18, '0')}`, withLock: (_id, _options, body) => body(true) },
     telemetry: new GymTurnTelemetry({ catalog: profile.catalog, event() {}, report() {} }) });
