@@ -21,9 +21,9 @@ import SyncCore
       let now = try input.member("at").asInteger()
       let account = try input.member("account").nullable { try $0.asString() }
 
-      let change = copy.answering(feature, position, at: now, account: account)
+      let change = copy.answer(feature, position, at: now, account: account)
 
-      let actual: JSON = ["device": change.copy.json, "write": change.writes.first?.json ?? .null]
+      let actual: JSON = ["device": change.copy.json, "write": change.writes.first?.json ?? .null, "dropped": Self.json(change.dropped)]
       #expect(change.writes.count <= 1, "\(name)")
       #expect(actual == expect, "\(name)")
     }
@@ -35,9 +35,9 @@ import SyncCore
       let account = try input.member("account").member("id").asString()
       let held = try AiServiceAnswers(json: input.member("account").member("answers"))
 
-      let change = copy.merging(held, of: account)
+      let change = copy.merge(held, of: account)
 
-      let actual: JSON = ["device": change.copy.json, "writes": .array(change.writes.map(\.json))]
+      let actual: JSON = ["device": change.copy.json, "writes": .array(change.writes.map(\.json)), "dropped": Self.json(change.dropped)]
       #expect(actual == expect, "\(name)")
     }
   }
@@ -51,7 +51,7 @@ import SyncCore
                           answeredAt: try written.member("answeredAt").asInteger())
       let reply = try AiServiceAnswers(json: input.member("reply"))
 
-      let adopted = copy.adopting(reply, to: write, of: account)
+      let adopted = copy.adopt(reply, to: write, of: account)
 
       let actual: JSON = ["device": adopted.json]
       #expect(actual == expect, "\(name)")
@@ -97,12 +97,27 @@ import SyncCore
     }
   }
 
-  @Test func theFormsRefuseAnAnswerWhoseTimeDisagreesWithIt() {
+  @Test func theFormsRefuseAnAnswerWhoseTimeOrOriginDisagreesWithIt() {
+    let coachOn = AiServiceAnswers.unasked.with(.coach, .answered(.on, at: 1_797_000_000_000)).json
+
     #expect(throws: JSONError.self) { try AiAnswer(json: ["answer": "unasked", "answeredAt": 1_797_000_000_000]) }
     #expect(throws: JSONError.self) { try AiAnswer(json: ["answer": "on", "answeredAt": .null]) }
     #expect(throws: JSONError.self) {
-      try AiDeviceCopy(json: ["answers": AiServiceAnswers.unasked.json, "pending": ["account": "account-A", "features": []]])
+      try AiDeviceCopy(json: ["answers": AiServiceAnswers.unasked.json, "givenSignedOut": [], "pending": ["account": "account-A", "features": []]])
     }
+    #expect(throws: JSONError.self) { try AiDeviceCopy(json: ["answers": AiServiceAnswers.unasked.json, "givenSignedOut": ["coach"], "pending": .null]) }
+    #expect(throws: JSONError.self) {
+      try AiDeviceCopy(json: ["answers": coachOn, "givenSignedOut": ["coach"], "pending": ["account": "account-A", "features": ["coach"]]])
+    }
+  }
+
+  @Test func aCopyKeptBeforeOriginsWereRecordedReadsAsMirroredAndNeverCarriesIntoAnotherAccount() throws {
+    let kept = try AiDeviceCopy(json: ["answers": AiServiceAnswers.unasked.with(.coach, .answered(.on, at: 1_797_000_000_000)).json, "pending": .null])
+
+    let change = kept.merge(.unasked, of: "account-B")
+
+    #expect(kept.givenSignedOut == [])
+    #expect(change == AiDeviceCopy.Change(copy: .empty, writes: [], dropped: []))
   }
 
   // packages/api-contract/ai-services, from this file's place in the repository.
@@ -126,7 +141,11 @@ import SyncCore
     try #require(AiFeature(rawValue: json.asString()))
   }
 
-  static func position(_ json: JSON) throws -> AiSwitch {
-    try #require(AiSwitch(rawValue: json.asString()))
+  static func position(_ json: JSON) throws -> AiPosition {
+    try #require(AiPosition(rawValue: json.asString()))
+  }
+
+  static func json(_ features: [AiFeature]) -> JSON {
+    .array(features.map { .string($0.rawValue) })
   }
 }

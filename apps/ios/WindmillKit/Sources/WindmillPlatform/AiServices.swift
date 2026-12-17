@@ -1,23 +1,21 @@
 import SyncCore
 
-// Whether Coach, Talk and Echoes may use an AI service (docs/design/ios/ai-consent.md, "The answers"): each feature's
-// answer, the phone's copy of the three with the answers that wait for the account, and the rules every client applies to
-// them, which packages/api-contract/ai-services pins. Pure: no storage, no network, no clock.
+// Whether Coach, Talk and Echoes may use an AI service, as packages/api-contract/ai-services pins it: pure, no I/O, no clock.
 
 // The features a person turns on before one of them uses an AI service, in the order every list of them keeps.
 nonisolated public enum AiFeature: String, CaseIterable, Sendable {
   case coach, talk, echoes
 }
 
-// Where a person sets a feature: Turn on, Leave off, or a switch in Settings.
-nonisolated public enum AiSwitch: String, Sendable {
+// Where a person puts a feature: on or off.
+nonisolated public enum AiPosition: String, Sendable {
   case on, off
 }
 
 // One feature's answer: unasked until a person answers, then on or off from `at`, in epoch milliseconds.
 nonisolated public enum AiAnswer: Equatable, Sendable {
   case unasked
-  case answered(AiSwitch, at: Int64)
+  case answered(AiPosition, at: Int64)
 
   public var isOn: Bool {
     switch self {
@@ -43,7 +41,7 @@ nonisolated public enum AiAnswer: Equatable, Sendable {
   // Last writer wins: an answer is newer than one given before it, and than none at all.
   public func isNewer(than other: AiAnswer) -> Bool {
     switch (self, other) {
-    case (.unasked, _): false
+    case (.unasked, .unasked), (.unasked, .answered): false
     case (.answered, .unasked): true
     case (.answered(_, let here), .answered(_, let there)): here > there
     }
@@ -57,7 +55,7 @@ nonisolated public enum AiFeatureUse: String, CaseIterable, Sendable {
   case openJournal = "open-journal"
 }
 
-// The choices an ask's sheet offers: Turn on, its refusal, and a swipe down. Each is its `ai_consent_answered` label.
+// The choices an ask's sheet offers: Turn on, its refusal, and a swipe down; each is its `ai_consent_answered` label.
 nonisolated public enum AiAskChoice: String, CaseIterable, Sendable {
   case turnOn = "turn_on"
   case notNow = "not_now"
@@ -71,8 +69,7 @@ nonisolated public struct AiChoiceNotOffered: Error, Equatable, Sendable {
   public let choice: AiAskChoice
 }
 
-// The ask a use raises: the one feature it names, and whether it can be put off (`ask`) or waits for an answer
-// (`blocking`). Its answer touches that feature only.
+// The ask a use raises: its one feature, and whether it can be put off (`ask`) or waits for an answer (`blocking`).
 nonisolated public struct AiAsk: Equatable, Hashable, Sendable, Identifiable {
   nonisolated public enum Kind: String, Sendable {
     case ask, blocking
@@ -96,8 +93,8 @@ nonisolated public struct AiAsk: Equatable, Hashable, Sendable, Identifiable {
 
   public var id: AiFeature { feature }
 
-  // The answer a choice gives the feature: on for Turn on, off for Leave off, and none for Not now or the ask dismissed.
-  public func answer(for choice: AiAskChoice) throws(AiChoiceNotOffered) -> AiSwitch? {
+  // The position a choice puts the feature in: on for Turn on, off for Leave off, none for Not now or a dismissal.
+  public func answer(for choice: AiAskChoice) throws(AiChoiceNotOffered) -> AiPosition? {
     switch (kind, choice) {
     case (.ask, .turnOn), (.blocking, .turnOn): return .on
     case (.blocking, .leaveOff): return .off
@@ -129,7 +126,6 @@ nonisolated public struct AiServiceAnswers: Equatable, Sendable {
     self.echoes = echoes
   }
 
-  // The answers each feature's own rule gives.
   public init(_ answer: (AiFeature) -> AiAnswer) {
     self.init(coach: answer(.coach), talk: answer(.talk), echoes: answer(.echoes))
   }
@@ -146,8 +142,7 @@ nonisolated public struct AiServiceAnswers: Equatable, Sendable {
     AiServiceAnswers { $0 == feature ? answer : self.answer($0) }
   }
 
-  // The ask a use raises, none where the use goes ahead: Coach's send and Talk's press ask while their feature is not on,
-  // unasked and off alike; the journal's open asks, blocking, while Echoes is unasked, so Echoes left off never asks again.
+  // Coach's send and Talk's press ask while their feature is not on; the journal asks, blocking, while Echoes is unasked.
   public func ask(at use: AiFeatureUse) -> AiAsk? {
     switch use {
     case .sendToCoach: coach.isOn ? nil : AiAsk(feature: .coach, kind: .ask)
@@ -160,27 +155,20 @@ nonisolated public struct AiServiceAnswers: Equatable, Sendable {
   public var switches: [AiServiceSwitch] {
     AiFeature.allCases.map { AiServiceSwitch(feature: $0, on: answer($0).isOn) }
   }
+}
 
-  // These answers against the account's `held`, feature by feature: where the account is unasked this answer stands;
-  // an answer `waiting` for the account stands where it is newer; otherwise the account's stands, a tie included.
-  func resolved(against held: AiServiceAnswers, waiting: [AiFeature]) -> AiServiceAnswers {
-    AiServiceAnswers { feature in
-      let here = answer(feature)
-      let there = held.answer(feature)
-      if there.isUnasked { return here }
-      if waiting.contains(feature) && here.isNewer(than: there) { return here }
-      return there
-    }
-  }
+// Whoever holds the answers as they stand: a Coach turn reads Coach's before each new round to the AI service.
+@MainActor public protocol AiServiceAnswersSource: AnyObject {
+  var answers: AiServiceAnswers { get }
 }
 
 // A `PUT /v1/me/ai-services/{feature}`: the answer it sends for its feature.
 nonisolated public struct AiWrite: Equatable, Sendable {
   public let feature: AiFeature
-  public let answer: AiSwitch
+  public let answer: AiPosition
   public let answeredAt: Int64
 
-  public init(feature: AiFeature, answer: AiSwitch, answeredAt: Int64) {
+  public init(feature: AiFeature, answer: AiPosition, answeredAt: Int64) {
     self.feature = feature
     self.answer = answer
     self.answeredAt = answeredAt
@@ -197,88 +185,115 @@ nonisolated public struct AiWrite: Equatable, Sendable {
   public var answered: AiAnswer { .answered(answer, at: answeredAt) }
 }
 
-// The phone's copy of the answers, which outlives every sign-in and sign-out, and what of it waits for an account.
+// The phone's copy of the answers, which outlives every sign-in and sign-out, with where each answer came from.
 nonisolated public struct AiDeviceCopy: Equatable, Sendable {
-  // The features whose answer here was given while `account` was signed in and has not landed on it, in feature order;
-  // never none, since a copy waiting for nothing holds no `Pending`.
+  // The features answered under `account` that have not landed on it, in feature order; never none.
   nonisolated public struct Pending: Equatable, Sendable {
     public let account: String
     public let features: [AiFeature]
 
-    // What waits for `account`, none where no feature does.
-    public static func waiting(_ features: [AiFeature], for account: String) -> Pending? {
+    public init?(features: [AiFeature], account: String) {
       let ordered = AiFeature.allCases.filter(features.contains)
-      return ordered.isEmpty ? nil : Pending(account: account, features: ordered)
+      guard !ordered.isEmpty else { return nil }
+
+      self.account = account
+      self.features = ordered
     }
   }
 
-  // What an answer, a read of the account or a reply leaves: the copy to keep, and the writes to send, each waiting in
-  // the copy until its reply lands.
+  // What an answer or a read leaves: the copy to keep, the writes to send, and the answers let go unwritten (`dropped`).
   nonisolated public struct Change: Equatable, Sendable {
     public let copy: AiDeviceCopy
     public let writes: [AiWrite]
+    public let dropped: [AiFeature]
   }
 
-  public static let empty = AiDeviceCopy(answers: .unasked, pending: nil)
+  public static let empty = AiDeviceCopy(answers: .unasked, givenSignedOut: [], pending: nil)
 
   public let answers: AiServiceAnswers
+  // The features this phone's person answered signed out; every other answer was mirrored from an account or waits for one.
+  public let givenSignedOut: [AiFeature]
   public let pending: Pending?
 
-  public init(answers: AiServiceAnswers, pending: Pending?) {
+  public init(answers: AiServiceAnswers, givenSignedOut: [AiFeature], pending: Pending?) {
     self.answers = answers
+    self.givenSignedOut = AiFeature.allCases.filter(givenSignedOut.contains)
     self.pending = pending
   }
 
-  // A person's answer, at `now` or a millisecond after the answer it replaces where the clock reads earlier, so the later
-  // answer is always the newer. Signed in, it waits for that account and is the write to send, replacing what waits for
-  // another account; signed out (`account` none), it is the phone's alone and takes its feature out of what waits.
-  public func answering(_ feature: AiFeature, _ position: AiSwitch, at now: Int64, account: String?) -> Change {
+  // A person's answer, after the one it replaces: signed out the phone's own; signed in written, dropping another account's.
+  public func answer(_ feature: AiFeature, _ position: AiPosition, at now: Int64, account: String?) -> Change {
     let answeredAt = answers.answer(feature).answeredAt.map { max(now, $0 + 1) } ?? now
     let write = AiWrite(feature: feature, answer: position, answeredAt: answeredAt)
     let answered = answers.with(feature, write.answered)
     let othersWaiting = pending?.features.filter { $0 != feature } ?? []
 
     guard let account else {
-      let stillWaiting = pending.flatMap { Pending.waiting(othersWaiting, for: $0.account) }
-      return Change(copy: AiDeviceCopy(answers: answered, pending: stillWaiting), writes: [])
+      let stillWaiting = pending.flatMap { Pending(features: othersWaiting, account: $0.account) }
+      let copy = AiDeviceCopy(answers: answered, givenSignedOut: givenSignedOut + [feature], pending: stillWaiting)
+      return Change(copy: copy, writes: [], dropped: [])
     }
 
-    let waitingForAccount = pending?.account == account ? othersWaiting : []
-    let waiting = Pending.waiting(waitingForAccount + [feature], for: account)
-    return Change(copy: AiDeviceCopy(answers: answered, pending: waiting), writes: [write])
+    let othersGivenSignedOut = givenSignedOut.filter { $0 != feature }
+    if let pending, pending.account != account {
+      let copy = AiDeviceCopy(answers: answered, givenSignedOut: othersGivenSignedOut, pending: Pending(features: [feature], account: account))
+      return Change(copy: copy, writes: [write], dropped: pending.features)
+    }
+
+    let waiting = Pending(features: othersWaiting + [feature], account: account)
+    let copy = AiDeviceCopy(answers: answered, givenSignedOut: othersGivenSignedOut, pending: waiting)
+    return Change(copy: copy, writes: [write], dropped: [])
   }
 
-  // The account's answers `held`, read while `account` is signed in, at sign-in and at every read after: the copy follows
-  // them where `resolved(against:waiting:)` says, and every feature it keeps from the phone that the account does not hold
-  // is written, and waits until its reply lands. An answer waiting for another account merges as the phone's own.
-  public func merging(_ held: AiServiceAnswers, of account: String) -> Change {
-    let waitingHere = pending?.account == account ? pending?.features ?? [] : []
-    let kept = answers.resolved(against: held, waiting: waitingHere)
+  // The account's answers read: the phone follows them but for what `resolve` keeps, which is written and waits.
+  public func merge(_ held: AiServiceAnswers, of account: String) -> Change {
+    let waitsForAccount = pending?.account == account
+    let waitingHere = waitsForAccount ? pending?.features ?? [] : []
+    let dropped = waitsForAccount ? [] : pending?.features ?? []
+
+    let kept = resolve(against: held, waiting: waitingHere)
     let writes = AiFeature.allCases
-      .filter { kept.answer($0) != held.answer($0) }
-      .compactMap { AiWrite(feature: $0, answered: kept.answer($0)) }
+      .filter { kept.answers.answer($0) != held.answer($0) }
+      .compactMap { AiWrite(feature: $0, answered: kept.answers.answer($0)) }
 
-    let waiting = Pending.waiting(writes.map(\.feature), for: account)
-    return Change(copy: AiDeviceCopy(answers: kept, pending: waiting), writes: writes)
+    let copy = AiDeviceCopy(answers: kept.answers, givenSignedOut: [], pending: Pending(features: writes.map(\.feature), account: account))
+    return Change(copy: copy, writes: writes, dropped: dropped)
   }
 
-  // The account's answers a write's `reply` carries, after `written` was sent for `account`: the written feature waits no
-  // more unless it was answered again since, and every feature then resolves as a read's merge does, with nothing
-  // written. A reply for an account other than the one waiting changes nothing.
-  public func adopting(_ reply: AiServiceAnswers, to written: AiWrite, of account: String) -> AiDeviceCopy {
+  // A write's reply: the written feature waits no more unless answered since; the rest resolves as a merge, unwritten.
+  public func adopt(_ reply: AiServiceAnswers, to written: AiWrite, of account: String) -> AiDeviceCopy {
     if let pending, pending.account != account { return self }
 
     let landed = answers.answer(written.feature) == written.answered
     let waiting = (pending?.features ?? []).filter { !(landed && $0 == written.feature) }
-    return AiDeviceCopy(answers: answers.resolved(against: reply, waiting: waiting), pending: Pending.waiting(waiting, for: account))
+    let kept = resolve(against: reply, waiting: waiting)
+    return AiDeviceCopy(answers: kept.answers, givenSignedOut: kept.givenSignedOut, pending: Pending(features: waiting, account: account))
+  }
+
+  // Per feature: a waiting answer stands where newer, one given signed out where `held` is unasked, else `held`'s.
+  func resolve(against held: AiServiceAnswers, waiting: [AiFeature]) -> AiDeviceCopy {
+    let keptHere = AiFeature.allCases.filter { feature in
+      let here = answers.answer(feature)
+      let there = held.answer(feature)
+      if waiting.contains(feature) && here.isNewer(than: there) { return true }
+      return there.isUnasked && givenSignedOut.contains(feature)
+    }
+
+    let followed = AiServiceAnswers { keptHere.contains($0) ? answers.answer($0) : held.answer($0) }
+    let stillGivenSignedOut = givenSignedOut.filter { keptHere.contains($0) && !waiting.contains($0) }
+    return AiDeviceCopy(answers: followed, givenSignedOut: stillGivenSignedOut, pending: nil)
   }
 }
 
 // MARK: - The contract's forms
 
-// The JSON the account's door, the phone's store and the shared vectors write (packages/api-contract/ai-services/README.md,
-// "Forms"): an answer `{answer, answeredAt}`, the answers `{coach, talk, echoes}`, the device copy `{answers, pending}` and
-// a write `{feature, answer, answeredAt}`, whose body is `{answer, answeredAt}`.
+nonisolated extension AiFeature {
+  public init(json: JSON) throws(JSONError) {
+    let name = try json.asString()
+    guard let feature = AiFeature(rawValue: name) else { throw .shape("no AI feature is \(name)") }
+    self = feature
+  }
+}
 
 nonisolated extension AiAnswer {
   public init(json: JSON) throws(JSONError) {
@@ -304,9 +319,10 @@ nonisolated extension AiAnswer {
 }
 
 nonisolated extension AiServiceAnswers {
+  // A feature this build does not know is passed over, so a newer account's answers still read.
   public init(json: JSON) throws(JSONError) {
     let object = try json.asObject()
-    try object.expectKeys(required: AiFeature.allCases.map(\.rawValue))
+    try object.expectKeys(required: AiFeature.allCases.map(\.rawValue), unknown: .ignored)
     self.init(coach: try AiAnswer(json: object.member("coach")), talk: try AiAnswer(json: object.member("talk")),
               echoes: try AiAnswer(json: object.member("echoes")))
   }
@@ -317,31 +333,35 @@ nonisolated extension AiServiceAnswers {
 }
 
 nonisolated extension AiDeviceCopy {
+  // A copy kept before answers recorded where they came from holds none given signed out: each reads as mirrored.
   public init(json: JSON) throws(JSONError) {
     let object = try json.asObject()
-    try object.expectKeys(required: ["answers", "pending"])
+    try object.expectKeys(required: ["answers", "pending"], optional: ["givenSignedOut"], unknown: .ignored)
     let answers = try AiServiceAnswers(json: object.member("answers"))
+    let givenSignedOut = try (object["givenSignedOut"] ?? .array([])).asArray().map { item throws(JSONError) in try AiFeature(json: item) }
+    guard givenSignedOut.allSatisfy({ !answers.answer($0).isUnasked }) else { throw .shape("an answer given signed out is answered") }
+
     let pending = try object.member("pending")
     guard !pending.isNull else {
-      self.init(answers: answers, pending: nil)
+      self.init(answers: answers, givenSignedOut: givenSignedOut, pending: nil)
       return
     }
 
     let waiting = try pending.asObject()
     try waiting.expectKeys(required: ["account", "features"])
-    let features = try waiting.member("features").asDistinctStrings().map { name throws(JSONError) in
-      guard let feature = AiFeature(rawValue: name) else { throw .shape("no AI feature is \(name)") }
-      return feature
-    }
-    guard let held = Pending.waiting(features, for: try waiting.member("account").asString()) else {
+    let features = try waiting.member("features").asArray().map { item throws(JSONError) in try AiFeature(json: item) }
+    guard let held = Pending(features: features, account: try waiting.member("account").asString()) else {
       throw .shape("a pending answer names the features that wait")
     }
-    self.init(answers: answers, pending: held)
+    guard !held.features.contains(where: givenSignedOut.contains) else { throw .shape("a waiting answer was not given signed out") }
+
+    self.init(answers: answers, givenSignedOut: givenSignedOut, pending: held)
   }
 
   public var json: JSON {
     let pending: JSON = self.pending.map { ["account": .string($0.account), "features": .array($0.features.map { .string($0.rawValue) })] } ?? .null
-    return ["answers": answers.json, "pending": pending]
+    let givenSignedOut: JSON = .array(self.givenSignedOut.map { .string($0.rawValue) })
+    return ["answers": answers.json, "givenSignedOut": givenSignedOut, "pending": pending]
   }
 }
 
