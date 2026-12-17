@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use sync_conformance::differential::reference::ReferenceServer;
-use sync_conformance::differential::run::{Compared, Differential, Ran, Stopped};
+use sync_conformance::differential::run::{Compared, Differential, Ran, Shrinking, Stopped};
 use sync_conformance::differential::rust_server::RustServer;
 use sync_conformance::differential::server::DifferentialServer;
 use sync_conformance::differential::step::Step;
@@ -78,7 +78,8 @@ where
     let mut ran = Ran::default();
     for seed in seeds {
         let reference = ReferenceServer::start().unwrap();
-        let mut differential = Differential::new(reference, RustServer::new(stores));
+        let registry = load_probe_registry().unwrap();
+        let mut differential = Differential::new(reference, RustServer::new(stores), registry);
 
         let answered = differential.run(*seed, steps).await;
 
@@ -254,7 +255,8 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
 #[test]
 fn a_reference_answer_changed_on_one_step_fails_the_run_at_that_step_with_its_shortest_prefix() {
     let planted = Planted::new(ReferenceServer::start().unwrap(), 3);
-    let mut differential = Differential::new(planted, RustServer::new(&InMemory));
+    let registry = load_probe_registry().unwrap();
+    let mut differential = Differential::new(planted, RustServer::new(&InMemory), registry);
 
     let stopped = finished(differential.run(7, 100)).unwrap_err();
 
@@ -268,9 +270,13 @@ fn a_reference_answer_changed_on_one_step_fails_the_run_at_that_step_with_its_sh
             disagreement.step(),
             disagreement.compared()
         ),
-        (7, 4, Compared::Answer)
+        (7, 3, Compared::Answer)
     );
     assert_eq!(ops, ["seed", "push", "push", "push"]);
+    let Shrinking::Shrunk { from, .. } = disagreement.shrinking() else {
+        panic!("a run shrinks within its time");
+    };
+    assert_eq!(from, 4);
 
     let Json::Object(rust) = disagreement.rust().clone() else {
         panic!("the Rust server answers an object");
@@ -287,7 +293,7 @@ fn a_reference_answer_changed_on_one_step_fails_the_run_at_that_step_with_its_sh
     let heading = shown.lines().next();
     assert_eq!(
         heading,
-        Some("seed 7 step 4: the servers answer it otherwise")
+        Some("seed 7 step 3: the servers answer it otherwise")
     );
     let last_shown: Vec<&str> = shown.lines().rev().take(4).collect();
     let reference = Canonical::new(disagreement.reference());

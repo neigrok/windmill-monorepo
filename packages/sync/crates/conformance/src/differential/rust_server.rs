@@ -1,4 +1,4 @@
-use sync_core::json::{Json, Members};
+use sync_core::json::{Json, ObjectBuilder};
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::tables::ProbeTables;
 use sync_server::actions::pull::PullLimits;
@@ -37,12 +37,12 @@ where
     }
 
     // What the step's request answers beside its op, or why it is not served.
-    async fn serve(&mut self, step: &Step) -> Result<Members, String> {
+    async fn serve(&mut self, step: &Step) -> Result<ObjectBuilder, String> {
         if let Step::Seed { state } = step {
             let started = ProbeServer::new(self.stores, state).await;
             self.server = Some(started.map_err(|error| error.to_string())?);
             self.published = 0;
-            return Ok(Members::new().bool("seeded", true));
+            return Ok(ObjectBuilder::new().bool("seeded", true));
         }
 
         let Some(server) = &self.server else {
@@ -54,28 +54,28 @@ where
             Step::Push { .. } => {
                 let sent = SentRequest::new(&line)?;
                 let response = server.push(&sent, PushLimits::new(), Cuts::new()).await?;
-                Members::new().json("response", response)
+                ObjectBuilder::new().json("response", response)
             }
             Step::Call { .. } => {
                 let call = CallVector::new(&line)?;
-                Members::new().json("result", server.call(call).await)
+                ObjectBuilder::new().json("result", server.call(call).await)
             }
             Step::Pull { .. } => {
                 let sent = SentRequest::new(&line)?;
                 let response = server.pull(&sent, PullLimits::new()).await?;
-                Members::new().json("response", response)
+                ObjectBuilder::new().json("response", response)
             }
             Step::Hello { .. } => {
                 let sent = SentRequest::new(&line)?;
-                return Ok(Members::new().json("response", server.hello(&sent).await?));
+                return Ok(ObjectBuilder::new().json("response", server.hello(&sent).await?));
             }
             Step::Dump => {
                 let state = server.read_state().await.map_err(|error| error.to_string())?;
-                return Ok(Members::new().json("state", state));
+                return Ok(ObjectBuilder::new().json("state", state));
             }
             Step::Digests => {
                 let digests = server.digests().await.map_err(|error| error.to_string())?;
-                return Ok(Members::new().json("digests", digests));
+                return Ok(ObjectBuilder::new().json("digests", digests));
             }
         };
 
@@ -101,11 +101,11 @@ where
             (Ok(answer), Ok(_)) => answer.str("op", op).object(),
             (Err(reason), _) => {
                 let error = format!("{op}: {reason}");
-                Members::new().str("op", op).str("error", &error).object()
+                ObjectBuilder::new().str("op", op).str("error", &error).object()
             }
             (Ok(_), Err(fault)) => {
                 let error = format!("{op}: its statements could not be counted: {fault}");
-                Members::new().str("op", op).str("error", &error).object()
+                ObjectBuilder::new().str("op", op).str("error", &error).object()
             }
         };
         Ok(answer)

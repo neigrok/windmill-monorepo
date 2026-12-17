@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use sync_core::json::{Json, Members};
+use sync_core::json::{Json, ObjectBuilder};
 use sync_core::limits::MAX_SKEW;
 use sync_core::number::Number;
 
@@ -83,11 +83,11 @@ impl Generator {
 
     // The state every run starts from: two named accounts and nothing else.
     pub fn seed(&self) -> Step {
-        let accounts = Members::new()
-            .json("A", Members::new().str("name", "Ann").object())
-            .json("B", Members::new().str("name", "Bob").object());
-        let clock = Members::new().count("ms", 0).count("counter", 0);
-        let state = Members::new()
+        let accounts = ObjectBuilder::new()
+            .json("A", ObjectBuilder::new().str("name", "Ann").object())
+            .json("B", ObjectBuilder::new().str("name", "Bob").object());
+        let clock = ObjectBuilder::new().count("ms", 0).count("counter", 0);
+        let state = ObjectBuilder::new()
             .str("epoch", "ep-1")
             .json("clock", clock.object())
             .json("accounts", accounts.object());
@@ -176,12 +176,12 @@ impl Generator {
         }
         let intents = match self.draws.below(100) {
             0..2 => (first_n..first_n + 65)
-                .map(|n| Members::new().str("scope", "self/probe").count("n", n).object())
+                .map(|n| ObjectBuilder::new().str("scope", "self/probe").count("n", n).object())
                 .collect(),
             _ => intents,
         };
 
-        let request = Members::new()
+        let request = ObjectBuilder::new()
             .str("replica", replica.id())
             .str("account", account)
             .count("ackThrough", self.draws.below(last_n + 1))
@@ -217,7 +217,7 @@ impl Generator {
             account: account.to_string(),
             request_id,
             tool: "probe.fuzz".to_string(),
-            args: Members::new().count("k", self.requests).object(),
+            args: ObjectBuilder::new().count("k", self.requests).object(),
             intents,
             server_now: self.server_now,
         };
@@ -252,10 +252,12 @@ impl Generator {
                 (Some(cursor), 3..70) => Json::String(cursor.into()),
                 (Some(_) | None, _) => Json::Null,
             };
-            scopes.push(Members::new().str("scope", &reference).json("cursor", cursor).object());
+            scopes.push(
+                ObjectBuilder::new().str("scope", &reference).json("cursor", cursor).object(),
+            );
         }
 
-        let request = Members::new().json("scopes", Json::Array(scopes.into()));
+        let request = ObjectBuilder::new().json("scopes", Json::Array(scopes.into()));
         Step::Pull {
             served,
             request: request.object(),
@@ -295,7 +297,7 @@ impl Generator {
                     ..
                 }),
             ) => {
-                let conflicting = Members::new().count("k", 0).object();
+                let conflicting = ObjectBuilder::new().count("k", 0).object();
                 Step::Call {
                     account,
                     request_id,
@@ -315,7 +317,12 @@ impl Generator {
 
     // One intent of a replica, its `n` yet to come: deltas to its product scope, a tree or an overlay, or one
     // that may mint, a command or a run's death.
-    fn replica_intent(&mut self, held: Held<'_>, replica: &Replica, may_mint: bool) -> Members {
+    fn replica_intent(
+        &mut self,
+        held: Held<'_>,
+        replica: &Replica,
+        may_mint: bool,
+    ) -> ObjectBuilder {
         let board = self.board(held, Some(replica.account()));
         let (scope, types) = match self.draws.below(100) {
             0..60 => (
@@ -341,7 +348,7 @@ impl Generator {
             let t = *self.draws.choose(&types);
             deltas.push(self.delta(held, &scope, t, writer));
         }
-        let intent = Members::new().str("scope", scope.reference());
+        let intent = ObjectBuilder::new().str("scope", scope.reference());
         let intent = self.guarded(held, &scope, intent, &mut deltas);
         intent.json("d", Json::Array(deltas.into()))
     }
@@ -375,21 +382,21 @@ impl Generator {
             let t = *self.draws.choose(&types);
             deltas.push(self.delta(held, &scope, t, Writer::Server));
         }
-        let intent = Members::new().str("scope", scope.reference());
+        let intent = ObjectBuilder::new().str("scope", scope.reference());
         let intent = self.guarded(held, &scope, intent, &mut deltas);
         intent.json("d", Json::Array(deltas.into())).object()
     }
 
     // A command of the probe, an inverse, or a delta that kills an alive run and so its laps.
-    fn minting_intent(&mut self, held: Held<'_>, scope: &Scope, writer: Writer) -> Members {
-        let intent = Members::new().str("scope", scope.reference());
+    fn minting_intent(&mut self, held: Held<'_>, scope: &Scope, writer: Writer) -> ObjectBuilder {
+        let intent = ObjectBuilder::new().str("scope", scope.reference());
         if !scope.is_product() {
             if self.draws.percent(60) {
                 return self.inverse(held, scope, writer, intent);
             }
             let tag = *self.draws.choose(&Self::TAGS);
             let label = *self.draws.choose(&["Oak", "Ash", "Elm"]);
-            let args = Members::new().str("tag", tag).str("label", label);
+            let args = ObjectBuilder::new().str("tag", tag).str("label", label);
             return intent.json("cmd", Self::command("probe.adopt", args));
         }
 
@@ -406,7 +413,7 @@ impl Generator {
                     0 => self.server_now + self.skew_ms + 9_000,
                     _ => self.server_now.saturating_sub(started_before),
                 };
-                let args = Members::new()
+                let args = ObjectBuilder::new()
                     .json("id", self.fresh_id("run"))
                     .count("startedAt", started_at)
                     .bool("join", self.draws.percent(60));
@@ -419,21 +426,24 @@ impl Generator {
             }
             (3, _) => Self::command(
                 "probe.copy",
-                Members::new().str("src", &board).str("dst", child),
+                ObjectBuilder::new().str("src", &board).str("dst", child),
             ),
             (4, _) => {
-                let args =
-                    Members::new().str("parent", &board).str("child", child).str("title", "Plan");
+                let args = ObjectBuilder::new()
+                    .str("parent", &board)
+                    .str("child", child)
+                    .str("title", "Plan");
                 Self::command("probe.branch", args)
             }
             (5, _) => {
                 let tag = *self.draws.choose(&Self::TAGS);
-                let args = Members::new().str("board", &board).str("tag", tag).str("child", child);
+                let args =
+                    ObjectBuilder::new().str("board", &board).str("tag", tag).str("child", child);
                 Self::command("probe.sprout", args)
             }
             (6 | 7, Some(alive_run)) => {
                 let life = Json::Array([Json::String("dead".into()), self.stamp(writer)].into());
-                let death = Members::new()
+                let death = ObjectBuilder::new()
                     .str("t", "run")
                     .json("id", alive_run.id())
                     .json("born", alive_run.born().unwrap_or(Json::Null))
@@ -441,14 +451,14 @@ impl Generator {
                 return intent.json("d", Json::Array([death.object()].into()));
             }
             (8..=10, _) => return self.inverse(held, scope, writer, intent),
-            (11, _) => Self::command("probe.tick", Members::new()),
+            (11, _) => Self::command("probe.tick", ObjectBuilder::new()),
             (_, _) => {
                 let ended_before = *self.draws.choose(&[0, 0, Self::RUN_TICKED_MS * 2]);
                 let ended_at = match self.draws.below(6) {
                     0 => self.server_now + self.skew_ms + 1_000,
                     _ => self.server_now.saturating_sub(ended_before),
                 };
-                let args = Members::new().json("runId", run).count("endedAt", ended_at);
+                let args = ObjectBuilder::new().json("runId", run).count("endedAt", ended_at);
                 Self::command("probe.end", args)
             }
         };
@@ -462,8 +472,8 @@ impl Generator {
         held: Held<'_>,
         scope: &Scope,
         writer: Writer,
-        intent: Members,
-    ) -> Members {
+        intent: ObjectBuilder,
+    ) -> ObjectBuilder {
         let (capture, restore, types) = match (scope.is_product(), scope.is_tree()) {
             (true, _) => (
                 "probe.capture",
@@ -486,7 +496,7 @@ impl Generator {
                     Some(record) if self.draws.percent(70) => self.rewrite(record, t, writer),
                     Some(_) | None => self.delta(held, scope, t, writer),
                 };
-                let command = Self::command(capture, Members::new());
+                let command = Self::command(capture, ObjectBuilder::new());
                 intent.json("d", Json::Array([delta].into())).json("cmd", command)
             }
             8.. if scope.is_product() => {
@@ -507,7 +517,7 @@ impl Generator {
                 } else {
                     "ep-0"
                 };
-                let args = Members::new()
+                let args = ObjectBuilder::new()
                     .str("expectedEpoch", epoch)
                     .json("operations", Json::Array(operations.into()));
                 intent.json("cmd", Self::command(restore, args))
@@ -516,18 +526,18 @@ impl Generator {
     }
 
     // A card created under an id no card held before, so that a few of them in a row reach the cap.
-    fn new_card(&mut self, scope: &Scope, writer: Writer) -> Members {
+    fn new_card(&mut self, scope: &Scope, writer: Writer) -> ObjectBuilder {
         self.cards += 1;
         let stamp = self.stamp(writer);
         let life = Json::Array([Json::String("alive".into()), stamp.clone()].into());
         let title = Json::Array([Json::String("Big task".into()), stamp.clone()].into());
-        let card = Members::new()
+        let card = ObjectBuilder::new()
             .str("t", "card")
             .str("id", &format!("cardx{:04}", self.cards))
             .json("born", stamp)
             .json("life", life)
-            .json("f", Members::new().json("title", title).object());
-        let intent = Members::new().str("scope", scope.reference());
+            .json("f", ObjectBuilder::new().json("title", title).object());
+        let intent = ObjectBuilder::new().str("scope", scope.reference());
         intent.json("d", Json::Array([card.object()].into()))
     }
 
@@ -535,25 +545,27 @@ impl Generator {
     fn run_with_laps(&mut self) -> Vec<Json> {
         self.cards += 1;
         let run = format!("runx{:04}", self.cards);
-        let start =
-            Members::new().str("id", &run).count("startedAt", self.server_now).bool("join", false);
-        let started = Members::new().str("scope", "self/probe");
+        let start = ObjectBuilder::new()
+            .str("id", &run)
+            .count("startedAt", self.server_now)
+            .bool("join", false);
+        let started = ObjectBuilder::new().str("scope", "self/probe");
         let started = started.json("cmd", Self::command("probe.start", start));
 
         let alive = Json::Array([Json::String("alive".into()), Json::Null].into());
         let laps = ["a", "b"].map(|lap| {
             let at = Json::Array([Json::Number(Number::count(self.server_now)), Json::Null].into());
-            let fields = Members::new().json(
+            let fields = ObjectBuilder::new().json(
                 "runId",
                 Json::Array([Json::String(run.as_str().into()), Json::Null].into()),
             );
-            let lap = Members::new()
+            let lap = ObjectBuilder::new()
                 .str("t", "lap")
                 .str("id", &format!("lapx{:04}{lap}", self.cards))
                 .json("born", Json::Null)
                 .json("life", alive.clone())
                 .json("f", fields.json("at", at).object());
-            let intent = Members::new().str("scope", "self/probe");
+            let intent = ObjectBuilder::new().str("scope", "self/probe");
             intent.json("d", Json::Array([lap.object()].into())).object()
         });
         [started.object()].into_iter().chain(laps).collect()
@@ -561,14 +573,14 @@ impl Generator {
 
     // A write over a record as stored: a client field under a fresh stamp, or a mark's memo over its revision.
     fn rewrite(&mut self, record: Record<'_>, t: &str, writer: Writer) -> Json {
-        let delta = Members::new().str("t", t).json("id", record.id());
+        let delta = ObjectBuilder::new().str("t", t).json("id", record.id());
         let delta = match record.born() {
             Some(born) => delta.json("born", born),
             None => delta,
         };
         if t == "mark" {
             let memo = self.memo(Some(record));
-            return delta.json("x", Members::new().json("memo", memo).object()).object();
+            return delta.json("x", ObjectBuilder::new().json("memo", memo).object()).object();
         }
 
         let registers = Self::registers(t);
@@ -581,27 +593,27 @@ impl Generator {
             return delta.object();
         };
         let register = Json::Array([self.value(t, name), self.stamp(writer)].into());
-        delta.json("f", Members::new().json(name, register).object()).object()
+        delta.json("f", ObjectBuilder::new().json(name, register).object()).object()
     }
 
     // One operation of a restore: a field, a text or a life taken back at the version it is held at or another,
     // a created record killed over its footprint, or a record created again.
     fn restore_operation(&mut self, t: &str, target: Option<Record<'_>>) -> Json {
-        let operation = Members::new().str("t", t);
+        let operation = ObjectBuilder::new().str("t", t);
         let Some(record) = target.filter(|_| self.draws.percent(80)) else {
             let registers = Self::registers(t);
-            let mut fields = Members::new();
+            let mut fields = ObjectBuilder::new();
             if let Some((name, _)) = self.draws.pick(&registers).copied() {
                 fields = fields.json(name, self.value(t, name));
             }
-            let values = Members::new().json("f", fields.object());
+            let values = ObjectBuilder::new().json("f", fields.object());
             let operation = operation.str("kind", "createRecord").json("id", self.fresh_id(t));
             return operation.json("values", values.object()).object();
         };
         let operation = operation.json("id", record.id());
         let stamped = |stamp: Option<Json>| {
             let stamp = stamp.unwrap_or_else(|| Json::String("1000:0:r_aaaaaaaaaaaa".into()));
-            Members::new().str("kind", "stamp").json("stamp", stamp).object()
+            ObjectBuilder::new().str("kind", "stamp").json("stamp", stamp).object()
         };
 
         if let (Some(born), 0..2) = (record.born(), self.draws.below(10)) {
@@ -611,15 +623,15 @@ impl Generator {
             } else {
                 row_seq + 1
             };
-            let born_slot = Members::new().str("kind", "born").object();
-            let life_slot = Members::new().str("kind", "life").object();
+            let born_slot = ObjectBuilder::new().str("kind", "born").object();
+            let life_slot = ObjectBuilder::new().str("kind", "life").object();
             let footprint = [
-                Members::new().json("slot", born_slot).json("version", stamped(Some(born))),
-                Members::new()
+                ObjectBuilder::new().json("slot", born_slot).json("version", stamped(Some(born))),
+                ObjectBuilder::new()
                     .json("slot", life_slot)
                     .json("version", stamped(record.life_stamp())),
             ];
-            let footprint = footprint.map(Members::object);
+            let footprint = footprint.map(ObjectBuilder::object);
             let operation = operation.str("kind", "createdRecord").count("rowSeq", row_seq);
             return operation.json("footprint", Json::Array(footprint.into())).object();
         }
@@ -632,8 +644,8 @@ impl Generator {
             } else {
                 revision + 1
             };
-            let slot = Members::new().str("kind", "text").str("name", "memo");
-            let expected = Members::new().str("kind", "text").count("revision", revision);
+            let slot = ObjectBuilder::new().str("kind", "text").str("name", "memo");
+            let expected = ObjectBuilder::new().str("kind", "text").count("revision", revision);
             let before = *self.draws.choose(&["", "red", "blue green"]);
             let operation =
                 operation.json("slot", slot.object()).json("expected", expected.object());
@@ -644,12 +656,12 @@ impl Generator {
         let field = self.draws.pick(&registers).map(|(name, _)| *name);
         let (slot, stored, before) = match field.filter(|_| self.draws.percent(70)) {
             Some(name) => {
-                let slot = Members::new().str("kind", "field").str("name", name);
+                let slot = ObjectBuilder::new().str("kind", "field").str("name", name);
                 (slot, record.stamp(name), self.value(t, name))
             }
             None => {
                 let before = if record.is_alive() { "dead" } else { "alive" };
-                let slot = Members::new().str("kind", "life");
+                let slot = ObjectBuilder::new().str("kind", "life");
                 (slot, record.life_stamp(), Json::String(before.into()))
             }
         };
@@ -657,7 +669,7 @@ impl Generator {
             (Some(stored), 0..7) => stamped(Some(stored)),
             (_, 7..9) => {
                 let born = record.born().unwrap_or(Json::Null);
-                Members::new().str("kind", "absent").json("born", born).object()
+                ObjectBuilder::new().str("kind", "absent").json("born", born).object()
             }
             (_, _) => stamped(None),
         };
@@ -667,27 +679,28 @@ impl Generator {
 
     // The arguments of an unbranch: a parent and the child a branch would have created under it, with the
     // evidence the branch would have left, as the state holds it or not.
-    fn unbranch(&mut self, held: Held<'_>, product: &Scope) -> Members {
+    fn unbranch(&mut self, held: Held<'_>, product: &Scope) -> ObjectBuilder {
         let parent = self.board(held, None);
         let child = self.board(held, None);
         let parent_tree = Scope::tree(&parent);
         let child_tree = Scope::tree(&child);
         let stamp = |stamp: Option<Json>| {
             let stamp = stamp.unwrap_or_else(|| Json::String("1000:0:r_aaaaaaaaaaaa".into()));
-            Members::new().str("kind", "stamp").json("stamp", stamp).object()
+            ObjectBuilder::new().str("kind", "stamp").json("stamp", stamp).object()
         };
 
         let metas = held.records(&parent_tree, "meta");
         let title = metas.first().and_then(|meta| meta.stamp("title"));
-        let target = Members::new()
+        let target = ObjectBuilder::new()
             .str("scope", parent_tree.reference())
             .str("t", "meta")
             .str("id", "meta")
             .json(
                 "slot",
-                Members::new().str("kind", "field").str("name", "title").object(),
+                ObjectBuilder::new().str("kind", "field").str("name", "title").object(),
             );
-        let owned = Members::new().json("target", target.object()).json("version", stamp(title));
+        let owned =
+            ObjectBuilder::new().json("target", target.object()).json("version", stamp(title));
 
         let boards = held.records(product, "board");
         let board = boards.iter().find(|board| board.id() == Json::String(child.as_str().into()));
@@ -695,19 +708,20 @@ impl Generator {
         let life = board.and_then(Record::life_stamp);
         let row_seq = board.and_then(Record::seq).unwrap_or(1);
         let footprint = [("born", born), ("life", life)].map(|(slot, version)| {
-            let slot = Members::new().str("kind", slot).object();
-            Members::new().json("slot", slot).json("version", stamp(version)).object()
+            let slot = ObjectBuilder::new().str("kind", slot).object();
+            ObjectBuilder::new().json("slot", slot).json("version", stamp(version)).object()
         });
-        let record = Members::new().str("scope", "self/probe").str("t", "board").str("id", &child);
-        let created = Members::new()
+        let record =
+            ObjectBuilder::new().str("scope", "self/probe").str("t", "board").str("id", &child);
+        let created = ObjectBuilder::new()
             .json("record", record.object())
             .count("rowSeq", row_seq)
             .json("footprint", Json::Array(footprint.into()));
-        let created_scope = Members::new()
+        let created_scope = ObjectBuilder::new()
             .str("scope", child_tree.reference())
             .count("seq", held.seq(&child_tree).unwrap_or(1));
 
-        let evidence = Members::new()
+        let evidence = ObjectBuilder::new()
             .str("expectedEpoch", "ep-1")
             .json("ownedFields", Json::Array([owned.object()].into()))
             .json(
@@ -719,12 +733,13 @@ impl Generator {
                 Json::Array([created_scope.object()].into()),
             );
         let title = *self.draws.choose(&["Plan", "Root"]);
-        let input = Members::new().str("parent", &parent).str("child", &child).str("title", title);
-        Members::new().json("input", input.object()).json("evidence", evidence.object())
+        let input =
+            ObjectBuilder::new().str("parent", &parent).str("child", &child).str("title", title);
+        ObjectBuilder::new().json("input", input.object()).json("evidence", evidence.object())
     }
 
-    fn command(name: &str, args: Members) -> Json {
-        Members::new().str("name", name).json("args", args.object()).object()
+    fn command(name: &str, args: ObjectBuilder) -> Json {
+        ObjectBuilder::new().str("name", name).json("args", args.object()).object()
     }
 
     // One delta of type `t`: a create, an edit, a kill or a revival of a record that may exist, a keyed put, or
@@ -738,7 +753,7 @@ impl Generator {
         let target = self.draws.percent(60).then(|| self.draws.pick(&records).copied()).flatten();
         let id = target.map_or_else(|| self.fresh_id(t), |record| record.id());
         let stamp = self.stamp(writer);
-        let delta = Members::new().str("t", t).json("id", id);
+        let delta = ObjectBuilder::new().str("t", t).json("id", id);
 
         match t {
             "board" | "card" | "run" | "lap" | "tag" => {
@@ -788,7 +803,7 @@ impl Generator {
                     return delta.object();
                 }
                 let memo = self.memo(target);
-                delta.json("x", Members::new().json("memo", memo).object()).object()
+                delta.json("x", ObjectBuilder::new().json("memo", memo).object()).object()
             }
             _ => self.fields(delta, t, writer, &stamp, true).object(),
         }
@@ -798,13 +813,13 @@ impl Generator {
     // times a server field a replica may not write.
     fn fields(
         &mut self,
-        delta: Members,
+        delta: ObjectBuilder,
         t: &str,
         writer: Writer,
         stamp: &Json,
         create: bool,
-    ) -> Members {
-        let mut fields = Members::new();
+    ) -> ObjectBuilder {
+        let mut fields = ObjectBuilder::new();
         for (name, server_written) in Self::registers(t) {
             let wanted = self.draws.percent(if create { 70 } else { 35 });
             let allowed = match writer {
@@ -835,12 +850,12 @@ impl Generator {
         let text = target.and_then(|record| record.text("memo"));
         let rev = target.and_then(|record| record.text_rev("memo"));
         let base = match (text, rev, self.draws.below(100)) {
-            (_, Some(rev), 0..40) => Members::new().count("rev", rev),
-            (_, Some(rev), 40..50) => Members::new().count("rev", rev.saturating_sub(1)),
-            (Some(text), _, 50..70) => Members::new().str("text", text),
-            (_, _, 70..85) => Members::new().count("rev", *self.draws.choose(&[0, 1, 2, 9])),
+            (_, Some(rev), 0..40) => ObjectBuilder::new().count("rev", rev),
+            (_, Some(rev), 40..50) => ObjectBuilder::new().count("rev", rev.saturating_sub(1)),
+            (Some(text), _, 50..70) => ObjectBuilder::new().str("text", text),
+            (_, _, 70..85) => ObjectBuilder::new().count("rev", *self.draws.choose(&[0, 1, 2, 9])),
             (_, _, _) => {
-                Members::new().str("text", self.draws.choose(&["", "red blue", "blue green"]))
+                ObjectBuilder::new().str("text", self.draws.choose(&["", "red blue", "blue green"]))
             }
         };
 
@@ -852,7 +867,7 @@ impl Generator {
         } else {
             text.join(" ")
         };
-        Members::new().str("text", &text).json("base", base.object()).object()
+        ObjectBuilder::new().str("text", &text).json("base", base.object()).object()
     }
 
     // At times a guard on a field of the first delta's type, at the stamp stored there or another, or on a
@@ -861,9 +876,9 @@ impl Generator {
         &mut self,
         held: Held<'_>,
         scope: &Scope,
-        intent: Members,
+        intent: ObjectBuilder,
         deltas: &mut Vec<Json>,
-    ) -> Members {
+    ) -> ObjectBuilder {
         let t = deltas.first().and_then(|delta| delta.get("t")).and_then(Json::as_str);
         let Some(t) = t.filter(|_| self.draws.percent(15)).map(str::to_string) else {
             return intent;
@@ -879,12 +894,12 @@ impl Generator {
         let carried = target.and_then(|record| Some((record, record.register(field)?)));
         let stamp = match (carried, target.and_then(|record| record.stamp(field))) {
             (Some((record, register)), _) if self.draws.percent(30) => {
-                let delta = Members::new().str("t", t).json("id", record.id());
+                let delta = ObjectBuilder::new().str("t", t).json("id", record.id());
                 let delta = match record.born() {
                     Some(born) => delta.json("born", born),
                     None => delta,
                 };
-                let fields = Members::new().json(field, register);
+                let fields = ObjectBuilder::new().json(field, register);
                 deltas.insert(0, delta.json("f", fields.object()).object());
                 Json::Null
             }
@@ -893,8 +908,11 @@ impl Generator {
             (_, Some(_) | None) => self.stamp(Writer::Replica(Self::SERVER_ACTOR)),
         };
         let id = target.map_or_else(|| self.fresh_id(t), |record| record.id());
-        let guard =
-            Members::new().str("t", t).json("id", id).str("field", field).json("stamp", stamp);
+        let guard = ObjectBuilder::new()
+            .str("t", t)
+            .json("id", id)
+            .str("field", field)
+            .json("stamp", stamp);
         intent.json("guard", Json::Array([guard.object()].into()))
     }
 
@@ -943,7 +961,10 @@ impl Generator {
             ("card", "tier", false) => ["draft", "review", "done", "dropped"].map(text).into(),
             ("card", "tier", true) => vec![text("nope"), count(3)],
             ("card", "attachment", _) => {
-                vec![Json::Null, Members::new().str("id", "abcdefgh").object()]
+                vec![
+                    Json::Null,
+                    ObjectBuilder::new().str("id", "abcdefgh").object(),
+                ]
             }
             ("run", "label", _) => vec![Json::Null, text("Morning"), text("Evening")],
             ("run", "endedAt", _) => vec![Json::Null, count(self.server_now)],
@@ -980,7 +1001,7 @@ impl Generator {
                 let tag = *self.draws.choose(&Self::TAGS);
                 vec![
                     Json::Null,
-                    Members::new().str("board", board).str("tag", tag).object(),
+                    ObjectBuilder::new().str("board", board).str("tag", tag).object(),
                 ]
             }
             (_, _, _) => vec![text("x")],

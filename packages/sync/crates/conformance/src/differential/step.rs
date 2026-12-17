@@ -1,4 +1,4 @@
-use sync_core::json::{Json, Members};
+use sync_core::json::{Json, ObjectBuilder};
 
 // One request of the differential protocol. Its line is what both servers read: the reference process on its
 // stdin (`reference/server/oracle.js`), and the Rust server as the corpus's readers read an entry.
@@ -54,7 +54,7 @@ impl Step {
     }
 
     pub fn line(&self) -> Json {
-        let line = Members::new().str("op", self.op());
+        let line = ObjectBuilder::new().str("op", self.op());
         match self {
             Self::Seed { state } => line.json("state", state.clone()).object(),
             Self::Push { served, request } | Self::Pull { served, request } => {
@@ -164,7 +164,7 @@ impl Served {
         self.account.as_deref()
     }
 
-    fn members(&self, line: Members) -> Members {
+    fn members(&self, line: ObjectBuilder) -> ObjectBuilder {
         let line = match &self.account {
             Some(account) => line.str("account", account),
             None => line.json("account", Json::Null),
