@@ -39,8 +39,7 @@ AdmitOutcome ServerCall::admit(Json::Value intent, Ms serverNow) {
   ++k_;
   intent["gestureId"] = gestureId_;
   if (!requestId_) return admission_.admit(ServerOrigin{account_, std::nullopt}, intent, serverNow);
-  // A call's parts are stored under `<requestId>#k`, so a requestId holding '#' could name another call's part.
-  if (requestId_->empty() || requestId_->find_first_of(std::string("#\0", 2)) != std::string::npos) {
+  if (!isRequestId(*requestId_)) {
     WriteObservation invalid("sync.server_call.admit", product_, "server-origin");
     invalid.finish("invalid");
     return CallAnswered{refusedResult(Refused{code::invalid, {}})};
@@ -52,16 +51,25 @@ AdmitOutcome ServerCall::admit(Json::Value intent, Ms serverNow) {
   return outcome;
 }
 
-AdmitOutcome ServerCall::admitBuilt(Json::Value scopeIntent, Ms serverNow, const Admission::ServerBuilder& builder) {
+AdmitOutcome ServerCall::admitBuilt(Json::Value scopeIntent, Ms serverNow, const Admission::ReadingBuilder& builder) {
+  return admitBuiltBy(std::move(scopeIntent), serverNow, builder);
+}
+
+AdmitOutcome ServerCall::admitBuilt(Json::Value scopeIntent, Ms serverNow, const Admission::LockedBuilder& builder) {
+  return admitBuiltBy(std::move(scopeIntent), serverNow, builder);
+}
+
+template <typename Build>
+AdmitOutcome ServerCall::admitBuiltBy(Json::Value scopeIntent, Ms serverNow, const std::function<std::optional<Json::Value>(Build&)>& builder) {
   ++k_;
-  if (requestId_ && (requestId_->empty() || requestId_->find_first_of(std::string("#\0", 2)) != std::string::npos)) {
+  if (requestId_ && !isRequestId(*requestId_)) {
     WriteObservation invalid("sync.server_call.admit", product_, "server-origin");
     invalid.finish("invalid");
     return CallAnswered{refusedResult(Refused{code::invalid, {}})};
   }
   scopeIntent["gestureId"] = gestureId_;
-  const auto build = [&](SyncTxn& txn) -> std::optional<Json::Value> {
-    auto built = builder(txn);
+  const std::function<std::optional<Json::Value>(Build&)> build = [&](Build& run) -> std::optional<Json::Value> {
+    auto built = builder(run);
     if (built) (*built)["gestureId"] = gestureId_;
     return built;
   };
@@ -73,7 +81,7 @@ AdmitOutcome ServerCall::admitBuilt(Json::Value scopeIntent, Ms serverNow, const
 }
 
 void ServerCall::finish(const Json::Value& result, Ms serverNow) {
-  if (!requestId_) return;
+  if (!requestId_ || !isRequestId(*requestId_)) return;
   observeWrite("sync.server_call.finish", product_, "server-origin", [&] {
     std::unique_ptr<SyncTxn> txn = store_.begin(TxnMode::write);
     store_.lockRequest(*txn, account_, *requestId_);

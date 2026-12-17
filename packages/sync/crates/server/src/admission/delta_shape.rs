@@ -95,3 +95,52 @@ impl<'r> DeltaShape<'r> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use sync_core::id::RecordId;
+    use sync_core::number::Number;
+    use sync_core::stamp::Stamp;
+
+    use super::*;
+
+    #[test]
+    fn a_whole_put_writes_every_client_lattice_field_at_its_life_stamp_and_never_needs_a_server_field()
+     {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "weighin", "scope": "product:p", "identity": "keyed",
+                     "idPattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "life": true, "wholePut": true,
+                     "deadRows": "spent", "origins": ["replica", "server"],
+                     "fields": {
+                        "kg": {"kind": "lww", "writer": "client"},
+                        "updatedAt": {"kind": "lww", "writer": "server"}
+                     }}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&document).unwrap();
+        let weighin = registry.type_decl("weighin").unwrap();
+        let kg = weighin.field("kg").unwrap();
+        let id = RecordId::new(&Json::String("2026-01-01".into())).unwrap();
+
+        let life_stamp = WriteStamp::Carried(Stamp::parse("5000:0:r_aaaaaaaaaaaa").unwrap());
+        let earlier = WriteStamp::Carried(Stamp::parse("4000:0:r_aaaaaaaaaaaa").unwrap());
+        let put = |kg_stamp: WriteStamp| {
+            ServerDelta::new(Arc::clone(weighin), id.clone())
+                .with_life(LifeState::Alive, life_stamp)
+                .with_register(kg, Json::Number(Number::count(80)), kg_stamp)
+                .unwrap()
+        };
+
+        let shape = DeltaShape::new(&registry, weighin.scope(), Writer::Client);
+        let checked = [put(life_stamp), put(earlier)].map(|delta| shape.check(&delta));
+
+        assert_eq!(checked, [Ok(()), Err(Refusal::new(RefusalCode::Invalid))]);
+    }
+}

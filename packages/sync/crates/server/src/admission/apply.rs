@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ScopeKey;
+use sync_core::id::{RecordId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::limits::LIVE_INLINE_BYTES;
 use sync_core::seq::Seq;
@@ -32,7 +32,7 @@ impl Applied {
         let mut batch = Batch::new();
         let mut changes = Vec::new();
         let mut heads: BTreeMap<ScopeKey, ScopeHead> = BTreeMap::new();
-        let mut written: BTreeMap<ScopeKey, Vec<Canonical>> = BTreeMap::new();
+        let mut written: BTreeMap<ScopeKey, Vec<(&str, RecordId, Canonical)>> = BTreeMap::new();
 
         for record in working.records().in_order().filter(|record| record.changed()) {
             let scope = record.address().scope();
@@ -69,7 +69,10 @@ impl Applied {
                 }
             }
 
-            written.entry(scope.clone()).or_default().push(stored.wire().clone());
+            let key = record.address().key();
+            let type_name = registry.type_decl_by_id(key.type_id()).name();
+            let wire = stored.wire().clone();
+            written.entry(scope.clone()).or_default().push((type_name, key.id().clone(), wire));
             batch.put_row(row_write);
             let before = held.and_then(HeldRow::row).cloned();
             let created_by = record.created_by().clone();
@@ -86,6 +89,17 @@ impl Applied {
             });
             heads.insert(scope.clone(), head);
         }
+
+        // §6.8: a frame's rows by type name, then id, whatever order the registry numbers types in.
+        let written: BTreeMap<ScopeKey, Vec<Canonical>> = written
+            .into_iter()
+            .map(|(scope, mut rows)| {
+                rows.sort_by(|(a_type, a_id, _), (b_type, b_id, _)| {
+                    a_type.cmp(b_type).then_with(|| a_id.cmp(b_id))
+                });
+                (scope, rows.into_iter().map(|(_, _, wire)| wire).collect())
+            })
+            .collect();
 
         let origin = working.intent().scope();
         let origin_first = heads.get(origin).into_iter();
@@ -277,7 +291,7 @@ mod tests {
             .iter()
             .map(|frame| match frame {
                 Frame::Change { head, .. } => (head.key().clone(), head.seq().get()),
-                Frame::Birth { .. } | Frame::Death { .. } => {
+                Frame::Birth { .. } | Frame::Death { .. } | Frame::Erased { .. } => {
                     unreachable!("a change of one product scope creates and kills none")
                 }
             })

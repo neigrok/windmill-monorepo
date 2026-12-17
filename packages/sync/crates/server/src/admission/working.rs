@@ -24,8 +24,8 @@ use crate::ports::product::{
     ServerDelta, Source, TextReplacement,
 };
 use crate::ports::store::{
-    Epoch, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead, ScopeLocks, Stored,
-    StoredRow, TextField,
+    Epoch, FoundRows, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead,
+    ScopeLocks, Stored, StoredRow, TextField,
 };
 
 // One admission's working set: the intent, what its locks loaded and what its stages decided.
@@ -86,6 +86,11 @@ impl Working {
 
     pub fn with_seen(self, asked: &[ScopeKey], seen: Vec<ScopeHead>) -> Self {
         let scopes = self.scopes.with_seen(asked, seen);
+        Self { scopes, ..self }
+    }
+
+    pub fn with_found(self, found: &FoundRows) -> Self {
+        let scopes = self.scopes.with_found(found);
         Self { scopes, ..self }
     }
 
@@ -247,10 +252,6 @@ impl Working {
     // The `EFFECT_MAX_BYTES` budget this admission has taken so far.
     pub fn generated_bytes(&self) -> ByteCount {
         self.generated_bytes
-    }
-
-    pub fn appended(&self) -> &[Appended] {
-        &self.appended
     }
 
     pub fn records(&self) -> &Records {
@@ -650,10 +651,6 @@ impl Records {
     // Each record in the order the admission first joined it.
     pub fn in_order(&self) -> impl Iterator<Item = &JoinedRecord> {
         self.order.iter().filter_map(|address| self.joined.get(address))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.joined.is_empty()
     }
 }
 

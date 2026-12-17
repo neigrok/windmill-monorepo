@@ -177,40 +177,32 @@ const sync::Row* TreeRows::node(const std::string& id) const {
   return nullptr;
 }
 
-std::vector<sync::Row> RoadmapRows::rows(sync::SyncTxn& txn, const sync::ScopeKey& key, const std::string& type) const {
-  return catalog_.store(type).feed(txn, key, sync::FeedQuery{});
-}
-
-read::Location RoadmapRows::standingOf(sync::SyncTxn& txn, const AccountRows& account, const std::string& tree) const {
+read::Location RoadmapRows::standingOf(const AccountRows& account, const std::string& tree) const {
   std::vector<read::RoadmapTree> way;
-  for (const OwningStep& step : account.pathOf(tree)) way.emplace_back(recordsOf(this->tree(txn, step.tree.str(), std::nullopt), account));
-  way.emplace_back(recordsOf(this->tree(txn, tree, std::nullopt), account));
+  for (const OwningStep& step : account.pathOf(tree)) way.emplace_back(recordsOf(this->tree(step.tree.str(), std::nullopt), account));
+  way.emplace_back(recordsOf(this->tree(tree, std::nullopt), account));
   return read::RoadmapAccount(std::move(way)).locationOf(tree);
 }
 
-std::optional<sync::ScopeRow> RoadmapRows::scope(sync::SyncTxn& txn, const sync::ScopeKey& key) const {
-  return store_.scope(txn, key);
-}
-
-AccountRows RoadmapRows::account(sync::SyncTxn& txn, const UserId& owner) const {
+AccountRows RoadmapRows::account(const UserId& owner) const {
   AccountRows account{owner, {}};
-  for (sync::Row& row : rows(txn, sync::ScopeKey::product(owner, "roadmap"), "tree"))
+  for (sync::Row& row : reads_.rows(sync::ScopeKey::product(owner, "roadmap"), "tree"))
     account.trees.emplace(row.id.column(), std::move(row));
   return account;
 }
 
-TreeRows RoadmapRows::tree(sync::SyncTxn& txn, const std::string& tree, const std::optional<UserId>& reader) const {
+TreeRows RoadmapRows::tree(const std::string& tree, const std::optional<UserId>& reader) const {
   TreeRows found;
   found.tree = tree;
   const sync::ScopeKey key = sync::ScopeKey::tree(tree);
-  found.scope = scope(txn, key);
+  found.scope = reads_.head(key);
   if (!found.exists()) return found;
-  for (sync::Row& row : rows(txn, key, "meta")) found.meta = std::move(row);
-  found.nodes = rows(txn, key, "node");
-  found.edges = rows(txn, key, "edge");
-  found.kinds = rows(txn, key, "kind");
-  found.pointers = rows(txn, sync::ScopeKey::overlay(found.scope->owner, tree), "pointer");
-  if (reader) found.marks = rows(txn, sync::ScopeKey::overlay(*reader, tree), "progress");
+  for (sync::Row& row : reads_.rows(key, "meta")) found.meta = std::move(row);
+  found.nodes = reads_.rows(key, "node");
+  found.edges = reads_.rows(key, "edge");
+  found.kinds = reads_.rows(key, "kind");
+  found.pointers = reads_.rows(sync::ScopeKey::overlay(found.scope->owner, tree), "pointer");
+  if (reader) found.marks = reads_.rows(sync::ScopeKey::overlay(*reader, tree), "progress");
   return found;
 }
 

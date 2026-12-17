@@ -87,6 +87,18 @@ test('admit/requests.json replays through serverCall', () => {
   }
 });
 
+test('an unbranch skips scope-changed once its caller wrote into its overlay of the board it would kill', () => {
+  const { input } = JSON.parse(readFileSync(new URL('restore.json', CORPUS), 'utf8'))
+    .find(({ name }) => name === 'an unbranch whose evidence holds kills the created board and its tree and takes back the parent title');
+  const answers = [0, 1].map((seq) => {
+    const state = structuredClone(input.state);
+    state.scopes['acct:A/overlay/b_00000002'] = { kind: 'overlay', owner: 'A', state: 'alive', seq, counters: {}, digest: '0'.repeat(64), governedBy: 'tree:b_00000002' };
+    const outcome = admit({ state: new ServerState(state), registry, product, origin: input.origin, intent: input.intent, serverNow: input.serverNow });
+    return outcome.result.detail.command.inverse.outcomes[0];
+  });
+  assert.deepEqual(answers, [{ index: 0, s: 'applied' }, { index: 0, s: 'skipped', code: 'scope-changed' }]);
+});
+
 test('admission never changes the state it was given', () => {
   const state = serverState({ scopes: { 'acct:A/probe': productScope('A') } });
   const before = jcs(state);

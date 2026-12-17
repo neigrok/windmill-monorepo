@@ -7,6 +7,7 @@
 
 #include <json/json.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -26,17 +27,22 @@ public:
 
   // The call's next admit. A part a run of the call stored before is replayed: it answers Admitted with that
   // result, and nothing is admitted or written. The call stops at an answer the lookup gave it whole
-  // (CallAnswered; a requestId that is empty or holds '#' or U+0000 is answered invalid), at a refusal, stored or
+  // (CallAnswered; a requestId that isRequestId refuses is answered invalid), at a refusal, stored or
   // replayed, which is its result, or at a transient Retry, which leaves a started call running.
   AdmitOutcome admit(Json::Value intent, Ms serverNow);
-  AdmitOutcome admitBuilt(Json::Value scopeIntent, Ms serverNow, const Admission::ServerBuilder&);
+  AdmitOutcome admitBuilt(Json::Value scopeIntent, Ms serverNow, const Admission::ReadingBuilder&);
+  AdmitOutcome admitBuilt(Json::Value scopeIntent, Ms serverNow, const Admission::LockedBuilder&);
 
   // §6.3 step 3: after the last part, the call's result (its refusal, else its last admit's) written into its
   // row, done, in a transaction of its own, which a repeat of the call answers. Only this call's own row, and
-  // only while it runs: a fault already ended it.
+  // only while it runs: a fault already ended it, and a call whose requestId isRequestId refuses has none.
   void finish(const Json::Value& result, Ms serverNow);
 
 private:
+  // Either shape of builder, its intent carrying the call's gesture.
+  template <typename Build>
+  AdmitOutcome admitBuiltBy(Json::Value scopeIntent, Ms serverNow, const std::function<std::optional<Json::Value>(Build&)>& builder);
+
   Admission& admission_;
   SyncStore& store_;
   UserId account_;

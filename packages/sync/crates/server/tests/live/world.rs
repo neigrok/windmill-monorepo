@@ -5,11 +5,12 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 use sync_core::declarations::registry::Registry;
+use sync_core::id::AccountId;
 use sync_core::json::Json;
 use sync_memory::state::ServerState;
 use sync_memory::store::{MemoryStore, finished};
 use sync_probe::memory::MemoryProbeTables;
-use sync_server::errors::{CredentialsFault, StoreFault};
+use sync_server::errors::{CredentialsFault, OpenError, StoreFault};
 use sync_server::ports::principal::{Credentials, Session, SessionId, SessionToken};
 use sync_server::ports::store::{Batch, ScopeHead, Store, WriteTransaction};
 
@@ -68,7 +69,7 @@ impl PausedStore {
         }
 
         let store = &self.store;
-        let committed = async { store.write().await?.commit(batch).await };
+        let committed = async { store.maintain().await?.commit(batch).await };
         finished(committed).unwrap();
     }
 }
@@ -81,8 +82,12 @@ impl Store for PausedStore {
         self.store.registry()
     }
 
-    async fn write(&self) -> Result<Self::Write, StoreFault> {
-        self.store.write().await
+    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
+        self.store.write(account).await
+    }
+
+    async fn maintain(&self) -> Result<Self::Write, StoreFault> {
+        self.store.maintain().await
     }
 
     async fn read(&self) -> Result<Self::Read, StoreFault> {

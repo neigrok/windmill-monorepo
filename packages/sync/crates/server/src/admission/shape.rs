@@ -129,11 +129,6 @@ impl Intent {
         self.command.as_ref()?.evidence()
     }
 
-    // Every scope an inverse's evidence names, none for any other intent.
-    pub fn evidence_scopes(&self) -> BTreeSet<ScopeKey> {
-        self.evidence().map_or_else(BTreeSet::new, Evidence::scopes)
-    }
-
     // Every record the deltas, guards and a restore touch in the intent's scope, each once, in key order.
     pub fn record_keys(&self) -> BTreeSet<RecordKey> {
         let written = self.deltas.iter().map(|delta| {

@@ -5,7 +5,7 @@ use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::{Digest, PayloadDigest};
 use sync_core::id::{
-    AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, ScopePlace, TreeId,
+    AccountId, AccountName, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, ScopePlace, TreeId,
 };
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
@@ -309,7 +309,9 @@ impl<P: ProductSection> ServerState<P> {
         for (id, account) in section.entries() {
             let account = StateObject::new(&section.at(id), account)?.only(&["name"])?;
             let id = AccountId::new(id).map_err(|error| account.fault(StateFault::Id(error)))?;
-            accounts.insert(Account::new(id, account.string("name")?));
+            let name = AccountName::new(account.string("name")?)
+                .map_err(|error| account.fault(StateFault::AccountName(error)))?;
+            accounts.insert(Account::new(id, name));
         }
 
         Ok(accounts)

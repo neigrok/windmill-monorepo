@@ -6,10 +6,10 @@ struct WindmillApp: App {
   @Environment(\.scenePhase) var scenePhase
   @State var model: AppModel?
   @State var failure: String?
-  @State var workoutLink = false
-  // A roadmap's address on the site that came before the model was ready, or that the launch named, which it follows once
-  // it is.
-  @State var roadmapLink: URL?
+  // The URLs the system handed the app before the model was ready, or that the launch named, which the model opens once it
+  // is. SwiftUI hands an address the app claims on the site to `onOpenURL` as a URL, and Handoff from Safari hands one as
+  // a browsing activity; both come to the one door a URL opens, as the Live Activity's workout does.
+  @State var handed: [URL]
   // The locale every view formats in, read again when the phone's region or clock changes.
   @State var locale = Locale.app
   @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -22,7 +22,7 @@ struct WindmillApp: App {
     OfflineFixture.install()
     let settings = AppSettings()
     self.settings = settings
-    _roadmapLink = State(initialValue: settings.roadmapLink)
+    _handed = State(initialValue: settings.roadmapLink.map { [$0] } ?? [])
     suite = settings.board.map { "board-\($0)" } ?? settings.scenario.map { "scenario-\($0)" }
     preferences = suite.map { UserDefaults(suiteName: $0)! } ?? .standard
     #if DEBUG
@@ -61,12 +61,12 @@ struct WindmillApp: App {
     }
     .onOpenURL { url in
       launch.doorOpened()
-      if url.scheme == "windmill", url.host == "workout" { workoutLink = true; model?.openActivityWorkout() }
+      if let model { model.open(url) } else { handed.append(url) }
     }
     .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-      launch.doorOpened()
       guard let url = activity.webpageURL else { return }
-      if let model { model.open(roadmapLink: url) } else { roadmapLink = url }
+      launch.doorOpened()
+      if let model { model.open(url) } else { handed.append(url) }
     }
     .onChange(of: scenePhase) { _, phase in
       model?.scenePhaseChanged(phase)
@@ -97,8 +97,8 @@ struct WindmillApp: App {
         try await OfflineFixture.prepare(created)
         await CoachFixture.prepare(created.gym, signIn: true)
         if settings.board == nil && settings.scenario == nil || OnboardingFixture.decides(settings.board) { launch.decide(preferences: preferences) }
-        if workoutLink { created.openActivityWorkout() }
-        if let roadmapLink { created.open(roadmapLink: roadmapLink) }
+        for url in handed { created.open(url) }
+        handed = []
         WorkoutActivityIntentHandler.present(created)
         QuickActionHandler.present(created)
         model = created
@@ -222,7 +222,7 @@ struct RootScreen: View {
       }
       #endif
     }
-    .sheet(isPresented: Binding(get: { model.sheet != nil && !model.roomSheetUp }, set: { if !$0 { model.cancelAuthentication(); model.sheet = nil } }), onDismiss: { model.dismissSheet() }) { AccountSheet(model: model) }
+    .sheet(isPresented: Binding(get: { model.sheet != nil && !model.roomSheetUp }, set: { if !$0 { model.closeSheet() } }), onDismiss: { model.dismissSheet() }) { AccountSheet(model: model) }
       .sheet(isPresented: Binding(get: { model.buyWindmillOneSheet && model.account != nil && !model.authPaused && model.sheet == nil && !model.roomSheetUp }, set: { if !$0 { model.buyWindmillOneSheet = false } })) { WindmillOneBuySheet(subscription: model.subscription) }
       .environment(\.dynamicTypeSize, model.runtime?.settings.board?.contains("AX3") == true ? .accessibility3 : typeSize)
   }

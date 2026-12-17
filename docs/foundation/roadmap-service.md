@@ -291,7 +291,9 @@ and a fork's death does not carry its meta.
     `Exhibit` is either the `Listing`, the row written whole, or the reason the root is unlisted,
     which deletes the row. Today's reasons are kept: a subtree, a dead root, the house account's, a
     title that is empty or only whitespace, and a roadmap under three steps. A root the account holds
-    no roadmap for is absent, and unlisted for that reason.
+    no roadmap for is absent, and unlisted for that reason. The worker writes a listing under
+    `Store::write(owner)` or the tree's lock, so none is written of an erased account's tree once its
+    erasure has closed it (sync-server.md §9.4).
   - **Passed up** by the same worker. An opening counts toward its holder, a pointer's as much as a
     subtree's: a mark that completes Q's last step also completes R's step that points at Q. So once
     it refreshes a tree, the worker marks stale the root of every roadmap that opens it, which

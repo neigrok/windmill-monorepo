@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
@@ -12,8 +11,8 @@ use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::{Digest, PayloadDigest, RowHash};
 use sync_core::errors::IdError;
 use sync_core::id::{
-    AccountId, FieldId, ProductName, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey,
-    ScopePlace, TreeId, TypeId,
+    AccountId, AccountName, FieldId, ProductName, RecordId, RecordKey, ReplicaId, RequestId,
+    ScopeKey, ScopePlace, TreeId, TypeId,
 };
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
@@ -25,7 +24,8 @@ use sync_core::seq::{IntentNumber, Seq, Serial};
 use sync_core::stamp::ServerStamp;
 
 use crate::access::{Readable, Reader, Writable};
-use crate::errors::{AdmitError, FaultCause, PositionError, StoreFault};
+use crate::erasure::ClosedAccount;
+use crate::errors::{AdmitError, FaultCause, OpenError, PositionError, StoreFault};
 use crate::ports::clock::ClockFloor;
 use crate::refusal::{Refusal, RefusalCode};
 
@@ -37,13 +37,25 @@ pub trait Store: Send + Sync + 'static {
     // The one load of the registry its rows are read under: a type of another load is a foreign one.
     fn registry(&self) -> &Arc<Registry>;
 
-    fn write(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send;
+    // A write of the account's, sharing it with every other until an erasure takes it whole, and refused
+    // once one has: however long it waited, it began before the erasure committed or it finds the mark.
+    fn write(
+        &self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Self::Write, OpenError>> + Send;
+
+    // A write of no account's, the sweeps' and an erasure's, each statement bounded by `SWEEP_TIMEOUT`.
+    fn maintain(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send;
+
     fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send;
 }
 
 // One repository per engine table, each taking every key at once; product storage is the product's.
 pub trait WriteTransaction: Send {
     type Meta<'t>: MetaRepository
+    where
+        Self: 't;
+    type Accounts<'t>: AccountRepository
     where
         Self: 't;
     type Scopes<'t>: ScopeRepository
@@ -66,6 +78,7 @@ pub trait WriteTransaction: Send {
         Self: 't;
 
     fn meta(&mut self) -> Self::Meta<'_>;
+    fn accounts(&mut self) -> Self::Accounts<'_>;
     fn scopes(&mut self) -> Self::Scopes<'_>;
     fn rows(&mut self) -> Self::Rows<'_>;
     fn revisions(&mut self) -> Self::Revisions<'_>;
@@ -74,11 +87,9 @@ pub trait WriteTransaction: Send {
     fn requests(&mut self) -> Self::Requests<'_>;
 
     // Whether this transaction is the store's one sweeper until it ends: false at once while another is.
-    // A session then silent, or at one statement, for `timeout` is ended undone, so none keeps the place.
-    fn claim_sweep(
-        &mut self,
-        timeout: Duration,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
+    // A maintaining session then silent, or at one statement, past its bound is ended undone, so none keeps
+    // the place.
+    fn claim_sweep(&mut self) -> impl Future<Output = Result<bool, StoreFault>> + Send;
 
     // What the replicas and requests this batch drops and the scopes it purges take with them, counted
     // under the locks that hold them still.
@@ -104,6 +115,12 @@ pub trait MetaRepository: Send {
     fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send;
 }
 
+pub trait AccountRepository: Send {
+    // The account taken whole until the transaction ends: every write of it in flight is waited for, at
+    // most `LOCK_TIMEOUT`, and every later one waits for this one, then finds what it committed.
+    fn lock(&mut self, account: &AccountId) -> impl Future<Output = Result<(), StoreFault>> + Send;
+}
+
 pub trait ScopeRepository: Send {
     // The heads as stored, locking none: those access is judged by before anything is locked, and a governing
     // id's tree, read for its id state.
@@ -122,6 +139,19 @@ pub trait ScopeRepository: Send {
     fn lock_governed(
         &mut self,
         trees: &[Writable],
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+
+    // Every scope the account owns, in key order, locking none.
+    fn find_owned(
+        &mut self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+
+    // A scope its owner's erasure ends, then every overlay of it when it is a tree, whoever's, each in
+    // `Update`, the overlays in ascending key order: a death's order. None of a scope that is gone.
+    fn lock_with_overlays(
+        &mut self,
+        scope: &ScopeKey,
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
 
     // Scopes that died before this time and keep their rows, the longest dead first and those after the
@@ -219,6 +249,12 @@ pub trait ReplicaRepository: Send {
         &mut self,
         replicas: &[ReplicaId],
     ) -> impl Future<Output = Result<Vec<Replica>, StoreFault>> + Send;
+
+    // Every replica bound to the account, locked in id order, as a sweep locks them.
+    fn lock_owned(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Vec<ReplicaId>, StoreFault>> + Send;
 }
 
 pub trait ResultRepository: Send {
@@ -250,6 +286,12 @@ pub trait RequestRepository: Send {
         &mut self,
         keys: &[RequestKey],
     ) -> impl Future<Output = Result<BTreeMap<RequestKey, EpochMs>, StoreFault>> + Send;
+
+    // Every request of the account, locked in key order, as a sweep locks them.
+    fn lock_owned(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Vec<RequestKey>, StoreFault>> + Send;
 }
 
 // One snapshot: the heads, the pages and totals a pull reads, and the typed reads products make.
@@ -260,6 +302,12 @@ pub trait ReadTransaction: Send {
         &mut self,
         ids: &[AccountId],
     ) -> impl Future<Output = Result<Vec<Account>, StoreFault>> + Send;
+
+    // Whether the account is erased: an upgrade asks it once its socket is in the roster.
+    fn is_erased(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
 
     fn find_scopes(
         &mut self,
@@ -344,15 +392,12 @@ impl Epoch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
     id: AccountId,
-    name: Box<str>,
+    name: AccountName,
 }
 
 impl Account {
-    pub fn new(id: AccountId, name: &str) -> Self {
-        Self {
-            id,
-            name: name.into(),
-        }
+    pub fn new(id: AccountId, name: AccountName) -> Self {
+        Self { id, name }
     }
 
     pub fn id(&self) -> &AccountId {
@@ -360,7 +405,7 @@ impl Account {
     }
 
     pub fn name(&self) -> &str {
-        &self.name
+        self.name.as_str()
     }
 }
 
@@ -476,18 +521,34 @@ impl ScopeHead {
         self.with_state(ScopeState::Dead { at })
     }
 
-    // A dead scope's head without its rows: it counts none and digests none. None for a scope of any other
-    // state, whose rows stay.
-    pub fn purged(self) -> Option<PurgedHead> {
+    // A dead scope's head without its rows: it counts none and digests none, and stays, so its key is never
+    // created again. None for a scope of any other state, whose rows stay.
+    pub fn purged(self) -> Option<PurgedScope> {
         match self.state {
-            ScopeState::Dead { at } => Some(PurgedHead(Self {
-                state: ScopeState::Purged { at },
-                counters: BTreeMap::new(),
-                digest: Digest::ZERO,
-                ..self
-            })),
+            ScopeState::Dead { at } => Some(PurgedScope {
+                head: Self {
+                    state: ScopeState::Purged { at },
+                    counters: BTreeMap::new(),
+                    digest: Digest::ZERO,
+                    ..self
+                },
+                end: PurgeEnd::Stays,
+            }),
             ScopeState::Alive | ScopeState::Purged { .. } => None,
         }
+    }
+
+    // A scope of an account act 1 closed, its head going with its rows, so its key is free again: only an
+    // erasure holds the proof. None for a tree still alive, whose readers have yet to hear it die.
+    pub fn erased(self, _: &ClosedAccount) -> Option<PurgedScope> {
+        if self.is_tree() && self.is_alive() {
+            return None;
+        }
+
+        Some(PurgedScope {
+            head: self,
+            end: PurgeEnd::Goes,
+        })
     }
 
     pub fn key(&self) -> &ScopeKey {
@@ -507,6 +568,13 @@ impl ScopeHead {
         self.state
     }
 
+    pub fn is_tree(&self) -> bool {
+        match self.key.place() {
+            ScopePlace::Tree(_) => true,
+            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
+        }
+    }
+
     pub fn is_alive(&self) -> bool {
         match self.state {
             ScopeState::Alive => true,
@@ -516,6 +584,11 @@ impl ScopeHead {
 
     pub fn seq(&self) -> Seq {
         self.seq
+    }
+
+    // Whether a later read finds the scope where this one did: a write bumps its seq, a death changes its state.
+    pub fn stands_in(&self, later: &ScopeHead) -> bool {
+        self.seq == later.seq && self.state == later.state
     }
 
     // A capped type's alive records; a type the scope never held reads 0.
@@ -540,17 +613,32 @@ impl ScopeHead {
     }
 }
 
-// The head of a scope whose rows go: only `ScopeHead::purged` makes one, and only of a dead scope.
+// A scope whose rows go, and whether its head stays or goes with them: only `ScopeHead::purged`, of a dead
+// scope, and `ScopeHead::erased`, of an erased account's, make one.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PurgedHead(ScopeHead);
+pub struct PurgedScope {
+    head: ScopeHead,
+    end: PurgeEnd,
+}
 
-impl PurgedHead {
+impl PurgedScope {
     pub fn key(&self) -> &ScopeKey {
-        self.0.key()
+        self.head.key()
+    }
+
+    pub fn end(&self) -> PurgeEnd {
+        self.end
     }
 }
 
-// How a lock pass holds a scope row, weakest first: guarded, read, written, dying.
+// What becomes of a purged scope's head: kept purged by a sweep, or gone with an erased account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PurgeEnd {
+    Stays,
+    Goes,
+}
+
+// How a lock pass holds a scope row, weakest first: guarded, kept, written, dying.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LockMode {
     KeyShare,
@@ -611,11 +699,6 @@ impl ScopeLocks {
             ScopePlace::Tree(_) => None,
         };
         self.ask(scope.scope(), mode).created = created;
-    }
-
-    // A tree its caller only has to read, held against its owner's writes.
-    pub fn read(&mut self, tree: &Readable) {
-        self.ask(tree.tree(), LockMode::Share);
     }
 
     // A tree its caller only has to read, held against its death alone.
@@ -880,6 +963,11 @@ impl FoundRows {
         let mut rows = rows;
         rows.sort_by(|row, next| row.address().cmp(next.address()));
         Self { heads, rows }
+    }
+
+    // Each scope asked, with the head that stood beside its rows; none where no scope stood.
+    pub fn heads(&self) -> &BTreeMap<ScopeKey, Option<ScopeHead>> {
+        &self.heads
     }
 
     // The rows of the scopes among them that the reader reads.
@@ -1705,8 +1793,10 @@ impl RowWrite {
 // A transaction's engine writes, one per key of each table, so a commit issues one per table.
 #[derive(Debug, Default, PartialEq)]
 pub struct Batch {
+    accounts: BTreeMap<AccountId, TableWrite<Account>>,
+    erasures: BTreeSet<AccountId>,
     scopes: BTreeMap<ScopeKey, ScopeHead>,
-    purges: BTreeSet<ScopeKey>,
+    purges: BTreeMap<ScopeKey, PurgeEnd>,
     rows: BTreeMap<RowAddress, RowWrite>,
     revisions: BTreeMap<RevisionKey, TableWrite<Revision>>,
     revision_prunes: BTreeMap<TextField, usize>,
@@ -1720,15 +1810,30 @@ impl Batch {
         Self::default()
     }
 
+    pub fn put_account(&mut self, account: Account) {
+        self.accounts.insert(account.id().clone(), TableWrite::Put(account));
+    }
+
+    // The account's row goes, and its erasure is kept as its mark, so no write of it opens again.
+    pub fn erase_account(&mut self, account: AccountId) {
+        self.accounts.insert(account.clone(), TableWrite::Delete);
+        self.erasures.insert(account);
+    }
+
     pub fn put_scope(&mut self, head: ScopeHead) {
         self.scopes.insert(head.key().clone(), head);
     }
 
-    // A dead scope loses every row, spent id, serial and kept revision it stores, and its head says so. Its
-    // caller holds the scope in `Update`: ids are free again once this commits.
-    pub fn purge(&mut self, PurgedHead(head): PurgedHead) {
-        self.purges.insert(head.key().clone());
-        self.put_scope(head);
+    // A scope loses every row, spent id, serial and kept revision it stores, and its head says so or goes.
+    // Its caller holds the scope in `Update`: ids are free again once this commits.
+    pub fn purge(&mut self, PurgedScope { head, end }: PurgedScope) {
+        self.purges.insert(head.key().clone(), end);
+        match end {
+            PurgeEnd::Stays => self.put_scope(head),
+            PurgeEnd::Goes => {
+                self.scopes.remove(head.key());
+            }
+        }
     }
 
     pub fn put_row(&mut self, row: RowWrite) {
@@ -1775,7 +1880,11 @@ impl Batch {
     }
 
     pub fn is_empty(&self) -> bool {
-        let engine_rows = self.scopes.is_empty() && self.purges.is_empty() && self.rows.is_empty();
+        let engine_rows = self.accounts.is_empty()
+            && self.erasures.is_empty()
+            && self.scopes.is_empty()
+            && self.purges.is_empty()
+            && self.rows.is_empty();
         let kept = self.revisions.is_empty()
             && self.revision_prunes.is_empty()
             && self.replicas.is_empty();
@@ -1783,12 +1892,26 @@ impl Batch {
         engine_rows && kept && answered
     }
 
+    pub fn accounts(&self) -> &BTreeMap<AccountId, TableWrite<Account>> {
+        &self.accounts
+    }
+
+    pub fn erasures(&self) -> &BTreeSet<AccountId> {
+        &self.erasures
+    }
+
     pub fn scopes(&self) -> &BTreeMap<ScopeKey, ScopeHead> {
         &self.scopes
     }
 
-    pub fn purges(&self) -> &BTreeSet<ScopeKey> {
+    pub fn purges(&self) -> &BTreeMap<ScopeKey, PurgeEnd> {
         &self.purges
+    }
+
+    // The scopes whose heads go with their rows.
+    pub fn erased_scopes(&self) -> BTreeSet<&ScopeKey> {
+        let gone = self.purges.iter().filter(|(_, end)| **end == PurgeEnd::Goes);
+        gone.map(|(scope, _)| scope).collect()
     }
 
     pub fn rows(&self) -> &BTreeMap<RowAddress, RowWrite> {
@@ -1875,6 +1998,18 @@ impl Removals {
         Self { revisions, ..self }
     }
 
+    // What two batches removed, together.
+    pub fn merged(self, other: Self) -> Self {
+        Self {
+            replicas: self.replicas + other.replicas,
+            results: self.results + other.results,
+            requests: self.requests + other.requests,
+            scopes: self.scopes + other.scopes,
+            rows: self.rows + other.rows,
+            revisions: self.revisions + other.revisions,
+        }
+    }
+
     pub fn replicas(self) -> u64 {
         self.replicas
     }
@@ -1943,7 +2078,6 @@ mod tests {
 
         let mut locks = ScopeLocks::new();
         locks.create(&tree, LockMode::Update);
-        locks.read(&read_tree);
         locks.guard(&read_tree);
         locks.create(&overlay, LockMode::KeyShare);
         locks.lock(&overlay, LockMode::NoKeyUpdate);

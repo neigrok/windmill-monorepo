@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::deadline::Deadline;
 use crate::head::Peer;
+use crate::live::sockets::LiveSockets;
 use crate::written::AnswerBody;
 
 // The bounds on connections, each its constant unless a test shrinks it.
@@ -66,7 +67,8 @@ impl Default for ConnectionLimits {
 }
 
 // The connections of a service's public listener, HTTP/1.1 alone, as its edge speaks it: every route the
-// service serves there, the sync doors among them, is answered through here.
+// service serves there, the sync doors among them, is answered through here, and a live socket runs here
+// once its connection is upgraded. An upgraded connection counts among the open ones no more.
 pub struct Connections {
     engine: Arc<EngineThreads>,
     limits: ConnectionLimits,
@@ -100,9 +102,11 @@ impl Connections {
     }
 
     // Serves until `stop`. Then nothing new is accepted or begun, what is under way has a few seconds to be
-    // answered, and what is left is cut: its client sends it again.
+    // answered, each live socket to finish the text it writes and close, and what is left is cut: its client
+    // sends it again.
     pub async fn serve(self, listener: TcpListener, router: Router, stop: CancellationToken) {
         let mut open: JoinSet<()> = JoinSet::new();
+        let sockets = Arc::new(LiveSockets::new());
         loop {
             // In this order, so a connection that has ended is never counted among the open ones.
             let accepted = tokio::select! {
@@ -148,6 +152,7 @@ impl Connections {
             let connection = Connection {
                 router: TowerToHyperService::new(router.clone()),
                 peer: Peer::new(address.ip()),
+                sockets: Arc::clone(&sockets),
                 deadline,
             };
             open.spawn(connection.serve(stream, stop.clone()));
@@ -157,18 +162,24 @@ impl Connections {
 
         let unclaimed = self.engine.unclaimed();
         self.engine.close();
+        sockets.stop();
         let ended = async {
             while open.join_next().await.is_some() {}
+            sockets.ended().await;
             self.engine.finished().await;
         };
         let cut = time::timeout(self.limits.stop, ended).await.is_err();
 
         let connections = open.len();
+        let live = sockets.running();
         let running = self.engine.running();
         open.shutdown().await;
+        sockets.cut();
+        sockets.ended().await;
         if cut {
             tracing::warn!(
                 connections,
+                sockets = live,
                 running,
                 "the doors stopped: what was under way is cut"
             );
@@ -183,10 +194,11 @@ impl Connections {
     }
 }
 
-// One connection and the router every request of it goes to.
+// One connection, the router every request of it goes to, and where its socket runs once it is upgraded.
 struct Connection {
     router: TowerToHyperService<Router>,
     peer: Peer,
+    sockets: Arc<LiveSockets>,
     deadline: Arc<Deadline>,
 }
 
@@ -202,6 +214,7 @@ impl Connection {
                 .max_headers(Connections::HEAD_LINES)
                 .header_read_timeout(None)
                 .serve_connection(TokioIo::new(stream), self)
+                .with_upgrades()
         );
 
         let mut stopping = false;
@@ -231,6 +244,7 @@ impl Service<Request<Incoming>> for Connection {
     fn call(&self, mut request: Request<Incoming>) -> Self::Future {
         let under_way = self.deadline.begin();
         request.extensions_mut().insert(self.peer);
+        request.extensions_mut().insert(Arc::clone(&self.sockets));
         let answered = self.router.call(request);
 
         Box::pin(async move {

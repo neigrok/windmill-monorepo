@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::slice;
 use std::sync::Arc;
+use std::time::Duration;
 
+use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::relay::Relay;
 use sync_core::clock::EpochMs;
@@ -162,10 +164,13 @@ fn restore_title(title: &str, expected: &str) -> Json {
 #[test]
 fn an_inverse_asks_the_store_the_same_of_a_tree_its_caller_cannot_read_as_of_an_absent_one() {
     let unreadable = ["b_00000001", "b_00000002", "b_00000009"];
+    let johns_marked_overlay = r#""acct:John Doe/overlay/b_00000004": {"kind": "overlay", "owner": "John Doe", "state": "alive", "seq": 1,"#;
+    let johns_unmarked_overlay = johns_marked_overlay.replace(r#""seq": 1,"#, r#""seq": 0,"#);
+    let state = four_trees().replace(johns_marked_overlay, &johns_unmarked_overlay);
     let admitted = |child: &str, named: &str, owned: &str| {
         let watch = Arc::new(Watch::default());
         let engine = ProbeEngine::new(
-            &four_trees(),
+            &state,
             EpochMs::new(1_000_000).unwrap(),
             &watch,
             ProbeBinding::new().unwrap().into_binding(),
@@ -339,8 +344,7 @@ fn an_inverse_reads_no_row_twice_and_none_of_a_tree_its_caller_cannot_read_whate
     );
 }
 
-// `probe.unbranch` sent in an overlay: the overlay's tree is held against its death alone, so its caller's own is
-// locked still with the rest of the evidence, and another's open one is read without a lock.
+// An unbranch sent in an overlay locks the evidence of its caller's own tree, and reads another's beside its head once.
 #[test]
 fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns_it() {
     let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
@@ -471,6 +475,7 @@ fn a_restore_reads_its_records_in_the_one_call_of_step_5_and_an_inverse_its_scop
             "scopes.lock",
             "meta.find_epoch",
             "scopes.find",
+            "scopes.lock",
             "scopes.lock",
             "rows.lock",
             "scopes.lock",
@@ -773,6 +778,172 @@ async fn an_unbranch_racing_a_write_into_its_tree_kills_the_tree_before_it_or_sk
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_unbranch_racing_its_owners_mark_in_the_tree_kills_the_tree_before_it_or_skips_after_it()
+{
+    let mark = json(
+        r#"{"scope": "self/overlay/b_00000002", "d": [{"t": "mark", "id": "oak",
+            "f": {"done": [true, "5000:0:r_bbbbbbbbbbbb"]}}]}"#,
+    );
+
+    let (undone_first, after_undo) = raced("unbranch_then_mark", |evidence| {
+        [unbranch(evidence), mark.clone()]
+    })
+    .await;
+    let (marked_first, after_mark) = raced("mark_then_unbranch", |evidence| {
+        [mark.clone(), unbranch(evidence)]
+    })
+    .await;
+
+    let [undone, marked] = undone_first.map(Result::unwrap);
+    assert_eq!(outcomes(&undone), "applied");
+    assert_eq!(marked.code(), "scope-dead");
+
+    let [marked, undone] = marked_first.map(Result::unwrap);
+    assert_eq!(marked.code(), "ok");
+    assert_eq!(outcomes(&undone), "scope-changed");
+
+    let left = [&after_undo, &after_mark].map(|state| {
+        let scopes = state.get("scopes").unwrap();
+        let tree = scopes.get("tree:b_00000002").and_then(|tree| tree.get("state")).unwrap();
+        let overlay = scopes.get("acct:John Doe/overlay/b_00000002").map_or_else(
+            || "no overlay".to_string(),
+            |overlay| format!("its overlay at seq {}", text(overlay.get("seq").unwrap())),
+        );
+        format!("{} with {overlay}", tree.as_str().unwrap())
+    });
+    assert_eq!(
+        left,
+        ["dead with no overlay", "alive with its overlay at seq 1"]
+    );
+}
+
+// John's open boards, b_00000002 branched off b_00000001, and Bob, who reads them.
+fn johns_open_boards() -> String {
+    let zero = "0".repeat(64);
+    format!(
+        r#"{{"epoch": "ep-1", "clock": {{"ms": 0, "counter": 0}},
+            "accounts": {{"John Doe": {{"name": "John Doe"}}, "Bob Doe": {{"name": "Bob Doe"}}}},
+            "scopes": {{
+                "acct:John Doe/probe": {{"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {{}}, "digest": "{zero}"}},
+                "tree:b_00000001": {{"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {{}}, "digest": "{zero}",
+                    "governedBy": "acct:John Doe/probe#board#b_00000001"}},
+                "tree:b_00000002": {{"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {{}}, "digest": "{zero}",
+                    "governedBy": "acct:John Doe/probe#board#b_00000002"}}}},
+            "rows": {{
+                "acct:John Doe/probe": [
+                    {{"t": "board", "id": "b_00000001", "life": ["alive", "1000:0:srv"], "born": "1000:0:srv", "seq": 1, "rc": 1000, "ru": 1000}},
+                    {{"t": "board", "id": "b_00000002", "life": ["alive", "1000:0:srv"], "born": "1000:0:srv", "seq": 1, "rc": 1000, "ru": 1000}}],
+                "tree:b_00000001": [
+                    {{"t": "meta", "id": "meta", "f": {{"title": ["Plan", "1000:0:srv"], "visibility": ["public", "1000:0:srv"]}},
+                      "seq": 1, "rc": 1000, "ru": 1000}}],
+                "tree:b_00000002": [
+                    {{"t": "meta", "id": "meta", "f": {{"title": ["Big plan", "1000:0:srv"], "visibility": ["public", "1000:0:srv"]}},
+                      "seq": 1, "rc": 1000, "ru": 1000}}]}}}}"#
+    )
+}
+
+// The deadlocks PostgreSQL has counted in the test's database, once every backend has reported its own.
+async fn deadlocks(pool: &PgPool) -> i64 {
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let counted = sqlx::query_scalar(
+        "select deadlocks from pg_stat_database where datname = current_database()",
+    );
+    counted.fetch_one(pool).await.unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_strangers_branch_naming_the_trees_an_unbranch_holds_is_answered_without_waiting_for_it()
+{
+    let undo = unbranch(&json(
+        r#"{"expectedEpoch": "ep-1", "ownedFields": [],
+            "unchangedCreatedRecords": [{"record": {"scope": "self/probe", "t": "board", "id": "b_00000002"}, "rowSeq": 1,
+                "footprint": [{"slot": {"kind": "born"}, "version": {"kind": "stamp", "stamp": "1000:0:srv"}},
+                              {"slot": {"kind": "life"}, "version": {"kind": "stamp", "stamp": "1000:0:srv"}}]}],
+            "unchangedCreatedScopes": [{"scope": "tree/b_00000002", "seq": 1}]}"#,
+    ));
+    let strangers_branch = json(
+        r#"{"scope": "self/probe", "cmd": {"name": "probe.branch",
+            "args": {"parent": "b_00000001", "child": "b_00000002", "title": "Copy"}}}"#,
+    );
+
+    let mut left = None;
+    with_database("unbranch_and_strangers_branch", async |options, pool| {
+        let boards = johns_open_boards();
+        let now = EpochMs::new(1_000_000).unwrap();
+        let binding = || ProbeBinding::new().unwrap().into_binding();
+        let johns_watch = Arc::new(Watch::default());
+        let johns_server = ProbeEngine::in_postgres(
+            options.clone(),
+            &boards,
+            now,
+            &johns_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let johns_server = johns_server.await.unwrap();
+        let bobs_watch = Arc::new(Watch::default());
+        let bobs_server = ProbeEngine::beside(
+            options,
+            PgPoolOptions::new(),
+            now,
+            &bobs_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let bobs_server = bobs_server.await.unwrap();
+        let deadlocks_before = deadlocks(&pool).await;
+
+        let past_the_trees = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&past_the_trees).lock_owned().await;
+        johns_watch.pause_after(2, "scopes.lock", past_the_trees);
+
+        let john = AccountId::new("John Doe").unwrap();
+        let bob = AccountId::new("Bob Doe").unwrap();
+        let johns_origin = replica('a', 1);
+        let johns = johns_server.admit(&john, &johns_origin, &undo);
+        let bobs = async {
+            johns_watch.reach_pause().await;
+            let bobs = bobs_server.admit(&bob, &replica('b', 1), &strangers_branch).await;
+            drop(held);
+            bobs
+        };
+        let (johns, bobs) = tokio::join!(johns, bobs);
+
+        let deadlocks_after = deadlocks(&pool).await;
+        left = Some((
+            [johns, bobs],
+            johns_watch.calls(),
+            deadlocks_after - deadlocks_before,
+        ));
+    })
+    .await;
+    let ([johns, bobs], johns_calls, deadlocks) = left.unwrap();
+
+    assert_eq!(outcomes(&johns.unwrap()), "applied");
+    assert_eq!(bobs.unwrap().code(), "forbidden");
+    assert_eq!(
+        johns_calls,
+        [
+            "write",
+            "replicas.bind",
+            "scopes.lock",
+            "meta.find_epoch",
+            "scopes.find",
+            "scopes.lock",
+            "scopes.lock",
+            "rows.lock",
+            "scopes.lock",
+            "scopes.lock_governed",
+            "product.write",
+            "commit"
+        ]
+    );
+    assert_eq!(deadlocks, 0);
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_inverse_holds_the_evidence_its_caller_owns_alone_and_waits_for_no_tree_it_may_not_write()
  {
     with_database("evidence_locks", async |options, pool| {
@@ -977,6 +1148,135 @@ async fn an_inverse_never_tells_what_was_written_into_a_tree_once_it_closed() {
     let relabelled = answered_as_its_tree_closes("closed_then_relabelled", Some(&relabels)).await;
 
     assert_eq!([closed, relabelled], ["version-changed"; 2]);
+}
+
+// An inverse that reads the alive rows of its overlay's tree again in its undo, and writes nothing.
+struct Rereading {
+    tree: TreeId,
+}
+
+impl<T: Send> Inverses<T> for Rereading {
+    async fn declare<L: Locked<T>>(
+        &self,
+        _call: &InverseCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        Ok(Declared::new(BTreeSet::new()))
+    }
+
+    fn proves(&self, _call: &InverseCall<'_>) -> bool {
+        true
+    }
+
+    async fn undo<L: Locked<T>>(
+        &self,
+        _call: &InverseCall<'_>,
+        locked: &mut L,
+    ) -> Result<Undo, RuleError> {
+        let tree = locked.readable(&self.tree)?;
+        locked.find_alive_rows(&tree).await?;
+
+        Ok(Undo::Applied {
+            effects: Effects::new(),
+            write: Vec::new(),
+        })
+    }
+}
+
+// John's inverse in his overlay of Jane's open tree, its evidence her oak and the tree's seq, as she retitles it at `at`.
+async fn answered_as_its_owner_retitles(database: &str, at: &'static str) -> String {
+    let mut answered = None;
+    with_database(database, async |options, _| {
+        let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
+        let probe = text(&json(probe));
+        let (before, unbranch) = probe.split_once(r#""name":"probe.unbranch""#).unwrap();
+        let unbranch = unbranch.replacen(r#""scope":"product:probe""#, r#""scope":"overlay""#, 1);
+        let registry = json(&format!(r#"{before}"name":"probe.unbranch"{unbranch}"#));
+        let registry = Arc::new(Registry::load(&registry).unwrap());
+        let binding = || {
+            let rereading = Rereading {
+                tree: TreeId::new("b_00000003").unwrap(),
+            };
+            Binding::new(
+                Arc::clone(&registry),
+                ProbeRules::new(&registry).unwrap(),
+                ProbeCommands::new(&registry).unwrap(),
+                rereading,
+                ProbeElsewhere::new(),
+                ProbeProjection::new(&registry).unwrap(),
+                ProbeBinding::REVISIONS_KEPT,
+            )
+        };
+
+        let state = four_trees();
+        let now = EpochMs::new(1_000_000).unwrap();
+        let johns_watch = Arc::new(Watch::default());
+        let johns_server = ProbeEngine::in_postgres(
+            options.clone(),
+            &state,
+            now,
+            &johns_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let johns_server = johns_server.await.unwrap();
+        let janes_watch = Arc::new(Watch::default());
+        let janes_server = ProbeEngine::beside(
+            options,
+            PgPoolOptions::new(),
+            now,
+            &janes_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let janes_server = janes_server.await.unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let undo = json(
+            r#"{"scope": "self/overlay/b_00000003", "cmd": {"name": "probe.unbranch", "args": {
+                "input": {"parent": "b_0000000a", "child": "b_0000000b", "title": "Plan"},
+                "evidence": {"expectedEpoch": "ep-1",
+                    "ownedFields": [{"target": {"scope": "tree/b_00000003", "t": "tag", "id": "oak", "slot": {"kind": "field", "name": "label"}},
+                        "version": {"kind": "stamp", "stamp": "1000:0:r_bbbbbbbbbbbb"}}],
+                    "unchangedCreatedRecords": [], "unchangedCreatedScopes": [{"scope": "tree/b_00000003", "seq": 2}]}}}}"#,
+        );
+        let retitles = json(
+            r#"{"scope": "tree/b_00000003", "d": [{"t": "meta", "id": "meta", "f": {"title": ["Grove", null]}}]}"#,
+        );
+
+        let valve = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&valve).lock_owned().await;
+        johns_watch.pause(at, valve);
+        let johns_origin = replica('a', 1);
+        let johns_call = johns_server.admit(&john, &johns_origin, &undo);
+        let janes_call = async {
+            johns_watch.reach_pause().await;
+            let janes_origin = Origin::Server { request: None };
+            let written = janes_server.admit(&jane, &janes_origin, &retitles).await;
+            assert_eq!(written.unwrap().code(), "ok");
+            drop(held);
+        };
+        let (undone, ()) = tokio::join!(johns_call, janes_call);
+        answered = Some(outcomes(&undone.unwrap()));
+    })
+    .await;
+    answered.unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_inverse_answers_as_of_the_read_of_its_evidence_whether_the_owner_writes_before_it_or_after()
+ {
+    let before_the_evidence =
+        answered_as_its_owner_retitles("retitled_before_evidence", "rows.find").await;
+    let before_the_undo_reads =
+        answered_as_its_owner_retitles("retitled_before_undo", "rows.find_alive").await;
+
+    assert_eq!(
+        [before_the_evidence, before_the_undo_reads],
+        ["scope-changed"; 2]
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]

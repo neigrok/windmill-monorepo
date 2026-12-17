@@ -28,6 +28,7 @@ pub const LIVE_FRAME_BYTES: ByteCount = ByteCount::new(131_072);
 pub const LIVE_INLINE_BYTES: ByteCount = ByteCount::new(65_536);
 pub const KEEPALIVE_BYTES: ByteCount = ByteCount::new(65_536);
 pub const ACCOUNT_ID_BYTES: ByteCount = ByteCount::new(64);
+pub const REQUEST_ID_MAX_BYTES: ByteCount = ByteCount::new(1_024);
 pub const MERGE_WORK_CELLS: usize = 4_194_304;
 
 // The engine's timings, counts and retention.
@@ -60,8 +61,12 @@ pub const LAST_SEEN_STEP: Duration = Duration::from_secs(86_400);
 // The library's own bounds.
 pub const JSON_MAX_DEPTH: usize = 1_000;
 pub const ADMISSION_ATTEMPTS: usize = 4;
+pub const ADMISSION_READS: usize = 3;
 pub const ENGINE_QUEUE: usize = 256;
 pub const LIVE_SOCKETS: usize = 4_096;
+pub const LIVE_CLIENT_SOCKETS: usize = 32;
+pub const LIVE_ANONYMOUS_SOCKETS: usize = LIVE_SOCKETS / 2;
+pub const LIVE_SILENCE: Duration = LIVE_PING.saturating_add(LIVE_PONG).saturating_mul(2);
 pub const LIVE_SUBSCRIPTIONS: usize = 4_096;
 pub const LIVE_QUEUE_FRAMES: usize = 256;
 pub const LIVE_QUEUE_BYTES: ByteCount = ByteCount::new(4_194_304);

@@ -429,10 +429,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_registry_interns_types_fields_and_commands_in_name_order() {
+    fn a_registry_interns_products_types_fields_and_commands_in_name_order() {
         let document = Json::parse(
             br#"{
-                "registry": "mini", "version": 2, "minVersion": 1, "products": {"p": {}},
+                "registry": "mini", "version": 2, "minVersion": 1, "products": {"q": {}, "p": {}},
                 "types": [
                     {"type": "card", "scope": "product:p", "identity": "keyed", "idPattern": "^c[0-9]$",
                      "life": false, "origins": ["replica"],
@@ -482,6 +482,15 @@ mod tests {
         assert_eq!(
             command_ids,
             [Some(CommandId::new(0)), Some(CommandId::new(1))]
+        );
+
+        let products = ["p", "q"].map(|name| {
+            let id = registry.product_id(name).unwrap();
+            (id, registry.product(id).name().as_str())
+        });
+        assert_eq!(
+            products,
+            [(ProductId::new(0), "p"), (ProductId::new(1), "q")]
         );
     }
 
@@ -556,6 +565,221 @@ mod tests {
                 "types: board and folder both govern trees, so which one a tree belongs to is ambiguous",
                 "types: board is declared twice, which makes it ambiguous",
                 "types.card.key: the keys lead around card -> lane -> card",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_id_domain_on_a_minted_or_singleton_identity_is_refused_naming_that_identity() {
+        let registry = |identity: &str| {
+            let text = format!(
+                r#"{{
+                    "registry": "mini", "version": 1, "minVersion": 1, "products": {{"p": {{}}}}, "commands": [],
+                    "types": [
+                        {{"type": "item", "scope": "product:p", "identity": "{identity}",
+                         "idDomain": {{"type": "string", "unit": "chars", "min": 1, "max": 8}}, "life": false, "origins": ["replica"], "fields": {{}}}}
+                    ]
+                }}"#
+            );
+            Json::parse(text.as_bytes()).unwrap()
+        };
+
+        let messages = ["minted", "singleton"].map(|identity| {
+            Registry::load(&registry(identity)).err().map(|error| error.to_string())
+        });
+
+        assert_eq!(
+            messages,
+            [
+                Some("types.item: idDomain is for derived and keyed ids, not minted".to_string()),
+                Some(
+                    "types.item: idDomain is for derived and keyed ids, not singleton".to_string()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_ref_path_leaving_its_domain_is_refused_naming_the_path_up_to_where_it_left() {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}},
+                "types": [
+                    {"type": "item", "scope": "product:p", "identity": "keyed", "idPattern": "^i[0-9]$",
+                     "life": false, "origins": ["replica"], "fields": {}}
+                ],
+                "commands": [
+                    {"name": "p.move", "scope": "product:p", "origins": ["replica"], "serverInternal": false,
+                     "args": {"input": {"type": "json", "domain": {"type": "object",
+                                        "properties": {"from": {"type": "string"}}}}},
+                     "refPaths": [{"path": ["input", "from", "id"], "type": "item",
+                                   "scope": {"kind": "fixed", "value": "self/p"}}]}
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        let refused = Registry::load(&document).err().map(|error| error.to_string());
+
+        assert_eq!(
+            refused,
+            Some(
+                "commands.p.move.refPaths.input.from.id: the path input.from.id runs outside the declared objects"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_refusal_code_two_products_declare_is_refused_naming_both() {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "types": [], "commands": [],
+                "products": {"p": {"codes": ["too-heavy", "too-light"]}, "q": {"codes": ["too-light"]}}
+            }"#,
+        )
+        .unwrap();
+
+        let refused = Registry::load(&document).err().map(|error| error.to_string());
+
+        assert_eq!(
+            refused,
+            Some(
+                "products: p and q both declare the code too-light, so its product is ambiguous"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn an_inverse_command_whose_input_is_no_json_is_refused_naming_its_kind() {
+        let registry = |kind: &str| {
+            let text = format!(
+                r#"{{
+                    "registry": "mini", "version": 1, "minVersion": 1, "products": {{"p": {{}}}},
+                    "types": [
+                        {{"type": "item", "scope": "product:p", "identity": "keyed", "idPattern": "^i[0-9]$",
+                         "life": false, "origins": ["replica"], "fields": {{}}}}
+                    ],
+                    "commands": [
+                        {{"name": "p.undo", "scope": "product:p", "origins": ["replica"], "serverInternal": false,
+                         "scopedEffects": true, "inverse": true, "args": {{"input": {{"type": "{kind}"}}}}}}
+                    ]
+                }}"#
+            );
+            Json::parse(text.as_bytes()).unwrap()
+        };
+
+        let refusals = ["time", "ref<item>"]
+            .map(|kind| Registry::load(&registry(kind)).err().map(|error| error.to_string()));
+
+        assert_eq!(
+            refusals,
+            [
+                Some("commands.p.undo: an inverse command's input is json, not time".to_string()),
+                Some("commands.p.undo: an inverse command's input is json, not a ref".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_field_both_declared_and_retired_is_refused_naming_it() {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "card", "scope": "product:p", "identity": "keyed", "idPattern": "^c[0-9]$",
+                     "life": false, "origins": ["replica"], "retired": ["colour", "title"],
+                     "fields": {"title": {"kind": "lww", "writer": "client"}}}
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        let refused = Registry::load(&document).err().map(|error| error.to_string());
+
+        assert_eq!(
+            refused,
+            Some("types.card: title is both declared and retired".to_string())
+        );
+    }
+
+    #[test]
+    fn a_default_on_a_field_no_lattice_holds_or_off_its_domain_is_refused_naming_the_field() {
+        let registry = |fields: &str| {
+            let document = format!(
+                r#"{{
+                    "registry": "mini", "version": 1, "minVersion": 1, "products": {{"p": {{}}}}, "commands": [],
+                    "types": [
+                        {{"type": "card", "scope": "product:p", "identity": "keyed", "idPattern": "^c[0-9]$",
+                         "life": false, "origins": ["replica"], "fields": {fields}}}
+                    ]
+                }}"#
+            );
+            Json::parse(document.as_bytes()).unwrap()
+        };
+        let on_text = registry(
+            r#"{"notes": {"kind": "text", "writer": "client", "unit": "bytes", "max": 100, "default": "Big task"}}"#,
+        );
+        let off_domain = registry(
+            r#"{"size": {"kind": "lww", "writer": "client", "domain": {"type": "number", "max": 10}, "default": 20}}"#,
+        );
+
+        let refused = [on_text, off_domain]
+            .map(|document| Registry::load(&document).err().map(|error| error.to_string()));
+
+        assert_eq!(
+            refused,
+            [
+                Some(
+                    "types.card.notes: a default is for a lattice field, not a text one"
+                        .to_string()
+                ),
+                Some(
+                    "types.card.size: the default is off the field's domain: 20 is above 10"
+                        .to_string()
+                )
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mint_drawing_off_its_pattern_or_a_whole_put_unkeyed_or_merging_is_refused_naming_it() {
+        let registry = |task: &str| {
+            let document = format!(
+                r#"{{
+                    "registry": "mini", "version": 1, "minVersion": 1, "products": {{"p": {{}}}}, "commands": [],
+                    "types": [{{"type": "task", "scope": "product:p", "life": true, "revivable": false,
+                        "deadRows": "spent", "origins": ["replica"], {task}}}]
+                }}"#
+            );
+            Json::parse(document.as_bytes()).unwrap()
+        };
+        let minted =
+            r#""identity": "minted", "idSpace": "global", "idPattern": "^[a-z]{8}$", "fields": {}"#;
+        let off_pattern = registry(&format!(
+            r#"{minted}, "mint": {{"prefix": "", "alphabet": "abcX", "length": 8}}"#
+        ));
+        let minted_whole_put = registry(&format!(
+            r#"{minted}, "mint": {{"prefix": "", "alphabet": "abc", "length": 8}}, "wholePut": true"#
+        ));
+        let merging_whole_put = registry(
+            r#""identity": "keyed", "idPattern": "^[a-z]{8}$", "wholePut": true,
+                "fields": {"claim": {"kind": "fww", "writer": "client", "domain": {"type": "string"}}}"#,
+        );
+
+        let refused = [off_pattern, minted_whole_put, merging_whole_put]
+            .map(|document| Registry::load(&document).err().map(|error| error.to_string()));
+
+        assert_eq!(
+            refused,
+            [
+                Some("types.task.mint: an id drawn from 'X' does not match ^[a-z]{8}$".to_string()),
+                Some("types.task: wholePut is for keyed types, not minted ones".to_string()),
+                Some(
+                    "types.task: a wholePut type's client fields are lww, but claim is not"
+                        .to_string()
+                )
             ]
         );
     }

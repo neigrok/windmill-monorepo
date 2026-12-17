@@ -235,6 +235,7 @@ mod tests {
     use sync_core::seq::Seq;
 
     use super::*;
+    use crate::client::Client;
     use crate::live::hub::LiveLimits;
     use crate::live::roster::Roster;
     use crate::ports::principal::Principal;
@@ -252,7 +253,8 @@ mod tests {
             |seq: u64, open: bool| tree.clone().with_seq(Seq::new(seq).unwrap()).with_open(open);
 
         let roster = Arc::new(Roster::new());
-        let socket = roster.enter(Principal::Anonymous, LiveLimits::new()).unwrap();
+        let jane = Client::Account(AccountId::new("Jane Doe").unwrap());
+        let socket = roster.enter(Principal::Anonymous, jane, LiveLimits::new()).unwrap();
         let mut audience = Audience::new(tree.key().clone());
         audience.ask(tree.key(), &socket);
         let reference: Arc<str> = "tree/b_00000001".into();

@@ -123,12 +123,13 @@ pub trait Locked<T>: Send + Sized {
     // The intent's own scope, which step 3.7 cleared.
     fn own_scope(&self) -> ReadScope<Self>;
 
-    // The intent's own scope or one step 8 declared and cleared; a scope never declared is a fault.
+    // The intent's own scope or one step 8 declared and cleared, an inverse's evidence's among them; a scope never
+    // declared is a fault.
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
 
     // A tree the intent names, if the caller may read it: `not-found` alike for one private to another,
     // dead or absent. A tree the intent names nowhere was never judged, so asking for it is a fault.
-    fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
+    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
 
     // The scope's head as its lock holds it, or as it was seen before any row of it was read; none where no scope
     // stands yet.
@@ -228,6 +229,15 @@ pub trait Projection<T>: Send + Sync {
     fn scopes_purged(
         &self,
         scopes: &[ScopeKey],
+        storage: &mut T,
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send;
+
+    // What the product keeps of an account goes in the commit that closes it, the listings of its trees
+    // among it, so none shows them while their rows wait for their purge. A closing that failed runs again,
+    // so this finds its own work done.
+    fn account_erased(
+        &self,
+        account: &AccountId,
         storage: &mut T,
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }

@@ -7,7 +7,7 @@ use sync_core::seq::IntentNumber;
 
 use crate::engine::Engine;
 use crate::envelope::{Answer, ErrorCode, Received};
-use crate::errors::{ActionFault, Panic, StoreFault};
+use crate::errors::{ActionFault, AdmitError, OpenError, Panic, StoreFault};
 use crate::ports::inverse::Inverses;
 use crate::ports::principal::{Credentials, Session, SessionReplicas};
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
@@ -133,13 +133,22 @@ where
             return refused(ErrorCode::AccountMismatch);
         }
 
+        let erased = || {
+            tracing::info!("a push is refused: its account is erased");
+            Ok(Answer::refused(
+                ErrorCode::Unauthenticated,
+                &epoch,
+                server_now,
+            ))
+        };
         let bound = match self.bind(served, request.replica(), server_now).await {
             Ok(bound) => bound,
-            Err(fault @ StoreFault::Transient(_)) => {
+            Err(OpenError::Erased) => return erased(),
+            Err(OpenError::Store(fault @ StoreFault::Transient(_))) => {
                 tracing::warn!(%fault, "a push took no intent: binding its replica failed");
                 return refused(ErrorCode::Unavailable);
             }
-            Err(fault @ StoreFault::Fault(_)) => {
+            Err(OpenError::Store(fault @ StoreFault::Fault(_))) => {
                 tracing::error!(%fault, "a push took no intent: binding its replica failed");
                 return refused(ErrorCode::Unavailable);
             }
@@ -151,6 +160,7 @@ where
 
         let answer = match self.take(&request, bound.replica(), server_now).await {
             Ok(answer) => answer,
+            Err(ErrorCode::Unauthenticated) => return erased(),
             Err(conflict) => {
                 if bound.inserted() {
                     self.unbind(bound.replica()).await;
@@ -204,7 +214,8 @@ where
         };
         let locked = match self.lock(bound).await {
             Ok(locked) => locked,
-            Err(fault) => {
+            Err(OpenError::Erased) => return answer.stopped(n, &AdmitError::Erased),
+            Err(OpenError::Store(fault)) => {
                 tracing::warn!(n = n.get(), %fault, "a push did not read whether an intent it left is next");
                 return Ok(answer.with_retry(Retry::later(n)));
             }
@@ -221,8 +232,8 @@ where
         account: &AccountId,
         replica: &ReplicaId,
         server_now: EpochMs,
-    ) -> Result<Bound, StoreFault> {
-        let mut transaction = self.engine.store().write().await?;
+    ) -> Result<Bound, OpenError> {
+        let mut transaction = self.engine.store().write(account).await?;
         let bound = transaction.replicas().bind(replica, account, server_now).await?;
         transaction.commit(Batch::new()).await?;
         Ok(bound)
@@ -230,8 +241,8 @@ where
 
     // The replica as its lock reads it by now. One whose binding is gone stands as it did before a push
     // bound it: the next admission binds it to this account again.
-    async fn lock(&self, bound: &Replica) -> Result<Replica, StoreFault> {
-        let mut transaction = self.engine.store().write().await?;
+    async fn lock(&self, bound: &Replica) -> Result<Replica, OpenError> {
+        let mut transaction = self.engine.store().write(bound.account()).await?;
         let locked = transaction.replicas().lock(bound.id()).await?;
         transaction.rollback().await?;
 
@@ -242,7 +253,11 @@ where
     // counted under it. One that stays by a failure serves its account's next push.
     async fn unbind(&self, bound: &Replica) {
         let unbound = async {
-            let mut transaction = self.engine.store().write().await?;
+            let mut transaction = match self.engine.store().write(bound.account()).await {
+                Ok(transaction) => transaction,
+                Err(OpenError::Erased) => return Ok(()),
+                Err(OpenError::Store(fault)) => return Err(fault),
+            };
             let locked = transaction.replicas().lock(bound.id()).await?;
             let stands = locked.is_some_and(|locked| {
                 locked.account() == bound.account() && locked.last_n() == bound.last_n()
@@ -274,7 +289,11 @@ where
         }
 
         let pruned = async {
-            let transaction = self.engine.store().write().await?;
+            let transaction = match self.engine.store().write(replica.account()).await {
+                Ok(transaction) => transaction,
+                Err(OpenError::Erased) => return Ok(()),
+                Err(OpenError::Store(fault)) => return Err(fault),
+            };
             let mut batch = Batch::new();
             batch.prune_results(*replica.id(), acknowledged);
             transaction.commit(batch).await

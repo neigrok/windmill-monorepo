@@ -1,9 +1,9 @@
 #pragma once
 
-#include "platform/application/sync/SyncCatalog.h"
 #include "platform/domain/Ids.h"
 #include "platform/domain/sync/Record.h"
 #include "platform/domain/sync/Scope.h"
+#include "platform/ports/ScopeReads.h"
 #include "platform/ports/SyncStore.h"
 #include "products/roadmap/application/TreeRoom.h"
 #include "products/roadmap/domain/Ids.h"
@@ -21,7 +21,7 @@
 
 // Roadmap's records as the engine holds them (Roadmap on the sync engine §4), read as roadmap's models: the read
 // domain's records every read takes, and the room the server's writes plan in, whose writes come back as the deltas a
-// server-origin intent carries (engine.md §6.3). Reading is the caller's transaction's; nothing here admits.
+// server-origin intent carries (engine.md §6.3). Reading is the caller's scope reads'; nothing here admits.
 
 namespace wm::roadmap {
 
@@ -59,24 +59,21 @@ struct TreeRows {
   const sync::Row* node(const std::string& id) const;
 };
 
-// Reads in the caller's transaction, through the catalog's stores.
+// Roadmap's records of one moment, through the scope reads it is given: a snapshot's, or those of a builder under its
+// scope's lock.
 class RoadmapRows {
 public:
-  RoadmapRows(const sync::SyncCatalog& catalog, sync::SyncStore& store) : catalog_(catalog), store_(store) {}
+  explicit RoadmapRows(sync::ScopeReads& reads) : reads_(reads) {}
 
-  AccountRows account(sync::SyncTxn&, const UserId& owner) const;
+  AccountRows account(const UserId& owner) const;
   // A tree scope with its owner's pointers, and `reader`'s marks when one is named.
-  TreeRows tree(sync::SyncTxn&, const std::string& tree, const std::optional<UserId>& reader) const;
-  std::optional<sync::ScopeRow> scope(sync::SyncTxn&, const sync::ScopeKey&) const;
+  TreeRows tree(const std::string& tree, const std::optional<UserId>& reader) const;
   // Where a roadmap stands as the read domain reads it (D-3), over the roadmaps on its way down from its root: a root
   // without its meta, and every subtree under it or under an absent step, does not.
-  read::Location standingOf(sync::SyncTxn&, const AccountRows& account, const std::string& tree) const;
+  read::Location standingOf(const AccountRows& account, const std::string& tree) const;
 
 private:
-  std::vector<sync::Row> rows(sync::SyncTxn&, const sync::ScopeKey&, const std::string& type) const;
-
-  const sync::SyncCatalog& catalog_;
-  sync::SyncStore& store_;
+  sync::ScopeReads& reads_;
 };
 
 // The read domain's records of one roadmap, its place and presence as `account` holds them, and its meta, none while

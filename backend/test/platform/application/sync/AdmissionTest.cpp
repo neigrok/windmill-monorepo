@@ -152,7 +152,7 @@ TEST(sync_server_builder_refusals_preserve_the_original_exception_and_report_no_
   bool refused = false;
   try {
     admission.admitBuilt(ServerOrigin{world.account("A"), std::nullopt}, intent, 1'000'000,
-        [](SyncTxn&) -> std::optional<Json::Value> {
+        [](LockedBuild&) -> std::optional<Json::Value> {
           throw ServerBuildAborted{std::make_exception_ptr(std::invalid_argument("PRIVATE-CONTENT")), "cap"};
         });
   } catch (const std::invalid_argument& error) {
@@ -173,7 +173,7 @@ TEST(sync_builder_logs_the_built_command_at_commit_instead_of_its_scope_placehol
   const auto placeholder = parseJson(R"({"scope":"self/probe","cmd":{"name":"probe.tick","args":{}}})");
   const auto built = parseJson(R"({"scope":"self/probe","cmd":{"name":"probe.start","args":{"id":"run00001","label":"PRIVATE","startedAt":1000000,"join":false}}})");
   const auto outcome = admission.admitBuilt(ServerOrigin{world.account("A"), std::nullopt}, placeholder, 1'000'000,
-      [&](SyncTxn&) -> std::optional<Json::Value> { return built; });
+      [&](LockedBuild&) -> std::optional<Json::Value> { return built; });
   REQUIRE(std::holds_alternative<Admitted>(outcome));
   CHECK_EQ(std::get<Admitted>(outcome).result["s"].asString(), "ok");
   REQUIRE_EQ(capture.completed.size(), 3u);
@@ -487,10 +487,9 @@ TEST(an_inverse_locks_the_tree_it_writes_before_the_overlay_of_it_its_evidence_n
   const UserId ann = world.account("A");
   CHECK(store.locks == (std::vector<std::pair<ScopeKey, RowLock>>{
       {ScopeKey::product(ann, "probe"), RowLock::noKeyUpdate},
-      {ScopeKey::tree("b_00000004"), RowLock::keyShare},
+      {ScopeKey::tree("b_00000004"), RowLock::noKeyUpdate},
       {ScopeKey::overlay(ann, "b_00000004"), RowLock::share},
       {ScopeKey::overlay(ann, "b_00000005"), RowLock::share},
-      {ScopeKey::tree("b_00000004"), RowLock::noKeyUpdate},
   }));
   CHECK(world.failures.reports.empty());
 }

@@ -3,7 +3,7 @@ use std::future::{Future, ready};
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{RecordId, ScopeKey};
+use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_memory::errors::{StateError, StateFault};
@@ -195,6 +195,20 @@ impl MemoryProbeTables {
             self.branches.remove(scope);
             self.findings.remove(scope);
         }
+    }
+
+    pub fn forget(&mut self, account: &AccountId) {
+        let named: BTreeSet<ScopeKey> = self
+            .receipts
+            .keys()
+            .chain(self.copies.keys())
+            .chain(self.branches.keys())
+            .chain(self.findings.keys())
+            .filter(|scope| scope.place().account() == Some(account))
+            .cloned()
+            .collect();
+        let named: Vec<ScopeKey> = named.into_iter().collect();
+        self.purge(&named);
     }
 }
 
@@ -412,6 +426,14 @@ impl ProbeTables for MemoryWrite<MemoryProbeTables> {
         self.product_mut().purge(scopes);
         ready(Ok(()))
     }
+
+    fn forget(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        self.product_mut().forget(account);
+        ready(Ok(()))
+    }
 }
 
 #[cfg(test)]
@@ -468,9 +490,9 @@ mod tests {
             src: "b_00000001".into(),
         };
 
-        let mut first = finished(store.write()).unwrap();
-        let mut second = finished(store.write()).unwrap();
-        let mut idle = finished(store.write()).unwrap();
+        let mut first = finished(store.maintain()).unwrap();
+        let mut second = finished(store.maintain()).unwrap();
+        let mut idle = finished(store.maintain()).unwrap();
 
         finished(projection.write(vec![receipt.clone()], &mut first)).unwrap();
         finished(projection.write(Vec::new(), &mut idle)).unwrap();

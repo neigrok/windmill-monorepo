@@ -146,12 +146,21 @@ links it yet: the C++ server in `backend/platform` serves every product.
     (`Replica::seen`), and only locked otherwise. Every other write goes into the `Batch` `commit`
     applies: one uniform write per table, a replica's results and their prune as one `ResultWrite`,
     and each text field's revision prune to its latest n. `drop_replica` prunes the replica's results
-    with it, and `purge` is the one way a scope loses its rows: it takes a `PurgedHead`, which only a
-    dead scope's head makes, as `ScopeState::Purged`. `count_removals` counts what a batch's deletes and
+    with it, and `purge` is the one way a scope loses its rows: it takes a `PurgedScope`, a head with how
+    its purge ends, `PurgeEnd::Stays` as `ScopeState::Purged`, which only a dead scope's head makes, or
+    `PurgeEnd::Goes`, deleted with its rows, which only an erasure makes of a scope no reader follows
+    alive: `ScopeHead::erased` takes the `ClosedAccount` only act 1 makes. `put_account` and
+    `erase_account` write the accounts; the latter deletes the account's row and keeps its erasure
+    (`Batch::erasures`), which a store writes as its mark. `count_removals` counts what a batch's deletes and
     purges take (`Removals`); `apply` writes a batch ahead of its commit, as a sweep does;
     `rollback` ends a write undone once the store has freed its locks, which every stopped admission
     attempt awaits before it answers or waits.
-    A read transaction answers the heads, the accounts a page header names, the clock floor, the
+    A store opens a write as an account's, `write(&AccountId)`, refused `OpenError::Erased` once the
+    account is erased, or as no account's, `maintain()`, for a sweep, an erasure, an import or a seed. An
+    erasure's queries are `scopes.find_owned`, `scopes.lock_with_overlays`, `replicas.lock_owned`,
+    `requests.lock_owned` and `accounts.lock`.
+    A read transaction answers the heads, the accounts a page header names, whether an account is erased,
+    the clock floor, the
     pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
     (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
     a `Tally` of count and greatest `ru`), and decoded rows by type or id. Its data: `ScopeHead`
@@ -230,11 +239,25 @@ links it yet: the C++ server in `backend/platform` serves every product.
     access is judged: a tree its caller may not read is hidden there, so every answer, receipt and read is
     that of an absent one (INV-7(e)). `rows` is `KnownRows`, the one way to a scope's stored rows, for the
     admission and for `locked`'s view of it alike: locked in a held scope of the caller's, and in any other
-    read with the scope's head as of one moment, which judges them (engine.md §6.1 step 8).
+    read with the scope's head, which judges them (engine.md §6.1 step 8). `moment` is `Moment`, the head
+    each of a product's reads through `locked` first found beside such rows, or the one another's evidence
+    was read beside before them, and a tree it found absent: before the commit one `scopes().find` reads
+    them all again, and where one moved, written, come, gone or dead since, the transaction is made again;
+    it is made at most `ADMISSION_READS` times, then the intent is transient (`TransientCause::Moved`).
+    Another's evidence is read in one statement, judged by the heads read beside it and held by the
+    working set from then on, so it owes no closing read. So a tree is not locked for being named as an
+    argument: step 8 locks one only as a target or as evidence.
     `Clearance` at step 3 and `Targets` at step 8 judge the heads `scopes().find` read, make the
-    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. `gates` holds the
-    owner gates and the scope mutexes in stripes, each key's by the `KeyHash` it is given, `RandomKeyHash`
-    in a service.
+    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. Every pass takes one
+    order: every tree first, ascending, each once in its one mode, then the other scopes, ascending. Step
+    3.5's trees are an overlay's tree, guarded, and its other scope is the intent's. At step 8 every tree is
+    taken in the strongest mode its uses ask: a target overlay's tree `KeyShare`, a target `NoKeyUpdate`,
+    kept evidence `Share`, and a tree an inverse's `Evidence` names as created and its caller may write
+    `Update`, as its death would hold it; then the other scopes. The `Evidence`'s scopes take in
+    the caller's overlay of each such tree, so the step holds it after the tree, and an inverse reads its head
+    through `Locked::declared`.
+    `gates` holds the owner gates and the scope mutexes in stripes, each key's by the `KeyHash` it is given,
+    `RandomKeyHash` in a service.
     `scoped_receipt` builds the receipt of a `scopedEffects` command from the rows as locked and as
     applied and holds it to its two bounds. `bounds` is the admission's four byte bounds, which a test
     can only shrink (`Engine::with_bounds`).
@@ -273,10 +296,13 @@ links it yet: the C++ server in `backend/platform` serves every product.
     registers and revokes sockets and reports `LiveMetrics`, within `LiveLimits`, which a test shrinks;
     `Registered` is a socket whose credentials are yet to be proven again. `audience` (private) holds who
     follows a tree and its overlays, or a product scope, the newest head of the tree, and every access
-    decision over them; `roster` (private) the open sockets, by session each one that may still be
-    written to, and the closes by reason; `socket` (private) one socket's scopes, waiting requests, queue and
-    end. `inbox`, `subscriber` and `outbox` are a socket's three parts for its door: what its client sends,
-    which never waits, what it asks, carried out in order, and what it is sent until a `CloseReason`.
+    decision over them; `roster` (private) the open sockets, by session each one whose connection may still
+    be polled, how many each `Client` holds and anonymous ones together, and the closes by reason; `socket`
+    (private) one socket's scopes, waiting requests, queue, silence, end and the one lock every poll of its
+    connection takes. `inbox`, `subscriber` and `outbox` are a socket's three parts for its door: what its
+    client sends, which never waits, what it asks, carried out in order, and what it is sent until a
+    `CloseReason`. `Inbox::while_open` and `Outbox::while_open` run a read and a write of the connection under
+    that lock for as long as the socket is open.
     `frame` writes and reads the texts: `LiveFrame`, whose change is shared by every socket that hears it,
     and `ClientFrame`, a `ping` or a `LiveRequest`.
   - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull` reads the epoch in a snapshot of its own, checks the
@@ -288,6 +314,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `PushLimits` are the only bounds it reads. `open_live` registers a live socket between two proofs of
     its credentials, and answers its three parts or a refusal (`Upgrade`). `before_pull`
     is the engine's side of `BeforePull`: the command called as the scope owner's, with no request.
+  - `client`: who the doors and the hub count a request or a socket as, `Client`: its account, or the
+    `ClientAddress` of an anonymous one, an IPv4 address or an IPv6 /64.
   - `retention`: what expires and how it goes (sync-server.md §9.3). A `Retention` is one kind: its name,
     its retention and its batch, how to `find` keys, how to `lock` and read their entries, when an entry's
     time began (`kept_since`), and what goes with the expired ones (`remove`). `Horizon::expired` is the one
@@ -300,6 +328,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     one kind's part: its batches go on after the last key found (`Dated`), a failed one's among them, and
     it ends once a batch has no more behind it, failed before it found a key, or was the
     `SWEEP_FAILURES`th to fail. The service owns the timer.
+  - `erasure`: what an account's erasure decides, pure (sync-server.md §9.4). `Erasure::close` is act 1's
+    batch, the account's replicas, requests and row, with the `ClosedAccount` it makes; `kill` the heads of a
+    tree and every overlay of it that die with it; `deaths` their frames, overlays first; and
+    `ClosedAccount::purge` one scope's batch, a tree with every overlay of it, each `PurgeEnd::Goes`, which
+    only the closed account's proof makes. `actions::erase_account` runs the three acts over it, each tree in
+    a transaction of its own, and `actions::put_account` names an account.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
@@ -388,8 +422,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
   time), a sweep the index of each kind's keys, a scope the state `purged`, and `row_serials` the index and
   the foreign key a purge's deletes read by, and `0007_proven_texts_and_visibility.sql`, which hashes the
   revisions, results and requests already stored and gives `sync.meta` the rules its flags follow.
-  `PgWrite::claim_sweep` is a transaction advisory lock, with the
-  sweep's timeouts set for that transaction alone. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
+  `0008_erased_accounts.sql` adds `sync.erased_accounts`, the mark each erased account keeps, which
+  `PgErasedAccounts` writes and reads, an import's checks among its readers,
+  `sync.refuse_erased`, which a write's BEGIN calls last, and the indexes an erasure finds an account's
+  scopes and replicas by. `PgStore::write(account)` and `maintain()` write the one BEGIN query, so its bounds
+  live in one place. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's
+  timeouts. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
 
   The store's tools stand beside the store and reach its tables through the same repositories:
   - `claims` says who has the store (sync-server.md §9.2). `ServiceClaim` is a service's share of it, on a
@@ -422,7 +460,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `probe` schema its own `MIGRATOR` creates. `rules`, `elsewhere` and `projection` each hold one port's
   implementation, and `commands` one file per command behind `dispatch`'s `ProbeCommands`;
   `unbranch` is its one inverse, behind `ProbeInverses`: it asks its evidence for the board and the
-  tree the branch made, and writes the parent's title back where the evidence still owns it. `projection`
+  tree the branch made, skips while its caller's overlay of that tree has moved, and writes the parent's
+  title back where the evidence still owns it. `projection`
   keeps the probe's one read model, the `Finding` a command finds an alive record by: an open run by
   when it started, a board by the step that owns it, a tag by its label. An admission's changes and a
   seeded state's rows project it alike, so the corpus's state JSON does not carry it, and its migration
@@ -449,7 +488,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   the state held, and say how many statements were sent. `InMemory` is the memory store; `postgres` holds
   `InPostgres`, one database emptied for each state, whose engine runs on one connection through a
   `relay` while the seeding and the dump go past it. It seeds each dump again and compares every column
-  of every table its catalog names with what the engine left. `Relay` reads the protocol between the two: it counts
+  of every table its catalog names with what the engine left, but a scope's clock floor: it keeps the
+  server stamps of rows overwritten since, which no dump holds, so it only has to stay at or above the
+  server stamps the scope's rows hold. `Relay` reads the protocol between the two: it counts
   statements and trips, and breaks the k-th statement as told (`Break`), failing it with an SQLSTATE,
   ending its session, or running it and losing its answer. `budgets` reads and writes `budgets.json`.
   The corpus README's role table is input: client holds exactly the client-role files, and the other
@@ -490,17 +531,39 @@ links it yet: the C++ server in `backend/platform` serves every product.
   The `corpus` tests hold every file to its standing, serve the served ones over both stores, count what
   PostgreSQL is sent against `budgets.json`, break each statement of an admission and of a call in turn,
   and damage each text a row stores before every reader of it.
+  `differential` runs the JS reference server and a `ProbeServer` side by side over the same steps. The
+  reference runs as a Node process, `api-contract/sync/reference/server/oracle.js`, that reads one JSON
+  line per request on stdin, `seed`, `push`, `call`, `pull`, `hello`, `dump` or `digests`, and answers each
+  with one line on stdout, `{op, error}` where it fails. `step` holds `Step`, a line of that protocol, and
+  `Served`, who sends it and when; `server` holds `DifferentialServer`, which `ReferenceServer`
+  (`reference`) and `RustServer` (`rust_server`, over a `CorpusStore`) answer through. `generator` draws a
+  seed's steps from a SplitMix64 `Draws` over what the reference holds (`held`): three replicas of two
+  accounts push creates, edits, kills, revivals, keyed puts, tree, overlay and text writes, guards,
+  commands and run deaths, over ids both accounts share, with stamps stale, skewed or broken, values their
+  domain refuses, gaps, forks, foreign replicas, mismatched accounts and unresolved credentials; the
+  server calls with and without a request id; pulls start from a cursor, from none or from a broken one;
+  hellos; and pushes and calls go again. An intent that may mint comes last in its push. `run`'s
+  `Differential` sends each step to both, then a dump and the digests, and compares every answer by
+  JCS, a dump's clock on its own. The two clocks are equal after every step: the oracle's state shares
+  one clock across every copy an admission works on, so a refused admission's ticks stay in it as they
+  stay in the Rust engine's. The first step answered otherwise ends the run as a `Disagreement`: the
+  seed, the step, what was compared, every line sent up to it, each a line of the protocol, and both
+  answers. The corpus test `differential` runs a fixed list of seeds over the memory store and over
+  PostgreSQL, and plants a clock one tick on to show it is caught.
   The `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
   memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
   every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep
   against a push, a replay, a restore, a pull and another sweeper, and cuts one at every store call;
-  `sweep_failures` fails one kind at a time. The corpus test `sweeps` holds each horizon and the batch's bound
+  `sweep_failures` fails one kind at a time. `erasures` runs two erasures against an account's first push,
+  call and its resumption, pull, another's overlay write and claim of its global id, and a sweep, and cuts
+  one at every store call; the corpus test `erasures` holds what is left on both stores, what is listed once
+  the account is closed, and breaks each statement of an erasure. The corpus test `sweeps` holds each horizon and the batch's bound
   on both stores, and breaks each statement of a turn. `imports` fills a store with random admissions, exports
   it through `ImportWriter`, imports it beside, and compares the two, columns, pages and answers to more
   admissions alike. `tests/support/database.rs` gives each test binary its `sync_pg_test_*` database.
   The `live` tests race two threads at a live socket over an engine of either store (`LiveServer`), the
   second starting later each round (`Race`): a `sub` against its tree closing, dying and being created, a
-  publication against a full queue and a revocation, two commits into one scope, and a write against a
+  publication against a full queue and a revocation, two commits into one scope, and a read or a write against a
   revocation. `sync_postgres`'s `tests/support/measured.rs`
   counts a transaction's index entries for its own tests and these, and its tests count their round trips
   through the `Relay`.
@@ -510,22 +573,22 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
-| `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
-| `sync_http` | built for hello, push and pull: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`), `errors`. The live socket is to come |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `erasure`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
+| `sync_postgres` | built: `store`, `meta`, `accounts`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
+| `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, and `budgets.json` |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, and the `differential` run against the reference |
 
 ## Dependency rule
 
 sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and fails, naming the
 offence, on a crate outside the table, an edge between the crates outside `ALLOWED_EDGES`, a normal
 dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and
-`OUTSIDE_ALLOWED_EDGES`
-(`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose binaries start a runtime,
-`tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 on tokio for `sync_http`, `sqlx` and `tokio`
-for the test-only `sync_conformance`, whose relay stands between a store and its server).
+`OUTSIDE_ALLOWED_EDGES` (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose
+binaries start a runtime, `tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on
+tokio for `sync_http`, `sqlx` and `tokio` for the test-only `sync_conformance`, whose relay stands between a
+store and its server).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.
@@ -535,10 +598,18 @@ of 150 000 steps (`script`), whose store and credentials stop wherever a commit 
 (`world`).
 
 `sync_http`'s own tests run its doors on a real port over actions that do what a request tells them: the
-bodies, shares, deadlines, log lines and stop that no real engine would reach on time. `sync_conformance`'s
-`doors` tests serve the probe's engine through the same doors and hold them to the corpus over HTTP: the
-`envelope` vectors, the credentials over HTTP/2 too, every `protocol` transcript, and a hello beside an
-engine with no connection left.
+bodies, shares, deadlines, log lines and stop that no real engine would reach on time, and live sockets on
+a hub of their own over the probe in memory: each refusal of an upgrade, the bounds of a client and of
+anonymous ones, a full engine queue, a stop in the middle of a `sub`, hostile clients, after each of which
+no socket or task is left, a socket kept open by protocol pings alone, a client that reads late and sends on
+as it is revoked, which still reads every text and its close, and a panic in a socket, which ends it alone;
+the hub's closes are read whole, under the names the socket's lines give. `sync_conformance`'s `doors` tests
+serve the probe's engine through the same doors and hold them to the corpus over HTTP: the `envelope`
+vectors, the credentials over HTTP/2 too, every `protocol` transcript, its frames sent over real live
+sockets, and a hello beside an engine with no connection left. `live` records every byte a socket writes under hyper: after a revocation no byte of a text begins,
+though the client's pings arrive while a text is stuck, and none at all follows one made from another thread
+with a pong or a close reply owed or the stop's close under way, but an idle socket's own `1008`, and a
+client with unread texts still gets its close.
 
 The law tests (join, digest) run a thousand deterministic cases each, through
 `TestRunner::new_with_rng(Config::with_cases(1_000), …)`. The join laws draw stamps from two
@@ -572,4 +643,22 @@ diff:
 ```sh
 SYNC_WRITE_BUDGETS=1 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
   cargo test --locked -p sync_conformance --test corpus budget
+```
+
+The differential run needs `node` on the path, the version `.github/workflows/sync.yml` sets up.
+
+Mutants of `sync_core` and of `sync_server`'s admission are not run in CI: there are over two thousand
+and they take hours. The crates' tests read the probe registry from `../api-contract`, so the mutants' copies
+go beside `packages/sync`, where that path still reaches it. Cargo names a workspace crate's build by its path
+inside the workspace, so every copy builds to the same file: two jobs sharing a target directory test each
+other's mutants. One job to a target directory, `sync_core`'s mutants judged by its own tests and admission's by
+the corpus. cargo-mutants runs its baseline over the mutated crate's tests alone, where no `corpus` target is,
+so admission's run skips it and states its timeout:
+
+```sh
+TMPDIR="$PWD/.." CARGO_TARGET_DIR=<a target directory of their own> \
+  cargo mutants -j 1 -f 'crates/core/src/**'
+TMPDIR="$PWD/.." CARGO_TARGET_DIR=<another> \
+  cargo mutants -j 1 -f 'crates/server/src/admission/**' \
+  --test-workspace=true --baseline=skip -t 300 -- --test corpus
 ```

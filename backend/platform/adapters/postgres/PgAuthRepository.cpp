@@ -214,7 +214,12 @@ bool PgAuthRepository::eraseAccount(const UserId& userId, UnixMs now) {
   {
     PgLease conn{*pool_};
     pqxx::work txn{*conn};
-    // The lock re-reads the row once it is held, so a revive that committed first leaves nothing to erase.
+    // A push holds its replica's row from its first statement, and shares the account's row again when it sets last_n,
+    // so the account's replicas are held before its row is.
+    txn.exec_params("SELECT 1 FROM sync_replicas WHERE account = $1::uuid ORDER BY replica COLLATE \"C\" FOR UPDATE", userId.str());
+
+    // The lock re-reads the row once it is held, so a revive that committed first leaves nothing to erase. Held, it keeps
+    // every scope, replica and request of the account from being inserted: their foreign keys share it.
     const pqxx::result locked = txn.exec_params(
         "SELECT email::text FROM users WHERE id = $1::uuid AND deleted_at IS NOT NULL "
         "AND closes_at <= to_timestamp($2::double precision / 1000.0) FOR UPDATE",
@@ -222,16 +227,26 @@ bool PgAuthRepository::eraseAccount(const UserId& userId, UnixMs now) {
     if (locked.empty()) return false;
     const std::string email = locked[0][0].as<std::string>();
 
+    // Every scope the erasure ends is locked before any of it goes, in a death's order: its product scopes and then its
+    // trees in one ascending pass, then every overlay it ends, whoever's, in another. The second pass reads once the trees
+    // are held, and an overlay's write holds its tree, so it finds every overlay of them and none is made after.
+    const std::string ownTrees = "SELECT key FROM sync_scopes WHERE owner = $1::uuid AND kind = 'tree'";
+    const std::string ended = "SELECT key FROM sync_scopes WHERE owner = $1::uuid OR governed_by IN (" + ownTrees + ")";
+    txn.exec_params("SELECT key FROM sync_scopes WHERE owner = $1::uuid AND kind <> 'overlay' ORDER BY key COLLATE \"C\" FOR UPDATE",
+                    userId.str());
+    txn.exec_params("SELECT key FROM sync_scopes WHERE kind = 'overlay' AND key IN (" + ended + ") ORDER BY key COLLATE \"C\" FOR UPDATE",
+                    userId.str());
+
     for (std::size_t product = 0; product < productErasures_.size(); ++product)
       for (const std::string& statement : productErasures_[product].statements) {
         const pqxx::result erased = txn.exec_params(statement, userId.str());
         if (erased.columns() == 0) continue;
         for (const auto& row : erased) erasedKeys[product].push_back(row[0].template as<std::string>());
       }
-    // The engine's rows reference the account without a cascade; its spent records hang off its scopes.
-    txn.exec_params("DELETE FROM sync_spent WHERE scope_key IN (SELECT key FROM sync_scopes WHERE owner = $1::uuid)",
-                    userId.str());
-    txn.exec_params("DELETE FROM sync_scopes WHERE owner = $1::uuid", userId.str());
+    // The engine's rows reference the account without a cascade; spent records hang off their scopes, and a scope's own
+    // rows cascade with it.
+    txn.exec_params("DELETE FROM sync_spent WHERE scope_key IN (" + ended + ")", userId.str());
+    txn.exec_params("DELETE FROM sync_scopes WHERE key IN (" + ended + ")", userId.str());
     txn.exec_params("DELETE FROM sync_replicas WHERE account = $1::uuid", userId.str());
     txn.exec_params("DELETE FROM sync_requests WHERE account = $1::uuid", userId.str());
     txn.exec_params("DELETE FROM org_members WHERE user_id = $1::uuid", userId.str());

@@ -80,7 +80,7 @@ async fn read_by_a_sweep(store: &PgStore) -> Vec<String> {
         "text_revisions",
     ];
     let horizon = at(1_000_000);
-    let mut write = store.write().await.unwrap();
+    let mut write = store.maintain().await.unwrap();
     let mut batch = Batch::new();
     let mut steps = Vec::new();
 
@@ -217,7 +217,7 @@ async fn a_batch_goes_past_what_the_batches_before_it_deleted_while_an_older_sna
         older.find_clock_floor().await.unwrap();
 
         let mut batch = Batch::new();
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let replicas = write.replicas().find_seen_before(None, horizon, 500).await.unwrap();
         for replica in &replicas {
             batch.drop_replica(*replica.key());
@@ -245,7 +245,7 @@ async fn a_batch_goes_past_what_the_batches_before_it_deleted_while_an_older_sna
                 scopes.last(),
             ),
         ] {
-            let mut write = store.write().await.unwrap();
+            let mut write = store.maintain().await.unwrap();
             let before = IndexReads::new(write.connection(), "sync", &tables).await;
             let replicas = write.replicas().find_seen_before(replica, horizon, 500).await.unwrap();
             let requests =
@@ -300,9 +300,9 @@ async fn found<S: Store>(store: &S) -> Vec<String> {
     ] {
         batch.put_scope(tree(id, died_at));
     }
-    store.write().await.unwrap().commit(batch).await.unwrap();
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
 
-    let mut write = store.write().await.unwrap();
+    let mut write = store.maintain().await.unwrap();
     let a_day_on = write.replicas().bind(&phone(2), &john, at(86_400_100)).await.unwrap();
     let within_the_day = write.replicas().bind(&phone(4), &john, at(86_400_199)).await.unwrap();
     let rewound = write.replicas().bind(&phone(1), &john, at(150)).await.unwrap();
@@ -311,7 +311,7 @@ async fn found<S: Store>(store: &S) -> Vec<String> {
     let seen = seen.map(|bound| bound.replica().last_seen().get());
     write.commit(Batch::new()).await.unwrap();
 
-    let mut write = store.write().await.unwrap();
+    let mut write = store.maintain().await.unwrap();
     let mut found = vec![format!("seen at {seen:?}")];
     let mut after_replica = None;
     let mut after_request = None;
@@ -408,7 +408,7 @@ async fn a_replicas_binds_write_its_row_once_a_day() {
             172_800_999,
             172_801_000,
         ] {
-            let mut write = store.write().await.unwrap();
+            let mut write = store.maintain().await.unwrap();
             write.replicas().bind(&phone(1), &john, at(now)).await.unwrap();
             write.commit(Batch::new()).await.unwrap();
 
@@ -428,28 +428,32 @@ async fn a_replicas_binds_write_its_row_once_a_day() {
 }
 
 // The place a sweep claims is its transaction's: the server ends one that goes silent or stays at one
-// statement past its time, and the next claim has the place. The session keeps no trace of the bounds.
+// statement past its time, here half a second, and the next claim has the place. The session keeps no
+// trace of the bounds.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_sweeping_session_gone_silent_or_slow_is_ended_and_the_next_claim_has_its_place() {
     with_store("sweep_claims", async |store, _| {
         let bounds = "select current_setting('statement_timeout') || ' ' || current_setting('idle_in_transaction_session_timeout')";
-        let mut unclaimed = store.write().await.unwrap();
+        let mut unclaimed = store.maintain().await.unwrap();
         let before: String =
             sqlx::query_scalar(bounds).fetch_one(unclaimed.connection()).await.unwrap();
         unclaimed.rollback().await.unwrap();
 
-        let mut silent = store.write().await.unwrap();
-        let mut beside = store.write().await.unwrap();
-        let claimed = silent.claim_sweep(Duration::from_millis(500)).await.unwrap();
-        let claimed_beside = beside.claim_sweep(Duration::from_millis(500)).await.unwrap();
+        let shortened = "select set_config('statement_timeout', '500', true), set_config('idle_in_transaction_session_timeout', '500', true)";
+        let mut silent = store.maintain().await.unwrap();
+        let mut beside = store.maintain().await.unwrap();
+        let claimed = silent.claim_sweep().await.unwrap();
+        sqlx::query(shortened).execute(silent.connection()).await.unwrap();
+        let claimed_beside = beside.claim_sweep().await.unwrap();
         beside.rollback().await.unwrap();
         assert_eq!((claimed, claimed_beside), (true, false));
 
         let takes_over = async {
             loop {
-                let mut next = store.write().await.unwrap();
-                if next.claim_sweep(Duration::from_millis(500)).await.unwrap() {
+                let mut next = store.maintain().await.unwrap();
+                if next.claim_sweep().await.unwrap() {
+                    sqlx::query(shortened).execute(next.connection()).await.unwrap();
                     return next;
                 }
                 next.rollback().await.unwrap();
@@ -465,8 +469,8 @@ async fn a_sweeping_session_gone_silent_or_slow_is_ended_and_the_next_claim_has_
         assert!(matches!(slept, StoreFault::Fault(FaultCause::StatementTimeout(_))), "{slept}");
         slow.rollback().await.unwrap();
 
-        let mut last = store.write().await.unwrap();
-        assert!(last.claim_sweep(Duration::from_millis(500)).await.unwrap());
+        let mut last = store.maintain().await.unwrap();
+        assert!(last.claim_sweep().await.unwrap());
         let session = "select pg_backend_pid()";
         let claimer: i32 =
             sqlx::query_scalar(session).fetch_one(last.connection()).await.unwrap();
@@ -474,7 +478,7 @@ async fn a_sweeping_session_gone_silent_or_slow_is_ended_and_the_next_claim_has_
 
         let mut others = Vec::new();
         let after: String = loop {
-            let mut unclaimed = store.write().await.unwrap();
+            let mut unclaimed = store.maintain().await.unwrap();
             let pid: i32 =
                 sqlx::query_scalar(session).fetch_one(unclaimed.connection()).await.unwrap();
             if pid == claimer {
@@ -511,7 +515,7 @@ async fn a_large_scopes_purge_reads_its_rows_once_and_each_serial_twice_whatever
         }
         let large = ScopeKey::parse("acct:Account 1/probe").unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let purged = write.scopes().find_ids(&BTreeSet::from([large])).await.unwrap();
         let before = IndexReads::new(write.connection(), "sync", &["rows", "row_serials"]).await;
         write.rows().purge(&purged).await.unwrap();

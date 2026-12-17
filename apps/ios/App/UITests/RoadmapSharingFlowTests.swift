@@ -197,6 +197,22 @@ import XCTest
     XCTAssertTrue(app.roadmapStep("Choose a sailing course").exists)
   }
 
+  // Roadmap on iOS §4: the link to *Read the wind* in the person's own *Learn to sail*, handed while You stood over the
+  // journal and the room was last on *Become a day skipper*, brings the Roadmap room forward with You gone and, once the
+  // room has read the person's list, opens the step's page there; Back leads to Learn to sail's Board.
+  func testALinkToAStepOfTheirOwnOpensItsPageInTheRoadmapRoomOverWhatStoodInFront() {
+    let app = launch("roadmap-nested-link")
+    XCTAssertTrue(app.roadmapStepPage("Read the wind", timeout: 30))
+    XCTAssertFalse(app.navigationBars["You"].exists)
+
+    let back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
+    XCTAssertTrue(back.waitForHittable(timeout: 10))
+    back.tap()
+    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Learn to sail")).firstMatch
+    XCTAssertTrue(title.waitForExistence(timeout: 10) && app.roadmapStep("Tie a bowline").waitForExistence(timeout: 10))
+    XCTAssertEqual(app.buttons["room-menu"].label, "Roadmap")
+  }
+
   // 09.1a, 09.1b, through the model server: Share raises the sheet on a private roadmap; its switch makes it public, and
   // the sheet hands its address to the system's share sheet and the pasteboard; turned off, it is private again and the
   // address is no longer offered. Each sentence stands once the phone has heard that the server holds the change.

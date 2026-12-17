@@ -331,6 +331,10 @@ impl Canonical {
         &self.0
     }
 
+    pub fn into_string(self) -> String {
+        self.0
+    }
+
     // The same text keeping no memory but its bytes, for one that is held: writing leaves room to grow.
     pub fn shrunk(mut self) -> Self {
         self.0.shrink_to_fit();
@@ -674,6 +678,7 @@ mod tests {
         let leaf = select(vec![
             Json::Null,
             Json::Bool(true),
+            Json::Bool(false),
             Json::Number(Number::from(1_u32)),
             Json::Number(Number::from(10_u32)),
             Json::Number(Number::new(1.5).unwrap()),
@@ -709,12 +714,18 @@ mod tests {
     }
 
     #[test]
-    fn values_equal_but_for_a_later_member_or_what_follows_a_container_compare_by_that_byte() {
+    fn values_alike_but_for_a_later_member_or_item_compare_by_their_canonical_bytes() {
         let pairs = [
             (r#"{"a":1,"b":1}"#, r#"{"a":1,"b":10}"#),
             (r#"{"a":1,"b":1}"#, r#"{"a":1,"c":1}"#),
             (r#"[[1],2]"#, r#"[[1]]"#),
             (r#"{"a":{"b":1},"c":2}"#, r#"{"a":{"b":1}}"#),
+            (r#"[true]"#, r#"[true,1]"#),
+            (r#"{"a":1,"b":null}"#, r#"{"a":1,"b":null}"#),
+            (r#"[0,1,2]"#, r#"[0,10]"#),
+            (r#"[0,10]"#, r#"[0,1,2]"#),
+            (r#"{"a":0,"b":1,"c":2}"#, r#"{"a":0,"b":10}"#),
+            (r#"{"a":0,"b":10}"#, r#"{"a":0,"b":1,"c":2}"#),
         ];
 
         let orders: Vec<(Ordering, Ordering)> = pairs
@@ -734,6 +745,12 @@ mod tests {
                 (Ordering::Less, Ordering::Less),
                 (Ordering::Less, Ordering::Less),
                 (Ordering::Less, Ordering::Less),
+                (Ordering::Greater, Ordering::Greater),
+                (Ordering::Equal, Ordering::Equal),
+                (Ordering::Less, Ordering::Less),
+                (Ordering::Greater, Ordering::Greater),
+                (Ordering::Less, Ordering::Less),
+                (Ordering::Greater, Ordering::Greater),
             ]
         );
     }

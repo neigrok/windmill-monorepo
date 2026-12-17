@@ -127,19 +127,23 @@ Both of a roadmap's addresses open the app (R-4). The app claims exactly these, 
 the site: the sign-in link, the web's other `#/app` pages, its gym and journal rooms and its public
 gallery stay the browser's. iOS takes the first component an address matches, so the gallery opened
 from a share page, whose address keeps the page's path (`/t/<id>#/browse`), is excluded before the
-share address is claimed; the gallery's own address, `/#/browse`, matches no component (R-16).
+share address is claimed; the gallery's own address, `/#/browse`, matches no component (R-16). The
+web moves the person's own roadmap's address in place to the Roadmap room's path,
+`/app/roadmap#/app/<id>`, which is what the browser shows and a person copies, so that form is
+claimed too; the room's other pages there, its list `#/app/roadmaps` among them, stay the browser's.
 
 ```json
 {"applinks": {"details": [{"appIDs": ["<team>.works.windmill.app"], "components": [
   {"/": "/t/*", "#": "/browse*", "exclude": true},
   {"/": "/t/*"},
-  {"/": "/", "#": "/app/t_*"}
+  {"/": "/", "#": "/app/t_*"},
+  {"/": "/app/roadmap", "#": "/app/t_*"}
 ]}]}}
 ```
 
 | Address | Opens |
 |---|---|
-| `/t/<id>` or `/#/app/<id>`, the person's own roadmap | its Board, or the step named |
+| `/t/<id>`, `/#/app/<id>` or `/app/roadmap#/app/<id>`, the person's own roadmap | its Board, or the step named |
 | either, anyone else's roadmap, or signed out | the cover, on the Graph |
 | either, a roadmap the phone can neither read nor hold, with a connection | the cover says it cannot be opened; signed out, it offers sign-in |
 | either, with no connection and not on the phone | the cover says it needs a connection |
@@ -153,9 +157,39 @@ share address is claimed; the gallery's own address, `/#/browse`, matches no com
   running.
 - The address Share hands out (§7.4) is the roadmap's share address of the same cases, `/t/<id>`
   on the site.
+- A tapped address comes to the scene's `onOpenURL` as a URL (seen on the simulator against the
+  site's file, 2026-12-16), and one handed over from Safari by Handoff as a browsing activity; both
+  come to the one door a URL opens, as the Live Activity's `windmill://workout` does. Any other
+  address of the app's own scheme opens nothing and is told.
+- No link is dropped. A link waits while the shell cannot follow it, the account changing or a
+  sign-in's arrival (02c) on screen, and is followed as soon as it can. In the room it waits until
+  the person's list has arrived or no pull can bring it now.
+- The latest door wins. Any door from outside the app overtakes what an earlier link left waiting,
+  in the shell or in the room, and the person's own roadmap a link opened that the room has yet to
+  show: another link, or the Live Activity's workout, a workout intent or a Home Screen quick
+  action, which open at once as they always have, their rooms read-only while the account changes.
+  An overtaken link is told so and never followed.
+- An address in the person's own form, `#/app/<id>`, whose roadmap the phone's list does not hold
+  yet, or whose step the roadmap does not, waits while the phone pulls (Windmill reachable, signed
+  in with a session it can send, no upgrade or other composition holding it) for the pull under
+  way to bring it, ten seconds at most, then is followed as the phone then holds it: a roadmap made
+  or a step added elsewhere a moment ago opens as the person's own, not on a cover or on the Board.
+  A phone that pulls nothing now, signed out among them, follows it at once.
+- What stands in front gives way as its own Close or Cancel would close it, natively as a link
+  the system hands an app does: Where to start?, the shell's sheet, the buy sheet and the room the
+  person was in; in the Roadmap room the cover, the stack back to the Board (a note saved as it
+  leaves), a delete question and every sheet the room raised. The step form or the Guide holding
+  the person's words, in the room or in a roadmap gone into, asks *Discard draft?* as its Cancel
+  does, once, and stays until they answer, and the link waits for the form to let the words go:
+  followed once they discard, save or cancel, still waiting while they keep editing.
+- The person's own roadmap opens and the link lands once the room shows it: on the page of the
+  step it names, or on its Board where the roadmap holds no such step. Another door that takes
+  the room first, a roadmap chosen, Coach's review bringing one up, a later link or a door onto
+  another room, overtakes it.
 - Apple's fetch of the file passes the site's edge: its CDN serves the site's file. The App ID
   carries Associated Domains, which the release's automatic signing turns on with no step in
-  Apple's portal. Not known until it is tried on a device: that iOS hands a tapped link to the app.
+  Apple's portal. Seen on the owner's phone and on the simulator: iOS hands a tapped link to the
+  app (2026-12-16).
 
 ## §5 The Graph
 
@@ -334,8 +368,9 @@ step page and the step form, and a sheet for its answers.
   attach, change and detach; a guide read and edited; a fork; a change that met one made elsewhere,
   and one that could not land, with its rule or code; the list of what could not land opened,
   copied from and discarded from; roadmap's answer to the sign-in and sign-out questions; a link
-  opened, by kind of address and whether the roadmap was the person's; the Graph opened, with the
-  step count as a bucket.
+  opened, by kind of address and whether the roadmap was the person's, and for their own where it
+  landed (its step, its Board for a step it does not hold, nowhere for a roadmap gone, or nowhere
+  for a door that took the room first); the Graph opened, with the step count as a bucket.
 - **Events of making, sharing and Activity**, under the same rule: New Roadmap opened; a creation
   by its door (blank, a copied plan, a file), with its step count as a bucket; a plan read back, by its source, and cleared; Paste Steps
   read back, added with the count as a bucket, cancelled and undone; Share opened, its switch

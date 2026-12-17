@@ -4,14 +4,13 @@ use std::ops;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
-use std::time::Duration;
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
-use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
+use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
     Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, ReadTransaction, Removals,
@@ -19,8 +18,8 @@ use sync_server::ports::store::{
 };
 
 use crate::tables::{
-    EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes, MetaTable, RequestTable, ResultTable,
-    RevisionTable, Tables,
+    AccountTable, EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes, MetaTable, RequestTable,
+    ResultTable, RevisionTable, Tables,
 };
 
 // A memory future's output: every future over the memory store and its credentials is ready when
@@ -60,7 +59,21 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
         &self.registry
     }
 
-    fn write(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send {
+    // Refused on a snapshot that holds the account's mark; one begun before it loses at its commit.
+    fn write(
+        &self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Self::Write, OpenError>> + Send {
+        let committed = Arc::clone(&self.committed);
+        let began = match self.snapshot() {
+            Ok(tables) if tables.erased_accounts().is_erased(account) => Err(OpenError::Erased),
+            Ok(tables) => Ok(MemoryWrite::new(committed, tables)),
+            Err(fault) => Err(OpenError::Store(fault)),
+        };
+        ready(began)
+    }
+
+    fn maintain(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send {
         let committed = Arc::clone(&self.committed);
         let began = self.snapshot().map(|tables| MemoryWrite::new(committed, tables));
         ready(began)
@@ -174,6 +187,10 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         = &'t MetaTable
     where
         Self: 't;
+    type Accounts<'t>
+        = &'t AccountTable
+    where
+        Self: 't;
     type Scopes<'t>
         = MemoryScopes<'t>
     where
@@ -203,6 +220,10 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         self.tables.meta()
     }
 
+    fn accounts(&mut self) -> Self::Accounts<'_> {
+        self.tables.accounts()
+    }
+
     fn scopes(&mut self) -> Self::Scopes<'_> {
         MemoryScopes::new(self.tables.scopes(), &mut self.early)
     }
@@ -229,10 +250,7 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
     }
 
     // Two sweeps that overlap meet at commit, where the first of any two writers wins.
-    fn claim_sweep(
-        &mut self,
-        _timeout: Duration,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+    fn claim_sweep(&mut self) -> impl Future<Output = Result<bool, StoreFault>> + Send {
         ready(Ok(true))
     }
 
@@ -300,6 +318,13 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         ids: &[AccountId],
     ) -> impl Future<Output = Result<Vec<Account>, StoreFault>> + Send {
         ready(Ok(self.tables.accounts().find(ids)))
+    }
+
+    fn is_erased(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        ready(Ok(self.tables.erased_accounts().is_erased(account)))
     }
 
     fn find_scopes(
@@ -445,12 +470,12 @@ mod tests {
         let created = probe_scope("John Doe");
         let scope = created.key().clone();
 
-        let abandoned = finished(store.write()).unwrap();
+        let abandoned = finished(store.maintain()).unwrap();
         drop(abandoned);
 
         let mut before = finished(store.read()).unwrap();
-        let mut first = finished(store.write()).unwrap();
-        let mut second = finished(store.write()).unwrap();
+        let mut first = finished(store.maintain()).unwrap();
+        let mut second = finished(store.maintain()).unwrap();
 
         let mut first_batch = Batch::new();
         first_batch.put_scope(created.clone().with_seq(Seq::new(1).unwrap()));
@@ -482,8 +507,8 @@ mod tests {
     #[test]
     fn a_transaction_that_writes_nothing_commits_without_moving_the_store_on() {
         let store = empty_store();
-        let idle = finished(store.write()).unwrap();
-        let writer = finished(store.write()).unwrap();
+        let idle = finished(store.maintain()).unwrap();
+        let writer = finished(store.maintain()).unwrap();
 
         let mut batch = Batch::new();
         batch.put_scope(probe_scope("John Doe"));
@@ -516,7 +541,7 @@ mod tests {
                     let mut attempt = 0;
                     while done < 500 {
                         attempt += 1;
-                        let mut write = finished(store.write()).unwrap();
+                        let mut write = finished(store.maintain()).unwrap();
                         let heads = finished(write.scopes().find(&keys)).unwrap();
                         let seq = heads.first().map_or(0, |head| head.seq().get());
                         assert!(heads.iter().all(|head| head.seq().get() == seq));
@@ -591,8 +616,8 @@ mod tests {
         let account = AccountId::new("John Doe").unwrap();
         let seen_at = EpochMs::new(1_000).unwrap();
 
-        let mut first = finished(store.write()).unwrap();
-        let mut second = finished(store.write()).unwrap();
+        let mut first = finished(store.maintain()).unwrap();
+        let mut second = finished(store.maintain()).unwrap();
         let first_bound = finished(first.replicas().bind(&replica, &account, seen_at)).unwrap();
         let second_bound = finished(second.replicas().bind(&replica, &account, seen_at)).unwrap();
 
@@ -601,13 +626,13 @@ mod tests {
         let first_commit = finished(first.commit(batch));
         let second_commit = finished(second.commit(Batch::new()));
 
-        let mut retry = finished(store.write()).unwrap();
+        let mut retry = finished(store.maintain()).unwrap();
         let retried = finished(retry.replicas().bind(&replica, &account, seen_at)).unwrap();
 
         let mut batch = Batch::new();
         batch.drop_replica(replica);
         finished(retry.commit(batch)).unwrap();
-        let mut after_drop = finished(store.write()).unwrap();
+        let mut after_drop = finished(store.maintain()).unwrap();
         let rebound = finished(after_drop.replicas().bind(&replica, &account, seen_at)).unwrap();
 
         let lost = AdapterReport::new("memory", "a transaction begun at commit 0 met commit 1");
@@ -633,7 +658,7 @@ mod tests {
 
         let mut batch = Batch::new();
         batch.put_scope(stored.clone());
-        let write = finished(store.write()).unwrap();
+        let write = finished(store.maintain()).unwrap();
         finished(write.commit(batch)).unwrap();
 
         let mut locks = ScopeLocks::new();
@@ -645,7 +670,7 @@ mod tests {
             let scope = reader.writable(head.key(), None).unwrap();
             locks.create(&scope, mode);
         }
-        let mut write = finished(store.write()).unwrap();
+        let mut write = finished(store.maintain()).unwrap();
         let locked = finished(write.scopes().lock(&locks)).unwrap();
         let seen = finished(write.scopes().find(&keys)).unwrap();
         finished(write.commit(Batch::new())).unwrap();
@@ -827,7 +852,7 @@ mod tests {
         );
         let mut batch = Batch::new();
         batch.put_row(RowWrite::new(tree.clone(), &rewritten_row.unwrap()));
-        let write = finished(state.store().write()).unwrap();
+        let write = finished(state.store().maintain()).unwrap();
         finished(write.commit(batch)).unwrap();
 
         let mut read = finished(state.store().read()).unwrap();
@@ -879,7 +904,7 @@ mod tests {
         let mut batch = Batch::new();
         batch.put_scope(ScopeHead::overlay(john.clone(), big_tree.clone()));
         batch.put_scope(ScopeHead::overlay(john.clone(), small_tree));
-        let write = finished(store.write()).unwrap();
+        let write = finished(store.maintain()).unwrap();
         finished(write.commit(batch)).unwrap();
 
         let tree =
@@ -892,7 +917,7 @@ mod tests {
 
         let mut locks = ScopeLocks::new();
         locks.create(&janes_overlay, LockMode::NoKeyUpdate);
-        let mut write = finished(store.write()).unwrap();
+        let mut write = finished(store.maintain()).unwrap();
         finished(write.scopes().lock(&locks)).unwrap();
         let governed = finished(write.scopes().lock_governed(&[big_tree])).unwrap();
 
@@ -923,16 +948,16 @@ mod tests {
         batch.put_result(result(1, "First"));
         batch.put_result(result(2, "Second"));
         batch.put_result(result(3, "Third"));
-        let write = finished(store.write()).unwrap();
+        let write = finished(store.maintain()).unwrap();
         finished(write.commit(batch)).unwrap();
 
         let mut batch = Batch::new();
         batch.put_result(result(1, "First again"));
         batch.prune_results(replica, IntentNumber::new(2).unwrap());
-        let write = finished(store.write()).unwrap();
+        let write = finished(store.maintain()).unwrap();
         finished(write.commit(batch)).unwrap();
 
-        let mut write = finished(store.write()).unwrap();
+        let mut write = finished(store.maintain()).unwrap();
         let keys: Vec<ResultKey> =
             (1..=3).map(|n| ResultKey::new(replica, IntentNumber::new(n).unwrap())).collect();
         let kept = finished(write.results().find(&keys)).unwrap();
@@ -967,17 +992,17 @@ mod tests {
         batch.keep_revision(revision(&title, 1, "Big task"));
         batch.keep_revision(revision(&title, 2, "Bigger task"));
         batch.keep_revision(revision(&body, 1, "Original body"));
-        let write = finished(store.write()).unwrap();
+        let write = finished(store.maintain()).unwrap();
         finished(write.commit(batch)).unwrap();
 
-        let mut write = finished(store.write()).unwrap();
+        let mut write = finished(store.maintain()).unwrap();
         let named = finished(write.revisions().find(&[key(&title, 1), key(&body, 9)])).unwrap();
 
         let mut batch = Batch::new();
         batch.keep_revision(revision(&title, 3, "Biggest task"));
         batch.prune_revisions(title.clone(), 2);
         finished(write.commit(batch)).unwrap();
-        let mut write = finished(store.write()).unwrap();
+        let mut write = finished(store.maintain()).unwrap();
         let every_key = [
             key(&title, 1),
             key(&title, 2),
@@ -1012,10 +1037,10 @@ mod tests {
         );
         let mut batch = Batch::new();
         batch.put_row(spent);
-        let write = finished(store.write()).unwrap();
+        let write = finished(store.maintain()).unwrap();
         finished(write.commit(batch)).unwrap();
 
-        let mut write = finished(store.write()).unwrap();
+        let mut write = finished(store.maintain()).unwrap();
         let spent_key = RecordKey::new(card.id(), spent_id.clone());
         let holders = finished(write.rows().find_holders(slice::from_ref(&spent_key)));
         let mut read = finished(store.read()).unwrap();

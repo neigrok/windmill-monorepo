@@ -5,9 +5,10 @@ use std::io;
 use std::path::PathBuf;
 
 use crate::digest::RowHash;
+use crate::id::AccountName;
 use crate::jcs::Canonical;
 use crate::json::Json;
-use crate::limits::{ACCOUNT_ID_BYTES, JSON_MAX_DEPTH};
+use crate::limits::{ACCOUNT_ID_BYTES, JSON_MAX_DEPTH, REQUEST_ID_MAX_BYTES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NumberError {
@@ -258,12 +259,37 @@ impl fmt::Display for StampError {
 
 impl Error for StampError {}
 
+// Why a name is no account's: PostgreSQL stores no U+0000, and a name is bounded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AccountNameError {
+    Nul,
+    TooLong { bytes: usize },
+}
+
+impl fmt::Display for AccountNameError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nul => {
+                formatter.write_str("an account name holds U+0000, which PostgreSQL cannot store")
+            }
+            Self::TooLong { bytes } => write!(
+                formatter,
+                "an account name of {bytes} bytes is longer than {}",
+                AccountName::MAX_BYTES
+            ),
+        }
+    }
+}
+
+impl Error for AccountNameError {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdError {
     NotAnId(Box<str>),
     Account(Box<str>),
     Replica(Box<str>),
     Request(Box<str>),
+    RequestTooLong { bytes: usize },
     ProductName(Box<str>),
     Tree(Box<str>),
     ScopeRef(Box<str>),
@@ -313,6 +339,11 @@ impl fmt::Display for IdError {
                     FoundText::string(text)
                 )
             }
+            Self::RequestTooLong { bytes } => write!(
+                formatter,
+                "a requestId of {bytes} bytes is longer than the {} bytes one holds",
+                REQUEST_ID_MAX_BYTES.get()
+            ),
             Self::ProductName(text) => {
                 write!(
                     formatter,
@@ -440,10 +471,6 @@ impl PatternError {
             pattern: pattern.into(),
             fault,
         }
-    }
-
-    pub fn pattern(&self) -> &str {
-        &self.pattern
     }
 
     pub fn fault(&self) -> PatternFault {
@@ -726,14 +753,6 @@ impl RegistryError {
             place: place.into(),
             violation: Box::new(violation),
         }
-    }
-
-    pub fn place(&self) -> &str {
-        &self.place
-    }
-
-    pub fn violation(&self) -> &Violation {
-        &self.violation
     }
 }
 
@@ -1165,10 +1184,6 @@ impl ValueError {
         self
     }
 
-    pub fn path(&self) -> &[Box<str>] {
-        &self.path
-    }
-
     pub fn fault(&self) -> &ValueFault {
         &self.fault
     }
@@ -1446,10 +1461,6 @@ impl RecordError {
         Self::new(&place, self.fault)
     }
 
-    pub fn place(&self) -> &str {
-        &self.place
-    }
-
     pub fn fault(&self) -> &RecordFault {
         &self.fault
     }
@@ -1724,8 +1735,52 @@ impl Error for CursorError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::declarations::pattern::Pattern;
+    use crate::digest::Digest;
     use crate::id::{AccountId, RecordId, ReplicaId, RequestId, ScopeRef, TreeId};
+    use crate::number::{self, Number};
     use crate::stamp::Stamp;
+    use crate::text::script::ScriptWork;
+    use crate::text::tokens::Tokens;
+
+    #[test]
+    fn a_refused_number_digest_pattern_merge_script_or_composition_names_its_fault() {
+        let past_bound = "a ".repeat(1_024);
+        let past_bound = Tokens::new(&past_bound);
+
+        let refusals = [
+            Number::new(f64::INFINITY).unwrap_err().to_string(),
+            number::plain_decimal("007").unwrap_err().to_string(),
+            number::plain_decimal("18446744073709551616").unwrap_err().to_string(),
+            Json::parse(b"[1e400]").unwrap_err().to_string(),
+            Digest::parse("abc").unwrap_err().to_string(),
+            Digest::parse(&format!("{}G", "0".repeat(63))).unwrap_err().to_string(),
+            Pattern::new("abc").unwrap_err().to_string(),
+            MergeError::BaseUnknown {
+                rev: 2,
+                head_rev: 5,
+            }
+            .to_string(),
+            ScriptWork::new(&past_bound, &past_bound).map(|_| ()).unwrap_err().to_string(),
+            CompositionError::RepeatedRegistry("probe.registry.json".into()).to_string(),
+        ];
+
+        assert_eq!(
+            refusals,
+            [
+                "an infinity is not a JSON number",
+                "not plain decimal: digits only, without sign or leading zero",
+                "plain decimal beyond 2^64 - 1",
+                "a number literal rounds to infinity at byte 1",
+                "a digest is 64 hexadecimal characters, not 3 bytes",
+                "'G' at 63 is not a lowercase hexadecimal digit",
+                r#"the pattern "abc" is not anchored by ^ and $"#,
+                "the base rev 2 is neither the head rev 5 nor a kept revision",
+                "an edit script of 4198401 cells is over the bound of 4194304",
+                "the composition lists probe.registry.json twice",
+            ]
+        );
+    }
 
     #[test]
     fn a_refusal_prints_a_text_it_was_sent_whole_up_to_forty_bytes_and_past_that_by_its_kind() {

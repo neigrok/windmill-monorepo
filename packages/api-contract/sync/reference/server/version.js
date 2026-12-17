@@ -10,3 +10,11 @@ export function versionRefusal(version, minSchema) {
   if (!Number.isSafeInteger(value)) return 'malformed';
   return value < minSchema ? 'upgrade-required' : null;
 }
+
+// §9.1's version check as the response it answers, before anyone is served: a refused version carries no `as`,
+// `400 malformed` or `426 upgrade-required`. Null for a version the server goes on to serve.
+export function versionResponse(version, minSchema, { epoch, serverTime }) {
+  const refusal = versionRefusal(version, minSchema);
+  if (refusal === null) return null;
+  return { status: refusal === 'malformed' ? 400 : 426, body: { serverTime, epoch, error: refusal } };
+}

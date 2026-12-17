@@ -81,11 +81,13 @@ impl fmt::Display for Unanswered {
 }
 
 // A request as a vector's input or a script's line writes it: whom it is served as, by a credential that
-// resolves or not, when it is served, and its body, `jcs(request)`.
+// resolves or not, the registry version it carries where it names one, when it is served, and its body,
+// `jcs(request)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SentRequest<'j> {
     account: Option<&'j str>,
     unresolved: bool,
+    schema: Option<&'j str>,
     server_now: EpochMs,
     body: Option<Canonical>,
 }
@@ -95,7 +97,7 @@ impl<'j> SentRequest<'j> {
     const TOKEN: &'static str = "corpus-session";
     const UNHELD_BEARER: &'static [u8] = b"Bearer corpus-unheld";
 
-    // `{account, credential?, serverNow|serverTime, request?}`, or what it lacks.
+    // `{account, credential?, schema?, serverNow|serverTime, request?}`, or what it lacks.
     pub fn new(entry: &'j Json) -> Result<Self, &'static str> {
         let account = match entry.get("account") {
             Some(Json::String(account)) => Some(&**account),
@@ -109,6 +111,15 @@ impl<'j> SentRequest<'j> {
             Some(Some("unresolved")) => true,
             Some(_) => return Err("credential is not 'unresolved'"),
         };
+        let schema = match entry.get("schema") {
+            None => None,
+            Some(Json::String(schema)) => Some(&**schema),
+            Some(
+                Json::Null | Json::Bool(_) | Json::Number(_) | Json::Array(_) | Json::Object(_),
+            ) => {
+                return Err("schema is not a string");
+            }
+        };
         let time = entry.get("serverNow").or_else(|| entry.get("serverTime"));
         let Some(server_now) = time.and_then(EpochMs::parse) else {
             return Err("the request's time is not a safe count");
@@ -117,6 +128,7 @@ impl<'j> SentRequest<'j> {
         Ok(Self {
             account,
             unresolved,
+            schema,
             server_now,
             body: entry.get("request").map(Canonical::new),
         })
@@ -124,6 +136,11 @@ impl<'j> SentRequest<'j> {
 
     pub fn server_now(&self) -> EpochMs {
         self.server_now
+    }
+
+    // The registry version it carries, or the server's own where it names none.
+    pub fn schema<'v>(&'v self, own: &'v str) -> &'v str {
+        self.schema.unwrap_or(own)
     }
 
     pub fn body(&self) -> &[u8] {

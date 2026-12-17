@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::id::{AccountId, ScopeKey, ScopePlace, TreeId};
 
 use crate::access::{Readable, Reader, Writable};
-use crate::ports::store::{HeldScope, ScopeHead, ScopeLocks};
+use crate::ports::store::{FoundRows, HeldScope, ScopeHead, ScopeLocks};
 use crate::refusal::Refusal;
 
 // What an admission knows of the scopes it asked the store for, as its caller may know it: the one thing his access
@@ -44,6 +44,15 @@ impl KnownScopes {
             self.learn(head, false);
         }
         self
+    }
+
+    // The heads a read of rows found beside them, of the scopes it only sees: a proof judges by them (§6.4).
+    pub fn with_found(self, found: &FoundRows) -> Self {
+        let only_seen = found.heads().iter().filter(|(scope, _)| self.only_sees(scope));
+        let (asked, heads): (Vec<ScopeKey>, Vec<Option<ScopeHead>>) =
+            only_seen.map(|(scope, head)| (scope.clone(), head.clone())).unzip();
+        let seen = heads.into_iter().flatten().collect();
+        self.with_seen(&asked, seen)
     }
 
     // What a lock pass asks for is known by its locks alone: a scope seen before it and not found by it is absent.
@@ -153,6 +162,14 @@ impl KnownScopes {
         match self.scopes.get(scope) {
             Some(KnownScope::Seen(_)) => true,
             Some(KnownScope::Absent | KnownScope::Hidden | KnownScope::Held(_)) | None => false,
+        }
+    }
+
+    // Whether it was read and not found: no lock holds what is not there, so its owner may make it meanwhile.
+    pub fn finds_absent(&self, scope: &ScopeKey) -> bool {
+        match self.scopes.get(scope) {
+            Some(KnownScope::Absent) => true,
+            Some(KnownScope::Hidden | KnownScope::Seen(_) | KnownScope::Held(_)) | None => false,
         }
     }
 

@@ -8,6 +8,7 @@ mod concurrency;
 mod cycles;
 #[path = "../support/database.rs"]
 mod database;
+mod erasures;
 mod faults;
 mod findings;
 mod guarded;
@@ -199,7 +200,7 @@ where
         let registry = Arc::clone(binding.registry());
         let seeded = ServerState::<MemoryProbeTables>::seeded(&state, registry)?;
         let clock = *seeded.clock();
-        InPostgres::fill(store.write().await?, &seeded.store().snapshot()?).await?;
+        InPostgres::fill(store.maintain().await?, &seeded.store().snapshot()?).await?;
         let store = WatchedStore::new(store, Arc::clone(watch));
 
         Ok(Self::over(store, clock, now, binding, runtime)?)

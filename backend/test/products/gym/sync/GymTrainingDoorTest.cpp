@@ -34,7 +34,7 @@ Json::Value rawAppend(Harness& h, const UserId& user, const SessionId& session, 
   fields.removeMember("id");
   fields.removeMember("setNumber");
   fields["sessionId"] = session.str();
-  return h.door.execute(user, [&](sync::SyncTxn&) {
+  return h.door.execute(user, [&](sync::LockedBuild&) {
     auto value = GymDoor::intent();
     value["d"].append(GymDoor::delta("set", incoming.id.str(), fields, true));
     return std::optional<Json::Value>{value};
@@ -161,8 +161,8 @@ TEST(gym_training_engine_refused_join_rolls_back_reserved_alias) {
   args["id"] = "session_nojoin";
   args["startedAt"] = Json::UInt64(h.clock.now);
   args["joinOpenSession"] = false;
-  const auto result = h.door.execute(h.user, [&](sync::SyncTxn& txn) {
-    txn.reserveSpent("session", sync::RecordId{std::string{"session_nojoin"}});
+  const auto result = h.door.execute(h.user, [&](sync::LockedBuild& build) {
+    build.txn().reserveSpent("session", sync::RecordId{std::string{"session_nojoin"}});
     return std::optional<Json::Value>{GymDoor::intent("gym.start", args)};
   });
   CHECK_EQ(GymDoor::refusal(result), "session-open");
@@ -489,7 +489,7 @@ TEST(gym_training_engine_parent_refusal_is_an_absent_session_at_the_door) {
   args.removeMember("id");
   args.removeMember("setNumber");
   args["sessionId"] = "session_absent";
-  const auto result = h.door.execute(h.user, [&](sync::SyncTxn&) {
+  const auto result = h.door.execute(h.user, [&](sync::LockedBuild&) {
     auto value = GymDoor::intent();
     value["d"].append(GymDoor::delta("set", set.id.str(), args, true));
     return std::optional<Json::Value>{value};

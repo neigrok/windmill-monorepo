@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use crate::errors::{FoundText, IdError};
+use crate::errors::{AccountNameError, FoundText, IdError};
 use crate::jcs::Canonical;
 use crate::json::Json;
-use crate::limits::ACCOUNT_ID_BYTES;
+use crate::limits::{ACCOUNT_ID_BYTES, REQUEST_ID_MAX_BYTES};
 use crate::number::{self, Number};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -30,10 +30,6 @@ impl FieldId {
 
     pub(crate) fn new(index: u16) -> Self {
         Self(index)
-    }
-
-    pub fn index(self) -> usize {
-        usize::from(self.0)
     }
 }
 
@@ -156,6 +152,30 @@ impl AccountId {
     }
 }
 
+// What a tree page's header calls its owner: any text PostgreSQL stores, empty included, within a bound
+// that holds 80 characters of any script.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountName(Box<str>);
+
+impl AccountName {
+    pub const MAX_BYTES: usize = 320;
+
+    pub fn new(text: &str) -> Result<Self, AccountNameError> {
+        if text.contains('\0') {
+            return Err(AccountNameError::Nul);
+        }
+        if text.len() > Self::MAX_BYTES {
+            return Err(AccountNameError::TooLong { bytes: text.len() });
+        }
+
+        Ok(Self(text.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReplicaId([u8; ReplicaId::LENGTH]);
 
@@ -189,6 +209,9 @@ pub struct RequestId(Box<str>);
 
 impl RequestId {
     pub fn new(text: &str) -> Result<Self, IdError> {
+        if text.len() > REQUEST_ID_MAX_BYTES.get() {
+            return Err(IdError::RequestTooLong { bytes: text.len() });
+        }
         if text.is_empty() || text.contains(['#', '\0']) {
             return Err(IdError::Request(text.into()));
         }
@@ -458,14 +481,6 @@ impl DeriveRule {
         })
     }
 
-    pub fn fallback(&self) -> &str {
-        &self.fallback
-    }
-
-    pub fn max_chars(&self) -> Option<usize> {
-        self.max_chars
-    }
-
     pub fn derive(&self, label: &str, taken: &HashSet<&str>) -> Result<String, IdError> {
         let mut slug = String::new();
         for byte in label.bytes() {
@@ -669,6 +684,38 @@ impl MintRecipe {
 mod tests {
     use super::*;
 
+    // A name is any text PostgreSQL stores, empty too, of 320 bytes at most: an emoji counts four.
+    #[test]
+    fn an_account_name_holds_no_nul_and_at_most_320_bytes() {
+        let longest = format!("{}{}", "J".repeat(316), "\u{1F600}");
+        let names = [
+            "",
+            "John Doe",
+            longest.as_str(),
+            &format!("{longest}e"),
+            "John\0Doe",
+        ];
+
+        let named: Vec<String> = names
+            .iter()
+            .map(|name| match AccountName::new(name) {
+                Ok(name) => format!("{} bytes", name.as_str().len()),
+                Err(error) => error.to_string(),
+            })
+            .collect();
+
+        assert_eq!(
+            named,
+            [
+                "0 bytes",
+                "8 bytes",
+                "320 bytes",
+                "an account name of 321 bytes is longer than 320",
+                "an account name holds U+0000, which PostgreSQL cannot store",
+            ]
+        );
+    }
+
     #[test]
     fn a_record_id_is_a_string_or_a_nonempty_array_of_ids_ordered_by_its_jcs_bytes() {
         let values = [
@@ -712,14 +759,25 @@ mod tests {
         let long_account = "a".repeat(65);
         let accounts = ["John Doe", "", "a\"b", &long_account]
             .map(|text| AccountId::new(text).map(|account| account.as_str().to_string()));
+
         let replicas = [
             "rp_0123456789abcdef0123456789abcdef",
             "rp_0123456789ABCDEF0123456789abcdef",
             "rp_0123456789abcdef",
         ]
         .map(|text| ReplicaId::new(text).map(|replica| replica.as_str().to_string()));
-        let requests = ["call-1", "", "call#1", "call\u{0}1"]
-            .map(|text| RequestId::new(text).map(|request| request.as_str().to_string()));
+
+        let widest_request = format!("{}é", "r".repeat(1_022));
+        let longer_request = format!("r{widest_request}");
+        let requests = [
+            "call-1",
+            "",
+            "call#1",
+            "call\u{0}1",
+            &widest_request,
+            &longer_request,
+        ]
+        .map(|text| RequestId::new(text).map(|request| request.as_str().to_string()));
 
         assert_eq!(
             accounts,
@@ -747,6 +805,8 @@ mod tests {
                 Err(IdError::Request("".into())),
                 Err(IdError::Request("call#1".into())),
                 Err(IdError::Request("call\u{0}1".into())),
+                Ok(widest_request),
+                Err(IdError::RequestTooLong { bytes: 1_025 }),
             ]
         );
     }

@@ -259,14 +259,27 @@ void PgSyncStore::saveScope(SyncTxn& txn, const ScopeRow& row) {
                   pqxx::params{row.key.text(), static_cast<std::int64_t>(row.seq), jcs(counters), row.digest.hex(), row.open});
 }
 
-std::vector<ScopeKey> PgSyncStore::killTree(SyncTxn& txn, const ScopeKey& tree, Ms now) {
+std::vector<ScopeKey> PgSyncStore::killTrees(SyncTxn& txn, const std::set<ScopeKey>& trees, Ms now) {
+  if (trees.empty()) return {};
+  pqxx::params params;
+  std::string list;
+  std::string named;
+  int nth = 0;
+  for (const ScopeKey& tree : trees) {
+    ++nth;
+    params.append(tree.text());
+    list += (nth > 1 ? ", $" : "$") + std::to_string(nth);
+    named += (nth > 1 ? ", " : "") + tree.text();
+  }
+
   pqxx::transaction_base& sql = sqlOf(txn);
-  execLocking(txn, "select key from sync_scopes where key = $1 for update", pqxx::params{tree.text()}, tree.text());
-  const pqxx::result overlays =
-      sql.exec("select key from sync_scopes where governed_by = $1 order by key collate \"C\" for update", pqxx::params{tree.text()});
-  const pqxx::result killed = sql.exec(
-      "update sync_scopes set state = 'dead', dead_at = $2 where (key = $1 or governed_by = $1) and state = 'alive' returning key",
-      pqxx::params{tree.text(), static_cast<std::int64_t>(now)});
+  execLocking(txn, "select key from sync_scopes where key in (" + list + ") order by key collate \"C\" for update", params, named);
+  sql.exec("select key from sync_scopes where governed_by in (" + list + ") order by key collate \"C\" for update", params);
+
+  params.append(static_cast<std::int64_t>(now));
+  const pqxx::result killed = sql.exec("update sync_scopes set state = 'dead', dead_at = $" + std::to_string(nth + 1) + " where (key in (" +
+                                           list + ") or governed_by in (" + list + ")) and state = 'alive' returning key",
+                                       params);
   std::vector<ScopeKey> keys;
   for (const auto& row : killed) keys.push_back(*ScopeKey::parse(text(row, "key")));
   std::sort(keys.begin(), keys.end());

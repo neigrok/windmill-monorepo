@@ -467,11 +467,14 @@ engine-wide threshold is a version no composition has reached when it is introdu
 - **References** (E-8). A field of kind `lww`, `fww` or `const` without a scalar `ref`, and a command,
   MAY declare `refPaths`: typed leaves `{path, type, scope, nullable?, role?}`. `path` is literal object
   property names, relative to the field's value or to the command's `args`, whose first name is a `json`
-  argument; it holds no array index, wildcard or expression. A leaf holds a string id of `type`, a type
-  whose ids are not tuples, or null when `nullable: true`. `scope` names where the identity lives:
+  argument; it holds no array index, wildcard or expression. A declared leaf holds a string id of
+  `type`, a type whose ids are not tuples, or null when `nullable: true`. `scope` names where the
+  identity lives:
   - `{kind: "origin"}`: where its type lives, seen from the holder's scope: its product scope, or the
     tree or overlay of the holder's own tree; a holder in a product scope names no tree or overlay type
-    so. Every key part, `ref` field and `ref<t>` argument is a leaf of this kind;
+    so. Every key part, `ref` field and `ref<t>` argument names its record so, and a client compiles
+    each as a leaf of this kind, beside one for the record's own id (none for a singleton), which holds
+    that id in whatever shape it takes, a tuple included;
   - `{kind: "fixed", value: "self/<product>"}`: that declared product's scope, which holds `type`;
   - `{kind: "treeFrom", path}`: `tree/<id>`, or the caller's `self/overlay/<id>` for an overlay type,
     where `<id>` is what the leaf at `path` holds: an ordinary leaf of the same declaration (a
@@ -485,11 +488,13 @@ engine-wide threshold is a version no composition has reached when it is introdu
   `string`, `id` or `json` domain; a `json` domain leaves the rest open. A registry that breaks any of
   these is refused as it loads.
 
-  Each implementation compiles every leaf of a registry once, and that one traversal serves admission's
-  checks (§6.1 step 2), the commit's (§7.1 step 4), dependents (§7.7 step 3) and every id map (§7.7 write
-  map). A leaf is found by walking its path from the holder's value: absent, null under a null object on
-  the way (which names nothing), null, a value, or malformed where something other than an object stands
-  where the path continues. Unannotated JSON and text are never read.
+  Admission checks the declared leaves at §6.1 step 2, and a record's id, key parts, `ref` fields and
+  `ref<t>` arguments there as values, by their patterns and domains. A client compiles every leaf of a
+  registry once, those included, and that one traversal serves the commit's checks (§7.1 step 4),
+  dependents (§7.7 step 3) and every id map (§7.7 write map). A leaf is found by walking its path from the
+  holder's value: absent, null under a null object on the way (which names nothing), null, a value, or
+  malformed where something other than an object stands where the path continues. Unannotated JSON and
+  text are never read.
 
 The engine applies:
 - `parent: true` marks the one `ref` field whose target must be alive (§6.1 step 10).
@@ -1155,18 +1160,19 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
      present unless `optional`.
    - At least one delta or a command, and at most one delta per `(type, id)`.
    - `idPattern`, bounds, units, domains and quanta (a number off its quantum, §7.1 step 4), and
-     every integer a safe integer (§9.1), a text base's `rev` included. A text field's `max`
-     applies to its merge result (§6.11 step 3).
+     every integer a safe integer (§9.1), a text base's `rev` included. A scalar `ref` value and a
+     `ref<t>` argument hold an id of their target type, its pattern or domain and so E-2's bounds
+     included. A text field's `max` applies to its merge result (§6.11 step 3).
    - §4.1, and §4.4's serial and server-field rules.
    - A delta of a `wholePut` type carries a life. An alive one carries every client-written lattice
      field of its type, every register at the life's stamp; a dead one carries no field register, so
      a losing delete plants nothing (§2.4).
    - The `<T>` of a `tree/<T>` or `self/overlay/<T>` reference matches the governing type's
      `idPattern`.
-   - Every typed leaf of a field value or of a command's arguments (§2.4 References) that is present
-     holds an id of its type, its pattern or domain and so E-2's bounds included; it is null only where
-     `nullable`, and lies under objects all the way down. A present `treeFrom` leaf's source is present
-     and not null.
+   - Every typed leaf a `refPaths` entry declares on a field value or on a command's arguments (§2.4
+     References) that is present holds an id of its type, its pattern or domain and so E-2's bounds
+     included; it is null only where `nullable`, and lies under objects all the way down. A present
+     `treeFrom` leaf's source is present and not null.
    - No string of the intent, a key or a value at any depth, holds U+0000.
 
    Failure → `invalid`. Then a stamp with `ms > serverNow + MAX_SKEW_MS` in any delta's life, born
@@ -1177,17 +1183,33 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
 3. **Access and locks.** Nobody asks for a lock on a scope he may not write, or on a tree he may not
    read: access is judged on a read that waits for nothing (3.4; step 8 for its targets), and again
    under the locks (3.7).
-   Locks are taken in the order below, the owner gates first and every scope and tree row in one pass
-   (3.5); then the rows (step 5), the global ids the scope does not hold (3.6), step 8's, and the scopes a
-   governing record creates or kills, tree first (step 15).
+   Locks are taken in the order below, the owner gates first and the intent's scope rows (3.5); then the
+   rows (step 5), the global ids the scope does not hold (3.6), step 8's, and the scopes a governing record
+   creates or kills (step 15). Every pass on scope rows, 3.5's, step 8's and a death's, takes them in one
+   order: every tree first, ascending, each once in its one mode, the strongest its uses ask, then the other
+   scopes, ascending. A tree is not locked for being named as a command's argument: step 8 reads it beside
+   its head, and locks it only as a target or as evidence.
    Only a scope row or an id locked after 3.5's pass can close a cycle, which is retried as transient
    (§6.6): step 15 never waits for an owner gate; the mutex's holder is past asking for any lock its
-   waiters hold; an overlay's hold on its tree conflicts only with a death; a record's row is locked only
-   under its scope's own lock. No overlay outlives its tree.
-   Past the gates (3.1), a stranger holds an owner off in three ways. His overlay call holds off her death
-   of the tree. His command that copies her open tree holds off her writes to it: it holds the tree
-   `FOR SHARE` to copy one state, 2.7 s for 12 000 rows, and for as long as copies overlap. His call that
-   creates a tree, or targets one that does not exist, holds off her creation of the same one.
+   waiters hold; an overlay's hold on its tree conflicts only with a death, or with an Undo's hold on a tree
+   it may kill, as that death's; a record's row is locked only under its scope's own lock. No overlay
+   outlives its tree.
+   Past the gates (3.1), a stranger holds an owner off in two ways. His overlay call holds off her death
+   of the tree. And his call that claims a global id holds off her creation of the same one until it ends:
+   a tree or record it creates, a tree it targets that does not exist, an absent id its command reads
+   (step 5). A keyed id is claimed only within his own scope, so it never reaches her; a global one he can
+   name before it exists only by guessing it, as gym's ids are 16 random base62 characters and roadmap's
+   trees 64 random bits. His command that copies her open tree holds off none of her writes: it reads the
+   tree as of one moment (step 8).
+   An owner holds a stranger off in two ways. Her Undo of a tree's creation holds the tree `FOR UPDATE`
+   from step 8 until it commits, even when it skips, so his overlay call there waits for it. And his
+   command that names her tree, and his built call, read without holding them (step 8, §6.3) what they
+   name: the command her tree, the built call her tree, the trees its steps open and theirs in turn,
+   every tree above one of those, her overlay of each, and her account scope, which holds her roadmaps and
+   her Coach threads and so changes whenever a tree or subtree of hers is made or deleted, a step goes or
+   comes back with its subtree, a fork lands, or a Coach message of hers is saved. While one of her writes
+   to any of those lands under each of his reads, his call answers transient (§6.6) and is sent again. A
+   write of hers that changes none of them never holds him off.
    Two scopes that share a stripe of the mutex also wait for each other, and whoever waits there holds a
    connection.
    1. Every admission door takes, in one ascending pass, the catalog's owner admission gates of the
@@ -1209,13 +1231,13 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       each command argument typed `ref<t>` where `t` governs `tree`, `tree:<value>`; a product scope needs
       none, its key names its owner. Once 3.7 is judged on them, the in-process mutex of the scope key is
       taken, with timeout `LOCK_TIMEOUT_MS`. An argument tree the origin cannot read is an absent one to
-      the admission's end.
+      the admission's end; one he reads is read as of one moment by step 8, which locks it only as a
+      target or as evidence.
    5. An overlay intent locks `tree:<T>` `FOR KEY SHARE`; its death takes `FOR UPDATE`. Its owner may
       still write to it and close it, so its rows are read as step 8 reads evidence. Then every
-      intent locks in one pass, in ascending key order, its scope row `FOR NO KEY UPDATE` and each
-      argument tree 3.4 found `FOR SHARE`, each row once in the stronger mode it needs. An absent
-      product or overlay scope is inserted `alive`, with seq 0 and digest 0 (`INSERT … ON CONFLICT DO
-      NOTHING`). A typed leaf of `refPaths` locks nothing (D-10).
+      intent locks its scope row `FOR NO KEY UPDATE`: the one order, the tree first, then the other
+      scope. An absent product or overlay scope is inserted `alive`, with seq 0 and digest 0
+      (`INSERT … ON CONFLICT DO NOTHING`). A typed leaf of `refPaths` locks nothing (D-10).
    6. A global id the scope does not hold is locked once step 5 has read the scope's rows, just before
       its lookup (§4.2).
    7. Refuse:
@@ -1226,8 +1248,11 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       - `forbidden`: readable but not writable, or a type's `origins` excludes the origin (for
         deltas outside a command), or a server-internal command from a replica.
 4. **Server origin.** With a `requestId`, run §6.3's lookup, then build the deltas.
-5. **Rows.** Call `lock` for every `(type, id)` that the deltas, guards and command touch, then lock and
-   look up the global ids it did not find (3.6).
+5. **Rows.** Call `lock` for every `(type, id)` that the deltas, guards and a restore's operations touch,
+   then lock and look up the global ids it did not find (3.6). A command calls `lock` itself as it runs
+   (step 8), for each record it reads or writes, a `ref<t>` argument among them where it reads or writes
+   that record: an id a call only names is locked by nobody, so no other account's creation of it waits
+   for that call.
 6. **Identity.** Apply §4.3 to each delta, and §4.4's const and time rule against the locked
    row.
 7. **Guards.** A command's replay is determined first, by its replay rule (Appendix A) from the
@@ -1241,8 +1266,13 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    heads of their trees that 3.4 did not. The governing id of a target tree that does not exist is
    locked and the tree read again, so it cannot race another owner's governing create. A stored target
    answers as the caller's intent in it would at 3.7, and an overlay, stored or not, as its tree. Then
-   one ascending pass locks the targets, each overlay's tree `FOR KEY SHARE` before it, and the
-   evidence's scopes that the caller may write `FOR SHARE`, and all are judged again. An absent target
+   the scopes are locked in step 3's one order: every tree first, ascending, each in its one mode, the
+   strongest its uses ask: a target overlay's tree `FOR KEY SHARE`, a target `FOR NO KEY UPDATE`, a tree of
+   the evidence that the caller may write `FOR SHARE`, and one the evidence names as created that the
+   caller may write `FOR UPDATE`, as its death would. Then the other scopes are locked, ascending, in the
+   same modes, and all are judged again. An
+   overlay write holds its tree shared, so it lands before the inverse reads the owner's overlay, or waits for
+   the inverse to commit. An absent target
    is allowed only when that tree has a governing create in this intent; otherwise the whole intent is
    `not-found`, after step 14. A `scopedEffects` command may also declare an absent target it leaves as
    it is, which its receipt records as `beforeSeq: null, seq: null, rows: []` (§6.4), while any delta
@@ -1253,8 +1283,15 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    stood there while the tree was open, whatever its owner does before or after. A dead scope is never
    recreated.
    Run the command once, normalize its local deltas and `into` into `Effects`, and load target
-   records only after these locks. Generated deltas pass target registration, domain, writer,
-   identity and life rules, then steps 5, 6 and 9. Generated text and text bases reject NUL.
+   records only after these locks. A scope the command reads that no lock holds, an argument tree among
+   them, is read beside its head, and the answer stands only while one closing read finds every head read
+   beside rows where it stood: present or absent alike, at the same `seq`, and alive or dead alike, since
+   a death changes no `seq`. Where one moved, the admission is made again whole from a new transaction, as
+   a command runs once in its transaction; it is made at most three times, past which the intent is
+   transient (§6.6). So a copy holds its tree as it was or as it is, never some of each: a tree that dies
+   before the copy's end lands no copy of it, and one made before its end is copied, as the copy made
+   again finds each. Generated deltas pass target registration, domain, writer, identity and life rules,
+   then steps 5, 6 and 9. Generated text and text bases reject NUL.
    All generated `{scope, delta}` JCS bytes, with internal replacements normalized (§6.4), share
    `EFFECT_MAX_BYTES` (§9.7), independent of the input's `PUSH_MAX_BYTES`; maximal Unicode ids can make a bulk
    effect larger than its command. Tests may shrink this budget. Dividing effects among targets
@@ -1299,8 +1336,11 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
     create, §4.1), so a revived source's copy keeps its life.
 15. **Lifecycle deaths.**
     - A governing death marks `tree:<id>` and every `acct:*/overlay/<id>` dead, with `dead_at`.
-    - An overlay row stores `governed_by = tree:<id>`. These scope rows are locked in this order:
-      `tree:<id>`, then overlays in ascending key order.
+    - An overlay row stores `governed_by = tree:<id>`. An intent's deaths lock their scope rows in one order,
+      whatever order its deltas and the deaths the rules append name them in: every dying `tree:<id>` in
+      ascending key order, then every overlay of all of them in ascending key order, then the kills.
+    - No death depends on another: each marks only its tree and the overlays that name it, and a tree's
+      `governed_by` names its governing record, never another tree.
 16. **Result.** `ok {seq: scope.seq, write?, detail?}`. A command's result always carries `write`,
     its write map, possibly empty. A `scopedEffects` command also captures the committed version
     footprint and watermarks (§6.4), after every scope's seq, row seq, text revision and stamp is
@@ -1311,8 +1351,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
 17. **`COMMIT`.** All scopes, product receipts and the result commit in one transaction. Publish
     the origin's frame first, other changed scopes in key order, then lifecycle deaths (§6.8), and
     release the origin mutex and the owner gates. Any refusal or technical failure before commit
-    rolls back every effect and product receipt. Foreign read locks and lifecycle row locks can
-    still deadlock in the database, never through a gate (3.1); Postgres deadlock, serialization and
+    rolls back every effect and product receipt. Scope and lifecycle row locks can still deadlock in
+    the database, never through a gate (3.1); Postgres deadlock, serialization and
     lock timeout failures remain transient (§6.6).
 
 **Step R.**
@@ -1371,8 +1411,8 @@ MCP tools, REST writes and server-internal commands call
 `admit(server(A, requestId?), intent)`.
 
 - **With a `requestId`,** dedupe is per tool call, with `digest = sha256(jcs({tool, args}))`. A
-  `requestId` is a non-empty string holding neither `#` nor U+0000; any other → `invalid`, and
-  nothing is stored.
+  `requestId` is a non-empty string of at most `REQUEST_ID_MAX_BYTES` bytes of UTF-8 holding neither
+  `#` nor U+0000; any other → `invalid` before any lock or statement, and nothing is stored.
   1. Every admit the call runs takes `pg_advisory_xact_lock(A, requestId)` (§6.1 step 3.3) and sets
      `started_at := now`. Before its first intent the call looks up `sync_requests(A, requestId)`
      under that lock, in the transaction of the first admit it runs, or of its final write (step 3)
@@ -1408,7 +1448,17 @@ MCP tools, REST writes and server-internal commands call
   within `REQUEST_LEASE_MS` answers `request-running`.
 - **Builders** that read records (sibling order, derived ids, whole-graph edits) read under the
   scope lock, from rows or from a cache whose seq equals `scope.seq`, in product, tree or overlay
-  scopes. Admission checks the origin's access and the call's replay before invoking the builder;
+  scopes. A builder reads only the scopes its intent and its answer rest on, in one of two shapes. A
+  locked builder holds the admission's transaction and reads what the intent's locks hold, which nothing
+  moves before commit, and beyond them only what admission checks again under its own locks (an id taken
+  elsewhere, §4.2, step 3.6), so it runs once; it may reserve spent ids. A reading builder holds no
+  transaction: it reads scopes the locks do not hold with their heads, as an inverse's evidence is read
+  (§6.1 step 8). Its build stands only while no head it read has moved by its end, and is otherwise made
+  again, a bounded number of times, past which the intent is transient (§6.6). So it may run more than
+  once in one admit; each run builds from what it reads, rebuilds whatever it captured in an earlier
+  run, and leaves only the intent it returns and one step its admit runs once before commit, those of
+  the run admitted. What a run throws stands only where no head it read moved. Either shape may leave
+  one such step. Admission checks the origin's access and the call's replay before invoking the builder;
   a server origin gains no access beyond its account. `self/overlay/<T>` always names that account's
   own overlay of a readable tree. The built intent MUST resolve to the initial intent's scope,
   otherwise `invalid`. Any tree named by a built command's governing-type argument MUST be one the
@@ -1426,7 +1476,8 @@ MCP tools, REST writes and server-internal commands call
 - It MAY lock more rows through the ports, and MAY write any field.
 - `into` names another declared, live scope owned by the caller, or an exact tree a governing
   record creates in this intent. Discovery runs before the handler and declares every target of
-  both the command and its consequences. The handler runs once, with all declared scope locks held.
+  both the command and its consequences. The handler runs once in its transaction, with all declared scope
+  locks held; a scope it reads beside its head that moves under it makes the admission again (§6.1 step 8).
 - It resolves its own replays (Appendix A), comparing the raw arguments, or their digest, stored with
   its receipt, before the guards are checked (§6.1 step 7).
 - A command not in the registry is refused `invalid`.
@@ -1559,7 +1610,8 @@ scope's started at C.6's counts. Only step 13 changes them. The cap check reads 
   share (SQLSTATE class 53: its lock table, memory, disk or connections), a mutex or `lock_timeout` timeout,
   a statement that only waits for locks, on ids (§4.2) or on scopes it names (§6.1), past
   `statement_timeout`, serialization failure, deadlock, contention past `ADMISSION_ATTEMPTS`
-  (§6.1 step 3.1) or shutdown.
+  (§6.1 step 3.1), scopes a build, an inverse's evidence or a command read beside their heads that moved
+  under each of its bounded reads (§6.1 step 8, §6.3), or shutdown.
   Roll back, record nothing, stop the request, and return the results so far with
   `retry {n, retryAfterMs: 1000}`. A transient failure before the push takes its first intent, in
   the bind (§6.2 step 3) included, answers `503 unavailable` with `retryAfterMs: 1000` instead. A fault
@@ -1629,6 +1681,9 @@ subscribed to the scope that still holds read access. Frames of one scope so lea
   When the same intent changes and kills a scope, its authoritative owner receives the final change
   before `gone`. Former readers receive only `not-found`, including when the final change makes
   the tree private. This exception never admits a delayed change from another intent.
+- `rows` holds each row the intent wrote in the scope, as stored, ordered by type name, then by the `jcs`
+  bytes of its id, as a pull page orders rows of one seq (§6.7); never in the order the intent wrote them,
+  nor in any order a registry's numbering of types gives.
 - `rows` is omitted when the `jcs` of the rows array exceeds `LIVE_INLINE_BYTES`.
 - A scope that dies sends each subscriber the page kind a pull of it would answer (§6.7 step 1):
   `gone` to the tree's owner, for the tree and for that owner's overlay, and `not-found` to
@@ -1665,7 +1720,8 @@ MUST be keyed by `(scope, seq)` and MUST NOT answer an admission.
   keep`). Revivable dead rows keep their fields.
 - **G2.** Dead rows and `sync_spent` rows are kept for the scope's lifetime. What ends it, G5 or an
   account's erasure, locks the scope's row in the transaction that frees its ids, so it waits for every
-  admission that writes there (§4.2).
+  admission that writes there (§4.2). An erased account is written no more: a push, a call, a bind or a
+  `beforePull` of it that comes late, however long it waited, finds the erasure and writes nothing.
 - **G3.** `sync_results` rows are deleted at `ackThrough` (§6.2). A replica unseen for `REPLICA_GC`
   is deleted with its results.
 - **G4.** `sync_requests` rows whose `started_at` is older than `REQUEST_RETENTION` are deleted.
@@ -3658,6 +3714,7 @@ product copy shows its generic refusal line.
 | `LIVE_FRAME_BYTES` / `LIVE_INLINE_BYTES` | 131 072 / 65 536 |
 | `KEEPALIVE_BYTES` | 65 536 |
 | `ACCOUNT_ID_BYTES` | 64, an account id's UTF-8 bytes (§9.1) |
+| `REQUEST_ID_MAX_BYTES` | 1 024, a `requestId`'s UTF-8 bytes (§6.3). With its part's longest `#k` it fits every key and index that holds it, far within PostgreSQL's 2 704-byte index entry. |
 | `MERGE_WORK_CELLS` | 4 194 304 (a `diff3` edit script; above it, one whole-text conflict, §6.11 step 2) |
 
 ---
@@ -3909,15 +3966,15 @@ Undo of a creation reads them to skip while any stands, so only a delete and a s
   (`progress`, `pointer`, `subtask`, `stepLink`, `stepNote`). A restored node life counts for *reach*, and a
   restored `visibility` for *Visibility*: Undo of a visibility is this generic restore.
 - **Product inverses** (replica origin, `scopedEffects`, `inverse: true`, §6.4). Evidence that does not name
-  what each lists → `invalid`; evidence that no longer holds, as the platform reads it (§6.4), skips whole.
+  what each lists → `invalid`; evidence that no longer holds, as the platform reads it (§6.4), skips whole. Past
+  its own refusal, an Undo of a creation skips `scope-changed` while the owner's overlay of the roadmap it kills
+  is past seq 0, read once step 8 holds that roadmap to die, or a step its death would kill stands.
   - `roadmap.undoCreateRoadmap {input: {tree}}` (`self/roadmap`, predicts `tree`): evidence proves the created
-    record `tree` and the created scope `tree/<tree>`. A place → `not-a-root`; the owner's overlay of it past
-    seq 0, or a step its death would kill → skipped `scope-changed`. Then `tree` dies, as a root dies.
+    record `tree` and the created scope `tree/<tree>`. A place → `not-a-root`. Then `tree` dies, as a root dies.
   - `roadmap.undoCreateSubtree {input: {tree, step, subtree}}` (`self/roadmap`, predicts `tree`, `node`):
     evidence owns the step's `branch` and proves the created record `subtree` and its scope. `subtree` not
-    placed at `{tree, step}` → `invalid`; the owner's overlay of it past seq 0, or a step its death would kill,
-    `step` read as owning none → skipped `scope-changed`. Then `subtree` dies, as any roadmap dies, and the
-    step's `branch := null`, together (R-8).
+    placed at `{tree, step}` → `invalid`; its death's steps are read with `step` owning none. Then `subtree`
+    dies, as any roadmap dies, and the step's `branch := null`, together (R-8).
   - `roadmap.redoCreateSubtree {input: {tree, root, step, subtree}}` (`self/roadmap`, predicts `tree`, `meta`,
     `node`, `kind`; `subtree` proposed): evidence owns the step's `branch` the Undo wrote. Then as
     `createSubtree` steps 5 and 6.

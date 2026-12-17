@@ -89,6 +89,7 @@ extension RoadmapModel {
       next = each.parent.flatMap { tree($0.tree) }
     }
     guard let first = way.first, root.roadmaps.contains(where: { $0.id.utf8.elementsEqual(first.utf8) }) else { return }
+    root.overtakeArrival()
     if root.shown.map({ !$0.id.description.utf8.elementsEqual(first.utf8) }) ?? true { root.open(first, from: .card) }
     root.bringing = Array(way.dropFirst())
     root.goOnBringing()

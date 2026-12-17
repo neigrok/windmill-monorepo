@@ -52,23 +52,27 @@ async fn a_stop_closes_what_is_idle_refuses_what_waits_and_answers_what_runs() {
 }
 
 #[tokio::test]
-async fn a_stop_cuts_what_outlasts_it() {
+async fn a_stop_cuts_what_outlasts_it_a_socket_whose_client_never_answers_its_close_among_it() {
     let limits = ConnectionLimits::new().with_stop(Duration::from_millis(200));
     let mut server = Server::start(limits).await;
     let mut endless = server.connect().await;
     endless.send(&push("John-Doe", "wait")).await;
     server.began.recv().await.unwrap();
+    let deaf = server.open_live("192.0.2.10", &[("Authorization", "Bearer Jane-Doe")]).await;
 
     server.stop.cancel();
     let served = timeout(Duration::from_secs(2), server.served).await;
 
     assert!(served.is_ok());
     assert_eq!(endless.read_answer().await, "");
+    drop(deaf);
     assert_eq!(
         server.log.lines(),
         [
+            "INFO a sync request ended operation=live outcome=upgraded status=101 addressed=true received=0 sent=0",
             "INFO a sync request ended operation=push outcome=unanswered addressed=true received=4 sent=0",
-            "WARN the doors stopped: what was under way is cut connections=1 running=1",
+            "INFO a live socket ended reason=cut sent=0 sent_bytes=0 received=0 ignored=0",
+            "WARN the doors stopped: what was under way is cut connections=1 sockets=1 running=1",
         ]
     );
 }

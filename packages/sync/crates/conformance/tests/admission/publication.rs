@@ -57,7 +57,7 @@ fn an_admission_publishes_its_scope_inlining_rows_up_to_the_bound_and_raises_the
             Frame::Change { head, rows, .. } => {
                 (head.key().clone(), head.seq().get(), head.open(), rows)
             }
-            Frame::Birth { .. } | Frame::Death { .. } => {
+            Frame::Birth { .. } | Frame::Death { .. } | Frame::Erased { .. } => {
                 unreachable!("the one product scope changes both times")
             }
         })
@@ -108,7 +108,7 @@ fn a_trees_open_flag_follows_its_opener_both_ways() {
         .into_iter()
         .map(|frame| match frame {
             Frame::Change { head, .. } => head.open(),
-            Frame::Birth { .. } | Frame::Death { .. } => {
+            Frame::Birth { .. } | Frame::Death { .. } | Frame::Erased { .. } => {
                 unreachable!("the one tree changes both times")
             }
         })
@@ -145,6 +145,7 @@ fn a_tree_with_no_row_of_its_own_is_published_as_it_is_born_and_as_it_dies() {
             Frame::Birth { head } => format!("{} of {} is born", head.key(), head.owner().as_str()),
             Frame::Change { head, .. } => format!("{} changes at {}", head.key(), head.seq().get()),
             Frame::Death { head } => format!("{} of {} dies", head.key(), head.owner().as_str()),
+            Frame::Erased { account } => format!("{} is erased", account.as_str()),
         })
         .collect();
     assert_eq!(

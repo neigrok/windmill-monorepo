@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
+use sync_core::digest::AccountMark;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePlace, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::record::PeerSerial;
@@ -13,11 +14,12 @@ use sync_server::access::Writable;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows,
-    HeldScope, MetaRepository, Removals, Replica, ReplicaRepository, Request, RequestKey,
-    RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey, RevisionRepository,
-    RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository,
-    ScopeState, SerialGroup, StoredResult, StoredRow, TableWrite, Tally, TextField,
+    Account, AccountRepository, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage,
+    FeedPageBuilder, FoundRows, HeldScope, MetaRepository, Removals, Replica, ReplicaRepository,
+    Request, RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
+    RevisionRepository, RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks,
+    ScopeRepository, ScopeState, SerialGroup, StoredResult, StoredRow, TableWrite, Tally,
+    TextField,
 };
 
 // Every table at one commit, each behind its own `Arc`; the product's is opaque to the store.
@@ -26,6 +28,7 @@ pub struct Tables<P> {
     commit: u64,
     meta: Arc<MetaTable>,
     accounts: Arc<AccountTable>,
+    erased_accounts: Arc<ErasedAccountTable>,
     scopes: Arc<ScopeTable>,
     rows: Arc<RowTable>,
     revisions: Arc<RevisionTable>,
@@ -41,6 +44,7 @@ impl<P: Clone> Tables<P> {
             commit: 0,
             meta: Arc::new(MetaTable::new(epoch)),
             accounts: Arc::new(accounts),
+            erased_accounts: Arc::new(ErasedAccountTable::default()),
             scopes: Arc::new(ScopeTable::default()),
             rows: Arc::new(RowTable::default()),
             revisions: Arc::new(RevisionTable::default()),
@@ -70,7 +74,13 @@ impl<P: Clone> Tables<P> {
 
     // Each table the batch touches takes its writes; the others stay shared with every snapshot.
     pub fn apply(&mut self, batch: &Batch) {
-        if !batch.scopes().is_empty() {
+        if !batch.accounts().is_empty() {
+            Arc::make_mut(&mut self.accounts).apply(batch);
+        }
+        if !batch.erasures().is_empty() {
+            Arc::make_mut(&mut self.erased_accounts).apply(batch);
+        }
+        if !batch.scopes().is_empty() || !batch.purges().is_empty() {
             Arc::make_mut(&mut self.scopes).apply(batch);
         }
         if !batch.purges().is_empty() || !batch.rows().is_empty() {
@@ -95,8 +105,8 @@ impl<P: Clone> Tables<P> {
     pub fn count_removals(&self, batch: &Batch) -> Removals {
         let dropped = batch.replicas().iter().filter(|(_, write)| write.is_delete());
         let results = dropped.map(|(replica, _)| self.results.count(replica));
-        let rows = batch.purges().iter().map(|scope| self.rows.count(scope));
-        let revisions = batch.purges().iter().map(|scope| self.revisions.count(scope));
+        let rows = batch.purges().keys().map(|scope| self.rows.count(scope));
+        let revisions = batch.purges().keys().map(|scope| self.revisions.count(scope));
 
         Removals::new(batch)
             .with_results(results.sum())
@@ -123,6 +133,10 @@ impl<P: Clone> Tables<P> {
 
     pub fn accounts(&self) -> &AccountTable {
         &self.accounts
+    }
+
+    pub fn erased_accounts(&self) -> &ErasedAccountTable {
+        &self.erased_accounts
     }
 
     pub fn scopes(&self) -> &ScopeTable {
@@ -213,7 +227,8 @@ impl MetaRepository for &MetaTable {
     }
 }
 
-#[derive(Default)]
+// The accounts by id.
+#[derive(Clone, Default)]
 pub struct AccountTable {
     accounts: BTreeMap<AccountId, Account>,
 }
@@ -221,6 +236,17 @@ pub struct AccountTable {
 impl AccountTable {
     pub fn insert(&mut self, account: Account) {
         self.accounts.insert(account.id().clone(), account);
+    }
+
+    pub fn apply(&mut self, batch: &Batch) {
+        for (id, write) in batch.accounts() {
+            match write {
+                TableWrite::Put(account) => self.insert(account.clone()),
+                TableWrite::Delete => {
+                    self.accounts.remove(id);
+                }
+            }
+        }
     }
 
     pub fn find(&self, ids: &[AccountId]) -> Vec<Account> {
@@ -233,12 +259,30 @@ impl AccountTable {
     }
 }
 
-// Scope heads by key, each tree's overlays indexed for the tree's death, the dead scopes that keep their
-// rows by when they died, and the clock floor.
+// The mark of each account erased, kept for good.
+#[derive(Clone, Default)]
+pub struct ErasedAccountTable {
+    marks: BTreeSet<AccountMark>,
+}
+
+impl ErasedAccountTable {
+    pub fn is_erased(&self, account: &AccountId) -> bool {
+        self.marks.contains(&AccountMark::new(account))
+    }
+
+    pub fn apply(&mut self, batch: &Batch) {
+        let marks = batch.erasures().iter().map(AccountMark::new);
+        self.marks.extend(marks);
+    }
+}
+
+// Scope heads by key, each tree's overlays indexed for the tree's death, each owner's scopes for an
+// erasure, the dead scopes that keep their rows by when they died, and the clock floor.
 #[derive(Clone, Default)]
 pub struct ScopeTable {
     heads: BTreeMap<ScopeKey, ScopeHead>,
     overlays: BTreeMap<ScopeKey, BTreeSet<ScopeKey>>,
+    owned: BTreeMap<AccountId, BTreeSet<ScopeKey>>,
     dead: DatedKeys<ScopeKey>,
     clock_ms: u64,
 }
@@ -252,6 +296,7 @@ impl ScopeTable {
             }
             ScopePlace::Product { .. } | ScopePlace::Tree(_) => {}
         }
+        self.owned.entry(head.owner().clone()).or_default().insert(head.key().clone());
 
         match self.heads.get(head.key()).map(ScopeHead::state) {
             Some(ScopeState::Dead { at }) => {
@@ -270,8 +315,38 @@ impl ScopeTable {
         self.heads.insert(head.key().clone(), head);
     }
 
+    // A head gone with its rows, from every index that holds it.
+    pub fn remove(&mut self, key: &ScopeKey) {
+        let Some(head) = self.heads.remove(key) else {
+            return;
+        };
+
+        match key.place() {
+            ScopePlace::Overlay { tree, .. } => {
+                let tree = ScopeKey::named(&ScopePlace::Tree(tree));
+                if let Some(overlays) = self.overlays.get_mut(&tree) {
+                    overlays.remove(key);
+                }
+            }
+            ScopePlace::Product { .. } | ScopePlace::Tree(_) => {}
+        }
+        if let Some(owned) = self.owned.get_mut(head.owner()) {
+            owned.remove(key);
+        }
+        match head.state() {
+            ScopeState::Dead { at } => self.dead.remove(at, key),
+            ScopeState::Alive | ScopeState::Purged { .. } => {}
+        }
+    }
+
     pub fn head(&self, key: &ScopeKey) -> Option<&ScopeHead> {
         self.heads.get(key)
+    }
+
+    // Every scope the account owns, in ascending key order.
+    pub fn find_owned(&self, owner: &AccountId) -> Vec<ScopeHead> {
+        let owned: Vec<ScopeKey> = self.owned.get(owner).into_iter().flatten().cloned().collect();
+        self.find(&owned)
     }
 
     // The heads found, in ascending key order, each once.
@@ -307,6 +382,9 @@ impl ScopeTable {
     pub fn apply(&mut self, batch: &Batch) {
         for head in batch.scopes().values() {
             self.insert(head.clone());
+        }
+        for scope in batch.erased_scopes() {
+            self.remove(scope);
         }
     }
 }
@@ -377,6 +455,29 @@ impl ScopeRepository for MemoryScopes<'_> {
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
         let trees: Vec<ScopeKey> = trees.iter().map(|tree| tree.scope().clone()).collect();
         ready(Ok(self.governed(&trees)))
+    }
+
+    fn find_owned(
+        &mut self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
+        ready(Ok(self.table.find_owned(owner)))
+    }
+
+    fn lock_with_overlays(
+        &mut self,
+        scope: &ScopeKey,
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
+        let Some(head) = self.head(scope).cloned() else {
+            return ready(Ok(Vec::new()));
+        };
+
+        let mut held = vec![head];
+        match scope.place() {
+            ScopePlace::Tree(_) => held.extend(self.governed(std::slice::from_ref(scope))),
+            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => {}
+        }
+        ready(Ok(held))
     }
 
     fn find_dead_before(
@@ -690,7 +791,7 @@ impl RowTable {
 
     // A purged scope's rows go, and its hold on each global id, before the batch puts its own.
     pub fn apply(&mut self, batch: &Batch) {
-        for scope in batch.purges() {
+        for scope in batch.purges().keys() {
             let rows = self.scopes.remove(scope).unwrap_or_default();
             for write in rows.all() {
                 let key = write.stored_row().address().key();
@@ -822,7 +923,7 @@ impl RevisionTable {
     }
 
     pub fn apply(&mut self, batch: &Batch) {
-        self.revisions.retain(|key, _| !batch.purges().contains(key.field().row().scope()));
+        self.revisions.retain(|key, _| !batch.purges().contains_key(key.field().row().scope()));
 
         for (key, write) in batch.revisions() {
             match write {
@@ -988,6 +1089,19 @@ impl ReplicaRepository for MemoryReplicas<'_> {
 
         ready(Ok(held))
     }
+
+    fn lock_owned(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Vec<ReplicaId>, StoreFault>> + Send {
+        let stored = self.table.all().map(Replica::id);
+        let bound = self.early.replicas().keys().chain(stored).copied().collect::<BTreeSet<_>>();
+        let owned = bound
+            .into_iter()
+            .filter(|id| self.replica(id).is_some_and(|replica| replica.account() == account));
+
+        ready(Ok(owned.collect()))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -1107,6 +1221,23 @@ impl RequestRepository for &RequestTable {
         let started = held.map(|request| (request.key().clone(), request.started_at()));
 
         ready(Ok(started.collect()))
+    }
+
+    fn lock_owned(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Vec<RequestKey>, StoreFault>> + Send {
+        let owned = self.requests.keys().filter(|key| key.account() == account);
+
+        ready(Ok(owned.cloned().collect()))
+    }
+}
+
+// A memory store serializes its writers at commit, so an account's lock takes nothing: an erasure's commit
+// makes every write of the account that overlaps it lose.
+impl AccountRepository for &AccountTable {
+    fn lock(&mut self, _: &AccountId) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        ready(Ok(()))
     }
 }
 

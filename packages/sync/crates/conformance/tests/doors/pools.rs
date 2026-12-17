@@ -15,6 +15,7 @@ use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::postgres::MIGRATOR;
 use sync_server::errors::BindingError;
+use sync_server::live::hub::LiveHub;
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::store::{Store, WriteTransaction};
 use tokio::time::timeout;
@@ -35,7 +36,7 @@ async fn hello_is_answered_while_a_push_waits_for_the_engines_only_connection() 
         MIGRATOR.run(store.pool()).await.unwrap();
 
         let accounts = state(&binding).store().snapshot().unwrap();
-        InPostgres::fill(store.write().await.unwrap(), &accounts).await.unwrap();
+        InPostgres::fill(store.maintain().await.unwrap(), &accounts).await.unwrap();
 
         let now = EpochMs::new(1_000_000).unwrap();
         let john = AccountId::new("A").unwrap();
@@ -45,8 +46,9 @@ async fn hello_is_answered_while_a_push_waits_for_the_engines_only_connection() 
 
         let engine = probe_engine(store, binding, now);
         let session_replicas = MemorySessionReplicas::new();
-        let actions =
-            EngineActions::new(reads, Arc::clone(&engine), credentials, session_replicas).unwrap();
+        let hub = Arc::new(LiveHub::new(Arc::new(MemoryClock::new(now))));
+        let actions = EngineActions::new(reads, Arc::clone(&engine), credentials, session_replicas, hub);
+        let actions = actions.unwrap();
         let served = Served::http1(actions, "Epoch one").await;
 
         let lines: Vec<(&str, &[u8])> =
@@ -58,7 +60,7 @@ async fn hello_is_answered_while_a_push_waits_for_the_engines_only_connection() 
                 "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}}]}]}"#;
         let push = Sent::post("/v1/sync/push", lines, body);
 
-        let held = engine.store().write().await.unwrap();
+        let held = engine.store().maintain().await.unwrap();
         let mut pushed = Box::pin(served.ask_http1(&push));
         let waited = timeout(Duration::from_millis(300), pushed.as_mut()).await;
         let greeted = timeout(Duration::from_secs(1), served.ask_http1(&hello)).await;
@@ -86,7 +88,8 @@ fn a_store_that_reads_by_another_load_of_the_registry_is_refused_at_the_start() 
     let engine = probe_engine(store, binding, EpochMs::ZERO);
     let credentials = MemoryCredentials::new(Arc::new(MemoryClock::new(EpochMs::ZERO)));
     let session_replicas = MemorySessionReplicas::new();
-    let actions = EngineActions::new(reads, engine, Arc::new(credentials), session_replicas);
+    let hub = Arc::new(LiveHub::new(Arc::new(MemoryClock::new(EpochMs::ZERO))));
+    let actions = EngineActions::new(reads, engine, Arc::new(credentials), session_replicas, hub);
 
     let foreign = BindingError::ForeignRegistry {
         store: "probe".into(),

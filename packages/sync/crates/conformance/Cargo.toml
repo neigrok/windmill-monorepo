@@ -21,6 +21,7 @@ hyper = { version = "1.12.0", features = ["client", "http2", "server"] }
 hyper-util = { version = "0.1.21", features = ["service", "tokio"] }
 sync_http = { path = "../http" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "test-util"] }
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 tokio-util = { version = "0.7.15", default-features = false }
 
 [lints]

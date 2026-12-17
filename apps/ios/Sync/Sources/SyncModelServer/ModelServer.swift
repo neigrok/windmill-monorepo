@@ -220,7 +220,8 @@ public struct ModelServer: Sendable {
       }
       return last?.json
     }
-    guard !requestId.isEmpty, !requestId.utf8.contains(where: { $0 == UInt8(ascii: "#") || $0 == 0 }) else {
+    guard !requestId.isEmpty, requestId.utf8.count <= Constants.requestIdMaxBytes,
+          !requestId.utf8.contains(where: { $0 == UInt8(ascii: "#") || $0 == 0 }) else {
       return AdmitResult.refused(Refusal(.invalid)).json
     }
     let key = RequestKey(account: call.account, requestId: requestId)

@@ -26,6 +26,8 @@ public:
 
   bool knows(const ScopeKey& key) const { return held_.contains(key) || seen_.contains(key) || hides(key); }
   bool hides(const ScopeKey& tree) const { return hidden_.contains(tree); }
+  // A scope read and not held, whose owner may write, close or kill it meanwhile: an argument tree, an overlay's tree.
+  bool sees(const ScopeKey& key) const { return seen_.contains(key); }
   // A scope as its lock holds it, or as it was last read where none does; null for an absent and for a hidden one.
   const ScopeRow* find(const ScopeKey& key) const;
   // A scope whose rows a lock holds still to the admission's end.

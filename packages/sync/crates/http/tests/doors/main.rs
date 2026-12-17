@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 mod bodies;
+mod live;
 mod outcomes;
 mod recorded;
 mod shares;
@@ -11,29 +12,45 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::http::HeaderName;
+use axum::http::{HeaderName, HeaderValue};
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
 use sync_core::jcs::{Canonical, ObjectWriter};
+use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_http::actions::Actions;
 use sync_http::connections::{ConnectionLimits, Connections};
 use sync_http::doors::Doors;
 use sync_http::head::AddressSource;
+use sync_http::live::handshake::Origins;
 use sync_http::routes::router;
+use sync_memory::clock::MemoryClock;
+use sync_memory::state::ServerState;
+use sync_memory::store::MemoryStore;
+use sync_probe::binding::ProbeBinding;
+use sync_probe::memory::MemoryProbeTables;
+use sync_server::actions::open_live::{OpenLive, Upgrade};
+use sync_server::client::ClientAddress;
 use sync_server::envelope::{Answer, Envelope, ErrorCode, Received, SentCredentials};
 use sync_server::errors::{
     ActionFault, AdapterReport, CredentialsFault, StoreFault, TransientCause,
 };
-use sync_server::ports::principal::{Principal, Session, SessionId, Sessions};
+use sync_server::live::hub::{LiveHub, LiveLimits};
+use sync_server::live::subscriber::Subscriber;
+use sync_server::ports::principal::{
+    Credentials, Principal, Session, SessionId, SessionToken, Sessions,
+};
 use sync_server::ports::store::Epoch;
 use sync_server::threads::EngineThreads;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::{self, JoinHandle};
 use tokio::time::{sleep, timeout};
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
 use tracing::subscriber::{self, DefaultGuard};
 
@@ -43,9 +60,13 @@ use crate::recorded::{Log, RecordedLines};
 // is no one's, and the two its sessions fail on.
 // A push's body is what becomes of it, and a pull's is how long its answer is, as a hello's header may say.
 // Work whose body begins with `wait` tells that it began and waits to be let go.
+// A live socket is the probe's, on a hub of the actions' own over a store that holds John Doe and Jane Doe.
+// Held Doe's tells that it is open and carries out nothing until it is let go, and Panic Doe's panics.
 struct ToldActions {
     began: UnboundedSender<String>,
     let_go: Arc<Semaphore>,
+    hub: Arc<LiveHub>,
+    store: MemoryStore<MemoryProbeTables>,
 }
 
 impl ToldActions {
@@ -140,13 +161,60 @@ impl Actions for ToldActions {
         };
         Ok(Answer::ok(Self::page(length.parse().unwrap())))
     }
+
+    async fn open_live(
+        &self,
+        received: &Received<'_>,
+        address: ClientAddress,
+    ) -> Result<Upgrade, ActionFault> {
+        let open_live = OpenLive::new(&self.store, &ToldSessions, &self.hub);
+        open_live.run(received, address, self.server_now()).await
+    }
+
+    async fn carry_out(&self, subscriber: Subscriber) {
+        if subscriber.principal().account().map(AccountId::as_str) == Some("Panic Doe") {
+            panic!("Panic Doe's secret plan");
+        }
+
+        let held = subscriber.principal().account().map(AccountId::as_str) == Some("Held Doe");
+        if held {
+            self.began.send("Held Doe's socket".to_string()).unwrap();
+            self.let_go.acquire().await.unwrap().forget();
+        }
+        subscriber.run(&self.store).await;
+    }
 }
 
-// The doors over those actions, on one real port, and every line they log.
+// A token's session, as ToldActions' envelope reads it, but for two that resolve there and fail as a live
+// socket is opened: `outage-at-open`, which is transient, and `misread-at-open`.
+struct ToldSessions;
+
+impl Credentials for ToldSessions {
+    async fn resolve(&self, token: &SessionToken) -> Result<Option<Session>, CredentialsFault> {
+        let report = || AdapterReport::new("sessions", "John Doe's token went unread");
+        match token.as_str() {
+            "nobody" => return Ok(None),
+            "outage" | "outage-at-open" => return Err(CredentialsFault::Transient(report())),
+            "misread" | "misread-at-open" => return Err(CredentialsFault::Fault(report())),
+            _ => {}
+        }
+
+        let account = AccountId::new(&token.as_str().replace('-', " ")).unwrap();
+        let session = Session::new(
+            SessionId::new(token.as_str()),
+            account,
+            EpochMs::new(2_000).unwrap(),
+        );
+        Ok(Some(session))
+    }
+}
+
+// The doors over those actions, on one real port, the hub their live sockets are on, and every line they log.
 struct Server {
     address: SocketAddr,
     began: UnboundedReceiver<String>,
     let_go: Arc<Semaphore>,
+    hub: Arc<LiveHub>,
     stop: CancellationToken,
     served: JoinHandle<()>,
     log: Arc<Log>,
@@ -160,13 +228,21 @@ impl Server {
     }
 
     async fn start_on(workers: usize, limits: ConnectionLimits) -> Self {
+        Self::start_live(workers, limits, LiveLimits::new()).await
+    }
+
+    async fn start_live(workers: usize, limits: ConnectionLimits, live: LiveLimits) -> Self {
         let log = Arc::new(Log::default());
         let recorded = subscriber::set_default(RecordedLines::new(Arc::clone(&log)));
         let (told, began) = mpsc::unbounded_channel();
         let let_go = Arc::new(Semaphore::new(0));
+        let hub = LiveHub::new(Arc::new(MemoryClock::new(EpochMs::new(1_000).unwrap())));
+        let hub = Arc::new(hub.with_limits(live));
         let actions = ToldActions {
             began: told,
             let_go: Arc::clone(&let_go),
+            hub: Arc::clone(&hub),
+            store: Self::store(),
         };
 
         let engine = Arc::new(EngineThreads::new(NonZeroUsize::new(workers).unwrap()).unwrap());
@@ -175,6 +251,7 @@ impl Server {
             Arc::clone(&engine),
             ByteCount::new(100_000_000),
             AddressSource::Edge(HeaderName::from_static("cf-connecting-ip")),
+            Origins::new(&[HeaderValue::from_static("https://windmill.works")]),
             Epoch::new("Epoch one"),
         );
 
@@ -187,11 +264,21 @@ impl Server {
             address,
             began,
             let_go,
+            hub,
             stop,
             served,
             log,
             _recorded: recorded,
         }
+    }
+
+    // The probe's store, holding John Doe and Jane Doe.
+    fn store() -> MemoryStore<MemoryProbeTables> {
+        let state = br#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0},
+            "accounts": {"John Doe": {"name": "John Doe"}, "Jane Doe": {"name": "Jane Doe"}}}"#;
+        let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+        let state = ServerState::seeded(&Json::parse(state).unwrap(), registry).unwrap();
+        state.into_store()
     }
 
     // The lines logged once there are so many, or those there are after ten seconds.
@@ -203,6 +290,46 @@ impl Server {
         };
         let _in_time = timeout(Duration::from_secs(10), enough).await;
         self.log.lines()
+    }
+
+    // A live socket upgraded from where the edge says, with these lines besides, on a connection that takes
+    // in 4 KiB at a time.
+    async fn open_live(&self, address: &str, lines: &[(&str, &str)]) -> WebSocketStream<TcpStream> {
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(4_096).unwrap();
+        let stream = socket.connect(self.address).await.unwrap();
+        let url = format!("ws://{}/v1/sync/live?schema=6", self.address);
+        let mut request = url.into_client_request().unwrap();
+        let headers = request.headers_mut();
+        headers.insert("cf-connecting-ip", HeaderValue::from_str(address).unwrap());
+        for &(name, value) in lines {
+            let name = HeaderName::from_bytes(name.as_bytes()).unwrap();
+            headers.append(name, HeaderValue::from_str(value).unwrap());
+        }
+
+        let (socket, _switched) = tokio_tungstenite::client_async(request, stream).await.unwrap();
+        socket
+    }
+
+    // The live sockets open and the runtime's tasks alive.
+    fn running(&self) -> (usize, usize) {
+        let alive = Handle::current().metrics().num_alive_tasks();
+        (self.hub.metrics().sockets(), alive)
+    }
+
+    // What runs once it is no more than at the start, or after ten seconds.
+    async fn settled(&self, at_start: (usize, usize)) -> (usize, usize) {
+        let settles = async {
+            loop {
+                let (sockets, tasks) = self.running();
+                if sockets <= at_start.0 && tasks <= at_start.1 {
+                    return;
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let _in_time = timeout(Duration::from_secs(10), settles).await;
+        self.running()
     }
 
     async fn connect(&self) -> Client {
@@ -275,6 +402,15 @@ fn post(endpoint: &str, token: &str, length: usize, body: &str) -> String {
         "POST /v1/sync/{endpoint} HTTP/1.1\r\nAuthorization: Bearer {token}\r\nSync-Schema: 6\r\n\
          Host: localhost\r\nCF-Connecting-IP: 192.0.2.10\r\nConnection: close\r\n\
          Content-Length: {length}\r\n\r\n{body}"
+    )
+}
+
+// An upgrade to a live socket from 192.0.2.10, which asks for its connection to close if it is refused.
+fn upgrade(lines: &str) -> String {
+    format!(
+        "GET /v1/sync/live?schema=6 HTTP/1.1\r\n{lines}Host: localhost\r\nCF-Connecting-IP: 192.0.2.10\r\n\
+         Connection: Upgrade, close\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
     )
 }
 

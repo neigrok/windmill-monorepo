@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use sqlx::postgres::PgPoolOptions;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId};
+use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId};
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::seq::{IntentNumber, Seq};
@@ -25,14 +25,14 @@ async fn a_read_sees_one_snapshot_and_writes_nothing() {
 
         let mut batch = Batch::new();
         batch.put_scope(head.clone());
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let mut read = store.read().await.unwrap();
         let before = read.find_scopes(slice::from_ref(head.key())).await.unwrap();
 
         let mut batch = Batch::new();
         batch.put_scope(head.clone().with_seq(Seq::new(5).unwrap()));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let after = read.find_scopes(slice::from_ref(head.key())).await.unwrap();
 
@@ -91,9 +91,9 @@ async fn a_keyed_read_answers_each_key_once_in_key_order_however_often_it_is_ask
         batch.put_row(janes_task.clone());
         batch.keep_revision(revision.clone());
         batch.put_result(result.clone());
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let addresses = [janes_address.clone(), address.clone(), janes_address, address];
         let rows = write.rows().lock(&addresses).await.unwrap();
         let revision_key = revision.key().clone();
@@ -122,7 +122,7 @@ async fn a_read_answers_a_row_as_stored_and_only_a_decoded_read_decodes_it() {
         let mut batch = Batch::new();
         batch.put_scope(head);
         batch.put_row(row_write(&registry, &scope, numbered_lap));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let stampless = r#"{"born":"1200:0:r_aaaaaaaaaaaa","f":{"at":[1200,"1200:0:r_aaaaaaaaaaaa"],"runId":"run00001"},"id":"lap00001","life":["alive","1300:0:r_aaaaaaaaaaaa"],"rc":1200,"ru":1300,"seq":1,"t":"lap","v":{"no":1}}"#;
         let update = "update sync.rows set wire = convert_to($1, 'UTF8'),
@@ -134,7 +134,7 @@ async fn a_read_answers_a_row_as_stored_and_only_a_decoded_read_decodes_it() {
         let run_id = RecordId::new(&Json::String("run00001".into())).unwrap();
         let run = RecordKey::new(registry.type_id("run").unwrap(), run_id);
         let run = RowAddress::new(scope.clone(), run);
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let locked = write.rows().lock(slice::from_ref(&address)).await.unwrap();
         let children = write.rows().find_children(slice::from_ref(&run), lap.id()).await.unwrap();
 
@@ -195,8 +195,8 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
         for (head, account) in scopes.iter().zip(&accounts).rev() {
             let mut batch = Batch::new();
             batch.put_scope(head.clone());
-            let mut write = indexed.write().await.unwrap();
-            write.accounts().put(&[Account::new(account.clone(), "John Doe")]).await.unwrap();
+            let mut write = indexed.maintain().await.unwrap();
+            write.accounts().put(&[Account::new(account.clone(), AccountName::new("John Doe").unwrap())]).await.unwrap();
             write.commit(batch).await.unwrap();
         }
 
@@ -222,7 +222,7 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
                 ));
                 batch.put_result(StoredResult::new(result_key(n), digest, None, 1));
 
-                indexed.write().await.unwrap().commit(batch).await.unwrap();
+                indexed.maintain().await.unwrap().commit(batch).await.unwrap();
             }
         }
 
@@ -251,7 +251,7 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
             r#"acct:jane doe/probe run "run00002""#,
         ];
 
-        let mut write = store.write().await.unwrap();
+        let mut write = store.maintain().await.unwrap();
         let heads = write.scopes().find(&[scopes[1].key().clone(), scopes[0].key().clone()]).await;
         assert_eq!(heads.unwrap(), scopes);
 
@@ -364,7 +364,7 @@ async fn a_proven_text_that_is_no_record_of_its_row_is_a_fault_where_it_is_decod
         let mut batch = Batch::new();
         batch.put_scope(head);
         batch.put_row(row_write(&registry, &scope, original_card));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         let id = RecordId::new(&Json::String("card0001".into())).unwrap();
         let address = RowAddress::new(scope.clone(), RecordKey::new(card.id(), id));
@@ -374,7 +374,7 @@ async fn a_proven_text_that_is_no_record_of_its_row_is_a_fault_where_it_is_decod
             let stored = "update sync.rows set id = $1, wire = $2, hash = sha256($2)";
             sqlx::query(stored).bind(id).bind(wire).execute(&pool).await.unwrap();
 
-            let mut write = store.write().await.unwrap();
+            let mut write = store.maintain().await.unwrap();
             let locked = write.rows().lock(slice::from_ref(&address)).await;
             write.rollback().await.unwrap();
             let mut read = store.read().await.unwrap();

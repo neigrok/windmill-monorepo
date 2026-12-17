@@ -75,25 +75,32 @@ impl<T> IntentBuilder<T> for Scripted {
     }
 }
 
-// Adds a card of John's under the first of two ids nothing holds, and answers which and when.
+// Adds a record of John's under the first of two ids nothing holds, and answers which and when.
 #[derive(Clone)]
-struct NextCard {
+struct NextRecord {
     scope: ScopeRef,
-    card: Arc<TypeDecl>,
-    title: String,
+    type_decl: Arc<TypeDecl>,
+    ids: [RecordId; 2],
+    fields: String,
 }
 
-impl NextCard {
-    fn new(registry: &Registry, title: &str) -> Self {
+impl NextRecord {
+    fn new(registry: &Registry, type_name: &str, ids: [&str; 2], fields: &str) -> Self {
         Self {
             scope: ScopeRef::new("self/probe").unwrap(),
-            card: Arc::clone(registry.type_decl("card").unwrap()),
-            title: title.to_string(),
+            type_decl: Arc::clone(registry.type_decl(type_name).unwrap()),
+            ids: ids.map(|id| RecordId::new(&Json::String(id.into())).unwrap()),
+            fields: fields.to_string(),
         }
+    }
+
+    fn card(registry: &Registry, title: &str) -> Self {
+        let fields = format!(r#", "f": {{"title": ["{title}", null]}}"#);
+        Self::new(registry, "card", ["card0001", "card0002"], &fields)
     }
 }
 
-impl<T> IntentBuilder<T> for NextCard {
+impl<T> IntentBuilder<T> for NextRecord {
     fn initial(&self) -> Initial<'_> {
         Initial::Scope {
             scope: &self.scope,
@@ -106,23 +113,21 @@ impl<T> IntentBuilder<T> for NextCard {
         server_now: EpochMs,
         locked: &mut L,
     ) -> Result<Built, RuleError> {
-        let ids =
-            ["card0001", "card0002"].map(|id| RecordId::new(&Json::String(id.into())).unwrap());
-
         let johns = locked.own_scope();
-        let states = locked.find_id_states(&johns, &self.card, &ids).await?;
-        let Some(id) = ids.iter().find(|id| states.get(*id) == Some(&IdState::None)) else {
+        let states = locked.find_id_states(&johns, &self.type_decl, &self.ids).await?;
+        let Some(id) = self.ids.iter().find(|id| states.get(*id) == Some(&IdState::None)) else {
             let held = Json::String("both ids are held".into());
             return Ok(Built::Nothing { detail: Some(held) });
         };
         let id = id.canonical().as_str();
 
-        let card = format!(
-            r#"{{"t": "card", "id": {id}, "born": null, "life": ["alive", null], "f": {{"title": ["{}", null]}}}}"#,
-            self.title
+        let record = format!(
+            r#"{{"t": "{}", "id": {id}, "born": null, "life": ["alive", null]{}}}"#,
+            self.type_decl.name(),
+            self.fields
         );
         let detail = format!(r#"{{"id": {id}, "at": {}}}"#, server_now.get());
-        let deltas = BuiltDeltas::new(vec![Json::parse(card.as_bytes()).unwrap()]);
+        let deltas = BuiltDeltas::new(vec![Json::parse(record.as_bytes()).unwrap()]);
         let deltas = deltas.with_detail(Json::parse(detail.as_bytes()).unwrap());
         Ok(Built::Deltas(deltas))
     }
@@ -134,19 +139,19 @@ struct TwoCards<'r> {
 }
 
 impl<T> CallAdmits<T> for TwoCards<'_> {
-    type Builder = NextCard;
+    type Builder = NextRecord;
 
-    fn first(&self) -> NextCard {
-        NextCard::new(self.registry, "Big task")
+    fn first(&self) -> NextRecord {
+        NextRecord::card(self.registry, "Big task")
     }
 
-    fn next(&self, results: &[Json]) -> Option<NextCard> {
+    fn next(&self, results: &[Json]) -> Option<NextRecord> {
         let [first] = results else {
             return None;
         };
         let at = first.get("detail").and_then(|detail| detail.get("at")).unwrap();
         let title = format!("at {}", Canonical::new(at).as_str());
-        Some(NextCard::new(self.registry, &title))
+        Some(NextRecord::card(self.registry, &title))
     }
 }
 
@@ -217,6 +222,14 @@ impl<T: Send> Projection<T> for Told {
     async fn scopes_purged(
         &self,
         _scopes: &[ScopeKey],
+        _storage: &mut T,
+    ) -> Result<(), StoreFault> {
+        Ok(())
+    }
+
+    async fn account_erased(
+        &self,
+        _account: &AccountId,
         _storage: &mut T,
     ) -> Result<(), StoreFault> {
         Ok(())
@@ -588,6 +601,49 @@ async fn a_resumed_call_builds_its_later_admits_from_the_details_its_first_run_s
 }
 
 #[test]
+fn a_builder_reads_an_id_another_scope_holds_or_whose_tree_another_governs_as_foreign() {
+    let watch = Arc::new(Watch::default());
+    let server = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
+            "accounts": {"Jane Roe": {"name": "Jane Roe"}, "John Doe": {"name": "John Doe"}},
+            "scopes": {
+                "acct:Jane Roe/probe": {"kind": "product", "owner": "Jane Roe", "state": "alive", "seq": 1,
+                    "counters": {"card": 1}, "digest": "0000000000000000000000000000000000000000000000000000000000000000"},
+                "tree:b_00000001": {"kind": "tree", "owner": "Jane Roe", "state": "alive", "seq": 1, "counters": {},
+                    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "acct:Jane Roe/probe#board#b_00000001"}},
+            "rows": {"acct:Jane Roe/probe": [{"t": "card", "id": "card0001", "born": "1000:0:srv",
+                "life": ["alive", "1000:0:srv"], "f": {"title": ["Jane's", "1000:0:srv"]}, "seq": 1, "rc": 1000,
+                "ru": 1000}]}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let args = Json::parse(b"{}").unwrap();
+    let registry = server.engine().binding().registry();
+
+    let next_card = InOrder::new(NextRecord::card(registry, "Big task"));
+    let card = server.engine().call(&john, None, "build", &args, &next_card);
+    let card = answer(finished(card));
+
+    let next_board = NextRecord::new(registry, "board", ["b_00000001", "b_00000002"], "");
+    let next_board = InOrder::new(next_board);
+    let board = server.engine().call(&john, None, "build", &args, &next_board);
+    let board = answer(finished(board));
+
+    assert_eq!(
+        [card, board],
+        [
+            r#"{"detail":{"at":1000000,"id":"card0002"},"s":"ok","seq":1}"#,
+            r#"{"detail":{"at":1000000,"id":"b_00000002"},"s":"ok","seq":2}"#
+        ]
+    );
+}
+
+#[test]
 fn every_intent_of_a_call_carries_the_calls_gesture_whatever_it_names_itself() {
     let committed = Arc::default();
     let probe = ProbeBinding::new().unwrap();
@@ -695,9 +751,9 @@ async fn two_processes_build_one_after_the_other_under_the_scope_lock() {
         let valve = Arc::new(tokio::sync::Mutex::new(()));
         let held = Arc::clone(&valve).lock_owned().await;
         watch.pause("commit", valve);
-        let firsts = NextCard::new(first.engine().binding().registry(), "First");
+        let firsts = NextRecord::card(first.engine().binding().registry(), "First");
         let firsts = InOrder::new(firsts);
-        let seconds = NextCard::new(second.engine().binding().registry(), "Second");
+        let seconds = NextRecord::card(second.engine().binding().registry(), "Second");
         let seconds = InOrder::new(seconds);
         let release = async {
             lock_waiters(&pool, 1).await;

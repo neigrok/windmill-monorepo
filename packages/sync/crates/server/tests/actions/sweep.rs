@@ -20,7 +20,7 @@ fn logged(failed_write: Option<FailedWrite>) -> Vec<String> {
     let john = AccountId::new("John Doe").unwrap();
     batch.put_replica(Replica::new(phone, john, EpochMs::ZERO));
     probe.log().record_run(async {
-        let transaction = probe.engine().store().write().await.unwrap();
+        let transaction = probe.engine().store().maintain().await.unwrap();
         transaction.commit(batch).await.unwrap();
     });
 
@@ -123,7 +123,7 @@ impl<S: Store> Retention<S::Write> for DamagedReplicas<'_, S> {
         if let Some(overtaken) = expired.iter().find(|one| *one.entry().id() == self.overtaken) {
             let mut first = Batch::new();
             first.put_replica(overtaken.entry().clone());
-            self.store.write().await?.commit(first).await?;
+            self.store.maintain().await?.commit(first).await?;
         }
         ReplicaRetention.remove(expired, batch, transaction).await
     }
@@ -143,7 +143,7 @@ fn a_failed_batch_is_logged_by_its_entries_times_with_what_its_commit_may_have_r
         ));
     }
     probe.log().record_run(async {
-        let transaction = probe.engine().store().write().await.unwrap();
+        let transaction = probe.engine().store().maintain().await.unwrap();
         transaction.commit(batch).await.unwrap();
     });
 

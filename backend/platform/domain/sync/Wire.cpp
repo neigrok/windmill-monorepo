@@ -104,6 +104,10 @@ bool isAccountId(std::string_view id) {
   }
 }
 
+bool isRequestId(std::string_view id) {
+  return !id.empty() && id.size() <= kRequestIdMaxBytes && id.find_first_of(std::string_view("#\0", 2)) == std::string_view::npos;
+}
+
 std::optional<VersionRefusal> versionRefusal(std::string_view version, std::int64_t minSchema) {
   const bool negative = version.starts_with('-');
   const std::string_view digits = version.substr(negative ? 1 : 0);

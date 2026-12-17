@@ -273,3 +273,60 @@ impl fmt::Display for BudgetError {
 }
 
 impl Error for BudgetError {}
+
+// Why the reference server's process did not start.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OracleError {
+    Unstarted {
+        program: &'static str,
+        kind: io::ErrorKind,
+    },
+}
+
+impl fmt::Display for OracleError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unstarted { program, kind } => {
+                write!(
+                    formatter,
+                    "the reference server's {program} did not start: {kind}"
+                )
+            }
+        }
+    }
+}
+
+impl Error for OracleError {}
+
+// Why a server gave a step no answer, or failed its own check once a seed's steps were done: which server,
+// and the reason in its words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerFault {
+    server: &'static str,
+    reason: String,
+}
+
+impl ServerFault {
+    pub fn new(server: &'static str, reason: &str) -> Self {
+        Self {
+            server,
+            reason: reason.to_string(),
+        }
+    }
+
+    pub fn server(&self) -> &'static str {
+        self.server
+    }
+
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+}
+
+impl fmt::Display for ServerFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "the {} {}", self.server, self.reason)
+    }
+}
+
+impl Error for ServerFault {}

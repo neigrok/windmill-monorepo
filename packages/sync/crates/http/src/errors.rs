@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use axum::http::StatusCode;
 use sync_core::limits::ByteCount;
 use sync_server::envelope::ErrorCode;
 use sync_server::errors::{ActionFault, CredentialsFault, EngineRefusal, Panic};
@@ -51,6 +52,39 @@ impl fmt::Display for ShareRefusal {
 }
 
 impl Error for ShareRefusal {}
+
+// Why a request to become a live socket is answered before anyone is served, by a bare status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandshakeRefusal {
+    // A browser's page from an origin the service does not name.
+    Origin,
+    // Over HTTP/2 a socket would ride a stream whose buffers no gate reaches.
+    NotHttp11,
+    NotAnUpgrade,
+    NotVersion13,
+    NoKey,
+}
+
+impl HandshakeRefusal {
+    pub fn status(self) -> StatusCode {
+        match self {
+            Self::Origin => StatusCode::FORBIDDEN,
+            Self::NotHttp11 | Self::NotAnUpgrade | Self::NotVersion13 | Self::NoKey => {
+                StatusCode::BAD_REQUEST
+            }
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Origin => "untrusted-origin",
+            Self::NotHttp11 => "not-http1",
+            Self::NotAnUpgrade => "not-an-upgrade",
+            Self::NotVersion13 => "not-version-13",
+            Self::NoKey => "no-key",
+        }
+    }
+}
 
 // Why a door answers a request itself: its head is refused before its body is read, or its action did not
 // run or gave no answer.

@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use sync_core::clock::EpochMs;
 use sync_core::jcs::Canonical;
-use tokio::time;
+use sync_core::limits::LIVE_FRAME_BYTES;
+use tokio::time::{self, Instant};
 
 use crate::live::socket::Socket;
 use crate::ports::clock::Clock;
@@ -22,9 +23,21 @@ pub enum CloseReason {
     TooManySubscriptions { max: usize },
     SessionRevoked,
     SessionExpired { at: EpochMs },
+    // Nothing whole passed on it either way for this long, so its client is gone.
+    Silent { after: Duration },
+    // The account it was opened for is erased, whatever session it was opened on.
+    AccountErased,
     // The store did not say who reads what a `sub` named, so the client cannot tell what it follows.
     Unavailable,
-    // Its door let go of it: the connection ended, or its upgrade never became one.
+    // Its doors stop.
+    Stopping,
+    // Its client sent a message past `LIVE_FRAME_BYTES`, a text that is not UTF-8, or what breaks the
+    // WebSocket protocol.
+    TooLong,
+    NotUtf8,
+    Broken,
+    // Its door let go of it with no reason of its own: the connection ended, its upgrade never became one,
+    // or it was cut or unwound by a panic.
     Departed,
 }
 
@@ -37,7 +50,13 @@ impl CloseReason {
             Self::TooManySubscriptions { .. } => "too-many-subscriptions",
             Self::SessionRevoked => "session-revoked",
             Self::SessionExpired { .. } => "session-expired",
+            Self::Silent { .. } => "silent",
+            Self::AccountErased => "account-erased",
             Self::Unavailable => "unavailable",
+            Self::Stopping => "stopping",
+            Self::TooLong => "too-long",
+            Self::NotUtf8 => "not-utf8",
+            Self::Broken => "broken",
             Self::Departed => "departed",
         }
     }
@@ -65,7 +84,21 @@ impl fmt::Display for CloseReason {
                     at.get()
                 )
             }
+            Self::Silent { after } => write!(
+                formatter,
+                "nothing whole passed on it either way for {} ms",
+                after.as_millis()
+            ),
+            Self::AccountErased => formatter.write_str("the account it was opened for is erased"),
             Self::Unavailable => formatter.write_str("the store did not answer its sub"),
+            Self::Stopping => formatter.write_str("its doors stop"),
+            Self::TooLong => write!(
+                formatter,
+                "its client sent a message past {} bytes",
+                LIVE_FRAME_BYTES.get()
+            ),
+            Self::NotUtf8 => formatter.write_str("its client sent a text that is not UTF-8"),
+            Self::Broken => formatter.write_str("its client broke the WebSocket protocol"),
             Self::Departed => formatter.write_str("its door let go of it"),
         }
     }
@@ -102,33 +135,46 @@ impl Outbox {
 
     // Runs a write of a text taken here for as long as the socket stays open: one a client does not read is
     // given up the moment the socket closes. Its client may have a part of the text by then, so the door
-    // sends nothing after it.
+    // sends nothing after it. Until it ends, only its end counts as something passing.
     pub async fn while_open<W: Future>(&mut self, write: W) -> Result<W::Output, CloseReason> {
         let mut write = pin!(write);
+        self.socket.begin_write();
         loop {
             let mut woken = pin!(self.woken());
             let polled = poll_fn(|context| {
                 let is_woken = woken.as_mut().poll(context).is_ready();
-                match self.socket.poll_write(self.clock.now(), write.as_mut(), context) {
+                match self.socket.poll_connection(self.clock.now(), write.as_mut(), context) {
                     Ok(Poll::Pending) if !is_woken => Poll::Pending,
                     polled => Poll::Ready(polled),
                 }
             });
             if let Poll::Ready(written) = polled.await? {
+                self.socket.end_write();
                 return Ok(written);
             }
         }
     }
 
-    // Until the socket has a frame or a reason to close, or its session expires.
+    // Its door ends the socket for a reason of its own, once its close frame has passed or was given up,
+    // and writes no more.
+    pub fn leave(self, reason: CloseReason) {
+        self.socket.close(reason);
+    }
+
+    // Until the socket has a frame or a reason to close, its session expires or it goes silent.
     async fn woken(&self) {
-        let Some(expires_at) = self.socket.expires_at() else {
-            return self.socket.woken().await;
+        let silent_at = self.socket.silent_at();
+        let until = match self.socket.expires_at() {
+            Some(expires_at) => {
+                let left = expires_at.get().saturating_sub(self.clock.now().get());
+                let expiry = Instant::now().checked_add(Duration::from_millis(left));
+                expiry.map_or(silent_at, |expiry| expiry.min(silent_at))
+            }
+            None => silent_at,
         };
 
-        let left = expires_at.get().saturating_sub(self.clock.now().get());
-        let expired = time::timeout(Duration::from_millis(left), self.socket.woken()).await;
-        match expired {
+        let woken = time::timeout_at(until, self.socket.woken()).await;
+        match woken {
             Ok(()) | Err(_) => {}
         }
     }

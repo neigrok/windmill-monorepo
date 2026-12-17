@@ -183,7 +183,7 @@ final class NewRoadmapDraft: Identifiable {
     let marked = mark(planting.done, of: created.result)
     room.newRoadmap = nil
     room.path = []
-    room.arriving = created.result.tree.description
+    room.expect(.made(created.result.tree.description))
     let steps = planting.creation.steps.steps.count
     room.telemetry.event("birth", properties: ["door": door, "count": RoadmapModel.bucket(steps)])
     guard read != nil else { return }

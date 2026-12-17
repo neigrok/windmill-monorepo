@@ -281,10 +281,10 @@ private:
 };
 
 // K-3 probe.unbranch {input: {parent, child, title}, evidence}: the inverse of probe.branch, all or nothing.
-// While the created board and its tree are unchanged since the branch, and the parent's title is still the
-// one the branch wrote where it wrote one, the board dies, killing its tree, and the parent takes back its
-// earlier title. The evidence must prove the board and its tree; an owned parent title is restored only
-// when the evidence names it.
+// While the created board, its tree and its owner's overlay of it are unchanged since the branch, and the
+// parent's title is still the one the branch wrote where it wrote one, the board dies, killing its tree, and
+// the parent takes back its earlier title. The evidence must prove the board and its tree; an owned parent
+// title is restored only when the evidence names it.
 class ProbeProduct::Unbranch final : public SyncCommand {
 public:
   std::set<ScopeKey> discoverEffectScopes(const CommandCtx& ctx) override {
@@ -306,6 +306,8 @@ public:
     }) && names(evidence["unchangedCreatedScopes"], [&](const Json::Value& item) { return item["scope"] == "tree/" + child; });
     if (!proves || parent == child) throw Refusal(code::invalid);
     if (ctx.brokenEvidence) return CommandOutcome{.detail = inverseDetail(ctx.brokenEvidence)};
+    const std::optional<ScopeRow> overlay = ctx.read.scope(ScopeKey::overlay(ctx.caller.account, child));
+    if (overlay && overlay->seq > 0) return CommandOutcome{.detail = inverseDetail("scope-changed")};
     Delta board{.t = "board", .id = RecordId(child)};
     board.lattice.born = ctx.read.lock("board", RecordId(child)).stored->lattice.born;
     board.lattice.life = Life(LifeState::dead, Stamp{});

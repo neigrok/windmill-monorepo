@@ -5,11 +5,13 @@ use std::process::ExitCode;
 use std::str::Utf8Error;
 
 use sync_core::digest::{Digest, RowHash};
-use sync_core::errors::{CanonicalError, CompositionError, DigestError, IdError, JsonError};
+use sync_core::errors::{
+    AccountNameError, CanonicalError, CompositionError, DigestError, IdError, JsonError,
+};
 use sync_core::id::AccountId;
 use sync_core::limits::{LOCK_TIMEOUT, TOOL_FINDINGS};
 use sync_core::seq::Seq;
-use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
+use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::store::Epoch;
 use tokio::time::error::Elapsed;
 
@@ -81,6 +83,18 @@ pub fn lock_fault(error: sqlx::Error) -> StoreFault {
     }
 }
 
+// A write's BEGIN that failed: refused by the account's mark, or the store's failure as `store_fault` has it.
+pub fn open_error(error: sqlx::Error) -> OpenError {
+    let sqlx::Error::Database(database) = &error else {
+        return OpenError::Store(store_fault(error));
+    };
+    if database.code().as_deref() == Some("SYE01") {
+        return OpenError::Erased;
+    }
+
+    OpenError::Store(store_fault(error))
+}
+
 // A session that did not answer within LOCK_TIMEOUT: its connection is taken for lost.
 pub fn silence_fault(_: Elapsed) -> StoreFault {
     let silence = format!("no answer within {} ms", LOCK_TIMEOUT.as_millis());
@@ -103,6 +117,10 @@ pub enum ColumnError {
     Id {
         column: &'static str,
         error: IdError,
+    },
+    Name {
+        column: &'static str,
+        error: AccountNameError,
     },
     Json {
         column: &'static str,
@@ -163,6 +181,9 @@ impl fmt::Display for ColumnError {
                 "{column} holds {field:?}, a field {type_name} does not declare"
             ),
             Self::Id { column, error } => write!(formatter, "{column} holds no id: {error}"),
+            Self::Name { column, error } => {
+                write!(formatter, "{column} holds no account name: {error}")
+            }
             Self::Json { column, error } => write!(formatter, "{column} holds no JSON: {error}"),
             Self::Canonical { column, error } => write!(formatter, "{column} holds {error}"),
             Self::Utf8 { column, error } => write!(formatter, "{column} holds no UTF-8: {error}"),

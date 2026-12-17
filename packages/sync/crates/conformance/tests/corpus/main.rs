@@ -5,6 +5,8 @@ mod compositions;
 mod damaged_rows;
 #[path = "../support/database.rs"]
 mod database;
+mod differential;
+mod erasures;
 mod statement_faults;
 mod states;
 mod sweeps;

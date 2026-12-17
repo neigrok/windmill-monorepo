@@ -1,22 +1,45 @@
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::IpAddr;
 
 use axum::http::{HeaderMap, HeaderName};
+use sync_server::client::ClientAddress;
 
-// A request's head as it was received: every line, its value as bytes.
+// A request's head as it was received: every line, its value as bytes, and the version where its operation
+// carries it.
 pub struct RequestHead {
     headers: HeaderMap,
+    schema: Option<Box<str>>,
 }
 
 impl RequestHead {
     const VERSION: &str = "sync-schema";
-
-    pub fn new(headers: HeaderMap) -> Self {
-        Self { headers }
-    }
+    const UPGRADE_VERSION: &str = "schema";
 
     // The version of its first `Sync-Schema` line. One that is not text is as malformed as none.
+    pub fn new(headers: HeaderMap) -> Self {
+        let schema = headers.get(Self::VERSION).and_then(|value| value.to_str().ok());
+        Self {
+            schema: schema.map(Box::from),
+            headers,
+        }
+    }
+
+    // An upgrade's version is its query's last `schema` parameter, decoded as a framework presents it, and
+    // never a line.
+    pub fn with_query_schema(self, query: Option<&str>) -> Self {
+        let parameters = form_urlencoded::parse(query.unwrap_or_default().as_bytes());
+        let schema = parameters.filter(|(name, _)| name == Self::UPGRADE_VERSION).last();
+        Self {
+            schema: schema.map(|(_, value)| value.into()),
+            ..self
+        }
+    }
+
     pub fn schema(&self) -> Option<&str> {
-        self.headers.get(Self::VERSION)?.to_str().ok()
+        self.schema.as_deref()
+    }
+
+    pub fn headers(&self) -> &HeaderMap {
+        &self.headers
     }
 
     pub fn lines(&self) -> Vec<(&str, &[u8])> {
@@ -35,22 +58,6 @@ impl Peer {
 
     pub fn address(self) -> ClientAddress {
         ClientAddress::new(self.0)
-    }
-}
-
-// Where a client is: one IPv4 address, or the /64 an IPv6 one is of, all of which one client may use.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ClientAddress(IpAddr);
-
-impl ClientAddress {
-    pub fn new(address: IpAddr) -> Self {
-        match address.to_canonical() {
-            address @ IpAddr::V4(_) => Self(address),
-            IpAddr::V6(address) => {
-                let [a, b, c, d, ..] = address.segments();
-                Self(IpAddr::V6(Ipv6Addr::new(a, b, c, d, 0, 0, 0, 0)))
-            }
-        }
     }
 }
 
@@ -108,7 +115,7 @@ mod tests {
                 headers.append("cf-connecting-ip", HeaderValue::from_static(value));
             }
             let address = edge.address(peer, &RequestHead::new(headers));
-            address.map(|address| address.0.to_string())
+            address.map(|address| address.ip().to_string())
         });
 
         assert_eq!(
@@ -120,6 +127,35 @@ mod tests {
                 Some("2001:db8:1:2::".to_owned()),
                 None,
                 None,
+                None,
+                None,
+            ]
+        );
+    }
+
+    #[test]
+    fn an_upgrade_is_of_its_querys_last_schema_and_never_of_a_line() {
+        let mut headers = HeaderMap::new();
+        headers.append("sync-schema", HeaderValue::from_static("5"));
+        let queries = [
+            Some("schema=6"),
+            Some("schema=5&schema=%36"),
+            Some("schema=6&schema="),
+            Some("version=6"),
+            None,
+        ];
+
+        let schemas = queries.map(|query| {
+            let head = RequestHead::new(headers.clone()).with_query_schema(query);
+            head.schema().map(str::to_owned)
+        });
+
+        assert_eq!(
+            schemas,
+            [
+                Some("6".to_owned()),
+                Some("6".to_owned()),
+                Some(String::new()),
                 None,
                 None,
             ]

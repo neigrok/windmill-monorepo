@@ -234,7 +234,7 @@ struct RoadmapShare: View {
       // The shell's sign-in stands over the sheet while the room's waits.
       .onAppear { app.roomSheetUp = true }
       .onDisappear { app.roomSheetUp = false }
-      .sheet(isPresented: Binding(get: { app.sheet != nil }, set: { if !$0 { app.cancelAuthentication(); app.sheet = nil } }),
+      .sheet(isPresented: Binding(get: { app.sheet != nil }, set: { if !$0 { app.closeSheet() } }),
              onDismiss: { app.dismissSheet() }) { AccountSheet(model: app) }
   }
 

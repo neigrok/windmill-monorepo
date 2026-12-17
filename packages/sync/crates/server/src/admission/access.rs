@@ -1,57 +1,52 @@
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ScopeKey;
+use sync_core::id::{ScopeKey, ScopePlace};
 
-use crate::access::{Readable, Writable};
+use crate::access::Writable;
 use crate::admission::shape::Intent;
 use crate::admission::working::Working;
 use crate::ports::product::Origin;
 use crate::ports::store::{LockMode, ScopeLocks};
 use crate::refusal::{Refusal, RefusalCode};
 
-// One step's locks on scopes: first the tree of each overlay, guarded against the death that locks a tree before
-// its overlays, then every scope in one ascending pass.
+// A step's scope locks in two ascending passes, trees then the rest, each scope in the strongest mode asked of it.
 #[derive(Debug, Default, PartialEq)]
 pub struct ScopePasses {
-    guards: ScopeLocks,
+    trees: ScopeLocks,
     scopes: ScopeLocks,
 }
 
 impl ScopePasses {
-    // Scopes to write, and others of the caller's whose rows must stay still. An overlay that is only kept has its
-    // tree guarded where the pass after it asks for that tree too.
-    pub fn new(written: &[Writable], kept: &[Writable]) -> Self {
+    // Trees an inverse may kill, held as their death holds them; scopes to write, an overlay's tree guarded; and
+    // others of the caller's whose rows must stay still.
+    pub fn new(dying: &[Writable], written: &[Writable], kept: &[Writable]) -> Self {
+        let kills = dying.iter().map(|tree| (tree, LockMode::Update));
+        let writes = written.iter().map(|scope| (scope, LockMode::NoKeyUpdate));
+        let keeps = kept.iter().map(|scope| (scope, LockMode::Share));
+
+        let mut trees = ScopeLocks::new();
         let mut scopes = ScopeLocks::new();
-        for scope in written {
-            scopes.lock(scope, LockMode::NoKeyUpdate);
+        for (scope, mode) in kills.chain(writes).chain(keeps) {
+            let pass = match scope.scope().place() {
+                ScopePlace::Tree(_) => &mut trees,
+                ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => &mut scopes,
+            };
+            pass.lock(scope, mode);
         }
-        for scope in kept {
-            scopes.lock(scope, LockMode::Share);
-        }
-
-        let mut guards = ScopeLocks::new();
         for tree in written.iter().filter_map(Writable::overlaid_tree) {
-            guards.guard(&tree);
-        }
-        for tree in kept.iter().filter_map(Writable::overlaid_tree) {
-            if scopes.locks().contains_key(tree.tree()) {
-                guards.guard(&tree);
-            }
+            trees.guard(&tree);
         }
 
-        Self { guards, scopes }
+        Self { trees, scopes }
     }
 
     pub fn in_order(&self) -> [&ScopeLocks; 2] {
-        [&self.guards, &self.scopes]
+        [&self.trees, &self.scopes]
     }
 }
 
-// Step 3's judgement of an intent, by what its working set knows: as read before anything is locked, and
-// again as locked. What it clears is all the step may lock: the scope to write, and the argument trees its caller
-// reads. One the caller cannot read is absent, so nothing waits for it.
+// Step 3's judgement, before and after locking: it clears the scope to write and an overlay's tree, nothing else.
 pub struct Clearance {
     scope: Writable,
-    argument_trees: Vec<Readable>,
 }
 
 impl Clearance {
@@ -84,32 +79,24 @@ impl Clearance {
             }
         }
 
-        let trees = intent.argument_trees().iter();
-        let readable = trees.filter_map(|tree| working.scopes().readable(tree));
-        Ok(Self {
-            scope,
-            argument_trees: readable.collect(),
-        })
+        Ok(Self { scope })
     }
 
     pub fn scope(&self) -> &Writable {
         &self.scope
     }
 
-    // Step 3.5: the scope to write, inserted when it is an absent product or overlay, and the argument trees read.
+    // Step 3.5: an overlay's tree guarded, then the scope to write, inserted when it is an absent product or overlay.
     pub fn passes(&self) -> ScopePasses {
-        let mut guards = ScopeLocks::new();
+        let mut trees = ScopeLocks::new();
         if let Some(tree) = self.scope.overlaid_tree() {
-            guards.guard(&tree);
+            trees.guard(&tree);
         }
 
         let mut scopes = ScopeLocks::new();
         scopes.create(&self.scope, LockMode::NoKeyUpdate);
-        for tree in &self.argument_trees {
-            scopes.read(tree);
-        }
 
-        ScopePasses { guards, scopes }
+        ScopePasses { trees, scopes }
     }
 }
 
@@ -168,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn step_three_asks_for_the_scope_its_caller_writes_and_the_argument_trees_it_reads_and_no_other()
+    fn step_three_asks_for_the_scope_its_caller_writes_and_an_overlays_tree_and_never_an_argument_tree()
      {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
@@ -227,11 +214,7 @@ mod tests {
                 asked("self/overlay/b_00000003", &[]),
             ],
             [
-                Ok(vec![
-                    "acct:John Doe/probe NoKeyUpdate created".to_string(),
-                    "tree:b_00000001 Share".to_string(),
-                    "tree:b_00000003 Share".to_string(),
-                ]),
+                Ok(vec!["acct:John Doe/probe NoKeyUpdate created".to_string()]),
                 Ok(vec!["tree:b_00000001 NoKeyUpdate".to_string()]),
                 Ok(vec![
                     "tree:b_00000003 KeyShare".to_string(),

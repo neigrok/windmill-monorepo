@@ -51,7 +51,7 @@ import WindmillPlatform
   @Test func adoptionCanBeDeferredWithoutDiscardingLocalWork() async throws {
     let (_, _, model, _) = try await twoRooms()
     let session = try #require(model.signInSession)
-    model.cancelAuthentication(); model.sheet = nil
+    model.closeSheet()
     #expect(!model.editorReadOnly && !model.gym.accountTransition && model.account == nil)
     model.journal.type("Written while sign-in is deferred"); model.journal.done()
     #expect(model.journal.document.body == "Written while sign-in is deferred" && !model.journal.dirty)
@@ -86,7 +86,7 @@ import WindmillPlatform
     let request = Task { await model.verifyCode() }
     model.authTask = request
     await transport.gate.untilWaiting()
-    model.cancelAuthentication(); model.sheet = nil
+    model.closeSheet()
     #expect(!model.editorReadOnly && model.signInDeferred)
     model.journal.type("Still local after cancel"); model.journal.done()
     await transport.gate.release(); await request.value
@@ -819,6 +819,129 @@ import WindmillPlatform
     #expect(answered.replacing(/@\d+/, with: "@t") == "coach=on@t talk=unasked echoes=off@t pending \(account): coach,echoes")
     #expect(AiServicesModelTests.line(model.aiServices.copy) == answered)
     #expect(AiServicesModelTests.line(relaunched.copy) == answered)
+  }
+
+  // Roadmap on iOS §4: a roadmap's address the system hands the app while the account is changing waits for the change to
+  // end. Then You, standing over the journal, closes, the Roadmap room comes to the front, and the step's page opens on the
+  // roadmap the address names, not on the one the room last showed.
+  @Test func aRoadmapLinkWaitsOutAnAccountChangeThenClosesYouAndOpensItsStepInTheRoadmapRoom() async throws {
+    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    defer { model.gym.stop() }
+    try await model.signIn(server.identity(email: "roadmap-link@example.com"))
+    let runner = try #require(model.runtime).roadmapRunner
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    let reefing = try RoadmapFixture.plantLearnToSail(runner, titled: "Reefing course")
+    let wind = try #require(sail.steps.first { $0.key == "read" }?.id.description)
+    model.preferences.set(reefing.tree.description, forKey: RoadmapModel.lastOpen)
+
+    await model.runtime?.replicas.start()
+    let room = try #require(model.roadmap)
+    room.roomOpened()
+    for _ in 0..<800 where !room.listArrived || room.shown == nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(room.shown?.listed.title == "Reefing course")
+
+    model.switchRoom(.journal)
+    model.openYou()
+    model.accountTransition = true
+    model.open(try #require(URL(string: "https://windmill.works/#/app/\(sail.tree)?step=\(wind)")))
+    #expect(model.selectedRoom == .journal && model.sheet == .you && room.path == [])
+
+    model.accountTransition = false
+    for _ in 0..<100 where model.sheet != nil { await Task.yield() }
+    #expect(model.selectedRoom == .roadmap && model.sheet == nil && !model.welcome)
+    #expect(room.shown?.listed.title == "Learn to sail" && room.path == [.step(wind, by: .link)])
+  }
+
+  // A URL the system hands the app opens the door it names: the workout by the app's own scheme, the Roadmap room by an
+  // address on the site. Any other host of the app's own scheme opens nothing and is told, the host never sent. The phone
+  // signed out pulls nothing, so the room follows an address in the person's own form at once: one it does not hold raises
+  // a cover.
+  @Test func aURLOpensTheWorkoutByTheAppsSchemeTheRoadmapRoomByTheSiteAndNothingByAnotherHost() async throws {
+    let server = JournalModelTransport(), telemetry = TelemetryRecorder()
+    let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
+    defer { model.gym.stop() }
+    let roadmap = try #require(model.roadmap)
+    let links = try #require(roadmap.links)
+    model.switchRoom(.journal)
+
+    model.open(try #require(URL(string: "windmill://elsewhere")))
+    #expect(model.selectedRoom == .journal)
+
+    model.open(try #require(URL(string: "windmill://workout")))
+    #expect(model.selectedRoom == .gym)
+
+    model.open(try #require(URL(string: "https://windmill.works/#/app/t_00000000000000aa")))
+    for _ in 0..<300 where links.pending != nil {
+      try await Task.sleep(for: .milliseconds(10))
+      roadmap.observe()
+    }
+    #expect(model.selectedRoom == .roadmap && model.pendingDoor == nil)
+    #expect(links.pending == nil && links.pullWait == nil && links.cover?.address == RoadmapAddress(tree: "t_00000000000000aa", step: nil))
+    #expect(telemetry.entries.withLock { $0.filter { $0.name == "app_url_refused" }.map(\.properties) } == [[:]])
+  }
+
+  // A roadmap's link that comes while a sign-in's arrival (02c) stands on screen waits for the arrival to open its room,
+  // and is followed then. A door that comes meanwhile takes its place: a quick action opens at once, as it always has,
+  // and the link it overtook is told so and never followed.
+  @Test func aLinkWaitsOutASignInsArrivalAndALaterDoorTakesItsPlace() async throws {
+    let server = JournalModelTransport(), telemetry = TelemetryRecorder()
+    let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
+    defer { model.gym.stop() }
+    let roadmap = try #require(model.roadmap)
+    let links = try #require(roadmap.links)
+    let link = try #require(URL(string: "https://windmill.works/t/t_00000000000000aa"))
+    model.switchRoom(.gym)
+
+    model.restore = SignInRestore(method: "email", holdings: ["journal": .init(count: 1, lastWrittenAt: 1)], at: Date())
+    model.open(link)
+    #expect(model.pendingDoor == .roadmapLink(link) && model.selectedRoom == .gym)
+
+    model.restore?.opened = true
+    for _ in 0..<300 where model.pendingDoor != nil || links.pending != nil {
+      try await Task.sleep(for: .milliseconds(10))
+      roadmap.observe()
+    }
+    #expect(model.pendingDoor == nil && model.selectedRoom == .roadmap && links.cover != nil)
+
+    model.switchRoom(.gym)
+    model.restore = SignInRestore(method: "email", holdings: ["journal": .init(count: 1, lastWrittenAt: 1)], at: Date())
+    model.open(link)
+    model.open(.quickAction(.write))
+    #expect(model.pendingDoor == nil && model.selectedRoom == .journal)
+
+    model.restore?.opened = true
+    for _ in 0..<20 { await Task.yield() }
+    #expect(model.selectedRoom == .journal)
+    #expect(telemetry.entries.withLock { $0.filter { $0.name == "quick_action" }.map(\.properties) } == [["item": "write"]])
+    #expect(telemetry.entries.withLock { $0.filter { $0.name == "roadmap_link_opened" }.map(\.properties) } == [
+      ["address": "share", "target": "roadmap", "mine": "false"],
+      ["address": "share", "target": "roadmap", "outcome": "overtaken"],
+    ])
+  }
+
+  // A door onto another room overtakes a link the Roadmap room still holds, waiting for the room's first read: the link is
+  // told so, and once the room has read, it is never followed.
+  @Test func aQuickActionOvertakesALinkTheRoadmapRoomHoldsAndItNeverLands() async throws {
+    let server = JournalModelTransport(), telemetry = TelemetryRecorder()
+    let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
+    defer { model.gym.stop() }
+    let roadmap = try #require(model.roadmap)
+    let links = try #require(roadmap.links)
+
+    model.open(try #require(URL(string: "https://windmill.works/t/t_00000000000000aa")))
+    #expect(model.selectedRoom == .roadmap && links.pending != nil)
+
+    model.open(.quickAction(.write))
+    #expect(model.selectedRoom == .journal && links.pending == nil)
+
+    for _ in 0..<50 {
+      try await Task.sleep(for: .milliseconds(10))
+      roadmap.observe()
+    }
+    #expect(links.cover == nil)
+    #expect(telemetry.entries.withLock { $0.filter { $0.name == "roadmap_link_opened" }.map(\.properties) } == [
+      ["address": "share", "target": "roadmap", "outcome": "overtaken"],
+    ])
   }
 
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {

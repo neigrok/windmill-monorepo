@@ -1,8 +1,10 @@
 pub mod access;
 pub mod actions;
 pub mod admission;
+pub mod client;
 pub mod engine;
 pub mod envelope;
+pub mod erasure;
 pub mod errors;
 pub mod live;
 pub mod pages;

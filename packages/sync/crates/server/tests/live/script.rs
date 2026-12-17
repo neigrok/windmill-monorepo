@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
@@ -11,6 +12,7 @@ use sync_core::seq::Seq;
 use sync_memory::clock::MemoryClock;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
+use sync_server::client::ClientAddress;
 use sync_server::envelope::Received;
 use sync_server::live::hub::{LiveHub, LiveLimits};
 use sync_server::live::inbox::Inbox;
@@ -566,8 +568,9 @@ impl Script {
             let lines: Vec<(&str, &[u8])> =
                 headers.iter().map(|(name, value)| (*name, value.as_slice())).collect();
             let received = Received::new(Some("1000"), &lines, &[]);
+            let nearby = ClientAddress::new(Ipv4Addr::new(192, 0, 2, 10).into());
             let open = OpenLive::new(&*store, &*credentials, &hub);
-            open.run(&received, EpochMs::ZERO).await.unwrap()
+            open.run(&received, nearby, EpochMs::ZERO).await.unwrap()
         });
 
         let opening = Opening {
@@ -614,10 +617,16 @@ impl Script {
         let (mut upgrade, mut opening) = self.clients.get_mut(&id).unwrap().upgrade.take().unwrap();
         let finished = upgrade.step();
 
-        // The first step only reaches the first lookup; each one after it answers the one before.
+        // The first step only reaches the first lookup; each one after it answers the one before. An account's
+        // upgrade then reads whether the account is erased: two steps more, its snapshot opened and closed.
         let sent = opening.sessions.len();
+        let mark_read = match self.clients[&id].account {
+            Some(_) => 2,
+            None => 0,
+        };
         let live = match opening.lookups {
             0 => true,
+            lookup if lookup > 2 * sent => true,
             lookup => self.live_sessions.contains_key(&opening.sessions[(lookup - 1) % sent]),
         };
         let mut refused = !live;
@@ -633,7 +642,7 @@ impl Script {
             return;
         }
 
-        let opened = opening.lookups == 2 * sent;
+        let opened = opening.lookups == 2 * sent + mark_read;
         opening.lookups += 1;
         let client = self.clients.get_mut(&id).unwrap();
         match finished {

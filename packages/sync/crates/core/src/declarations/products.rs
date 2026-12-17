@@ -100,14 +100,6 @@ impl ProductDecl {
         &self.name
     }
 
-    pub fn surfaces(&self) -> &[Surface] {
-        &self.surfaces
-    }
-
-    pub fn device(&self) -> &[DeviceRow] {
-        &self.device
-    }
-
     pub fn codes(&self) -> &[Box<str>] {
         &self.codes
     }
@@ -136,20 +128,8 @@ impl DeviceRow {
         })
     }
 
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
     pub fn key_pattern(&self) -> &Pattern {
         &self.key_pattern
-    }
-
-    pub fn local_only(&self) -> bool {
-        self.local_only
-    }
-
-    pub fn value(&self) -> Option<&Domain> {
-        self.value.as_ref()
     }
 }
 

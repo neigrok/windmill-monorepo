@@ -536,7 +536,12 @@ final class RoadmapModel {
   // Paste Steps' sheet stands open on the steps it read back.
   var pasting: PastedSteps?
   // The draft the step form stands open on, New Step's or Edit's.
-  var draft: StepDraft?
+  var draft: StepDraft? {
+    didSet {
+      // The words went, saved or let go: a link that waited on them is followed.
+      if draft == nil, oldValue != nil { root.links?.followPending(in: root) }
+    }
+  }
   // The draft the note's screen stands open on.
   private(set) var note: StepNoteDraft?
   // The Guide sheet stands open over the open roadmap, reading its guide or writing a draft of it.
@@ -572,8 +577,30 @@ final class RoadmapModel {
   @ObservationIgnored var seat: ActiveBinding?
   // Each listed roadmap's tree scope as the domain last read it, which a change of marks alone reads the roadmap over.
   @ObservationIgnored var treeScopes = TreeScopes()
-  // A roadmap the room made, or brought back by Undo, which it opens once the list holds it.
-  @ObservationIgnored var arriving: String?
+  // A roadmap the room opens once its list holds it, and what landing on it does: one the room made or Undo brought back,
+  // which opens; a fork's copy, which opens with the band and closes the cover that forked it; and the person's own
+  // roadmap a link named, at the root it stands in, which opens on the step the link names (Roadmap on iOS §4).
+  enum Arrival {
+    case made(String)
+    case forked(String)
+    case link(RoadmapLinks.OwnLink)
+
+    var tree: String {
+      switch self {
+      case .made(let tree), .forked(let tree): tree
+      case .link(let link): link.root
+      }
+    }
+  }
+
+  // What a sheet or a cover the room raises over its screens is, by the room on the stack that raised it.
+  enum Raised {
+    case newRoadmap, share, setAside, cover, coach, review
+    case paste(RoadmapModel), stepForm(RoadmapModel), kinds(RoadmapModel), guide(RoadmapModel), exporter(RoadmapModel)
+  }
+
+  // The roadmap the room waits for its list to hold, the one it opens next.
+  @ObservationIgnored private(set) var arrival: Arrival?
   // The open roadmap's Activity, and each step's History, by the step, as the domain read them from the phone's copy:
   // read once for each read of the copy, however often the screens that show them are drawn.
   @ObservationIgnored var activities: [String?: ActivityRead] = [:]
@@ -692,11 +719,73 @@ final class RoadmapModel {
     !away && (inSheet || !root.raisesSheet)
   }
 
-  // The room raises a sheet or a cover over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, Coach's
-  // conversation or review, and of any room on the stack Paste Steps, the step form, Kinds, the Guide or the system's exporter.
-  var raisesSheet: Bool {
-    newRoadmap != nil || share != nil || landed.listOpen || links?.cover != nil || coach.map { $0.sheet || $0.reviewing != nil } == true
-      || rooms.contains { $0.pasting != nil || $0.draft != nil || $0.kinds != nil || $0.guide != nil || $0.exporting != nil }
+  // What the room raises over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, Coach's conversation
+  // or review, and of any room on the stack Paste Steps, the step form, Kinds, the Guide or the system's exporter.
+  var raised: [Raised] {
+    var raised: [Raised] = []
+    if newRoadmap != nil { raised.append(.newRoadmap) }
+    if share != nil { raised.append(.share) }
+    if landed.listOpen { raised.append(.setAside) }
+    if links?.cover != nil { raised.append(.cover) }
+    if coach?.sheet == true { raised.append(.coach) }
+    if coach?.reviewing != nil { raised.append(.review) }
+    for room in rooms {
+      if room.pasting != nil { raised.append(.paste(room)) }
+      if room.draft != nil { raised.append(.stepForm(room)) }
+      if room.kinds != nil { raised.append(.kinds(room)) }
+      if room.guide != nil { raised.append(.guide(room)) }
+      if room.exporting != nil { raised.append(.exporter(room)) }
+    }
+    return raised
+  }
+
+  var raisesSheet: Bool { !raised.isEmpty }
+
+  // A sheet the room raised holds the person's words: the step form's changes, or the Guide's.
+  var holdsWords: Bool {
+    raised.contains { sheet in
+      switch sheet {
+      case .stepForm(let room): room.draft?.isChanged == true
+      case .guide(let room): room.guide?.draft?.changed == true
+      case .newRoadmap, .share, .setAside, .cover, .coach, .review, .paste, .kinds, .exporter: false
+      }
+    }
+  }
+
+  // A link followed (Roadmap on iOS §4): what the room raised goes as its own Cancel or Close sends it away, a delete
+  // question with it, so the step form or the Guide holding the person's words asks before it lets them go and stays
+  // until they answer. The cover is the link's to close or keep.
+  func sendSheetsAway() {
+    for room in rooms { room.answer(delete: false) }
+    for sheet in raised {
+      switch sheet {
+      case .newRoadmap: newRoadmap?.cancel()
+      case .share: share = nil
+      case .setAside: landed.listOpen = false
+      case .cover: break
+      case .coach: coach?.sheet = false
+      case .review: coach?.closeReview()
+      case .paste(let room): room.pasting?.cancel()
+      case .stepForm(let room): room.draft?.cancel()
+      case .kinds(let room): room.closeKinds()
+      case .guide(let room) where room.guide?.draft?.changed == true: room.guide?.cancel()
+      case .guide(let room): room.closeGuide()
+      case .exporter(let room): room.exported(nil)
+      }
+    }
+  }
+
+  // The room opens `next` once its list holds it, in place of the roadmap it waited for.
+  func expect(_ next: Arrival) {
+    overtakeArrival()
+    arrival = next
+  }
+
+  // Another door took the room before the roadmap it waited for opened: that roadmap opens no more, and a link's is told
+  // overtaken.
+  func overtakeArrival() {
+    if case .link(let link) = arrival { link.tell(.overtaken, in: telemetry) }
+    arrival = nil
   }
 
   // The bar's subtitle: the roadmap's progress, and Offline joined to it while Windmill cannot be reached (10.1), the
@@ -737,10 +826,10 @@ final class RoadmapModel {
     root.goOnBringing()
     links?.followPending(in: self)
     // Whether Windmill can be reached is read too: a reader's cover says it needs a connection, and a link waiting for the
-    // person's list is followed once the list cannot come, as soon as it cannot be reached.
+    // person's list is followed once the list cannot come, as soon as the engine pulls no more.
     withObservationTracking {
       for view in views.values { _ = view.state }
-      if case .owner(let links) = role { _ = (sync.notices(), sync.binding(), links?.sources.online()) }
+      if case .owner(let links) = role { _ = (sync.notices(), sync.binding(), links?.sources.pulls()) }
       if case .reader(let shared) = role { _ = shared.sources.online() }
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
@@ -789,9 +878,11 @@ final class RoadmapModel {
     for gone in listed where !roadmaps.contains(where: { $0.id.utf8.elementsEqual(gone.id.utf8) }) {
       if let written = write(ClearLanding(tree: ID(RecordID(gone.id))), as: "clearLanding").committed { forget(written.receipt.gestureId) }
     }
-    if let arrived = arriving, roadmaps.contains(where: { $0.id.utf8.elementsEqual(arrived.utf8) }) {
-      phone.set(arrived, forKey: Self.lastOpen)
-      arriving = nil
+    if let arrival, roadmaps.contains(where: { $0.id.utf8.elementsEqual(arrival.tree.utf8) }) {
+      phone.set(arrival.tree, forKey: Self.lastOpen)
+    } else if case .link(let link) = arrival {
+      self.arrival = nil
+      link.tell(.unknownRoadmap, in: telemetry)
     }
     // The room opens the roadmap last open, else the most recent.
     let last = phone.string(forKey: Self.lastOpen) ?? ""
@@ -806,9 +897,29 @@ final class RoadmapModel {
     }
     if !listed.id.utf8.elementsEqual(last.utf8) { phone.set(listed.id, forKey: Self.lastOpen) }
     present(open, in: (phone.dictionary(forKey: Self.lastLens)?[listed.id] as? String).flatMap { Lens(rawValue: $0) } ?? .board)
-    if links?.arrived(listed.id) == true {
+    guard let arrival, arrival.tree.utf8.elementsEqual(listed.id.utf8) else { return }
+
+    self.arrival = nil
+    land(arrival, on: open)
+  }
+
+  // The roadmap the room waited for is the one it shows: a fork's copy opens with the band and closes the cover that
+  // forked it, and a link to the person's own roadmap pushes the page of the step it names where the roadmap holds that
+  // step, its Board staying where it holds none or the link named a subtree's.
+  func land(_ arrival: Arrival, on open: OpenRoadmap) {
+    switch arrival {
+    case .made:
+      return
+    case .forked:
+      links?.cover?.close(.forked)
       path = []
       show(Band(forked: open.board.overall.total))
+    case .link(let link):
+      guard let step = link.address.step, link.address.tree.utf8.elementsEqual(link.root.utf8) else { return link.tell(.ok, in: telemetry) }
+      guard let row = open.step(step) else { return link.tell(.unknownStep, in: telemetry) }
+
+      link.tell(.ok, in: telemetry)
+      path = [.step(row.id, by: .link)]
     }
   }
 
@@ -1139,10 +1250,10 @@ final class RoadmapModel {
   // returns to the view it shows.
   func open(_ roadmap: String, from place: Place) {
     path = []
-    if case .open(let shown) = phase, shown.listed.id.utf8.elementsEqual(roadmap.utf8) { return }
     guard roadmaps.contains(where: { $0.id.utf8.elementsEqual(roadmap.utf8) }) else { return }
-    arriving = nil
-    links?.forkArriving = nil
+    overtakeArrival()
+    if case .open(let shown) = phase, shown.listed.id.utf8.elementsEqual(roadmap.utf8) { return }
+
     phone.set(roadmap, forKey: Self.lastOpen)
     telemetry.event("roadmap_sheet", properties: ["step": "switch", "door": place.rawValue])
     observe()
@@ -1268,7 +1379,7 @@ final class RoadmapModel {
         telemetry.event("roadmap_board_workspace", properties: ["action": "undo", "act": act, "outcome": taken ? "ok" : "unavailable"])
       case .roadmapDelete(let reopens):
         telemetry.event("roadmap_deletion", properties: ["step": "undo", "outcome": taken ? "cancelled" : "released"])
-        if taken, let reopens { arriving = reopens }
+        if taken, let reopens { expect(.made(reopens)) }
       // Roadmap Coach §13 names no event of a conversation's delete or its Undo; an Apply's Undo is told above.
       case .conversation, .proposal: break
       }

@@ -105,10 +105,10 @@ Json::Value GymDoor::execute(const UserId& user, const Builder& builder, const s
   const bool posted = impl_->workers.post([&, answer, observation] {
     WriteContext workerContext(*observation);
     try {
-      const auto build = [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
+      const auto build = [&](sync::LockedBuild& run) -> std::optional<Json::Value> {
         std::optional<Json::Value> built;
         try {
-          built = builder(txn);
+          built = builder(run);
         } catch (const InvalidTraining&) {
           throw sync::ServerBuildAborted{std::current_exception(), "invalid"};
         } catch (const GymUnavailable& refused) {
@@ -121,8 +121,8 @@ Json::Value GymDoor::execute(const UserId& user, const Builder& builder, const s
           if (def.identity != sync::Identity::minted && def.identity != sync::Identity::derived) continue;
           if (d.isMember("life") && d["life"][0] == "alive") continue;
           const sync::RecordId id(d["id"]);
-          auto rows = impl_->catalog->store(def.name).rows(txn, scope, {id}, sync::RowLock::update);
-          if (rows.empty()) rows = impl_->store.spentIn(txn, scope, def, {id});
+          auto rows = impl_->catalog->store(def.name).rows(run.txn(), scope, {id}, sync::RowLock::update);
+          if (rows.empty()) rows = impl_->store.spentIn(run.txn(), scope, def, {id});
           const auto row = rows.find(id.key());
           if (row != rows.end() && row->second.lattice.born) d["born"] = toString(*row->second.lattice.born);
         }
@@ -159,7 +159,7 @@ Json::Value GymDoor::execute(const UserId& user, const Builder& builder, const s
 }
 
 Json::Value GymDoor::command(const UserId& user, const std::string& name, const Json::Value& args) {
-  return execute(user, [&](sync::SyncTxn&) { return std::optional<Json::Value>(intent(name, args)); });
+  return execute(user, [&](sync::LockedBuild&) { return std::optional<Json::Value>(intent(name, args)); });
 }
 
 void GymDoor::closeStale(const UserId& user) {

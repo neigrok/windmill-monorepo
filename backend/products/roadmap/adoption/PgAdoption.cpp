@@ -292,7 +292,7 @@ Written PgAdoption::write(const OwnerPlan& owner) {
   const auto created = [&](const std::string& roadmap, const ScopePlan& scope) {
     if (!store_.insertScope(*txn, scope.key, scope.owner, scope.governedBy)) throw AdoptionFailure("scopeAlreadyThere", roadmap, true);
     if (scope.deadAt) {
-      store_.killTree(*txn, scope.key, *scope.deadAt);
+      store_.killTrees(*txn, {scope.key}, *scope.deadAt);
       return;
     }
     std::map<std::string, std::vector<sync::RowWrite>> byType;

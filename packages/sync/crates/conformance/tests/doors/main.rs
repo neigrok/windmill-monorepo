@@ -3,6 +3,7 @@
 #[path = "../support/database.rs"]
 mod database;
 mod envelope;
+mod live;
 mod pools;
 mod receipts;
 mod transcripts;
@@ -11,7 +12,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use axum::http::{Method, Request};
+use axum::http::{HeaderName, HeaderValue, Method, Request};
 use axum::{Extension, Router};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
@@ -25,6 +26,8 @@ use sync_http::actions::{Actions, EngineActions};
 use sync_http::connections::Connections;
 use sync_http::doors::Doors;
 use sync_http::head::{AddressSource, Peer};
+use sync_http::live::handshake::Origins;
+use sync_http::live::sockets::LiveSockets;
 use sync_http::routes::router;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::credentials::MemoryCredentials;
@@ -41,12 +44,15 @@ use sync_probe::rules::ProbeRules;
 use sync_probe::tables::ProbeTables;
 use sync_server::admission::gates::Gates;
 use sync_server::engine::{Engine, EngineClock};
+use sync_server::live::hub::LiveHub;
 use sync_server::ports::store::{Epoch, Store};
 use sync_server::runtimes::TokioRuntime;
 use sync_server::threads::EngineThreads;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
 
 type ProbeEngine<S> = Engine<
@@ -93,7 +99,8 @@ fn probe_in_memory(credentials: MemoryCredentials) -> impl Actions {
 
     let engine = probe_engine(store, binding, EpochMs::ZERO);
     let session_replicas = MemorySessionReplicas::new();
-    EngineActions::new(reads, engine, Arc::new(credentials), session_replicas).unwrap()
+    let hub = Arc::new(LiveHub::new(Arc::new(MemoryClock::new(EpochMs::ZERO))));
+    EngineActions::new(reads, engine, Arc::new(credentials), session_replicas, hub).unwrap()
 }
 
 // A request as its client writes it, but for what the version of HTTP it goes over adds.
@@ -194,6 +201,7 @@ impl Served {
             Arc::clone(engine),
             ByteCount::new(100_000_000),
             AddressSource::Peer,
+            Origins::new(&[]),
             Epoch::new(epoch),
         ))
     }
@@ -212,7 +220,9 @@ impl Served {
     async fn http2(actions: impl Actions, epoch: &str) -> Self {
         let engine = Arc::new(EngineThreads::new(NonZeroUsize::MIN).unwrap());
         let peer = Peer::new(Ipv4Addr::LOCALHOST.into());
+        let sockets = Arc::new(LiveSockets::new());
         let router = Self::doors(actions, epoch, &engine).layer(Extension(peer));
+        let router = router.layer(Extension(sockets));
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -235,6 +245,20 @@ impl Served {
         let end = bytes.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
         let status = str::from_utf8(&bytes[9..12]).unwrap().parse().unwrap();
         Answered::new(status, &bytes[end + 4..])
+    }
+
+    // A live socket upgraded from HTTP/1.1, with these lines in its upgrade.
+    async fn open_live(&self, lines: &[(&str, &[u8])]) -> WebSocketStream<TcpStream> {
+        let stream = TcpStream::connect(self.address).await.unwrap();
+        let url = format!("ws://{}/v1/sync/live?schema=6", self.address);
+        let mut request = url.into_client_request().unwrap();
+        for &(name, value) in lines {
+            let name = HeaderName::from_bytes(name.as_bytes()).unwrap();
+            request.headers_mut().insert(name, HeaderValue::from_bytes(value).unwrap());
+        }
+
+        let (socket, _switched) = tokio_tungstenite::client_async(request, stream).await.unwrap();
+        socket
     }
 
     // None where HTTP/2 has no way to say the request: a field name or value it does not allow.

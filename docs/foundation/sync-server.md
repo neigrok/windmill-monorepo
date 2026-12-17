@@ -88,7 +88,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry and compositions, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js` |
 | `sync_server` | admission, push, pull, hello, server-origin calls, engine commands, the live hub, maintenance, the engine runtime, the ports and the product binding | `sync_core`, `tokio`, `tracing` |
 | `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator, the import, and the store's tools and their binaries | `sync_server`, `sync_core`, `sqlx`, `tokio` (the binaries' runtime) |
-| `sync_http` | the doors `/v1/sync/hello`, `push` and `pull`, what their requests may hold, the connections they come over and the stop; the `live` socket is to come | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `tokio`, `tokio-util`, `tracing` |
+| `sync_http` | the doors `/v1/sync/hello`, `push`, `pull` and `live`, what their requests may hold, the connections they come over, the live sockets upgraded from them and the stop | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `form_urlencoded`, `futures-util`, `tokio`, `tokio-tungstenite`, `tokio-util`, `tracing` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
 | `sync_conformance` | the corpus runner, the differential driver against the JS reference and the statement-budget harness (test-only) | every crate above, `sqlx`, `tokio` |
@@ -106,7 +106,7 @@ packages/sync/
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
     server/src/      engine.rs envelope.rs access.rs pages.rs push.rs retention.rs refusal.rs threads.rs
-                     errors.rs
+                     client.rs errors.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
                                   before_pull.rs
                      admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
@@ -127,7 +127,8 @@ packages/sync/
                       0005_proven_texts.sql 0006_retention.sql 0007_proven_texts_and_visibility.sql)
     http/src/        doors.rs actions.rs head.rs exchange.rs allowance.rs answer.rs line.rs
                      connections.rs deadline.rs written.rs errors.rs
-                     routes/      hello.rs push.rs pull.rs
+                     routes/      hello.rs push.rs pull.rs live.rs
+                     live/        handshake.rs socket.rs sockets.rs
     memory/src/      store.rs tables.rs state.rs gates.rs clock.rs publisher.rs credentials.rs
                      session_replicas.rs errors.rs
     probe/src/       binding.rs tables.rs memory.rs postgres.rs rules.rs elsewhere.rs projection.rs fields.rs
@@ -155,7 +156,9 @@ packages/sync/
   different orders, and each has its own named function and its own test.
 - Numbers serialize the ECMAScript way (`ryu-js`), so a stored row, its hash and every implementation
   agree on every byte.
-- The encoder writes into one caller-owned `String` and builds no intermediate strings.
+- The encoder writes into one caller-owned `String` and builds no intermediate strings. A `Canonical`
+  gives its `String` up whole (`into_string`) to a writer that takes it, such as a live socket's, so no text
+  is copied on its way out.
 
 ### §4.2 Stamps, ids and the registry
 
@@ -212,6 +215,10 @@ create table sync.meta (
 create table sync.accounts (
   id   text collate "C" primary key,              -- the platform's account id
   name text not null                              -- what a tree page's header shows (engine.md §6.7 step 6)
+);
+
+create table sync.erased_accounts (                -- migration 0008: kept for good, §9.4
+  mark bytea primary key check (octet_length(mark) = 32)  -- sha256 of an erased account's id
 );
 
 create table sync.scopes (
@@ -387,6 +394,11 @@ create index requests_started on sync.requests (started_at, account, request_id)
   select account, request_id from sync.requests
    where result_hash <> sha256(convert_to(result, 'UTF8')) or parts_hash <> sha256(convert_to(parts, 'UTF8'));
   ```
+- **An erased account is a mark.** `sync.erased_accounts` keeps the SHA-256 of each erased account's id,
+  for good: the one thing kept of the account, and it names nobody (§9.4). Every write of an account
+  reads it through `sync.refuse_erased(mark)`, a `stable` function that raises `SYE01`, in its BEGIN's
+  last statement (§6.1). `scopes_owned (owner, key)` and `replicas_owned (account, id)` find an account's
+  scopes and replicas for its erasure, and `requests`' primary key its requests.
 - **No `jsonb` for answers.** A result, a request's result and parts, and a revision's archive are
   canonical JSON in `text`, and a revision's text is its UTF-8 in `bytea`. `jsonb` and `text` refuse
   U+0000, which a string may hold (engine.md §2.4), and `jsonb` would not keep the canonical bytes a
@@ -449,10 +461,25 @@ pub trait Store: Send + Sync + 'static {
     type Read: ReadTransaction;
 
     fn registry(&self) -> &Arc<Registry>;                                            // what it reads rows under
-    fn write(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send;
+    fn write(&self, account: &AccountId) -> impl Future<Output = Result<Self::Write, OpenError>> + Send;
+    fn maintain(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send;
     fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send;   // REPEATABLE READ
 }
 ```
+
+- **Every write is an account's, or maintenance.** `write(account)` opens the transaction of a push, a
+  call, a `beforePull` command or a rename, as `account`; it answers `OpenError::Erased` once the account
+  is erased, and nothing else of it is written (§9.4). `maintain()` opens one of no account's: a sweep, an
+  erasure, an import, a test's seed. In PostgreSQL both BEGIN in one query, written in one place
+  (`postgres/src/store.rs`): read committed, `lock_timeout`, `statement_timeout`, the shared claim (§9.2),
+  then for a write the account's key shared, `pg_advisory_xact_lock_shared(k)`, `k` the mark's first eight
+  bytes, and last `select sync.refuse_erased(mark)`. The mark is read by a statement of its own: a read
+  committed statement takes its snapshot as it starts, so one that waited for the erasure's key within
+  the lock's statement would not see the mark the erasure committed meanwhile. A maintenance's statements,
+  and each silence between two, may take `SWEEP_TIMEOUT`. sqlx counts a transaction as begun once its
+  BEGIN is sent and queues a ROLLBACK when the query fails, so a refused write's connection goes back to the
+  pool holding nothing. The memory store refuses a write on a snapshot that holds the mark, and one begun
+  before it loses at its commit to the erasure that committed first.
 
 - **One load of one registry.** A record carries the declaration it was read under, and one of another
   load joins nothing (§4.3). So `Engine::new` takes a store and a binding over one `Arc<Registry>`, and
@@ -468,9 +495,18 @@ pub trait Store: Send + Sync + 'static {
 - **Write transaction.** It exposes one repository per table: meta, scopes, rows, revisions,
   replicas, results and requests. Each repository reads and locks only its own table, every call
   takes every key at once, as `= any($1)` or `unnest`, and every query is a verb: `find`,
-  `find_children`, `find_holders`, `find_max_serials`, `lock`. Admission writes no account, so a write
-  transaction has no accounts repository: accounts are the platform's (§9.4), and a read transaction
-  reads them for a page's header.
+  `find_children`, `find_holders`, `find_max_serials`, `lock`. Accounts are the platform's (§9.4): a
+  batch carries `put_account`, and `erase_account`, which deletes the account's row and keeps its erasure
+  (`Batch::erasures`), and the accounts repository only `lock(account)`, the account's key taken whole for
+  its erasure. A store keeps the erasures as marks in a table and a repository of their own
+  (`sync.erased_accounts`, `PgErasedAccounts`; `ErasedAccountTable` in memory). A read transaction reads
+  the accounts for a page's header, and `is_erased(account)` for an upgrade.
+  - **An account's own.** `scopes.find_owned(owner)` finds every scope the account owns in key order;
+    `replicas.lock_owned(account)` and `requests.lock_owned(account)` lock its replicas and its requests
+    in the sweep's key order; `scopes.lock_with_overlays(scope)` locks one scope and, for a tree, then
+    every overlay of it in key order, dead ones too, in a statement after the tree's, so none is created
+    of a tree held so. A batch's `purge(PurgedScope)` carries how a purge ends: `PurgeEnd::Stays`, the
+    head kept as purged (§9.3), or `PurgeEnd::Goes`, the head deleted after its rows.
   - **Global ids.** `rows.find_holders(&[RecordKey])` finds global ids of every type in any scope
     through `rows_global`, in one statement. `rows.lock_ids(&[RecordKey])` takes transaction advisory
     locks on them in ascending order of their lock keys. Admission takes them for the ids its scope's
@@ -545,13 +581,17 @@ pub trait Store: Send + Sync + 'static {
     `peer_serials()`, `visible()` and `parent()` from each. A read decodes
     nothing for either: `StoredRow::loaded` takes the stored columns as they are and returns the
     row, infallibly, and `RowState::Present` holds the hash, `rc` and `ru` alone.
-  - **Purge.** `Batch::purge(PurgedHead)` is the one way a scope loses its rows, and only a dead scope's
-    head makes a `PurgedHead` (`ScopeHead::purged`), so a purge of an alive one does not compile:
-    the batch deletes its revisions, its serials and its rows, spent ids included, and stores its head as
-    `ScopeState::Purged`, with no counters and digest 0. Its caller holds the scope in `LockMode::Update`
-    (engine.md G2) and calls `Projection::scopes_purged` in the same transaction.
-  - **Retention** (§9.3). `claim_sweep(timeout)` makes the transaction the store's one sweeper until it
-    ends, or answers false at once. `replicas.find_seen_before`, `requests.find_started_before` and
+  - **Purge.** `Batch::purge(PurgedScope)` is the one way a scope loses its rows: one type with two ends.
+    The batch deletes its revisions, its serials and its rows, spent ids included, then as
+    `PurgeEnd::Stays` stores its head as `ScopeState::Purged`, with no counters and digest 0, or as
+    `PurgeEnd::Goes` deletes the head. Only a dead scope's head makes one that stays
+    (`ScopeHead::purged`), and only an erasure one that goes (`ScopeHead::erased`, which takes the
+    `ClosedAccount` only act 1's `Erasure::close` makes, none for an alive tree,
+    whose readers must hear it die first), so a sweep's purge of an alive scope does not compile. Its
+    caller holds the scope in `LockMode::Update` (engine.md G2) and calls `Projection::scopes_purged` in
+    the same transaction.
+  - **Retention** (§9.3). `claim_sweep()` makes the transaction the store's one sweeper until it ends, or
+    answers false at once; the sweep's bounds are its maintenance transaction's. `replicas.find_seen_before`, `requests.find_started_before` and
     `scopes.find_dead_before` each answer at most `limit` keys from before a time and after a key, the
     oldest first and each `Dated` by its time, and lock none. `replicas.lock_all` and
     `requests.lock_started` then read what is still there under its locks, as `scopes.lock` does.
@@ -589,8 +629,9 @@ pub trait Store: Send + Sync + 'static {
 ### §6.2 Clock, ids and publication
 
 - `Clock` gives wall time in milliseconds. The engine owns the one `Hlc` of its process (R-10).
-  Every scope keeps `clock_ms`, the greatest ms of a server stamp it stores, which apply raises with
-  each stamp it writes there. `ScopeHead::with_server_stamp` takes a `ServerStamp`, which only a
+  A refused admission's ticks stay in it, as engine.md §10.3 allows: no transaction holds it, so no
+  rollback takes them back. Every scope keeps `clock_ms`, the greatest ms of a server stamp it stores,
+  which apply raises with each stamp it writes there. `ScopeHead::with_server_stamp` takes a `ServerStamp`, which only a
   stamp of the server's own actor builds, so no replica's stamp raises the floor. At startup the engine reads the `ClockFloor`, `max(clock_ms)` over
   `sync.scopes`, and seeds its `Hlc` at `(max + 1, 0)`, so a restart never stamps at or below a
   stored stamp, whatever the wall clock says.
@@ -731,8 +772,11 @@ pub trait Projection<T>: Send + Sync {
 - **Projections.** `project` is pure and turns `Committed`, the admission's origin, gesture, server
   time, changes and created scopes, into the product's writes. `write` puts them through the
   product's storage in the admitting transaction, so the statement budget counts them. `scopes_purged`
-  deletes what the product keeps of scopes whose rows are purged, in the purging transaction (§9.3). The
-  hook for an erased account comes with §9.4.
+  deletes what the product keeps of scopes whose rows are purged, in the purging transaction (§9.3), and
+  an erasure's (§9.4). `account_erased(account, storage)` deletes what the product keeps by the account
+  alone, in the erasure's first transaction, at each call: it is idempotent. A listing of the account's
+  trees goes there, so no listing shows one once the account is closed; the probe deletes what its tables
+  keep of every scope whose key names the account, its boards among them.
 - **Product codes.** A product's refusal carries a `ProductCode`, checked against the codes its
   registry declares when it is made.
 - **Text revisions.** The binding names each text field's revision policy, Appendix A's G6, and the
@@ -777,10 +821,10 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.1 | owner gates, the caller's and those an earlier attempt learned (§7.2) | in-process |
 | 3.2–3.3, 4 | the sender's row: a replica's next `n`, or `CallPart::claim` (§9.1) | `BEGIN`; the replica row, or the request lock and its row |
 | 3.4 | `Clearance`: the access engine.md §6.1 step 3.7 asks, and the locks it lets the intent ask for | the heads of the intent's scope and of the trees it names, unlocked; none for a product scope that names no tree |
-| 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | the origin scope mutex, in-process; the overlay's tree `FOR KEY SHARE`; the scope and the argument trees in one ascending pass, each in its own mode (§7.2); what the builder reads under them |
+| 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | the origin scope mutex, in-process; in the one order (§7.2), the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`; no argument tree; what the builder reads under them |
 | 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
 | 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
-| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; the targets ascending, overlays' trees `FOR KEY SHARE` first and the caller's own evidence scopes `FOR SHARE` with them; the evidence's rows, then the target rows |
+| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |
@@ -788,7 +832,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 13–14 | `apply::scopes` (seq, counters, rows, spent, `rc`/`ru`, digest) | none |
 | 15 | `lifecycle::deaths` | try the dying overlays' owners' gates, else rerun from 3.1; lock the dying scopes: tree, then overlays, ascending |
 | 16 | `ScopedReceipt` for a `scopedEffects` command, then `result::store` | none (joins the batch) |
-| 17 | `Batch` commit with the projection's writes, then publication | one statement per table, then `COMMIT` |
+| 17 | `Moment::moved`, then the `Batch` commit with the projection's writes, then publication | the heads read beside rows, again in one statement; one statement per table, then `COMMIT` |
 
 - **The working set.** One admission owns a `Working` value: the scopes it knows and the loaded
   rows. `KnownScopes` keeps each scope as it was locked or last read, and access is judged by it alone. A
@@ -798,6 +842,17 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 - **One way to read rows.** `KnownRows` asks the store for every stored row an admission or its product
   reads, in the scopes the caller reads, as `KnownScopes` knows each: locked in one of his own that is held,
   and in any other read with the scope's head in one statement, as `FoundRows` that the head judges.
+- **One moment.** A scope the admission only sees, an argument tree, an overlay's tree or another's
+  evidence, is never locked to be read: its owner may write it, close it or kill it meanwhile. A product
+  reads such a scope through `LockedView` in as many statements as it likes, so `Moment` keeps the head each
+  of those reads first found beside its rows, or the one `hold_rows` found there before them, and a tree
+  `readable` found absent; before the commit one `ScopeRepository::find` reads them all again. The answer,
+  an `ok` or a refusal, stands only while each is where it stood: present or absent alike, at the same
+  seq, and alive or dead alike, as a death changes no seq (`ScopeHead::stands_in`). Where one moved, the
+  attempt rolls back and makes its transaction again, under the gates it holds; it is made at most
+  `ADMISSION_READS` times, past which the intent is transient, `TransientCause::Moved` naming what moved
+  under the last. Another's evidence is read by `hold_rows` in one statement, judged by the heads read
+  beside it and held by the working set from then on: of one moment, it owes no closing read.
   Stages read the set and add `Changes` to it, and no stage writes storage. `apply` turns `Changes`
   into a `Batch`: a row's new `wire`, `body`, `hash`, seq, `rc`/`ru`, and each scope's new head.
 - **One delta shape.** `DeltaShape::new(registry, kind, writer).check(&ServerDelta)` is engine.md §4.1 and
@@ -840,19 +895,23 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
 3. **The origin scope mutex.** A second striped set of 4 096, keyed by the hash of the scope key, also
    taken with `LOCK_TIMEOUT_MS`, once step 3.4's read let the caller write the scope. The gates and the
    mutex stay held through commit and publication.
-4. **The scopes, rows and ids:**
-   - the overlay's tree `FOR KEY SHARE`;
-   - step 3.5's pass;
+4. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
+   ascending, each once in its one mode, then the other scopes, ascending. `ScopePasses { trees, scopes }`
+   is that order, and step 3.5's, step 8's and a death's all take it:
+   - step 3.5's: the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`;
    - the rows;
    - the global ids the scope does not hold, ascending;
-   - the governing ids of step 8's absent target trees, then its targets in ascending order, overlays' trees
-     first, and with them the scopes of an inverse's evidence that its caller may write `FOR SHARE`;
+   - the governing ids of step 8's absent target trees, then every tree it locks first, ascending, each in its
+     one mode: a target overlay's tree `FOR KEY SHARE`, a target `FOR NO KEY UPDATE`, a tree of an inverse's
+     evidence that its caller may write `FOR SHARE` and one it may kill `FOR UPDATE`, the strongest where a
+     tree has several uses; then its other scopes, ascending, in the same modes;
    - lifecycle scopes, tree first.
 
-Step 3.5's single ascending pass takes each row in its own mode: the scope row `FOR NO KEY UPDATE`, an
-argument tree `FOR SHARE`. One SQL statement has one lock strength, so the pass is one call to
-`sync.lock_scopes`. That PL/pgSQL function, shipped in the library's migrations, takes one array per
-column of `sync.scopes` and one of modes:
+No tree is locked for being named as an argument: it is read beside its head, as of one moment (§7.1),
+and locked only as a target or as evidence, so a stranger's copy holds off none of its owner's writes.
+A pass takes each row in its own mode, and one SQL statement has one lock strength, so a pass is one
+call to `sync.lock_scopes`. That PL/pgSQL function, shipped in the
+library's migrations, takes one array per column of `sync.scopes` and one of modes:
 
 ```sql
 sync.lock_scopes(keys text[], kinds text[], owners text[], trees text[], governor_scopes text[],
@@ -864,7 +923,7 @@ sync.lock_scopes(keys text[], kinds text[], owners text[], trees text[], governo
 It walks the keys in byte order. A key whose columns are null is only locked; one whose columns are
 set is a head to create, inserted `on conflict do nothing` first. It returns each head as it locks it,
 with `inserted` read from that insert's own `found`: the store says which scopes this pass created.
-Step 8's target pass is the same function.
+Each pass, step 3.5's two and step 8's two, is the same function.
 
 A key's stripe comes from the `KeyHash` the `Gates` are built with. A service gives `RandomKeyHash`, seeded
 per process, since an attacker may choose the keys. A test gives each key its own number, so that no
@@ -884,8 +943,8 @@ A gate is waited for only in step 3.1's ascending pass or alone, with nothing he
 mutex or a row lock is held, so the gates close no cycle.
 
 **How long a statement may take.** `LOCK_TIMEOUT_MS` bounds a statement's wait for one holder, and a statement
-may wait for one after another: an owner's write would wait for as long as copies of her tree overlap, holding
-her gate and a connection. So `PgStore` sets `STATEMENT_TIMEOUT` beside it in the `BEGIN` of every write, and in
+may wait for one after another: a death would wait for as long as overlay calls on its tree overlap, holding
+its gate and a connection. So `PgStore` sets `STATEMENT_TIMEOUT` beside it in the `BEGIN` of every write, and in
 that of every read, as the C++ server does on every connection. A sweep's claim gives its own transaction
 `SWEEP_TIMEOUT` instead (§9.3).
 
@@ -967,7 +1026,8 @@ by the `seq` column and decodes none, so there only the audit (§9.5) finds that
 Engine.md §6 requires push, pull and server-origin admission to run off the HTTP and socket I/O loops.
 The service runs two tokio runtimes:
 - **The doors' runtime** accepts connections, reads bodies and writes answers. It also checks each
-  request's envelope and runs hello, which is one short snapshot.
+  request's envelope and runs hello, which is one short snapshot, and every live socket: its upgrade, its
+  reads and writes and its `sub`s, each of which reads one snapshot.
 - **The engine's runtime**, `EngineThreads`, has its own worker threads and runs every push and pull. A
   CPU-bound stage, such as a text merge of up to `MERGE_WORK_CELLS`, runs on the engine's blocking pool,
   so it never stalls another admission's I/O.
@@ -986,8 +1046,8 @@ place in the queue meanwhile, so one client's largest pulls leave the other work
 **Two pools.** Each runtime has a store of its own over one pool of connections, both under one load of
 the registry:
 - **The engine's** holds a connection for each worker, as a push or a pull uses one at a time.
-- **The doors'** holds a few, as a hello is one short snapshot. With one pool for both, a hello would wait
-  behind every admission that waits for a lock.
+- **The doors'** holds a few, as a hello, an upgrade and a `sub` are each one short snapshot. With one pool
+  for both, they would wait behind every admission that waits for a lock.
 
 A connection belongs to the runtime it was opened on, so a service opens the engine's pool from work it
 gives to `EngineThreads::run`.
@@ -1114,7 +1174,9 @@ frame is written.
 - **Opening.** `OpenLive` serves an upgrade. It resolves the request's credentials, enters a socket in
   the hub's roster as their principal (`LiveHub::register`), and resolves them a second time
   (`Registered::prove`). Only that second proof gives the door its socket, so a session revoked at any
-  point of the upgrade either resolves no more or has closed it already.
+  point of the upgrade either resolves no more or has closed it already. Then it reads whether the account
+  is erased: an erasure that closed the account before the read refuses the upgrade `401`, and one after
+  finds the socket in the roster and closes it.
 - **The door's three parts.** An upgrade opens as three values, which the door runs side by side:
   - `Inbox::receive` takes each text the client sends, and never waits. It answers a `ping` at once and
     puts a `sub` or an `unsub` behind those that came before it.
@@ -1127,6 +1189,15 @@ frame is written.
 - **Sockets.** A socket holds its principal, the scopes it follows, at most `LIVE_SUBSCRIPTIONS`, the
   requests it has yet to carry out, at most `LIVE_REQUEST_BYTES` of them, and a queue of at most
   `LIVE_QUEUE_FRAMES` frames or `LIVE_QUEUE_BYTES` bytes.
+- **Clients.** The roster counts each socket as its `Client`'s: its account, or for an anonymous one its
+  `ClientAddress`, an IPv4 address or an IPv6 /64, as the doors count a client's exchanges. A client holds
+  at most `LIVE_CLIENT_SOCKETS`, and anonymous clients together at most `LIVE_ANONYMOUS_SOCKETS`, half of
+  `LIVE_SOCKETS`: a /48 of IPv6 is 65 536 clients, and so could otherwise fill the process, while each
+  signed-in socket is an account the platform issued. Past either bound `register` refuses, as past
+  `LIVE_SOCKETS` (`LiveRefusal`).
+- **Silence.** A socket on which nothing whole passed either way for `LIVE_SILENCE`, twice a ping's interval
+  and its wait for the pong, closes (`Silent`). A text, a ping, a pong or a close frame read counts, and a
+  text written whole; a text that is being written does not, so a client that reads nothing ends silent too.
 - **Audiences.** An access decision reads a tree for the tree itself and for its overlays. The hub
   therefore keeps one `Audience` for each scope that decides access (`ScopeKey::access_scope`: an
   overlay's tree, every other scope itself), with the followers of every scope it decides for and the
@@ -1134,9 +1205,10 @@ frame is written.
   is one step under one lock. Sharding by each scope's own key would split a decision over two locks. An
   audience is forgotten with its last follower.
 - **Locks.** At most one shard's lock is held at a time. A socket's state or the roster is locked under it
-  or alone, always last and never both. A socket's write lock comes before those two and is never held with
-  a shard's: only the socket's `Outbox` takes it, for one poll of a write, and a revocation, which holds
-  nothing else. So the locks close no cycle, and no admission waits for a write.
+  or alone, always last and never both. A socket's connection lock comes before those two and is never held
+  with a shard's: only the socket's `Outbox` and `Inbox` take it, for one poll of a write or a read
+  (`while_open`), and a revocation, which holds nothing else. So the locks close no cycle, and no admission
+  waits for a connection.
 - **A `sub`.** It is answered as a pull would be, at most `PULL_MAX_SCOPES` scopes at a time. It first
   asks to follow each scope, then reads the trees' heads in one snapshot, then decides each scope by
   the newer of the head it read and the one published. Asking and deciding are one value
@@ -1149,15 +1221,19 @@ frame is written.
   - the owner of a dying tree alone gets its final change, then `gone`;
   - a former reader gets only `not-found`, also when that final change made the tree private.
 - **Closing.** A socket closes once, for one `CloseReason`: a slow reader, too many requests or
-  subscriptions, a session revoked or expired, a store that did not answer its `sub`, or a door that let go
-  of it. It frees all that waits in it and counts among the live sockets no more from that step on, and its
-  `Outbox` gives the reason in place of any later frame, for the door to choose the close code and the log
-  line. `not-found` is never how a bound answers: a replica forgets a scope so answered (engine.md §7.5).
-- **Erasure.** `erase_account` sends every other reader of the account's trees `not-found`, through the
-  `Death` of each tree, then closes the account's own sockets. Its place is beside `LiveHub::revoke`: the
-  roster holds each socket's principal. The deaths of a tree's overlays come before the tree's own, as an
-  admission publishes them: with a tree's death the hub forgets every follower of its overlays without a
-  frame, so one whose overlay died after it would never hear of it.
+  subscriptions, a session revoked or expired, an account erased, silence, a store that did not answer its `sub`, the doors'
+  stop, its client's fault (a message too long, a text that is not UTF-8, a broken protocol), or a door that
+  let go of it with no reason of its own. It frees all that waits in it and counts among the live sockets no
+  more from that step on, and its `Outbox` gives the reason in place of any later frame, for the door to
+  choose the close code. The roster counts each close under its reason's name, the name the socket's line
+  gives too (§10). `not-found` is never how a bound answers: a replica forgets a scope so answered (engine.md §7.5).
+- **Erasure.** `erase_account` publishes `Frame::Erased { account }` once its first act commits, and the
+  hub closes every socket of the account, `account-erased`, one still being proven among them: the
+  roster keeps each socket by its account, beside its session, and `LiveHub::erase` closes them as
+  `revoke` closes a session's. Then each tree's death sends every other reader `not-found`, so the
+  account's sockets are closed before anyone hears its trees go. The deaths of a tree's overlays come
+  before the tree's own, as an admission publishes them: with a tree's death the hub forgets every
+  follower of its overlays without a frame, so one whose overlay died after it would never hear of it.
 
 ### §8.3 Publication
 
@@ -1177,11 +1253,14 @@ frame is written.
 ### §8.4 Credentials ending
 
 - **Revocation.** `LiveHub::revoke(session)` closes every socket opened on that session, as its cookie's
-  or its bearer's, before it returns. From then on no write to any of them is being polled and none is
-  polled again: it waits out the one poll that may be under way, which is a call to the connection and
-  never a client's reading. That holds for a socket closed before it too, which a full queue may have done
-  in the middle of a write: its session finds it until its `Outbox` is let go of. It is the one revocation
-  path engine.md §6.8 requires. The service
+  or its bearer's, before it returns. From then on no poll of their connections that may write a text is
+  under way, and none begins again, a read as much as a write: a read flushes the pong it owes, and with it
+  the rest of a text that a writer gave up. It waits out the one such poll that may be under way, which is a
+  call to the connection and never a client's reading. That holds for a socket closed before it too, which a
+  full queue may have done in the middle of a write: its session finds it until its `Outbox` is let go of.
+  Only a socket that was writing no text is still sent its close frame, `1008`, and has its client's reply
+  read, through no gate: nothing of a text is left in its connection to follow them (§8.5). It is the one
+  revocation path engine.md §6.8 requires. The service
   calls it from its internal door when the platform deletes a session for any reason: sign-out,
   revocation, account deletion or the expiry sweep (roadmap-service.md §8.5). It first deletes the
   session and drops its cached resolution, so an upgrade under way finds neither.
@@ -1196,7 +1275,58 @@ frame is written.
 - **Keepalive.** `ping` is answered with `pong` as it is read, whatever the socket is carrying out, through
   the queue every frame goes through. A client that sends more than `LIVE_QUEUE_FRAMES` pings and reads no
   answer is closed as any slow reader is; one that reads them keeps only its own connection busy. An idle
-  socket stays open for at least `LIVE_PING_MS + LIVE_PONG_MS`.
+  socket stays open for `LIVE_SILENCE`, twice `LIVE_PING_MS + LIVE_PONG_MS`, so a client that pings on time
+  is never closed silent.
+
+### §8.5 The live door (`sync_http::live`)
+
+`GET /v1/sync/live?schema=<version>` is served over HTTP/1.1 alone: on HTTP/2 a socket would ride a stream
+whose buffers no gate reaches. Every refusal is an HTTP answer given before the connection switches, never
+a socket that opens and closes.
+
+- **The upgrade.** `Handshake::new` refuses, in this order, a page from an origin the service does not name
+  (`403`, `untrusted-origin`), a request over another version than HTTP/1.1 (`400`, `not-http1`), and one that
+  is no upgrade to a WebSocket version 13 with a key (`400`, `not-an-upgrade`, `not-version-13`, `no-key`).
+  `Origins` are the service's, given as the doors are made: each `Origin` a request names must be one of them
+  byte for byte, and one that names none, or an empty one, as the phones send, passes. Only then is the
+  envelope read, the version from the query's last `schema` (`RequestHead::with_query_schema`), and
+  `OpenLive` run, whose refusal is its own answer: `401`, or `503` past a bound. A fault resolving the
+  credentials is answered and logged once by its level, as at every door. The upgrade takes a share of its
+  client's exchanges while it is answered, and its connection leaves `Connections::OPEN` once it switches.
+- **The socket.** `LiveSocket::run` is one task on the doors' runtime, in `LiveSockets`, beside the
+  subscriber that carries out what its client asks. It reads each message whole through `Inbox::while_open`
+  and writes each text through `Outbox::while_open`, so every poll of the connection that may write a text
+  takes the socket's one lock. A text is taken by `Inbox::receive`, a binary message is counted and ignored
+  (`NotText`), and a ping, a pong or a close frame of the WebSocket's own is heard; the reader yields after
+  each, so a flood leaves the writer its turn. The connection reads `LiveSocket::READ_BUFFER` at a time and holds at most
+  `LiveSocket::WRITE_BUFFER` unwritten: a whole text beside a pong and a close frame.
+- **Its end.** `LiveSocket::run` ends for one `Ending`, which names its close code as the clients read it: a
+  phone ends quietly on `1000` and `1001`, records a refusal on `1008` and a fault on the others, and every
+  client opens again after its backoff. Its task ends for one `SocketEnd`: that `Ending`, or `cut` or
+  `panicked`.
+
+  | Ending | Close |
+  |---|---|
+  | `Closed`: the hub closed it while no text was written: `session-revoked`, `session-expired`, `account-erased` | `1008`, through no gate, then the client's reply waited for |
+  | the same: `slow-reader`, `too-many-requests`, `too-many-subscriptions`, `unavailable` | `1013`, the same |
+  | the same: `silent`, `departed` | `1001`, the same |
+  | `Closing`: its client sent a message past `LIVE_FRAME_BYTES` (`too-long`), a text that is not UTF-8 (`not-utf8`), or broke the protocol (`broken`) | `1009`, `1007`, `1002`, through the gate behind the rest of a text under way, so a revocation still wins |
+  | the same: the doors stop (`stopping`) | `1001`, the same |
+  | `GivenUp`: the hub, a failed connection or a client that read nothing for `CLOSE` ended it in the middle of a text or of the door's close frame | none: the connection is dropped, as part of either may have left |
+  | `Lost`: its connection ended, failed, or its client closed it (`departed`) | none |
+  | the stop's bound passed (`cut`), or a panic ended it (`panicked`) | none |
+
+  Each name is the `CloseReason` the hub counts the close under, so the socket's line and
+  `LiveHub::metrics` read alike. A door that closes a socket itself ends it in the hub for its reason
+  (`Outbox::leave`) once its close frame has passed, or was given up: a closed socket's gate refuses the
+  frame, so it cannot end it before. Once the frame has passed the connection writes nothing more, not even a
+  pong, so the client's reply is read through no gate. A socket the stop cut or a panic unwound is let go
+  of `departed`, as one whose connection was lost. A close frame and its reply have `LiveSocket::CLOSE`.
+  Dropped at once, a connection whose client has unread texts and sends on could be reset and the code
+  lost.
+- **The stop.** `Connections::serve` stops its sockets with its connections: each finishes the text it
+  writes and closes with `1001` inside `Connections::STOP`, and what is left then is cut. A panic in a
+  socket ends that socket alone.
 
 ## §9 Server-origin calls and maintenance
 
@@ -1375,19 +1505,45 @@ and runs turns of it while there is more. G6 is not a sweep: text revisions foll
 
 Accounts belong to the platform, and the C++ backend owns them. A product service holds only what
 its engine needs: each owner's display name for a page's `header` and a key for `owner`. Two
-operations keep that copy:
-- **`Engine::put_account(id, name)`** upserts the account. The platform calls it on sign-up and on a
-  rename, through the product service's internal door.
-- **`Engine::erase_account(id)`** runs in one transaction:
-  - locks the account's replicas, then its requests, each in the sweep's key order, before any scope: a push
-    holds its replica and a call its request, and each then takes its scopes;
-  - locks every scope the account owns, then deletes it with its rows and revisions (engine.md G2);
-  - deletes every overlay governed by those trees, whoever owns it;
-  - deletes those replicas, their results and those requests;
-  - calls the product's `Projection::account_erased` hook;
-  - closes the account's sockets.
+operations keep that copy, both called through the product service's internal door
+(roadmap-service.md §8.5):
+- **`Engine::put_account(id, name)`** upserts the account, on sign-up and on a rename. A name is an
+  `AccountName`: any text PostgreSQL stores, empty too, of at most 320 bytes; one holding U+0000 or longer
+  is refused `PutAccountError::Name` before any statement. It is written under `Store::write(id)`, so an
+  erased account answers `PutAccountError::Erased`. A rename reaches no live socket: a page shows it the
+  next time its tree is pulled.
+- **`Engine::erase_account(id)`** removes everything of the account for good, and nothing of anyone else's
+  (engine.md G2). It is idempotent: an erased or unknown account answers as erased, with nothing removed.
+  It runs as three acts, each tree and scope in a transaction of its own, so none holds more than one
+  tree and its overlays, and no act waits for a tree while it holds anything else:
+  1. **Close.** Under the account's gate (§7.2), a maintenance transaction takes the account's key whole,
+     then locks its replicas, then its requests, each in the sweep's key order, before any scope: a push
+     holds its replica and a call its request, and each then takes its scopes. It deletes them, the
+     replicas' results, and the account's row, keeps its mark, and calls the product's `account_erased`.
+     Once it commits no write of the account opens: a push answers `401` with `as: null`, a call
+     `internal`, a `beforePull` and a rename `Erased`; a write that waited for the key reads the mark
+     after it. Then `Frame::Erased` closes the account's sockets (§8.2).
+  2. **Kill.** Each tree of the account that is alive dies with every overlay of it, whoever's, one tree a
+     transaction (`lock_with_overlays`), and its deaths are published as it commits: every other reader
+     hears `not-found`.
+  3. **Purge.** Each tree, then each other scope the account owns, goes with its head, its rows, spent ids,
+     serials and revisions, a tree with every overlay of it, one a transaction, the product's
+     `scopes_purged` beside it. A tree's deaths are published again before its rows go, for one whose
+     first answer was lost. A tree found alive here faults (`FaultCause::ErasedAlive`): its readers have not
+     heard it die.
 
-  It is idempotent: an absent account answers as erased.
+  An erasure that fails leaves the account closed and the rest to the next call, which the platform makes
+  until one answers: each act finds what is left by the account's key, and a dead tree is purged as an
+  alive one is. The mark is the account id's SHA-256, kept for good: account ids are never used again
+  (engine.md G2), so it refuses no one else, and it is what makes a late push, call, bind or `beforePull`
+  find nothing to write into, however long it waited. A new account's first push, which may come before
+  its `put_account`, has no mark and is admitted.
+
+  An import (§9.6) brings no erased account back: one the store's marks hold refuses it.
+
+  **Not settled.** A push that holds the account's key past `LOCK_TIMEOUT` makes act 1 transient, and the
+  platform calls again. A backup restored from before an erasure holds the account again: it is erased a
+  second time.
 
 ### §9.5 Digest audit
 
@@ -1455,6 +1611,10 @@ member. They stand in one order, which the reader holds them to:
 - A product's governing record is found by the tree's id, so no line names it.
 - `ImportWriter` writes the form, and a test reads back what it writes.
 
+**No mark** is imported: `tools/copy` reads the C++ database, which keeps none, as it deletes an erased
+user with everything of it. An exporter of a Rust store must write its marks, and the import keep them, or
+the store it fills forgets who was erased.
+
 **No replica, result or request** is imported. Under a fresh epoch every client takes a new replica id
 (engine.md §7.5), so nothing would ever ask for them, and none has a date to make up. A client sends again
 what the old server had acknowledged and its new pages do not show. A call of the server's that is repeated
@@ -1464,6 +1624,10 @@ across the import runs as new.
 could have written:
 - **The line:** its sha256, its length, canonical JSON without U+0000, one entry of the shape above, in its
   place.
+- **The account:** one the store has not erased (§9.4). An account whose mark the store holds refuses the
+  import, named by its line as `account <id> is erased in this store`, whatever it holds: the import stays
+  whole or nothing, and its operator copies again from a source taken after the erasure. The import holds
+  the store's claim whole, which every erasure shares, so no erasure commits while it reads the marks.
 - **The scope:** a key this registry serves, and an owner with an account; a death where its kind may die, its
   date and its clock at most `MAX_SKEW` past now, the date at most `MAX_SKEW` before the greatest `ru` of its
   rows, and the clock no lower than a server stamp below it; the
@@ -1507,7 +1671,8 @@ included.
 
 **Its cost.** It reads the input once and writes it in slices of `TOOL_SLICE_ROWS` entries or
 `TOOL_SLICE_BYTES`. It holds one slice; of the open scope its counts and the ids of its parents and their
-children; and of the whole store each account's id, each scope's key and 16 bytes for each global id.
+children; and of the whole store each account's id, each scope's key, 16 bytes for each global id, and the
+32 bytes of each mark the store held before it.
 
 ### §9.7 Visibility
 
@@ -1564,6 +1729,13 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   `addressed` is false where the service's edge named no one address for the client: on every line, it means
   that the edge or the header's name is set up wrong. The line names no account, address, scope or token.
   A request its door has no answer to leaves one line more, and none leaves a third of the door's own.
+  An upgrade leaves its line as any request does, its `outcome` `upgraded` with `status` `101`, or why its
+  head was refused: `untrusted-origin`, `not-http1`, `not-an-upgrade`, `not-version-13`, `no-key`.
+- **The socket's line.** Every live socket leaves one `info` line as it is let go of: its `reason`, by the
+  name the hub counts its close under, the `code` of its close frame where it sent one, `micros`, the texts
+  it `sent` and their `sent_bytes`, and the messages it `received` and `ignored`. A socket the stop cut ends
+  `cut`, and one a panic ended `panicked`.
+  It names no account, address, scope or token.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
   made it. A text a client sent is printed whole up to 40 bytes and past that by its kind (`FoundText`),
   and a panic's message up to `Panic::MAX_CHARS`, so no client sets the length of a line:
@@ -1589,13 +1761,20 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   - a stopped admission whose rollback failed: `warn`, the `StoreFault`;
   - a live frame that is none of `sub`, `unsub` and `ping`, or misshapen: `info`, the `ClientFrameError`;
   - a live socket closed because its `sub` could not read the trees it names: `warn`, the `StoreFault`;
-  - a live upgrade refused at `LIVE_SOCKETS`: `warn`;
+  - a live upgrade refused at `LIVE_SOCKETS` or `LIVE_ANONYMOUS_SOCKETS`: `warn`; at
+    `LIVE_CLIENT_SOCKETS`, which one client reaches alone: `info`. The `LiveRefusal` names the bound;
+  - a live socket's first message that is no frame: `info`, the `ClientFrameError`. The rest are counted on
+    its line;
+  - a live socket that panicked: `error`, the `Panic`;
   - a batch of a sweep: `info`, its kind, how many replicas, results, requests, scopes, rows and revisions
     it deleted, and whether more is left; `info` where another sweeper holds the place; and where it failed
     the `StoreFault`, `warn` where it is transient and `error` where it is a fault, with whether the pass
     goes on. A batch that found keys also tells since when its first and last entries were kept, so an
     operator finds it between those times by its kind's index, and one whose COMMIT failed what it may have
     removed. No key is named, as a request's is any text its client chose.
+  - an erasure: `info` as it answers, with how many trees it killed and how many replicas, results,
+    requests, scopes, rows and revisions it removed, and no account id; `info` for a push, a call or an
+    upgrade of an erased account refused, and for a call's result left unwritten;
   - a request its door has no answer to: `warn` where its `StoreFault` or `CredentialsFault` is transient,
     `error` for any other fault and for a panic. It is written once, where the fault came to light and before
     anything more is waited for, so it is there though the client has left;
@@ -1629,7 +1808,13 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `LIVE_QUEUE_FRAMES` / `LIVE_QUEUE_BYTES` | 256 / 4 MiB per socket | the socket is closed |
 | `LIVE_REQUEST_BYTES` | 1 MiB of requests waiting their turn per socket; to leave 4 096 scopes and follow as many takes a third of it | the socket is closed |
 | `LIVE_SOCKETS` | 4 096 per process | the upgrade answers `503` |
+| `LIVE_CLIENT_SOCKETS` | 32 for an account or an address: a household's devices, each with a few tabs | the upgrade answers `503`, and the client sees changes at its next pull |
+| `LIVE_ANONYMOUS_SOCKETS` | 2 048 for every anonymous client together, half of `LIVE_SOCKETS` | the upgrade answers `503`: past 2 048 readers of public trees at once, each further one sees changes by its pulls, at most `BACKOFF_LIVE_CEILING` apart |
+| `LIVE_SILENCE` | 70 s with nothing whole either way, twice a ping and its pong | the socket closes with `1001` |
+| `LiveSocket::CLOSE` | 5 s for a close frame and its reply | the connection is dropped |
+| `LiveSocket::READ_BUFFER` / `WRITE_BUFFER` | 4 KiB read at once / 256 KiB unwritten, a whole text beside a pong and a close | — / the socket ends |
 | `LIVE_SUBSCRIPTIONS` | 4 096 scopes per socket: a product scope and 2 047 trees with their overlays | the socket is closed. An account that follows 2 048 trees with their overlays is closed at every connection, and lives on its pulls |
+| `AccountName::MAX_BYTES` | 320 bytes, an e-mail address's longest | `put_account` answers `PutAccountError::Name` before any statement |
 | `ClientFrame::MAX_SCOPE_BYTES` | 16 384, whose answer fits `LIVE_FRAME_BYTES` with every byte escaped | the client's frame is ignored |
 | `LiveHub::SHARDS` | 256 | — |
 | `Panic::MAX_CHARS` | 500 characters of a panic's message | the rest is cut |

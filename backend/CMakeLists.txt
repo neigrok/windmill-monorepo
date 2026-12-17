@@ -108,6 +108,7 @@ add_library(windmill_platform
   platform/application/ProcessStop.cpp
   platform/application/ServerEventResender.cpp
   platform/application/sync/SyncCatalog.cpp
+  platform/application/sync/KnownRows.cpp
   platform/application/sync/KnownScopes.cpp
   platform/application/sync/Admission.cpp
   platform/application/sync/ServerCall.cpp
@@ -604,6 +605,7 @@ add_executable(windmill_sync_tests
   test/platform/adapters/postgres/PgAdmissionConcurrencyTest.cpp
   test/platform/adapters/postgres/PgIdClaimsTest.cpp
   test/platform/adapters/postgres/PgStrangersTest.cpp
+  test/platform/adapters/postgres/PgAccountErasureTest.cpp
   test/platform/adapters/postgres/PgPullSnapshotTest.cpp
   test/platform/adapters/postgres/PgDigestResumTest.cpp
   test/products/probe/adapters/postgres/PgProbeTest.cpp

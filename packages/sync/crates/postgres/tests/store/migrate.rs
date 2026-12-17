@@ -23,7 +23,7 @@ async fn a_store_already_holding_rows_refuses_the_children_migration_and_stays_b
         let mut batch = Batch::new();
         batch.put_scope(head);
         batch.put_row(task);
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         sqlx::raw_sql(
             "drop index sync.rows_alive, sync.rows_children;
@@ -76,7 +76,7 @@ async fn texts_already_stored_are_hashed_as_the_store_hashes_them_and_a_damaged_
         }
         let spent_seq = Seq::new(4).unwrap();
         batch.put_row(RowWrite::spent(scope, Arc::clone(card), spent_id, spent_seq, spent_task));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
 
         sqlx::raw_sql("update sync.rows set wire = wire || ' ' where state = 'present'")
             .execute(&pool)

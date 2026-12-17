@@ -190,9 +190,10 @@ public struct ProbeServerRules: ServerRules {
       product: context.product)
   }
 
-  // K-3: the inverse of probe.branch, all or nothing. While the created board and its tree are unchanged since the branch,
-  // and the parent's title is still the one the branch wrote where the evidence owns it, the board dies, killing its
-  // tree, and the parent takes back its earlier title. Evidence that proves no board or tree is invalid.
+  // K-3: the inverse of probe.branch, all or nothing. While the created board, its tree and its caller's overlay of it are
+  // unchanged since the branch, and the parent's title is still the one the branch wrote where the evidence owns it, the
+  // board dies, killing its tree, and the parent takes back its earlier title. Evidence that proves no board or tree is
+  // invalid.
   func unbranch(_ command: CheckedCommand, in context: RuleContext) throws -> CommandOutcome {
     let (parent, child) = (command.input("parent"), command.input("child"))
     let evidence = try context.registry.evidence(command.args["evidence"] ?? .null)
@@ -202,6 +203,9 @@ public struct ProbeServerRules: ServerRules {
     guard proves, !parent.isSameID(as: child) else { throw Refusal(.invalid) }
     if let code = context.skip(by: evidence) {
       return CommandOutcome(detail: InverseOutcome.detail([InverseOutcome(index: 0, skipped: code)]), product: context.product)
+    }
+    if (context.state.scopes[ScopeKey(.overlay(account: context.account, tree: child))]?.seq ?? 0) > 0 {
+      return CommandOutcome(detail: InverseOutcome.detail([InverseOutcome(index: 0, skipped: "scope-changed")]), product: context.product)
     }
     let restoresTitle = evidence.ownedFields.contains { owned in
       owned.target.scope == .tree(parent) && owned.target.key.type == "meta" && owned.target.slot == .field("title")

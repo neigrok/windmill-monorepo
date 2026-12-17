@@ -38,8 +38,7 @@ private:
   std::vector<std::pair<std::string, RecordId>> reservedSpent_;
 };
 
-// §6.1 step 3's row modes: a tree held while an overlay writes (keyShare), a tree a command reads (share),
-// the intent's scope (noKeyUpdate), a dying tree and its overlays (update).
+// Row modes, weakest first (§6.1 step 3): an overlay's tree, own evidence rows, the intent's scope, and what a death locks.
 enum class RowLock { none, keyShare, share, noKeyUpdate, update };
 
 // A lock on one scope's row. Nobody asks for one on a scope he may not write or on a tree he does not read, so an
@@ -48,11 +47,11 @@ class ScopeLock {
 public:
   // Against the death of the tree an overlay is of, which may otherwise change.
   static ScopeLock guard(const Readable& overlaid) { return ScopeLock(overlaid.tree(), RowLock::keyShare); }
-  // One state of a tree a command reads.
-  static ScopeLock read(const Readable& tree) { return ScopeLock(tree.tree(), RowLock::share); }
   // The rows of his own an inverse's evidence names, kept still.
   static ScopeLock keep(const Writable& scope) { return ScopeLock(scope.scope(), RowLock::share); }
   static ScopeLock write(const Writable& scope) { return ScopeLock(scope.scope(), RowLock::noKeyUpdate); }
+  // A tree an inverse may kill, held from its start as its death holds it: no overlay of it takes a write meanwhile.
+  static ScopeLock kill(const Writable& tree) { return ScopeLock(tree.scope(), RowLock::update); }
   // Maintenance's and an import's, which answer no caller.
   static ScopeLock maintain(const ScopeKey& scope) { return ScopeLock(scope, RowLock::update); }
 
@@ -160,9 +159,9 @@ public:
   virtual std::optional<ScopeRow> lockScope(SyncTxn&, const ScopeLock& lock) = 0;
   // Step 13: seq, counters, digest and open.
   virtual void saveScope(SyncTxn&, const ScopeRow& row) = 0;
-  // Step 15: tree:<T> FOR UPDATE, then each overlay it governs FOR UPDATE in ascending key order, all
-  // marked dead at `now`. Answers every killed key, ascending.
-  virtual std::vector<ScopeKey> killTree(SyncTxn&, const ScopeKey& tree, Ms now) = 0;
+  // Step 15: every tree FOR UPDATE in ascending key order, then every overlay any of them governs FOR UPDATE in
+  // ascending key order, all marked dead at `now`. Answers every killed key, ascending.
+  virtual std::vector<ScopeKey> killTrees(SyncTxn&, const std::set<ScopeKey>& trees, Ms now) = 0;
 
   // §6.2 step 3 and §6.1 step 3.3: the replica's row, inserted with last_n 0 when absent; FOR UPDATE either way.
   virtual ReplicaRow bindReplica(SyncTxn&, const std::string& replica, const UserId& account, Ms now) = 0;

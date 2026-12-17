@@ -254,10 +254,13 @@ where
     );
 }
 
-// John's session is revoked while his socket writes to him, from later in the write each round. Once the
-// revocation returned, no poll of the write is under way and none begins.
-async fn a_session_is_revoked_under_a_write<S>(server: &Arc<LiveServer<S>>, rounds: u64)
-where
+// John's session is revoked while his socket's door writes to him, or reads from him every other round, from
+// later in the poll each round. Once the revocation returned, no poll of the connection is under way and none
+// begins: a read flushes what a write left.
+async fn a_session_is_revoked_under_a_poll_of_its_connection<S>(
+    server: &Arc<LiveServer<S>>,
+    rounds: u64,
+) where
     S: Store<Write: ProbeTables> + 'static,
 {
     for round in 0..rounds {
@@ -267,17 +270,23 @@ where
 
         let begins = Arc::clone(&is_begun);
         let revoked = Arc::clone(&is_revoked);
-        let write = poll_fn(move |context| {
+        let poll = poll_fn(move |context| {
             let was_revoked = revoked.load(Ordering::SeqCst);
             begins.store(true, Ordering::SeqCst);
             Race::spin(Instant::now() + Duration::from_micros(5));
             let is_late = was_revoked || revoked.load(Ordering::SeqCst);
-            assert!(!is_late, "a write is polled after its session is revoked");
+            assert!(
+                !is_late,
+                "a connection is polled after its session is revoked"
+            );
 
             context.waker().wake_by_ref();
             Poll::<()>::Pending
         });
-        let writer = tokio::spawn(async move { john.outbox.while_open(write).await });
+        let polled = match round % 2 {
+            0 => tokio::spawn(async move { john.outbox.while_open(poll).await }),
+            _ => tokio::spawn(async move { john.inbox.while_open(poll).await }),
+        };
 
         while !is_begun.load(Ordering::SeqCst) {
             hint::spin_loop();
@@ -286,7 +295,7 @@ where
         server.hub().revoke(&SessionId::new("John-Doe"));
         is_revoked.store(true, Ordering::SeqCst);
 
-        assert_eq!(writer.await.unwrap(), Err(CloseReason::SessionRevoked));
+        assert_eq!(polled.await.unwrap(), Err(CloseReason::SessionRevoked));
     }
 }
 
@@ -352,9 +361,9 @@ async fn a_publication_racing_a_revocation_sends_nothing_once_it_returned() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
-async fn a_write_racing_a_revocation_is_not_polled_once_it_returned() {
-    a_session_is_revoked_under_a_write(&Arc::new(LiveServer::in_memory(LiveLimits::new())), 1_000)
-        .await;
+async fn a_read_or_a_write_racing_a_revocation_is_not_polled_once_it_returned() {
+    let server = Arc::new(LiveServer::in_memory(LiveLimits::new()));
+    a_session_is_revoked_under_a_poll_of_its_connection(&server, 1_000).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]

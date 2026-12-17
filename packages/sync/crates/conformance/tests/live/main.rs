@@ -6,6 +6,7 @@ mod races;
 
 use std::future::Future;
 use std::hint;
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -37,6 +38,7 @@ use sync_probe::tables::ProbeTables;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
 use sync_server::admission::gates::Gates;
 use sync_server::admission::result::{Admitted, IntentResult};
+use sync_server::client::ClientAddress;
 use sync_server::engine::{Engine, EngineClock};
 use sync_server::envelope::Received;
 use sync_server::live::hub::{LiveHub, LiveLimits};
@@ -92,7 +94,7 @@ impl LiveServer<PgStore> {
         MIGRATOR.run(store.pool()).await.unwrap();
 
         let accounts = Self::accounts(&binding).store().snapshot().unwrap();
-        InPostgres::fill(store.write().await.unwrap(), &accounts).await.unwrap();
+        InPostgres::fill(store.maintain().await.unwrap(), &accounts).await.unwrap();
         Self::over(store, binding, limits)
     }
 }
@@ -150,8 +152,9 @@ impl<S: Store<Write: ProbeTables> + 'static> LiveServer<S> {
         let headers = [("Authorization", bearer.as_bytes())];
         let received = Received::new(Some("1000"), &headers, &[]);
 
+        let nearby = ClientAddress::new(Ipv4Addr::LOCALHOST.into());
         let open = OpenLive::new(self.engine.store(), &self.credentials, &self.hub);
-        match open.run(&received, EpochMs::ZERO).await.unwrap() {
+        match open.run(&received, nearby, EpochMs::ZERO).await.unwrap() {
             Upgrade::Open(inbox, subscriber, outbox) => Connection {
                 inbox,
                 subscriber: Some(subscriber),

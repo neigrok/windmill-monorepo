@@ -7,11 +7,11 @@ use std::pin::pin;
 use std::task::Poll;
 
 use sync_core::errors::{
-    CanonicalError, CursorError, FoundText, JsonError, RecordError, StampError,
+    AccountNameError, CanonicalError, CursorError, FoundText, JsonError, RecordError, StampError,
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
-use sync_core::limits::ENGINE_QUEUE;
+use sync_core::limits::{ADMISSION_READS, ENGINE_QUEUE};
 use sync_core::seq::{IntentNumber, Seq};
 
 use crate::admission::lifecycle::{ScopeEvent, ScopeLife};
@@ -35,6 +35,7 @@ pub enum TransientCause {
     Resources(AdapterReport),
     Shutdown(AdapterReport),
     Contended { contended: Vec<AccountId> },
+    Moved { scopes: Vec<ScopeKey> },
 }
 
 #[derive(Debug, PartialEq)]
@@ -94,6 +95,9 @@ pub enum FaultCause {
         scope: Box<ScopeKey>,
         from: ScopeLife,
         event: ScopeEvent,
+    },
+    ErasedAlive {
+        scope: Box<ScopeKey>,
     },
     Panicked(Panic),
 }
@@ -212,6 +216,15 @@ impl fmt::Display for StoreFault {
                     owners.join(", ")
                 )
             }
+            Self::Transient(TransientCause::Moved { scopes }) => {
+                let scopes: Vec<&str> = scopes.iter().map(ScopeKey::as_str).collect();
+                write!(
+                    formatter,
+                    "transient moves ({ADMISSION_READS} attempts each read scopes beside heads that moved by \
+                     their end; under the last: {})",
+                    scopes.join(", ")
+                )
+            }
             Self::Fault(FaultCause::StatementTimeout(report)) => {
                 write!(formatter, "fault: statement timeout ({report})")
             }
@@ -313,6 +326,10 @@ impl fmt::Display for StoreFault {
                 from.name(),
                 event.name(),
                 from.name()
+            ),
+            Self::Fault(FaultCause::ErasedAlive { scope }) => write!(
+                formatter,
+                "fault: {scope} is alive as its owner's erasure purges it, and its readers have not heard it die"
             ),
             Self::Fault(FaultCause::Panicked(panic)) => write!(formatter, "fault: {panic}"),
         }
@@ -431,9 +448,10 @@ impl fmt::Display for PullRequestError {
 
 impl Error for PullRequestError {}
 
-// Why a text a live socket sent is no frame of a client, so it is ignored.
+// Why a message a live socket's client sent is no frame of a client, so it is ignored.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientFrameError {
+    NotText,
     NotJson(JsonError),
     NoOp,
     NotScopes,
@@ -443,6 +461,7 @@ pub enum ClientFrameError {
 impl fmt::Display for ClientFrameError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NotText => formatter.write_str("the message is binary, and a frame is a text"),
             Self::NotJson(error) => write!(formatter, "the frame is not JSON: {error}"),
             Self::NoOp => formatter.write_str("the frame's op is none of sub, unsub and ping"),
             Self::NotScopes => {
@@ -457,6 +476,39 @@ impl fmt::Display for ClientFrameError {
 }
 
 impl Error for ClientFrameError {}
+
+// Why the hub opens no more live sockets for a client, by whose bound it meets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiveRefusal {
+    Process { max: usize },
+    Client { max: usize },
+    Anonymous { max: usize },
+}
+
+impl fmt::Display for LiveRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Process { max } => {
+                write!(
+                    formatter,
+                    "the process holds {max} live sockets, as many as it may"
+                )
+            }
+            Self::Client { max } => {
+                write!(
+                    formatter,
+                    "its client holds {max} live sockets, as many as one may"
+                )
+            }
+            Self::Anonymous { max } => write!(
+                formatter,
+                "anonymous clients hold {max} live sockets, as many as they may together"
+            ),
+        }
+    }
+}
+
+impl Error for LiveRefusal {}
 
 // Why a push body is not a push request: over its count of intents, `413`, or misshapen, `400 malformed`.
 #[derive(Clone, Debug, PartialEq)]
@@ -731,6 +783,7 @@ pub enum AdmitError {
         n: IntentNumber,
         last_n: IntentNumber,
     },
+    Erased,
 }
 
 // A fault's count on its replica's result row, or the failure that kept it from being counted.
@@ -782,6 +835,9 @@ impl fmt::Display for AdmitError {
                 n.get(),
                 last_n.get()
             ),
+            Self::Erased => {
+                formatter.write_str("the caller's account is erased: nothing of it is admitted")
+            }
         }
     }
 }
@@ -814,6 +870,7 @@ impl CallError {
             AdmitError::ReplicaForeign { .. }
             | AdmitError::Forked { .. }
             | AdmitError::Gap { .. } => unreachable!("no replica sends a call"),
+            AdmitError::Erased => unreachable!("an erased account's call is answered `internal`"),
         }
     }
 }
@@ -836,6 +893,71 @@ impl fmt::Display for CallError {
 }
 
 impl Error for CallError {}
+
+// Why a write of an account did not open: the account is erased, or the store failed.
+#[derive(Debug, PartialEq)]
+pub enum OpenError {
+    Erased,
+    Store(StoreFault),
+}
+
+impl From<StoreFault> for OpenError {
+    fn from(fault: StoreFault) -> Self {
+        Self::Store(fault)
+    }
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Erased => formatter.write_str("the account is erased: no write of it opens"),
+            Self::Store(fault) => write!(formatter, "{fault}"),
+        }
+    }
+}
+
+impl Error for OpenError {}
+
+// Why an account was not named: a name no store keeps, an account erased, or the store failed.
+#[derive(Debug, PartialEq)]
+pub enum PutAccountError {
+    Name(AccountNameError),
+    Erased,
+    Store(StoreFault),
+}
+
+impl From<AccountNameError> for PutAccountError {
+    fn from(error: AccountNameError) -> Self {
+        Self::Name(error)
+    }
+}
+
+impl From<OpenError> for PutAccountError {
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::Erased => Self::Erased,
+            OpenError::Store(fault) => Self::Store(fault),
+        }
+    }
+}
+
+impl From<StoreFault> for PutAccountError {
+    fn from(fault: StoreFault) -> Self {
+        Self::Store(fault)
+    }
+}
+
+impl fmt::Display for PutAccountError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Name(error) => write!(formatter, "the account is not named: {error}"),
+            Self::Erased => formatter.write_str("the account is erased: it is named no more"),
+            Self::Store(fault) => write!(formatter, "the account is not named: {fault}"),
+        }
+    }
+}
+
+impl Error for PutAccountError {}
 
 #[cfg(test)]
 mod tests {

@@ -19,8 +19,7 @@ Json::Value placeholderOf(const std::string& scope, Json::Value delta) {
 
 RoadmapDoor::RoadmapDoor(const sync::SyncCatalog& catalog, sync::SyncStore& store, sync::ChangeFeed& feed,
                          sync::ServerClock& stamps, Clock& clock, FailureReporter& failures)
-    : catalog_(catalog), store_(store), clock_(clock), now_(clock), admission_(catalog, store, feed, stamps, failures),
-      rows_(catalog, store) {}
+    : catalog_(catalog), store_(store), clock_(clock), now_(clock), admission_(catalog, store, feed, stamps, failures) {}
 
 RoadmapDoor::~RoadmapDoor() { stop(); }
 
@@ -72,7 +71,11 @@ Json::Value RoadmapDoor::run(const UserId& account, const std::optional<std::str
 Json::Value RoadmapDoor::Call::admit(Json::Value intent) { return settle(call_.admit(std::move(intent), now_)); }
 
 Json::Value RoadmapDoor::Call::admitBuilt(Json::Value placeholder, const Build& build) {
-  return settle(call_.admitBuilt(std::move(placeholder), now_, build));
+  const sync::Admission::ReadingBuilder reading = [&build](sync::ReadingBuild& run) {
+    const RoadmapRows rows(run.reads());
+    return build(rows);
+  };
+  return settle(call_.admitBuilt(std::move(placeholder), now_, reading));
 }
 
 Json::Value RoadmapDoor::Call::settle(const sync::AdmitOutcome& outcome) {

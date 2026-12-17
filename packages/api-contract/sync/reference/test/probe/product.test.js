@@ -54,7 +54,7 @@ test('probe.start stores a __proto__ receipt as ordinary id data', () => {
   assert.deepEqual(probe.runCommand(ctx, command), { deltas: [], write: [] });
 });
 
-test('probe.end writes endedAt on an open run; probe.tick ends open runs started TICK_AFTER_MS ago', () => {
+test('probe.end writes endedAt on an open run; probe.tick ends open runs started TICK_AFTER_MS ago, and none a restore left without a start', () => {
   const probe = new ProbeProduct();
   const rows = [run('run00001'), run('run00002', { f: { startedAt: [1, '1:0:srv'], endedAt: [3, '3:0:srv'] } })];
   assert.deepEqual(probe.runCommand(context(rows), { name: 'probe.end', args: { runId: 'run00001', endedAt: 9 } }), {
@@ -64,7 +64,8 @@ test('probe.end writes endedAt on an open run; probe.tick ends open runs started
   assert.deepEqual(probe.runCommand(context(rows), { name: 'probe.end', args: { runId: 'run00002', endedAt: 9 } }), { deltas: [], write: [] });
   const now = 1 + TICK_AFTER_MS;
   const fresh = run('run00003', { f: { startedAt: [2, '2:0:srv'] } });
-  assert.deepEqual(probe.runCommand(context([...rows, fresh], {}, { serverNow: now }), { name: 'probe.tick', args: {} }), {
+  const restored = run('run00004', { f: { label: ['Morning', '1:0:srv'] } });
+  assert.deepEqual(probe.runCommand(context([...rows, fresh, restored], {}, { serverNow: now }), { name: 'probe.tick', args: {} }), {
     deltas: [{ t: 'run', id: 'run00001', born: '1:0:srv', f: { endedAt: [now, null] } }],
     write: [],
   });

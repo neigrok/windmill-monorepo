@@ -17,7 +17,7 @@ TEST(a_tree_once_hidden_from_its_caller_stays_hidden_and_one_only_guarded_is_no_
   const ScopeRow closed{.key = key, .owner = jane};
   ScopeRow open = closed;
   open.open = true;
-  const ScopeLock read = ScopeLock::read(*accessOf(key, open.facts(), john).tree);
+  const ScopeLock held = ScopeLock::maintain(key);
   const ScopeLock guard = ScopeLock::guard(*accessOf(key, open.facts(), john).tree);
 
   // Each step reads the tree, or holds it by a lock; none of them is nothing known yet.
@@ -49,12 +49,12 @@ TEST(a_tree_once_hidden_from_its_caller_stays_hidden_and_one_only_guarded_is_no_
       known({seenOpen}),
       known({seenOpen, seenAbsent}),
       known({seenOpen, {guard, open}}),
-      known({seenOpen, {read, open}}),
-      known({seenOpen, {read, std::nullopt}}),
+      known({seenOpen, {held, open}}),
+      known({seenOpen, {held, std::nullopt}}),
       known({seenClosed}),
       known({seenClosed, seenOpen}),
-      known({seenClosed, {read, open}}),
-      known({seenOpen, {read, closed}}),
+      known({seenClosed, {held, open}}),
+      known({seenOpen, {held, closed}}),
       known({seenOpen, {guard, closed}}),
   };
   CHECK_EQ(told, (std::vector<std::string>{"unknown", "absent", "seen", "absent", "seen", "held", "absent", "hidden", "hidden", "hidden", "hidden", "hidden"}));

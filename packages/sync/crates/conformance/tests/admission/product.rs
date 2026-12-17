@@ -8,6 +8,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_core::seq::{IntentNumber, Seq};
+use sync_core::stamp::Stamp;
 use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_probe::binding::ProbeBinding;
@@ -87,6 +88,14 @@ impl<T: Send> Projection<T> for CreatedScopes {
     ) -> Result<(), StoreFault> {
         Ok(())
     }
+
+    async fn account_erased(
+        &self,
+        _account: &AccountId,
+        _storage: &mut T,
+    ) -> Result<(), StoreFault> {
+        Ok(())
+    }
 }
 
 // Rules that declare some scopes, ask to read others, and title the meta of one scope.
@@ -151,6 +160,62 @@ impl<T: Send> Rules<T> for ScriptedRules {
             unreachable!("a meta title is a register of the meta");
         };
         effects.push(scope.clone(), delta);
+        Ok(effects)
+    }
+}
+
+// Rules whose check titles each card an intent changes, under the born the card has as joined and the
+// stamp they are given.
+struct CardTitling {
+    registry: Arc<Registry>,
+    stamp: WriteStamp,
+}
+
+impl CardTitling {
+    fn new(registry: &Arc<Registry>, stamp: WriteStamp) -> Self {
+        Self {
+            registry: Arc::clone(registry),
+            stamp,
+        }
+    }
+}
+
+impl<T: Send> Rules<T> for CardTitling {
+    async fn declare<L: Locked<T>>(
+        &self,
+        _intent: &IntentView<'_>,
+        _locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        Ok(Declared::default())
+    }
+
+    async fn check<L: Locked<T>>(
+        &self,
+        _intent: &IntentView<'_>,
+        joined: &[Change],
+        _locked: &mut L,
+    ) -> Result<Effects<ServerDelta>, RuleError> {
+        let Some(card) = self.registry.type_decl("card") else {
+            unreachable!("the probe declares a card");
+        };
+        let Some(title) = card.field("title") else {
+            unreachable!("the probe's card has a title");
+        };
+
+        let mut effects = Effects::new();
+        for change in joined.iter().filter(|change| change.after().type_decl().id() == card.id()) {
+            let after = change.after();
+            let Some(born) = after.record().lattices().born() else {
+                unreachable!("a card is born");
+            };
+            let delta = ServerDelta::new(Arc::clone(card), after.id().clone())
+                .with_born(WriteStamp::Carried(born.stamp()));
+            let plan = Json::String("Plan".into());
+            let Ok(delta) = delta.with_register(title, plan, self.stamp) else {
+                unreachable!("a card title is a register of the card");
+            };
+            effects.push(change.scope().clone(), delta);
+        }
         Ok(effects)
     }
 }
@@ -304,7 +369,9 @@ fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_a
         .into_iter()
         .map(|frame| match frame {
             Frame::Change { head, .. } => (head.key().clone(), head.seq().get()),
-            Frame::Birth { .. } | Frame::Death { .. } => unreachable!("both scopes hold rows"),
+            Frame::Birth { .. } | Frame::Death { .. } | Frame::Erased { .. } => {
+                unreachable!("both scopes hold rows")
+            }
         })
         .collect();
     let not_found = IntentResult::Refused(Refusal::new(RefusalCode::NotFound));
@@ -321,6 +388,216 @@ fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_a
         ]
     );
     assert_eq!(published, [(product, 1), (created_tree, 1)]);
+}
+
+#[test]
+fn a_governing_create_over_the_tree_its_id_already_governs_inserts_no_second_tree() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}},
+            "scopes": {
+                "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1,
+                    "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000"},
+                "tree:b_00000009": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+                    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "acct:John Doe/probe#board#b_00000009"}}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let board = Json::parse(
+        br#"{"scope": "self/probe", "d": [{"t": "board", "id": "b_00000009", "born": null, "life": ["alive", null]}]}"#,
+    )
+    .unwrap();
+
+    let created = finished(engine.admit(&john, &Origin::Server { request: None }, &board));
+
+    let published: Vec<String> = engine
+        .frames()
+        .into_iter()
+        .map(|frame| match frame {
+            Frame::Birth { head } => format!("birth {}", head.key()),
+            Frame::Change { head, rows, .. } => {
+                format!(
+                    "change {} at {}: {}",
+                    head.key(),
+                    head.seq().get(),
+                    rows.unwrap_or_default()
+                )
+            }
+            Frame::Death { head } => format!("death {}", head.key()),
+            Frame::Erased { account } => format!("erasure of {}", account.as_str()),
+        })
+        .collect();
+    let ok = IntentResult::Ok {
+        seq: Seq::new(2).unwrap(),
+        write: None,
+        detail: None,
+    };
+    assert_eq!(created, Ok(Admitted::Answered(ok)));
+    assert_eq!(
+        published,
+        [
+            r#"change acct:John Doe/probe at 2: {"born":"1000000:0:srv","id":"b_00000009","life":["alive","1000000:0:srv"],"rc":1000000,"ru":1000000,"seq":2,"t":"board"}"#
+        ]
+    );
+}
+
+#[test]
+fn a_check_writing_a_card_its_intent_killed_finds_it_dead_and_the_intent_is_refused() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        CardTitling::new(&registry, WriteStamp::Minted),
+        ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
+        ProbeElsewhere::new(),
+        ProbeProjection::new(&registry).unwrap(),
+        RevisionsKept::Latest(1),
+    );
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}},
+            "scopes": {"acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1,
+                "counters": {"card": 1}, "digest": "0000000000000000000000000000000000000000000000000000000000000000"}},
+            "rows": {"acct:John Doe/probe": [{"t": "card", "id": "card0001", "born": "1000:0:r_aaaaaaaaaaaa",
+                "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]},
+                "seq": 1, "rc": 1000, "ru": 1000}]}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        binding,
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let card = |change: &str| {
+        let intent = format!(
+            r#"{{"scope": "self/probe", "d": [{{"t": "card", "id": "card0001", "born": "1000:0:r_aaaaaaaaaaaa", {change}}}]}}"#
+        );
+        Json::parse(intent.as_bytes()).unwrap()
+    };
+    let kill = card(r#""life": ["dead", "5000:0:r_aaaaaaaaaaaa"]"#);
+    let edit = card(r#""f": {"body": ["Small task", "5000:0:r_aaaaaaaaaaaa"]}"#);
+
+    let origin = Origin::Server { request: None };
+    let killed = finished(engine.admit(&john, &origin, &kill));
+    let edited = finished(engine.admit(&john, &origin, &edit));
+
+    let dead = IntentResult::Refused(Refusal::new(RefusalCode::RecordDead));
+    let ok = IntentResult::Ok {
+        seq: Seq::new(2).unwrap(),
+        write: None,
+        detail: None,
+    };
+    assert_eq!(
+        [killed, edited],
+        [Ok(Admitted::Answered(dead)), Ok(Admitted::Answered(ok))]
+    );
+}
+
+// A command that edits a card's body under a carried stamp and names the card's title minted in its
+// write map: a map that mints where no delta does.
+struct CarriedEdit {
+    registry: Arc<Registry>,
+}
+
+impl<T: Send> Commands<T> for CarriedEdit {
+    async fn find_replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Option<Replay>, RuleError> {
+        Ok(None)
+    }
+
+    async fn declare<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        Ok(Declared::default())
+    }
+
+    async fn run<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        let card = self.registry.type_decl("card").unwrap();
+        let id = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let born = Stamp::parse("1000:0:r_aaaaaaaaaaaa").unwrap();
+        let edited = Stamp::parse("5000:0:r_aaaaaaaaaaaa").unwrap();
+
+        let body = Json::String("Small task".into());
+        let edit =
+            ServerDelta::new(Arc::clone(card), id.clone()).with_born(WriteStamp::Carried(born));
+        let edit = edit
+            .with_register(
+                card.field("body").unwrap(),
+                body,
+                WriteStamp::Carried(edited),
+            )
+            .unwrap();
+
+        let mut effects = Effects::new();
+        effects.push(call.intent().scope().clone(), CommandDelta::new(edit));
+
+        let written = WriteEntry::new(Arc::clone(card), id);
+        let written = written.with_field(card.field("title").unwrap(), WriteStamp::Minted).unwrap();
+        Ok(CommandOutcome::new(effects, vec![written], None))
+    }
+}
+
+#[test]
+fn a_command_write_map_that_mints_ticks_the_clock_once_on_the_first_pass() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let titled = Stamp::parse("6000:0:r_aaaaaaaaaaaa").unwrap();
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        CardTitling::new(&registry, WriteStamp::Carried(titled)),
+        CarriedEdit {
+            registry: Arc::clone(&registry),
+        },
+        ProbeInverses::new(&registry).unwrap(),
+        ProbeElsewhere::new(),
+        ProbeProjection::new(&registry).unwrap(),
+        RevisionsKept::Latest(1),
+    );
+    let engine = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}},
+            "scopes": {"acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1,
+                "counters": {"card": 1}, "digest": "0000000000000000000000000000000000000000000000000000000000000000"}},
+            "rows": {"acct:John Doe/probe": [{"t": "card", "id": "card0001", "born": "1000:0:r_aaaaaaaaaaaa",
+                "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]},
+                "seq": 1, "rc": 1000, "ru": 1000}]}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        binding,
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let start = Json::parse(
+        br#"{"scope": "self/probe", "cmd": {"name": "probe.start", "args": {"id": "run00001", "startedAt": 1000000, "join": false}}}"#,
+    )
+    .unwrap();
+
+    let admitted = finished(engine.admit(&john, &Origin::Server { request: None }, &start));
+
+    let admitted = admitted.unwrap().to_json();
+    let write_map = Canonical::new(admitted.get("write").unwrap()).as_str().to_string();
+    let dumped = Json::parse(engine.dumped().unwrap().as_bytes()).unwrap();
+    let clock = Canonical::new(dumped.get("clock").unwrap()).as_str().to_string();
+    assert_eq!(
+        [write_map, clock],
+        [
+            r#"[{"f":{"title":"1000000:0:srv"},"id":"card0001","t":"card"}]"#,
+            r#"{"counter":0,"ms":1000000}"#
+        ]
+    );
 }
 
 #[test]
