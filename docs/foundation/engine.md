@@ -473,8 +473,8 @@ engine-wide threshold is a version no composition has reached when it is introdu
   - `{kind: "origin"}`: where its type lives, seen from the holder's scope: its product scope, or the
     tree or overlay of the holder's own tree; a holder in a product scope names no tree or overlay type
     so. Every key part, `ref` field and `ref<t>` argument names its record so, and a client compiles
-    each as a leaf of this kind, beside one for the record's own id, which holds that id in whatever
-    shape it takes, a tuple included;
+    each as a leaf of this kind, beside one for the record's own id (none for a singleton), which holds
+    that id in whatever shape it takes, a tuple included;
   - `{kind: "fixed", value: "self/<product>"}`: that declared product's scope, which holds `type`;
   - `{kind: "treeFrom", path}`: `tree/<id>`, or the caller's `self/overlay/<id>` for an overlay type,
     where `<id>` is what the leaf at `path` holds: an ordinary leaf of the same declaration (a
@@ -1160,8 +1160,9 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
      present unless `optional`.
    - At least one delta or a command, and at most one delta per `(type, id)`.
    - `idPattern`, bounds, units, domains and quanta (a number off its quantum, §7.1 step 4), and
-     every integer a safe integer (§9.1), a text base's `rev` included. A text field's `max`
-     applies to its merge result (§6.11 step 3).
+     every integer a safe integer (§9.1), a text base's `rev` included. A scalar `ref` value and a
+     `ref<t>` argument hold an id of their target type, its pattern or domain and so E-2's bounds
+     included. A text field's `max` applies to its merge result (§6.11 step 3).
    - §4.1, and §4.4's serial and server-field rules.
    - A delta of a `wholePut` type carries a life. An alive one carries every client-written lattice
      field of its type, every register at the life's stamp; a dead one carries no field register, so

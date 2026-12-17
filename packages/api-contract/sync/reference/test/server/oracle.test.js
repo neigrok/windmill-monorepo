@@ -69,3 +69,34 @@ test('the ticks of a refused admission stay in the oracle\'s clock, as in the Ru
 
   assert.deepEqual([answers[1].result, answers[2].state.clock], [{ s: 'refused', code: 'cap', detail: { cap: 3, type: 'card' } }, { ms: 1000, counter: 3 }]);
 });
+
+test('an intent admitted after a refused one in the same push mints past the ticks the refused one kept', () => {
+  const state = { epoch: 'ep-1', clock: { ms: 0, counter: 0 }, accounts: { A: { name: 'Ann' } } };
+  const stamp = '500:0:r_aaaaaaaaaaaa';
+  const card = (id) => ({ t: 'card', id, born: stamp, life: ['alive', stamp], f: { title: ['Big task', stamp] } });
+  const start = (id) => ({ name: 'probe.start', args: { id, startedAt: 1000, join: false } });
+  // The first intent's command mints 1000:0 at step 9, then its fourth card is refused `cap` at step 12.
+  const request = {
+    replica: 'rp_00000000000000000000000000000001',
+    account: 'A',
+    ackThrough: 0,
+    intents: [
+      { scope: 'self/probe', cmd: start('run00001'), d: ['card0001', 'card0002', 'card0003', 'card0004'].map(card), n: 1 },
+      { scope: 'self/probe', cmd: start('run00002'), n: 2 },
+    ],
+  };
+
+  const { answers } = answered([
+    JSON.stringify({ op: 'seed', state }),
+    JSON.stringify({ op: 'push', account: 'A', serverNow: 1000, request }),
+    JSON.stringify({ op: 'dump' }),
+  ]);
+
+  assert.deepEqual([answers[1].response.body.results, answers[2].state.clock], [
+    [
+      { n: 1, s: 'refused', code: 'cap', detail: { cap: 3, type: 'card' } },
+      { n: 2, s: 'ok', seq: 1, write: [{ t: 'run', id: 'run00002', born: '1000:1:srv', f: { startedAt: '1000:1:srv' } }] },
+    ],
+    { ms: 1000, counter: 1 },
+  ]);
+});
