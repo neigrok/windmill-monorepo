@@ -1,6 +1,7 @@
 use std::future::{Future, ready};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
@@ -96,8 +97,7 @@ fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_o
 
 // Only its owner writes a scope, so her gate, held until her admission has published, keeps its frames in seq order.
 #[test]
-fn an_owners_next_admission_of_a_scope_waits_at_her_gate_until_her_last_one_has_published() {
-    let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+fn an_owners_next_admission_times_out_at_her_gate_while_her_last_one_waits_to_publish() {
     let watch = Arc::new(Watch::default());
     let engine = Arc::new(
         ProbeEngine::new(
@@ -121,24 +121,21 @@ fn an_owners_next_admission_of_a_scope_waits_at_her_gate_until_her_last_one_has_
         async move { engine.admit(&john, &Origin::Server { request: None }, &card).await }
     };
 
-    let valve = Arc::new(tokio::sync::Mutex::new(()));
-    let held = runtime.block_on(Arc::clone(&valve).lock_owned());
-    watch.pause("committed", Arc::clone(&valve));
-    let first = runtime.spawn(admit("card0001"));
-    runtime.block_on(watch.reach_pause());
+    let publication = engine.hold_next_publication();
+    let first_admission = admit("card0001");
+    let first = thread::spawn(move || {
+        Builder::new_current_thread().enable_time().build().unwrap().block_on(first_admission)
+    });
+    publication.wait_arrival();
     watch.clear();
 
-    let next = runtime.spawn(admit("card0002"));
-    runtime.block_on(async {
-        for _ in 0..100 {
-            task::yield_now().await;
-        }
-    });
+    let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+    let next = runtime.block_on(admit("card0002"));
     let calls_while_held = watch.calls();
-    let frames_while_held = engine.frames().len();
 
-    drop(held);
-    let results = [first, next].map(|admission| runtime.block_on(admission).unwrap());
+    publication.release();
+    let first = first.join().unwrap();
+    let after = runtime.block_on(admit("card0003"));
 
     let frames: Vec<String> = engine
         .frames()
@@ -146,7 +143,7 @@ fn an_owners_next_admission_of_a_scope_waits_at_her_gate_until_her_last_one_has_
         .map(|frame| match frame {
             Frame::Change { head, .. } => format!("change {} at {}", head.key(), head.seq().get()),
             Frame::Birth { .. } | Frame::Death { .. } | Frame::Erased { .. } => {
-                unreachable!("two cards only change their scope")
+                unreachable!("cards only change their scope")
             }
         })
         .collect();
@@ -157,9 +154,18 @@ fn an_owners_next_admission_of_a_scope_waits_at_her_gate_until_her_last_one_has_
             detail: None,
         }))
     };
+    let report = AdapterReport::new("gates", "the owner gate of John Doe stayed held past 2s");
+    let timeout = StoreFault::Transient(TransientCause::LockTimeout(report));
+
     assert_eq!(calls_while_held, Vec::<&str>::new());
-    assert_eq!(frames_while_held, 0);
-    assert_eq!(results, [ok(1), ok(2)]);
+    assert_eq!(
+        [first, next, after],
+        [
+            ok(1),
+            Err(Unanswered::Server(CallError::Transient(timeout))),
+            ok(2)
+        ]
+    );
     assert_eq!(
         frames,
         [

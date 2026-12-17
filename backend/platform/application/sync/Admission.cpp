@@ -953,8 +953,7 @@ private:
     if (const CallPart* part = call()) store().putRequest(*txn_, caller_.account, RequestRow{partId(*part), part->digest, false, result, now_});
   }
 
-  // 17: commit, then publish while the owner gate remains held. The
-  // intent is admitted once COMMIT returns: a publish that fails is reported, never answered as a fault.
+  // 17: commit, then publish under the owner gate; admitted once COMMIT returns, so a failed publish is reported, never a fault.
   void commitAndPublish() {
     if (beforeCommit_) beforeCommit_(*txn_);
     if (published_.empty() && killed_.empty()) {

@@ -32,7 +32,7 @@ mod swept;
 mod watched;
 
 use std::error::Error;
-use std::sync::Arc;
+use std::sync::{Arc, Barrier, Mutex, PoisonError};
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sync_conformance::families::sent::{SentIntent, Unanswered};
@@ -67,7 +67,7 @@ use crate::watched::{Watch, WatchedStore, WatchedWrite};
 pub(crate) struct ProbeEngine<S, R, C, I, E, P, Rt> {
     engine: Engine<WatchedStore<S>, R, C, I, E, P, Rt>,
     wall: Arc<MemoryClock>,
-    publisher: Arc<MemoryPublisher>,
+    publisher: Arc<ProbePublisher>,
 }
 
 impl<S, R, C, I, E, P, Rt> ProbeEngine<S, R, C, I, E, P, Rt>
@@ -89,7 +89,7 @@ where
         runtime: Rt,
     ) -> Result<Self, BindingError> {
         let wall = Arc::new(MemoryClock::new(now));
-        let publisher = Arc::new(MemoryPublisher::new());
+        let publisher = Arc::new(ProbePublisher::default());
         let engine = Engine::new(
             store,
             binding,
@@ -133,7 +133,11 @@ where
     }
 
     pub(crate) fn frames(&self) -> Vec<Frame> {
-        self.publisher.frames()
+        self.publisher.published.frames()
+    }
+
+    pub(crate) fn hold_next_publication(&self) -> Arc<HeldPublication> {
+        self.publisher.hold_next()
     }
 }
 
@@ -231,5 +235,52 @@ where
         let clock = self.engine.clock().current();
         let state = ServerState::new(MemoryStore::new(registry, tables), clock);
         Ok(state.dump()?.as_str().to_string())
+    }
+}
+
+// Every frame the engine published, in order; the next publication can be held, as a slow socket would hold it.
+#[derive(Default)]
+struct ProbePublisher {
+    published: MemoryPublisher,
+    hold: Mutex<Option<Arc<HeldPublication>>>,
+}
+
+// A publication held at two meetings with the test: once it has arrived, and once the test releases it.
+pub(crate) struct HeldPublication {
+    arrival: Barrier,
+    release: Barrier,
+}
+
+impl ProbePublisher {
+    fn hold_next(&self) -> Arc<HeldPublication> {
+        let publication = Arc::new(HeldPublication {
+            arrival: Barrier::new(2),
+            release: Barrier::new(2),
+        });
+        *self.hold.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&publication));
+
+        publication
+    }
+}
+
+impl Publisher for ProbePublisher {
+    fn publish(&self, frames: &[Frame]) {
+        let hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(publication) = hold {
+            publication.arrival.wait();
+            publication.release.wait();
+        }
+
+        self.published.publish(frames);
+    }
+}
+
+impl HeldPublication {
+    pub(crate) fn wait_arrival(&self) {
+        self.arrival.wait();
+    }
+
+    pub(crate) fn release(&self) {
+        self.release.wait();
     }
 }

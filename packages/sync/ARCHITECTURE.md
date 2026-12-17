@@ -275,8 +275,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     answers: readable, `gone` to a dead tree's owner, or `not-found`. A pull answers an `Access` as a
     page kind, and admission through `Access::admitted` as a `Refusal` (`scope-dead`, `not-found`). It alone
     makes `Readable`, a tree the reader reads, and `Writable`, a scope he may write, and outside this crate a
-    `ScopeLocks` entry is made of nothing else, so no scope is locked before it is judged. Inside it, a sweep's
-    `ScopeLocks::purge`, `pub(crate)`, locks a dead scope with nobody to judge.
+    `ScopeLocks` entry is made of nothing else, so no admission locks a scope before it is judged. Two
+    maintenances lock with nobody to judge: a sweep's `ScopeLocks::purge`, `pub(crate)`, a dead scope, and an
+    erasure's `ScopeRepository::lock_with_overlays`, a scope of the erased account with every overlay of it.
   - `pages`: engine.md §6.7's decisions, pure: `PullRequest` (the body's shape and count), `Target`
     (the scope a reference names, the heads it loads and what its reader reads, for a pull and a live
     `sub` alike), `Resume` (a cursor

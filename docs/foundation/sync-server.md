@@ -540,8 +540,10 @@ pub trait Store: Send + Sync + 'static {
     to its latest n in the commit; no admission loads a history.
   - **No lock before access.** A `ScopeLocks` entry is made of a `Writable`, a scope its caller may write, or
     a `Readable`, a tree he reads, which only `Reader`, the one access rule, makes. So a lock on a scope nobody
-    judged does not compile (engine.md §6.1 step 3). A sweep, which answers nobody, is the one exception, and
-    it lives in `sync_server`: `ScopeLocks::purge` is `pub(crate)`, and only G5 asks it for a dead scope (§9.3).
+    judged does not compile (engine.md §6.1 step 3). Two maintenances answer nobody and lock what nobody
+    judged: a sweep, through `ScopeLocks::purge`, `pub(crate)`, which only G5 asks for a dead scope (§9.3),
+    and an erasure, through `scopes.lock_with_overlays(&ScopeKey)`, a scope of the erased account with every
+    overlay of it.
     `scopes.find(&[ScopeKey])` reads the heads they are judged on and waits for nothing.
   - **Insert, then lock.** Two writes happen ahead of the commit, because a row must exist before it
     can be locked. `scopes.lock(&ScopeLocks)` takes a lock pass in ascending key order, each scope in
@@ -892,8 +894,8 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    with `LOCK_TIMEOUT_MS` in one ascending pass: the calling account's, and every owner an earlier
    attempt learned at step 15. The caller is known before any read, and every scope an admission
    writes is the caller's own, so keying by the caller is keying by the owner of everything it touches.
-   The gates stay held through commit and publication, and they are the only lock the process takes: no
-   scope has one of its own.
+   The gates stay held through commit and publication, and they are the only lock an admission waits for
+   in the process: no scope has one of its own.
 2. **The sender's row:** the replica's, or the request's advisory lock.
 3. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
    ascending, each once in its one mode, then the other scopes, ascending. `ScopePasses { trees, scopes }`

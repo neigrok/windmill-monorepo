@@ -25,10 +25,7 @@
 
 namespace wm::sync {
 
-// §10.2: the server's one clock, actor `srv`. An admission mints on its own copy and folds the copy back
-// when it commits, so a refused intent moves nothing. Only its owner writes a scope, and her admissions run
-// one at a time under her gate, so each starts from its predecessor's stamps; admissions of different
-// owners may mint equal stamps, which never meet in one register.
+// §10.2's clock, actor `srv`: minted on a copy folded back at commit; an owner's admissions take turns, owners' equal stamps never meet.
 class ServerClock {
 public:
   explicit ServerClock(HlcClock::State state = {}) : state_(state) {}
@@ -170,8 +167,7 @@ public:
 private:
   class Attempt;
 
-  // §6.1 step 3.1: the catalog's gate of the caller, who owns every scope the admission writes, held across commit
-  // and publish by every admission door.
+  // §6.1 step 3.1: the caller's gate, held by every admission door across commit and publish; she owns every scope it writes.
   std::unique_lock<std::timed_mutex> takeOwner(const UserId& owner);
 
   const SyncCatalog& catalog_;

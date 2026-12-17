@@ -166,7 +166,7 @@ std::string skipCode(const AdmitOutcome& outcome) {
   return result["s"] == "ok" ? result["detail"]["command"]["inverse"]["outcomes"][0]["code"].asString() : result["code"].asString();
 }
 
-// Another server's catalog over the same stores: it shares no mutex with `from`'s.
+// Another server's catalog over the same stores: it shares no owner gate with `from`'s.
 void bindAs(const SyncCatalog& from, SyncCatalog& catalog, const std::map<std::string, SyncCommand*>& instead = {}) {
   for (const auto& type : catalog.registry().types()) catalog.bindType(from.store(type.name), from.rules(type.name));
   for (const auto& def : catalog.registry().commands()) {
@@ -800,7 +800,7 @@ TEST(pg_an_inverse_holds_the_evidence_its_caller_owns_alone_and_waits_for_no_tre
     CHECK(ready);
     return skipCode(outcome);
   };
-  // Another server of the same store, which shares no mutex with the inverse's.
+  // Another server of the same store, which shares no owner gate with the inverse's.
   fake::RecordingChangeFeed feed;
   Admission second(pg.catalog(), pg.store(), feed, pg.clock(), pg.failures);
   const auto admits = [&](const std::string& account, const std::string& scope, const std::string& delta) {

@@ -267,7 +267,8 @@ mod tests {
         let johns = Reader::new(Some(&john)).writable(&johns_product, None).unwrap();
         let governed = [johns_product, janes_product]
             .map(|scope| johns.governed_tree(&RowAddress::new(scope, board.clone())));
-        let governed_trees = governed.map(|tree| tree.map(|tree| tree.scope().clone()));
-        assert_eq!(governed_trees, [Some(tree), None]);
+        let governed_scopes = governed.map(|writable| writable.map(|found| found.scope().clone()));
+
+        assert_eq!(governed_scopes, [Some(tree), None]);
     }
 }

@@ -4,8 +4,7 @@ use std::sync::{Mutex, PoisonError};
 use sync_core::id::AccountId;
 use sync_server::admission::gates::KeyHash;
 
-// A number of its own for each owner, in the order they are first asked for: no two owners of a test share
-// a stripe.
+// A number of its own for each owner, in the order first asked for: no two owners of a test share a stripe.
 #[derive(Default)]
 pub struct MemoryKeyHash {
     numbered: Mutex<HashMap<AccountId, u64>>,

@@ -1215,10 +1215,12 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       waiting; when one is held, the attempt rolls back, releases every gate, waits for that gate while
       holding nothing, releases it, and reruns the admission with the owners it learned. Those only
       grow, and the attempts are bounded; past the bound the intent is transient (§6.6).
-      No scope has a lock of its own in the process. An admission writes only its caller's scopes (3.7,
-      step 8), and kills another's overlay only under that owner's gate (step 15), so every admission that
-      writes a scope holds its owner's gate. This contract has one active admitting process; `ChangeFeed`
-      is the boundary for a future multi-process relay.
+      No scope has a lock of its own in the process. An admission writes rows only in its caller's scopes
+      (3.7, step 8), under her gate, so her changes of a scope leave in seq order. A death of another
+      owner's overlay (step 15) is ordered against her writes by their row locks, and its terminal `gone`
+      ends every subscription to that overlay (§6.8), so no frame of it reaches anyone after its death.
+      This contract has one active admitting process; `ChangeFeed` is the boundary for a future
+      multi-process relay.
    2. `BEGIN`; `SET LOCAL lock_timeout`.
    3. A replica origin locks its `sync_replicas` row, inserting it with `last_n = 0` when absent,
       and re-checks, in this order, that the row is bound to the origin's account, else the push

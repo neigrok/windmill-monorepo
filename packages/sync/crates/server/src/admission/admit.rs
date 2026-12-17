@@ -615,9 +615,7 @@ where
         Ok(working.with_holders(holders).with_elsewhere(held_elsewhere).with_trees(governed_trees))
     }
 
-    // Steps 3.4 to 3.7: access is judged on what one read that locks nothing finds, so a caller asks for no row of a
-    // scope he may not write, and judged again on what the locks hold. No read is owed to a product scope, which is
-    // its account's by name.
+    // Steps 3.4 to 3.7: judged on an unlocked read before any lock is asked for, then on what the locks hold.
     async fn hold_scope(
         &self,
         transaction: &mut S::Write,
