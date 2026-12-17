@@ -17,9 +17,9 @@
 namespace wm::sync {
 
 // The rows an admission reads, and those the builder it runs reads, all of one moment (§6.1 step 8). A scope a lock holds
-// still is read as it stands. Any other is read beside its head: the one the admission knows, else one read before any
-// of its rows; moved() reads those heads again, and the rows stand only while none has moved. A scope hidden from the
-// caller holds nothing.
+// still is read as it stands. Any other is read beside its head, read again before any of its rows and judged as the
+// admission judges what it sees; moved() reads those heads again, and the rows stand only while none has moved. A scope
+// hidden from the caller holds nothing.
 class KnownRows final : public ScopeReads {
 public:
   // How many times one read is made before a scope that moves under every one makes the intent transient.

@@ -843,13 +843,15 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
   reads, in the scopes the caller reads, as `KnownScopes` knows each: locked in one of his own that is held,
   and in any other read with the scope's head in one statement, as `FoundRows` that the head judges.
 - **One moment.** A scope the admission only sees, an argument tree, an overlay's tree or another's
-  evidence, is never locked to be read: its owner may write it, close it or kill it meanwhile. `Moment`
-  keeps the head each `KnownRows` read first found beside its rows, and before the commit one
+  evidence, is never locked to be read: its owner may write it, close it or kill it meanwhile. A product
+  reads such a scope through `LockedView` in as many statements as it likes, so `Moment` keeps the head each
+  of those reads first found beside its rows, and a tree `readable` found absent; before the commit one
   `ScopeRepository::find` reads them all again. The answer, an `ok` or a refusal, stands only while each is
-  where it stood: present or gone alike, at the same seq, and alive or dead alike, as a death changes no
+  where it stood: present or absent alike, at the same seq, and alive or dead alike, as a death changes no
   seq (`ScopeHead::stands_in`). Where one moved, the attempt rolls back and makes its transaction again,
-  under the gates it holds, `ADMISSION_READS` times at most, past which the intent is transient,
-  `TransientCause::Moved` naming what moved under the last.
+  under the gates it holds; it is made at most `ADMISSION_READS` times, past which the intent is transient,
+  `TransientCause::Moved` naming what moved under the last. Another's evidence is read by `hold_rows` in
+  one statement and held by the working set from then on: of one moment, it owes no closing read.
   Stages read the set and add `Changes` to it, and no stage writes storage. `apply` turns `Changes`
   into a `Batch`: a row's new `wire`, `body`, `hash`, seq, `rc`/`ru`, and each scope's new head.
 - **One delta shape.** `DeltaShape::new(registry, kind, writer).check(&ServerDelta)` is engine.md §4.1 and
@@ -904,8 +906,8 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
      tree has several uses; then its other scopes, ascending, in the same modes;
    - lifecycle scopes, tree first.
 
-No argument tree is locked: it is read beside its head, as of one moment (§7.1), so a stranger's copy
-holds off none of its owner's writes. A pass takes each row in its own mode, and one SQL statement has one
+No tree is locked for being named as an argument: it is read beside its head, as of one moment (§7.1),
+and locked only as a target or as evidence, so a stranger's copy holds off none of its owner's writes. A pass takes each row in its own mode, and one SQL statement has one
 lock strength, so a pass is one call to `sync.lock_scopes`. That PL/pgSQL function, shipped in the
 library's migrations, takes one array per column of `sync.scopes` and one of modes:
 

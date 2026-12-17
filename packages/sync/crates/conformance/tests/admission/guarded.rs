@@ -116,7 +116,7 @@ impl Reading {
                 let mut stored = locked.find_stored(&tree, tag, slice::from_ref(&oak)).await?;
                 self.watch.pass("its last read").await;
                 stored.extend(locked.find_stored(&tree, tag, slice::from_ref(&elm)).await?);
-                stored.iter().map(Stored::id).cloned().collect()
+                stored.iter().filter_map(Stored::alive_row).map(Row::id).cloned().collect()
             }
         };
         Ok(Json::Array(ids.iter().map(RecordId::to_json).collect()))
@@ -518,6 +518,102 @@ async fn what_stood_in_a_tree_only_while_it_was_closed_is_told_to_nobody_though_
                 r#"CommandInTheOverlay: ["meta","yew00"] while it stood, "not-found" or ["meta"] since"#,
                 r#"OverlayTarget: ["meta","yew00"] while it stood, "not-found" or ["meta"] since"#,
                 "Evidence: ok record-changed while it stood, ok version-changed since",
+            ]
+        );
+    })
+    .await;
+}
+
+// He reads oak and then elm, and between the two she fells the oak and plants an elm in one push: the two never stood
+// alive together. His reads stand beside her tree's head, and the closing read finds it moved, so his call is made again
+// and tells the elm alone: through his overlay as a builder, as a command in the overlay, and as a builder naming it.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn two_reads_of_an_unlocked_tree_answer_as_of_one_moment_though_its_owner_writes_between() {
+    with_database("guarded_moment", async |options, _| {
+        let state = four_trees();
+        let now = EpochMs::new(1_000_000).unwrap();
+        let quiet = Arc::new(Watch::default());
+        let janes = ProbeEngine::in_postgres(
+            options.clone(),
+            &state,
+            now,
+            &quiet,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        );
+        let janes = janes.await.unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let by_server = Origin::Server { request: None };
+        let args = json("{}");
+
+        let mut answers = Vec::new();
+        for (nth, way) in ["through his overlay", "in his overlay", "by its name"].into_iter().enumerate() {
+            let tree = format!("b_f{nth}000000");
+            let planted = [Act::Create, Act::PlantOak, Act::Open];
+            for act in planted {
+                let done = janes.admit(&jane, &act.origin(&tree), &act.intent(&tree)).await.unwrap();
+                assert_eq!(answered(&done), "ok");
+            }
+
+            let watch = Arc::new(Watch::default());
+            let reading = Reading::new(Read::OakThenElm, &tree, &watch);
+            let reading = match way {
+                "through his overlay" => reading,
+                "in his overlay" => reading.commanded_in_the_overlay(),
+                "by its name" => reading.naming_the_tree(),
+                unknown => unreachable!("no way {unknown}"),
+            };
+            let johns = ProbeEngine::beside(
+                options.clone(),
+                PgPoolOptions::new(),
+                now,
+                &watch,
+                reading.clone().binding(),
+                TokioRuntime::new(),
+            );
+            let johns = johns.await.unwrap();
+
+            let valve = Arc::new(Mutex::new(()));
+            let held = Arc::clone(&valve).lock_owned().await;
+            watch.pause("its last read", valve);
+            let johns_call = async {
+                if way == "in his overlay" {
+                    let copy = json(&format!(
+                        r#"{{"scope": "self/overlay/{tree}", "cmd": {{"name": "probe.copy", "args": {{"src": "b_0000000b", "dst": "b_0000000a"}}}}}}"#
+                    ));
+                    return told(&johns.admit(&john, &by_server, &copy).await.unwrap().to_json());
+                }
+                let reads = InOrder::new(reading.clone());
+                let called = johns.engine().call(&john, None, "read", &args, &reads).await;
+                told(&called.unwrap().to_json())
+            };
+            let swap = json(&format!(
+                r#"{{"scope": "tree/{tree}", "d": [
+                    {{"t": "tag", "id": "oak", "born": "1000:0:r_bbbbbbbbbbbb", "life": ["dead", "5000:0:r_bbbbbbbbbbbb"]}},
+                    {{"t": "tag", "id": "elm", "born": "5000:0:r_bbbbbbbbbbbb", "life": ["alive", "5000:0:r_bbbbbbbbbbbb"],
+                      "f": {{"label": ["Janes elm", "5000:0:r_bbbbbbbbbbbb"]}}}}]}}"#
+            ));
+            let janes_swap = async {
+                watch.reach_pause().await;
+                let swapped = janes.admit(&jane, &by_server, &swap).await.unwrap();
+                drop(held);
+                answered(&swapped)
+            };
+            let (johns_answer, janes_answer) = tokio::join!(johns_call, janes_swap);
+
+            assert_eq!(janes_answer, "ok");
+            answers.push(format!("{way}: {johns_answer}"));
+        }
+
+        assert_eq!(
+            answers,
+            [
+                r#"through his overlay: ["elm"]"#,
+                r#"in his overlay: ["elm"]"#,
+                r#"by its name: ["elm"]"#,
             ]
         );
     })

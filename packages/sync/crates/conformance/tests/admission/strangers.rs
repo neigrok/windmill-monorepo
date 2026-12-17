@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::pin::pin;
 use std::slice;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
@@ -568,7 +569,7 @@ async fn a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it
             "a copy as Jane closes it: not-found from write 1, ok from commit 1",
             "a branch as Jane closes it: not-found from write 1, forbidden from rows.lock_ids 1",
             "an undo into it as Jane closes it: ok record-changed from write 1, forbidden from rows.lock_ids 1",
-            "an undo that read it as Jane closes it: ok version-changed from write 1, ok record-changed from commit 1",
+            "an undo that read it as Jane closes it: ok version-changed from write 1, ok record-changed from product.write 1",
             "a push as Jane opens it: forbidden from write 1, not-found from rollback 1",
             "a push to his overlay as Jane opens it: ok from write 1, not-found from rollback 1",
             "a copy as Jane opens it: ok from write 1, not-found from scopes.lock 1",
@@ -580,10 +581,10 @@ async fn a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it
             "a copy as Jane deletes it: not-found from write 1, ok from commit 1",
             "a branch as Jane deletes it: not-found from write 1, forbidden from rows.lock_ids 1",
             "an undo into it as Jane deletes it: ok record-changed from write 1, forbidden from rows.lock_ids 1",
-            "an undo that read it as Jane deletes it: ok version-changed from write 1, ok record-changed from commit 1",
+            "an undo that read it as Jane deletes it: ok version-changed from write 1, ok record-changed from product.write 1",
             "a push as Jane makes it: forbidden from write 1, not-found from rollback 1",
             "a push to his overlay as Jane makes it: ok from write 1, not-found from rollback 1",
-            "a copy as Jane makes it: ok from write 1, not-found from scopes.lock 1",
+            "a copy as Jane makes it: ok from write 1, not-found from rollback 1",
             "a branch as Jane makes it: forbidden from write 1, not-found from scopes.find 2",
             "an undo into it as Jane makes it: forbidden from write 1, ok record-changed from scopes.find 2",
             "an undo that read it as Jane makes it: ok record-changed from write 1, ok version-changed from rows.lock_ids 1",
@@ -728,6 +729,179 @@ async fn a_copy_of_a_tree_its_owner_writes_at_any_step_of_it_is_the_tree_as_it_w
                 "as Jane deletes it: not-found [] from write 1, ok [tag oak Janes oak] from commit 1",
             ]
         );
+    })
+    .await;
+}
+
+// John copies a tree of Jane's that is not there when his copy starts, and before each of its calls she makes it: creates
+// the board, plants its oak and opens it. His copy reads the tree absent, and the closing read sees it come, so the copy
+// is made again and holds it; past the closing read it answers as where no tree is. Her making never waits for it.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_copy_of_a_tree_made_meanwhile_is_of_one_moment_and_never_holds_its_owner_off() {
+    with_database("strangers_made", async |options, pool| {
+        let state = four_trees();
+        let now = EpochMs::new(1_000_000).unwrap();
+        let binding = || ProbeBinding::new().unwrap().into_binding();
+        let watch = Arc::new(Watch::default());
+        let one = ProbeEngine::in_postgres(
+            options.clone(),
+            &state,
+            now,
+            &watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let one = one.await.unwrap();
+        let other_watch = Arc::new(Watch::default());
+        let pools = PgPoolOptions::new();
+        let runtime = TokioRuntime::new();
+        let other = ProbeEngine::beside(options, pools, now, &other_watch, binding(), runtime);
+        let other = other.await.unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let open = [Act::Create, Act::PlantOak, Act::Open];
+        let does = async |acts: &[Act], tree: &str| {
+            for act in acts {
+                let done = other.admit(&jane, &act.origin(tree), &act.intent(tree)).await.unwrap();
+                assert_eq!(answered(&done), "ok");
+            }
+        };
+        let copied = async |k: u64| -> String {
+            let labels: Vec<String> = sqlx::query_scalar(
+                "select r.type || ' ' || (convert_from(r.id, 'UTF8')::jsonb #>> '{}')
+                 from sync.rows r join sync.scopes s on s.id = r.scope_id
+                 where s.key = $1 and r.state = 'present' order by r.type, r.id",
+            )
+            .bind(format!("tree:b_a{k:07x}"))
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            labels.join(", ")
+        };
+
+        watch.clear();
+        let (_, copy) = &johns_calls("b_e0000000", 1)[2];
+        let absent = one.admit(&john, &johns_phone(1), copy).await.unwrap();
+        let calls = watch.calls();
+
+        let mut told = Vec::new();
+        let mut waits = Vec::new();
+        for (nth, at) in calls.iter().copied().enumerate() {
+            let k = nth as u64 + 2;
+            let tree = format!("b_e{k:07x}");
+            let passes = calls[..nth].iter().filter(|call| **call == at).count();
+            let before_call = Arc::new(Mutex::new(()));
+            let held = Arc::clone(&before_call).lock_owned().await;
+            watch.pause_after(passes, at, before_call);
+
+            let origin = johns_phone(k);
+            let (_, copy) = &johns_calls(&tree, k)[2];
+            let johns_copy = one.admit(&john, &origin, copy);
+            let janes_making = async {
+                watch.reach_pause().await;
+                let mut making = pin!(does(&open, &tree));
+                tokio::select! {
+                    biased;
+                    () = &mut making => false,
+                    () = let_go_at_a_lock_wait(&pool, held) => {
+                        making.await;
+                        true
+                    }
+                }
+            };
+            let (johns, waited) = tokio::join!(johns_copy, janes_making);
+
+            let at = format!("{at} {}", passes + 1);
+            if waited {
+                waits.push(at.clone());
+            }
+            let copy = format!("{} [{}]", answered(&johns.unwrap()), copied(k).await);
+            told.push((copy, at));
+        }
+        told.dedup_by(|next, last| next.0 == last.0);
+        let told: Vec<String> = told.iter().map(|(copy, at)| format!("{copy} from {at}")).collect();
+
+        assert_eq!(answered(&absent), "not-found");
+        assert_eq!(waits, Vec::<String>::new());
+        assert_eq!(
+            told,
+            ["ok [tag oak] from write 1", "not-found [] from rollback 1"]
+        );
+    })
+    .await;
+}
+
+// Jane relabels her open tree before every head read of John's copy, the closing read among them, so each time it is
+// made the tree moves under it: the copy reads her rows three times and answers transient.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_copy_of_a_tree_written_under_each_attempt_is_made_three_times_and_answers_transient() {
+    with_database("strangers_moving", async |options, _| {
+        let state = four_trees();
+        let now = EpochMs::new(1_000_000).unwrap();
+        let binding = || ProbeBinding::new().unwrap().into_binding();
+        let watch = Arc::new(Watch::default());
+        let one = ProbeEngine::in_postgres(
+            options.clone(),
+            &state,
+            now,
+            &watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let one = one.await.unwrap();
+        let other_watch = Arc::new(Watch::default());
+        let pools = PgPoolOptions::new();
+        let runtime = TokioRuntime::new();
+        let other = ProbeEngine::beside(options, pools, now, &other_watch, binding(), runtime);
+        let other = other.await.unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let janes_open = "b_00000003";
+        let answered_yet = AtomicBool::new(false);
+
+        watch.clear();
+        let (_, copy) = &johns_calls(janes_open, 1)[2];
+        let johns_copy = async {
+            let answer = one.admit(&john, &johns_phone(1), copy).await;
+            answered_yet.store(true, Ordering::SeqCst);
+            answer
+        };
+        let janes_relabels = async {
+            let mut writes = 0;
+            loop {
+                let valve = Arc::new(Mutex::new(()));
+                let held = Arc::clone(&valve).lock_owned().await;
+                watch.pause("scopes.find", valve);
+                let copy_answered = async {
+                    while !answered_yet.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                };
+                tokio::select! {
+                    () = watch.reach_pause() => {}
+                    () = copy_answered => return writes,
+                }
+
+                writes += 1;
+                let server = Origin::Server { request: None };
+                let relabelled = other.admit(&jane, &server, &relabel(janes_open, writes)).await;
+                assert_eq!(answered(&relabelled.unwrap()), "ok");
+                drop(held);
+            }
+        };
+        let (johns, writes) = tokio::join!(johns_copy, janes_relabels);
+
+        let reads = watch.calls().into_iter().filter(|call| *call == "rows.find_alive").count();
+        assert_eq!(
+            format!("{}", johns.unwrap_err()),
+            "the admission rolled back and recorded nothing: transient moves (3 attempts each read scopes beside \
+             heads that moved by their end; under the last: tree:b_00000003)"
+        );
+        assert_eq!((reads, writes), (3, 18));
     })
     .await;
 }

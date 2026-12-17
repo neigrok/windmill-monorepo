@@ -156,6 +156,14 @@ impl KnownScopes {
         }
     }
 
+    // Whether it was read and not found: no lock holds what is not there, so its owner may make it meanwhile.
+    pub fn finds_absent(&self, scope: &ScopeKey) -> bool {
+        match self.scopes.get(scope) {
+            Some(KnownScope::Absent) => true,
+            Some(KnownScope::Hidden | KnownScope::Seen(_) | KnownScope::Held(_)) | None => false,
+        }
+    }
+
     pub fn readable(&self, tree: &TreeId) -> Option<Readable> {
         let tree = self.known_head(&ScopeKey::tree(tree))?;
         self.reader().readable(tree)

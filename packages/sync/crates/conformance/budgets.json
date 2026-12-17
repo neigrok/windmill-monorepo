@@ -29,7 +29,7 @@
     {"file": "admit/access.json", "statements": 228},
     {"file": "admit/caps.json", "statements": 90},
     {"file": "admit/check.json", "statements": 131},
-    {"file": "admit/commands.json", "statements": 435},
+    {"file": "admit/commands.json", "statements": 436},
     {"file": "admit/cross-scope.json", "statements": 450},
     {"file": "admit/guards.json", "statements": 105},
     {"file": "admit/identity.json", "statements": 577},

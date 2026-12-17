@@ -394,7 +394,7 @@ TEST(a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it_is)
       "a copy as Jane closes it: not-found from scopes 1, ok from saveScope 10",
       "a branch as Jane closes it: not-found from scopes 1, forbidden from lockScope 2",
       "an undo into it as Jane closes it: ok record-changed from lockScope 1, forbidden from lockIds 3",
-      "an undo that read it as Jane closes it: ok version-changed from lockScope 1, ok record-changed from commit 9",
+      "an undo that read it as Jane closes it: ok version-changed from lockScope 1, ok record-changed from commit 10",
       "a push as Jane opens it: forbidden from scopes 1, not-found from commit 2",
       "a push to his overlay as Jane opens it: ok from scopes 1, not-found from commit 2",
       "a copy as Jane opens it: ok from scopes 1, not-found from lockScope 2",
@@ -406,17 +406,17 @@ TEST(a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it_is)
       "a copy as Jane deletes it: not-found from scopes 1, ok from saveScope 10",
       "a branch as Jane deletes it: not-found from scopes 1, forbidden from lockScope 2",
       "an undo into it as Jane deletes it: ok record-changed from lockScope 1, forbidden from lockIds 3",
-      "an undo that read it as Jane deletes it: ok version-changed from lockScope 1, ok record-changed from commit 9",
+      "an undo that read it as Jane deletes it: ok version-changed from lockScope 1, ok record-changed from commit 10",
       "a push as Jane makes it: forbidden from scopes 1, not-found from commit 2",
       "a push to his overlay as Jane makes it: ok from scopes 1, not-found from commit 2",
-      "a copy as Jane makes it: ok from scopes 1, not-found from elsewhere 5",
-      "a branch as Jane makes it: forbidden from scopes 1, not-found from elsewhere 5",
+      "a copy as Jane makes it: ok from scopes 1, not-found from commit 10",
+      "a branch as Jane makes it: forbidden from scopes 1, not-found from scopes 4",
       "an undo into it as Jane makes it: forbidden from lockScope 1, ok record-changed from scopes 4",
-      "an undo that read it as Jane makes it: ok record-changed from lockScope 1, ok version-changed from commit 7",
+      "an undo that read it as Jane makes it: ok record-changed from lockScope 1, ok version-changed from commit 8",
       "a push as he deletes his own: scope-dead from scopes 1, ok from rows 3",
       "a push to his overlay as he deletes his own: scope-dead from scopes 1, ok from insertScope 3",
       "a copy as he deletes his own: not-found from scopes 1, ok from rows 3",
-      "a branch as he deletes his own: scope-dead from scopes 1, ok from rows 3",
+      "a branch as he deletes his own: scope-dead from scopes 1, ok from lockIds 3",
       "an undo into it as he deletes his own: scope-dead from lockScope 1, ok record-changed from scopes 2",
       "an undo that read it as he deletes his own: ok version-changed from lockScope 1, ok record-changed from scopes 2",
   }));
@@ -586,6 +586,45 @@ TEST(what_stood_in_a_tree_only_while_it_was_closed_is_told_to_nobody_though_it_i
 
   CHECK_EQ(whileItStood, "ok record-changed");
   CHECK_EQ(onceFelled, std::set<std::string>{"ok version-changed"});
+  CHECK(one.failures.reports.empty());
+  CHECK(another.failures.reports.empty());
+}
+
+// John copies a tree of Jane's that is not there when his copy starts, and before each of its statements she makes it:
+// creates the board, plants its oak and opens it. His copy reads the tree absent, and the closing read sees it come, so
+// the copy is made again and holds it; past the closing read it answers as where no tree is. Her making never waits.
+TEST(a_copy_of_a_tree_made_meanwhile_is_of_one_moment_and_never_holds_its_owner_off) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  test::Server one{world()};
+  test::Server another{world()};
+  growFourTrees(one);
+  JohnsPhone phone(one);
+  const auto copied = [&](const std::string& answered) {
+    const Json::Value state = world().dump();
+    std::string rows;
+    for (const Json::Value& row : state["rows"]["tree:" + numbered("b_a", phone.n())]) rows += (rows.empty() ? "" : ", ") + row["t"].asString() + " " + row["id"].asString();
+    return answered + " [" + rows + "]";
+  };
+
+  const auto [statements, absent] = phone.statements("a copy", "b_e0000000");
+  std::string told;
+  std::string last;
+  std::vector<std::string> waits;
+  for (std::size_t nth = 0; nth < statements.size(); ++nth) {
+    const std::string tree = numbered("b_e", static_cast<int>(nth) + 1);
+    const test::Passed passed = test::pass(one, nth, [&] { return phone.sends("a copy", tree); },
+                                           [&] { return does(another, "Jane", {Act::create, Act::plantOak, Act::open}, tree); });
+    CHECK_EQ(passed.passing, "ok");
+    if (passed.waited) waits.push_back(statements[nth] + " " + std::to_string(nth + 1));
+    const std::string copy = copied(passed.held);
+    if (copy == last) continue;
+    last = copy;
+    told += (told.empty() ? "" : ", ") + copy + " from " + statements[nth] + " " + std::to_string(nth + 1);
+  }
+
+  CHECK_EQ(absent, "not-found");
+  CHECK_EQ(waits, std::vector<std::string>{});
+  CHECK_EQ(told, "ok [tag oak] from scopes 1, not-found [] from commit 10");
   CHECK(one.failures.reports.empty());
   CHECK(another.failures.reports.empty());
 }

@@ -491,14 +491,12 @@ private:
     return std::nullopt;
   }
 
-  // 5: every record the deltas, guards, command arguments and restored slots of the intent's scope touch.
+  // 5: every record the deltas, guards and restored slots of the intent's scope touch. A command locks the records it
+  // reads or writes itself as it runs, its arguments among them, so an id a call only names is claimed by nobody.
   void lockIntentRecords() {
     std::vector<std::pair<std::string, RecordId>> touched;
     for (const Delta& delta : intent().d) touched.emplace_back(delta.t, delta.id);
     for (const Guard& guard : intent().guard) touched.emplace_back(guard.t, guard.id);
-    for (const auto& [type, id] : argumentRecords()) {
-      if (registry_.type(type)->scope == scope().registryScope()) touched.emplace_back(type, id);
-    }
     if (restores()) {
       for (const Json::Value& operation : intent().cmd->args["operations"]) touched.emplace_back(operation["t"].asString(), RecordId(operation["id"]));
     }

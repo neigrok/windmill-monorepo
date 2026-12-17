@@ -1034,12 +1034,12 @@ TEST(pg_an_inverse_never_tells_what_was_written_into_a_tree_once_it_closed) {
 
   std::vector<std::string> closed;
   std::vector<std::string> relabelled;
-  for (const int read : {1, 2}) {
+  for (const int read : {1, 2, 3}) {
     closed.push_back(answered(read, {closes}));
     relabelled.push_back(answered(read, {closes, relabels}));
   }
 
-  CHECK(closed == std::vector<std::string>({"version-changed", "record-changed"}));
+  CHECK(closed == std::vector<std::string>({"version-changed", "version-changed", "record-changed"}));
   CHECK(relabelled == closed);
   CHECK(pg.failures.reports.empty());
 }
@@ -1067,4 +1067,64 @@ TEST(pg_an_inverse_holds_a_tree_it_found_closed_absent_until_it_answers) {
   CHECK_EQ(skipCode(first.admit(ServerOrigin{pg.account("A"), std::nullopt}, unbranch("b_00000003", "b_00000004", "b_00000003", "b_00000004"), kNow)), "version-changed");
   CHECK_EQ(opened, "ok");
   CHECK(pg.failures.reports.empty());
+}
+
+// Ann relabels her open tree before each read of its head alone that Bob's copy makes, up to `writes` times: each attempt
+// reads it so twice, beside its rows and to close.
+class RelabelledBeforeEachRead final : public fake::ForwardingStore {
+public:
+  RelabelledBeforeEachRead(SyncStore& inner, ScopeKey tree, int writes, std::function<void()> relabel)
+      : ForwardingStore(inner), tree_(std::move(tree)), writes_(writes), relabel_(std::move(relabel)) {}
+
+  std::map<ScopeKey, ScopeRow> scopes(SyncTxn& txn, const std::set<ScopeKey>& keys) override {
+    if (keys == std::set<ScopeKey>{tree_}) {
+      ++reads;
+      if (reads <= writes_) relabel_();
+    }
+    return ForwardingStore::scopes(txn, keys);
+  }
+
+  int reads = 0;
+
+private:
+  ScopeKey tree_;
+  int writes_;
+  std::function<void()> relabel_;
+};
+
+// A write that lands before the copy reads the tree's head beside its rows stands: the copy holds it. One that lands
+// before the closing read moves the attempt, which is made again; a tree written under every attempt makes the copy
+// transient once it has been made three times.
+TEST(pg_a_copy_holds_a_write_made_before_it_reads_the_tree_and_one_written_under_each_of_its_attempts_answers_transient_after_three) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  std::vector<std::string> told;
+  for (const int writes : {4, 5, 100}) {
+    test::PgWorld pg;
+    fake::RecordingChangeFeed feed;
+    Json::Value state = parseJson(R"({"epoch": "ep-1", "accounts": {"A": {"name": "Ann"}, "B": {"name": "Bob"}}})");
+    growTrees(state, "A", {"b_00000004"}, {"b_00000004"});
+    pg.seed(state);
+
+    Admission anns(pg.catalog(), pg.store(), feed, pg.clock(), pg.failures);
+    int k = 0;
+    RelabelledBeforeEachRead store(pg.store(), ScopeKey::tree("b_00000004"), writes, [&] {
+      ++k;
+      const std::string label = R"({"t":"tag","id":"oak","born":"1000:0:srv","f":{"label":["Oak )" + std::to_string(k) + R"(",null]}})";
+      CHECK_EQ(codeOf(anns.admit(ServerOrigin{pg.account("A"), std::nullopt}, intentOf("tree/b_00000004", label), kNow)), "ok");
+    });
+    Admission bobs(pg.catalog(), store, feed, pg.clock(), pg.failures);
+
+    BlockingThread::Mark blocking;
+    const Json::Value copy = parseJson(R"({"scope":"self/probe","cmd":{"name":"probe.copy","args":{"src":"b_00000004","dst":"b_0000000c"}}})");
+    const std::string answer = answerOf(bobs.admit(ServerOrigin{pg.account("B"), std::nullopt}, copy, kNow));
+    std::string copied;
+    const Json::Value dump = pg.dump();
+    for (const Json::Value& row : dump["rows"]["tree:b_0000000c"]) {
+      if (row["t"] == "tag") copied += row["f"]["label"][0].asString();
+    }
+    told.push_back(std::to_string(writes) + " writes: " + answer + " after " + std::to_string(store.reads) + " reads [" + copied + "]");
+    CHECK(pg.failures.reports.empty());
+  }
+  CHECK_EQ(told, (std::vector<std::string>{"4 writes: ok after 6 reads [Oak 4]", "5 writes: ok after 6 reads [Oak 5]",
+                                           "100 writes: retry after 6 reads []"}));
 }

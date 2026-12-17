@@ -345,8 +345,8 @@ fn an_inverse_reads_no_row_twice_and_none_of_a_tree_its_caller_cannot_read_whate
 }
 
 // `probe.unbranch` sent in an overlay: the overlay's tree is held against its death alone, so its caller's own is
-// locked still with the rest of the evidence, and another's open one is read beside its head, which one read finds
-// again before the commit.
+// locked still with the rest of the evidence, and another's open one is read beside its head in one statement, of one
+// moment, so no read finds it again before the commit.
 #[test]
 fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns_it() {
     let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
@@ -420,7 +420,6 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
                     "scopes.find",
                     "rows.find",
                     "product.write",
-                    "scopes.find",
                     "commit"
                 ]
             ),

@@ -240,9 +240,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     that of an absent one (INV-7(e)). `rows` is `KnownRows`, the one way to a scope's stored rows, for the
     admission and for `locked`'s view of it alike: locked in a held scope of the caller's, and in any other
     read with the scope's head, which judges them (engine.md §6.1 step 8). `moment` is `Moment`, the head
-    each such read first found beside its rows: before the commit one `scopes().find` reads them all again,
-    and where one moved, written, gone or dead since, the transaction is made again, `ADMISSION_READS` times
-    at most, then the intent is transient (`TransientCause::Moved`). So an argument tree is never locked.
+    each of a product's reads through `locked` first found beside such rows, and a tree it found absent:
+    before the commit one `scopes().find` reads them all again, and where one moved, written, come, gone or
+    dead since, the transaction is made again; it is made at most `ADMISSION_READS` times, then the intent
+    is transient (`TransientCause::Moved`). Another's evidence is read in one statement and held by the
+    working set from then on, so it owes no closing read. So a tree is not locked for being named as an
+    argument: step 8 locks one only as a target or as evidence.
     `Clearance` at step 3 and `Targets` at step 8 judge the heads `scopes().find` read, make the
     `ScopePasses` to lock of what they cleared, and judge again what the locks hold. Every pass takes one
     order: every tree first, ascending, each once in its one mode, then the other scopes, ascending. Step

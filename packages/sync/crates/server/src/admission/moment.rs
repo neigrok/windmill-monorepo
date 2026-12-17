@@ -5,9 +5,9 @@ use sync_core::id::ScopeKey;
 use crate::admission::scopes::KnownScopes;
 use crate::ports::store::{FoundRows, ScopeHead};
 
-// The heads an admission read beside the rows of scopes no lock of it holds, each as its first such read found it: an
-// argument tree, an overlay's tree, another's evidence. The admission's answer is of one moment while one closing read
-// finds every one of them where it stood.
+// The heads a product's reads stood beside in scopes no lock of the admission holds, each as its first such read found
+// it: an argument tree, a tree a builder names, an overlay's tree, and one of them found absent. A product may read such
+// a scope in several statements, so its answer is of one moment while one closing read finds every head where it stood.
 #[derive(Default)]
 pub struct Moment {
     heads: BTreeMap<ScopeKey, Option<ScopeHead>>,
@@ -24,6 +24,14 @@ impl Moment {
             if scopes.only_sees(scope) {
                 self.heads.entry(scope.clone()).or_insert_with(|| head.clone());
             }
+        }
+    }
+
+    // A tree read and found absent, which its owner may make meanwhile. One hidden from the caller stays hidden for the
+    // whole admission (INV-7(e)), so it stands nowhere.
+    pub fn stand_absent(&mut self, tree: &ScopeKey, scopes: &KnownScopes) {
+        if scopes.finds_absent(tree) {
+            self.heads.entry(tree.clone()).or_insert(None);
         }
     }
 
@@ -59,7 +67,7 @@ mod tests {
     use crate::ports::store::{HeldScope, LockMode};
 
     #[test]
-    fn a_head_read_beside_rows_stands_until_a_write_bumps_its_seq_a_death_marks_it_or_it_is_gone() {
+    fn a_head_stands_until_a_write_bumps_its_seq_a_death_marks_it_or_it_goes_or_comes() {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
         let governor = registry.governor().unwrap();
@@ -77,14 +85,20 @@ mod tests {
         let gone = tree("b_00000003", &jane, &janes_product);
         let still = tree("b_00000004", &jane, &janes_product);
         let held = tree("b_00000005", &john, &johns_product);
+        let come = tree("b_00000006", &jane, &janes_product);
+        let private = tree("b_00000007", &jane, &janes_product).with_open(false);
 
-        let seen = [&written, &killed, &gone, &still, &held].map(|head| head.key().clone());
-        let scopes = KnownScopes::new(&john)
-            .with_seen(
-                &seen,
-                vec![written.clone(), killed.clone(), gone.clone(), still.clone()],
-            )
-            .with_held(vec![HeldScope::new(
+        let seen = [&written, &killed, &gone, &still, &held, &come, &private]
+            .map(|head| head.key().clone());
+        let found = vec![
+            written.clone(),
+            killed.clone(),
+            gone.clone(),
+            still.clone(),
+            private.clone(),
+        ];
+        let scopes =
+            KnownScopes::new(&john).with_seen(&seen, found).with_held(vec![HeldScope::new(
                 held.clone(),
                 LockMode::NoKeyUpdate,
                 false,
@@ -103,12 +117,16 @@ mod tests {
         );
         let mut moment = Moment::new();
         moment.stand_beside(&found, &scopes);
+        moment.stand_absent(come.key(), &scopes);
+        moment.stand_absent(private.key(), &scopes);
 
         let closing = [
             written.with_seq(Seq::new(6).unwrap()),
             killed.killed(EpochMs::new(9_000).unwrap()),
             still,
             held.with_seq(Seq::new(6).unwrap()),
+            come,
+            private.with_open(true),
         ];
 
         assert_eq!(
@@ -117,12 +135,18 @@ mod tests {
                 "tree:b_00000001",
                 "tree:b_00000002",
                 "tree:b_00000003",
-                "tree:b_00000004"
+                "tree:b_00000004",
+                "tree:b_00000006"
             ]
         );
         assert_eq!(
             moment.moved(&closing).iter().map(ScopeKey::as_str).collect::<Vec<_>>(),
-            ["tree:b_00000001", "tree:b_00000002", "tree:b_00000003"]
+            [
+                "tree:b_00000001",
+                "tree:b_00000002",
+                "tree:b_00000003",
+                "tree:b_00000006"
+            ]
         );
     }
 }

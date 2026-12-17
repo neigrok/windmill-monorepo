@@ -11,6 +11,8 @@ std::optional<ScopeRow> KnownRows::head(const ScopeKey& key) {
   if (const auto read = beside_.find(key); read != beside_.end()) return read->second;
 
   if (scopes_.knows(key)) {
+    scopes_.see({key}, store_.scopes(txn_, {key}));
+    if (scopes_.hides(key)) return std::nullopt;
     const ScopeRow* known = scopes_.find(key);
     return beside_.emplace(key, known ? std::optional(*known) : std::nullopt).first->second;
   }

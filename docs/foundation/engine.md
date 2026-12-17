@@ -1187,7 +1187,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    rows (step 5), the global ids the scope does not hold (3.6), step 8's, and the scopes a governing record
    creates or kills (step 15). Every pass on scope rows, 3.5's, step 8's and a death's, takes them in one
    order: every tree first, ascending, each once in its one mode, the strongest its uses ask, then the other
-   scopes, ascending. A tree named as a command's argument is not locked: step 8 reads it beside its head.
+   scopes, ascending. A tree is not locked for being named as a command's argument: step 8 reads it beside
+   its head, and locks it only as a target or as evidence.
    Only a scope row or an id locked after 3.5's pass can close a cycle, which is retried as transient
    (§6.6): step 15 never waits for an owner gate; the mutex's holder is past asking for any lock its
    waiters hold; an overlay's hold on its tree conflicts only with a death, or with an Undo's hold on a tree
@@ -1227,7 +1228,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       each command argument typed `ref<t>` where `t` governs `tree`, `tree:<value>`; a product scope needs
       none, its key names its owner. Once 3.7 is judged on them, the in-process mutex of the scope key is
       taken, with timeout `LOCK_TIMEOUT_MS`. An argument tree the origin cannot read is an absent one to
-      the admission's end; one he reads is read, never locked, as of one moment by step 8.
+      the admission's end; one he reads is read as of one moment by step 8, which locks it only as a
+      target or as evidence.
    5. An overlay intent locks `tree:<T>` `FOR KEY SHARE`; its death takes `FOR UPDATE`. Its owner may
       still write to it and close it, so its rows are read as step 8 reads evidence. Then every
       intent locks its scope row `FOR NO KEY UPDATE`: the one order, the tree first, then the other
@@ -1243,8 +1245,10 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       - `forbidden`: readable but not writable, or a type's `origins` excludes the origin (for
         deltas outside a command), or a server-internal command from a replica.
 4. **Server origin.** With a `requestId`, run §6.3's lookup, then build the deltas.
-5. **Rows.** Call `lock` for every `(type, id)` that the deltas, guards and command touch, then lock and
-   look up the global ids it did not find (3.6).
+5. **Rows.** Call `lock` for every `(type, id)` that the deltas, guards and a restore's operations touch,
+   then lock and look up the global ids it did not find (3.6). A command calls `lock` itself as it runs
+   (step 8), for each record it reads or writes, its `ref<t>` arguments among them: an id a call only
+   names is locked by nobody, so no other account's creation of it waits for that call.
 6. **Identity.** Apply §4.3 to each delta, and §4.4's const and time rule against the locked
    row.
 7. **Guards.** A command's replay is determined first, by its replay rule (Appendix A) from the
@@ -1276,13 +1280,14 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    recreated.
    Run the command once, normalize its local deltas and `into` into `Effects`, and load target
    records only after these locks. A scope the command reads that no lock holds, an argument tree among
-   them, is read beside its head, never locked, and the answer stands only while one closing read finds
-   every head read beside rows where it stood: present or absent alike, at the same `seq`, and alive or
-   dead alike, since a death changes no `seq`. Where one moved, the admission is made again whole from a
-   new transaction, as a command runs once in its transaction, three times at most, past which the
-   intent is transient (§6.6). So a copy holds its tree as it was or as it is, never some of each, and a
-   tree that dies before the copy's end lands no copy of it: the copy made again answers `not-found`. Generated deltas pass target registration, domain, writer,
-   identity and life rules, then steps 5, 6 and 9. Generated text and text bases reject NUL.
+   them, is read beside its head, and the answer stands only while one closing read finds every head read
+   beside rows where it stood: present or absent alike, at the same `seq`, and alive or dead alike, since
+   a death changes no `seq`. Where one moved, the admission is made again whole from a new transaction, as
+   a command runs once in its transaction; it is made at most three times, past which the intent is
+   transient (§6.6). So a copy holds its tree as it was or as it is, never some of each: a tree that dies
+   before the copy's end lands no copy of it, and one made before its end is copied, as the copy made
+   again finds each. Generated deltas pass target registration, domain, writer, identity and life rules,
+   then steps 5, 6 and 9. Generated text and text bases reject NUL.
    All generated `{scope, delta}` JCS bytes, with internal replacements normalized (§6.4), share
    `EFFECT_MAX_BYTES` (§9.7), independent of the input's `PUSH_MAX_BYTES`; maximal Unicode ids can make a bulk
    effect larger than its command. Tests may shrink this budget. Dividing effects among targets

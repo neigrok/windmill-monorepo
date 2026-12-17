@@ -64,7 +64,7 @@ public:
   virtual const Locked& lockIn(const ScopeKey& scope, const std::string& type, const RecordId& id) = 0;
   // The intent scope's rows of a type.
   virtual std::vector<Row> scan(const std::string& type, const FeedQuery& query = {}) = 0;
-  // Another scope's row: a tree a command argument names, as step 3.5 locked it.
+  // Another scope's row: a tree a command argument names, read as of one moment (step 8).
   virtual std::optional<ScopeRow> scope(const ScopeKey& key) = 0;
   virtual std::vector<Row> scanScope(const ScopeKey& key, const std::string& type, const FeedQuery& query = {}) = 0;
   // Whether discovery declared `key` for this intent (§2.3), the intent's own scope included: lockIn reads only these.

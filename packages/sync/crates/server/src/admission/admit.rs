@@ -360,7 +360,7 @@ where
             .into_iter()
             .map(|key| RowAddress::new(working.intent().scope().clone(), key))
             .collect();
-        let working = self.hold_rows(transaction, moment, working, &addresses).await?;
+        let working = self.hold_rows(transaction, working, &addresses).await?;
         let working = self.claim_ids(transaction, moment, working, &addresses).await?;
 
         let identified = identity::apply(&working)?;
@@ -393,7 +393,7 @@ where
         let working = self.hold_targets(transaction, working, &targets).await?;
 
         let evidence = working.intent().evidence().map(Evidence::addresses).unwrap_or_default();
-        let working = self.hold_rows(transaction, moment, working, &evidence).await?;
+        let working = self.hold_rows(transaction, working, &evidence).await?;
 
         let call = IntentCall::new(&working, working.view(origin, &epoch));
         let outcome = match (replay, call) {
@@ -433,7 +433,7 @@ where
 
         let parents = Parents::new(&working)?;
         let unloaded = parents.unloaded(&working);
-        let working = self.hold_rows(transaction, moment, working, &unloaded).await?;
+        let working = self.hold_rows(transaction, working, &unloaded).await?;
         parents.refuse_dead(&working)?;
 
         let groups = serial::groups(working.records());
@@ -562,18 +562,19 @@ where
         }
     }
 
-    // The rows the working set does not hold yet, each locked or only read as its scope is known.
+    // The rows the working set does not hold yet, each locked or only read as its scope is known. What is only read,
+    // another's evidence, is read in this one statement and held by the working set from then on: of one moment, it
+    // owes no closing read.
     async fn hold_rows(
         &self,
         transaction: &mut S::Write,
-        moment: &mut Moment,
         working: Working,
         addresses: &[RowAddress],
     ) -> Result<Working, Stop> {
         let unheld = addresses.iter().filter(|address| working.row(address).is_none());
         let unheld: Vec<RowAddress> = unheld.cloned().collect();
 
-        let rows = KnownRows::new(transaction, working.scopes(), moment);
+        let rows = KnownRows::new(transaction, working.scopes());
         let (locked, found) = rows.find(&unheld).await?;
         let read = found.read_by(working.scopes().reader());
         Ok(working.with_rows(locked)?.with_rows(read)?)
@@ -713,7 +714,7 @@ where
 
         let addresses: Vec<RowAddress> =
             shaped.effects().addresses().filter(|address| working.row(address).is_none()).collect();
-        let working = self.hold_rows(transaction, moment, working, &addresses).await?;
+        let working = self.hold_rows(transaction, working, &addresses).await?;
         let working = self.claim_ids(transaction, moment, working, &addresses).await?;
 
         let appended = identity::apply_effects(&working, shaped.effects())?;
