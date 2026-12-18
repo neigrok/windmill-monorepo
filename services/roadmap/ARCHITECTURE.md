@@ -149,11 +149,12 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `Stale`, `Claimed` for a lease or `Fresh`. `claim` takes it for a worker; `refresh` writes the `Exhibit` and,
   for a change its openers count (`Staleness::Counted`), marks `Shown` every root `roots_counting` reads, so a
   passed-up refresh passes nothing further and a loop of openings ends; `unlist` deletes the listing of an
-  erased account whose tree still stands; `forget` purges every row of a tree the store holds no scope of, the
-  refresh's own included, so a fork's death that marks its erased source writes nothing lasting.
+  erased account whose tree still stands; `forget` deletes the listing and the refresh of a tree the store holds
+  no head of, the refresh at the version it was loaded at, so a fork's death that marks its erased source writes
+  nothing lasting and a mark or a birth landing meanwhile is read again; the tree's other rows are its purge's.
 - **Batch** (`batch.rs`): `Batch`, every blind write of the read models' tables keyed as each table is, so a later
   key stands: rows put and deleted, stale marks, purges, and an erasure with the forks it takes, whose sources it
-  marks. `VersionedBatch` adds the refreshes a worker saves, each at the version it was loaded at.
+  marks. `VersionedBatch` adds the refreshes a worker saves or deletes, each at the version it was loaded at.
 - **Repositories** (`repositories.rs`): the read models' ports, one per table, each generic over the handle it
   reads through (the admitting transaction's storage or a snapshot), and `BatchWriter`: `write` takes a `Batch`
   and fails only by a fault, `save` takes a `VersionedBatch` and refuses it whole with an `OptimisticLockingError`
@@ -218,8 +219,8 @@ after the engine's own), one repository per table, each on its own table alone: 
 `PgListings` (the gallery's page in `Listing::rank` order) and `PgRefreshes`, whose every write draws a version
 from one sequence, a stale row keeping the version it turned stale at (`stale_since`) for the claim's order.
 `PgBatchWriter` writes a `Batch` or saves a `VersionedBatch` through them, every refresh row of one transaction,
-saved, marked or purged, in tree order, so two transactions never wait on each other's refresh rows in a circle. `PgHandle`
-is what they run on: the engine's `PgProductStorage`, a `PgRead` snapshot or a connection. A repository given no
+saved, deleted, marked or purged, in tree order, so two transactions never wait on each other's refresh rows in a
+circle. `PgHandle` is what they run on: the engine's `PgProductStorage`, a `PgRead` snapshot or a connection. A repository given no
 keys runs no statement. `tests/postgres` pins the gallery's order and the projection moving and rolling back with
 its admission, a refused one included: a gesture's row folding to the later seq, and a fork's birth and death
 through the server's door and a replica. It pins the tree order too: a save, a write and a purge, each held between
@@ -242,7 +243,8 @@ The listing worker's two actions, each retried whole on an `OptimisticLockingErr
 under `Store::write(owner)`, or under a maintenance write unlisted where the owner is erased and forgotten where the
 tree is gone, so none is written once the owner's erasure has closed the account. `tests/postgres` pins a pass-up, the claim's
 order, a fork counted while it lives, a root's death, two racing workers, a refresh refused and read again after a
-write moved it, a refresh on either side of an erasure's close and racing one, and an erased forker's forks.
+write moved it, a headless tree's refresh forgotten alone and one born between its read and its write refreshed, a
+refresh on either side of an erasure's close and racing one, and an erased forker's forks.
 
 ### `mcp`
 
@@ -318,7 +320,8 @@ reads one concern; the composition root hands each part only its piece of the co
   - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `holds_data`), and
     `EngineAccounts`, which runs each on the engine's threads: the library's `put_account`, its `erase_account`,
     whose acts write roadmap's own rows through the binding's projection in their own commits and close the
-    account's sockets as the first commits, one at a time per account through `ErasureTurns` (`erasures.rs`), and
+    account's sockets as the first commits, one at a time per account through `ErasureTurns` (`erasures.rs`: 64
+    stripes picked by a per-process `RandomState`, each turn waited for off the engine's threads), and
     the store's `holds_account_data`, anything the engine holds of the account being roadmap data as the platform
     counts it. The doors' tests answer it with a fake.
   - `put_account.rs` (`PUT /internal/accounts/{id}`, `AccountIn`), `erase_account.rs` (`DELETE`),
@@ -347,10 +350,12 @@ back through the doors. The functional tests in
 `tests/api`, laid out as the routes are, start the service as its binary does on a scratch database beside
 `ROADMAP_TEST_DATABASE_URL`'s (`roadmap_pg_test_*`, dropped even when a test fails), and are ignored without it.
 `tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put and a rename,
-the footprint from an account's first roadmap to its erasure, an erasure twice that closes the account's live
-socket and leaves every table the catalog lists in `sync` and `roadmap`, read by primary key, holding the other
-account's rows and the erasure's mark alone, then a fork's death that leaves no refresh of the erased source, and a
-revocation that closes a live socket before its `204` and has the token resolved again after it.
+the footprint from an account's first roadmap to its erasure and of an account holding a request alone, an erasure
+twice that closes the account's live socket and leaves every table the catalog lists in `sync` and `roadmap`, read
+by primary key, holding the other account's rows and the erasure's mark alone, then a fork's death that leaves no
+refresh of the erased source; a second erasure that waits its turn off the engine's two threads while the first,
+held at its mark, runs on without its caller; and a revocation that closes a live socket before its `204` and has
+the token resolved again after it.
 
 ## What is to come
 

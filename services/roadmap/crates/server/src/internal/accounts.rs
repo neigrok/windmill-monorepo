@@ -30,7 +30,7 @@ pub trait Accounts: Send + Sync + 'static {
 pub struct EngineAccounts<S, R, C, I, E, P, Rt> {
     threads: Arc<EngineThreads>,
     engine: Arc<Engine<S, R, C, I, E, P, Rt>>,
-    erasures: Arc<ErasureTurns>,
+    erasures: ErasureTurns,
 }
 
 impl<S, R, C, I, E, P, Rt> EngineAccounts<S, R, C, I, E, P, Rt> {
@@ -38,7 +38,7 @@ impl<S, R, C, I, E, P, Rt> EngineAccounts<S, R, C, I, E, P, Rt> {
         Self {
             threads,
             engine,
-            erasures: Arc::new(ErasureTurns::new()),
+            erasures: ErasureTurns::new(),
         }
     }
 }

@@ -668,12 +668,15 @@ service's.
   - A `PUT` and a `DELETE` are owed: recorded durably in the transaction that makes them, and called again across
     restarts, from 1 s doubling to at most 5 min, until a `PUT` answers `204` or `410` and a `DELETE` answers `204`.
     A `400` stops the retries and is reported.
+  - An account has at most one owed `PUT`: a later name replaces one not yet acknowledged, so two renames never land
+    in reverse order and the name kept is the latest.
   - A footprint is asked inside the link door's request and never owed. Anything but a `200` fails the link:
     a footprint that did not answer is never read as `{"holds": false}`.
 - **Deadline.** 2 s for a `PUT` or a footprint, each one row. 30 s for a `DELETE`, whose three acts take a
   transaction a tree. The service runs one erasure of an account at a time: a call the deadline cut off runs to its
   end, and the next call waits for it outside the engine's threads, then finds the account erased and answers `204`
-  at once. No two calls ever hold two of the engine's threads for one account.
+  at once. No two calls ever hold two of the engine's threads for one account. Accounts share 64 such turns by a
+  hash of their id, so a call may also wait out another account's erasure that shares its turn.
 
 **The revoke door's wire.** `cpp-doors` builds the C++ side from this text, and
 `internal/routes/revoke_credential.rs` is the service's.

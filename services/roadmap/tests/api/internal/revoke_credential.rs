@@ -49,15 +49,22 @@ async fn a_revoked_session_has_its_socket_closed_before_the_answer_and_resolves_
         let heard_change: Value = serde_json::from_str(&hear(&mut phone).await.unwrap()).unwrap();
         let asked_before = platform.asked("john-phone");
 
-        let (epoch, digest): (String, String) = sqlx::query_as(
-            "select m.epoch, encode(s.digest, 'hex') from sync.meta m, sync.scopes s
-             where s.key = 'acct:u-john-doe/roadmap'",
+        let epoch: String =
+            sqlx::query_scalar("select epoch from sync.meta").fetch_one(&mut tool).await.unwrap();
+        let digest: String = sqlx::query_scalar(
+            "select encode(digest, 'hex') from sync.scopes where key = 'acct:u-john-doe/roadmap'",
         )
         .fetch_one(&mut tool)
         .await
         .unwrap();
-        let (rc, ru): (i64, i64) = sqlx::query_as(
-            "select rc, ru from sync.rows where type = 'tree' and id = convert_to('\"t_0000000000000002\"', 'UTF8')",
+        let rc: i64 = sqlx::query_scalar(
+            "select rc from sync.rows where type = 'tree' and id = convert_to('\"t_0000000000000002\"', 'UTF8')",
+        )
+        .fetch_one(&mut tool)
+        .await
+        .unwrap();
+        let ru: i64 = sqlx::query_scalar(
+            "select ru from sync.rows where type = 'tree' and id = convert_to('\"t_0000000000000002\"', 'UTF8')",
         )
         .fetch_one(&mut tool)
         .await

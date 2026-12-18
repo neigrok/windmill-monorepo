@@ -115,12 +115,22 @@ impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
         let batch = saved.batch();
 
         let saved_trees = saved.refreshes().keys();
+        let forgotten_trees = saved.forgotten().keys();
         let marked_trees = batch.stale().keys();
-        let refreshed_rows: BTreeSet<TreeId> = saved_trees.chain(marked_trees).copied().collect();
+        let refreshed_rows: BTreeSet<TreeId> =
+            saved_trees.chain(forgotten_trees).chain(marked_trees).copied().collect();
         for tree in refreshed_rows {
             if let Some(refresh) = saved.refreshes().get(&tree) {
                 let stood =
                     self.refreshes.save(connection, refresh).await.map_err(BatchError::Fault)?;
+                if !stood {
+                    let conflict = OptimisticLockingError::new(tree, refresh.version());
+                    return Err(BatchError::Conflict(conflict));
+                }
+            }
+            if let Some(refresh) = saved.forgotten().get(&tree) {
+                let stood =
+                    self.refreshes.delete(connection, refresh).await.map_err(BatchError::Fault)?;
                 if !stood {
                     let conflict = OptimisticLockingError::new(tree, refresh.version());
                     return Err(BatchError::Conflict(conflict));

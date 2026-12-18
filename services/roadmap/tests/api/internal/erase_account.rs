@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use futures_util::SinkExt;
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{Value, json};
+use server::config::{Config, Variables};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
 use tokio_tungstenite::tungstenite::Message;
@@ -206,6 +208,82 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
         assert_eq!(after_second, after_first);
 
         assert_eq!(refreshed["roadmap.refreshes"], ["t_0000000000000002", "t_0000000000000003"]);
+    })
+    .await;
+}
+
+// John's first erasure held at its mark with its caller gone: the second waits off the engine's two threads meanwhile.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_second_erasure_of_an_account_waits_its_turn_off_the_engine_while_the_first_runs_without_its_caller()
+ {
+    with_database("erase_turns", async |database_url| {
+        let variables = [
+            ("ROADMAP_DATABASE_URL", database_url),
+            ("ROADMAP_ENGINE_CONNECTIONS", "2"),
+            ("ROADMAP_PUBLIC_ADDRESS", "127.0.0.1:0"),
+            ("ROADMAP_INTERNAL_ADDRESS", "127.0.0.1:0"),
+            ("WINDMILL_APP_URL", "https://windmill.works"),
+            ("WINDMILL_API_URL", "https://api.windmill.works"),
+            ("WINDMILL_ALLOWED_ORIGINS", "http://localhost:5173"),
+            ("ROADMAP_PLATFORM_URL", "http://127.0.0.1:9"),
+            ("ROADMAP_PLATFORM_SECRET", "Big secret"),
+            ("ROADMAP_INTERNAL_SECRET", "Big internal secret"),
+        ];
+        let variables = variables.map(|(name, value)| (name.into(), value.into()));
+        let config = Config::new(&Variables::new(BTreeMap::from(variables))).unwrap();
+        let served = Served::serve(&config).await;
+        let mut tool = PgConnection::connect(database_url).await.unwrap();
+
+        let put = served.internal(Method::PUT, "/internal/accounts/u-john-doe");
+        put.json(&json!({"name": "John Doe"})).send().await.unwrap();
+
+        let mut gate = tool.begin().await.unwrap();
+        sqlx::query("lock table sync.erased_accounts in access exclusive mode").execute(&mut *gate).await.unwrap();
+        let first = tokio::spawn(served.internal(Method::DELETE, "/internal/accounts/u-john-doe").send());
+        let mut held_at_the_mark = 0;
+        for _ in 0..1000 {
+            held_at_the_mark = sqlx::query_scalar::<_, i64>(
+                "select count(*) from pg_locks where relation = 'sync.erased_accounts'::regclass and not granted",
+            )
+            .fetch_one(&mut *gate)
+            .await
+            .unwrap();
+            if held_at_the_mark > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        first.abort();
+
+        let second = tokio::spawn(served.internal(Method::DELETE, "/internal/accounts/u-john-doe").send());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let footprint = served.internal(Method::GET, "/internal/accounts/u-john-doe/footprint").send();
+        let footprint = tokio::time::timeout(Duration::from_secs(5), footprint).await;
+        let answered_meanwhile: Option<Value> = match footprint {
+            Ok(answered) => Some(answered.unwrap().json().await.unwrap()),
+            Err(_elapsed) => None,
+        };
+        gate.commit().await.unwrap();
+
+        let second = second.await.unwrap().unwrap().status().as_u16();
+        let erased: Value = served
+            .internal(Method::GET, "/internal/accounts/u-john-doe/footprint")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let marks: i64 =
+            sqlx::query_scalar("select count(*) from sync.erased_accounts").fetch_one(&mut tool).await.unwrap();
+        served.stop().await.unwrap();
+
+        assert_eq!(held_at_the_mark, 1);
+        assert_eq!(answered_meanwhile, Some(json!({"holds": false})));
+        assert_eq!(second, 204);
+        assert_eq!(erased, json!({"holds": false}));
+        assert_eq!(marks, 1);
     })
     .await;
 }
