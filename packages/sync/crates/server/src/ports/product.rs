@@ -117,7 +117,8 @@ impl<L> ReadScope<L> {
 // guarded: each read of it stands alone, and answers `not-found` once its owner has closed it. A builder or a command
 // that needs one state of a tree names it, which holds it still.
 pub trait Locked<T>: Send + Sized {
-    // The product's own storage, in the admitting transaction.
+    // The product's own storage, in the admitting transaction. It is the whole transaction, outside every proof: a
+    // product that bounds `T` by the store's `WriteTransaction` reads any scope through it.
     fn storage(&mut self) -> &mut T;
 
     // The intent's own scope, which step 3.7 cleared.
@@ -172,12 +173,12 @@ pub trait Locked<T>: Send + Sized {
     ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 }
 
-// What step 8's discovery reads besides what `Locked` gives: the caller's own scopes, unlocked. Only his gate guards
-// them, so they stand until the admission commits, and every scope declared from them is judged again under its lock.
-// Only a `declare` is handed one: a check, a run or an undo reads what the admission locked.
+// What step 8's discovery reads besides what `Locked` gives: the caller's own scopes, unlocked. Every write of them
+// holds his account's lock to its commit, so they stand until the admission commits, and every scope declared from
+// them is judged again under its lock. Only a `declare` is handed one: a check, a run and an undo get a `Locked`.
 pub trait Discovery<T>: Locked<T> {
     // A type's rows, dead ones included, where it lives in the caller's own scopes: his scope of its product, or each
-    // overlay he keeps of a tree of his own, all in one read. A tree type's rows are no discovery's to read.
+    // alive overlay he keeps of a tree of his own, all in one read. A tree type's rows are no discovery's to read.
     fn find_own_rows(
         &mut self,
         type_decl: &TypeDecl,
@@ -190,81 +191,10 @@ pub trait Discovery<T>: Locked<T> {
     ) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
 
-// Discovery's reads are a `declare`'s alone: a check's view is `Locked`, so one that asks for them does not compile.
+// A `declare` alone is handed a `Discovery`: each other method that asks for one does not compile.
 #[cfg(doctest)]
-#[doc = r#"
-```compile_fail,E0599
-use std::sync::Arc;
-
-use sync_core::declarations::types::TypeDecl;
-use sync_server::errors::RuleError;
-use sync_server::ports::product::{
-    Change, Declared, Discovery, Effects, IntentView, Locked, Rules, ServerDelta,
-};
-
-struct Pointers {
-    pointer: Arc<TypeDecl>,
-}
-
-impl<T: Send> Rules<T> for Pointers {
-    async fn declare<D: Discovery<T>>(
-        &self,
-        _intent: &IntentView<'_>,
-        discovery: &mut D,
-    ) -> Result<Declared, RuleError> {
-        discovery.find_own_rows(&self.pointer).await?;
-        Ok(Declared::default())
-    }
-
-    async fn check<L: Locked<T>>(
-        &self,
-        _intent: &IntentView<'_>,
-        _joined: &[Change],
-        locked: &mut L,
-    ) -> Result<Effects<ServerDelta>, RuleError> {
-        locked.find_own_rows(&self.pointer).await?;
-        Ok(Effects::new())
-    }
-}
-```
-
-```
-use std::sync::Arc;
-
-use sync_core::declarations::types::TypeDecl;
-use sync_server::errors::RuleError;
-use sync_server::ports::product::{
-    Change, Declared, Discovery, Effects, IntentView, Locked, Rules, ServerDelta,
-};
-
-struct Pointers {
-    pointer: Arc<TypeDecl>,
-}
-
-impl<T: Send> Rules<T> for Pointers {
-    async fn declare<D: Discovery<T>>(
-        &self,
-        _intent: &IntentView<'_>,
-        discovery: &mut D,
-    ) -> Result<Declared, RuleError> {
-        discovery.find_own_rows(&self.pointer).await?;
-        Ok(Declared::default())
-    }
-
-    async fn check<L: Locked<T>>(
-        &self,
-        _intent: &IntentView<'_>,
-        _joined: &[Change],
-        locked: &mut L,
-    ) -> Result<Effects<ServerDelta>, RuleError> {
-        let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
-        Ok(Effects::new())
-    }
-}
-```
-"#]
-pub struct CheckReadsWhatIsLocked;
+#[doc = include_str!("discovery_bounds.md")]
+pub struct DiscoveryBounds;
 
 // The rules: the scopes an intent reaches, then the check that may refuse or append deltas.
 pub trait Rules<T>: Send + Sync {

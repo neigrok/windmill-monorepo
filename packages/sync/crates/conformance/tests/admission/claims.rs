@@ -7,6 +7,7 @@ use futures_util::future::join_all;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sync_core::clock::EpochMs;
+use sync_core::digest::AccountMark;
 use sync_core::id::AccountId;
 use sync_core::json::Json;
 use sync_postgres::store::PgStore;
@@ -86,7 +87,7 @@ impl Server {
         })
     }
 
-    // The advisory locks an intent holds at its commit, on a server with no other work.
+    // The advisory locks an intent holds whole at its commit besides its account's, on a server with no other work.
     async fn locks_at_commit(&self, account: &str, intent: &str, pool: &PgPool) -> i64 {
         let valve = Arc::new(tokio::sync::Mutex::new(()));
         let held = Arc::clone(&valve).lock_owned().await;
@@ -94,10 +95,12 @@ impl Server {
 
         let admitted = self.admits(account, intent);
         self.watch.reach_pause().await;
+        let account_key = AccountMark::new(&AccountId::new(account).unwrap()).lock_key();
         let held_locks = "select count(*) from pg_locks
                           where locktype = 'advisory' and mode = 'ExclusiveLock'
-                            and database = (select oid from pg_database where datname = current_database())";
-        let locks = sqlx::query_scalar(held_locks).fetch_one(pool).await.unwrap();
+                            and database = (select oid from pg_database where datname = current_database())
+                            and ((classid::bigint << 32) | objid::bigint) <> $1";
+        let locks = sqlx::query_scalar(held_locks).bind(account_key).fetch_one(pool).await.unwrap();
 
         drop(held);
         assert_eq!(admitted.await.unwrap(), "ok");

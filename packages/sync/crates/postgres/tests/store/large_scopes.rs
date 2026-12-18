@@ -1,7 +1,7 @@
 use std::slice;
 use std::sync::Arc;
 
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::PayloadDigest;
@@ -75,21 +75,24 @@ async fn a_dying_tree_locks_only_its_overlays_beside_few_large_trees_or_many_sma
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn an_owners_overlay_rows_read_only_his_scopes_beside_few_large_accounts_or_thousands_of_small_ones()
+async fn an_owners_overlay_rows_read_only_his_scopes_and_the_asked_type_beside_large_or_many_accounts()
  {
-    let mut beside_few_large = String::new();
+    let mut beside_few_large = Vec::new();
     with_store("owned_overlays_few_large", async |store, pool| {
         beside_few_large = owned_overlay_reads_beside(&store, &pool, 4, 500).await;
     })
     .await;
 
-    let mut beside_thousands_small = String::new();
+    let mut beside_thousands_small = Vec::new();
     with_store("owned_overlays_thousands_small", async |store, pool| {
         beside_thousands_small = owned_overlay_reads_beside(&store, &pool, 2000, 1).await;
     })
     .await;
 
-    let only_his = "find_in_overlays of his two trees' marks, 4 rows: rows 4, scopes 10";
+    let only_his = [
+        "force_custom_plan: his two trees' marks beside 20,000 cards, 4 rows: rows 4, scopes 6",
+        "force_generic_plan: his two trees' marks beside 20,000 cards, 4 rows: rows 4, scopes 6",
+    ];
     assert_eq!(beside_few_large, only_his);
     assert_eq!(beside_thousands_small, only_his);
 }
@@ -320,14 +323,15 @@ async fn answered_reads_beside(
     reads
 }
 
-// John's two trees, each with his overlay of two marks, and his overlay of Jane's tree, beside other accounts of
-// `each` trees with an overlay of two marks each, analyzed, then the marks of John's own overlays.
+// John's two trees, each with his overlay of two marks, the first beside 20,000 rows of another type, cards, and his
+// overlay of Jane's tree, beside other accounts of `each` trees with an overlay of two marks each, analyzed, then the
+// marks of John's own overlays under a custom plan and a generic one.
 async fn owned_overlay_reads_beside(
     store: &PgStore,
     pool: &PgPool,
     others: u64,
     each: u64,
-) -> String {
+) -> Vec<String> {
     let registry = probe_registry();
     let mark = |overlay: &ScopeHead, tag: &str| {
         row_write(
@@ -364,6 +368,24 @@ async fn owned_overlay_reads_beside(
     batch.put_scope(johns_of_janes);
     store.maintain().await.unwrap().commit(batch).await.unwrap();
 
+    let johns_first = ScopeHead::overlay(
+        AccountId::new("John Doe").unwrap(),
+        TreeId::new("b_ffff0001").unwrap(),
+    );
+    let cards: Vec<u64> = (1..=20_000).collect();
+    for thousand in cards.chunks(1000) {
+        let mut batch = Batch::new();
+        for card in thousand {
+            let card = format!(
+                r#"{{"t": "card", "id": "card{card:05}", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"],
+                    "born": "1000:0:r_aaaaaaaaaaaa", "f": {{"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}},
+                    "seq": {card}, "rc": 1000, "ru": 1000}}"#
+            );
+            batch.put_row(row_write(&registry, johns_first.key(), &card));
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
     let users: Vec<u64> = (1..=others).collect();
     for hundred in users.chunks(100) {
         let mut batch = Batch::new();
@@ -383,12 +405,21 @@ async fn owned_overlay_reads_beside(
     let john = AccountId::new("John Doe").unwrap();
     let mark_type = registry.type_id("mark").unwrap();
     let mut write = store.maintain().await.unwrap();
-    let before = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
-    let found = write.rows().find_in_overlays(&john, mark_type).await.unwrap();
-    let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
-    let read = after.since(&before);
-    let marks = found.read_by(Reader::new(Some(&john))).len();
-    format!("find_in_overlays of his two trees' marks, {marks} rows: {read}")
+    let mut reads = Vec::new();
+    for plan in ["force_custom_plan", "force_generic_plan"] {
+        let set_plan = format!("set local plan_cache_mode = {plan}");
+        sqlx::query(AssertSqlSafe(set_plan)).execute(write.connection()).await.unwrap();
+
+        let before = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let found = write.rows().find_in_overlays(&john, mark_type).await.unwrap();
+        let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let read = after.since(&before);
+        let marks = found.read_by(Reader::new(Some(&john))).len();
+        reads.push(format!(
+            "{plan}: his two trees' marks beside 20,000 cards, {marks} rows: {read}"
+        ));
+    }
+    reads
 }
 
 // Jane's and Kate's overlays of John's tree beside other trees of `each` overlays, analyzed, then the

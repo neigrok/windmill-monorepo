@@ -472,14 +472,18 @@ pub trait Store: Send + Sync + 'static {
   is erased, and nothing else of it is written (§9.4). `maintain()` opens one of no account's: a sweep, an
   erasure, an import, a test's seed. In PostgreSQL both BEGIN in one query, written in one place
   (`postgres/src/store.rs`): read committed, `lock_timeout`, `statement_timeout`, the shared claim (§9.2),
-  then for a write the account's key shared, `pg_advisory_xact_lock_shared(k)`, `k` the mark's first eight
-  bytes, and last `select sync.refuse_erased(mark)`. The mark is read by a statement of its own: a read
+  then for a write the account's key whole, `pg_advisory_xact_lock(k)`, `k` the mark's first eight bytes
+  (§7.2), and last `select sync.refuse_erased(mark)`. `k` lives in PostgreSQL's one-key space, apart from the
+  two-key one of the claim and the migrations; the other one-key locks there, an id's and a request's, are
+  `hashtextextended` of text that starts `id ` or `request `, so `k` meets one only by a coincidence of two
+  64-bit hashes, which would cost a wait and never an answer. The mark is read by a statement of its own: a read
   committed statement takes its snapshot as it starts, so one that waited for the erasure's key within
   the lock's statement would not see the mark the erasure committed meanwhile. A maintenance's statements,
   and each silence between two, may take `SWEEP_TIMEOUT`. sqlx counts a transaction as begun once its
   BEGIN is sent and queues a ROLLBACK when the query fails, so a refused write's connection goes back to the
   pool holding nothing. The memory store refuses a write on a snapshot that holds the mark, and one begun
-  before it loses at its commit to the erasure that committed first.
+  before it loses at its commit to the erasure that committed first. It takes no account's lock: it serves
+  one process, whose gates order an account's admissions.
 
 - **One load of one registry.** A record carries the declaration it was read under, and one of another
   load joins nothing (§4.3). So `Engine::new` takes a store and a binding over one `Arc<Registry>`, and
@@ -741,7 +745,8 @@ pub trait Projection<T>: Send + Sync {
     cleared; `declared` is a target step 8 cleared; `readable` is a tree the intent names.
   - **`storage()` is outside the proof.** It is the whole transaction as the product's own storage trait
     sees it, for the product's own tables. A product bounds it by that trait alone, never by the
-    library's `WriteTransaction`, which reads any scope.
+    library's `WriteTransaction`; nothing but that keeps it out of other scopes, since one that bounds it by
+    `WriteTransaction` reads any scope through it, from a check, a run or an undo too.
   - **A refusal tells nothing apart.** `readable` applies the engine's one access rule and answers
     `not-found` alike for a tree private to another, dead or absent, so a product neither repeats the rule
     nor learns which of the three it met.
@@ -760,24 +765,34 @@ pub trait Projection<T>: Send + Sync {
     admitting transaction.
 - **Discovery reads the caller's own scopes.** Step 8 declares what an intent's consequences reach before
   any of it is locked, so a `declare`, of the rules, a command or an inverse, is handed a `Discovery`: a
-  `Locked` that also reads, unlocked, the scopes only the caller's gate guards. Engine.md Appendix A's
-  roadmap reads such: its account's `tree` records, the pointers in the owner's overlays of his roadmaps,
-  and which of his trees stand.
+  `Locked` that also reads, unlocked, the scopes only the caller writes. Engine.md Appendix A's roadmap
+  reads such: its account's `tree` records, the pointers in the owner's overlays of his roadmaps, and which
+  of his trees stand.
   - `find_own_rows(type)` answers a type's rows, dead ones included, where it lives among the caller's own:
-    his scope of its product, or each overlay he keeps of a tree he owns, every overlay in one statement. A
-    tree type's rows are no discovery's: asking for them is a technical contract failure (§6.6).
-  - `find_own_trees(trees)` answers the heads of those of the trees he owns; another's tree, or an absent
-    one, answers none, so discovery declares only trees that stand, and learns nothing of another's.
+    his scope of its product, or every alive overlay he keeps of a tree he owns, which is alive too, since no
+    overlay outlives its tree; every overlay in one statement. A tree type's rows are no discovery's: asking
+    for them is a technical contract failure (§6.6).
+  - `find_own_trees(trees)` answers the heads, alive or dead, of those of the trees he owns; another's tree,
+    or an absent one, answers none, so discovery learns nothing of another's. The product declares those
+    that stand.
   - "His own" is the intent's account, never a key or a prefix the product passes: the library builds the
     product scope's key from the caller and the type, and the store finds overlays and trees by owner.
-  - What discovery reads stands until the commit. Only the caller's admissions write those scopes, and his
-    gate is held from before step 3's first read to publication (§7.2); a sweep changes only dead scopes,
-    which discovery never declares. So it owes `Moment` no closing read. Every scope declared from it is cleared before its lock and after it, as
-    step 8 judges any target. A pointer that reaches the server after the death of what it opens is the one
-    dangling end the law leaves, and roadmap's `get_diagnostics` lists it in `danglingPointers` (Roadmap on
-    the sync engine §5).
-  - A check, a command's run and an undo are bound by `Locked` alone: one that asks for an unlocked read does
-    not compile, as a `compile_fail` doctest beside `Discovery` pins with its compiling twin.
+  - What discovery reads stands until the commit. Until his erasure closes the account, every write of his
+    product scope or of his overlays of his trees, and every birth or death of a tree of his, is an admission
+    of the caller's, which holds his account's lock in the database from its BEGIN to its end, as the
+    erasure's first act does (§7.2); in one process his gate orders them before that. Another's write into
+    his open tree moves its head's seq, never whether it stands. The erasure's later acts start once no
+    write of his can open (§9.4). A sweep changes only dead scopes: none whose rows discovery reads, and a
+    dead tree's head is one the product never declares. So discovery owes `Moment` no closing read, and
+    every scope declared from it is cleared before its lock and after it, as step 8 judges any target.
+  - A pointer and the death of what it opens are both the owner's writes, so one commits after the other,
+    and a death's discovery reads every pointer committed before it. A pointer that reaches the server after
+    the death, as a replica's offline write may, is the one dangling end the law leaves, and roadmap's
+    `get_diagnostics` lists it in `danglingPointers` (Roadmap on the sync engine §5).
+  - A check, a command's replay and run, and an undo are bound by `Locked`: an impl of one that asks for a
+    `Discovery` does not compile (E0276), as four `compile_fail` doctests beside `Discovery` pin, with a
+    compiling twin. `Locked`'s reads stop at the scopes the admission locked or cleared; `storage()` does not
+    (Product storage, above).
 - **What a product reads and returns.** An `IntentView` carries the intent's scope, caller, `Origin`
   (D-23: a replica's numbered intent, or the server with its request), the server's time, the epoch,
   and its deltas and guards parsed once at step 2 (S-6, D-19). `Effects` are typed deltas by scope: a
@@ -930,8 +945,13 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    writes is the caller's own, so keying by the caller is keying by the owner of everything it touches.
    The gates stay held through commit and publication, and they are the only lock an admission waits for
    in the process: no scope has one of its own.
-2. **The sender's row:** the replica's, or the request's advisory lock.
-3. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
+2. **The account's lock.** The write's BEGIN takes its account's key whole, `pg_advisory_xact_lock(k)`, `k`
+   the first eight bytes of the account's mark (§5), and holds it to the transaction's end: after only its
+   share of the store, before any lock of a row, a scope or an id. An erasure's first act takes the same key
+   the same way, first. So across processes an account's writes take turns as its admissions take turns at
+   its gate within one, and each waits for it before it holds any lock another write waits for.
+3. **The sender's row:** the replica's, or the request's advisory lock.
+4. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
    ascending, each once in its one mode, then the other scopes, ascending. `ScopePasses { trees, scopes }`
    is that order, and step 3.5's, step 8's and a death's all take it:
    - step 3.5's: the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`;
@@ -991,8 +1011,10 @@ and past its timeout answer transient (`TransientCause::Pool`). `sync_http` runs
 once as it has engine threads, so its service sizes the pool by that number.
 
 This is one admitting process, as engine.md §6.1 step 3.1 contracts. The in-process gates make it fast,
-and the PostgreSQL locks make it correct. No other process writes rows while the service runs (S-3),
-so every commit passes through the hub.
+and the PostgreSQL locks make it correct: what an admission reads of its caller's own scopes without a lock
+stands because his account's lock orders every write of them, whichever process makes it, and the gate is
+only the fast path to the same order. No other process writes rows while the service runs (S-3), so every
+commit passes through the hub.
 
 ### §7.3 Faults
 
@@ -2095,7 +2117,8 @@ survives the suite is either a test to write or dead code to delete.
 - **R-5 `sqlx`.** It is the house driver. Batching by `unnest` and `= any` fixes the round trips, and
   the tests pin them. Pipelining with `tokio-postgres` was not taken.
 - **R-6 One admitting process.** In-process striped gates are the fast path, PostgreSQL locks are the
-  authority, and `Publisher` is the relay boundary.
+  authority, the account's lock each write holds whole first among them, and `Publisher` is the relay
+  boundary.
 - **R-7 Schemas apart.** The engine lives in schema `sync` and a product in its own. The engine never
   reads product tables, a product never reads `sync` tables except through the store port, and there is
   no cross-schema cascade.

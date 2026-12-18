@@ -639,8 +639,9 @@ impl RowRepository for PgRows<'_> {
         found.decode(self.registry, &lines)
     }
 
-    // The account's scopes through `scopes_owned`, each overlay's tree by its key, then a range of the primary key per
-    // overlay.
+    // The owner's overlays are one range of `scopes_owned`, their keys `acct:<owner>/overlay/<tree>`, and each one's
+    // tree one probe of its key. Each overlay's rows of the type are then a range of the primary key, in a subquery of
+    // its own that `offset 0` keeps whole, so whatever the plan, the rows table is read overlay by overlay.
     async fn find_in_overlays(
         &mut self,
         owner: &AccountId,
@@ -653,16 +654,17 @@ impl RowRepository for PgRows<'_> {
             "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
                     r.hash, r.body_hash, r.rc, r.ru
              from overlays o
-             join sync.rows r on r.scope_id = o.id and r.type = $2",
+             cross join lateral (
+               select * from sync.rows r where r.scope_id = o.id and r.type = $2 offset 0
+             ) as r",
         );
         let find = format!(
             "with overlays as (
                select o.* from sync.scopes o
-               where o.owner = $1 and o.kind = 'overlay' and o.state = 'alive'
-                 and exists (
-                   select from sync.scopes t
-                   where t.key = 'tree:' || o.tree and t.owner = $1 and t.state = 'alive'
-                 )
+               where o.owner = $1
+                 and o.key >= 'acct:' || $1 || '/overlay/' and o.key < 'acct:' || $1 || '/overlay0'
+                 and o.kind = 'overlay' and o.state = 'alive'
+                 and (select t.owner from sync.scopes t where t.key = 'tree:' || o.tree) = $1
              )
              {find}"
         );

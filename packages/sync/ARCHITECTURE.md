@@ -193,8 +193,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `find_rows` answers one type's rows of such a scope, dead ones included. `Discovery<T>`, a `Locked<T>` with the
     caller's own scopes read unlocked, is what a `declare` alone is handed: a type's rows in his scope of its product
     or in every overlay he keeps of a tree of his own (`find_own_rows`, one statement), and his trees' heads
-    (`find_own_trees`). A check, a run and an undo are bound by `Locked` alone, so one that reads unlocked does not
-    compile, as a `compile_fail` doctest beside the trait pins.
+    (`find_own_trees`). A check, a replay, a run and an undo are bound by `Locked`: an impl of one that asks for a
+    `Discovery` does not compile, as four `compile_fail` doctests beside the trait pin (`discovery_bounds.md`).
+    `storage()` is not confined: a product that bounds its storage by the store's `WriteTransaction` reads any
+    scope through it.
     `Commands` answers a replay whole (`find_replay`, a `Replay` of its declared scopes and its
     `CommandOutcome`), so `declare` and `run` serve first calls alone. `CommandTable` resolves the
     registry's command ids of one port, the commands' or the inverses', into a product's `ProductCommand`
@@ -442,8 +444,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   scopes and replicas by. `0009_held_epoch.sql` adds `sync.refuse_other_epoch`, which a write's BEGIN calls
   once it shares the store, refusing a write whose engine holds another epoch than the store
   (sync-server.md §9.2). `PgStore::write(account, epoch)` and `maintain()` write the one BEGIN query, so its
-  bounds live in one place. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's
-  timeouts. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
+  bounds live in one place; a write's then takes its account's key whole (`AccountMark::lock_key`), as its
+  erasure's first statement does, so an account's writes take turns in the database as its admissions do at
+  its gate. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's timeouts.
+  `PgWrite::rollback` sends `ROLLBACK` and awaits it.
 
   The store's tools stand beside the store and reach its tables through the same repositories:
   - `claims` says who has the store (sync-server.md §9.2). `ServiceClaim` is a service's share of it, on a

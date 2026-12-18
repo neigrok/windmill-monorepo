@@ -399,8 +399,8 @@ impl<'t> MemoryScopes<'t> {
         self.table.head(key).or_else(|| self.early.scopes().head(key))
     }
 
-    // The alive overlays the account keeps of the alive trees it owns, stored or inserted by this transaction's lock
-    // passes, in ascending key order.
+    // The alive overlays the account keeps of the trees it owns, stored or inserted by this transaction's lock passes,
+    // in ascending key order. No overlay outlives its tree, so their trees are alive too.
     pub fn own_overlays(&self, owner: &AccountId) -> Vec<ScopeHead> {
         let stored = self.table.find_owned(owner);
         let inserted = self.early.scopes().find_owned(owner);
@@ -412,7 +412,7 @@ impl<'t> MemoryScopes<'t> {
             .filter(|head| match head.key().place() {
                 ScopePlace::Overlay { tree, .. } => {
                     let tree = self.head(&ScopeKey::tree(&tree));
-                    tree.is_some_and(|tree| tree.is_alive() && tree.owner() == owner)
+                    tree.is_some_and(|tree| tree.owner() == owner)
                 }
                 ScopePlace::Product { .. } | ScopePlace::Tree(_) => false,
             })
@@ -924,9 +924,10 @@ impl RowRepository for MemoryRows<'_> {
         type_id: TypeId,
     ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
         let overlays = self.scopes.own_overlays(owner);
-        let typed =
-            overlays.iter().flat_map(|overlay| self.table.find_by_type(overlay.key(), type_id));
-        let typed = typed.collect();
+        let typed = overlays
+            .iter()
+            .flat_map(|overlay| self.table.find_by_type(overlay.key(), type_id))
+            .collect();
 
         let asked = overlays.iter().map(ScopeHead::key).collect();
         ready(Ok(self.under_heads(&asked, typed)))

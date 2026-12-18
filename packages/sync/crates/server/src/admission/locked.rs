@@ -238,13 +238,20 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
     }
 }
 
-// The caller's own scopes are his alone to write, and his gate is held from before this read to the commit: what it
-// finds stands, so it is judged by the caller's ownership as read and owes no closing read.
+// The caller's own scopes are his alone to write, and his account's lock, held from this transaction's BEGIN, orders
+// every write of them: what it finds stands to the commit, so it is judged by the caller's ownership as read and owes
+// no closing read.
 impl<W: WriteTransaction, E: Elsewhere<W>> Discovery<W> for LockedView<'_, W, E> {
     async fn find_own_rows(
         &mut self,
         type_decl: &TypeDecl,
     ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
+        if matches!(type_decl.scope(), ScopeKind::Tree) {
+            let type_name = type_decl.name().into();
+            let fault = StoreFault::Fault(FaultCause::TreeTypeDiscovered { type_name });
+            return Err(fault.into());
+        }
+
         let caller = self.working.caller();
         let found = match type_decl.scope() {
             ScopeKind::Product(product) => {
@@ -256,11 +263,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Discovery<W> for LockedView<'_, W, E>
             ScopeKind::Overlay => {
                 self.transaction.rows().find_in_overlays(caller, type_decl.id()).await?
             }
-            ScopeKind::Tree => {
-                let type_name = type_decl.name().into();
-                let fault = StoreFault::Fault(FaultCause::TreeTypeDiscovered { type_name });
-                return Err(fault.into());
-            }
+            ScopeKind::Tree => unreachable!("a tree type is refused before any read"),
         };
         let stored = found.read_by(Reader::new(Some(caller)));
 

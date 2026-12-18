@@ -1109,6 +1109,68 @@ async fn rows_read_without_a_lock_come_with_the_head_of_every_scope_asked_and_no
     .await;
 }
 
+// John's overlay of his tree 1 and his closed one of his tree 2, each holding a mark, beside his overlay of Jane's tree
+// 3 and hers of his tree 1, holding one too: only his open overlay of a tree of his own answers, in either store.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_owners_overlay_rows_are_those_of_his_open_overlays_of_his_own_trees_in_either_store() {
+    with_store("parity_own_overlays", async |store, _pool| {
+        let registry = Arc::clone(store.registry());
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let overlay = |owner: &AccountId, tree: &str| {
+            ScopeHead::overlay(owner.clone(), TreeId::new(tree).unwrap())
+        };
+        let johns_first = overlay(&john, "b_00000001");
+        let johns_closed = overlay(&john, "b_00000002").killed(EpochMs::new(5_000).unwrap());
+        let johns_of_janes = overlay(&john, "b_00000003");
+        let janes_of_johns = overlay(&jane, "b_00000001");
+        let mark = |overlay: &ScopeHead, tag: &str| {
+            let mark = format!(
+                r#"{{"t": "mark", "id": "{tag}", "f": {{"opens": ["b_00000001", "1000:0:r_aaaaaaaaaaaa"]}}, "seq": 1,
+                    "rc": 1000, "ru": 1000}}"#
+            );
+            row_write(&registry, overlay.key(), &mark)
+        };
+
+        let batch = || {
+            let mut batch = Batch::new();
+            batch.put_scope(probe_tree("John Doe", "b_00000001"));
+            batch.put_scope(probe_tree("John Doe", "b_00000002"));
+            batch.put_scope(probe_tree("Jane Doe", "b_00000003"));
+            for (overlay, tag) in [
+                (&johns_first, "oak"),
+                (&johns_closed, "elm"),
+                (&johns_of_janes, "ash"),
+                (&janes_of_johns, "fir"),
+            ] {
+                batch.put_scope(overlay.clone());
+                batch.put_row(mark(overlay, tag));
+            }
+            batch
+        };
+        let tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
+        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        memory.maintain().await.unwrap().commit(batch()).await.unwrap();
+        store.maintain().await.unwrap().commit(batch()).await.unwrap();
+
+        let mark_type = registry.type_id("mark").unwrap();
+        let in_postgres =
+            store.maintain().await.unwrap().rows().find_in_overlays(&john, mark_type).await.unwrap();
+        let in_memory =
+            memory.maintain().await.unwrap().rows().find_in_overlays(&john, mark_type).await.unwrap();
+
+        let oak = mark(&johns_first, "oak").stored_row().clone();
+        let asked = BTreeSet::from([johns_first.key()]);
+        assert_eq!(in_memory, in_postgres);
+        assert_eq!(
+            in_postgres,
+            FoundRows::new(&asked, vec![johns_first.clone()], vec![oak])
+        );
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built_from_a_dump() {
