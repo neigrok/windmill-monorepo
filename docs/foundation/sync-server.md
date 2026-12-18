@@ -781,8 +781,10 @@ pub trait Rules<T>: Send + Sync {
 }
 
 pub trait Commands<T>: Send + Sync {
-    fn find_replay<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Option<Replay>, RuleError>> + Send;
+    type Replay: Send;                                                           // what step 7 finds, carried to step 8
+    fn find_replay<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Option<Self::Replay>, RuleError>> + Send;
     fn declare<D: Discovery<T>>(&self, call: &CommandCall<'_>, discovery: &mut D) -> impl Future<Output = Result<Declared, RuleError>> + Send;
+    fn replay<L: Locked<T>>(&self, call: &CommandCall<'_>, replay: Self::Replay, locked: &mut L) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
     fn run<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
 }
 
@@ -893,10 +895,10 @@ pub trait Projection<T>: Send + Sync {
     and a death's discovery reads every pointer committed before it. A pointer that reaches the server after
     the death, as a replica's offline write may, is the one dangling end the law leaves, and roadmap's
     `get_diagnostics` lists it in `danglingPointers` (Roadmap on the sync engine §5).
-  - A check, a command's replay and run, and an undo are bound by `Locked`: an impl of one that asks for a
-    `Discovery` does not compile (E0276), as four `compile_fail` doctests beside `Discovery` pin, with a
-    compiling twin. `Locked`'s reads stop at the scopes the admission locked or cleared, and `storage()` reaches
-    none of the engine's rows (Product storage, above).
+  - A check, a command's replay found and answered, its run, and an undo are bound by `Locked`: an impl of one
+    that asks for a `Discovery` does not compile (E0276), as five `compile_fail` doctests beside `Discovery`
+    pin, with a compiling twin. `Locked`'s reads stop at the scopes the admission locked or cleared, and
+    `storage()` reaches none of the engine's rows (Product storage, above).
 - **What a product reads and returns.** An `IntentView` carries the intent's scope, caller, `Origin`
   (D-23: a replica's numbered intent, or the server with its request), the server's time, the epoch,
   and its deltas and guards parsed once at step 2 (S-6, D-19). `Effects` are typed deltas by scope: a
@@ -914,10 +916,15 @@ pub trait Projection<T>: Send + Sync {
   `ProductCommand` enum, which says whether it names inverses. It refuses a registry command the product
   leaves unbound and a product command the registry does not declare there (`BindingError`), so a dispatch
   is an exhaustive match, and no port meets a command of the other's.
-  - **A replay is answered whole, once.** Step 7 asks `find_replay`. A `Replay` holds the scopes its answer
-    writes and its full `CommandOutcome`, since a replay may write: `roadmap.createSubtree` revives a dead
-    step (Appendix A). It skips the intent's guards and nothing else, so its scopes are locked and its
-    effects shaped and joined as a first call's are. `declare` and `run` serve first calls alone.
+  - **A replay is found before the guards and answered under the locks.** Step 7 asks `find_replay`, which
+    reads the intent's own scope, as the guards do, and finds the product's `Replay`: what its rule found
+    there, judged once. A replay skips the intent's guards and nothing else. Its call's `declare` is asked at
+    step 8 as a first call's is, so the scopes its answer reads are cleared and locked in the one pass, and
+    `replay` answers with the `Replay` under those locks, since a replay may read and write beyond its own
+    scope: `roadmap.createSubtree` revives a dead step in its tree (Appendix A). Its effects are shaped and
+    joined as a first call's are, and `run` serves first calls alone. Finding the replay after step 8 would
+    lock a stale intent's targets only to refuse it, and refuse it by a target where the reference answers
+    `stale`; reading a target before its lock would answer from a row another may change.
   - **A product says it has no inverse.** The binding takes the inverses as a part of their own, with no
     default, so a product that forgets them does not compile. `NoInverses` stands for none, and
     `NoInverses::new(&Registry)` refuses a registry that declares one.
@@ -978,8 +985,8 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.4 | `Clearance`: the access engine.md §6.1 step 3.7 asks, and the locks it lets the intent ask for | the heads of the intent's scope and of the trees it names, unlocked; none for a product scope that names no tree |
 | 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | in the one order (§7.2), the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`; no argument tree; what the builder reads under them |
 | 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
-| 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
-| 8 | `Declarations` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them and settled into `Targets`, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | what each `declare` reads of the caller's own scopes through `Discovery`, unlocked; the heads of their trees, unlocked; the governing ids of the declared trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
+| 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads of the intent's own scope |
+| 8 | `Declarations` of what the rules and the command, replayed or not, declare and of what an inverse's evidence names, cleared before its locks and after them and settled into `Targets`, then the command's `replay` or its run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | what each `declare` reads of the caller's own scopes through `Discovery`, unlocked; the heads of their trees, unlocked; the governing ids of the declared trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |

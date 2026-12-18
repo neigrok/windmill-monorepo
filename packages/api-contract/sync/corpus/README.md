@@ -136,10 +136,12 @@ characters; `tag` is 12 of `0-9a-z`.
 - `probe.sprout {board, tag, child}` — replica and server origin; predicts `board`. Each argument is a
   json string and a typed leaf (E-8): `board` an ordinary board in `self/probe`, `tag` an ordinary tag in
   the tree `board` names (`treeFrom [board]`), `child` a proposed board (`role: creation`). Neither
-  `board` nor `tag` need exist.
+  `board` nor `tag` need exist. Its discovery declares `tree:board` while that tree stands as the
+  caller's own, replay or not; where it does and its tag `tag` is a dead row, that tag is revived at the
+  server stamp with its born, beside 1 or 3.
   1. An alive board of the scope whose `parent` is `{board, tag}` (the least id when several): `ok`, no
-     change; write `[{t: "board", id: B, born}]`, with `from: child` when `B ≠ child`. This is the
-     command's replay rule (it skips the guards).
+     change to the scope; write `[{t: "board", id: B, born}]`, with `from: child` when `B ≠ child`. This
+     is the command's replay rule (it skips the guards).
   2. `child`'s board id state is not `none` → `id-taken`.
   3. Otherwise create board `child` with `parent := {board, tag}` at the server stamp, which creates
      `tree:child`; write `[{t: "board", id: child, born, f: {parent}}]`.
@@ -861,6 +863,7 @@ runs the rules of touched types alone.
 | `access.json` | step 3 and D-4: scope insertion, `not-found` / `scope-dead` / `forbidden`, overlays of public and unlisted trees, origin rules |
 | `identity.json` | every §4.3 cell through admission, absent deletes surviving replayed creates (spent, kept, governing and serial-bearing records), keyed puts and singleton writes, §4.4's const and time rule |
 | `guards.json` | step 7, the replay rule, a command replay skipping guards |
+| `replays.json` | steps 7 and 8: a guarded `probe.sprout` resent past a guard that no longer holds answers its first call and revives its step in the tree it reads, while one that is no replay is `stale`; a dead step revived by a first sprout; a `probe.branch` replay past a stale guard refused by its parent's tree as a first call would be (`scope-dead`, `not-found`, `forbidden`), and one that is no replay `stale` before them |
 | `commands.json` | the probe commands |
 | `check.json` | the parent rule and the run-delete consequence (laps die only when the run's joined life turns dead) |
 | `serial.json`, `caps.json`, `lifecycle.json` | steps 11, 12 and 15 through admission |

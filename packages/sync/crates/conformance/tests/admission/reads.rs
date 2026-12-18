@@ -16,7 +16,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, Origin, ReadScope, Replay, RevisionsKept, Rules, ServerDelta,
+    IntentView, Locked, Origin, ReadScope, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::runtimes::InlineRuntime;
 
@@ -52,19 +52,24 @@ struct Asking {
 }
 
 impl<T: Send> Commands<T> for Asking {
+    type Replay = CommandOutcome;
+
     async fn find_replay<L: Locked<T>>(
         &self,
         _call: &CommandCall<'_>,
         locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+    ) -> Result<Option<CommandOutcome>, RuleError> {
         if self.at != AskedAt::Replay {
             return Ok(None);
         }
 
         let tree = locked.readable(&self.tree)?;
         let read = read(&tree, locked).await?;
-        let outcome = CommandOutcome::new(Effects::new(), Vec::new(), Some(read));
-        Ok(Some(Replay::new(Declared::default(), outcome)))
+        Ok(Some(CommandOutcome::new(
+            Effects::new(),
+            Vec::new(),
+            Some(read),
+        )))
     }
 
     async fn declare<D: Discovery<T>>(
@@ -73,8 +78,7 @@ impl<T: Send> Commands<T> for Asking {
         discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.at {
-            AskedAt::Replay => unreachable!("a replay declares its own scopes"),
-            AskedAt::Run | AskedAt::UndeclaredRun | AskedAt::DeclaredCheck => {
+            AskedAt::Replay | AskedAt::Run | AskedAt::UndeclaredRun | AskedAt::DeclaredCheck => {
                 Ok(Declared::default())
             }
             AskedAt::Declare => {
@@ -93,6 +97,15 @@ impl<T: Send> Commands<T> for Asking {
                 Ok(Declared::new(BTreeSet::from([overlay])))
             }
         }
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        Ok(replay)
     }
 
     async fn run<L: Locked<T>>(

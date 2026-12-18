@@ -1266,13 +1266,16 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
 6. **Identity.** Apply §4.3 to each delta, and §4.4's const and time rule against the locked
    row.
 7. **Guards.** A command's replay is determined first, by its replay rule (Appendix A) from the
-   locked rows and its stored arguments; a replay skips the guards, and an `inverse` has no replay
-   rule (§6.4). Otherwise each guard (D-19) must
+   locked rows of the intent's own scope and its stored arguments; a replay skips the guards, and an
+   `inverse` has no replay rule (§6.4). Otherwise each guard (D-19) must
    hold, else `stale` with detail `{t, id, field, current}`. A guard also holds when the stored
    register already carries the stamp this intent writes to it (a replay, for example after
-   re-identify).
+   re-identify). A replay is answered at step 8, as a first call runs: what its answer reads beyond the
+   intent's own scope, such as a step it revives, is a scope its call's discovery declares, read only under
+   that step's locks. So a replay is never refused for a guard its first call passed, and a target is
+   refused to it as to a first call, while a call that is no replay meets its guards first.
 8. **Effect discovery and command.** Union the scopes declared by the incoming deltas' rules and command
-   discovery, with those an `inverse`'s evidence names (§6.4). One read that waits for nothing finds the
+   discovery, a replay's as a first call's, with those an `inverse`'s evidence names (§6.4). One read that waits for nothing finds the
    heads of their trees that 3.4 did not. The governing id of a target tree that does not exist is
    locked and the tree read again, so it cannot race another owner's governing create. A stored target
    answers as the caller's intent in it would at 3.7, and an overlay, stored or not, as its tree. Then
@@ -1299,8 +1302,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    on what it read. Its rows are read with its head as of one moment, and access is judged by that head:
    what is told stood there while the tree was open, whatever its owner does before or after. A dead scope
    is never recreated.
-   Run the command once, normalize its local deltas and `into` into `Effects`, and load target
-   records only after these locks. A scope the command reads that no lock holds, an argument tree among
+   Run the command once, a replay's answer or a first call's, normalize its local deltas and `into` into
+   `Effects`, and load target records only after these locks. A scope the command reads that no lock holds, an argument tree among
    them, is read beside its head, and the answer stands only while one closing read finds every head read
    beside rows where it stood: present or absent alike, at the same `seq`, and alive or dead alike, since
    a death changes no `seq`. Where one moved, the admission is made again whole from a new transaction, as
@@ -1508,7 +1511,8 @@ MCP tools, REST writes and server-internal commands call
   both the command and its consequences. The handler runs once in its transaction, with all declared scope
   locks held; a scope it reads beside its head that moves under it makes the admission again (§6.1 step 8).
 - It resolves its own replays (Appendix A), comparing the raw arguments, or their digest, stored with
-  its receipt, before the guards are checked (§6.1 step 7).
+  its receipt: it finds one in the intent's own scope before the guards are checked (§6.1 step 7), and
+  answers it under the locks of every scope its discovery declares (step 8).
 - A command not in the registry is refused `invalid`.
 - A command MAY replace a text head: its internal text write is `{text, replace: true,
   archiveNonempty: boolean, archive: metadata}`. This is a handler output, never an intent's wire

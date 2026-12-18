@@ -386,10 +386,9 @@ where
             }
 
             let by_rules = self.binding().rules().declare(&view, &mut locked).await?;
-            let by_command = match (&replay, &call) {
-                (Some(replay), _) => replay.declared().clone(),
-                (None, Some(call)) => call.declare(commands, inverses, &mut locked).await?,
-                (None, None) => Declared::default(),
+            let by_command = match &call {
+                Some(call) => call.declare(commands, inverses, &mut locked).await?,
+                None => Declared::default(),
             };
             (replay, [by_rules, by_command])
         };
@@ -401,16 +400,17 @@ where
         let evidence = working.intent().evidence().map(Evidence::addresses).unwrap_or_default();
         let working = self.hold_rows(transaction, moment, working, &evidence).await?;
 
-        let call = IntentCall::new(&working, working.view(origin, epoch));
-        let outcome = match (replay, call) {
-            (Some(replay), _) => Some(replay.into_outcome()),
-            (None, Some(call)) => {
+        let outcome = match IntentCall::new(&working, working.view(origin, epoch)) {
+            Some(call) => {
                 let mut locked =
                     LockedView::new(transaction, registry, elsewhere, &working, &targets, moment);
-                let ran = call.run(commands, inverses, &working, epoch, &mut locked);
-                Some(ran.await?)
+                let answered = match replay {
+                    Some(replay) => call.replay(commands, replay, &mut locked).await?,
+                    None => call.run(commands, inverses, &working, epoch, &mut locked).await?,
+                };
+                Some(answered)
             }
-            (None, None) => None,
+            None => None,
         };
         let working = match outcome {
             Some(outcome) => {

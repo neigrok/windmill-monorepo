@@ -24,6 +24,21 @@ function aliveWhere(ctx, t, holds) {
 }
 
 const ownedBy = (step) => (row) => row.f?.parent !== undefined && sameJson(row.f.parent[0], step);
+
+// The tree a sprout's step stands in, while it stands as the caller's own: what its discovery declares, replay or not.
+function standingTree(ctx, board) {
+  const scope = ctx.scope(`tree:${board}`);
+  return scope?.state === 'alive' && scope.owner === ctx.account ? [`tree:${board}`] : [];
+}
+
+// The step revived where its row lies dead in the tree discovery declared: what a sprout leaves of it, first call or
+// replay.
+function revivedStep(ctx, { board, tag }) {
+  const key = `tree:${board}`;
+  const step = ctx.declared(key) && ctx.scopedRows(key, 'tag').find((row) => row.id === tag);
+  if (!step || isAlive(step)) return [];
+  return [{ scopeKey: key, deltas: [{ t: 'tag', id: tag, born: step.born, life: ['alive', null] }] }];
+}
 const labelled = (label) => (row) => row.f?.label?.[0] === label;
 
 // A resolution to a record that already exists: `from` the called id when it differs.
@@ -46,6 +61,7 @@ export class ProbeProduct {
   discoverEffectScopes(ctx, cmd) {
     if (cmd?.name === 'probe.branch') return [`tree:${cmd.args.parent}`, `tree:${cmd.args.child}`];
     if (cmd?.name === 'probe.unbranch') return [`tree:${cmd.args.input.parent}`, `tree:${cmd.args.input.child}`];
+    if (cmd?.name === 'probe.sprout') return standingTree(ctx, cmd.args.board);
     if (cmd?.name !== 'probe.copy' || ownValue(ctx.productState.copies?.[ctx.scopeKey], cmd.args.dst) === cmd.args.src) return [];
     if (ctx.idState('board', cmd.args.dst).state !== 'none') return [];
     return [`tree:${cmd.args.dst}`];
@@ -123,13 +139,16 @@ export class ProbeProduct {
 
   // Creates board `child` owned by the step `{board, tag}`, its `parent`. A step that already owns an
   // alive board answers that board, so a retry, or another device's sprout of the same step, resolves
-  // to the subtree the step owns. Neither the board nor the tag need exist (E-8).
+  // to the subtree the step owns. Either way the step, dead in its standing tree, is revived. Neither the
+  // board nor the tag need exist (E-8).
   sprout(ctx, { board, tag, child }) {
     const owned = aliveWhere(ctx, 'board', ownedBy({ board, tag }));
-    if (owned) return resolvedTo('board', owned, child);
+    const into = revivedStep(ctx, { board, tag });
+    if (owned) return { ...resolvedTo('board', owned, child), into };
     if (ctx.idState('board', child).state !== 'none') throw new Refusal('id-taken');
     return {
       deltas: [{ t: 'board', id: child, life: ['alive', null], born: null, f: { parent: [{ board, tag }, null] } }],
+      into,
       write: [{ t: 'board', id: child, born: null, f: { parent: null } }],
     };
   }

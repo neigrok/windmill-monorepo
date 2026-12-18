@@ -8,7 +8,7 @@ use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, IdState,
-    Locked, Replay, ServerDelta, WriteEntry, WriteStamp,
+    Locked, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -33,11 +33,13 @@ impl AdoptTag {
 }
 
 impl<T: ProbeTables> Commands<T> for AdoptTag {
+    type Replay = CommandOutcome;
+
     async fn find_replay<L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
         locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+    ) -> Result<Option<CommandOutcome>, RuleError> {
         let args = Arguments::new(call.args());
         let label = Canonical::new(&Json::String(args.text("label")?.into()));
         let scope = locked.own_scope();
@@ -52,10 +54,7 @@ impl<T: ProbeTables> Commands<T> for AdoptTag {
         let called = args.id("tag")?;
         let tag = stored.iter().find_map(Stored::alive_row);
         let write = tag.map(|tag| WriteEntry::resolved(tag, &called));
-        Ok(Some(Replay::new(
-            Declared::default(),
-            CommandOutcome::resolved(write),
-        )))
+        Ok(Some(CommandOutcome::resolved(write)))
     }
 
     async fn declare<D: Discovery<T>>(
@@ -64,6 +63,15 @@ impl<T: ProbeTables> Commands<T> for AdoptTag {
         _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        Ok(replay)
     }
 
     async fn run<L: Locked<T>>(

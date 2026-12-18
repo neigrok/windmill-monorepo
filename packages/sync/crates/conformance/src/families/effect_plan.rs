@@ -13,7 +13,7 @@ use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Change, CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, Replay, Rules, ServerDelta, TextReplacement, WriteStamp,
+    IntentView, Locked, Rules, ServerDelta, TextReplacement, WriteStamp,
 };
 
 // An admit vector's `effectPlan` (reference/vectors/effect-plan.js): what a fixture's product adds to
@@ -171,14 +171,14 @@ impl PlannedCommands {
 }
 
 impl<T: ProbeTables> Commands<T> for PlannedCommands {
+    type Replay = CommandOutcome;
+
     async fn find_replay<L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
         locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
-        let replay = self.commands.find_replay(call, locked).await?;
-        Ok(replay
-            .map(|replay| Replay::new(replay.declared().clone(), self.planned(replay.outcome()))))
+    ) -> Result<Option<CommandOutcome>, RuleError> {
+        self.commands.find_replay(call, locked).await
     }
 
     async fn declare<D: Discovery<T>>(
@@ -187,6 +187,16 @@ impl<T: ProbeTables> Commands<T> for PlannedCommands {
         discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         self.commands.declare(call, discovery).await
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        let outcome = self.commands.replay(call, replay, locked).await?;
+        Ok(self.planned(&outcome))
     }
 
     async fn run<L: Locked<T>>(

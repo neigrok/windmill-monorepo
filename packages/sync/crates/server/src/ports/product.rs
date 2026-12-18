@@ -224,22 +224,35 @@ pub trait Rules<T>: Send + Sync {
     ) -> impl Future<Output = Result<Effects<ServerDelta>, RuleError>> + Send;
 }
 
-// The commands, dispatched on the product's own enum. A call answered before is found first and answers
-// whole; only a first call is asked for its scopes and run.
+// The commands, dispatched on the product's own enum. A call that replays one answered before is found in the
+// intent's own scope, before its guards; every call is asked for its scopes, then answered under their locks.
 pub trait Commands<T>: Send + Sync {
-    // Step 7: the answer of a call that replays one already answered, which no guard of it stops.
+    // What a replay rule finds in the intent's own scope, carried to the answer it gives under step 8's locks.
+    type Replay: Send;
+
+    // Step 7: the replay a call makes of one already answered, which no guard of it stops.
     fn find_replay<L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
         locked: &mut L,
-    ) -> impl Future<Output = Result<Option<Replay>, RuleError>> + Send;
+    ) -> impl Future<Output = Result<Option<Self::Replay>, RuleError>> + Send;
 
+    // Step 8: the scopes a call reaches, a replay's as a first call's.
     fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
         discovery: &mut D,
     ) -> impl Future<Output = Result<Declared, RuleError>> + Send;
 
+    // Step 8, under the locks: the answer of the replay step 7 found.
+    fn replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        replay: Self::Replay,
+        locked: &mut L,
+    ) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
+
+    // Step 8, under the locks: a first call's run.
     fn run<L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
@@ -1201,32 +1214,6 @@ impl CommandOutcome {
 
     pub fn detail(&self) -> Option<&Json> {
         self.detail.as_ref()
-    }
-}
-
-// A call already answered, whole: the scopes its answer writes, if any, and that answer. What it writes
-// goes through the same steps as a first call's.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Replay {
-    declared: Declared,
-    outcome: CommandOutcome,
-}
-
-impl Replay {
-    pub fn new(declared: Declared, outcome: CommandOutcome) -> Self {
-        Self { declared, outcome }
-    }
-
-    pub fn declared(&self) -> &Declared {
-        &self.declared
-    }
-
-    pub fn outcome(&self) -> &CommandOutcome {
-        &self.outcome
-    }
-
-    pub fn into_outcome(self) -> CommandOutcome {
-        self.outcome
     }
 }
 

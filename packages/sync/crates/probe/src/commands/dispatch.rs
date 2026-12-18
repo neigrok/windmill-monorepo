@@ -3,7 +3,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked,
-    ProductCommand, Replay,
+    ProductCommand,
 };
 
 use crate::commands::adopt::AdoptTag;
@@ -109,11 +109,14 @@ impl ProbeCommands {
 }
 
 impl<T: ProbeTables> Commands<T> for ProbeCommands {
+    // A replay's answer as the intent's own scope gives it, which `probe.sprout` completes in its step's tree.
+    type Replay = CommandOutcome;
+
     async fn find_replay<L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
         locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+    ) -> Result<Option<CommandOutcome>, RuleError> {
         match self.command(call) {
             ProbeCommand::Start => self.start.find_replay(call, locked).await,
             ProbeCommand::End => self.end.find_replay(call, locked).await,
@@ -138,6 +141,23 @@ impl<T: ProbeTables> Commands<T> for ProbeCommands {
             ProbeCommand::Branch => self.branch.declare(call, discovery).await,
             ProbeCommand::Sprout => self.sprout.declare(call, discovery).await,
             ProbeCommand::Adopt => self.adopt.declare(call, discovery).await,
+        }
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        match self.command(call) {
+            ProbeCommand::Start => self.start.replay(call, replay, locked).await,
+            ProbeCommand::End => self.end.replay(call, replay, locked).await,
+            ProbeCommand::Tick => self.tick.replay(call, replay, locked).await,
+            ProbeCommand::Copy => self.copy.replay(call, replay, locked).await,
+            ProbeCommand::Branch => self.branch.replay(call, replay, locked).await,
+            ProbeCommand::Sprout => self.sprout.replay(call, replay, locked).await,
+            ProbeCommand::Adopt => self.adopt.replay(call, replay, locked).await,
         }
     }
 
