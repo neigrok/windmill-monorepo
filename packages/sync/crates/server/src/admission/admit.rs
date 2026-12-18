@@ -29,6 +29,7 @@ use crate::admission::scoped_receipt::ScopedReceipt;
 use crate::admission::sender::{Admission, Sender};
 use crate::admission::serial;
 use crate::admission::shape::{self, Intent};
+use crate::admission::widest_answer::WidestAnswer;
 use crate::admission::working::{ScopedEffects, Working};
 use crate::engine::Engine;
 use crate::errors::{
@@ -467,12 +468,11 @@ where
         let scoped = working
             .intent()
             .scoped_effects()
-            .then(|| ScopedReceipt::new(&working, &applied, targets.scopes(), &epoch));
+            .then(|| ScopedReceipt::new(&working, &applied, targets.scopes()));
         self.settle(transaction, admission, receipt, &working, applied, scoped).await
     }
 
-    // Step 16, for an intent applied and for a builder that found nothing to write: the one `ok`, kept
-    // where its sender finds it again, and the product's tables.
+    // Step 16: the one `ok`, refused past its bound alone, kept for its sender, and the projection.
     async fn settle(
         &self,
         transaction: &mut S::Write,
@@ -491,8 +491,17 @@ where
             write: working.write_map(),
             detail,
         };
-        if let Some(scoped) = &scoped {
-            scoped.refuse_wide(&result, self.bounds())?;
+
+        let bound = match scoped {
+            Some(_) => self.bounds().scoped_response(),
+            None => self.bounds().push_response(),
+        };
+        // A builder's answer that admitted no intent is no push's result.
+        if let Some(epoch) = applied.epoch() {
+            let alone = WidestAnswer::alone(epoch, working.caller(), &result.to_json());
+            if alone.bytes() > bound {
+                return Err(Stop::Refused(Refusal::new(RefusalCode::TooLarge)));
+            }
         }
 
         let (mut batch, committed, frames) = applied.into_parts(admission.origin(), working);

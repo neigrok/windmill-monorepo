@@ -38,11 +38,6 @@ export function remappedScope(registry, scope, write = [], targets = []) {
 
 export class ReceiptError extends Error {}
 
-export function scopedResponseBytes(result, epoch, account) {
-  const max = Number.MAX_SAFE_INTEGER;
-  return utf8(jcs({ serverTime: max, epoch, as: account, lastN: max, results: [{ n: max, ...result }], retry: { n: max, retryAfterMs: max } })).length;
-}
-
 // Preflight before any ACK mutation; an extra discovered target is valid but every prediction is required.
 export function receiptEffects(registry, entry, result) {
   const fail = () => { throw new ReceiptError('invalid scoped receipt'); };

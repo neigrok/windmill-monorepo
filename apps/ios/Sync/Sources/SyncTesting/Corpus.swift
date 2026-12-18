@@ -50,7 +50,7 @@ public enum Corpus {
     ("constants.json", .all), ("stamp/", .all), ("hlc/tick.json", .all), ("hlc/observe.json", .all), ("jcs/", .all),
     ("join/", .all), ("derive/", .all), ("registry/", .all), ("identity/seeded.json", .all), ("digest/", .all), ("protocol/", .all),
     ("identity/table.json", .server), ("admit/", .server), ("text/", .server), ("envelope/", .server),
-    ("push/serve.json", .server), ("pull/serve.json", .server), ("pull/hello.json", .server), ("live/death.json", .server),
+    ("push/serve.json", .server), ("push/response-bound.json", .server), ("pull/serve.json", .server), ("pull/hello.json", .server), ("live/death.json", .server),
     ("machine/scope.json", .server), ("gym/admit.json", .server),
     ("journal/admit.json", .server), ("journal/revisions.json", .server), ("roadmap/admit.json", .server),
     ("journal/client.json", .client), ("journal/content-clock.json", .client), ("journal/claim-edit.json", .client),

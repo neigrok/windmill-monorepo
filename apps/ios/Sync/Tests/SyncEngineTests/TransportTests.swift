@@ -51,12 +51,14 @@ struct TransportTests {
 
     // A transport to `host`, served by `route`; nil from the route is no response at all.
     static func transport(_ host: String, telemetry: any Telemetry = NoopTelemetry(), scopedCommands: Set<String> = [],
-                          scopedResponseMaxBytes: Int = Constants.scopedResponseMaxBytes, _ route: @escaping Route) -> HTTPTransport {
+                          scopedResponseMaxBytes: Int = Constants.scopedResponseMaxBytes,
+                          pushResponseMaxBytes: Int = Constants.pushResponseMaxBytes, _ route: @escaping Route) -> HTTPTransport {
       routes.withLock { $0[host] = route }
       let configuration = URLSessionConfiguration.ephemeral
       configuration.protocolClasses = [Stub.self]
       return HTTPTransport(baseURL: URL(string: "https://\(host)/")!, schema: 3, scopedCommands: scopedCommands,
-                           scopedResponseMaxBytes: scopedResponseMaxBytes, configuration: configuration, telemetry: telemetry)
+                           scopedResponseMaxBytes: scopedResponseMaxBytes, pushResponseMaxBytes: pushResponseMaxBytes,
+                           configuration: configuration, telemetry: telemetry)
     }
   }
 
@@ -113,7 +115,7 @@ struct TransportTests {
   }
 
   // §9.3: a push naming a command with scoped effects is answered within SCOPED_RESPONSE_MAX_BYTES of the body's actual
-  // UTF-8 bytes, or is unreadable and reported undecodable; any other push keeps its unbounded answer.
+  // UTF-8 bytes, or is unreadable and reported undecodable; any other push keeps its own bound.
   @Test func anOptedPushIsAnsweredWithinItsBytes() async throws {
     let body = #"{"serverTime": 1000, "epoch": "épοch", "as": "A", "lastN": 5, "results": [{"n": 5, "s": "ok", "seq": 12, "write": []}]}"#
     let telemetry = TelemetryTests.Recorder()
@@ -134,6 +136,31 @@ struct TransportTests {
     }
     let failures: [String] = telemetry.failures.map { failure in "\(failure.name) \(failure.kind ?? "")" }
     #expect(failures == ["sync_push decode"])
+  }
+
+  // §9.3: any other push is answered within PUSH_RESPONSE_MAX_BYTES of the body's actual UTF-8 bytes; an answer one byte
+  // over it is unreadable, retried with backoff as no answer is, and reported undecodable.
+  @Test func anOrdinaryPushIsAnsweredWithinPushResponseMaxBytes() async throws {
+    let body = #"{"serverTime": 1000, "epoch": "épοch", "as": "A", "lastN": 5, "results": [{"n": 5, "s": "ok", "seq": 12, "write": []}]}"#
+    let bytes = body.utf8.count
+    let telemetry = TelemetryTests.Recorder()
+    let ordinary = { (limit: Int) in
+      Stub.transport("ordinary-\(limit).test", telemetry: telemetry, pushResponseMaxBytes: limit) { _, _ in (200, body) }
+    }
+
+    var answered: [Bool] = []
+    for limit in [bytes, bytes - 1] {
+      switch await ordinary(limit).push(Self.request, token: SessionToken("t")) {
+      case .answered(.ok): answered.append(true)
+      case .unreadable: answered.append(false)
+      case let reply: Issue.record("\(reply) at \(limit)")
+      }
+    }
+
+    #expect(answered == [true, false])
+    let failures: [String] = telemetry.failures.map { failure in "\(failure.name) \(failure.kind ?? "")" }
+    #expect(failures == ["sync_push decode"])
+    #expect(Constants.pushResponseMaxBytes == 4_194_304)
   }
 
   @Test func aHelloWithoutATokenCarriesNoAuthorization() async throws {

@@ -538,7 +538,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `differential` runs the JS reference server and a `ProbeServer` side by side over the same steps. The
   reference runs as a Node process, `api-contract/sync/reference/server/oracle.js`, that reads one JSON
   line per request on stdin, `seed`, `push`, `call`, `pull`, `hello`, `dump` or `digests`, and answers each
-  with one line on stdout, `{op, error}` where it fails. `step` holds `Step`, a line of that protocol, and
+  with one line on stdout, `{op, error}` where it fails. Both start under one `PUSH_RESPONSE_MAX_BYTES`,
+  the oracle's argument and the Rust server's `Bounds`. `step` holds `Step`, a line of that protocol, and
   `Served`, who sends it and when; `server` holds `DifferentialServer`, which `ReferenceServer`
   (`reference`) and `RustServer` (`rust_server`, over a `CorpusStore`) answer through. `generator` draws a
   seed's steps from a SplitMix64 `Draws` over what the reference holds (`held`): three replicas of two
@@ -553,7 +554,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   stay in the Rust engine's. The first step answered otherwise ends the run as a `Disagreement`: the
   seed, the step, what was compared, every line sent up to it, each a line of the protocol, and both
   answers. The corpus test `differential` runs a fixed list of seeds over the memory store and over
-  PostgreSQL, and plants a clock one tick on to show it is caught.
+  PostgreSQL, a few more under a push response of 260 bytes, where batches stop, resends replay to the
+  stop and wide results are refused alone, and plants a clock one tick on to show it is caught.
   The `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
   memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
   every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep

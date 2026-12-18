@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { CONSTANTS } from '../core/constants.js';
 import { ZERO_DIGEST } from '../core/digest.js';
 import { jcs } from '../core/jcs.js';
-import { scopedResponseBytes } from '../core/receipts.js';
+import { aloneResponseBytes } from '../core/wire.js';
 import { admit } from '../server/admit.js';
 import { serverCall } from '../server/requests.js';
 import { ServerState } from '../server/state.js';
@@ -1353,7 +1353,7 @@ export function scopedReceipts() {
   assert.equal(branch.expect.result.s, 'ok');
   assert.deepEqual(branch.expect.result.detail.command, { created: true });
   assert.deepEqual(branch.expect.result.detail.windmillKit.effects.map(({ scope }) => scope), ['self/probe', `tree/${BOARD}`, 'tree/b_00000002']);
-  const resultBytes = scopedResponseBytes(branch.expect.result, branchState.epoch, owner);
+  const resultBytes = aloneResponseBytes(branch.expect.result, branchState.epoch, owner);
   assert.equal(resultBytes, 1083);
   const responseBounds = [resultBytes - 1, resultBytes].map((limit) => {
     const sample = admitted(`complete opted result envelope byte limit ${limit} is enforced before any scope commits`, {

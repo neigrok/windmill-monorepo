@@ -43,6 +43,20 @@ data class PushResult(val n: Long, val verdict: Verdict, val detail: Json? = nul
         "refused" -> Verdict.Refused(RefusalCode(json.member("code").str()))
         else -> throw JsonError("push-result")
     }, json["detail"])
+
+    companion object {
+        // §9.3: the bytes of a push response carrying `results`, each already under its n, its envelope at the widest safe integers, as the
+        // account it is served as in the epoch it answers from.
+        fun widestResponseBytes(results: List<Json>, epoch: String, account: String): Int {
+            val widest = Json.of(Json.MAX_SAFE_INTEGER)
+            return Json.objectOf("serverTime" to widest, "epoch" to Json.of(epoch), "as" to Json.of(account), "lastN" to widest,
+                "results" to Json.Arr(results), "retry" to Json.objectOf("n" to widest, "retryAfterMs" to widest)).jcs.encodeToByteArray().size
+        }
+
+        // §6.1 step 16: that response carrying `result` alone, under the widest n.
+        fun aloneResponseBytes(result: Json, epoch: String, account: String): Int =
+            widestResponseBytes(listOf(result.with("n" to Json.of(Json.MAX_SAFE_INTEGER))), epoch, account)
+    }
 }
 
 // §6.4 a register of a record in E-7's encoding: born, life, or a field or a text by its name.
@@ -149,13 +163,6 @@ data class EffectReceipt(val scope: ScopeRef, val beforeSeq: Long?, val seq: Lon
     companion object {
         // Origin first, then every other scope by its UTF-8 bytes.
         fun ordered(origin: ScopeRef, scopes: Collection<ScopeRef>): List<ScopeRef> = listOf(origin) + scopes.distinct().filter { it != origin }.sorted()
-
-        // The complete opted result inside the widest push envelope it can travel in: what SCOPED_RESPONSE_MAX_BYTES bounds.
-        fun responseBytes(result: Json, epoch: String, account: String): Int {
-            val widest = Json.of(Json.MAX_SAFE_INTEGER)
-            return Json.objectOf("serverTime" to widest, "epoch" to Json.of(epoch), "as" to Json.of(account), "lastN" to widest,
-                "results" to Json.array(result.with("n" to widest)), "retry" to Json.objectOf("n" to widest, "retryAfterMs" to widest)).jcs.encodeToByteArray().size
-        }
 
         // An opted ok result's receipts, checked whole before anything applies: the origin first at the result's seq, every `required` scope
         // present, and each row and slot one the registry admits in its scope. Answers or throws JsonError, naming nothing it read.

@@ -126,7 +126,7 @@ impl<'v> AdmitVector<'v> {
                 "MAX_RECORD_BYTES" => bounds.shrink_record(bytes),
                 "EFFECT_MAX_BYTES" => bounds.shrink_effects(bytes),
                 "RECEIPT_MAX_BYTES" => bounds.shrink_receipt(bytes),
-                "SCOPED_RESPONSE_MAX_BYTES" => bounds.shrink_response(bytes),
+                "SCOPED_RESPONSE_MAX_BYTES" => bounds.shrink_scoped_response(bytes),
                 _ => return Err(file.malformed(vector, "limits names no bound of an admission")),
             };
         }

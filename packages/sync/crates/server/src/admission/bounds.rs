@@ -1,15 +1,16 @@
 use sync_core::limits::{
-    ByteCount, EFFECT_MAX_BYTES, MAX_RECORD_BYTES, RECEIPT_MAX_BYTES, SCOPED_RESPONSE_MAX_BYTES,
+    ByteCount, EFFECT_MAX_BYTES, MAX_RECORD_BYTES, PUSH_RESPONSE_MAX_BYTES, RECEIPT_MAX_BYTES,
+    SCOPED_RESPONSE_MAX_BYTES,
 };
 
-// §9.7's bounds of one admission: a record it stores, every effect it generates, the receipt of a
-// scoped command and its whole response. A test may shrink one, and nothing raises one.
+// §9.7's byte bounds of one admission and of the push answer it joins; a test may only shrink one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bounds {
     record: ByteCount,
     effects: ByteCount,
     receipt: ByteCount,
-    response: ByteCount,
+    scoped_response: ByteCount,
+    push_response: ByteCount,
 }
 
 impl Bounds {
@@ -18,7 +19,8 @@ impl Bounds {
             record: MAX_RECORD_BYTES,
             effects: EFFECT_MAX_BYTES,
             receipt: RECEIPT_MAX_BYTES,
-            response: SCOPED_RESPONSE_MAX_BYTES,
+            scoped_response: SCOPED_RESPONSE_MAX_BYTES,
+            push_response: PUSH_RESPONSE_MAX_BYTES,
         }
     }
 
@@ -43,9 +45,16 @@ impl Bounds {
         }
     }
 
-    pub fn shrink_response(self, bytes: ByteCount) -> Self {
+    pub fn shrink_scoped_response(self, bytes: ByteCount) -> Self {
         Self {
-            response: self.response.min(bytes),
+            scoped_response: self.scoped_response.min(bytes),
+            ..self
+        }
+    }
+
+    pub fn shrink_push_response(self, bytes: ByteCount) -> Self {
+        Self {
+            push_response: self.push_response.min(bytes),
             ..self
         }
     }
@@ -62,8 +71,12 @@ impl Bounds {
         self.receipt
     }
 
-    pub fn response(&self) -> ByteCount {
-        self.response
+    pub fn scoped_response(&self) -> ByteCount {
+        self.scoped_response
+    }
+
+    pub fn push_response(&self) -> ByteCount {
+        self.push_response
     }
 }
 
@@ -85,25 +98,29 @@ mod tests {
             .shrink_record(huge)
             .shrink_effects(huge)
             .shrink_receipt(huge)
-            .shrink_response(huge);
+            .shrink_scoped_response(huge)
+            .shrink_push_response(huge);
         let shrunk = Bounds::new()
             .shrink_record(ByteCount::new(100))
             .shrink_effects(ByteCount::new(200))
             .shrink_receipt(ByteCount::new(300))
-            .shrink_response(ByteCount::new(400));
+            .shrink_scoped_response(ByteCount::new(400))
+            .shrink_push_response(ByteCount::new(500));
 
         assert_eq!(
             [
                 raised.record(),
                 raised.effects(),
                 raised.receipt(),
-                raised.response()
+                raised.scoped_response(),
+                raised.push_response()
             ],
             [
                 MAX_RECORD_BYTES,
                 EFFECT_MAX_BYTES,
                 RECEIPT_MAX_BYTES,
-                SCOPED_RESPONSE_MAX_BYTES
+                SCOPED_RESPONSE_MAX_BYTES,
+                PUSH_RESPONSE_MAX_BYTES
             ]
         );
         assert_eq!(
@@ -111,9 +128,10 @@ mod tests {
                 shrunk.record(),
                 shrunk.effects(),
                 shrunk.receipt(),
-                shrunk.response()
+                shrunk.scoped_response(),
+                shrunk.push_response()
             ],
-            [100, 200, 300, 400].map(ByteCount::new)
+            [100, 200, 300, 400, 500].map(ByteCount::new)
         );
     }
 }

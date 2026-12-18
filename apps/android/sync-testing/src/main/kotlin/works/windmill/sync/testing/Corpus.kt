@@ -55,6 +55,7 @@ class Corpus(val root: File) {
             "derive/" to CorpusRole.ALL, "registry/" to CorpusRole.ALL, "identity/seeded.json" to CorpusRole.ALL, "digest/" to CorpusRole.ALL,
             "protocol/" to CorpusRole.ALL, "identity/table.json" to CorpusRole.SERVER, "admit/" to CorpusRole.SERVER,
             "text/" to CorpusRole.SERVER, "envelope/" to CorpusRole.SERVER, "push/serve.json" to CorpusRole.SERVER,
+            "push/response-bound.json" to CorpusRole.SERVER,
             "pull/serve.json" to CorpusRole.SERVER, "pull/hello.json" to CorpusRole.SERVER, "live/death.json" to CorpusRole.SERVER,
             "machine/scope.json" to CorpusRole.SERVER, "gym/admit.json" to CorpusRole.SERVER,
             "journal/admit.json" to CorpusRole.SERVER, "journal/revisions.json" to CorpusRole.SERVER, "roadmap/admit.json" to CorpusRole.SERVER,

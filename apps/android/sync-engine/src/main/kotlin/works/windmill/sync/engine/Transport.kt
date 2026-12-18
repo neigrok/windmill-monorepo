@@ -112,13 +112,14 @@ internal fun failureKind(failure: Throwable): String? {
         else -> null
     }
 }
-// `scopedCommands`: the registry's opted command names (§2.4). A push carrying one may be answered with a whole receipt, so its answer may
-// reach `scopedResponseMaxBytes`, which a test may only shrink; every other non-pull answer keeps the 4 MiB bound.
+// `scopedCommands` (§2.4) lets a push's answer reach `scopedResponseMaxBytes`; any other push keeps `pushResponseMaxBytes` (§9.7), and a test may only shrink either.
 class HTTPTransport(baseURL: String, private val schema: Int, telemetry: EngineTelemetry = NoEngineTelemetry,
     client: OkHttpClient = OkHttpClient(), private val requestTimeoutMs: Long = Constants.REQUEST_TIMEOUT_MS.toLong(),
     webSocketFactory: WebSocket.Factory? = null, private val scopedCommands: Set<String> = emptySet(),
-    private val scopedResponseMaxBytes: Long = Constants.SCOPED_RESPONSE_MAX_BYTES.toLong()) : SyncTransport, AutoCloseable {
+    private val scopedResponseMaxBytes: Long = Constants.SCOPED_RESPONSE_MAX_BYTES.toLong(),
+    private val pushResponseMaxBytes: Long = Constants.PUSH_RESPONSE_MAX_BYTES.toLong()) : SyncTransport, AutoCloseable {
     init { require(scopedResponseMaxBytes in 1..Constants.SCOPED_RESPONSE_MAX_BYTES.toLong()) }
+    init { require(pushResponseMaxBytes in 1..Constants.PUSH_RESPONSE_MAX_BYTES.toLong()) }
     private val base = baseURL.toHttpUrl()
     private val client = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).cache(null).followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).connectTimeout(30, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
@@ -155,8 +156,9 @@ class HTTPTransport(baseURL: String, private val schema: Int, telemetry: EngineT
         val scoped = kind == "push" && body?.items("intents")?.any { (it["cmd"]?.get("name") as? Json.Str)?.value in scopedCommands } == true
         val max = when {
             kind == "pull" -> Constants.PULL_MAX_SCOPES.toLong() * Constants.PULL_PAGE_BYTES + 65_536
+            kind == "hello" -> HELLO_MAX_BYTES
             scoped -> scopedResponseMaxBytes
-            else -> 4L * 1024 * 1024
+            else -> pushResponseMaxBytes
         }
         val call = (if (kind == "hello") helloClient else client).newCall(request(kind, body, token)); calls.add(call)
         if (closed.get()) { call.cancel(); calls.remove(call); return Reply.Unreachable }
@@ -275,5 +277,9 @@ class HTTPTransport(baseURL: String, private val schema: Int, telemetry: EngineT
     }
     override fun close() {
         if (closed.compareAndSet(false, true)) { calls.forEach(Call::cancel); sockets.forEach(LiveConnection::close); telemetry.close() }
+    }
+    private companion object {
+        // engine.md bounds no hello answer, a few tallies per product: the transport's own ceiling, apart from the push bound a test shrinks.
+        const val HELLO_MAX_BYTES = 4L * 1024 * 1024
     }
 }

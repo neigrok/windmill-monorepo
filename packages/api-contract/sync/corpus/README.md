@@ -45,7 +45,7 @@ for the `gym/` files, `../journal.registry.json` for the `journal/` files and `.
 | Role | Files |
 |---|---|
 | all | `constants.json`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `jcs/`, `join/`, `derive/`, `registry/`, `identity/seeded.json`, `digest/`, `protocol/` |
-| server | `identity/table.json`, `admit/`, `text/`, `envelope/`, `push/serve.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json`, `gym/admit.json`, `journal/admit.json`, `journal/revisions.json`, `roadmap/admit.json` |
+| server | `identity/table.json`, `admit/`, `text/`, `envelope/`, `push/serve.json`, `push/response-bound.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json`, `gym/admit.json`, `journal/admit.json`, `journal/revisions.json`, `roadmap/admit.json` |
 | client | `hlc/offset.json`, `hlc/jump.json`, `fracindex/`, `view/`, `commit/`, `hold/`, `refusal/`, `write/`, `refs/`, `lineage/`, `pull/pages.json`, `push/conform.json`, `machine/intent.json`, `machine/replica.json`, `journal/client.json`, `journal/content-clock.json`, `journal/claim-edit.json`, `roadmap/client.json`, `undo/` |
 
 ## The probe product
@@ -959,6 +959,15 @@ None of these changes the state. Then an absent binding is inserted, bound to th
 - A subscriber receives a change frame with its socket's `as` added (§9.5), and a death event as
   `live/death.json` gives it.
 
+### push/response-bound.json (server)
+
+`push/serve.json`'s shape, under a shrunk `PUSH_RESPONSE_MAX_BYTES` (engine.md §9.3). Ordinary results fill a
+batch while the response, `serverTime`, `lastN` and `retry` at 2^53 − 1, stays within it: the push stops before
+an `n` whose results, one for each copy of it the request carries, would pass it, and answers
+`retry {n, retryAfterMs: 0}` naming that `n`, admitted and stored; the first `n` of a batch goes whatever its
+size, with every copy of it. A stored result replays under the same rule. An ordinary `ok` that alone, under
+`n` 2^53 − 1, would pass it is refused `too-large` and writes nothing (§6.1 step 16).
+
 ### envelope/credentials.json (server)
 
 `input: {headers: [[name, value], …], sessions: {token: account}}` · `expect: {principal}`: the
@@ -1013,6 +1022,7 @@ A vector may carry `input.limits`, overriding constants for that call only. A ru
 configure a named limit fails those vectors.
 - `pull/serve.json`: `PULL_PAGE_BYTES` and `PULL_MAX_BYTES`.
 - `push/serve.json`: `PUSH_MAX_INTENTS` and `PUSH_MAX_BYTES`.
+- `push/response-bound.json`: `PUSH_RESPONSE_MAX_BYTES`, positive and shrink-only.
 - `admit/record-bound.json`: `MAX_RECORD_BYTES`.
 - `admit/cross-scope.json`: `EFFECT_MAX_BYTES`.
 - `admit/scoped-receipts.json`: `RECEIPT_MAX_BYTES` and `SCOPED_RESPONSE_MAX_BYTES`.

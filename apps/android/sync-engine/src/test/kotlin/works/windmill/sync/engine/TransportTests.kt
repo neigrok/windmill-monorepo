@@ -133,6 +133,29 @@ class TransportTests {
         Unit
     }
 
+    // §9.3: an ordinary push answer of exactly PUSH_RESPONSE_MAX_BYTES is read; one byte over it fails as transport, and the bound only shrinks.
+    @Test fun anOrdinaryPushIsAnsweredWithinPushResponseMaxBytes() = runBlocking {
+        val answer = Json.objectOf("serverTime" to Json.of(100), "epoch" to Json.of("ep-1"), "as" to Json.of("A"), "lastN" to Json.of(1),
+            "results" to Json.array(Json.objectOf("n" to Json.of(1), "s" to Json.of("ok"), "seq" to Json.of(1), "write" to Json.array(),
+                "detail" to Json.objectOf("command" to Json.of("x"))))).jcs
+        val padded = answer.replace("\"x\"", "\"" + "x".repeat(Constants.PUSH_RESPONSE_MAX_BYTES - answer.encodeToByteArray().size + 1) + "\"")
+        assertEquals(Constants.PUSH_RESPONSE_MAX_BYTES, padded.encodeToByteArray().size)
+        val request = Json.objectOf("replica" to Json.of("rp_" + "0".repeat(32)), "account" to Json.of("A"), "ackThrough" to Json.of(0),
+            "intents" to Json.array(Json.objectOf("n" to Json.of(1), "scope" to Json.of("self/probe"), "cmd" to Json.objectOf("name" to Json.of("probe.start"), "args" to Json.objectOf()))))
+        MockWebServer().use { server ->
+            HTTPTransport(server.url("/").toString(), 4).use { transport ->
+                server.enqueue(MockResponse().setBody(padded))
+                assertEquals(Json.parse(padded), answer(transport.push(request, "token")).body)
+                server.enqueue(MockResponse().setBody("$padded "))
+                assertSame(Reply.Unreachable, transport.push(request, "token"))
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            HTTPTransport("http://127.0.0.1/", 4, pushResponseMaxBytes = Constants.PUSH_RESPONSE_MAX_BYTES + 1L)
+        }
+        Unit
+    }
+
     @Test fun aMalformedRestoreConflictReachesTheEngineAsTheServerAnsweredAndFilesAsMalformed() = runBlocking {
         val events = kotlinx.coroutines.channels.Channel<EngineEvent>(16)
         val request = json("""{"account":"A"}""")

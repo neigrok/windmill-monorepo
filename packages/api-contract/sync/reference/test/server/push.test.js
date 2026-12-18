@@ -4,7 +4,7 @@ import test from 'node:test';
 import { steadyTiming } from '../../core/clock.js';
 import { CONSTANTS } from '../../core/constants.js';
 import { jcs } from '../../core/jcs.js';
-import { intentDigest } from '../../core/wire.js';
+import { intentDigest, pushResponseBytes } from '../../core/wire.js';
 import { commit } from '../../client/commit.js';
 import { release, releaseAll } from '../../client/hold.js';
 import { signIn, signOut } from '../../client/lifecycle.js';
@@ -191,18 +191,35 @@ test('a transient fault stores nothing and answers retry', () => {
   assert.deepEqual(out.state.results, {});
 });
 
-test('push/serve.json replays through push, frames and death events included', () => {
-  const vectors = JSON.parse(readFileSync(new URL('../../../corpus/push/serve.json', import.meta.url), 'utf8'));
-  for (const { name, input, expect } of vectors) {
-    const faultOf = (replica, n) => input.faults?.find((fault) => fault.n === n)?.kind ?? null;
-    const out = push({
-      state: new ServerState(input.state), registry, product, account: input.account, credential: input.credential, request: input.request, serverNow: input.serverNow,
-      budget: input.budget ?? Infinity, faultOf, limits: { ...CONSTANTS, ...(input.limits ?? {}) },
-    });
-    assert.equal(jcs(out.response), jcs(expect.response), name);
-    assert.equal(jcs(out.state.toJSON()), jcs(expect.state), name);
-    assert.equal(jcs(out.live), jcs(expect.frames), name);
-  }
+for (const file of ['serve.json', 'response-bound.json']) {
+  test(`push/${file} replays through push, frames and death events included`, () => {
+    const vectors = JSON.parse(readFileSync(new URL(`../../../corpus/push/${file}`, import.meta.url), 'utf8'));
+    for (const { name, input, expect } of vectors) {
+      const faultOf = (replica, n) => input.faults?.find((fault) => fault.n === n)?.kind ?? null;
+      const out = push({
+        state: new ServerState(input.state), registry, product, account: input.account, credential: input.credential, request: input.request, serverNow: input.serverNow,
+        budget: input.budget ?? Infinity, faultOf, limits: { ...CONSTANTS, ...(input.limits ?? {}) },
+      });
+      assert.equal(jcs(out.response), jcs(expect.response), name);
+      assert.equal(jcs(out.state.toJSON()), jcs(expect.state), name);
+      assert.equal(jcs(out.live), jcs(expect.frames), name);
+    }
+  });
+}
+
+test('copies of one n are carried together or not at all, so retry never names an n the answer holds', () => {
+  const card = (n, id) => ({ n, scope: 'self/probe', d: [{ t: 'card', id, born: `${1000 + n}:0:${ACTOR}`, life: ['alive', `${1000 + n}:0:${ACTOR}`] }] });
+  const state = new ServerState(serverState({ scopes: { 'acct:A/probe': productScope('A') } }));
+  const request = { replica: 'rp_0000000000000000000000000000000a', account: 'A', ackThrough: 0, intents: [card(1, 'card0001'), card(2, 'card0002'), card(2, 'card0002')] };
+  const unbounded = push({ state, registry, product, account: 'A', request, serverNow: 5000 }).response.body;
+  const fitsTwo = pushResponseBytes(unbounded.results.slice(0, 2), state.epoch, 'A');
+
+  const out = push({ state, registry, product, account: 'A', request, serverNow: 5000, limits: { ...CONSTANTS, PUSH_RESPONSE_MAX_BYTES: fitsTwo } });
+
+  assert.deepEqual(unbounded.results.map(({ n }) => n), [1, 2, 2]);
+  assert.deepEqual(out.response.body.results, unbounded.results.slice(0, 1));
+  assert.deepEqual(out.response.body.retry, { n: 2, retryAfterMs: 0 });
+  assert.equal(out.response.body.lastN, 2);
 });
 
 test('a dying tree answers each subscriber as a pull would: gone to the tree owner, not-found to everyone else', () => {

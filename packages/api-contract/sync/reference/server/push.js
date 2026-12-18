@@ -1,9 +1,10 @@
 // §6.2 push and §6.6 faults: `budget` counts admissions before `retry` (PUSH_WORK_MS as a count), and
-// `faultOf(replica, n)` injects a transient or a deterministic fault.
+// `faultOf(replica, n)` injects a transient or a deterministic fault. Ordinary results fill a batch within
+// PUSH_RESPONSE_MAX_BYTES, each n with all its copies, the first n whatever its size (§6.2 step 5).
 
 import { CONSTANTS } from '../core/constants.js';
 import { jcs } from '../core/jcs.js';
-import { bodyBytes, intentDigest } from '../core/wire.js';
+import { bodyBytes, intentDigest, pushResponseBytes } from '../core/wire.js';
 import { credentialFails } from './credentials.js';
 import { admit } from './admit.js';
 import { liveEventsOf } from './pull.js';
@@ -54,7 +55,20 @@ export function push({ state, registry, product, account = null, credential, req
   let retry;
   let admitted = 0;
   let scopedResult = false;
-  for (const intent of [...request.intents].sort((a, b) => a.n - b.n)) {
+  const intents = [...request.intents].sort((a, b) => a.n - b.n);
+  const responseBound = Math.min(limits.PUSH_RESPONSE_MAX_BYTES, CONSTANTS.PUSH_RESPONSE_MAX_BYTES);
+  // §6.2 step 5: carries `n`'s result with every copy while they fit or `n` comes first, else stops before `n` (false).
+  const carry = (n, result) => {
+    const copies = intents.filter((intent) => intent.n === n).map(() => ({ n, ...result }));
+    const follows = results.length === 0 || results.at(-1).n === n;
+    if (!follows && pushResponseBytes([...results, ...copies], state.epoch, account) > responseBound) {
+      retry = { n, retryAfterMs: 0 };
+      return false;
+    }
+    results.push({ n, ...result });
+    return true;
+  };
+  for (const intent of intents) {
     const { n } = intent;
     const digest = intentDigest(intent);
     const binding = work.replicas[replica];
@@ -72,7 +86,7 @@ export function push({ state, registry, product, account = null, credential, req
     if (n <= binding.lastN) {
       const stored = work.resultOf(replica, n);
       if (!stored || stored.result === null || stored.digest !== digest) return conflict('replica-forked');
-      results.push({ n, ...stored.result });
+      if (!carry(n, stored.result)) break;
       continue;
     }
     if (n > binding.lastN + 1) return conflict('gap');
@@ -97,15 +111,15 @@ export function push({ state, registry, product, account = null, credential, req
       const poisoned = { s: 'refused', code: 'internal' };
       work.putResult(replica, { n, digest, result: poisoned, faults });
       binding.lastN = n;
-      results.push({ n, ...poisoned });
+      if (!carry(n, poisoned)) break;
       continue;
     }
     const outcome = admit({ state: work, registry, product, origin: { kind: 'replica', account, replica, n }, intent, serverNow, limits });
     work = outcome.state;
     work.putResult(replica, { n, digest, result: outcome.result, faults: 0 });
     work.replicas[replica].lastN = n;
-    results.push({ n, ...outcome.result });
     live.push(...liveEventsOf(work, outcome, limits));
+    if (!carry(n, outcome.result)) break;
   }
   work.pruneResults(replica, Math.min(request.ackThrough, work.replicas[replica].lastN));
   const body = { ...head, lastN: work.replicas[replica].lastN, results };

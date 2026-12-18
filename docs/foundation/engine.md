@@ -463,7 +463,11 @@ engine-wide threshold is a version no composition has reached when it is introdu
   §6.4's fixed shape. `inverse: true` marks a product command an Undo or Redo recipe runs: it requires
   `scopedEffects` and no engine tag, and declares exactly one required `json` argument, `input`; its wire
   arguments are `{input, evidence}`, the engine building `evidence` (§6.4). An opted command may predict
-  registered types outside its origin scope; whole-put types remain excluded.
+  registered types outside its origin scope; whole-put types remain excluded. A registry author opts a
+  command by the size of its `ok`: one whose result can pass `PUSH_RESPONSE_MAX_BYTES` alone, in the
+  widest push response (§9.3), declares `scopedEffects`, which gives it `SCOPED_RESPONSE_MAX_BYTES` and a
+  batch of its own (§6.2 step 5); an ordinary command's result that passes it is refused `too-large`
+  (§6.1 step 16).
 - **References** (E-8). A field of kind `lww`, `fww` or `const` without a scalar `ref`, and a command,
   MAY declare `refPaths`: typed leaves `{path, type, scope, nullable?, role?}`. `path` is literal object
   property names, relative to the field's value or to the command's `args`, whose first name is a `json`
@@ -1346,7 +1350,9 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
     its write map, possibly empty. A `scopedEffects` command also captures the committed version
     footprint and watermarks (§6.4), after every scope's seq, row seq, text revision and stamp is
     assigned. Check both receipt and complete response bounds (§9.7) before storing the result;
-    exceeding either refuses `too-large` and rolls back every scope and product mutation.
+    exceeding either refuses `too-large` and rolls back every scope and product mutation. Any other
+    `ok` is measured alone, under the widest `n`, in the widest push response (§9.3): past
+    `PUSH_RESPONSE_MAX_BYTES` it is refused `too-large` and rolls back the same way.
     - Replica origin: upsert `sync_results(replica, n, digest, result)` and set `last_n := n`.
     - Server origin with a `requestId`: store the result as the call's part `requestId#k` (§6.3).
 17. **`COMMIT`.** All scopes, product receipts and the result commit in one transaction. Publish
@@ -1394,9 +1400,13 @@ The owner gates are held until step R's transaction, or a fault path's (§6.6), 
    and return `retry {n, retryAfterMs: 0}` naming the first unprocessed intent. An answer from
    `sync_results` is not an admission. An opted command result occupies an exclusive response
    batch: stop before it when ordinary results already occupy the batch, and after it before the
-   next distinct intent. Return `retry` naming that next intent. Apply this rule equally to stored
-   result replay; duplicate copies of the returned opted `n` verify its digest without repeating
-   its result. `lastN` still reports durable `last_n`, even beyond the returned batch.
+   next distinct intent. Return `retry` naming that next intent. Ordinary results fill a batch while
+   the response stays within `PUSH_RESPONSE_MAX_BYTES` (§9.3): stop before an `n` whose results, one
+   for each copy of it the request carries, would pass it, and return `retry {n, retryAfterMs: 0}`
+   naming that `n`, whose result is stored. The first `n` of a batch always goes, with every copy of
+   it. Apply these rules equally to stored result replay; duplicate copies of the returned opted `n`
+   verify its digest without repeating its result. `lastN` still reports durable `last_n`, even beyond
+   the returned batch.
 6. **Prune.** In a request answered `200`, delete this replica's `sync_results` rows with
    `n ≤ min(ackThrough, last_n)`.
 7. **The session's replica.** In a request answered `200`, the session the push was served through
@@ -3601,7 +3611,16 @@ result, write map, original command detail and envelope. Admission checks the fu
 response with widest safe-integer envelope fields before commit; the metadata also has its separate
 receipt bound. Transports select the allowance from registry-declared scoped command names in the
 request, including saved-result replay, and measure actual UTF-8 response bytes. Hello, conflicts and
-empty pushes return no saved successful result. Non-opted response limits remain unchanged.
+empty pushes return no saved successful result.
+
+Any other push response is bounded by `PUSH_RESPONSE_MAX_BYTES` (§9.7), measured the same way: the
+full canonical UTF-8 response, `serverTime`, `lastN`, `retry.n` and `retry.retryAfterMs` at
+2^53 − 1, beside its results under their `n`. Admission measures a result alone under the widest `n`
+(§6.1 step 16); a push fills its batch with results under their own (§6.2 step 5). The one exception
+is the copies of a batch's first `n`, which go together whatever their size: that response holds one
+result per copy, each within the bound alone, and only a client that does not conform sends copies.
+A response over `PUSH_RESPONSE_MAX_BYTES` of actual UTF-8 bytes to a push that names no scoped command
+is a transport failure.
 
 ### §9.4 Pull: `POST /v1/sync/pull`
 
@@ -3684,7 +3703,7 @@ engine's telemetry budget of 30 a minute.
 | `scope-dead` | §6.1 step 3; §7.1 step 2 (local) |
 | `forbidden` | §6.1 step 3 |
 | `invalid` | §6.1 step 2; §4; §6.4; product checks and commands |
-| `too-large` | §6.1 step 9; §6.11; §7.1 step 8 (local) |
+| `too-large` | §6.1 steps 9 and 16; §6.11; §7.1 step 8 (local) |
 | `clock-skew` | §6.1 step 2 (recovered, §7.7) |
 | `id-taken` | §4.3; commands |
 | `id-spent` | §4.3 |
@@ -3713,6 +3732,7 @@ product copy shows its generic refusal line.
 | `EFFECT_MAX_BYTES` | 67 108 864 bytes (64 MiB), summed JCS `{scope, delta}` bytes of generated command and check effects across all scopes, independent of the input body; supports bulk changes carrying maximal Unicode ids. Local scoped predictions use the same bound on their canonical grouped deltas. Tests may shrink it. |
 | `RECEIPT_MAX_BYTES` | 67 108 864 UTF-8 bytes (64 MiB) of canonical `windmillKit` metadata. Positive test overrides may only shrink it. |
 | `SCOPED_RESPONSE_MAX_BYTES` | 71 303 168 UTF-8 bytes (68 MiB), one complete opted result plus its push envelope. Positive test overrides may only shrink it. |
+| `PUSH_RESPONSE_MAX_BYTES` | 4 194 304 UTF-8 bytes (4 MiB), a complete push response of ordinary results with its envelope (§9.3): a batch stops before a result that would pass it (§6.2 step 5), and an ordinary result that would pass it alone is refused (§6.1 step 16). The copies of a batch's first `n` go together whatever their size. Positive test overrides may only shrink it. |
 | `PUSH_WORK_MS` | 50 |
 | `PULL_PAGE_BYTES` | 1 048 576 (at least one row) |
 | `PULL_MAX_SCOPES` / `PULL_MAX_BYTES` | 64 / 65 536 (admits `PULL_MAX_SCOPES` scopes with their cursors) |

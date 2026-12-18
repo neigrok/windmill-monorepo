@@ -73,7 +73,8 @@ A projection draws over its own scope until that scope's cursor covers its accep
 ends; the entry resolves when every projection is covered. Once its receipt applies, the command's own
 intent draws, and later queued work follows, at the versions the server accepted. `HTTPTransport` takes the registry's opted
 command names: a push carrying one may be answered with up to `SCOPED_RESPONSE_MAX_BYTES`, and every
-other non-pull answer keeps the 4 MiB bound. Android's registries declare no opted command.
+other push within `PUSH_RESPONSE_MAX_BYTES` (4 MiB); a hello keeps a 4 MiB ceiling of its own. Android's registries
+declare no opted command.
 
 The registry compiles every place it declares a record identity — ids, key parts, `ref` fields,
 `ref<t>` arguments and `refPaths` leaves (engine §2.4 References) — once, into `Registry.references`.

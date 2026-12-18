@@ -5,7 +5,7 @@ import { CONSTANTS } from '../core/constants.js';
 import assert from 'node:assert/strict';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
-import { intentDigest } from '../core/wire.js';
+import { aloneResponseBytes, intentDigest, pushResponseBytes } from '../core/wire.js';
 import { overlayScope, product, productScope, registry, row, serverState, st, treeScope, vector } from './fixtures.js';
 
 const NOW = 1_000_000;
@@ -196,6 +196,51 @@ export function scopedBatches() {
   return [a, b, c, legacy, captured, replayed, duplicate, malformed];
 }
 
+// push/response-bound.json: ordinary results under a shrunk PUSH_RESPONSE_MAX_BYTES (§6.2 step 5, §6.1 step 16),
+// each bound worked out from the answers the same pushes give under the law's.
+export function responseBound() {
+  const cards = [cardCreate(1, 'card0002', 2000), cardCreate(2, 'card0003', 2001), cardCreate(3, 'card0004', 2002)];
+  const start = (n) => ({ n, scope: 'self/probe', cmd: { name: 'probe.start', args: { id: 'run00001', startedAt: 3000, join: false } }, gestureId: `g${n}` });
+  const unbounded = (state, intents) => push({ state: new ServerState(state), registry, product, account: 'A', request: request(intents), serverNow: NOW }).response.body;
+  const epoch = base().epoch;
+
+  const three = unbounded(base(), cards).results;
+  const twoBytes = pushResponseBytes(three.slice(0, 2), epoch, 'A');
+  const stopped = pushed('a batch stops before the result that would carry the answer past PUSH_RESPONSE_MAX_BYTES, its intent admitted and named by retry', {
+    state: base(), limits: { PUSH_RESPONSE_MAX_BYTES: twoBytes }, request: request(cards),
+  });
+  assert.deepEqual(stopped.expect.response.body.results, three.slice(0, 2));
+  assert.deepEqual(stopped.expect.response.body.retry, { n: 3, retryAfterMs: 0 });
+  assert.equal(stopped.expect.response.body.lastN, 3);
+  const replayed = pushed('a resend replays the stored results and stops at the same place', {
+    state: stopped.expect.state, limits: { PUSH_RESPONSE_MAX_BYTES: twoBytes }, request: request(cards),
+  });
+  assert.deepEqual(replayed.expect.response.body, stopped.expect.response.body);
+  const resumed = pushed('the replica goes on from the n retry named, answered from its stored result', {
+    state: stopped.expect.state, limits: { PUSH_RESPONSE_MAX_BYTES: twoBytes }, request: request(cards.slice(2), 2),
+  });
+  assert.deepEqual(resumed.expect.response.body.results, three.slice(2));
+
+  const started = push({ state: new ServerState(base()), registry, product, account: 'A', request: request([start(1)]), serverNow: NOW }).state.toJSON();
+  const startAnswer = unbounded(started, [start(1), cards[1]]);
+  const cardAlone = aloneResponseBytes({ s: 'ok', seq: startAnswer.results[1].seq }, epoch, 'A');
+  assert.ok(pushResponseBytes(startAnswer.results.slice(0, 1), epoch, 'A') > cardAlone);
+  const first = pushed('the first result of a batch goes whatever its size, and the next fresh result that would pass the bound waits', {
+    state: started, limits: { PUSH_RESPONSE_MAX_BYTES: cardAlone }, request: request([start(1), cards[1]]),
+  });
+  assert.deepEqual(first.expect.response.body.results, startAnswer.results.slice(0, 1));
+  assert.deepEqual(first.expect.response.body.retry, { n: 2, retryAfterMs: 0 });
+  assert.equal(first.expect.response.body.lastN, 2);
+
+  const cardResult = three[0];
+  const refused = pushed('an ordinary result that alone would pass PUSH_RESPONSE_MAX_BYTES is refused too-large and writes nothing', {
+    state: base(), limits: { PUSH_RESPONSE_MAX_BYTES: aloneResponseBytes({ s: cardResult.s, seq: cardResult.seq }, epoch, 'A') - 1 }, request: request(cards.slice(0, 1)),
+  });
+  assert.deepEqual(refused.expect.response.body.results, [{ n: 1, s: 'refused', code: 'too-large' }]);
+  assert.deepEqual(refused.expect.state.rows, base().rows);
+  return [stopped, replayed, resumed, first, refused];
+}
+
 export function files() {
-  return { 'push/serve.json': [...serve(), ...scopedBatches()] };
+  return { 'push/serve.json': [...serve(), ...scopedBatches()], 'push/response-bound.json': responseBound() };
 }

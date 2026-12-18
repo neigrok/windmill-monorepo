@@ -69,22 +69,25 @@ public protocol LiveConnection: Sendable {
 // flight. The live socket has a session of its own, which ends a handshake after 30 s of silence and never ends an open
 // socket for its age. Every request names the registry version it speaks (§9.1): hello, push and pull in the header
 // `Sync-Schema`, the live socket's upgrade in the query parameter `schema`. Bodies and live messages are JCS bytes. A push
-// naming a command with scoped effects is answered within SCOPED_RESPONSE_MAX_BYTES of actual body bytes (§9.3), or is
-// unreadable.
+// naming a command with scoped effects is answered within SCOPED_RESPONSE_MAX_BYTES of actual body bytes (§9.3), any other
+// push within PUSH_RESPONSE_MAX_BYTES, or is unreadable.
 public final class HTTPTransport: SyncTransport {
   let baseURL: URL
   let schema: Int
   let scopedCommands: Set<String>
   let scopedResponseMaxBytes: Int
+  let pushResponseMaxBytes: Int
   let session: URLSession
   let liveSession: URLSession
   let diagnostics: TransportDiagnostics
 
   // `schema`: the registry version the engine was built with; `scopedCommands`: its commands with scoped effects.
-  // `scopedResponseMaxBytes` may only shrink, in a test.
+  // `scopedResponseMaxBytes` and `pushResponseMaxBytes` may only shrink, in a test.
   public init(baseURL: URL, schema: Int, scopedCommands: Set<String> = [], scopedResponseMaxBytes: Int = Constants.scopedResponseMaxBytes,
-              configuration: URLSessionConfiguration = .ephemeral, telemetry: any Telemetry = NoopTelemetry()) {
+              pushResponseMaxBytes: Int = Constants.pushResponseMaxBytes, configuration: URLSessionConfiguration = .ephemeral,
+              telemetry: any Telemetry = NoopTelemetry()) {
     precondition((1...Constants.scopedResponseMaxBytes).contains(scopedResponseMaxBytes), "SCOPED_RESPONSE_MAX_BYTES only shrinks")
+    precondition((1...Constants.pushResponseMaxBytes).contains(pushResponseMaxBytes), "PUSH_RESPONSE_MAX_BYTES only shrinks")
     let configuration = configuration.copy() as! URLSessionConfiguration
     configuration.timeoutIntervalForRequest = 30
     configuration.waitsForConnectivity = false
@@ -96,6 +99,7 @@ public final class HTTPTransport: SyncTransport {
     self.schema = schema
     self.scopedCommands = scopedCommands
     self.scopedResponseMaxBytes = scopedResponseMaxBytes
+    self.pushResponseMaxBytes = pushResponseMaxBytes
     diagnostics = TransportDiagnostics(telemetry)
     session = URLSession(configuration: configuration)
     liveSession = URLSession(configuration: live)
@@ -108,7 +112,7 @@ public final class HTTPTransport: SyncTransport {
   public func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
     let scoped = request.intents.contains { intent in intent.command.map { scopedCommands.contains($0.name) } ?? false }
     return await exchange("POST", "v1/sync/push", operation: "sync_push", expected: ExpectedStatuses.push, body: request.body,
-                          token: token, maxBytes: scoped ? scopedResponseMaxBytes : nil)
+                          token: token, maxBytes: scoped ? scopedResponseMaxBytes : pushResponseMaxBytes)
   }
 
   public func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {

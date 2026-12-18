@@ -18,6 +18,8 @@ pub struct Applied {
     batch: Batch,
     changes: Vec<Change>,
     frames: Vec<Frame>,
+    // The epoch the admission read; none for a builder's answer that admitted no intent.
+    epoch: Option<Epoch>,
 }
 
 impl Applied {
@@ -129,15 +131,17 @@ impl Applied {
             batch,
             changes,
             frames,
+            epoch: Some(epoch.clone()),
         }
     }
 
-    // Nothing written: no head advances and no frame goes out.
+    // A builder's answer, which admitted nothing: no head advances and no frame goes out.
     pub fn nothing() -> Self {
         Self {
             batch: Batch::new(),
             changes: Vec::new(),
             frames: Vec::new(),
+            epoch: None,
         }
     }
 
@@ -168,6 +172,10 @@ impl Applied {
 
     pub fn batch(&self) -> &Batch {
         &self.batch
+    }
+
+    pub fn epoch(&self) -> Option<&Epoch> {
+        self.epoch.as_ref()
     }
 
     pub fn changes(&self) -> &[Change] {

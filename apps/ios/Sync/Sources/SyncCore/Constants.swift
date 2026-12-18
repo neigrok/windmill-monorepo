@@ -31,6 +31,7 @@ public enum Constants {
   public static let effectMaxBytes = 67_108_864
   public static let receiptMaxBytes = 67_108_864
   public static let scopedResponseMaxBytes = 71_303_168
+  public static let pushResponseMaxBytes = 4_194_304
   public static let pushWorkMs: Int64 = 50
   public static let pullPageBytes = 1_048_576
   public static let pullMaxScopes = 64

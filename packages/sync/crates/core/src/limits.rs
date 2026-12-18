@@ -20,6 +20,7 @@ pub const PUSH_MAX_BYTES: ByteCount = ByteCount::new(2_097_152);
 pub const EFFECT_MAX_BYTES: ByteCount = ByteCount::new(67_108_864);
 pub const RECEIPT_MAX_BYTES: ByteCount = ByteCount::new(67_108_864);
 pub const SCOPED_RESPONSE_MAX_BYTES: ByteCount = ByteCount::new(71_303_168);
+pub const PUSH_RESPONSE_MAX_BYTES: ByteCount = ByteCount::new(4_194_304);
 pub const PUSH_WORK: Duration = Duration::from_millis(50);
 pub const PULL_PAGE_BYTES: ByteCount = ByteCount::new(1_048_576);
 pub const PULL_MAX_SCOPES: usize = 64;
