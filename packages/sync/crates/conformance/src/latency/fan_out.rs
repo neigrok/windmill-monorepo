@@ -1,7 +1,4 @@
-use std::collections::VecDeque;
-use std::hint::black_box;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sync_core::clock::EpochMs;
@@ -20,17 +17,15 @@ use sync_server::ports::store::{Batch, Epoch, ScopeHead};
 
 use crate::errors::LatencyError;
 use crate::families::live::LiveDevice;
-use crate::latency::scenario::{Pins, Scenario};
+use crate::latency::scenario::Scenario;
 
-// A change of John Doe's public tree, one tag inline, published to a thousand readers' sockets on the live
-// hub and taken from every socket as its door would write it.
+// One change of John Doe's public tree published on the live hub and taken from a thousand readers' sockets.
 pub struct FanOut {
     hub: Arc<LiveHub>,
     readers: Vec<LiveDevice>,
     tree: ScopeHead,
     epoch: Epoch,
     rows: Box<str>,
-    queues: Vec<(Mutex<VecDeque<Arc<str>>>, AtomicU64)>,
 }
 
 impl FanOut {
@@ -88,20 +83,14 @@ impl FanOut {
             tree,
             epoch: Epoch::new("Epoch one"),
             rows,
-            queues: (0..Self::READERS)
-                .map(|_| (Mutex::new(VecDeque::new()), AtomicU64::new(0)))
-                .collect(),
         })
     }
 }
 
 impl Scenario for FanOut {
+    const KEY: &str = "fan-out";
     const NAME: &str = "one frame to 1,000 followers";
     const BUDGET: Duration = Duration::from_millis(2);
-    #[cfg(target_os = "macos")]
-    const PINS: Pins = Pins::new(Duration::from_micros(240), Duration::from_micros(23));
-    #[cfg(not(target_os = "macos"))]
-    const PINS: Pins = Pins::new(Duration::from_micros(220), Duration::from_micros(24));
     const RUNS: usize = 1_000;
 
     async fn time_once(&mut self) -> Result<Duration, LatencyError> {
@@ -130,28 +119,7 @@ impl Scenario for FanOut {
         Ok(elapsed)
     }
 
-    // A hub's kind of work by hand: one text queued for each reader and its waker woken, then each reader's
-    // own copy written from it.
-    async fn time_reference(&mut self) -> Result<Duration, LatencyError> {
-        let started = Instant::now();
-
-        let text: Arc<str> = Arc::from(&*self.rows);
-        for (queue, woken) in &self.queues {
-            queue.lock().unwrap_or_else(PoisonError::into_inner).push_back(Arc::clone(&text));
-            woken.fetch_add(1, Ordering::Release);
-        }
-        for (queue, _) in &self.queues {
-            let taken = queue.lock().unwrap_or_else(PoisonError::into_inner).pop_front();
-            let written = taken.map(|taken| {
-                let mut written = String::with_capacity(taken.len() + 32);
-                written.push_str(r#"{"as":"Jane Doe","#);
-                written.push_str(&taken);
-                written.push('}');
-                written
-            });
-            black_box(written);
-        }
-
-        Ok(started.elapsed())
+    async fn close(self) -> Result<(), LatencyError> {
+        Ok(())
     }
 }

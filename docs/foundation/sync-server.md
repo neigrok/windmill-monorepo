@@ -2031,46 +2031,66 @@ Latency budgets are measured by a `criterion` suite and a load test in CI:
 - a 1 MiB boot page from a 10 000-row scope: p99 ≤ 20 ms;
 - one frame to 1 000 subscribers: ≤ 2 ms.
 
-CI fails at twice a budget, which catches a regression of shape rather than noise. Statement counts are
-exact.
+CI fails at twice a budget, which catches a regression of shape rather than noise, and past 1.5 times the tree
+it merges into in the median of paired rounds. Statement counts are exact.
 
-The load test (`sync_conformance`'s `latencies`) times each budget's scenario in rounds of a fixed number of
-runs, after a warm-up, and beside it a reference: the same kind of work done without the library, which says
-how fast the machine is. Noise only adds time, so the least of each stands: the p99 of the quietest round,
-and the reference's fastest run. Each scenario carries pins for each platform it runs on, macOS and Linux,
-CI's: its p99 and its reference's fastest run, as one machine measured them. The p99 is read as that machine
-would have read it, scaled by how much faster or slower the reference runs here, so a runner slower than that
-machine reads the same budget. It fails at twice its budget, and past 1.5 times its pinned p99, so a doubled
-cost fails even where it stays within twice its budget. A scenario past either after five rounds is given
-more, up to fifteen: a busy runner settles in one of them, a doubled cost in none. A pin moves only with a
-change that means to move it, as a statement budget does.
+The load test (`sync_conformance`'s `latencies`) times each budget's scenario in nine rounds of at least 300
+runs, after a warm-up of a tenth of a round, so a round's p99 is a quantile of real runs. A scenario fails
+past twice its budget on whatever machine runs it, read from the least of its rounds' p99s, since noise only
+adds time. CI also builds `latencies` from the tree this one merges into and runs both on the same runner:
+each round runs the head's scenario and the base's back to back, alternating which goes first, so the two see
+the same load, and gives one ratio, the head's p99 over the base's. A scenario fails when the median of its
+nine ratios passes 1.5: a doubled cost fails even where it stays within twice its budget, the runner's speed
+cancels out, and a base slowed in a few rounds does not hide a slower head. The count is odd, so the median is
+one round's ratio, and fixed, so every run is judged by one rule. The boot page's tree is vacuumed once
+seeded, as autovacuum leaves a store; otherwise an autovacuum reaches one build's database and not yet the
+other's, and the two read the tree by different plans. Where the base has no `latencies`, or not that
+scenario, only twice its budget holds, and the test says so. Locally, `latencies --base` compares the tree
+with a build from any commit (packages/sync/ARCHITECTURE.md, Checks).
 
-Pinned on an Apple M3 Pro with no other load: on macOS beside PostgreSQL 14 on its local socket, and on Linux
-in a container of four of its cores beside PostgreSQL 16 in another:
+The least p99 of twenty runs against an unchanged base, on an Apple M3 Pro beside other units' tests at a load
+average of 3–11: on macOS beside PostgreSQL 14 on its local socket, and on Linux in a container of four of its
+cores beside PostgreSQL 16 in another. CI's x86_64 runner read the round-1 load test, with the boot page's tree
+not yet vacuumed:
 
-| Budget | macOS p99 | macOS reference | Linux p99 | Linux reference |
+| Budget | Limit | macOS | Linux | CI x86_64 |
 |---|---|---|---|---|
-| decision stages, intent of 16 deltas | 125 µs | 32 µs | 140 µs | 32 µs |
-| push of one intent | 1.5 ms | 330 µs | 1.6 ms | 490 µs |
-| boot page of 1 MiB, 10 000 rows | 12.5 ms | 1.2 ms | 9.2 ms | 1.7 ms |
-| one frame to 1 000 followers | 240 µs | 23 µs | 220 µs | 24 µs |
+| decision stages, intent of 16 deltas | 200 µs | 124 µs | 147 µs | 179 µs |
+| push of one intent | 20 ms | 1.4 ms | 1.6 ms | 3.1–3.8 ms |
+| boot page of 1 MiB, 10 000 rows | 40 ms | 13.6 ms | 9.6 ms | 14.0 ms |
+| one frame to 1 000 followers | 4 ms | 248 µs | 215 µs | 309 µs |
 
-Decision stages run past their budget, at 1.25 to 1.4 times it, and within twice it.
+Decision stages run past their budget everywhere: 1.2–1.8 times it, and on CI's runner a tenth short of twice
+it. Under load its least p99 passes twice it: at load averages of 6–230 it did in 6 of 20 unchanged runs on
+macOS and 8 of 20 on Linux.
 
 Two reads grow with a scope's rows: every boot page's `total` (engine.md §6.7 step 3) counts the boot's rows,
 and hello's `holdings` (engine.md §9.2) counts the headline type's visible rows. Measured on the same Mac
-against PostgreSQL 14, without statistics, as an import leaves a store, and after `vacuum analyze`:
+against PostgreSQL 14 with no other load: without statistics, as an import leaves a store, and after `analyze`
+or `vacuum analyze`. A count's, the tally's and hello's p99 are of 30 calls, so each is the slowest of them; the
+first page's is the least of five rounds of 100, as the load test read it then; a whole boot was walked five
+times.
 
 | Read | 10 000 rows | 100 000 rows |
 |---|---|---|
 | the boot's count, p50 | 0.5–0.9 ms | 7.4–9.2 ms |
-| the first boot page, p99 | 11.3–11.6 ms | 15.2–16.6 ms |
-| every page of a boot, median | 6.7–9.0 ms (2 pages) | 15.0–18.4 ms (19 pages) |
+| the first boot page, least p99 | 11.3–11.6 ms | 15.2–16.6 ms |
+| every page of a boot, median | 6.7–9.0 ms (2 pages) | 15.0–18.4 ms (18 full pages of 19) |
+| every page of a boot, worst | 7.5–13.5 ms | 24.7–25.4 ms |
 | the holdings tally, p50 | 0.9–1.0 ms | 10.9–12.8 ms |
+| the holdings tally, p99 | 1.3–1.9 ms | 12.1 ms analyzed, 25.5 ms without statistics |
 | hello, p99 | 1.3–1.4 ms | 14.6–18.2 ms |
 
-Both stay within the boot page's 20 ms at 100 000 rows. Each is a count of index entries, linear in the rows
-it counts, which is half of a boot page's time at 100 000 rows: past about 150 000 the page passes its budget.
+At 100 000 rows the first page's least p99, hello's p99 and every page's median stay within the boot page's
+20 ms. A boot's worst page and the tally's p99 without statistics pass it; in a rerun at a load average of 3–4 a
+single round's p99 of the first page ranged 16–41 ms, past 20 ms in 8 of 15 rounds; and with other units' tests
+running against the same PostgreSQL the pages took medians of 21–42 ms. Both counts grow linearly, by about
+8–9 ms per 100 000 rows, so the first page's least p99 passes 20 ms at about 150 000. Until a vacuum marks a
+scope's rows visible neither count reads its index alone: the boot's count is a bitmap heap scan over
+`rows_boot` (4 001 heap blocks at 100 000 rows), and the tally an index scan fetching every row, or, analyzed
+on a table of one scope, a sequential scan. Once vacuumed each is a count of index entries. A counter on the
+scope row, moved by each commit at step 13 as the digest is, is the only way found to remove the growth; it is
+not taken, as no product comes near 100 000 rows in a scope.
 
 ### §12.6 Mutants
 

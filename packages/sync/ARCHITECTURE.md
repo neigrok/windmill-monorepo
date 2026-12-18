@@ -576,15 +576,17 @@ links it yet: the C++ server in `backend/platform` serves every product.
   counts a transaction's index entries for its own tests and these, and its tests count their round trips
   through the `Relay`.
   `latency` holds sync-server.md §12.5's latency budgets, each a `Scenario`: one run of it timed alone, and
-  reference work beside it that runs no code of the library's, which says how fast the machine is. John Doe's
-  `Phone` sends one intent of 16 deltas after another: `DecisionStages` admits them through the engine over
-  the memory store, `PostgresPush` pushes them over PostgreSQL. `BootPage` pulls the first page of a tree of
-  10 000 tags from no cursor, and `FanOut` publishes one change to a thousand `LiveDevice`s following a tree
-  and takes it from every socket. Each scenario carries its budget and its `Pins` for macOS and for Linux. A
-  `Measurement` times it in rounds and keeps the least of each time, and `check` holds it to twice its budget
-  and to 1.5 times its pinned p99.
-  `ScratchDatabase` is a scenario's own `sync_pg_test_*` database. The binary `latencies` is CI's load test,
-  and `benches/latencies.rs` runs the same scenarios under `criterion`.
+  what it made closed after. John Doe's `Phone` sends one intent of 16 deltas after another: `DecisionStages`
+  admits them through the engine over the memory store, `PostgresPush` pushes them over PostgreSQL. `BootPage`
+  pulls the first page of a vacuumed tree of 10 000 tags from no cursor, and `FanOut` publishes one change to a
+  thousand `LiveDevice`s following a tree and takes it from every socket. The two over PostgreSQL each own a
+  `ScratchDatabase`, a `sync_pg_test_*` database beside the one `SYNC_TEST_DATABASE_URL` names, dropped when
+  the scenario closes. A `Contender` answers one round's p99: `Local` runs a scenario in its own process, a
+  `Worker` asks a build of `latencies` running it in another. A `Comparison` runs nine rounds, the head's and
+  the base's back to back in each, keeps the head's least p99 and each round's ratio of the head's p99 to the
+  base's, and `check` holds the least p99 to twice its budget and the median ratio to 1.5. `Builds` runs each
+  scenario as workers of this build and of the base, where the base has the scenario. The binary `latencies` is
+  CI's load test, and `benches/latencies.rs` runs the same scenarios under `criterion`.
 
 ## Crates
 
@@ -666,10 +668,22 @@ SYNC_WRITE_BUDGETS=1 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
 
 The differential run needs `node` on the path, the version `.github/workflows/sync.yml` sets up.
 
-The latency load test needs `SYNC_TEST_DATABASE_URL` as well; it prints each scenario's p99, its reference
-and the p99 scaled to the pins' machine, and fails naming the scenario, the limit it passed and both its
-times. When a change of cost is meant, take its p99 and its reference anew on the pins' machine, with no
-other load, on macOS and in a Linux container beside PostgreSQL 16, into the scenario's file. To read one closely, or compare it between trees:
+The latency load test needs `SYNC_TEST_DATABASE_URL` as well; it prints each scenario's least p99, its base's and
+the median of their paired ratios, and fails naming the scenario, the limit it passed and what passed it. With no
+argument it holds each scenario to twice its budget alone; `--base` names a build of `latencies` from another
+commit, as CI builds the one its tree merges into, and holds the median ratio to that build's p99 to 1.5 as well:
+
+```sh
+git worktree add --detach /tmp/sync-base main
+cargo build --release --locked -p sync_conformance --bin latencies \
+  --manifest-path /tmp/sync-base/packages/sync/Cargo.toml --target-dir /tmp/sync-base-target
+cp /tmp/sync-base-target/release/latencies /tmp/latencies-base
+cargo build --release --locked -p sync_conformance --bin latencies
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
+  target/release/latencies --base /tmp/latencies-base
+```
+
+To read one scenario closely under `criterion`, or compare it between trees:
 
 ```sh
 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \

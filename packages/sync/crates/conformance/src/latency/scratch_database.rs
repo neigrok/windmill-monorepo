@@ -1,3 +1,4 @@
+use std::env;
 use std::process;
 
 use sqlx::postgres::PgConnectOptions;
@@ -5,24 +6,35 @@ use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
 
 use crate::errors::LatencyError;
 
-// An empty database of one scenario's beside the server's database that `maintenance` names, there until
-// it is dropped.
+// An empty database of one scenario's beside the one SYNC_TEST_DATABASE_URL names, there until it is dropped.
 pub struct ScratchDatabase {
     maintenance: PgConnectOptions,
     name: String,
 }
 
 impl ScratchDatabase {
-    pub async fn new(maintenance: &PgConnectOptions, scenario: &str) -> Result<Self, LatencyError> {
-        let name = format!("sync_pg_test_latency_{scenario}_{}", process::id());
-        let mut admin = PgConnection::connect_with(maintenance).await?;
+    pub const VARIABLE: &str = "SYNC_TEST_DATABASE_URL";
+
+    pub async fn new(scenario: &str) -> Result<Self, LatencyError> {
+        let Ok(url) = env::var(Self::VARIABLE) else {
+            return Err(LatencyError::Unset(Self::VARIABLE));
+        };
+        let maintenance: PgConnectOptions =
+            url.parse().map_err(|error| LatencyError::Unparsed {
+                variable: Self::VARIABLE,
+                error,
+            })?;
+
+        let name = format!(
+            "sync_pg_test_latency_{}_{}",
+            scenario.replace('-', "_"),
+            process::id()
+        );
+        let mut admin = PgConnection::connect_with(&maintenance).await?;
         admin.execute(AssertSqlSafe(format!("create database {name}"))).await?;
         admin.close().await?;
 
-        Ok(Self {
-            maintenance: maintenance.clone(),
-            name,
-        })
+        Ok(Self { maintenance, name })
     }
 
     pub fn options(&self) -> PgConnectOptions {

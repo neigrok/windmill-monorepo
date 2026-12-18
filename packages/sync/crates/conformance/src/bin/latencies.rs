@@ -1,59 +1,93 @@
 use std::env;
 use std::error::Error;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use sqlx::postgres::PgConnectOptions;
 use sync_conformance::errors::LatencyError;
 use sync_conformance::latency::boot_page::BootPage;
 use sync_conformance::latency::decision_stages::DecisionStages;
 use sync_conformance::latency::fan_out::FanOut;
 use sync_conformance::latency::postgres_push::PostgresPush;
-use sync_conformance::latency::scenario::Measurement;
-use sync_conformance::latency::scratch_database::ScratchDatabase;
+use sync_conformance::latency::scenario::Scenario;
+use sync_conformance::latency::worker::{Builds, decline, serve};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<ExitCode, Box<dyn Error>> {
-    let maintenance: PgConnectOptions = env::var("SYNC_TEST_DATABASE_URL")?.parse()?;
-    let mut measurements = Vec::new();
-
-    measurements.push(Measurement::new(&mut DecisionStages::new()?).await?);
-    measurements.push(Measurement::new(&mut FanOut::new().await?).await?);
-
-    let database = ScratchDatabase::new(&maintenance, "push").await?;
-    let pushed = async {
-        let mut push = PostgresPush::new(database.options()).await?;
-        let measured = Measurement::new(&mut push).await;
-        push.close().await;
-        measured
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let base = match arguments.as_slice() {
+        ["--worker", scenario] => {
+            let served = async {
+                match *scenario {
+                    DecisionStages::KEY => serve(DecisionStages::new()?).await,
+                    FanOut::KEY => serve(FanOut::new().await?).await,
+                    PostgresPush::KEY => serve(PostgresPush::new().await?).await,
+                    BootPage::KEY => serve(BootPage::new().await?).await,
+                    unknown => decline(unknown).await,
+                }
+            };
+            return match served.await {
+                Ok(()) => Ok(ExitCode::SUCCESS),
+                Err(error) => {
+                    eprintln!("{error}");
+                    Ok(ExitCode::FAILURE)
+                }
+            };
+        }
+        ["--base", base] => Some(PathBuf::from(base)),
+        [] => None,
+        unexpected => {
+            eprintln!("{}", LatencyError::Usage(unexpected.join(" ")));
+            return Ok(ExitCode::FAILURE);
+        }
     };
-    let pushed = pushed.await;
-    database.drop().await?;
-    measurements.push(pushed?);
+    let builds = Builds::new(env::current_exe()?, base);
 
-    let database = ScratchDatabase::new(&maintenance, "boot").await?;
-    let booted = async {
-        let mut boot = BootPage::new(database.options(), 10_000).await?;
-        let measured = Measurement::new(&mut boot).await;
-        boot.close().await;
-        measured
+    let compared = async {
+        Ok::<_, LatencyError>([
+            builds.compare::<DecisionStages>().await?,
+            builds.compare::<FanOut>().await?,
+            builds.compare::<PostgresPush>().await?,
+            builds.compare::<BootPage>().await?,
+        ])
     };
-    let booted = booted.await;
-    database.drop().await?;
-    measurements.push(booted?);
+    let comparisons = match compared.await {
+        Ok(comparisons) => comparisons,
+        Err(error) => {
+            eprintln!("{error}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
 
-    for measurement in &measurements {
+    match builds.base() {
+        Some(base) => println!("against {}", base.display()),
+        None => println!("against no base: only twice each budget is checked"),
+    }
+    for comparison in &comparisons {
+        let base = match (
+            builds.base(),
+            comparison.base_p99(),
+            comparison.median_ratio(),
+        ) {
+            (Some(_), Some(base_p99), Some(median_ratio)) => {
+                format!("base {base_p99:>9.2?}  median ratio {median_ratio:.2}")
+            }
+            (Some(_), None, None) => "base none: only twice its budget is checked".to_string(),
+            (None, None, None) => "base none".to_string(),
+            (None, _, _) | (Some(_), Some(_), None) | (Some(_), None, Some(_)) => {
+                unreachable!("a base's p99 and the ratios to it come from a base")
+            }
+        };
         println!(
-            "{:<66} p99 {:>8.1?}  reference {:>8.1?}  on the pins' machine {:>8.1?}  in {:>2} rounds",
-            measurement.name(),
-            measurement.p99(),
-            measurement.reference(),
-            measurement.scaled_p99(),
-            measurement.rounds()
+            "{:<66} p99 {:>9.2?}  {base}  in {} rounds",
+            comparison.scenario(),
+            comparison.head_p99(),
+            comparison.rounds()
         );
     }
 
     let failures: Vec<LatencyError> =
-        measurements.iter().filter_map(|measurement| measurement.check().err()).collect();
+        comparisons.iter().filter_map(|comparison| comparison.check().err()).collect();
     for failure in &failures {
         eprintln!("{failure}");
     }
