@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
-use crate::errors::{LinksError, TextError};
+use crate::errors::{AskError, LinksError, TextError};
 use crate::records::Link;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,9 +258,55 @@ impl Links {
     }
 }
 
+// How many items one page of a read holds: its default unless asked, else 1 up to the read's own most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageLimit(usize);
+
+impl PageLimit {
+    pub fn new(asked: Option<&str>, default: usize, most: usize) -> Result<PageLimit, AskError> {
+        let Some(asked) = asked.filter(|asked| !asked.is_empty()) else {
+            return Ok(PageLimit(default));
+        };
+        let refused = || AskError::Limit {
+            got: asked.to_owned(),
+            most,
+        };
+
+        let limit: usize = asked.parse().map_err(|_| refused())?;
+        if limit == 0 || limit > most {
+            return Err(refused());
+        }
+
+        Ok(PageLimit(limit))
+    }
+
+    pub fn count(self) -> usize {
+        self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_limit_is_its_default_unasked_and_refused_outside_1_to_its_most() {
+        let asked = [None, Some(""), Some("1"), Some("60")]
+            .map(|asked| PageLimit::new(asked, 24, 60).map(PageLimit::count));
+        let refused = [Some("0"), Some("61"), Some("-1"), Some("ten")]
+            .map(|asked| PageLimit::new(asked, 24, 60).map_err(|error| error.to_string()));
+
+        assert_eq!(asked, [Ok(24), Ok(24), Ok(1), Ok(60)]);
+        assert_eq!(
+            refused,
+            [
+                Err("limit must be a number between 1 and 60; got 0".to_owned()),
+                Err("limit must be a number between 1 and 60; got 61".to_owned()),
+                Err("limit must be a number between 1 and 60; got -1".to_owned()),
+                Err("limit must be a number between 1 and 60; got ten".to_owned()),
+            ]
+        );
+    }
 
     #[test]
     fn a_cap_counts_code_points_and_refuses_a_nul() {

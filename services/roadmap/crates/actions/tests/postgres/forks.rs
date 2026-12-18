@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use actions::calls::ServerCalls;
+use actions::calls::{CallCeiling, CallPlace, ServerCalls};
 use actions::errors::{CallFailure, ForkFailure};
 use actions::fork_tree::ForkTree;
 use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
@@ -64,6 +64,7 @@ impl ServerCalls for EngineCalls<'_, '_> {
         caller: &AccountId,
         request: &RequestId,
         call: Arc<C>,
+        _place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         let caller = EngineAccount::new(caller.as_str()).unwrap();
         let admits = BuiltAdmits::new(&self.codec, &*call);
@@ -89,6 +90,7 @@ impl ServerCalls for RacedCalls<'_, '_> {
         caller: &AccountId,
         request: &RequestId,
         call: Arc<C>,
+        place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         if !self.raced.swap(true, Ordering::SeqCst) {
             for intent in &self.race {
@@ -96,7 +98,7 @@ impl ServerCalls for RacedCalls<'_, '_> {
             }
         }
 
-        self.calls.call(caller, request, call).await
+        self.calls.call(caller, request, call, place).await
     }
 }
 
@@ -112,6 +114,7 @@ impl ServerCalls for CutCalls<'_, '_> {
         caller: &AccountId,
         request: &RequestId,
         call: Arc<C>,
+        _place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         let caller = EngineAccount::new(caller.as_str()).unwrap();
         let admits = CutAdmits {
@@ -188,12 +191,13 @@ impl ServerCalls for HeldCalls<'_, '_, '_> {
         caller: &AccountId,
         request: &RequestId,
         call: Arc<C>,
+        place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         let any: Arc<dyn Any + Send + Sync> = call.clone();
         let fork = any.downcast::<ForkCall>().unwrap();
         self.held.lock().unwrap().get_or_insert(fork);
 
-        self.calls.call(caller, request, call).await
+        self.calls.call(caller, request, call, place).await
     }
 }
 
@@ -440,7 +444,12 @@ fn fork_tree<C: ServerCalls>(stores: &InPostgres, calls: C) -> ForkTree<PgStore,
         PgPoolOptions::new().max_connections(2),
         Arc::clone(binding.registry()),
     ));
-    ForkTree::new(store, calls, Arc::clone(binding.codec()))
+    ForkTree::new(
+        store,
+        calls,
+        Arc::clone(binding.codec()),
+        Arc::new(CallCeiling::new(8)),
+    )
 }
 
 // What a fork answered: its receipt or its refusal; no other failure is expected.
@@ -564,40 +573,16 @@ async fn a_fork_copies_the_branch_stage_by_stage_in_the_cpp_order_and_its_reques
             let inner = seed.copy(tree("t_0000000000000002"));
             let deepest = seed.copy(tree("t_0000000000000003"));
 
-            let forked = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([0; 16]),
-                    &fork,
-                )
-                .await;
+            let forked = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let copied = bobs_roadmaps(stores).await;
             let written = stages(tables, "B", "req-1").await;
 
-            let again = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([1; 16]),
-                    &fork,
-                )
-                .await;
+            let again = forks.run(&bob, &[Grant::Write], &request, &fork).await;
 
             kill(stores, &engine, "B", root).await;
             kill(stores, &engine, "A", source).await;
             let after_death = bobs_roadmaps(stores).await;
-            let resent = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([2; 16]),
-                    &fork,
-                )
-                .await;
+            let resent = forks.run(&bob, &[Grant::Write], &request, &fork).await;
 
             let expected = Forked::new(
                 root,
@@ -673,22 +658,22 @@ async fn a_fork_is_refused_before_it_writes_a_copy_id_held_alive_or_dead_a_grant
         let root = ForkRequest::new(source);
         let foreign = ForkRequest::new(source).with_id(tree("t_0000000000000002"));
         let subtree = ForkRequest::new(tree("t_0000000000000002"));
-        let foreign_id = forks.run(&bob, &[Grant::Write], &request("req-1"), entropy(), &foreign).await;
-        let held_id = forks.run(&bob, &[Grant::Write], &subtree_request, entropy(), &root).await;
-        let dead_id = forks.run(&bob, &[Grant::Write], &root_request, entropy(), &root).await;
-        let ungranted = forks.run(&bob, &[Grant::Read], &request("req-2"), entropy(), &root).await;
-        let not_a_root = forks.run(&bob, &[Grant::Write], &request("req-3"), entropy(), &subtree).await;
+        let foreign_id = forks.run(&bob, &[Grant::Write], &request("req-1"), &foreign).await;
+        let held_id = forks.run(&bob, &[Grant::Write], &subtree_request, &root).await;
+        let dead_id = forks.run(&bob, &[Grant::Write], &root_request, &root).await;
+        let ungranted = forks.run(&bob, &[Grant::Read], &request("req-2"), &root).await;
+        let not_a_root = forks.run(&bob, &[Grant::Write], &request("req-3"), &subtree).await;
         let held_trees = alive_trees(stores, "B").await;
         drop(forks);
         drop(public);
 
         let private = engine(stores, &anns_roadmap("private", &["build"])).await;
-        let unread = fork_tree(stores, calls(&private)).run(&bob, &[Grant::Write], &request("req-4"), entropy(), &root).await;
+        let unread = fork_tree(stores, calls(&private)).run(&bob, &[Grant::Write], &request("req-4"), &root).await;
         drop(private);
 
         let seven = ["k1", "k2", "k3", "k4", "k5", "k6", "k7"];
         let crowded = engine(stores, &anns_roadmap("public", &seven)).await;
-        let capped = fork_tree(stores, calls(&crowded)).run(&bob, &[Grant::Write], &request("req-5"), entropy(), &root).await;
+        let capped = fork_tree(stores, calls(&crowded)).run(&bob, &[Grant::Write], &request("req-5"), &root).await;
         let trees = alive_trees(stores, "B").await;
 
         let refused = [foreign_id, held_id, dead_id, ungranted, not_a_root, unread, capped].map(answered);
@@ -749,15 +734,7 @@ async fn a_fork_whose_subtree_dies_between_its_read_and_its_lock_reads_again_and
 
         let forks = fork_tree(stores, raced);
         let fork = ForkRequest::new(source);
-        let forked = forks
-            .run(
-                &bob,
-                &[Grant::Write],
-                &request,
-                Entropy::new([0; 16]),
-                &fork,
-            )
-            .await;
+        let forked = forks.run(&bob, &[Grant::Write], &request, &fork).await;
         let trees = alive_trees(stores, "B").await;
         let copied = bobs_roadmaps(stores).await;
 
@@ -795,15 +772,7 @@ async fn a_fork_whose_source_is_renamed_between_its_read_and_its_lock_copies_the
 
         let forks = fork_tree(stores, raced);
         let fork = ForkRequest::new(source);
-        let forked = forks
-            .run(
-                &bob,
-                &[Grant::Write],
-                &request,
-                Entropy::new([0; 16]),
-                &fork,
-            )
-            .await;
+        let forked = forks.run(&bob, &[Grant::Write], &request, &fork).await;
         let copied = bobs_roadmaps(stores).await;
 
         let expected = Forked::new(
@@ -856,29 +825,13 @@ async fn a_fork_whose_root_turns_private_at_its_lock_stores_nothing_and_forks_on
 
             let forks = fork_tree(stores, raced);
             let fork = ForkRequest::new(source);
-            let unread = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([0; 16]),
-                    &fork,
-                )
-                .await;
+            let unread = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let trees = alive_trees(stores, "B").await;
 
             let public = r#"{"scope": "tree/t_0000000000000001", "d": [{"t": "meta", "id": "meta",
             "f": {"reach": ["public", null], "visibility": ["public", null]}}]}"#;
             admit_as(&engine, "A", &json(public)).await;
-            let forked = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([0; 16]),
-                    &fork,
-                )
-                .await;
+            let forked = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let copied = bobs_roadmaps(stores).await;
 
             assert_eq!(
@@ -925,7 +878,7 @@ async fn a_fork_cut_short_answers_busy_until_its_lease_lapses_then_refuses_a_gra
         let fork = ForkRequest::new(source);
 
         let cut = fork_tree(stores, CutCalls { calls: calls(&engine), cut_at: 2 });
-        let running = cut.run(&bob, &[Grant::Write], &request, Entropy::new([0; 16]), &fork).await;
+        let running = cut.run(&bob, &[Grant::Write], &request, &fork).await;
         let cut_parts = stages(tables, "B", "req-1").await;
 
         let codec = Arc::clone(RoadmapBinding::new().unwrap().codec());
@@ -938,10 +891,10 @@ async fn a_fork_cut_short_answers_busy_until_its_lease_lapses_then_refuses_a_gra
         engine.wall().set(EpochMs::new(100_000).unwrap());
 
         let forks = fork_tree(stores, calls(&engine));
-        let grantless = forks.run(&bob, &[], &request, Entropy::new([1; 16]), &fork).await;
+        let grantless = forks.run(&bob, &[], &request, &fork).await;
         let grantless_parts = stages(tables, "B", "req-1").await;
 
-        let forked = forks.run(&bob, &[Grant::Write], &request, Entropy::new([1; 16]), &fork).await;
+        let forked = forks.run(&bob, &[Grant::Write], &request, &fork).await;
         let copied = bobs_roadmaps(stores).await;
         let written = stages(tables, "B", "req-1").await;
 
@@ -993,15 +946,7 @@ async fn a_fork_cut_short_whose_source_moved_since_kills_every_copy_and_answers_
                     cut_at: 2,
                 },
             );
-            let running = cut
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([0; 16]),
-                    &fork,
-                )
-                .await;
+            let running = cut.run(&bob, &[Grant::Write], &request, &fork).await;
 
             let swap = r#"{"scope": "tree/t_0000000000000001", "d": [
             {"t": "kind", "id": "k1", "born": "1000:0:r_aaaaaaaaaaaa", "life": ["dead", null]},
@@ -1011,25 +956,9 @@ async fn a_fork_cut_short_whose_source_moved_since_kills_every_copy_and_answers_
             engine.wall().set(EpochMs::new(100_000).unwrap());
 
             let forks = fork_tree(stores, calls(&engine));
-            let moved = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([1; 16]),
-                    &fork,
-                )
-                .await;
+            let moved = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let trees = alive_trees(stores, "B").await;
-            let again = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([2; 16]),
-                    &fork,
-                )
-                .await;
+            let again = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let written = stages(tables, "B", "req-1").await;
 
             let source_moved = Err(CallRefusal::Own(ForkError::SourceMoved { tree: source }));
@@ -1073,15 +1002,7 @@ async fn a_fork_cut_short_never_copies_a_subtree_its_opening_did_not_plant() {
                     cut_at: 1,
                 },
             );
-            let running = cut
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([0; 16]),
-                    &fork,
-                )
-                .await;
+            let running = cut.run(&bob, &[Grant::Write], &request, &fork).await;
 
             let revival = r#"{"scope": "tree/t_0000000000000001", "d": [{"t": "node", "id": "x",
             "born": "1000:0:r_aaaaaaaaaaaa", "life": ["alive", null]}]}"#;
@@ -1089,15 +1010,7 @@ async fn a_fork_cut_short_never_copies_a_subtree_its_opening_did_not_plant() {
             engine.wall().set(EpochMs::new(100_000).unwrap());
 
             let forks = fork_tree(stores, calls(&engine));
-            let moved = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([1; 16]),
-                    &fork,
-                )
-                .await;
+            let moved = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let trees = alive_trees(stores, "B").await;
             let written = stages(tables, "B", "req-1").await;
 
@@ -1141,30 +1054,14 @@ async fn a_fork_cut_short_after_a_finished_copy_whose_source_died_since_kills_th
                 cut_at: 3,
             },
         );
-        let running = cut
-            .run(
-                &bob,
-                &[Grant::Write],
-                &request,
-                Entropy::new([0; 16]),
-                &fork,
-            )
-            .await;
+        let running = cut.run(&bob, &[Grant::Write], &request, &fork).await;
         let cut_roadmaps = bobs_roadmaps(stores).await;
 
         kill(stores, &engine, "A", tree("t_0000000000000002")).await;
         engine.wall().set(EpochMs::new(100_000).unwrap());
 
         let forks = fork_tree(stores, calls(&engine));
-        let moved = forks
-            .run(
-                &bob,
-                &[Grant::Write],
-                &request,
-                Entropy::new([1; 16]),
-                &fork,
-            )
-            .await;
+        let moved = forks.run(&bob, &[Grant::Write], &request, &fork).await;
         let trees = alive_trees(stores, "B").await;
         let written = stages(tables, "B", "req-1").await;
 
@@ -1206,15 +1103,7 @@ async fn long_fork(stores: &InPostgres, tables: &PgPool, steps: usize, chars: us
 
     let forks = fork_tree(stores, calls(&engine));
     let fork = ForkRequest::new(tree("t_0000000000000001"));
-    let forked = forks
-        .run(
-            &bob,
-            &[Grant::Write],
-            &request,
-            Entropy::new([0; 16]),
-            &fork,
-        )
-        .await;
+    let forked = forks.run(&bob, &[Grant::Write], &request, &fork).await;
     let copied = bobs_roadmaps(stores).await;
     let admits = stages(tables, "B", "req-1").await.len();
 
@@ -1248,15 +1137,7 @@ async fn a_sleeper_waking_after_a_resend_stored_the_deaths_of_its_copies_ends_so
                 held: &held,
             },
         );
-        let running = sleeping
-            .run(
-                &bob,
-                &[Grant::Write],
-                &request,
-                Entropy::new([0; 16]),
-                &fork,
-            )
-            .await;
+        let running = sleeping.run(&bob, &[Grant::Write], &request, &fork).await;
 
         let rename = r#"{"scope": "tree/t_0000000000000001", "d": [{"t": "meta", "id": "meta",
             "f": {"title": ["Renamed roadmap", null]}}]}"#;
@@ -1270,30 +1151,15 @@ async fn a_sleeper_waking_after_a_resend_stored_the_deaths_of_its_copies_ends_so
                 cut_at: 3,
             },
         );
-        let taken = taker
-            .run(
-                &bob,
-                &[Grant::Write],
-                &request,
-                Entropy::new([1; 16]),
-                &fork,
-            )
-            .await;
+        let taken = taker.run(&bob, &[Grant::Write], &request, &fork).await;
         engine.wall().set(EpochMs::new(200_000).unwrap());
 
         let sleeper = held.lock().unwrap().take().unwrap();
-        let woke = calls(&engine).call(&bob, &request, sleeper).await.unwrap();
+        let place = Arc::new(CallCeiling::new(8)).take().unwrap();
+        let woke = calls(&engine).call(&bob, &request, sleeper, place).await.unwrap();
 
         let forks = fork_tree(stores, calls(&engine));
-        let resent = forks
-            .run(
-                &bob,
-                &[Grant::Write],
-                &request,
-                Entropy::new([2; 16]),
-                &fork,
-            )
-            .await;
+        let resent = forks.run(&bob, &[Grant::Write], &request, &fork).await;
         let trees = alive_trees(stores, "B").await;
         let written = stages(tables, "B", "req-1").await;
 
@@ -1342,38 +1208,14 @@ async fn a_fork_cut_short_whose_new_owner_deleted_its_copy_answers_copy_gone_to_
                     cut_at: 2,
                 },
             );
-            let running = cut
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([0; 16]),
-                    &fork,
-                )
-                .await;
+            let running = cut.run(&bob, &[Grant::Write], &request, &fork).await;
 
             kill(stores, &engine, "B", root).await;
             engine.wall().set(EpochMs::new(100_000).unwrap());
 
             let forks = fork_tree(stores, calls(&engine));
-            let resumed = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([1; 16]),
-                    &fork,
-                )
-                .await;
-            let again = forks
-                .run(
-                    &bob,
-                    &[Grant::Write],
-                    &request,
-                    Entropy::new([2; 16]),
-                    &fork,
-                )
-                .await;
+            let resumed = forks.run(&bob, &[Grant::Write], &request, &fork).await;
+            let again = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let trees = alive_trees(stores, "B").await;
             let written = stages(tables, "B", "req-1").await;
 
@@ -1417,7 +1259,7 @@ async fn an_owner_fork_cut_short_whose_owner_retargeted_a_pointer_since_kills_ev
                 cut_at: 2,
             },
         );
-        let running = cut.run(&ann, &[Grant::Write], &request, Entropy::new([0; 16]), &fork).await;
+        let running = cut.run(&ann, &[Grant::Write], &request, &fork).await;
 
         let retarget = r#"{"scope": "self/overlay/t_0000000000000001", "d": [{"t": "pointer", "id": "a",
             "life": ["alive", null], "f": {"opens": ["t_0000000000000003", null]}}]}"#;
@@ -1425,7 +1267,7 @@ async fn an_owner_fork_cut_short_whose_owner_retargeted_a_pointer_since_kills_ev
         engine.wall().set(EpochMs::new(100_000).unwrap());
 
         let forks = fork_tree(stores, calls(&engine));
-        let moved = forks.run(&ann, &[Grant::Write], &request, Entropy::new([1; 16]), &fork).await;
+        let moved = forks.run(&ann, &[Grant::Write], &request, &fork).await;
         let trees = alive_trees(stores, "A").await;
         let written = stages(tables, "A", "req-1").await;
 
@@ -1477,7 +1319,7 @@ async fn a_fork_whose_request_stored_no_fork_answer_fails_for_good_named_by_its_
         let mut failures = Vec::new();
         for account in ["A", "B"] {
             let account = AccountId::new(account);
-            let failed = forks.run(&account, &[Grant::Write], &request, Entropy::new([0; 16]), &fork).await;
+            let failed = forks.run(&account, &[Grant::Write], &request, &fork).await;
             failures.push(failed.unwrap_err().to_string());
         }
 

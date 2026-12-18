@@ -1,5 +1,6 @@
 use crate::ids::{AccountId, TreeId, TreeSeq};
 use crate::plans::planned::Caller;
+use crate::reads::reader::Reader;
 use crate::records::Meta;
 
 // What a read of a tree loads of its owner's account: the roadmaps around it, or all of them for his guides.
@@ -41,8 +42,8 @@ impl TreeHead {
     }
 
     // Whether the caller reads on; whether the tree stands is for the roadmaps around it to tell.
-    pub fn is_readable_by(&self, caller: &Caller) -> bool {
-        caller.may_read(&self.owner, self.meta.as_ref())
+    pub fn is_readable_by(&self, reader: &Reader) -> bool {
+        reader.may_read(&self.owner, self.meta.as_ref())
     }
 
     // A reader's guide is the tree's own, so only the owner's read reaches past the roadmaps around the tree.
@@ -71,9 +72,10 @@ mod tests {
     }
 
     #[test]
-    fn a_roadmap_is_its_owners_to_read_and_anyones_once_public() {
-        let ann = Caller::new(AccountId::new("A"), &[Grant::Read]);
-        let bob = Caller::new(AccountId::new("B"), &[Grant::Read]);
+    fn a_roadmap_is_its_owners_to_read_and_anyones_once_public_signed_in_or_not() {
+        let ann = Reader::Account(AccountId::new("A"));
+        let bob = Reader::Account(AccountId::new("B"));
+        let nobody = Reader::Anonymous;
 
         let private = head(Some(Visibility::Private));
         let public = head(Some(Visibility::Public));
@@ -83,11 +85,13 @@ mod tests {
             [
                 private.is_readable_by(&ann),
                 private.is_readable_by(&bob),
+                private.is_readable_by(&nobody),
                 public.is_readable_by(&bob),
+                public.is_readable_by(&nobody),
                 bare.is_readable_by(&ann),
                 bare.is_readable_by(&bob),
             ],
-            [true, false, true, true, false]
+            [true, false, false, true, true, true, false]
         );
     }
 

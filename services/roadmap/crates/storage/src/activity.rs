@@ -4,6 +4,7 @@ use domain::records::Hue;
 use domain::repositories::ActivityRepository;
 use domain::time::EpochMillis;
 use serde_json::{Value, json};
+use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use sync_postgres::errors::store_fault;
 use sync_server::errors::StoreFault;
@@ -43,28 +44,28 @@ impl PgActivity {
         .await
         .map_err(store_fault)?;
 
-        let mut found = Vec::new();
-        for row in rows {
-            let tree: String = row.try_get("tree").map_err(store_fault)?;
-            let seq: i64 = row.try_get("seq").map_err(store_fault)?;
-            let gesture: Option<String> = row.try_get("gesture").map_err(store_fault)?;
-            let actor: String = row.try_get("actor").map_err(store_fault)?;
-            let deeds: String = row.try_get("deeds").map_err(store_fault)?;
-            let at: i64 = row.try_get("at").map_err(store_fault)?;
+        rows.iter().map(PgActivity::stored_row).collect()
+    }
 
-            let tree = TreeId::new(&tree)
-                .map_err(|_| UnreadColumn::new("roadmap.activity.tree", &tree))?;
-            found.push(ActivityRow::new(
-                tree,
-                TreeSeq::new(seq.cast_unsigned()),
-                gesture.as_deref().map(GestureId::new),
-                AccountId::new(&actor),
-                PgActivity::stored_deeds(&deeds)?,
-                EpochMillis::new(at.cast_unsigned()),
-            ));
-        }
+    pub fn stored_row(row: &PgRow) -> Result<ActivityRow, StoreFault> {
+        let tree: String = row.try_get("tree").map_err(store_fault)?;
+        let seq: i64 = row.try_get("seq").map_err(store_fault)?;
+        let gesture: Option<String> = row.try_get("gesture").map_err(store_fault)?;
+        let actor: String = row.try_get("actor").map_err(store_fault)?;
+        let deeds: String = row.try_get("deeds").map_err(store_fault)?;
+        let at: i64 = row.try_get("at").map_err(store_fault)?;
 
-        Ok(found)
+        let tree =
+            TreeId::new(&tree).map_err(|_| UnreadColumn::new("roadmap.activity.tree", &tree))?;
+
+        Ok(ActivityRow::new(
+            tree,
+            TreeSeq::new(seq.cast_unsigned()),
+            gesture.as_deref().map(GestureId::new),
+            AccountId::new(&actor),
+            PgActivity::stored_deeds(&deeds)?,
+            EpochMillis::new(at.cast_unsigned()),
+        ))
     }
 
     // Each deed as an object named by its `deed`, in the order told.
@@ -271,28 +272,36 @@ impl<H: PgHandle> ActivityRepository<H> for PgActivity {
         .await
         .map_err(store_fault)?;
 
-        let mut rows = Vec::new();
-        for row in &found {
-            let tree: String = row.try_get("tree").map_err(store_fault)?;
-            let seq: i64 = row.try_get("seq").map_err(store_fault)?;
-            let gesture: Option<String> = row.try_get("gesture").map_err(store_fault)?;
-            let actor: String = row.try_get("actor").map_err(store_fault)?;
-            let deeds: String = row.try_get("deeds").map_err(store_fault)?;
-            let at: i64 = row.try_get("at").map_err(store_fault)?;
+        found.iter().map(PgActivity::stored_row).collect()
+    }
 
-            let tree = TreeId::new(&tree)
-                .map_err(|_| UnreadColumn::new("roadmap.activity.tree", &tree))?;
-            rows.push(ActivityRow::new(
-                tree,
-                TreeSeq::new(seq.cast_unsigned()),
-                gesture.as_deref().map(GestureId::new),
-                AccountId::new(&actor),
-                PgActivity::stored_deeds(&deeds)?,
-                EpochMillis::new(at.cast_unsigned()),
-            ));
-        }
+    async fn find_latest_after(
+        &self,
+        handle: &mut H,
+        tree: TreeId,
+        since: TreeSeq,
+        limit: usize,
+    ) -> Result<Vec<ActivityRow>, StoreFault> {
+        let since = i64::try_from(since.value()).unwrap_or(i64::MAX);
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
 
-        Ok(rows)
+        let found = sqlx::query(
+            "select * from (
+               select tree, seq, gesture, actor, deeds::text as deeds, at from roadmap.activity
+               where tree = $1 and seq > $2
+               order by seq desc
+               limit $3
+             ) as latest
+             order by seq",
+        )
+        .bind(tree.text())
+        .bind(since)
+        .bind(limit)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        found.iter().map(PgActivity::stored_row).collect()
     }
 }
 

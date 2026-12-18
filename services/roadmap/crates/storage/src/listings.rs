@@ -1,5 +1,5 @@
 use domain::account::Counts;
-use domain::gallery::{Cover, Listing, Ranking};
+use domain::gallery::{Cover, Listing, RankCursor, Ranking};
 use domain::ids::{AccountId, TreeId};
 use domain::records::{Hue, Visibility};
 use domain::repositories::ListingRepository;
@@ -17,6 +17,19 @@ use crate::schema::PgHandle;
 pub struct PgListings;
 
 impl PgListings {
+    // Answered from `listings_public` alone, an index-only scan wherever the visibility map covers the table.
+    pub const PUBLIC_COUNT: &str = "select count(*) from roadmap.listings where reach = 'public'";
+
+    pub const FIRST_PUBLIC_PAGE: &str = "select * from roadmap.listings where reach = 'public'
+         order by forks desc, updated_at desc, tree limit $1";
+
+    // The row comparison bounds `listings_gallery`'s scan at the cursor, so a page reads what it holds and no more.
+    pub const PUBLIC_PAGE_PAST: &str = "select * from roadmap.listings
+         where reach = 'public'
+           and (forks, updated_at) <= ($1, $2)
+           and not (forks = $1 and updated_at = $2 and tree <= $3)
+         order by forks desc, updated_at desc, tree limit $4";
+
     pub fn new() -> PgListings {
         PgListings
     }
@@ -199,23 +212,36 @@ impl PgListings {
 impl<H: PgHandle> ListingRepository<H> for PgListings {
     type Fault = StoreFault;
 
-    async fn find_public_page(
+    async fn count_public(&self, handle: &mut H) -> Result<usize, StoreFault> {
+        let counted: i64 = sqlx::query_scalar(PgListings::PUBLIC_COUNT)
+            .fetch_one(handle.connection())
+            .await
+            .map_err(store_fault)?;
+
+        Ok(counted.cast_unsigned() as usize)
+    }
+
+    async fn find_public_after(
         &self,
         handle: &mut H,
-        offset: usize,
+        after: Option<RankCursor>,
         limit: usize,
     ) -> Result<Vec<Listing>, StoreFault> {
-        let found = sqlx::query(
-            "select * from roadmap.listings where reach = 'public'
-             order by forks desc, updated_at desc, tree
-             offset $1 limit $2",
-        )
-        .bind(offset as i64)
-        .bind(limit as i64)
-        .fetch_all(handle.connection())
-        .await
-        .map_err(store_fault)?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let query = match after {
+            None => sqlx::query(PgListings::FIRST_PUBLIC_PAGE).bind(limit),
+            // A cursor's numbers fit these columns: `RankCursor::new` refuses any past them.
+            Some(cursor) => {
+                let ranking = cursor.ranking();
+                sqlx::query(PgListings::PUBLIC_PAGE_PAST)
+                    .bind(ranking.forks() as i64)
+                    .bind(ranking.updated_at().millis().cast_signed())
+                    .bind(cursor.tree().text())
+                    .bind(limit)
+            }
+        };
 
+        let found = query.fetch_all(handle.connection()).await.map_err(store_fault)?;
         found.iter().map(PgListings::stored_listing).collect()
     }
 }

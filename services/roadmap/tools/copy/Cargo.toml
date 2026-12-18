@@ -14,6 +14,7 @@ actions = { path = "../../crates/actions" }
 binding = { path = "../../crates/binding" }
 domain = { path = "../../crates/domain" }
 mcp = { path = "../../crates/mcp" }
+rest = { path = "../../crates/rest" }
 storage = { path = "../../crates/storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_postgres = { path = "../../../../packages/sync/crates/postgres" }

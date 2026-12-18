@@ -1,8 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use binding::stored_account::StoredAccount;
-use domain::deeds::ActivityRow;
 use domain::ids::AccountId;
 use domain::plans::planned::{Caller, Grant};
 use serde_json::Value;
@@ -30,7 +28,6 @@ pub struct VerifyCopy<'c> {
     registry: &'c Arc<Registry>,
     snapshot: &'c SourceSnapshot,
     answers: &'c CppAnswers,
-    accounts: &'c [StoredAccount],
     reads: &'c ServiceReads,
 }
 
@@ -39,14 +36,12 @@ impl<'c> VerifyCopy<'c> {
         registry: &'c Arc<Registry>,
         snapshot: &'c SourceSnapshot,
         answers: &'c CppAnswers,
-        accounts: &'c [StoredAccount],
         reads: &'c ServiceReads,
     ) -> VerifyCopy<'c> {
         VerifyCopy {
             registry,
             snapshot,
             answers,
-            accounts,
             reads,
         }
     }
@@ -266,37 +261,35 @@ impl<'c> VerifyCopy<'c> {
         Ok(())
     }
 
-    // Each alive tree's activity, held to the rows written for it.
+    // Each alive tree's activity as its owner reads it from the rows written, held to the C++ events.
     pub async fn compare_activity(
         &self,
         write: &mut PgWrite,
         report: &mut CopyReport,
     ) -> Result<(), CopyError> {
-        let alive: BTreeSet<&str> = self
-            .snapshot
-            .trees()
+        let trees = self.snapshot.trees();
+        let alive: BTreeSet<&str> = trees
             .iter()
             .filter(|(_, scope)| scope.state() == ScopeState::Alive)
             .map(|(tree, _)| *tree)
             .collect();
         VerifyCopy::check_answered(CppRead::Activity, &alive, self.answers.activity())?;
 
-        let written = PgActivity::new().find_all(write.connection()).await?;
-        let mut by_tree: BTreeMap<String, Vec<&ActivityRow>> = BTreeMap::new();
-        for row in &written {
-            by_tree.entry(row.tree().text()).or_default().push(row);
-        }
-
         for (tree, answer) in self.answers.activity() {
-            let rows = by_tree.get(tree).cloned().unwrap_or_default();
-            let paths = ActivityAnswer::new(tree, answer)?.find_differences(&rows);
+            let Some(scope) = trees.get(tree.as_str()) else {
+                unreachable!("every tree answered is one the copy holds alive");
+            };
+            let owner = AccountId::new(scope.owner().as_str());
+
+            let answered = self.reads.activity(&mut write.read_own(), &owner, tree).await?;
+            let paths = ActivityAnswer::new(tree, answer)?.find_differences(&answered);
             report.compare(CppRead::Activity, tree, paths);
         }
 
         Ok(())
     }
 
-    // The whole gallery as nobody and each owner saw it, its pages as one; its count is the public listings written.
+    // The whole gallery as nobody and each owner saw it, its pages as one, walked by the service's own cursor.
     pub async fn compare_gallery(
         &self,
         write: &mut PgWrite,
@@ -327,8 +320,7 @@ impl<'c> VerifyCopy<'c> {
                 CppAnswers::ANONYMOUS => None,
                 account => Some(AccountId::new(account)),
             };
-            let answered =
-                self.reads.gallery(write.connection(), asker_id.as_ref(), self.accounts).await?;
+            let answered = self.reads.gallery(&mut write.read_own(), asker_id.as_ref()).await?;
             let paths = CppAnswers::find_differences(&expected, &answered);
             report.compare(CppRead::Gallery, asker, paths);
         }

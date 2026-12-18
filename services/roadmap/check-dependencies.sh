@@ -26,11 +26,13 @@ actions -> binding
 actions -> sync_server
 mcp -> domain
 mcp -> actions
+rest -> domain
 server -> domain
 server -> binding
 server -> storage
 server -> actions
 server -> mcp
+server -> rest
 server -> sync_core
 server -> sync_server
 server -> sync_postgres
@@ -40,6 +42,7 @@ copy -> binding
 copy -> actions
 copy -> storage
 copy -> mcp
+copy -> rest
 copy -> sync_core
 copy -> sync_server
 copy -> sync_postgres'

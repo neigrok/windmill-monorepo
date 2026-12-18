@@ -1,5 +1,7 @@
+use std::sync::Arc;
 use std::time::Duration;
 
+use server::clock::WallClock;
 use server::errors::RunError;
 use server::service::Service;
 use sqlx::{Connection, PgConnection};
@@ -45,7 +47,7 @@ async fn a_service_told_to_stop_while_its_migration_waits_stops_without_serving(
         let stop = CancellationToken::new();
         let starting = tokio::spawn({
             let stop = stop.clone();
-            async move { Service::run(&config, stop).await }
+            async move { Service::run(&config, Arc::new(WallClock), stop).await }
         });
         tokio::time::sleep(Duration::from_millis(500)).await;
         let finished_while_the_migration_waits = starting.is_finished();

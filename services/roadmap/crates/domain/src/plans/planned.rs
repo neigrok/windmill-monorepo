@@ -8,7 +8,8 @@ use crate::ids::{AccountId, FolderId, FracKey, KindId, StepId, TreeId};
 use crate::intent::{KindRegister, OverlayWrites, RoadmapWrites, TreeRegister, Write, Writes};
 use crate::reads::diagnostics::{GraphFaults, Listed, PointerDiagnostics, TreeLoop};
 use crate::reads::graph::FollowGraph;
-use crate::records::{Edge, EdgeKey, Hue, Kind, Life, Meta, Step, Tree, Visibility};
+use crate::reads::reader::Reader;
+use crate::records::{Edge, EdgeKey, Hue, Kind, Life, Step, Tree};
 use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
 use crate::values::{KindDescription, KindLabel};
@@ -93,28 +94,17 @@ impl Caller {
         Err(PlanError::NotGranted { grant })
     }
 
+    // The caller as a reader: the account he reads as, whatever grants he holds.
+    pub fn reader(&self) -> Reader {
+        Reader::Account(self.account.clone())
+    }
+
     pub fn readable_roadmap<'a>(
         &self,
         account: &'a Account,
         tree: TreeId,
     ) -> Result<&'a Roadmap, PlanError> {
-        let stood = account.roadmap(tree).filter(|_| account.standing(tree).stands());
-        let Some(roadmap) = stood else {
-            return Err(PlanError::NoSuchTree { tree });
-        };
-
-        if !self.may_read(account.owner(), roadmap.meta()) {
-            return Err(PlanError::NoSuchTree { tree });
-        }
-
-        Ok(roadmap)
-    }
-
-    // A roadmap is its owner's to read, and anyone's once its meta reaches the public.
-    pub fn may_read(&self, owner: &AccountId, meta: Option<&Meta>) -> bool {
-        let public = meta.is_some_and(|meta| meta.reach() == Visibility::Public);
-
-        public || self.account == *owner
+        self.reader().readable_roadmap(account, tree)
     }
 
     pub fn refuse_reader(&self, account: &Account, tree: TreeId) -> Result<(), PlanError> {

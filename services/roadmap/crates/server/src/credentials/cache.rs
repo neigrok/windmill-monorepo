@@ -237,7 +237,7 @@ mod tests {
     use super::*;
     use crate::credentials::credential::{McpCredential, McpKind};
 
-    // An MCP credential only to `/roadmap/mcp`; `outage` cannot be asked about, `slow` waits until it is let go.
+    // An MCP credential only to `/roadmap/mcp`, but `stray` to any audience; `outage` fails, `slow` waits to be let go.
     struct FakePlatform {
         credentials: BTreeMap<&'static str, Credential>,
         asked: AtomicUsize,
@@ -271,6 +271,10 @@ mod tests {
             if token.as_str() == "outage" {
                 let report = AdapterReport::new("platform", "John Doe's platform restarts");
                 return Err(CredentialsFault::Transient(report));
+            }
+
+            if token.as_str() == "stray" {
+                return Ok(Some(mcp_key("k-stray", "John Doe")));
             }
 
             if token.as_str() == "slow" {
@@ -370,7 +374,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_sync_doors_are_served_sessions_alone() {
+    async fn the_sync_doors_are_served_sessions_alone_even_where_the_platform_answers_a_key() {
         let clock = Arc::new(MemoryClock::new(EpochMs::new(100_000).unwrap()));
         let platform = FakePlatform::new(&[
             ("john-web", session("s-john-web", "John Doe", 200_000)),
@@ -384,11 +388,12 @@ mod tests {
         let served = [
             Credentials::resolve(&cache, &SessionToken::new("john-web")).await.unwrap(),
             Credentials::resolve(&cache, &SessionToken::new("john-key")).await.unwrap(),
+            Credentials::resolve(&cache, &SessionToken::new("stray")).await.unwrap(),
         ];
 
         let served = served.map(|session| session.map(|session| session.id().as_str().to_string()));
-        assert_eq!(served, [Some("s-john-web".to_string()), None]);
-        assert_eq!(cache.source.asked(), 3);
+        assert_eq!(served, [Some("s-john-web".to_string()), None, None]);
+        assert_eq!(cache.source.asked(), 4);
     }
 
     #[tokio::test]

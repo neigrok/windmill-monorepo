@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use reqwest::Method;
 use serde_json::{Value, json};
+use server::clock::WallClock;
 use sqlx::{Connection, PgConnection};
 
 use crate::support::{Platform, Push, Served, roadmap, with_database};
@@ -12,7 +14,7 @@ async fn an_account_holds_roadmap_data_from_its_first_roadmap_or_request_until_i
     with_database("account_footprint", async |database_url| {
         let platform = Platform::serve(&BTreeMap::from([("john-phone", "u-john-doe")])).await;
         let served =
-            Served::serve(&Served::config_with_platform(database_url, platform.url())).await;
+            Served::serve(&Served::config_with_platform(database_url, platform.url()), Arc::new(WallClock)).await;
         let mut tool = PgConnection::connect(database_url).await.unwrap();
         let footprint = async |account: &str| -> Value {
             let path = format!("/internal/accounts/{account}/footprint");

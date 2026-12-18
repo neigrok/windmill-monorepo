@@ -5,13 +5,13 @@ use binding::calls::built::CallAnswer;
 use binding::calls::fork::ForkCall;
 use binding::codec::RecordCodec;
 use binding::stored_account::{AccountRead, StoredAccount};
-use domain::ids::{AccountId, Entropy, IdSeed, RequestId, TreeId, TreeSeq};
+use domain::ids::{AccountId, IdSeed, RequestId, TreeId, TreeSeq};
 use domain::plans::fork::{self, ForkRead, ForkRequest, Forked, SourceHeads};
 use domain::plans::planned::{Caller, Grant};
 use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::store::{ReadTransaction, Store};
 
-use crate::calls::ServerCalls;
+use crate::calls::{CallCeiling, ServerCalls};
 use crate::errors::{CallFailure, ForkFailure, StoredFailure};
 
 // Forks a readable root's branch into the caller's account: read, planned and called again while the source moves.
@@ -19,16 +19,23 @@ pub struct ForkTree<S, C> {
     store: Arc<S>,
     calls: C,
     codec: Arc<RecordCodec>,
+    ceiling: Arc<CallCeiling>,
 }
 
 impl<S: Store, C: ServerCalls> ForkTree<S, C> {
     pub const ATTEMPTS: usize = 3;
 
-    pub fn new(store: Arc<S>, calls: C, codec: Arc<RecordCodec>) -> Self {
+    pub fn new(
+        store: Arc<S>,
+        calls: C,
+        codec: Arc<RecordCodec>,
+        ceiling: Arc<CallCeiling>,
+    ) -> Self {
         Self {
             store,
             calls,
             codec,
+            ceiling,
         }
     }
 
@@ -38,13 +45,21 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
         caller: &AccountId,
         grants: &[Grant],
         request: &RequestId,
-        entropy: Entropy,
         asked: &ForkRequest,
     ) -> Result<Forked, ForkFailure> {
         let forker = Caller::new(caller.clone(), grants);
         fork::require_write(&forker)?;
 
-        let seed = IdSeed::new(caller, Some(request), entropy);
+        let Some(place) = self.ceiling.take() else {
+            return Err(ForkFailure::Crowded {
+                most: self.ceiling.most(),
+            });
+        };
+
+        let seed = IdSeed::Request {
+            caller: caller.clone(),
+            request: request.clone(),
+        };
         let source_scope = self.codec.tree_scope(asked.source());
 
         let mut attempt = 1;
@@ -96,7 +111,8 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
             let refused = fork_read.planned().err().cloned();
             let call = ForkCall::new(&self.codec, asked.clone(), fork_read);
 
-            let failure = match self.calls.call(caller, request, Arc::new(call)).await {
+            let called = self.calls.call(caller, request, Arc::new(call), Arc::clone(&place));
+            let failure = match called.await {
                 Ok(CallAnswer::Done(forked)) => return Ok(forked),
                 Ok(CallAnswer::Refused(refusal)) => return Err(ForkFailure::Refused(refusal)),
                 Ok(CallAnswer::Undecoded { code }) => {

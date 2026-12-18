@@ -1,6 +1,9 @@
-use crate::account::{Account, OpeningKind};
+use std::collections::BTreeMap;
+
+use crate::account::{Account, Counts, OpeningKind, OpeningStatus};
 use crate::ids::{StepId, TreeId};
-use crate::records::{Branch, Mark, Pointer, Step};
+use crate::reads::reader::Reader;
+use crate::records::{Branch, Mark, MarkStatus, Pointer, Step};
 use crate::roadmap::Roadmap;
 use crate::time::{DatedStamp, EpochMillis, RecordStamp};
 
@@ -76,10 +79,105 @@ impl<'a> Progress<'a> {
     }
 }
 
+// A loaded subtree's step, the roadmap it opens and how far that roadmap is done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubtreeCounts {
+    step: StepId,
+    tree: TreeId,
+    counts: Counts,
+}
+
+impl SubtreeCounts {
+    pub fn new(step: StepId, tree: TreeId, counts: Counts) -> SubtreeCounts {
+        SubtreeCounts { step, tree, counts }
+    }
+
+    pub fn step(&self) -> &StepId {
+        &self.step
+    }
+
+    pub fn tree(&self) -> TreeId {
+        self.tree
+    }
+
+    pub fn counts(&self) -> Counts {
+        self.counts
+    }
+}
+
+// A roadmap's marks as its reader is shown them, as C++ EngineReadModels shows them, and each loaded subtree's counts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownProgress {
+    marks: Vec<Mark>,
+    subtrees: Vec<SubtreeCounts>,
+}
+
+impl ShownProgress {
+    // None where the reader may not read the tree, or it does not stand.
+    pub fn new(account: &Account, tree: TreeId, reader: &Reader) -> Option<ShownProgress> {
+        let roadmap = reader.readable_roadmap(account, tree).ok()?;
+        let progress = Progress::new(account, tree)?;
+
+        let subtrees = account
+            .openings(tree)
+            .into_iter()
+            .filter(|opening| opening.kind() == OpeningKind::Subtree)
+            .filter(|opening| opening.status() == OpeningStatus::Loaded)
+            .filter_map(|opening| {
+                let counts = account.counts(opening.tree())?;
+                Some(SubtreeCounts::new(
+                    opening.step().clone(),
+                    opening.tree(),
+                    counts,
+                ))
+            })
+            .collect();
+
+        if reader.owns(account.owner()) {
+            let marks = roadmap.marks().into_iter().cloned().collect();
+            return Some(ShownProgress { marks, subtrees });
+        }
+
+        let mut shown: BTreeMap<&StepId, Mark> = roadmap
+            .marks()
+            .into_iter()
+            .filter(|mark| account.followed_opening(tree, mark.step()).is_none())
+            .map(|mark| (mark.step(), mark.clone()))
+            .collect();
+        for dated in progress.completed() {
+            if account.followed_opening(tree, dated.step()).is_none() {
+                continue;
+            }
+
+            let own_complete = roadmap.mark(dated.step()).filter(|mark| mark.is_complete());
+            let stamp = own_complete.map_or(RecordStamp::Unstamped, |mark| mark.stamp().clone());
+            let complete = Mark::new(dated.step().clone(), MarkStatus::Complete, stamp);
+            let complete = match dated.at() {
+                Some(at) => complete.with_recorded_at(at),
+                None => complete,
+            };
+            shown.insert(dated.step(), complete);
+        }
+
+        Some(ShownProgress {
+            marks: shown.into_values().collect(),
+            subtrees,
+        })
+    }
+
+    pub fn marks(&self) -> &[Mark] {
+        &self.marks
+    }
+
+    pub fn subtrees(&self) -> &[SubtreeCounts] {
+        &self.subtrees
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::ids::{AccountId, FracKey};
-    use crate::records::{MarkStatus, Meta, Tree};
+    use crate::records::{MarkStatus, Meta, Parent, Tree, Visibility};
     use crate::time::{RecordStamp, Stamp};
 
     use super::*;
@@ -189,5 +287,175 @@ mod tests {
             .map(|dated| (dated.step().as_str(), dated.at().map(EpochMillis::millis)))
             .collect();
         assert_eq!(dates, [("open goal", Some(50000))]);
+    }
+
+    #[test]
+    fn a_reader_is_shown_a_subtree_step_complete_where_its_roadmap_is_and_the_owner_his_own_marks()
+    {
+        let home = TreeId::new("t_0000000000000001").unwrap();
+        let goal = TreeId::new("t_0000000000000002").unwrap();
+        let big_task = StepId::new("big task").unwrap();
+        let open_goal = StepId::new("open goal").unwrap();
+        let small_task = StepId::new("small task").unwrap();
+
+        let home_steps = vec![
+            Step::new(big_task.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
+            Step::new(open_goal.clone(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a1"))
+                .with_branch(Some(Branch::new(goal, RecordStamp::Unstamped))),
+        ];
+        let home_marks = vec![
+            Mark::new(
+                big_task,
+                MarkStatus::Complete,
+                RecordStamp::Minted(Stamp::new(1000, 0, "john")),
+            )
+            .with_recorded_at(EpochMillis::new(1000)),
+            Mark::new(
+                open_goal.clone(),
+                MarkStatus::Unmarked,
+                RecordStamp::Minted(Stamp::new(2000, 0, "john")),
+            )
+            .with_recorded_at(EpochMillis::new(2000)),
+        ];
+        let home_meta = Meta::new("Home".to_owned()).with_reach(Visibility::Public);
+        let home_roadmap = Roadmap::new(
+            home,
+            Some(home_meta),
+            home_steps,
+            vec![],
+            vec![],
+            home_marks,
+            vec![],
+        )
+        .unwrap();
+
+        let goal_steps = vec![
+            Step::new(small_task.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
+        ];
+        let goal_marks = vec![
+            Mark::new(
+                small_task,
+                MarkStatus::Complete,
+                RecordStamp::Minted(Stamp::new(3000, 0, "john")),
+            )
+            .with_recorded_at(EpochMillis::new(3000)),
+        ];
+        let goal_roadmap = Roadmap::new(
+            goal,
+            Some(Meta::new("Goal".to_owned())),
+            goal_steps,
+            vec![],
+            vec![],
+            goal_marks,
+            vec![],
+        )
+        .unwrap();
+
+        let john = AccountId::new("John Doe");
+        let account = Account::new(
+            john.clone(),
+            vec![
+                Tree::new(home, None),
+                Tree::new(goal, Some(Parent::new(home, open_goal))),
+            ],
+            vec![home_roadmap, goal_roadmap],
+        )
+        .unwrap();
+
+        let shown = |reader: Reader| {
+            let progress = ShownProgress::new(&account, home, &reader).unwrap();
+            let marks: Vec<(String, MarkStatus, String, Option<u64>)> = progress
+                .marks()
+                .iter()
+                .map(|mark| {
+                    (
+                        mark.step().as_str().to_owned(),
+                        mark.status(),
+                        mark.stamp().text(),
+                        mark.recorded_at().map(EpochMillis::millis),
+                    )
+                })
+                .collect();
+            let subtrees: Vec<(String, TreeId, usize, usize)> = progress
+                .subtrees()
+                .iter()
+                .map(|subtree| {
+                    (
+                        subtree.step().as_str().to_owned(),
+                        subtree.tree(),
+                        subtree.counts().done(),
+                        subtree.counts().total(),
+                    )
+                })
+                .collect();
+            (marks, subtrees)
+        };
+
+        let (owners_marks, owners_subtrees) = shown(Reader::Account(john));
+        let (readers_marks, readers_subtrees) = shown(Reader::Anonymous);
+
+        assert_eq!(
+            owners_marks,
+            [
+                (
+                    "big task".to_owned(),
+                    MarkStatus::Complete,
+                    "1000:0:john".to_owned(),
+                    Some(1000)
+                ),
+                (
+                    "open goal".to_owned(),
+                    MarkStatus::Unmarked,
+                    "2000:0:john".to_owned(),
+                    Some(2000)
+                ),
+            ]
+        );
+        assert_eq!(
+            readers_marks,
+            [
+                (
+                    "big task".to_owned(),
+                    MarkStatus::Complete,
+                    "1000:0:john".to_owned(),
+                    Some(1000)
+                ),
+                (
+                    "open goal".to_owned(),
+                    MarkStatus::Complete,
+                    "0:0:".to_owned(),
+                    Some(3000)
+                ),
+            ]
+        );
+        assert_eq!(owners_subtrees, [("open goal".to_owned(), goal, 1, 1)]);
+        assert_eq!(readers_subtrees, owners_subtrees);
+    }
+
+    #[test]
+    fn a_private_roadmap_shows_a_stranger_no_progress() {
+        let home = TreeId::new("t_0000000000000001").unwrap();
+        let roadmap = Roadmap::new(
+            home,
+            Some(Meta::new("Home".to_owned())),
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        let account = Account::new(
+            AccountId::new("John Doe"),
+            vec![Tree::new(home, None)],
+            vec![roadmap],
+        )
+        .unwrap();
+
+        let stranger = Reader::Account(AccountId::new("Jane Doe"));
+
+        assert_eq!(ShownProgress::new(&account, home, &stranger), None);
+        assert_eq!(ShownProgress::new(&account, home, &Reader::Anonymous), None);
     }
 }

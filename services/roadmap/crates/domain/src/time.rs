@@ -44,6 +44,16 @@ impl RecordStamp {
             RecordStamp::Minted(stamp) => Some(stamp),
         }
     }
+
+    // The stamp as the engine writes it, `ms:counter:actor`; an unstamped record's is the zero stamp, `0:0:`.
+    pub fn text(&self) -> String {
+        match self {
+            RecordStamp::Unstamped => "0:0:".to_owned(),
+            RecordStamp::Minted(stamp) => {
+                format!("{}:{}:{}", stamp.ms(), stamp.counter(), stamp.actor())
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

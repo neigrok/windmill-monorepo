@@ -50,7 +50,7 @@ impl<S: Store> ReadTree<S> {
             return Err(ReadFailure::NoSuchTree(tree));
         };
         let head = stored.head();
-        if !head.is_readable_by(caller) {
+        if !head.is_readable_by(&caller.reader()) {
             return Err(ReadFailure::NoSuchTree(tree));
         }
 

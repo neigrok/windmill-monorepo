@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use actions::calls::CallCeiling;
 use sync_core::id::AccountId;
 use sync_server::engine::Engine;
 use sync_server::ports::product::Projection;
@@ -31,14 +32,20 @@ pub struct EngineAccounts<S, R, C, I, E, P, Rt> {
     threads: Arc<EngineThreads>,
     engine: Arc<Engine<S, R, C, I, E, P, Rt>>,
     erasures: ErasureTurns,
+    ceiling: Arc<CallCeiling>,
 }
 
 impl<S, R, C, I, E, P, Rt> EngineAccounts<S, R, C, I, E, P, Rt> {
-    pub fn new(threads: Arc<EngineThreads>, engine: Arc<Engine<S, R, C, I, E, P, Rt>>) -> Self {
+    pub fn new(
+        threads: Arc<EngineThreads>,
+        engine: Arc<Engine<S, R, C, I, E, P, Rt>>,
+        ceiling: Arc<CallCeiling>,
+    ) -> Self {
         Self {
             threads,
             engine,
             erasures: ErasureTurns::new(),
+            ceiling,
         }
     }
 }
@@ -64,8 +71,14 @@ where
         Ok(put?)
     }
 
-    // sync-server.md §9.4: its turn held on the engine's threads until the erasure ends, even once its caller is gone.
+    // sync-server.md §9.4: its place and turns held until the erasure ends, even once its caller is gone.
     async fn erase(&self, account: &AccountId) -> Result<(), EngineFailure> {
+        let Some(place) = self.ceiling.take() else {
+            return Err(EngineFailure::Crowded {
+                most: self.ceiling.most(),
+            });
+        };
+
         let engine = Arc::clone(&self.engine);
         let turn = self.erasures.take(account).await;
         let account = account.clone();
@@ -75,6 +88,7 @@ where
             .run(async move {
                 let erased = engine.erase_account(&account).await;
                 drop(turn);
+                drop(place);
                 erased.map(|_removals| ())
             })
             .await?;

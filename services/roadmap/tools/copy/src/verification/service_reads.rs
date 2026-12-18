@@ -1,32 +1,38 @@
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use actions::list_trees::ListTrees;
+use actions::read_activity::ReadActivity;
+use actions::read_gallery::ReadGallery;
 use actions::read_tree::ReadTree;
 use binding::codec::RecordCodec;
-use binding::stored_account::StoredAccount;
-use domain::gallery::{Asker, Gallery, GalleryEntry, Listing, Source};
-use domain::ids::AccountId;
+use domain::gallery::GalleryAsk;
+use domain::ids::{AccountId, TreeId};
 use domain::plans::planned::Caller;
-use domain::records::{Hue, Visibility};
-use domain::repositories::{ForkRepository, ListingRepository};
+use domain::reads::activity::ActivityAsk;
+use domain::reads::reader::Reader;
 use mcp::arguments::Arguments;
 use mcp::shapes::AppOrigin;
 use mcp::tools::get_tree::GetTree;
 use mcp::tools::list_trees::ListTrees as ListTreesTool;
-use serde_json::{Map, Value, json};
+use rest::gallery::GalleryEntryOut;
+use rest::tree_activity::ActivityOut;
+use serde_json::{Value, json};
 use sqlx::PgConnection;
+use storage::activity::PgActivity;
 use storage::forks::PgForks;
 use storage::listings::PgListings;
-use sync_postgres::store::PgStore;
+use sync_postgres::store::{PgRead, PgStore};
 use sync_server::ports::store::ReadTransaction;
 
 use crate::errors::{CopyError, CppRead};
+use crate::verification::cpp_answers::CppAnswers;
 
-// The service's own reads, in the copy's transaction: MCP get_tree and list_trees, and the domain's gallery.
+// The service's own reads, in the copy's transaction: MCP get_tree and list_trees, and the apps' activity and gallery.
 pub struct ServiceReads {
     read_tree: ReadTree<PgStore>,
     list_trees: ListTrees<PgStore>,
+    activity: ReadActivity<PgStore, PgActivity>,
+    gallery: ReadGallery<PgStore, PgListings, PgForks>,
     origin: AppOrigin,
 }
 
@@ -35,6 +41,13 @@ impl ServiceReads {
         ServiceReads {
             read_tree: ReadTree::new(Arc::clone(store), Arc::clone(codec)),
             list_trees: ListTrees::new(Arc::clone(store), Arc::clone(codec)),
+            activity: ReadActivity::new(Arc::clone(store), Arc::clone(codec), PgActivity::new()),
+            gallery: ReadGallery::new(
+                Arc::clone(store),
+                Arc::clone(codec),
+                PgListings::new(),
+                PgForks::new(),
+            ),
             origin,
         }
     }
@@ -97,83 +110,73 @@ impl ServiceReads {
         Ok(vec![page])
     }
 
-    // The whole gallery as one asker or nobody sees it, shaped as the C++ `GET /v1/gallery` entries.
+    // The tree's activity as its owner reads it, as many events as one C++ page held, shaped as its `events`.
+    pub async fn activity(
+        &self,
+        read: &mut PgRead<&mut PgConnection>,
+        owner: &AccountId,
+        tree: &str,
+    ) -> Result<Value, CopyError> {
+        let refused = |cause: String| CopyError::ServiceRefused {
+            read: CppRead::Activity,
+            key: tree.into(),
+            cause,
+        };
+
+        let id = TreeId::new(tree).map_err(|error| refused(error.to_string()))?;
+        let most = ActivityAsk::MOST.to_string();
+        let asked =
+            ActivityAsk::new(None, Some(&most)).map_err(|error| refused(error.to_string()))?;
+        let reader = Reader::Account(owner.clone());
+        let events = self.activity.run_in(read, &reader, id, asked).await;
+        let events = events.map_err(|failure| refused(failure.to_string()))?;
+
+        serde_json::to_value(ActivityOut::from(events)).map_err(|error| refused(error.to_string()))
+    }
+
+    // The whole gallery as one asker or nobody sees it, walked page after page by `nextCursor` and told as one page.
     pub async fn gallery(
         &self,
-        connection: &mut PgConnection,
+        read: &mut PgRead<&mut PgConnection>,
         asker: Option<&AccountId>,
-        accounts: &[StoredAccount],
     ) -> Result<Value, CopyError> {
-        let key = asker.map_or("anonymous", AccountId::as_str);
+        let key = asker.map_or(CppAnswers::ANONYMOUS, AccountId::as_str);
         let refused = |cause: String| CopyError::ServiceRefused {
             read: CppRead::Gallery,
             key: key.into(),
             cause,
         };
+        let reader = asker.map_or(Reader::Anonymous, |asker| Reader::Account(asker.clone()));
 
-        let listings = PgListings::new();
-        let held =
-            listings.find_all(connection).await.map_err(|fault| refused(fault.to_string()))?;
-        let count = held.iter().filter(|listing| listing.reach() == Visibility::Public).count();
-        let page = listings.find_public_page(connection, 0, count).await;
-        let page = page.map_err(|fault| refused(fault.to_string()))?;
+        let mut entries = Vec::new();
+        let mut cursor = None;
+        let mut page = 1;
+        loop {
+            let asked = GalleryAsk::new(None, cursor.as_deref());
+            let asked = asked.map_err(|error| refused(error.to_string()))?;
+            let limit = asked.limit().count();
+            let gallery = self.gallery.run_in(read, &reader, asked).await;
+            let gallery = gallery.map_err(|failure| refused(failure.to_string()))?;
 
-        let forked = match asker {
-            None => BTreeSet::new(),
-            Some(asker) => {
-                let forks = PgForks::new().find_by_owner(connection, asker).await;
-                let forks = forks.map_err(|fault| refused(fault.to_string()))?;
-                forks.iter().map(|fork| fork.source()).collect()
-            }
-        };
-        let asker = Asker::new(asker.cloned(), forked);
-
-        let sources = ServiceReads::gallery_sources(&page, accounts);
-        let gallery = Gallery::new(page, count, sources);
-        let entries: Vec<Value> =
-            gallery.entries(&asker).iter().map(ServiceReads::gallery_entry).collect();
-
-        Ok(json!({"count": gallery.count(), "entries": entries}))
-    }
-
-    // The source of each forked listing on the page, where its owner's records still name it.
-    pub fn gallery_sources(page: &[Listing], accounts: &[StoredAccount]) -> Vec<Source> {
-        let mut sources = Vec::new();
-        for listing in page {
-            let Some(source) = listing.source() else {
-                continue;
+            entries.extend(gallery.entries().into_iter().map(GalleryEntryOut::from));
+            let Some(next) = gallery.next_cursor() else {
+                let entries = serde_json::to_value(&entries);
+                let entries = entries.map_err(|error| refused(error.to_string()))?;
+                return Ok(json!({"count": gallery.count(), "entries": entries}));
             };
-            let found = accounts.iter().map(StoredAccount::account).find_map(|account| {
-                let tree = account.tree(source)?;
-                let meta = account.roadmap(source)?.meta()?;
-                Some(Source::new(tree.clone(), meta.clone()))
-            });
-            sources.extend(found);
-        }
-        sources
-    }
 
-    // One gallery entry as the C++ `GET /v1/gallery` shows it.
-    pub fn gallery_entry(entry: &GalleryEntry) -> Value {
-        let listing = entry.listing();
-        let mut shown = Map::new();
-        shown.insert("id".to_owned(), json!(listing.tree().text()));
-        shown.insert("title".to_owned(), json!(listing.cover().title()));
-        shown.insert("total".to_owned(), json!(listing.cover().counts().total()));
-        shown.insert("done".to_owned(), json!(listing.cover().counts().done()));
-        shown.insert(
-            "updatedAt".to_owned(),
-            json!(listing.ranking().updated_at().millis()),
-        );
-        if let Some(hue) = listing.cover().dominant_kind() {
-            shown.insert("dominantKind".to_owned(), json!(Hue::name(hue)));
+            // The snapshot's count bounds the walk, so a cursor that does not advance fails here by name and never hangs.
+            let count = gallery.count();
+            let most = count / limit + 1;
+            if page >= most {
+                return Err(refused(format!(
+                    "page {page} names a next cursor {} past the {most} pages that {count} listings fill at {limit} a page",
+                    next.text()
+                )));
+            }
+
+            cursor = Some(next.text());
+            page += 1;
         }
-        shown.insert("forks".to_owned(), json!(listing.ranking().forks()));
-        shown.insert("mine".to_owned(), json!(entry.mine()));
-        shown.insert("forked".to_owned(), json!(entry.forked()));
-        if let Some(title) = entry.source_title() {
-            shown.insert("sourceTitle".to_owned(), json!(title));
-        }
-        Value::Object(shown)
     }
 }

@@ -18,6 +18,7 @@ actions = { path = "../actions" }
 binding = { path = "../binding" }
 domain = { path = "../domain" }
 mcp = { path = "../mcp" }
+rest = { path = "../rest" }
 storage = { path = "../storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_http = { path = "../../../../packages/sync/crates/http" }

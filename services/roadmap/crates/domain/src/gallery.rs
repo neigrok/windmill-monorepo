@@ -2,12 +2,14 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::account::{Account, Counts};
+use crate::errors::AskError;
 use crate::ids::{AccountId, TreeId};
 use crate::reads::graph::FollowGraph;
 use crate::reads::legend::Legend;
 use crate::reads::progress::Progress;
 use crate::records::{Hue, Life, LifeChange, Mark, Meta, Touched, Tree, Visibility};
 use crate::time::EpochMillis;
+use crate::values::PageLimit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct OwnScopeEditedAt(EpochMillis);
@@ -361,18 +363,134 @@ impl<'a> GalleryEntry<'a> {
     }
 }
 
+// Where a page ended in rank order, which the next page seeks past: its last listing's forks, update and tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RankCursor {
+    ranking: Ranking,
+    tree: TreeId,
+}
+
+impl RankCursor {
+    pub const SEPARATOR: char = '.';
+
+    pub fn new(text: &str) -> Result<RankCursor, AskError> {
+        let refused = || AskError::Cursor {
+            got: text.to_owned(),
+        };
+        let parts: Vec<&str> = text.split(RankCursor::SEPARATOR).collect();
+        let [forks, updated_at, tree] = parts.as_slice() else {
+            return Err(refused());
+        };
+
+        // A page's rank comes from signed 64-bit columns, so a number past them names no page and is refused.
+        let forks: i64 = forks.parse().map_err(|_| refused())?;
+        let updated_at: i64 = updated_at.parse().map_err(|_| refused())?;
+        let forks = usize::try_from(forks).map_err(|_| refused())?;
+        let updated_at = u64::try_from(updated_at).map_err(|_| refused())?;
+        let tree = TreeId::new(tree).map_err(|_| refused())?;
+
+        Ok(RankCursor {
+            ranking: Ranking::new(forks, EpochMillis::new(updated_at)),
+            tree,
+        })
+    }
+
+    pub fn ranking(self) -> Ranking {
+        self.ranking
+    }
+
+    pub fn tree(self) -> TreeId {
+        self.tree
+    }
+
+    pub fn text(self) -> String {
+        let forks = self.ranking.forks();
+        let updated_at = self.ranking.updated_at().millis();
+        let separator = RankCursor::SEPARATOR;
+
+        format!(
+            "{forks}{separator}{updated_at}{separator}{}",
+            self.tree.text()
+        )
+    }
+}
+
+impl From<&Listing> for RankCursor {
+    fn from(listing: &Listing) -> Self {
+        RankCursor {
+            ranking: listing.ranking(),
+            tree: listing.tree(),
+        }
+    }
+}
+
+// What a gallery page asks: how many listings, past the rank its cursor carries; an empty value asks nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GalleryAsk {
+    limit: PageLimit,
+    cursor: Option<RankCursor>,
+}
+
+impl GalleryAsk {
+    pub const MOST: usize = 60;
+
+    pub fn new(limit: Option<&str>, cursor: Option<&str>) -> Result<GalleryAsk, AskError> {
+        let limit = PageLimit::new(limit, GalleryAsk::MOST, GalleryAsk::MOST)?;
+        let cursor = match cursor.filter(|asked| !asked.is_empty()) {
+            None => None,
+            Some(asked) => Some(RankCursor::new(asked)?),
+        };
+
+        Ok(GalleryAsk { limit, cursor })
+    }
+
+    pub fn limit(self) -> PageLimit {
+        self.limit
+    }
+
+    pub fn cursor(self) -> Option<RankCursor> {
+        self.cursor
+    }
+
+    // How many listings a page reads: one past its limit, so the page knows whether more remain.
+    pub fn listed(self) -> usize {
+        self.limit.count() + 1
+    }
+}
+
+// One page of the public listings in rank order as its asker sees it, with the count of them all and its sources.
 pub struct Gallery {
     page: Vec<Listing>,
+    more: bool,
     count: usize,
     sources: BTreeMap<TreeId, Source>,
+    asker: Asker,
 }
 
 impl Gallery {
-    pub fn new(page: Vec<Listing>, count: usize, sources: Vec<Source>) -> Gallery {
+    // `listed` follows the cursor in rank order and holds one listing past the page where more remain.
+    pub fn new(mut listed: Vec<Listing>, limit: PageLimit, count: usize, asker: Asker) -> Gallery {
+        let more = listed.len() > limit.count();
+        listed.truncate(limit.count());
+
         Gallery {
-            page,
+            page: listed,
+            more,
             count,
+            sources: BTreeMap::new(),
+            asker,
+        }
+    }
+
+    // The roadmaps the page's forks were copied from, whose titles it may name.
+    pub fn forked_from(&self) -> BTreeSet<TreeId> {
+        self.page.iter().filter_map(Listing::source).collect()
+    }
+
+    pub fn with_sources(self, sources: Vec<Source>) -> Gallery {
+        Gallery {
             sources: sources.into_iter().map(|source| (source.id(), source)).collect(),
+            ..self
         }
     }
 
@@ -380,7 +498,16 @@ impl Gallery {
         self.count
     }
 
-    pub fn entries(&self, asker: &Asker) -> Vec<GalleryEntry<'_>> {
+    // The page's last rank, which the next page asks past, while more remain.
+    pub fn next_cursor(&self) -> Option<RankCursor> {
+        if !self.more {
+            return None;
+        }
+
+        self.page.last().map(RankCursor::from)
+    }
+
+    pub fn entries(&self) -> Vec<GalleryEntry<'_>> {
         self.page
             .iter()
             .map(|listing| {
@@ -390,8 +517,8 @@ impl Gallery {
                     .and_then(Source::named_title);
                 GalleryEntry::new(
                     listing,
-                    asker.owns(listing),
-                    asker.forked(listing),
+                    self.asker.owns(listing),
+                    self.asker.forked(listing),
                     source_title,
                 )
             })
@@ -646,16 +773,18 @@ mod tests {
     }
 
     #[test]
-    fn a_page_adds_what_depends_on_the_asker_and_names_a_source_only_while_it_is_an_alive_public_titled_root()
+    fn a_page_keeps_its_limit_adds_what_depends_on_the_asker_and_names_only_alive_public_titled_roots()
      {
-        let page = vec![
+        let listed = vec![
             listing(7, "Jane Roe", ranking(5, 3000), None),
             listing(5, "John Doe", ranking(1, 2000), Some(1)),
             listing(8, "John Doe", ranking(0, 1000), Some(4)),
             listing(9, "John Doe", ranking(0, 1000), Some(6)),
             listing(10, "John Doe", ranking(0, 1000), Some(3)),
             listing(11, "John Doe", ranking(0, 1000), Some(12)),
+            listing(13, "John Doe", ranking(0, 500), None),
         ];
+        let six = PageLimit::new(Some("6"), 60, 60).unwrap();
         let public = |title: &str| Meta::new(title.to_owned()).with_reach(Visibility::Public);
         let under_house_plan = Some(Parent::new(id(1), StepId::new("Alpha").unwrap()));
         let sources = vec![
@@ -668,11 +797,16 @@ mod tests {
             Source::new(Tree::new(id(3), under_house_plan), public("Sub plan")),
             Source::new(Tree::new(id(12), None), public("")),
         ];
-        let gallery = Gallery::new(page, 6, sources);
-        let asker = Asker::new(Some(AccountId::new("John Doe")), BTreeSet::from([id(7)]));
+        let johns_eyes = || Asker::new(Some(AccountId::new("John Doe")), BTreeSet::from([id(7)]));
+        let gallery = Gallery::new(listed, six, 7, johns_eyes());
+        let forked_from = gallery.forked_from();
+        let gallery = gallery.with_sources(sources);
+        let one = PageLimit::new(Some("1"), 60, 60).unwrap();
+        let last_listing = vec![listing(13, "John Doe", ranking(0, 500), None)];
+        let last_page = Gallery::new(last_listing, one, 7, johns_eyes());
 
         let entries: Vec<(TreeId, bool, bool, Option<&str>)> = gallery
-            .entries(&asker)
+            .entries()
             .into_iter()
             .map(|entry| {
                 (
@@ -684,7 +818,16 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(gallery.count(), 6);
+        assert_eq!(
+            forked_from,
+            BTreeSet::from([id(1), id(3), id(4), id(6), id(12)])
+        );
+        assert_eq!(gallery.count(), 7);
+        assert_eq!(
+            gallery.next_cursor().map(RankCursor::text),
+            Some("0.1000.t_000000000000000b".to_owned())
+        );
+        assert_eq!(last_page.next_cursor(), None);
         assert_eq!(
             entries,
             [
@@ -694,6 +837,45 @@ mod tests {
                 (id(9), true, false, None),
                 (id(10), true, false, None),
                 (id(11), true, false, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_gallery_asks_up_to_60_listings_past_a_cursor_that_carries_its_rank_back_whole() {
+        let asked = GalleryAsk::new(Some("60"), Some("2.5000.t_000000000000000c")).unwrap();
+        let largest = "9223372036854775807.9223372036854775807.t_000000000000000c";
+        let at_the_columns_end = GalleryAsk::new(None, Some(largest)).unwrap();
+        let refused = [
+            GalleryAsk::new(Some("61"), None),
+            GalleryAsk::new(None, Some("t_000000000000000c")),
+            GalleryAsk::new(None, Some("2.5000")),
+            GalleryAsk::new(None, Some("-2.5000.t_000000000000000c")),
+            GalleryAsk::new(None, Some("2.5000.t_000000000000000c.9")),
+            GalleryAsk::new(None, Some("9223372036854775808.5000.t_000000000000000c")),
+            GalleryAsk::new(None, Some("2.9223372036854775808.t_000000000000000c")),
+        ]
+        .map(|ask| ask.map_err(|error| error.to_string()));
+
+        let cursor = asked.cursor().unwrap();
+        assert_eq!(asked.limit().count(), 60);
+        assert_eq!(cursor.ranking(), ranking(2, 5000));
+        assert_eq!(cursor.tree(), id(12));
+        assert_eq!(cursor.text(), "2.5000.t_000000000000000c");
+        assert_eq!(
+            at_the_columns_end.cursor().map(RankCursor::text),
+            Some(largest.to_owned())
+        );
+        assert_eq!(
+            refused,
+            [
+                Err("limit must be a number between 1 and 60; got 61".to_owned()),
+                Err("cursor must be a gallery page's nextCursor, sent back as it came; got t_000000000000000c".to_owned()),
+                Err("cursor must be a gallery page's nextCursor, sent back as it came; got 2.5000".to_owned()),
+                Err("cursor must be a gallery page's nextCursor, sent back as it came; got -2.5000.t_000000000000000c".to_owned()),
+                Err("cursor must be a gallery page's nextCursor, sent back as it came; got 2.5000.t_000000000000000c.9".to_owned()),
+                Err("cursor must be a gallery page's nextCursor, sent back as it came; got 9223372036854775808.5000.t_000000000000000c".to_owned()),
+                Err("cursor must be a gallery page's nextCursor, sent back as it came; got 2.9223372036854775808.t_000000000000000c".to_owned()),
             ]
         );
     }

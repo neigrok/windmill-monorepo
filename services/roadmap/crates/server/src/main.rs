@@ -1,6 +1,8 @@
 use std::env;
 use std::process::ExitCode;
+use std::sync::Arc;
 
+use server::clock::WallClock;
 use server::config::{Config, Variables};
 use server::service::Service;
 use server::telemetry::Telemetry;
@@ -19,7 +21,7 @@ async fn main() -> ExitCode {
     };
     let telemetry = Telemetry::start(config.telemetry());
 
-    let ran = Service::run(&config, CancellationToken::new()).await;
+    let ran = Service::run(&config, Arc::new(WallClock), CancellationToken::new()).await;
     telemetry.stop();
 
     let Err(error) = ran else {

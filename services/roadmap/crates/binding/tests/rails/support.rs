@@ -7,7 +7,7 @@ use domain::batch::{Batch, VersionedBatch};
 use domain::deeds::ActivityRow;
 use domain::errors::BatchError;
 use domain::gallery::Fork;
-use domain::ids::{AccountId, GestureId, TreeId};
+use domain::ids::{AccountId, GestureId, TreeId, TreeSeq};
 use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
 use sync_conformance::corpus::{CorpusFile, Vector};
 use sync_conformance::families::admit::{AdmitProduct, AdmitVector, admitted};
@@ -75,6 +75,16 @@ impl<H: Send> ActivityRepository<H> for NoTables {
         _handle: &mut H,
         _gesture: &GestureId,
         _trees: &[TreeId],
+    ) -> Result<Vec<ActivityRow>, StoreFault> {
+        Ok(Vec::new())
+    }
+
+    async fn find_latest_after(
+        &self,
+        _handle: &mut H,
+        _tree: TreeId,
+        _since: TreeSeq,
+        _limit: usize,
     ) -> Result<Vec<ActivityRow>, StoreFault> {
         Ok(Vec::new())
     }
