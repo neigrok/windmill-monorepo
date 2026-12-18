@@ -441,7 +441,7 @@ async fn a_proven_text_that_is_no_record_of_its_row_is_a_fault_where_it_is_decod
     .await;
 }
 
-// D-18 bounds what a store's epoch can be, so one that passes it is a fault where it is read, never an epoch.
+// D-18 bounds what a store's epoch can be, so one outside it is a fault where it is read, never an epoch.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_epoch_past_d18_is_a_fault_where_the_store_reads_it() {
@@ -460,6 +460,7 @@ async fn an_epoch_past_d18_is_a_fault_where_the_store_reads_it() {
         let longer = "Epoch one, written sixty-five bytes long: one past what D-18 lets";
         let read = [
             read_epoch(widest).await,
+            read_epoch("").await,
             read_epoch(longer).await,
             read_epoch("Epoch\u{1}one").await,
         ];
@@ -468,6 +469,7 @@ async fn an_epoch_past_d18_is_a_fault_where_the_store_reads_it() {
             read,
             [
                 widest,
+                "fault: postgres: sync.meta.epoch holds no epoch: an empty text is no epoch",
                 "fault: postgres: sync.meta.epoch holds no epoch: an epoch of 65 bytes is longer than 64",
                 "fault: postgres: sync.meta.epoch holds no epoch: an epoch holds U+0001, which jcs escapes",
             ]

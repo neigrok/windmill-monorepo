@@ -401,12 +401,14 @@ impl Epoch {
     pub const MAX_BYTES: usize = 64;
 
     pub fn new(text: &str) -> Result<Self, EpochError> {
+        if text.is_empty() {
+            return Err(EpochError::Empty);
+        }
         if text.len() > Self::MAX_BYTES {
             return Err(EpochError::TooLong { bytes: text.len() });
         }
 
-        let escaped =
-            text.chars().find(|character| *character < ' ' || matches!(character, '"' | '\\'));
+        let escaped = text.chars().find(|character| Canonical::escape(*character).is_some());
         match escaped {
             Some(character) => Err(EpochError::Escaped { character }),
             None => Ok(Self(text.into())),

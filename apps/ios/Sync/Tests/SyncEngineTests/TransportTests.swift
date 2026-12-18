@@ -163,9 +163,8 @@ struct TransportTests {
     #expect(Constants.pushResponseMaxBytes == 4_194_304)
   }
 
-  // §9.2: a hello is answered within HELLO_RESPONSE_MAX_BYTES of the body's actual UTF-8 bytes; an answer one byte over it
+  // §9.2: a hello is read within HELLO_RESPONSE_MAX_BYTES of its actual UTF-8 bytes whatever its status; one byte past it
   // is unreadable, retried with backoff as no answer is, and reported undecodable.
-  // §9.2: a hello is read within HELLO_RESPONSE_MAX_BYTES whatever its status, and one byte past it is unreadable.
   @Test func aHelloIsAnsweredWithinHelloResponseMaxBytes() async throws {
     let welcome = #"{"serverTime": 1000, "epoch": "épοch", "as": null, "schema": 6, "minSchema": 2}"#
     let refusal = #"{"serverTime": 1000, "epoch": "épοch", "error": "unauthenticated"}"#

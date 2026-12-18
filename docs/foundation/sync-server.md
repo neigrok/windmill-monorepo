@@ -1333,8 +1333,8 @@ gives to `EngineThreads::run`.
   the composition's name (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's
   products and taking each one's `Holding` by its `ProductId`; `HelloAnswer::anonymous` writes one for no
   one, and `HelloAnswer::widest` measures the registry's longest with every member at engine.md §9.7's
-  widest. The epoch it carries is an `Epoch`, which holds D-18 by construction: a store whose epoch passes
-  it faults where it is read. A client's `expectedEpoch` is an `ExpectedEpoch`, any text but an empty one,
+  widest. The epoch it carries is an `Epoch`, which holds D-18 by construction: a store whose epoch is empty
+  or passes it faults where it is read. A client's `expectedEpoch` is an `ExpectedEpoch`, any text but an empty one,
   so a claim past D-18 is another epoch and skips `epoch-changed`. A row's stored visibility is derived, as
   it is written, from its type's `visibleWhen` and `life` in the registry, so a service serves only a store
   whose flags follow its own registry's rules (§9.7).

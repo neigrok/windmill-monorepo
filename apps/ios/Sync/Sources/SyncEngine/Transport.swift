@@ -6,8 +6,8 @@ import Synchronization
 // implementations. A transport only encodes, sends, decodes and classifies; the engine reads the clocks around each call
 // and decides every retry.
 
-// One exchange: the server's answer, a 200 body or a failure with what its body carried; a 200 the engine cannot read;
-// or none at all.
+// One exchange: the server's answer, a 200 body or a failure with what its body carried; a response of any status the
+// engine cannot read; or none at all.
 public enum Reply<Body: Sendable>: Sendable {
   case answered(Answer<Body>)
   // A 200 whose body is not a response of its kind, or a response of any status larger than the request allows: retried

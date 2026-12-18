@@ -446,9 +446,10 @@ impl fmt::Display for SessionReplicaFault {
 
 impl Error for SessionReplicaFault {}
 
-// Why a text is no store's epoch: D-18 bounds it to `Epoch::MAX_BYTES` that `jcs` prints unescaped.
+// Why a text is no store's epoch: D-18 bounds it to 1 to `Epoch::MAX_BYTES` that `jcs` prints unescaped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EpochError {
+    Empty,
     TooLong { bytes: usize },
     Escaped { character: char },
 }
@@ -456,6 +457,7 @@ pub enum EpochError {
 impl fmt::Display for EpochError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Empty => formatter.write_str("an empty text is no epoch"),
             Self::TooLong { bytes } => write!(
                 formatter,
                 "an epoch of {bytes} bytes is longer than {}",

@@ -1146,6 +1146,7 @@ mod tests {
     #[test]
     fn a_state_the_store_cannot_hold_is_refused_where_it_breaks() {
         let states = [
+            r#"{"epoch": "", "clock": {"ms": 10000, "counter": 0}}"#,
             r#"{"epoch": "Epoch one, written sixty-five bytes long: one past what D-18 lets", "clock": {"ms": 10000, "counter": 0}}"#,
             r#"{"epoch": "Epoch\u0001one", "clock": {"ms": 10000, "counter": 0}}"#,
             r#"{"epoch": "ep-1", "clock": {"ms": 10000, "counter": 4294967296}}"#,
@@ -1191,6 +1192,7 @@ mod tests {
         assert_eq!(
             refusals,
             [
+                StateError::new("state.epoch", StateFault::Epoch(EpochError::Empty)),
                 StateError::new(
                     "state.epoch",
                     StateFault::Epoch(EpochError::TooLong { bytes: 65 })
@@ -1261,18 +1263,22 @@ mod tests {
         );
         assert_eq!(
             refusals[0].to_string(),
-            "state.epoch: an epoch of 65 bytes is longer than 64"
+            "state.epoch: an empty text is no epoch"
         );
         assert_eq!(
             refusals[1].to_string(),
-            "state.epoch: an epoch holds U+0001, which jcs escapes"
+            "state.epoch: an epoch of 65 bytes is longer than 64"
         );
         assert_eq!(
             refusals[2].to_string(),
+            "state.epoch: an epoch holds U+0001, which jcs escapes"
+        );
+        assert_eq!(
+            refusals[3].to_string(),
             "state.clock.counter holds 4294967296, not a 32-bit counter"
         );
         assert_eq!(
-            refusals[13].to_string(),
+            refusals[14].to_string(),
             "state.spent.acct:John Doe/probe names the scope acct:John Doe/probe, but state.scopes holds no head of it"
         );
     }
