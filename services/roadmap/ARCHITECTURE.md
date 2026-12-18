@@ -427,8 +427,10 @@ reads one concern; the composition root hands each part only its piece of the co
     `signup-<source>`), and `ActionForks`, which runs `DescribeFork` and `ForkTree`, its calls on the engine's threads
     through `EngineCalls` (`engine_calls.rs`), each on a turn of its caller's share of them: the sync doors'
     `Allowance`, so an account holds at most half the turns across every door. The call's place, share and turn move
-    into the work the threads run, which runs on after a hung-up caller, so all three are held until it ends. The
-    doors' tests answer it with a fake.
+    into the work the threads run, which runs on after a hung-up caller, so all three are held until it ends. That
+    work is the engine's admitting of the built call behind `ToolCalls`, which the engine implements; its unit test
+    holds a gated one on the library's real threads, drops the caller mid-work, and sees the place kept until the
+    work ends. The doors' tests answer it with a fake.
   - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `holds_data`), and
     `EngineAccounts`, which runs each on the engine's threads: the library's `put_account`, its `erase_account`,
     whose acts write roadmap's own rows through the binding's projection in their own commits and close the
@@ -471,9 +473,8 @@ back through the doors. The functional tests in
 another copy under the same request, progress as owner and as reader, the feed paged with `since`, and the gallery
 paged anonymous and signed in. Beside them, a long fork on an engine of two workers holds the one fork place, so a
 second account's fork is busy, and its caller's one turn, so his own pushes wait it out, while another account's
-pushes go on beside it, each in under a quarter of the fork's time; then the same caller forks again and hangs up
-once the call holds his turn, and the place stays taken, a second account's fork busy, until the call ends and his
-resend is served.
+pushes go on beside it, each in under a quarter of the fork's time; the second account asks once a push of the
+forker's stalls on his held turn.
 `tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put and a rename,
 the footprint from an account's first roadmap to its erasure and of an account holding a request alone, an erasure
 twice that closes the account's live socket and leaves every table the catalog lists in `sync` and `roadmap`, read
