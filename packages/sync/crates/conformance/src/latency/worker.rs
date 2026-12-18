@@ -135,6 +135,7 @@ pub struct Builds {
 }
 
 // A build of `latencies` named beside the head: the commit it was built from, and its binary.
+#[derive(Debug, PartialEq)]
 pub struct Build {
     commit: String,
     binary: PathBuf,

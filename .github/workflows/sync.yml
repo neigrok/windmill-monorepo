@@ -8,8 +8,9 @@ name: Sync CI
 # server (packages/api-contract/sync/reference/server/oracle.js) under Node, step by step beside the Rust
 # server, over a fixed list of seeds on both stores. The latency load test then compares each scenario of
 # docs/foundation/sync-server.md §12.5 with the tree this one merges into and with the anchor commit
-# crates/conformance/latency-anchor names, each built and run beside it on the same runner; runners differ too
-# much for an absolute time to hold here, so the budgets themselves are held on the reference machine.
+# crates/conformance/latency-anchor names, an ancestor of this one, each built and run beside it on the same
+# runner; runners differ too much for an absolute time to hold here, so the budgets themselves are held on the
+# reference machine.
 
 on:
   push:
@@ -105,19 +106,34 @@ jobs:
             --manifest-path "$RUNNER_TEMP/base/packages/sync/Cargo.toml" --target-dir "$RUNNER_TEMP/base-target"
           cp "$RUNNER_TEMP/base-target/release/latencies" "$RUNNER_TEMP/latencies-base"
 
-      # The anchor is fetched by the full SHA the file's first line holds, and built apart as the base is.
+      # The anchor must be named, by a full SHA on the head's history, and must build latencies: it bounds the drift.
       - name: Latency anchor
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ ! -f crates/conformance/latency-anchor ]; then
-            echo "No latency anchor is named yet: the head is not compared with one."
-            exit 0
+            echo "There is no crates/conformance/latency-anchor: a pull request names the anchor in its last commit, by the full SHA of the commit before it."
+            exit 1
           fi
           anchor=$(sed -n 1p crates/conformance/latency-anchor)
+          if [[ ! "$anchor" =~ ^[0-9a-f]{40}$ ]]; then
+            printf 'Line one of crates/conformance/latency-anchor is %q, not a full SHA of 40 lowercase hex characters.\n' "$anchor"
+            exit 1
+          fi
+          # The clone is two commits deep, so GitHub tells whether the anchor is on the head's history, which a rebase rewrites.
+          if ! history=$(gh api "repos/$GITHUB_REPOSITORY/compare/$anchor...$GITHUB_SHA" --jq .status 2>&1); then
+            echo "GitHub cannot compare the anchor $anchor with the head $GITHUB_SHA: $history"
+            exit 1
+          fi
+          if [ "$history" != ahead ] && [ "$history" != identical ]; then
+            echo "The anchor $anchor is not on the head's history: comparing it with $GITHUB_SHA, GitHub answers $history; a rebase rewrites the commit it names, so name the new one."
+            exit 1
+          fi
           git fetch --depth 1 origin "$anchor"
           git worktree add --detach "$RUNNER_TEMP/anchor" "$anchor"
           if [ ! -f "$RUNNER_TEMP/anchor/packages/sync/crates/conformance/src/bin/latencies.rs" ]; then
-            echo "The anchor $anchor has no latencies binary: the head is not compared with it."
-            exit 0
+            echo "The anchor $anchor has no latencies binary, so it bounds no drift: name a commit that has one."
+            exit 1
           fi
           cargo build --release --locked -p sync_conformance --bin latencies \
             --manifest-path "$RUNNER_TEMP/anchor/packages/sync/Cargo.toml" --target-dir "$RUNNER_TEMP/anchor-target"
@@ -127,11 +143,8 @@ jobs:
       - name: Latency comparisons
         run: |
           cargo build --release --locked -p sync_conformance --bin latencies
-          rivals=()
+          rivals=(--anchor "$(sed -n 1p crates/conformance/latency-anchor | cut -c 1-9)" "$RUNNER_TEMP/latencies-anchor")
           if [ -x "$RUNNER_TEMP/latencies-base" ]; then
             rivals+=(--base "$(git rev-parse --short HEAD^1)" "$RUNNER_TEMP/latencies-base")
-          fi
-          if [ -x "$RUNNER_TEMP/latencies-anchor" ]; then
-            rivals+=(--anchor "$(sed -n 1p crates/conformance/latency-anchor | cut -c 1-9)" "$RUNNER_TEMP/latencies-anchor")
           fi
           target/release/latencies "${rivals[@]}"

@@ -2120,20 +2120,24 @@ p99 over that build's. A scenario fails when the median of its nine ratios to a 
 fails, the runner's speed cancels out, and a build slowed in a few rounds does not hide a slower head. The count is
 odd, so the median is one round's ratio, and fixed, so every run is judged by one rule. The boot page's tree is
 vacuumed once seeded, as autovacuum leaves a store; otherwise an autovacuum reaches one build's database and not yet
-another's, and the two read the tree by different plans. Where a build has no `latencies`, or not that scenario, or
-speaks another protocol to its workers, the head is not compared with it, and the test says so. Locally,
-`latencies --base` and `--anchor` compare the tree with builds of any commits (packages/sync/ARCHITECTURE.md,
-Checks), and the same scenarios run under `criterion` to read one closely.
+another's, and the two read the tree by different plans. Where the base has no `latencies`, or not that scenario, or
+speaks another protocol to its workers, the head is not compared with it, and the test says so: the change may bring
+the scenario or the protocol. The anchor may not be absent so, as the drift would go unbounded: an anchor without
+`latencies` fails, and so does each scenario it does not run. Every build is compiled by the head's toolchain, each
+with its own `Cargo.lock`, so the checks in CI compare code under one compiler, and a toolchain's own cost shows only
+under `--reference`. Locally, `latencies --base` and `--anchor` compare the tree with builds of any commits
+(packages/sync/ARCHITECTURE.md, Checks), and the same scenarios run under `criterion` to read one closely.
 
-The anchor file holds the anchor's full SHA on its first line, and on its second what that commit is. Moving the
-anchor is a reviewed change to that file, in a pull request whose body carries a `latencies --reference` run of the
-new anchor within twice every budget, and CI's paired run of the new anchor against the old. It moves forward after
-an improvement, to tighten the bound, or to accept a deliberate cost. A change meant to cost more, past 1.5 times
-its base, fails in its own pull request, where its author says why; it lands by review, and the anchor moves to its
-merge right after, with any budget its reference run passes twice, so the anchor check holds the next change to the
-new cost. No flag skips either check. The first anchor is the merge that brought the anchor check in, which cannot
-name itself: until the file exists, the anchor check is skipped with a line saying so, as a base without `latencies`
-is.
+The anchor file holds the anchor's full SHA on its first line, and on its second what that commit is. CI fails
+without the file, and unless its first line is 40 lowercase hex characters naming a commit on the head's history. A
+pull request moves the anchor in its last commit, which changes only the file and names the commit before it: the
+pull request's own change. Its CI's base check measures that change against the tree it merges into, and its body
+carries a `latencies --reference` run of the new anchor; any budget that run passes twice moves in the same review.
+Merges keep the named commit on main's history, so the next pull request is held to the new anchor from its first
+run. The anchor moves after an improvement, to tighten the bound, and with a change that adds or renames a scenario
+or changes the worker protocol, which no earlier anchor would run. A change meant to cost more, past 1.5 times its
+base, moves it too: its base check fails in its own pull request, where its author says why, and once more in main's
+run of its merge, and it lands by review. No flag skips either check.
 
 The load test runs the scenarios in this order, each round of a scenario timing the runs below:
 
@@ -2145,9 +2149,9 @@ The load test runs the scenarios in this order, each round of a scenario timing 
 | boot page of 1 MiB from 10 000 rows over PostgreSQL | 20 ms | 40 ms | 300 |
 
 A run's log holds what it measured: each scenario's least p99, each build's beside it and the median of their
-ratios. Measured values move with every landing and every machine, so they are read there and in the pull request
-that moves them, never kept here. The reference run is read on a quiet machine: one busy with other work can pass
-twice a budget the code holds.
+ratios. The load test's values move with every landing and every machine, so they are read there and in the pull
+request that moves the anchor, and this law keeps none of them. The reference run is read on a quiet machine: one
+busy with other work can pass twice a budget the code holds.
 
 Two reads grow with a scope's rows: every boot page's `total` (engine.md §6.7 step 3) counts the boot's rows,
 and hello's `holdings` (engine.md §9.2) counts the headline type's visible rows. Measured on an Apple M3 Pro

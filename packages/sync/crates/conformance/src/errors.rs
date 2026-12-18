@@ -13,7 +13,7 @@ use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
 use sync_server::errors::{ActionFault, BindingError, StoreFault};
 
-use crate::latency::rounds::Role;
+use crate::latency::rounds::{Absence, Role};
 use crate::names::{CorpusPath, EntryName};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -390,6 +390,12 @@ pub enum LatencyError {
         limit: f64,
         rounds: usize,
     },
+    AbsentRival {
+        scenario: &'static str,
+        rival: Role,
+        commit: String,
+        absence: Absence,
+    },
 }
 
 impl fmt::Display for LatencyError {
@@ -464,6 +470,17 @@ impl fmt::Display for LatencyError {
                 formatter,
                 "{scenario} takes {median_ratio:.2} times the {} {commit}'s p99 in the median of {rounds} paired rounds, past {limit}",
                 rival.name()
+            ),
+            Self::AbsentRival {
+                scenario,
+                rival,
+                commit,
+                absence,
+            } => write!(
+                formatter,
+                "{scenario}: the {} {commit} runs none of its rounds, as {}; only a base may run none, and a change that adds or renames a scenario or changes the worker protocol moves the anchor to itself",
+                rival.name(),
+                absence.reason()
             ),
         }
     }

@@ -12,10 +12,22 @@ pub enum Role {
 }
 
 impl Role {
+    pub fn all() -> [Self; 2] {
+        [Self::Base, Self::Anchor]
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Base => "base",
             Self::Anchor => "anchor",
+        }
+    }
+
+    // A base may lack what the change brings, a scenario or a protocol; the anchor bounds drift only if it runs them all.
+    pub fn may_be_absent(self) -> bool {
+        match self {
+            Self::Base => true,
+            Self::Anchor => false,
         }
     }
 }
@@ -31,6 +43,18 @@ impl<C> Rival<C> {
         Self { commit, entry }
     }
 
+    pub fn commit(&self) -> &str {
+        &self.commit
+    }
+
+    pub fn entry(&self) -> &Entry<C> {
+        &self.entry
+    }
+
+    pub fn entry_mut(&mut self) -> &mut Entry<C> {
+        &mut self.entry
+    }
+
     pub fn into_entry(self) -> Entry<C> {
         self.entry
     }
@@ -43,10 +67,21 @@ pub enum Entry<C> {
 }
 
 // Why a named build runs none of a scenario's rounds.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum Absence {
     NoScenario,
     OtherProtocol { said: String },
+}
+
+impl Absence {
+    pub fn reason(&self) -> String {
+        match self {
+            Self::NoScenario => "it has no such scenario".to_string(),
+            Self::OtherProtocol { said } => {
+                format!("it speaks another worker protocol, saying {said:?}")
+            }
+        }
+    }
 }
 
 // Who takes a turn in a round: the head, or one of its rivals.
@@ -120,21 +155,34 @@ impl Comparison {
     }
 
     fn check(&self, scenario: &'static str) -> Result<(), LatencyError> {
-        let Outcome::Measured { median_ratio, .. } = self.outcome else {
-            return Ok(());
-        };
-        if median_ratio > Self::PAST_RIVAL {
-            return Err(LatencyError::PastRival {
-                scenario,
-                rival: self.role,
-                commit: self.commit.clone(),
-                median_ratio,
-                limit: Self::PAST_RIVAL,
-                rounds: Rounds::COUNT,
-            });
-        }
+        match &self.outcome {
+            Outcome::Measured { median_ratio, .. } => {
+                if *median_ratio > Self::PAST_RIVAL {
+                    return Err(LatencyError::PastRival {
+                        scenario,
+                        rival: self.role,
+                        commit: self.commit.clone(),
+                        median_ratio: *median_ratio,
+                        limit: Self::PAST_RIVAL,
+                        rounds: Rounds::COUNT,
+                    });
+                }
 
-        Ok(())
+                Ok(())
+            }
+            Outcome::Absent(absence) => {
+                if self.role.may_be_absent() {
+                    return Ok(());
+                }
+
+                Err(LatencyError::AbsentRival {
+                    scenario,
+                    rival: self.role,
+                    commit: self.commit.clone(),
+                    absence: absence.clone(),
+                })
+            }
+        }
     }
 }
 
@@ -161,7 +209,7 @@ impl Rounds {
     ) -> Result<Self, LatencyError> {
         let mut contenders = BTreeMap::from([(Side::Head, head)]);
         for (role, rival) in rivals.iter_mut() {
-            if let Entry::Running(contender) = &mut rival.entry {
+            if let Entry::Running(contender) = rival.entry_mut() {
                 contenders.insert(Side::Rival(*role), contender);
             }
         }
@@ -184,10 +232,11 @@ impl Rounds {
         }
 
         let head_p99 = head_rounds.iter().fold(Duration::MAX, |least, p99| least.min(*p99));
+
         let mut comparisons = Vec::with_capacity(rivals.len());
         for (role, rival) in rivals.iter() {
-            let commit = rival.commit.clone();
-            let comparison = match &rival.entry {
+            let commit = rival.commit().to_string();
+            let comparison = match rival.entry() {
                 Entry::Running(_) => {
                     let Some(rounds) = rival_rounds.get(role) else {
                         unreachable!("a running rival takes a turn in every round");
@@ -238,7 +287,7 @@ impl Rounds {
         Ok(())
     }
 
-    // On the runner that ran them all: the head within 1.5 times each rival in the median round; the first past fails.
+    // On the runner that ran them all: the head within 1.5 times each rival in the median round, and no anchor absent.
     pub fn check_rivals(&self) -> Result<(), LatencyError> {
         for comparison in &self.comparisons {
             comparison.check(self.scenario)?;
@@ -470,6 +519,49 @@ mod tests {
                     Duration::from_micros(160),
                     vec![Some(1.14), Some(1.6)],
                     Err("a scripted scenario takes 1.60 times the anchor 2222222's p99 in the median of 9 paired rounds, past 1.5"
+                        .to_string()),
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_absent_anchor_fails_where_an_absent_base_passes() {
+        let mut head = Local::new(Scripted::new(&[
+            120, 120, 120, 120, 120, 120, 120, 120, 120,
+        ]));
+        let base = Rival::new("1111111".to_string(), Entry::Absent(Absence::NoScenario));
+        let anchor = Local::new(Scripted::new(&[
+            100, 100, 100, 100, 100, 100, 100, 100, 100,
+        ]));
+        let anchor = Rival::new("2222222".to_string(), Entry::Running(anchor));
+        let mut rivals = BTreeMap::from([(Role::Base, base), (Role::Anchor, anchor)]);
+        let base_absent =
+            Rounds::new(Scripted::NAME, Scripted::BUDGET, &mut head, &mut rivals).await.unwrap();
+
+        let mut head = Local::new(Scripted::new(&[
+            120, 120, 120, 120, 120, 120, 120, 120, 120,
+        ]));
+        let base = Local::new(Scripted::new(&[
+            100, 100, 100, 100, 100, 100, 100, 100, 100,
+        ]));
+        let base = Rival::new("1111111".to_string(), Entry::Running(base));
+        let absence = Absence::OtherProtocol {
+            said: "ready v2 scripted".to_string(),
+        };
+        let anchor = Rival::new("2222222".to_string(), Entry::Absent(absence));
+        let mut rivals = BTreeMap::from([(Role::Base, base), (Role::Anchor, anchor)]);
+        let anchor_absent =
+            Rounds::new(Scripted::NAME, Scripted::BUDGET, &mut head, &mut rivals).await.unwrap();
+
+        assert_eq!(
+            [read(&base_absent), read(&anchor_absent)],
+            [
+                (Duration::from_micros(120), vec![None, Some(1.2)], Ok(())),
+                (
+                    Duration::from_micros(120),
+                    vec![Some(1.2), None],
+                    Err("a scripted scenario: the anchor 2222222 runs none of its rounds, as it speaks another worker protocol, saying \"ready v2 scripted\"; only a base may run none, and a change that adds or renames a scenario or changes the worker protocol moves the anchor to itself"
                         .to_string()),
                 ),
             ]
