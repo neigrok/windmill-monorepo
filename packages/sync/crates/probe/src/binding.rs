@@ -98,7 +98,7 @@ mod tests {
     #[test]
     fn an_admission_runs_the_probe_over_the_memory_store_in_a_send_future_and_commits() {
         let tables = Tables::new(
-            Epoch::new("ep-1"),
+            Epoch::new("ep-1").unwrap(),
             AccountTable::default(),
             MemoryProbeTables::default(),
         );

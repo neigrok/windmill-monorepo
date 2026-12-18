@@ -202,7 +202,7 @@ impl Served {
             ByteCount::new(100_000_000),
             AddressSource::Peer,
             Origins::new(&[]),
-            Epoch::new(epoch),
+            Epoch::new(epoch).unwrap(),
         ))
     }
 

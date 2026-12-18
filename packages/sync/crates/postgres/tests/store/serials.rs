@@ -132,7 +132,7 @@ async fn a_memory_store_built_from_a_dump_finds_the_serials_the_children_and_the
         }
 
         let dump = store.read().await.unwrap().find_all().await.unwrap();
-        let mut tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
+        let mut tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
         tables.apply(&dump);
         let memory = MemoryStore::new(Arc::clone(&registry), tables);
 

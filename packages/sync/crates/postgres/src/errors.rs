@@ -12,7 +12,9 @@ use sync_core::errors::{
 use sync_core::id::AccountId;
 use sync_core::limits::{LOCK_TIMEOUT, TOOL_FINDINGS};
 use sync_core::seq::Seq;
-use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
+use sync_server::errors::{
+    AdapterReport, EpochError, FaultCause, OpenError, StoreFault, TransientCause,
+};
 use sync_server::ports::store::Epoch;
 use tokio::time::error::Elapsed;
 
@@ -140,6 +142,10 @@ pub enum ColumnError {
         column: &'static str,
         error: AccountNameError,
     },
+    Epoch {
+        column: &'static str,
+        error: EpochError,
+    },
     Json {
         column: &'static str,
         error: JsonError,
@@ -202,6 +208,7 @@ impl fmt::Display for ColumnError {
             Self::Name { column, error } => {
                 write!(formatter, "{column} holds no account name: {error}")
             }
+            Self::Epoch { column, error } => write!(formatter, "{column} holds no epoch: {error}"),
             Self::Json { column, error } => write!(formatter, "{column} holds no JSON: {error}"),
             Self::Canonical { column, error } => write!(formatter, "{column} holds {error}"),
             Self::Utf8 { column, error } => write!(formatter, "{column} holds no UTF-8: {error}"),
@@ -376,6 +383,7 @@ impl From<StoreFault> for ToolError {
 #[derive(Debug)]
 pub enum CommandError {
     Usage(&'static str),
+    Epoch(EpochError),
     NoDatabase,
     NotADatabase,
     Composition(CompositionError),
@@ -394,6 +402,7 @@ impl CommandError {
                 | ToolError::Unreadable { .. },
             ) => ExitCode::from(1),
             Self::Usage(_)
+            | Self::Epoch(_)
             | Self::NoDatabase
             | Self::NotADatabase
             | Self::Composition(_)
@@ -407,6 +416,7 @@ impl fmt::Display for CommandError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Usage(usage) => write!(formatter, "{usage}"),
+            Self::Epoch(error) => write!(formatter, "--expect names no epoch: {error}"),
             Self::NoDatabase => write!(formatter, "DATABASE_URL is not set"),
             Self::NotADatabase => write!(formatter, "DATABASE_URL holds no PostgreSQL address"),
             Self::Composition(error) => write!(formatter, "{error}"),

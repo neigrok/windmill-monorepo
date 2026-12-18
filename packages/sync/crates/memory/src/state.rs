@@ -120,7 +120,8 @@ impl<P: ProductSection> ServerState<P> {
     // The scopes go in last, once their rows say which trees are open and where the clock stands.
     pub fn seeded(state: &Json, registry: Arc<Registry>) -> Result<Self, StateError> {
         let state = StateObject::new("state", state)?.only(&Self::MEMBERS)?;
-        let epoch = state.string("epoch")?;
+        let epoch = Epoch::new(state.string("epoch")?)
+            .map_err(|error| StateError::new(&state.at("epoch"), StateFault::Epoch(error)))?;
         let clock = Self::decode_clock(state.object("clock")?)?;
         let accounts = Self::decode_accounts(&state.section("accounts")?)?;
 
@@ -161,7 +162,7 @@ impl<P: ProductSection> ServerState<P> {
         }
 
         let product = P::seeded(state.section("product")?, &registry, &rows)?;
-        let mut tables = Tables::new(Epoch::new(epoch), accounts, product);
+        let mut tables = Tables::new(epoch, accounts, product);
         tables.apply(&batch);
 
         Ok(Self::new(MemoryStore::new(registry, tables), clock))
@@ -1001,6 +1002,7 @@ impl<'j> StateObject<'j> {
 
 #[cfg(test)]
 mod tests {
+    use sync_server::errors::EpochError;
     use sync_server::ports::clock::ClockFloor;
 
     use super::*;
@@ -1144,6 +1146,8 @@ mod tests {
     #[test]
     fn a_state_the_store_cannot_hold_is_refused_where_it_breaks() {
         let states = [
+            r#"{"epoch": "Epoch one, written sixty-five bytes long: one past what D-18 lets", "clock": {"ms": 10000, "counter": 0}}"#,
+            r#"{"epoch": "Epoch\u0001one", "clock": {"ms": 10000, "counter": 0}}"#,
             r#"{"epoch": "ep-1", "clock": {"ms": 10000, "counter": 4294967296}}"#,
             r#"{"epoch": "ep-1", "clock": {"ms": 10000, "counter": 0}, "scopes": {"tree:b_00000001": {"kind": "product",
                 "owner": "John Doe", "state": "alive", "seq": 0, "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000"}}}"#,
@@ -1187,6 +1191,14 @@ mod tests {
         assert_eq!(
             refusals,
             [
+                StateError::new(
+                    "state.epoch",
+                    StateFault::Epoch(EpochError::TooLong { bytes: 65 })
+                ),
+                StateError::new(
+                    "state.epoch",
+                    StateFault::Epoch(EpochError::Escaped { character: '\u{1}' })
+                ),
                 StateError::not_a("state.clock.counter", "a 32-bit counter", &found_counter),
                 StateError::new(
                     "state.scopes.tree:b_00000001",
@@ -1249,10 +1261,18 @@ mod tests {
         );
         assert_eq!(
             refusals[0].to_string(),
+            "state.epoch: an epoch of 65 bytes is longer than 64"
+        );
+        assert_eq!(
+            refusals[1].to_string(),
+            "state.epoch: an epoch holds U+0001, which jcs escapes"
+        );
+        assert_eq!(
+            refusals[2].to_string(),
             "state.clock.counter holds 4294967296, not a 32-bit counter"
         );
         assert_eq!(
-            refusals[11].to_string(),
+            refusals[13].to_string(),
             "state.spent.acct:John Doe/probe names the scope acct:John Doe/probe, but state.scopes holds no head of it"
         );
     }

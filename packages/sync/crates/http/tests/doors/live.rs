@@ -265,7 +265,7 @@ async fn hostile_clients_leave_no_socket_or_task_behind_and_each_is_closed_as_it
     while seq < 1_000_000 && server.hub.metrics().sockets() > 0 {
         let change = Frame::Change {
             head: probe.clone().with_seq(Seq::new(seq).unwrap()),
-            epoch: Epoch::new("Epoch one"),
+            epoch: Epoch::new("Epoch one").unwrap(),
             rows: None,
         };
         server.hub.publish(&[change]);
@@ -474,7 +474,7 @@ async fn a_revoked_socket_holds_its_connection_until_its_client_reads_its_texts_
     let changes: Vec<Frame> = (1..=2)
         .map(|seq| Frame::Change {
             head: probe.clone().with_seq(Seq::new(seq).unwrap()),
-            epoch: Epoch::new("Epoch one"),
+            epoch: Epoch::new("Epoch one").unwrap(),
             rows: None,
         })
         .collect();

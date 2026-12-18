@@ -3,12 +3,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::errors::StampError;
 use sync_core::id::AccountId;
+use sync_core::limits::HELLO_RESPONSE_MAX_BYTES;
 use sync_core::stamp::ServerStamp;
 
 use crate::admission::bounds::Bounds;
 use crate::admission::gates::Gates;
 use crate::admission::join::Observed;
 use crate::errors::{BindingError, OpenError};
+use crate::hello::HelloAnswer;
 use crate::ports::clock::{Clock, Entropy};
 use crate::ports::product::Binding;
 use crate::ports::publisher::Publisher;
@@ -27,7 +29,7 @@ pub struct Engine<S, R, C, I, E, P, Rt> {
 }
 
 impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
-    // The store and the binding hold one load of the registry, which names the types of both.
+    // The store and the binding hold one load of the registry, whose widest hello is within its bound.
     pub fn new(
         store: ServedStore<S>,
         binding: Binding<R, C, I, E, P>,
@@ -42,6 +44,14 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
             return Err(BindingError::ForeignRegistry {
                 store: registry.name().into(),
                 binding: binding.registry().name().into(),
+            });
+        }
+
+        let widest_hello_bytes = HelloAnswer::widest(binding.registry()).bytes();
+        if widest_hello_bytes > HELLO_RESPONSE_MAX_BYTES {
+            return Err(BindingError::WideHello {
+                registry: binding.registry().name().into(),
+                widest: widest_hello_bytes,
             });
         }
 

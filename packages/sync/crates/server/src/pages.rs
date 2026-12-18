@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn a_cursor_resumes_where_it_stands_or_resets_naming_what_it_disagrees_with() {
         let registry = probe();
-        let epoch = Epoch::new("Epoch one");
+        let epoch = Epoch::new("Epoch one").unwrap();
         let head = Seq::new(40).unwrap();
         let cursor = |epoch: &str, mode: CursorMode, seq: u64, key: Option<CursorKey>| {
             Cursor::new(epoch, mode, Seq::new(seq).unwrap(), key).unwrap().encode()
@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn a_page_ends_live_at_the_head_or_keyed_inside_a_seq_and_a_boot_keeps_its_as_of() {
         let registry = probe();
-        let epoch = Epoch::new("Epoch one");
+        let epoch = Epoch::new("Epoch one").unwrap();
         let john = AccountId::new("John Doe").unwrap();
         let head = ScopeHead::product(john, ProductName::new("probe").unwrap());
         let head = head.with_seq(Seq::new(9).unwrap());

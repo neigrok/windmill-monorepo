@@ -108,7 +108,7 @@ packages/sync/
                      declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
-    server/src/      engine.rs envelope.rs access.rs pages.rs push.rs retention.rs refusal.rs threads.rs
+    server/src/      engine.rs envelope.rs access.rs pages.rs push.rs hello.rs retention.rs refusal.rs threads.rs
                      client.rs errors.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
                                   before_pull.rs
@@ -544,7 +544,8 @@ pub trait Store: Send + Sync + 'static {
 - **One load of one registry.** A record carries the declaration it was read under, and one of another
   load joins nothing (§4.3). So `Engine::new` takes a store and a binding over one `Arc<Registry>`, and
   answers `BindingError::ForeignRegistry` for two loads, even of one document. The endpoints read the
-  store's own registry and take no other.
+  store's own registry and take no other. It answers `BindingError::WideHello` for a registry whose widest
+  hello (`HelloAnswer::widest`) passes `HELLO_RESPONSE_MAX_BYTES`, so no service answers a longer one.
 - **Owned transactions.** A transaction borrows nothing of the store. A PostgreSQL write is an
   `sqlx::Transaction<'static, Postgres>` begun on the pool, and a memory write holds an `Arc` of the
   store's committed tables. So the engine bounds a binding by `S::ProductStorage`, which the write owns, with
@@ -1329,9 +1330,14 @@ gives to `EngineThreads::run`.
 - **Hello** (§9.2). It answers from one read snapshot, opened once the credential has resolved:
   `holdsRecords` and `holdings` are store reads of each product scope's visible rows (`holds_visible`,
   `tally_visible`), never a scan in the service. From `HELLO_COMPOSITION_SCHEMA` it adds `composition`,
-  the composition's name (R-9). A row's stored visibility is derived, as it is written, from its type's
-  `visibleWhen` and `life` in the registry, so a service serves only a store whose flags follow its own
-  registry's rules (§9.7).
+  the composition's name (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's
+  products and taking each one's `Holding` by its `ProductId`; `HelloAnswer::anonymous` writes one for no
+  one, and `HelloAnswer::widest` measures the registry's longest with every member at engine.md §9.7's
+  widest. The epoch it carries is an `Epoch`, which holds D-18 by construction: a store whose epoch passes
+  it faults where it is read. A client's `expectedEpoch` is an `ExpectedEpoch`, any text but an empty one,
+  so a claim past D-18 is another epoch and skips `epoch-changed`. A row's stored visibility is derived, as
+  it is written, from its type's `visibleWhen` and `life` in the registry, so a service serves only a store
+  whose flags follow its own registry's rules (§9.7).
 
 - **A panic outside an admission** that no step above catches, such as one in either bind, the envelope or
   the epoch's read, unwinds through its action. The door catches it, reports it and answers `503
@@ -2026,12 +2032,13 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 **Who can fill the doors.** Of 256 MiB, three accounts that read none of their answers leave 52 MiB to
 everyone else, and it takes a fourth to fill them. They hold it until `REQUEST_TIMEOUT` at most, and may ask
 again. An account needs few rows for it: a pull may name one scope `PULL_MAX_SCOPES` times, so 1 MiB is enough.
-An answer engine.md bounds fits one allowance: an ordinary push's stops within `PUSH_RESPONSE_MAX_BYTES`,
-4 MiB, and a scoped push's and a pull's within `SCOPED_RESPONSE_MAX_BYTES`, which `Allowance::CLIENT_HELD`
-is. One answer can pass it: the copies of a batch's first `n` go together whatever their size, up to
-`PUSH_MAX_INTENTS` results of 4 MiB each, and only a client that does not conform sends copies. An
-account whose one answer is longer than `Allowance::CLIENT_HELD` holds that much alone, up to all the
-doors hold, and may ask for it again from its stored results.
+An answer engine.md bounds fits one allowance: a hello's within `HELLO_RESPONSE_MAX_BYTES`, 64 KiB, an
+ordinary push's stops within `PUSH_RESPONSE_MAX_BYTES`, 4 MiB, and a scoped push's and a pull's within
+`SCOPED_RESPONSE_MAX_BYTES`, which `Allowance::CLIENT_HELD` is. One answer can pass it: the copies of a
+batch's first `n` go together whatever their size, up to `PUSH_MAX_INTENTS` results of 4 MiB each, and
+only a client that does not conform sends copies. An account whose one answer is longer than
+`Allowance::CLIENT_HELD` holds that much alone, up to all the doors hold, and may ask for it again from its
+stored results.
 
 **What is in memory beside what is held:**
 - **Answers while they are made.** Room is asked for an answer once it is there, and one that finds none is

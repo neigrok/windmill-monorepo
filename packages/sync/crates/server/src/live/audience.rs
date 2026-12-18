@@ -262,7 +262,7 @@ mod tests {
 
         let changes = [(2, false), (4, true)].map(|(seq, open)| {
             let head = head(seq, open);
-            let change = LiveFrame::change(&head, &Epoch::new("Epoch one"), None);
+            let change = LiveFrame::change(&head, &Epoch::new("Epoch one").unwrap(), None);
             audience.change(&head, &change);
             change
         });

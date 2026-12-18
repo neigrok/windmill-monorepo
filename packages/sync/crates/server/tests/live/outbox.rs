@@ -81,7 +81,7 @@ impl Phone {
         let probe = ScopeHead::product(john, ProductName::new("probe").unwrap());
         Frame::Change {
             head: probe.with_seq(Seq::new(seq).unwrap()),
-            epoch: Epoch::new("Epoch one"),
+            epoch: Epoch::new("Epoch one").unwrap(),
             rows: None,
         }
     }

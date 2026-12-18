@@ -157,6 +157,7 @@ object Constants {
     const val RECEIPT_MAX_BYTES = 67_108_864
     const val SCOPED_RESPONSE_MAX_BYTES = 71_303_168
     const val PUSH_RESPONSE_MAX_BYTES = 4_194_304
+    const val HELLO_RESPONSE_MAX_BYTES = 65_536
     const val PUSH_WORK_MS = 50L
     const val PULL_PAGE_BYTES = 1_048_576
     const val PULL_MAX_SCOPES = 64

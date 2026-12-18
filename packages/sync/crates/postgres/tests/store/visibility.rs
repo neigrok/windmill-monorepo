@@ -249,7 +249,7 @@ async fn a_service_waits_for_a_whole_rebuild_before_it_counts_by_a_new_rule() {
 async fn a_tool_has_the_store_alone_and_services_of_one_rule_share_it() {
     with_registry_store("claims", journal(r#"["body"]"#), async |store, pool| {
         sqlx::query("insert into sync.meta (epoch) values ('ep-1')").execute(&pool).await.unwrap();
-        let expected = Epoch::new("ep-1");
+        let expected = Epoch::new("ep-1").unwrap();
 
         let first = ServiceClaim::new(&store).await.unwrap();
         let second = ServiceClaim::new(&store).await.unwrap();

@@ -187,6 +187,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Request`, and `FeedPage`, the stored wire bytes of one page in feed order up to a byte budget,
     with the mark of its last row and the seq the scan stopped at. A store fills a `FeedPageBuilder`
     row by row and `finish`es it with the last row's key, so a page cannot exist without its mark.
+    `Epoch::new` refuses what D-18 does not allow (`EpochError`), so a store reads an epoch past it as a
+    fault; a client's claim of one is an `ExpectedEpoch`, any text but an empty one, compared with it.
   - `ports::product`: `Binding` composes a product's `Rules`, `Commands`, `Inverses`, `Elsewhere` and
     `Projection` with its registry. Each is generic over the store's product storage `T`, which the product
     bounds by its own storage trait, so the library never names a product table and a product's
@@ -313,8 +315,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     in ascending `n`), the `PushBatch` one push takes of it, ordinary intents or a lone scoped one, each `n`
     a `PushTurn` with its copies, and `PushAnswer`, which each turn's result or stop adds to: the results,
     the durable `last_n` and the `Retry` the replica goes on from, or the `409` the push ends in.
+  - `hello`: engine.md §9.2's answer, pure: `HelloAnswer` written for an account from the `Holding` of each
+    product the registry declares, taken by its `ProductId`, or for no one (`anonymous`), and
+    `HelloAnswer::widest`, the longest a registry answers (§9.7).
   - `engine`: `Engine` joins a store, a binding and the runtime parts, and refuses a store and a binding
-    over two loads of a registry (`BindingError::ForeignRegistry`), whose records would join nothing.
+    over two loads of a registry (`BindingError::ForeignRegistry`), whose records would join nothing, and a
+    registry whose widest hello passes `HELLO_RESPONSE_MAX_BYTES` (`BindingError::WideHello`).
     `Engine::new` takes a `ServedStore`, the store with the epoch its composition read once it had the
     store's claim, and `Engine::write` opens every account's write under that epoch, which the store proves.
   - `admission`: sync-server.md §7's stages, one file each. `sender` holds who sends an intent, a
@@ -338,9 +344,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull` reads the epoch in a snapshot of its own, checks the
     envelope, then per scope reads access in one snapshot, runs `beforePull` with none open, logging a
     refused or failed run, and reads the head and the page in a fresh one; `hello` reads one snapshot. Each loads through the read
-    ports and hands what it read to `pages` or the store's tallies. `push` answers in the epoch its engine
-    holds, binds the replica, hands each turn of its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads the row a turn it left
-    is measured against, and once that answers `200` prunes and records the session's replica; its
+    ports and hands what it read to `pages` or `hello`. `push` answers in the epoch its engine holds, binds
+    the replica, hands each turn of its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads
+    the row a turn it left is measured against, and once that answers `200` prunes and records the session's
+    replica; its
     `PushLimits` are the only bounds it reads. `open_live` registers a live socket between two proofs of
     its credentials, and answers its three parts or a refusal (`Upgrade`). `before_pull`
     is the engine's side of `BeforePull`: the command called as the scope owner's, with no request.
@@ -657,7 +664,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `erasure`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |

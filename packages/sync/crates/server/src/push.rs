@@ -368,7 +368,11 @@ mod tests {
             AccountId::new("John Doe").unwrap(),
             EpochMs::ZERO,
         );
-        PushAnswer::new(replica, Epoch::new("Epoch one"), ByteCount::new(bound))
+        PushAnswer::new(
+            replica,
+            Epoch::new("Epoch one").unwrap(),
+            ByteCount::new(bound),
+        )
     }
 
     #[test]
@@ -570,7 +574,7 @@ mod tests {
         let created = Json::parse(br#"{"s": "ok", "seq": 10}"#).unwrap();
         let numbered = |turn: &PushTurn<'_>| NumberedResult::new(turn.n(), &created);
 
-        let epoch = Epoch::new("Epoch one");
+        let epoch = Epoch::new("Epoch one").unwrap();
         let account = AccountId::new("John Doe").unwrap();
 
         let one = WidestAnswer::new(&epoch, &account).with_result(&numbered(first));
@@ -624,7 +628,7 @@ mod tests {
         let created = Json::parse(br#"{"s": "ok", "seq": 10}"#).unwrap();
         let numbered = |turn: &PushTurn<'_>| NumberedResult::new(turn.n(), &created);
 
-        let epoch = Epoch::new("Epoch one");
+        let epoch = Epoch::new("Epoch one").unwrap();
         let account = AccountId::new("John Doe").unwrap();
         let one = WidestAnswer::new(&epoch, &account).with_result(&numbered(first));
 

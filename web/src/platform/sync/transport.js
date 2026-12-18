@@ -43,10 +43,12 @@ export class HttpTransport {
     }
   }
 
-  // A push carrying an opted command (§2.4) may be answered with whole receipts up to SCOPED_RESPONSE_MAX_BYTES, any
-  // other push within PUSH_RESPONSE_MAX_BYTES (§9.7); a test's limits may only shrink either.
+  // A hello is answered within HELLO_RESPONSE_MAX_BYTES (§9.2). A push carrying an opted command (§2.4) may be answered
+  // with whole receipts up to SCOPED_RESPONSE_MAX_BYTES, any other push within PUSH_RESPONSE_MAX_BYTES (§9.7); a test's
+  // limits may only shrink these.
   responseMaxBytes(endpoint, body) {
     const shrunk = (name) => Math.min(this.limits[name] ?? CONSTANTS[name], CONSTANTS[name]);
+    if (endpoint === 'hello') return shrunk('HELLO_RESPONSE_MAX_BYTES');
     if (endpoint !== 'push') return 2 * this.limits.PULL_PAGE_BYTES * this.limits.PULL_MAX_SCOPES;
     const scoped = body?.intents?.some((intent) => this.scopedCommands.has(intent.cmd?.name));
     return shrunk(scoped ? 'SCOPED_RESPONSE_MAX_BYTES' : 'PUSH_RESPONSE_MAX_BYTES');

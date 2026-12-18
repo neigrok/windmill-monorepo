@@ -122,7 +122,7 @@ async fn postgres_finds_what_memory_finds_as_records_are_found_otherwise_and_no_
         let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
         let postgres = PgStore::new(options, PgPoolOptions::new(), Arc::clone(&registry));
         let tables = Tables::new(
-            Epoch::new("ep-1"),
+            Epoch::new("ep-1").unwrap(),
             AccountTable::default(),
             MemoryProbeTables::default(),
         );

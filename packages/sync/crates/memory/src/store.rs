@@ -474,7 +474,7 @@ mod tests {
 
     fn empty_store() -> MemoryStore<KeptSection> {
         let tables = Tables::new(
-            Epoch::new("ep-1"),
+            Epoch::new("ep-1").unwrap(),
             AccountTable::default(),
             KeptSection::default(),
         );

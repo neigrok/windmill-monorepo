@@ -25,7 +25,7 @@ use sync_core::stamp::ServerStamp;
 
 use crate::access::{Readable, Reader, Writable};
 use crate::erasure::ClosedAccount;
-use crate::errors::{AdmitError, FaultCause, OpenError, PositionError, StoreFault};
+use crate::errors::{AdmitError, EpochError, FaultCause, OpenError, PositionError, StoreFault};
 use crate::ports::clock::ClockFloor;
 use crate::refusal::{Refusal, RefusalCode};
 
@@ -393,18 +393,24 @@ pub trait ReadTransaction: Send {
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
 }
 
-// The store's epoch: every cursor names it, and a reset follows its change.
+// The store's epoch: every cursor names it, and a reset follows its change. D-18 keeps it within a hello's widest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Epoch(Box<str>);
 
 impl Epoch {
-    pub fn new(text: &str) -> Self {
-        Self(text.into())
-    }
+    pub const MAX_BYTES: usize = 64;
 
-    // As a client names the epoch it read in: a text, never an empty one.
-    pub fn parse(epoch: &Json) -> Option<Self> {
-        epoch.as_str().filter(|epoch| !epoch.is_empty()).map(Self::new)
+    pub fn new(text: &str) -> Result<Self, EpochError> {
+        if text.len() > Self::MAX_BYTES {
+            return Err(EpochError::TooLong { bytes: text.len() });
+        }
+
+        let escaped =
+            text.chars().find(|character| *character < ' ' || matches!(character, '"' | '\\'));
+        match escaped {
+            Some(character) => Err(EpochError::Escaped { character }),
+            None => Ok(Self(text.into())),
+        }
     }
 
     pub fn as_str(&self) -> &str {
@@ -414,6 +420,21 @@ impl Epoch {
     // Its bytes as lowercase hex, which a store sends inside a query whatever its quoting.
     pub fn hex(&self) -> String {
         self.0.bytes().map(|byte| format!("{byte:02x}")).collect()
+    }
+}
+
+// The epoch a client says it read in: any text but an empty one, so a claim no store could hold is another epoch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExpectedEpoch(Box<str>);
+
+impl ExpectedEpoch {
+    pub fn parse(claim: &Json) -> Option<Self> {
+        let claim = claim.as_str().filter(|claim| !claim.is_empty())?;
+        Some(Self(claim.into()))
+    }
+
+    pub fn names(&self, epoch: &Epoch) -> bool {
+        *self.0 == *epoch.as_str()
     }
 }
 

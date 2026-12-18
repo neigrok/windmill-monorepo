@@ -1,7 +1,7 @@
 // §6.7 pull, §6.8 live frames and §9.2 hello.
 
 import { helloNamesComposition } from '../core/composition.js';
-import { CONSTANTS } from '../core/constants.js';
+import { CONSTANTS, EPOCH_MAX_BYTES } from '../core/constants.js';
 import { ZERO_DIGEST } from '../core/digest.js';
 import { jcs } from '../core/jcs.js';
 import { compareFeed, compareRecords, isAlive, isVisible, thinRow } from '../core/rows.js';
@@ -178,21 +178,39 @@ export function frameFor(state, event, account = null) {
 // every 200 names the composition the registry composes (§2.4 Product rails).
 export function hello({ state, registry, account = null, credential, serverTime }) {
   if (credentialFails(account, credential)) return { status: 401, body: { serverTime, epoch: state.epoch, as: null, error: 'unauthenticated' } };
-  const body = { serverTime, epoch: state.epoch, as: account, schema: registry.version, minSchema: registry.minVersion };
+  const held = (product, headline) => {
+    const rows = state.rowsOf(`acct:${account}/${product}`);
+    const primary = new Set(registry.primaryTypes(product).map((type) => type.type));
+    const holds = rows.some((row) => primary.has(row.t) && isVisible(registry.type(row.t), row));
+    if (!headline) return { holds, holding: null };
+    const counted = rows.filter((row) => row.t === headline.type && isVisible(headline, row));
+    const lastWrittenAt = counted.reduce((latest, row) => (latest === null || row.ru > latest ? row.ru : latest), null);
+    return { holds, holding: { count: counted.length, lastWrittenAt } };
+  };
+  return { status: 200, body: helloBody({ registry, epoch: state.epoch, account, serverTime, held }) };
+}
+
+// §9.7 HELLO_RESPONSE_MAX_BYTES: the longest 200 the registry's hello answers, served as an account of
+// ACCOUNT_ID_BYTES in an epoch of EPOCH_MAX_BYTES at 2^53 − 1, each product holding no record (`false` is the longer)
+// and its tally at 2^53 − 1.
+export function widestHello(registry) {
+  const widest = Number.MAX_SAFE_INTEGER;
+  const held = () => ({ holds: false, holding: { count: widest, lastWrittenAt: widest } });
+  return helloBody({ registry, epoch: 'e'.repeat(EPOCH_MAX_BYTES), account: 'a'.repeat(CONSTANTS.ACCOUNT_ID_BYTES), serverTime: widest, held });
+}
+
+// A hello's 200 to `account`, or to no one: `held(product, headline)` answers what the product's scope holds.
+function helloBody({ registry, epoch, account, serverTime, held }) {
+  const body = { serverTime, epoch, as: account, schema: registry.version, minSchema: registry.minVersion };
   if (helloNamesComposition(registry)) body.composition = registry.name;
-  if (account === null) return { status: 200, body };
+  if (account === null) return body;
   body.holdsRecords = {};
   body.holdings = {};
   for (const product of Object.keys(registry.products).sort()) {
-    const rows = state.rowsOf(`acct:${account}/${product}`);
-    const primary = new Set(registry.primaryTypes(product).map((type) => type.type));
-    body.holdsRecords[product] = rows.some((row) => primary.has(row.t) && isVisible(registry.type(row.t), row));
     const headline = registry.headlineType(product);
-    if (!headline) continue;
-    const counted = rows.filter((row) => row.t === headline.type && isVisible(headline, row));
-    const lastWrittenAt = counted.reduce((latest, row) => (latest === null || row.ru > latest ? row.ru : latest), null);
-    body.holdings[product] = { count: counted.length, lastWrittenAt };
+    const { holds, holding } = held(product, headline);
+    body.holdsRecords[product] = holds;
+    if (headline) body.holdings[product] = holding;
   }
-  return { status: 200, body };
+  return body;
 }
-

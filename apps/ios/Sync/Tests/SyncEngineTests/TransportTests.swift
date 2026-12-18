@@ -163,6 +163,34 @@ struct TransportTests {
     #expect(Constants.pushResponseMaxBytes == 4_194_304)
   }
 
+  // §9.2: a hello is answered within HELLO_RESPONSE_MAX_BYTES of the body's actual UTF-8 bytes; an answer one byte over it
+  // is unreadable, retried with backoff as no answer is, and reported undecodable.
+  // §9.2: a hello is read within HELLO_RESPONSE_MAX_BYTES whatever its status, and one byte past it is unreadable.
+  @Test func aHelloIsAnsweredWithinHelloResponseMaxBytes() async throws {
+    let welcome = #"{"serverTime": 1000, "epoch": "épοch", "as": null, "schema": 6, "minSchema": 2}"#
+    let refusal = #"{"serverTime": 1000, "epoch": "épοch", "error": "unauthenticated"}"#
+    let telemetry = TelemetryTests.Recorder()
+
+    var answered: [String] = []
+    for (status, body) in [(200, welcome), (401, refusal)] {
+      let padded = body + String(repeating: " ", count: Constants.helloResponseMaxBytes - body.utf8.count)
+      for answer in [padded, padded + " "] {
+        let transport = Stub.transport("hello-\(status)-\(answer.utf8.count).test", telemetry: telemetry) { _, _ in (status, answer) }
+        switch await transport.hello(token: nil) {
+        case .answered(.ok): answered.append("ok")
+        case .answered(.failed(let failure)): answered.append("failed \(failure.status)")
+        case .unreadable: answered.append("unreadable")
+        case .unreachable: answered.append("unreachable")
+        }
+      }
+    }
+
+    #expect(answered == ["ok", "unreadable", "failed 401", "unreadable"])
+    let failures = telemetry.failures.map { failure in "\(failure.name) \(failure.kind ?? "") \(failure.properties["status"] ?? "")" }
+    #expect(failures == ["sync_hello decode 200", "sync_hello decode 401"])
+    #expect(Constants.helloResponseMaxBytes == 65_536)
+  }
+
   @Test func aHelloWithoutATokenCarriesNoAuthorization() async throws {
     let transport = Stub.transport("hello.test") { _, _ in (200, #"{"serverTime": 1000, "epoch": "ep-1", "schema": 3, "minSchema": 1}"#) }
     guard case .answered(.ok(let hello)) = await transport.hello(token: nil) else { throw RigError("the hello was not answered ok") }

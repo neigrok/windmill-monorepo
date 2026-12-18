@@ -390,7 +390,7 @@ impl Script {
         let rows = format!(r#"{{"n":{}}}"#, self.changes);
         let frame = Frame::Change {
             head: self.head(scope),
-            epoch: Epoch::new("Epoch one"),
+            epoch: Epoch::new("Epoch one").unwrap(),
             rows: (!self.changes.is_multiple_of(5)).then(|| rows.into()),
         };
         let event = Event::Change {
