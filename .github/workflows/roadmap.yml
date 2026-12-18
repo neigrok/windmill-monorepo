@@ -116,7 +116,9 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: services/roadmap
-          build-contexts: sync=packages/sync
+          build-contexts: |
+            sync=packages/sync
+            contract=packages/api-contract
           load: true
           tags: windmill-roadmap:ci
           build-args: SENTRY_RELEASE=${{ github.sha }}
