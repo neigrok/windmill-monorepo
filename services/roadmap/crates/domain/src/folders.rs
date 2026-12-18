@@ -537,16 +537,13 @@ mod tests {
             moved_in,
             None,
             vec![
-                Step::new(step("basics"), RecordStamp::Unstamped, FracKey::new("a0")),
-                Step::new(
-                    step("ownership"),
-                    RecordStamp::Unstamped,
-                    FracKey::new("a1"),
-                )
-                .with_branch(Some(Branch::new(
-                    TreeId::new("t_0000000000000002").unwrap(),
-                    RecordStamp::Unstamped,
-                ))),
+                Step::new(step("basics"), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
+                Step::new(step("ownership"), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a1"))
+                    .with_branch(Some(Branch::new(
+                        TreeId::new("t_0000000000000002").unwrap(),
+                        RecordStamp::Unstamped,
+                    ))),
             ],
             vec![],
             vec![],
@@ -558,9 +555,9 @@ mod tests {
             seen,
             None,
             vec![
-                Step::new(step("rust"), RecordStamp::Unstamped, FracKey::new("a0")),
-                Step::new(step("gone"), RecordStamp::Unstamped, FracKey::new("a1")),
-                Step::new(step("other"), RecordStamp::Unstamped, FracKey::new("a2")),
+                Step::new(step("rust"), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
+                Step::new(step("gone"), RecordStamp::Unstamped).with_ord(FracKey::new("a1")),
+                Step::new(step("other"), RecordStamp::Unstamped).with_ord(FracKey::new("a2")),
             ],
             vec![],
             vec![],

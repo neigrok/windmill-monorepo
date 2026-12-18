@@ -129,29 +129,40 @@ mod tests {
                 vec![
                     CoachMessage::new(
                         message("first-message"),
-                        thread("ended-thread"),
+                        Some(thread("ended-thread")),
                         MessageState::Completed,
                     ),
                     CoachMessage::new(
                         message("earlier-message"),
-                        thread("ended-thread"),
+                        Some(thread("ended-thread")),
                         MessageState::Failed,
                     )
                     .with_present(false),
                     CoachMessage::new(
                         message("other-message"),
-                        thread("other-thread"),
+                        Some(thread("other-thread")),
                         MessageState::Running,
                     ),
                 ],
                 vec![
-                    CoachProposal::new(proposal("ended-proposal"), thread("ended-thread"), tree),
-                    CoachProposal::new(proposal("other-proposal"), thread("other-thread"), tree),
+                    CoachProposal::new(
+                        proposal("ended-proposal"),
+                        Some(thread("ended-thread")),
+                        Some(tree),
+                    ),
+                    CoachProposal::new(
+                        proposal("other-proposal"),
+                        Some(thread("other-thread")),
+                        Some(tree),
+                    ),
                 ],
                 vec![
-                    CoachWriteFate::new(fate("first-write-fate"), message("first-message")),
-                    CoachWriteFate::new(fate("earlier-write-fate"), message("earlier-message")),
-                    CoachWriteFate::new(fate("other-write-fate"), message("other-message")),
+                    CoachWriteFate::new(fate("first-write-fate"), Some(message("first-message"))),
+                    CoachWriteFate::new(
+                        fate("earlier-write-fate"),
+                        Some(message("earlier-message")),
+                    ),
+                    CoachWriteFate::new(fate("other-write-fate"), Some(message("other-message"))),
                 ],
             )
             .unwrap()
@@ -189,20 +200,20 @@ mod tests {
                 vec![
                     CoachMessage::new(
                         message("ended-message"),
-                        thread.clone(),
+                        Some(thread.clone()),
                         MessageState::Completed,
                     )
                     .with_present(ended_present),
                     CoachMessage::new(
                         message("other-message"),
-                        thread.clone(),
+                        Some(thread.clone()),
                         MessageState::Completed,
                     ),
                 ],
                 vec![],
                 vec![
-                    CoachWriteFate::new(fate("ended-write-fate"), message("ended-message")),
-                    CoachWriteFate::new(fate("other-write-fate"), message("other-message")),
+                    CoachWriteFate::new(fate("ended-write-fate"), Some(message("ended-message"))),
+                    CoachWriteFate::new(fate("other-write-fate"), Some(message("other-message"))),
                 ],
             )
             .unwrap()

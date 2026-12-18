@@ -442,37 +442,26 @@ mod tests {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let subtree = TreeId::new("t_0000000000000003").unwrap();
         let steps = vec![
-            Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+            Step::new(step("Big task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
                 .with_label("Big".to_owned())
                 .with_icon("star".to_owned())
                 .with_description("First the big task.".to_owned()),
-            Step::new(
-                step("Small task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a1"),
-            )
-            .with_label("Small".to_owned()),
-            Step::new(
-                step("Gone task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a2"),
-            )
-            .with_present(false),
-            Step::new(
-                step("Last task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a3"),
-            )
-            .with_label("Last".to_owned())
-            .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
+            Step::new(step("Small task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a1"))
+                .with_label("Small".to_owned()),
+            Step::new(step("Gone task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a2"))
+                .with_present(false),
+            Step::new(step("Last task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a3"))
+                .with_label("Last".to_owned())
+                .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
         ];
         let kinds = vec![
-            Kind::new(
-                KindId::new("build").unwrap(),
-                RecordStamp::Unstamped,
-                FracKey::new("a0"),
-            )
-            .with_hue(Hue::Olive),
+            Kind::new(KindId::new("build").unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
+                .with_hue(Hue::Olive),
         ];
         let edges = vec![Edge::new(step("Big task"), step("Small task"))];
         let meta = Meta::new("Original".to_owned()).with_reach(Visibility::Public);
@@ -845,7 +834,7 @@ mod tests {
         let john_doe = Caller::new(AccountId::new("john-doe"), &[Grant::Read, Grant::Write]);
         let looped_account = || {
             let root_steps = ["Big task", "Small task", "Last task"]
-                .map(|id| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0")))
+                .map(|id| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0")))
                 .to_vec();
             let root_pointers = vec![
                 Pointer::new(step("Small task"), goal, RecordStamp::Unstamped),
@@ -863,11 +852,9 @@ mod tests {
             )
             .unwrap();
 
-            let goal_steps = vec![Step::new(
-                step("Back task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a0"),
-            )];
+            let goal_steps = vec![
+                Step::new(step("Back task"), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
+            ];
             let goal_pointers = vec![Pointer::new(
                 step("Back task"),
                 root,

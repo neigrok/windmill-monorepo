@@ -148,7 +148,7 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests {
-    use crate::errors::{Refusal, RootWrite};
+    use crate::errors::{PlanRefusal, Refusal, RootWrite};
     use crate::folders::{Folder, FolderName, Folders};
     use crate::ids::{AccountId, FolderId, FracKey, StepId};
     use crate::records::{Branch, Parent, Step, Tree, Visibility};
@@ -166,7 +166,8 @@ mod tests {
         let subtree = TreeId::new("t_0000000000000002").unwrap();
         let big_task = StepId::new("Big task").unwrap();
 
-        let owning = Step::new(big_task.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+        let owning = Step::new(big_task.clone(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
             .with_label("Big task".to_owned())
             .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
         let root_meta = Meta::new("Original".to_owned())
@@ -337,12 +338,12 @@ mod tests {
         );
         assert_eq!(
             subtree_filed,
-            Err(PlanError::Refused(Refusal::NotARoot {
+            Err(PlanError::Refused(PlanRefusal::Rule(Refusal::NotARoot {
                 tree: subtree,
                 place: Parent::new(root, StepId::new("Big task").unwrap()),
                 root,
                 write: RootWrite::Folder,
-            }))
+            })))
         );
     }
 }

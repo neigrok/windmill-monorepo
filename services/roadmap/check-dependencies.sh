@@ -43,6 +43,12 @@ copy -> sync_postgres'
 # Crates domain may depend on outside its tests, one per line. Each addition is a reviewed decision.
 DOMAIN_ALLOWED_CRATES='sha2'
 
+# The source of each crate whose code runs on the storage the engine lends the product, one per line, read by the
+# library's own product rules (sync-server.md §5.3): no `sync.*` table, no advisory lock, no engine module of
+# sync_postgres. A crate that comes to hold the product's SQL joins it.
+PRODUCT_SOURCES='crates/binding/src'
+PRODUCT_RULES='../../packages/sync/check-product-source.pl'
+
 # Run from the workspace so rustup picks the pinned toolchain and cargo finds the manifest.
 cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
@@ -82,6 +88,10 @@ while IFS= read -r dependency; do
     broken=1
   fi
 done <<<"$domain_dependencies"
+
+while IFS= read -r source; do
+  perl "$PRODUCT_RULES" "$source" || broken=1
+done <<<"$PRODUCT_SOURCES"
 
 if (( broken )); then
   exit 1

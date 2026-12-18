@@ -47,6 +47,14 @@ pub enum IdError {
         value: String,
         length: RangeInclusive<usize>,
     },
+    Subtask {
+        value: String,
+        length: RangeInclusive<usize>,
+    },
+    StepLink {
+        value: String,
+        length: RangeInclusive<usize>,
+    },
     RequestEmpty,
     RequestLength {
         value: String,
@@ -107,6 +115,18 @@ impl fmt::Display for IdError {
             IdError::WriteFate { value, length } => write!(
                 formatter,
                 "a write fate id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
+                length.start(),
+                length.end()
+            ),
+            IdError::Subtask { value, length } => write!(
+                formatter,
+                "a subtask id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
+                length.start(),
+                length.end()
+            ),
+            IdError::StepLink { value, length } => write!(
+                formatter,
+                "a step link id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
                 length.start(),
                 length.end()
             ),
@@ -356,30 +376,6 @@ pub enum Refusal {
         step: StepId,
         opens: TreeId,
     },
-    StepGone {
-        tree: TreeId,
-        step: StepId,
-    },
-    BranchUnconfirmed {
-        tree: TreeId,
-        unconfirmed: Vec<UnconfirmedBranch>,
-    },
-    OwnsASubtree {
-        tree: TreeId,
-        step: StepId,
-        subtree: TreeId,
-        opens: Option<TreeId>,
-    },
-    OpensATree {
-        tree: TreeId,
-        step: StepId,
-        opens: TreeId,
-    },
-    ShowsOwnersProgress {
-        tree: TreeId,
-        step: StepId,
-        subtree: TreeId,
-    },
     Forbidden {
         tree: TreeId,
         record: OverlayRecord,
@@ -399,10 +395,6 @@ impl Refusal {
             Refusal::NotARoot { .. } => "not-a-root",
             Refusal::DepthLimit { .. } => "depth-limit",
             Refusal::StepOpensATree { .. } => "step-opens-a-tree",
-            Refusal::StepGone { .. } => "step-gone",
-            Refusal::BranchUnconfirmed { .. } => "branch-unconfirmed",
-            Refusal::OwnsASubtree { .. } => "owns-a-subtree",
-            Refusal::OpensATree { .. } | Refusal::ShowsOwnersProgress { .. } => "opens-a-tree",
             Refusal::Forbidden { .. } => "forbidden",
             Refusal::TurnFinal { .. } => "turn-final",
         }
@@ -442,73 +434,6 @@ impl fmt::Display for Refusal {
                 tree.text(),
                 opens.text()
             ),
-            Refusal::StepGone { tree, step } => write!(
-                formatter,
-                "{} holds no present step {:?}",
-                tree.text(),
-                step.as_str()
-            ),
-            Refusal::BranchUnconfirmed { tree, unconfirmed } => {
-                let owned: Vec<String> = unconfirmed
-                    .iter()
-                    .map(|branch| {
-                        format!(
-                            "{:?} owns {}",
-                            branch.step().as_str(),
-                            branch.subtree().text()
-                        )
-                    })
-                    .collect();
-                write!(
-                    formatter,
-                    "a delete of steps of {} does not name the subtrees these steps own: {}",
-                    tree.text(),
-                    owned.join(", ")
-                )
-            }
-            Refusal::OwnsASubtree {
-                tree,
-                step,
-                subtree,
-                opens: Some(opens),
-            } => write!(
-                formatter,
-                "the step {:?} of {} owns the subtree {}, so its pointer takes no {}",
-                step.as_str(),
-                tree.text(),
-                subtree.text(),
-                opens.text()
-            ),
-            Refusal::OwnsASubtree {
-                tree,
-                step,
-                subtree,
-                opens: None,
-            } => write!(
-                formatter,
-                "the step {:?} of {} owns the subtree {}, so its pointer is not cleared",
-                step.as_str(),
-                tree.text(),
-                subtree.text()
-            ),
-            Refusal::OpensATree { tree, step, opens } => write!(
-                formatter,
-                "the step {:?} of {} opens {}: it is complete when that roadmap is, and takes no mark",
-                step.as_str(),
-                tree.text(),
-                opens.text()
-            ),
-            Refusal::ShowsOwnersProgress {
-                tree,
-                step,
-                subtree,
-            } => write!(
-                formatter,
-                "the step {:?} of {} owns the subtree {}: it shows its owner's progress on that subtree and takes no mark of its own",
-                step.as_str(),
-                tree.text(),
-                subtree.text()
-            ),
             Refusal::Forbidden {
                 tree,
                 record,
@@ -531,13 +456,250 @@ impl fmt::Display for Refusal {
                 "the message {:?} ended its turn {}, so its {} is final",
                 message.as_str(),
                 state.name(),
-                register.name()
+                register.noun()
             ),
         }
     }
 }
 
 impl Error for Refusal {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlanRefusal {
+    Rule(Refusal),
+    StepGone {
+        tree: TreeId,
+        step: StepId,
+    },
+    BranchUnconfirmed {
+        tree: TreeId,
+        unconfirmed: Vec<UnconfirmedBranch>,
+    },
+    OwnsASubtree {
+        tree: TreeId,
+        step: StepId,
+        subtree: TreeId,
+        opens: Option<TreeId>,
+    },
+    OpensATree {
+        tree: TreeId,
+        step: StepId,
+        opens: TreeId,
+    },
+    ShowsOwnersProgress {
+        tree: TreeId,
+        step: StepId,
+        subtree: TreeId,
+    },
+}
+
+impl PlanRefusal {
+    pub fn code(&self) -> &'static str {
+        match self {
+            PlanRefusal::Rule(refusal) => refusal.code(),
+            PlanRefusal::StepGone { .. } => "step-gone",
+            PlanRefusal::BranchUnconfirmed { .. } => "branch-unconfirmed",
+            PlanRefusal::OwnsASubtree { .. } => "owns-a-subtree",
+            PlanRefusal::OpensATree { .. } | PlanRefusal::ShowsOwnersProgress { .. } => {
+                "opens-a-tree"
+            }
+        }
+    }
+}
+
+impl From<Refusal> for PlanRefusal {
+    fn from(refusal: Refusal) -> Self {
+        PlanRefusal::Rule(refusal)
+    }
+}
+
+impl fmt::Display for PlanRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PlanRefusal::Rule(refusal) => refusal.fmt(formatter),
+            PlanRefusal::StepGone { tree, step } => write!(
+                formatter,
+                "{} holds no present step {:?}",
+                tree.text(),
+                step.as_str()
+            ),
+            PlanRefusal::BranchUnconfirmed { tree, unconfirmed } => {
+                let owned: Vec<String> = unconfirmed
+                    .iter()
+                    .map(|branch| {
+                        format!(
+                            "{:?} owns {}",
+                            branch.step().as_str(),
+                            branch.subtree().text()
+                        )
+                    })
+                    .collect();
+                write!(
+                    formatter,
+                    "a delete of steps of {} does not name the subtrees these steps own: {}",
+                    tree.text(),
+                    owned.join(", ")
+                )
+            }
+            PlanRefusal::OwnsASubtree {
+                tree,
+                step,
+                subtree,
+                opens: Some(opens),
+            } => write!(
+                formatter,
+                "the step {:?} of {} owns the subtree {}, so its pointer takes no {}",
+                step.as_str(),
+                tree.text(),
+                subtree.text(),
+                opens.text()
+            ),
+            PlanRefusal::OwnsASubtree {
+                tree,
+                step,
+                subtree,
+                opens: None,
+            } => write!(
+                formatter,
+                "the step {:?} of {} owns the subtree {}, so its pointer is not cleared",
+                step.as_str(),
+                tree.text(),
+                subtree.text()
+            ),
+            PlanRefusal::OpensATree { tree, step, opens } => write!(
+                formatter,
+                "the step {:?} of {} opens {}: it is complete when that roadmap is, and takes no mark",
+                step.as_str(),
+                tree.text(),
+                opens.text()
+            ),
+            PlanRefusal::ShowsOwnersProgress {
+                tree,
+                step,
+                subtree,
+            } => write!(
+                formatter,
+                "the step {:?} of {} owns the subtree {}: it shows its owner's progress on that subtree and takes no mark of its own",
+                step.as_str(),
+                tree.text(),
+                subtree.text()
+            ),
+        }
+    }
+}
+
+impl Error for PlanRefusal {}
+
+impl From<PlanRefusal> for PlanError {
+    fn from(refusal: PlanRefusal) -> Self {
+        PlanError::Refused(refusal)
+    }
+}
+
+impl From<Refusal> for PlanError {
+    fn from(refusal: Refusal) -> Self {
+        PlanError::Refused(PlanRefusal::Rule(refusal))
+    }
+}
+
+// Why a roadmap command answers no change: a rule's refusal, or one of the engine's codes the command decides.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandRefusal {
+    Rule(Refusal),
+    UnknownStep {
+        tree: TreeId,
+        step: StepId,
+    },
+    UnknownKind {
+        tree: TreeId,
+        kind: KindId,
+    },
+    RootMismatch {
+        tree: TreeId,
+        named: TreeId,
+        root: TreeId,
+    },
+    TreeIdTaken {
+        subtree: TreeId,
+    },
+    UncreatedTree {
+        tree: TreeId,
+    },
+    SubtreeMisplaced {
+        subtree: TreeId,
+        named: Parent,
+        place: Option<Parent>,
+    },
+}
+
+impl From<Refusal> for CommandRefusal {
+    fn from(refusal: Refusal) -> Self {
+        CommandRefusal::Rule(refusal)
+    }
+}
+
+impl fmt::Display for CommandRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CommandRefusal::Rule(refusal) => refusal.fmt(formatter),
+            CommandRefusal::UnknownStep { tree, step } => write!(
+                formatter,
+                "{} holds no step {:?}, alive or dead",
+                tree.text(),
+                step.as_str()
+            ),
+            CommandRefusal::UnknownKind { tree, kind } => write!(
+                formatter,
+                "{} holds no kind {:?}, alive or dead",
+                tree.text(),
+                kind.as_str()
+            ),
+            CommandRefusal::RootMismatch { tree, named, root } => write!(
+                formatter,
+                "{} sits under the root {}, not the {} the call names",
+                tree.text(),
+                root.text(),
+                named.text()
+            ),
+            CommandRefusal::TreeIdTaken { subtree } => {
+                write!(formatter, "the tree id {} is taken", subtree.text())
+            }
+            CommandRefusal::UncreatedTree { tree } => {
+                write!(
+                    formatter,
+                    "the account holds no tree record {}",
+                    tree.text()
+                )
+            }
+            CommandRefusal::SubtreeMisplaced {
+                subtree,
+                named,
+                place: Some(place),
+            } => write!(
+                formatter,
+                "{} hangs from the step {:?} of {}, not the step {:?} of {} the call names",
+                subtree.text(),
+                place.step().as_str(),
+                place.tree().text(),
+                named.step().as_str(),
+                named.tree().text()
+            ),
+            CommandRefusal::SubtreeMisplaced {
+                subtree,
+                named,
+                place: None,
+            } => write!(
+                formatter,
+                "{} is a root, not the subtree of the step {:?} of {} the call names",
+                subtree.text(),
+                named.step().as_str(),
+                named.tree().text()
+            ),
+        }
+    }
+}
+
+impl Error for CommandRefusal {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TextError {
@@ -698,7 +860,7 @@ pub enum PlanError {
     NotGranted {
         grant: Grant,
     },
-    Refused(Refusal),
+    Refused(PlanRefusal),
     RowCount {
         list: RowList,
         rows: usize,

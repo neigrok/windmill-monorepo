@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::account::Account;
-use crate::errors::{PlanError, Refusal};
+use crate::errors::{PlanError, PlanRefusal};
 use crate::ids::{StepId, TreeId};
 use crate::intent::{MarkRegister, OverlayWrites, Write, Writes};
 use crate::plans::planned::Caller;
@@ -62,7 +62,7 @@ enum Decided {
     },
     Refused {
         step: StepId,
-        refusal: Refusal,
+        refusal: PlanRefusal,
     },
 }
 
@@ -175,7 +175,7 @@ pub enum MarkAnswer {
     },
     Refused {
         step: StepId,
-        refusal: Refusal,
+        refusal: PlanRefusal,
     },
 }
 

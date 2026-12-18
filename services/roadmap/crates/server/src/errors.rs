@@ -6,8 +6,13 @@ use std::net::SocketAddr;
 use axum::http::StatusCode;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
+use binding::errors::BindError;
+use sync_core::errors::StampError;
 use sync_postgres::errors::{MigrateError, ServeError};
-use sync_server::errors::{AdapterReport, CredentialsFault, EngineRefusal, StoreFault};
+use sync_server::errors::{
+    AdapterReport, BindingError, CredentialsFault, EngineRefusal, StoreFault,
+};
+use url::Url;
 
 use crate::credentials::credential::McpKind;
 use crate::credentials::platform::PlatformCredentials;
@@ -66,12 +71,20 @@ impl Error for ConfigError {}
 // Why the service never served: each step of its start that failed, with what failed it.
 #[derive(Debug)]
 pub enum StartError {
+    Binding(BindError),
     EngineThreads(io::Error),
     EngineRefused(EngineRefusal),
+    Engine(BindingError),
+    Doors(BindingError),
     Migrate(MigrateError),
     Create(StoreFault),
+    ReadOpen(StoreFault),
+    ReadEpoch(StoreFault),
+    ReadClockFloor(StoreFault),
+    ClockFloor(StampError),
     Claim(ServeError),
     Platform(reqwest::Error),
+    PlatformUrl(Url),
     Bind {
         listener: Listener,
         address: SocketAddr,
@@ -82,8 +95,29 @@ pub enum StartError {
 impl fmt::Display for StartError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Binding(error) => write!(formatter, "roadmap's rails did not bind: {error}"),
             Self::EngineThreads(error) => {
                 write!(formatter, "the engine's threads did not start: {error}")
+            }
+            Self::Engine(error) => write!(formatter, "the engine was not composed: {error}"),
+            Self::Doors(error) => {
+                write!(formatter, "the doors' actions were not composed: {error}")
+            }
+            Self::ReadOpen(fault) => {
+                write!(
+                    formatter,
+                    "the store's read for the start did not open: {fault}"
+                )
+            }
+            Self::ReadEpoch(fault) => write!(formatter, "the store's epoch was not read: {fault}"),
+            Self::ReadClockFloor(fault) => {
+                write!(formatter, "the store's clock floor was not read: {fault}")
+            }
+            Self::ClockFloor(error) => {
+                write!(
+                    formatter,
+                    "the engine's clock does not start above the store's: {error}"
+                )
             }
             Self::EngineRefused(refusal) => {
                 write!(
@@ -100,6 +134,10 @@ impl fmt::Display for StartError {
                     "the client of the platform's doors was not built: {error}"
                 )
             }
+            Self::PlatformUrl(url) => write!(
+                formatter,
+                "the platform's url {url} takes no path, so its doors cannot be named under it"
+            ),
             Self::Bind {
                 listener,
                 address,

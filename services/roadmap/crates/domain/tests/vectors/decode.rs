@@ -108,8 +108,12 @@ pub fn roadmap(record: &Value, names: &Names) -> Roadmap {
         .into_iter()
         .flatten()
         .map(|node| {
-            let ord = FracKey::new(node["ord"].as_str().unwrap_or(""));
-            let step = Step::new(step_id(&node["id"]), stamp(&node["born"]), ord)
+            let step = Step::new(step_id(&node["id"]), stamp(&node["born"]));
+            let step = match node["ord"].as_str() {
+                Some(ord) => step.with_ord(FracKey::new(ord)),
+                None => step,
+            };
+            let step = step
                 .with_present(node["present"].as_bool().unwrap_or(true))
                 .with_label(node["label"].as_str().unwrap_or("").to_owned())
                 .with_icon(node["icon"].as_str().unwrap_or("").to_owned())
@@ -142,8 +146,12 @@ pub fn roadmap(record: &Value, names: &Names) -> Roadmap {
         .flatten()
         .map(|kind| {
             let id = KindId::new(kind["id"].as_str().unwrap()).unwrap();
-            let ord = FracKey::new(kind["ord"].as_str().unwrap_or(""));
-            Kind::new(id, stamp(&kind["born"]), ord)
+            let kind_record = Kind::new(id, stamp(&kind["born"]));
+            let kind_record = match kind["ord"].as_str() {
+                Some(ord) => kind_record.with_ord(FracKey::new(ord)),
+                None => kind_record,
+            };
+            kind_record
                 .with_present(kind["present"].as_bool().unwrap_or(true))
                 .with_hue(hue(kind["hue"].as_str().unwrap_or("")))
                 .with_label(kind["label"].as_str().unwrap_or("").to_owned())

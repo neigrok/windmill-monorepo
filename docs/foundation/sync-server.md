@@ -95,8 +95,9 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 
 `check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. It also reads the
 product crates it lists, today `sync_probe` alone, and fails where one names a `sync.*` table, an advisory lock or
-an engine module of `sync_postgres` (§5.3); a service's own product crate is read by that service's script. A
-product service's domain crate depends on none of these: only its binding crate does
+an engine module of `sync_postgres` (§5.3); a service's own product crate is read by that service's script, through
+the same `check-product-source.pl`. A product service's domain crate depends on none of these: only its binding
+crate does
 ([roadmap-service.md §4](roadmap-service.md)).
 
 ```text
@@ -141,6 +142,7 @@ packages/sync/
     conformance/     src/ (runner, stores, relay, families, budgets, latency, bin/latencies)  benches/  budgets.json
                      tests/ (corpus/, admission/, live/, doors/: a binary each)
   check-dependencies.sh
+  check-product-source.pl
 ```
 
 ## §4 The core model (`sync_core`)
@@ -471,16 +473,16 @@ No type reads what a product sends on the connection it is lent, so the law is t
 - and the product never swaps out the connection itself (`std::mem::replace` compiles), which would keep the
   admitting session and hand the engine's writes another.
 
-`check-dependencies.sh` reads, whole and as text, the product crates in its `PRODUCT_SOURCES`, today `sync_probe`'s
-source, and fails, naming the file and the line, where one names a `sync.*` table in any case, an advisory lock
-(`pg_advisory…`), or one of `sync_postgres`'s engine modules (its tables' and its claims'), by a path or by a `use`
-across lines and braces. It fails too where it could not read a source whole. A service's product crate lives
-outside `packages/sync`, as roadmap's does, and brings its own line: its service's script runs the same rules over
-it. A transaction's end, its settings and the lent connection itself are the law's alone, since a comment names
-`commit` as freely as SQL does; a schema spelled apart (`"sync".rows`, `format!`) or an aliased crate escapes the
-text check as well. The product's migrations run on the pool before the service serves, outside any storage, and are
-not read: they may read `sync.*` to refuse a store they cannot cut over, as the probe's `0002_findings.sql` refuses
-one that holds rows.
+`check-dependencies.sh` reads, whole and as text through `check-product-source.pl`, the product crates in its
+`PRODUCT_SOURCES`, today `sync_probe`'s source, and fails, naming the file and the line, where one names a `sync.*`
+table in any case, an advisory lock (`pg_advisory…`), or one of `sync_postgres`'s engine modules (its tables' and its
+claims'), by a path or by a `use` across lines and braces. It fails too where it could not read a source whole. A
+service's product crate lives outside `packages/sync`, as roadmap's does, and brings its own line: its service's
+script runs the same `check-product-source.pl` over it. A transaction's end, its settings and the lent connection
+itself are the law's alone, since a comment names `commit` as freely as SQL does; a schema spelled apart
+(`"sync".rows`, `format!`) or an aliased crate escapes the text check as well. The product's migrations run on the
+pool before the service serves, outside any storage, and are not read: they may read `sync.*` to refuse a store they
+cannot cut over, as the probe's `0002_findings.sql` refuses one that holds rows.
 
 ### §5.4 Migrations
 

@@ -118,7 +118,8 @@ mod tests {
                 root,
                 guided("Original", "Root guide."),
                 vec![
-                    Step::new(owning.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+                    Step::new(owning.clone(), RecordStamp::Unstamped)
+                        .with_ord(FracKey::new("a0"))
                         .with_label("Big task".to_owned())
                         .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
                 ],

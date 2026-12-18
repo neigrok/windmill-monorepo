@@ -144,7 +144,7 @@ mod tests {
                     kind.hue(),
                     kind.label(),
                     kind.description(),
-                    kind.ord().as_str(),
+                    kind.ord().unwrap().as_str(),
                 )
             })
             .collect();
@@ -210,13 +210,10 @@ mod tests {
             kinds.writes(),
             [
                 &Write::new(
-                    Kind::new(
-                        KindId::new("race").unwrap(),
-                        RecordStamp::Unstamped,
-                        FracKey::new("a1")
-                    )
-                    .with_hue(Hue::Brick)
-                    .with_description("Race days".to_owned()),
+                    Kind::new(KindId::new("race").unwrap(), RecordStamp::Unstamped)
+                        .with_ord(FracKey::new("a1"))
+                        .with_hue(Hue::Brick)
+                        .with_description("Race days".to_owned()),
                     &[
                         KindRegister::Life,
                         KindRegister::Hue,
@@ -226,13 +223,10 @@ mod tests {
                     ],
                 ),
                 &Write::new(
-                    Kind::new(
-                        KindId::new("rest").unwrap(),
-                        RecordStamp::Unstamped,
-                        FracKey::new("a0")
-                    )
-                    .with_hue(Hue::Sky)
-                    .with_label("Rest".to_owned()),
+                    Kind::new(KindId::new("rest").unwrap(), RecordStamp::Unstamped)
+                        .with_ord(FracKey::new("a0"))
+                        .with_hue(Hue::Sky)
+                        .with_label("Rest".to_owned()),
                     &[
                         KindRegister::Life,
                         KindRegister::Hue,

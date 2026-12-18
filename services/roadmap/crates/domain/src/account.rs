@@ -795,7 +795,8 @@ mod tests {
         let dead = TreeId::new("t_0000000000000004").unwrap();
         let younger = TreeId::new("t_0000000000000005").unwrap();
         let step = |id: &str| StepId::new(id).unwrap();
-        let new_step = |id: &str| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0"));
+        let new_step =
+            |id: &str| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0"));
 
         let trees = vec![
             Tree::new(holder, None),
@@ -830,7 +831,8 @@ mod tests {
         let work = FolderId::new("f_0000000000000001").unwrap();
 
         let step = |id: &str| StepId::new(id).unwrap();
-        let new_step = |id: &str| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0"));
+        let new_step =
+            |id: &str| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0"));
         let opening =
             |id: &str, opens: TreeId| vec![Pointer::new(step(id), opens, RecordStamp::Unstamped)];
         let folders = || {
@@ -965,11 +967,7 @@ mod tests {
         let pointing = |tree: TreeId, label: &str, opens: TreeId| {
             roadmap(
                 tree,
-                vec![Step::new(
-                    step(label),
-                    RecordStamp::Unstamped,
-                    FracKey::new("a0"),
-                )],
+                vec![Step::new(step(label), RecordStamp::Unstamped).with_ord(FracKey::new("a0"))],
                 vec![Pointer::new(step(label), opens, RecordStamp::Unstamped)],
             )
         };
@@ -985,18 +983,15 @@ mod tests {
         let holder = roadmap(
             id(4),
             vec![
-                Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+                Step::new(step("Big task"), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a0"))
                     .with_branch(Some(Branch::new(id(5), RecordStamp::Unstamped))),
             ],
             vec![],
         );
         let stale = roadmap(
             id(6),
-            vec![Step::new(
-                step("Old task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a0"),
-            )],
+            vec![Step::new(step("Old task"), RecordStamp::Unstamped).with_ord(FracKey::new("a0"))],
             vec![Pointer::new(step("Old task"), id(1), RecordStamp::Unstamped).with_present(false)],
         );
         let roadmaps = vec![
@@ -1020,11 +1015,8 @@ mod tests {
     fn an_account_after_a_write_that_ends_a_step_no_longer_counts_what_the_step_opened() {
         let goal = TreeId::new("t_0000000000000001").unwrap();
         let plan = TreeId::new("t_0000000000000002").unwrap();
-        let big_task = Step::new(
-            StepId::new("Big task").unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        );
+        let big_task = Step::new(StepId::new("Big task").unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"));
 
         let trees = vec![Tree::new(goal, None), Tree::new(plan, None)];
         let meta = Some(Meta::new("Original".to_owned()));
@@ -1066,12 +1058,9 @@ mod tests {
     fn an_account_after_a_write_that_takes_a_step_s_branch_no_longer_counts_the_subtree_under_it() {
         let holder = TreeId::new("t_0000000000000001").unwrap();
         let subtree = TreeId::new("t_0000000000000002").unwrap();
-        let big_task = Step::new(
-            StepId::new("Big task").unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )
-        .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
+        let big_task = Step::new(StepId::new("Big task").unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
+            .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
 
         let trees = vec![
             Tree::new(holder, None),

@@ -10,7 +10,10 @@ async fn an_address_past_its_burst_is_refused_while_others_are_served() {
         let client = reqwest::Client::new();
         let hello = served.public_url("/roadmap/v1/sync/hello");
         let ask = async |address: Option<&str>| {
-            let request = client.get(&hello).header("origin", "https://windmill.works");
+            let request = client
+                .get(&hello)
+                .header("origin", "https://windmill.works")
+                .header("sync-schema", "17");
             let request = match address {
                 Some(address) => request.header("cf-connecting-ip", address),
                 None => request,
@@ -40,13 +43,13 @@ async fn an_address_past_its_burst_is_refused_while_others_are_served() {
         ];
         served.stop().await.unwrap();
 
-        assert_eq!(burst, [404; 50]);
+        assert_eq!(burst, [200; 50]);
         assert_eq!(refused_origin, "https://windmill.works");
         assert_eq!(
             refused_body,
             json!({"code": "rate_limited", "error": "rate limited"})
         );
-        assert_eq!(others, [404, 404]);
+        assert_eq!(others, [200, 200]);
     })
     .await;
 }

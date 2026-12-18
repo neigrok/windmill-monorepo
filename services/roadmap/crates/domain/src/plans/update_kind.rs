@@ -179,12 +179,9 @@ mod tests {
     fn account() -> Account {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let step = |id: &str, ord: &str, color: Hue| {
-            Step::new(
-                StepId::new(id).unwrap(),
-                RecordStamp::Unstamped,
-                FracKey::new(ord),
-            )
-            .with_color(color)
+            Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new(ord))
+                .with_color(color)
         };
         let steps = vec![
             step("Big task", "a0", Hue::Olive),
@@ -193,12 +190,9 @@ mod tests {
             step("Last task", "a3", Hue::Gold),
         ];
         let kind = |id: &str, ord: &str, hue: Hue| {
-            Kind::new(
-                KindId::new(id).unwrap(),
-                RecordStamp::Unstamped,
-                FracKey::new(ord),
-            )
-            .with_hue(hue)
+            Kind::new(KindId::new(id).unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new(ord))
+                .with_hue(hue)
         };
         let kinds = vec![
             kind("build", "a0", Hue::Olive),

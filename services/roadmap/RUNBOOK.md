@@ -27,10 +27,10 @@ ROADMAP_TEST_DATABASE_URL=postgresql://postgres:ci@127.0.0.1:55432/postgres carg
 docker rm -f roadmap-test-pg
 ```
 
-The image builds from the repository root, with the sync-server library as a named context:
+The image builds from the repository root, with the sync-server library and the contract as named contexts:
 
 ```sh
-docker build --build-context sync=packages/sync -t windmill-roadmap services/roadmap
+docker build --build-context sync=packages/sync --build-context contract=packages/api-contract -t windmill-roadmap services/roadmap
 ```
 
 ## Configuration

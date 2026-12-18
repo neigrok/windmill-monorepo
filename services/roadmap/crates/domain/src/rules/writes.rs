@@ -305,25 +305,21 @@ mod tests {
             tree,
             None,
             vec![
-                Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+                Step::new(step("Big task"), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a0"))
                     .with_present(false),
-                Step::new(
-                    step("Small task"),
-                    RecordStamp::Unstamped,
-                    FracKey::new("a1"),
-                ),
-                Step::new(
-                    step("Gone task"),
-                    RecordStamp::Unstamped,
-                    FracKey::new("a2"),
-                )
-                .with_present(false),
-                Step::new(step("Old task"), RecordStamp::Unstamped, FracKey::new("a3"))
+                Step::new(step("Small task"), RecordStamp::Unstamped).with_ord(FracKey::new("a1")),
+                Step::new(step("Gone task"), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a2"))
+                    .with_present(false),
+                Step::new(step("Old task"), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a3"))
                     .with_present(false),
             ],
             vec![],
             vec![
-                Kind::new(build.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+                Kind::new(build.clone(), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a0"))
                     .with_present(false),
             ],
             vec![],
@@ -331,13 +327,14 @@ mod tests {
         )
         .unwrap();
         let written_step = |id: &str, present: bool, registers: &[StepRegister]| {
-            let step = Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0"))
+            let step = Step::new(step(id), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
                 .with_present(present);
             Write::new(step, registers)
         };
         let mut written = RoadmapWrites::default();
         written.add_kind(Write::new(
-            Kind::new(build.clone(), RecordStamp::Unstamped, FracKey::new("a0")),
+            Kind::new(build.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
             &[KindRegister::Life],
         ));
         written.add_step(written_step("Big task", true, &[StepRegister::Life]));
@@ -367,11 +364,7 @@ mod tests {
         let holder = Roadmap::new(
             tree,
             Some(Meta::new("Original".to_owned())),
-            vec![Step::new(
-                step.clone(),
-                RecordStamp::Unstamped,
-                FracKey::new("a0"),
-            )],
+            vec![Step::new(step.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0"))],
             vec![],
             vec![],
             vec![],
@@ -395,11 +388,8 @@ mod tests {
         let step = StepId::new("Big task").unwrap();
         let holder = |depth: usize| {
             let meta = Meta::new(String::new()).with_depth(depth);
-            let steps = vec![Step::new(
-                step.clone(),
-                RecordStamp::Unstamped,
-                FracKey::new("a0"),
-            )];
+            let steps =
+                vec![Step::new(step.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0"))];
             let tree = TreeId::new("t_0000000000000001").unwrap();
             Roadmap::new(tree, Some(meta), steps, vec![], vec![], vec![], vec![]).unwrap()
         };
@@ -454,8 +444,9 @@ mod tests {
     fn a_messages_state_text_calls_and_receipts_are_final_once_its_writer_ended_the_turn() {
         let thread = ThreadId::new("only-thread").unwrap();
         let id = MessageId::new("only-message").unwrap();
-        let completed = CoachMessage::new(id.clone(), thread.clone(), MessageState::Completed);
-        let running = CoachMessage::new(id, thread, MessageState::Running);
+        let completed =
+            CoachMessage::new(id.clone(), Some(thread.clone()), MessageState::Completed);
+        let running = CoachMessage::new(id, Some(thread), MessageState::Running);
         let deleted = completed.clone().with_present(false);
 
         let rewritten = refuse_final_turn(Some(&completed), &completed, &[MessageRegister::Text]);

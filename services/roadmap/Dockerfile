@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1.7
 #
 # The roadmap service: the binary `windmill-roadmap` on a slim Debian, run as a user of its own. The context is
-# services/roadmap, and the sync-server library its crates build against comes as the named context `sync`:
-#   docker build --build-context sync=packages/sync --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)" \
-#     -t windmill-roadmap services/roadmap
+# services/roadmap; the sync-server library its crates build against comes as the named context `sync`, and the
+# contract whose rails registry the binding embeds as `contract`:
+#   docker build --build-context sync=packages/sync --build-context contract=packages/api-contract \
+#     --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)" -t windmill-roadmap services/roadmap
 
 ########################  build  ########################
 # The Rust release rust-toolchain.toml pins. The check below fails the build when the two differ.
@@ -14,9 +15,10 @@ RUN grep -qxF "channel = \"${RUST_VERSION}\"" /pinned/rust-toolchain.toml \
  || { echo "the image's Rust ${RUST_VERSION} is not the release rust-toolchain.toml pins" >&2; exit 1; }
 
 # The service's crates name the library's by their paths in the repository, so both sit where they do there.
-# The library's crates embed its migrations at compile time.
+# The library's crates embed its migrations at compile time, and the binding embeds the rails registry.
 COPY --from=sync Cargo.toml /src/packages/sync/Cargo.toml
 COPY --from=sync crates /src/packages/sync/crates
+COPY --from=contract roadmap/sync/roadmap.registry.json /src/packages/api-contract/roadmap/sync/roadmap.registry.json
 WORKDIR /src/services/roadmap
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates

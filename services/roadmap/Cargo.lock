@@ -160,6 +160,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "binding"
+version = "0.0.0"
+dependencies = [
+ "domain",
+ "futures-util",
+ "sqlx",
+ "sync_conformance",
+ "sync_core",
+ "sync_memory",
+ "sync_server",
+ "tokio",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1995,7 +2009,9 @@ name = "server"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "binding",
  "futures-util",
+ "getrandom 0.3.4",
  "reqwest",
  "sentry",
  "serde",
@@ -2265,6 +2281,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sync_conformance"
+version = "0.0.0"
+dependencies = [
+ "sqlx",
+ "sync_core",
+ "sync_memory",
+ "sync_postgres",
+ "sync_probe",
+ "sync_server",
+ "tokio",
+]
+
+[[package]]
 name = "sync_core"
 version = "0.0.0"
 dependencies = [
@@ -2309,6 +2338,17 @@ dependencies = [
  "sync_core",
  "sync_server",
  "tokio",
+]
+
+[[package]]
+name = "sync_probe"
+version = "0.0.0"
+dependencies = [
+ "sqlx",
+ "sync_core",
+ "sync_memory",
+ "sync_postgres",
+ "sync_server",
 ]
 
 [[package]]

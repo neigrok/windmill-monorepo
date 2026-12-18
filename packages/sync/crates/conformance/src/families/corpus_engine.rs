@@ -6,7 +6,7 @@ use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::gates::MemoryKeyHash;
 use sync_memory::publisher::MemoryPublisher;
-use sync_memory::state::{ServerState, StateObject};
+use sync_memory::state::{ProductSection, ServerState, StateObject};
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
@@ -56,10 +56,19 @@ impl Publisher for RecordedHub {
     }
 }
 
-// The probe's engine over a state seeded into a corpus store, its commits cut where a vector says.
-pub struct CorpusEngine<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> {
+// A product's engine, the probe's by default, over a state seeded into a corpus store, its commits cut where asked.
+pub struct CorpusEngine<
+    'c,
+    C: CorpusStore<P>,
+    R,
+    Cm,
+    I,
+    E = ProbeElsewhere,
+    Pj = ProbeProjection,
+    P: ProductSection = MemoryProbeTables,
+> {
     stores: &'c C,
-    engine: Engine<CutStore<C::Store>, R, Cm, I, ProbeElsewhere, ProbeProjection, InlineRuntime>,
+    engine: Engine<CutStore<C::Store>, R, Cm, I, E, Pj, InlineRuntime>,
     wall: Arc<MemoryClock>,
     publisher: Arc<RecordedHub>,
 }
@@ -78,14 +87,16 @@ impl<'c, C: CorpusStore<MemoryProbeTables>>
     }
 }
 
-impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm, I> {
+impl<'c, C: CorpusStore<P>, R, Cm, I, E, Pj, P: ProductSection>
+    CorpusEngine<'c, C, R, Cm, I, E, Pj, P>
+{
     pub async fn new(
         stores: &'c C,
         state: &Json,
-        binding: Binding<R, Cm, I, ProbeElsewhere, ProbeProjection>,
+        binding: Binding<R, Cm, I, E, Pj>,
         now: EpochMs,
     ) -> Result<Self, StateError> {
-        let seeded = ServerState::seeded(state, Arc::clone(binding.registry()))?;
+        let seeded = ServerState::<P>::seeded(state, Arc::clone(binding.registry()))?;
         let clock = *seeded.clock();
         let epoch = seeded.store().snapshot()?.meta().epoch().clone();
         let store = stores.seed(seeded).await?;
@@ -121,9 +132,7 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
         }
     }
 
-    pub fn engine(
-        &self,
-    ) -> &Engine<CutStore<C::Store>, R, Cm, I, ProbeElsewhere, ProbeProjection, InlineRuntime> {
+    pub fn engine(&self) -> &Engine<CutStore<C::Store>, R, Cm, I, E, Pj, InlineRuntime> {
         &self.engine
     }
 
@@ -149,7 +158,7 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
         let expected = vector.expect().get("state").and_then(|state| state.get("clock"));
         let expected = expected.and_then(|clock| {
             let clock = StateObject::new("expect.state.clock", clock).ok()?;
-            ServerState::<MemoryProbeTables>::decode_clock(clock).ok()
+            ServerState::<P>::decode_clock(clock).ok()
         });
         match expected {
             Some(expected)
@@ -162,18 +171,12 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
     }
 
     // Everything its store holds, beside its clock at `clock`.
-    pub async fn state(
-        &self,
-        clock: ServerClock,
-    ) -> Result<ServerState<MemoryProbeTables>, StateError> {
+    pub async fn state(&self, clock: ServerClock) -> Result<ServerState<P>, StateError> {
         self.stores.state(self.engine.store().store(), clock).await
     }
 
     // Everything its store holds, beside its clock at `clock`, read alone.
-    pub async fn read_state(
-        &self,
-        clock: ServerClock,
-    ) -> Result<ServerState<MemoryProbeTables>, StateError> {
+    pub async fn read_state(&self, clock: ServerClock) -> Result<ServerState<P>, StateError> {
         self.stores.read_state(self.engine.store().store(), clock).await
     }
 }

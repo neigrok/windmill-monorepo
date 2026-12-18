@@ -666,11 +666,11 @@ dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate
 binaries start a runtime, `tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on
 tokio for `sync_http`, `sqlx` and `tokio` for the test-only `sync_conformance`, whose relay stands between a
 store and its server). It reads each product crate's source in `PRODUCT_SOURCES` too, today `crates/probe/src`
-alone and its migrations aside, whole, in one perl pass (`PRODUCT_RULES`), and fails at the file and line that
-names a `sync.*` table in any case, an advisory lock, or one of `sync_postgres`'s `ENGINE_MODULES` by a path or a
-`use`, across lines and nested braces, a glob included; and where a source cannot be read whole or holds no `.rs`
-file. A product crate outside the workspace, as roadmap's is, runs the same rules from its service's script
-(sync-server.md §5.3).
+alone and its migrations aside, whole, through `check-product-source.pl`. That perl pass fails at the file and line
+that names a `sync.*` table in any case, an advisory lock, or one of the engine modules of `sync_postgres` it lists,
+by a path or a `use`, across lines and nested braces, a glob included. It also fails where a source is no directory,
+cannot be read whole or holds no `.rs` file. A product crate outside the workspace, as roadmap's is, runs the same
+file from its service's script (sync-server.md §5.3).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.

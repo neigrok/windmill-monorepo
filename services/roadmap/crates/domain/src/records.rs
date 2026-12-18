@@ -1,6 +1,6 @@
 use std::iter;
 
-use crate::ids::{FolderId, FracKey, KindId, StepId, TreeId};
+use crate::ids::{FolderId, FracKey, KindId, StepId, StepLinkId, SubtaskId, TreeId};
 use crate::time::{EpochMillis, RecordStamp, Stamp};
 
 pub trait Life {
@@ -92,6 +92,15 @@ impl Hue {
 pub enum Visibility {
     Private,
     Public,
+}
+
+impl Visibility {
+    pub fn name(self) -> &'static str {
+        match self {
+            Visibility::Private => "private",
+            Visibility::Public => "public",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -349,14 +358,20 @@ impl Link {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AuthoredOrder<'a, I: Ord> {
-    ord: &'a FracKey,
+    ord: &'a str,
     born: &'a RecordStamp,
     id: &'a I,
 }
 
 impl<'a, I: Ord> AuthoredOrder<'a, I> {
-    pub fn new(ord: &'a FracKey, born: &'a RecordStamp, id: &'a I) -> AuthoredOrder<'a, I> {
-        AuthoredOrder { ord, born, id }
+    // An absent order key sorts as the empty key, before every written one, then by birth and id, as the web's
+    // authoredOrder does (web/src/products/roadmap/domain/records.js:27, :72 and :196).
+    pub fn new(ord: Option<&'a FracKey>, born: &'a RecordStamp, id: &'a I) -> AuthoredOrder<'a, I> {
+        AuthoredOrder {
+            ord: ord.map_or("", FracKey::as_str),
+            born,
+            id,
+        }
     }
 }
 
@@ -365,7 +380,7 @@ pub struct Step {
     id: StepId,
     present: bool,
     born: RecordStamp,
-    ord: FracKey,
+    ord: Option<FracKey>,
     label: String,
     icon: String,
     color: Option<Hue>,
@@ -376,12 +391,12 @@ pub struct Step {
 }
 
 impl Step {
-    pub fn new(id: StepId, born: RecordStamp, ord: FracKey) -> Step {
+    pub fn new(id: StepId, born: RecordStamp) -> Step {
         Step {
             id,
             present: true,
             born,
-            ord,
+            ord: None,
             label: String::new(),
             icon: String::new(),
             color: None,
@@ -419,7 +434,10 @@ impl Step {
     }
 
     pub fn with_ord(self, ord: FracKey) -> Step {
-        Step { ord, ..self }
+        Step {
+            ord: Some(ord),
+            ..self
+        }
     }
 
     pub fn with_status(self, status: Option<MarkStatus>) -> Step {
@@ -439,15 +457,15 @@ impl Step {
     }
 
     pub fn authored_order(&self) -> AuthoredOrder<'_, StepId> {
-        AuthoredOrder::new(&self.ord, &self.born, &self.id)
+        AuthoredOrder::new(self.ord.as_ref(), &self.born, &self.id)
     }
 
     pub fn born(&self) -> &RecordStamp {
         &self.born
     }
 
-    pub fn ord(&self) -> &FracKey {
-        &self.ord
+    pub fn ord(&self) -> Option<&FracKey> {
+        self.ord.as_ref()
     }
 
     pub fn label(&self) -> &str {
@@ -462,8 +480,8 @@ impl Step {
         self.color.unwrap_or(Hue::UNNAMED)
     }
 
-    pub fn color_written(&self) -> bool {
-        self.color.is_some()
+    pub fn written_color(&self) -> Option<Hue> {
+        self.color
     }
 
     pub fn status(&self) -> Option<MarkStatus> {
@@ -540,24 +558,24 @@ impl Edge {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Kind {
     id: KindId,
     present: bool,
     born: RecordStamp,
-    ord: FracKey,
+    ord: Option<FracKey>,
     hue: Hue,
     label: String,
     description: String,
 }
 
 impl Kind {
-    pub fn new(id: KindId, born: RecordStamp, ord: FracKey) -> Kind {
+    pub fn new(id: KindId, born: RecordStamp) -> Kind {
         Kind {
             id,
             present: true,
             born,
-            ord,
+            ord: None,
             hue: Hue::Terracotta,
             label: String::new(),
             description: String::new(),
@@ -569,7 +587,10 @@ impl Kind {
     }
 
     pub fn with_ord(self, ord: FracKey) -> Kind {
-        Kind { ord, ..self }
+        Kind {
+            ord: Some(ord),
+            ..self
+        }
     }
 
     pub fn with_hue(self, hue: Hue) -> Kind {
@@ -592,15 +613,15 @@ impl Kind {
     }
 
     pub fn authored_order(&self) -> AuthoredOrder<'_, KindId> {
-        AuthoredOrder::new(&self.ord, &self.born, &self.id)
+        AuthoredOrder::new(self.ord.as_ref(), &self.born, &self.id)
     }
 
     pub fn born(&self) -> &RecordStamp {
         &self.born
     }
 
-    pub fn ord(&self) -> &FracKey {
-        &self.ord
+    pub fn ord(&self) -> Option<&FracKey> {
+        self.ord.as_ref()
     }
 
     pub fn hue(&self) -> Hue {
@@ -742,6 +763,163 @@ impl Pointer {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subtask {
+    id: SubtaskId,
+    present: bool,
+    step: StepId,
+    label: String,
+    done: bool,
+    ord: Option<FracKey>,
+}
+
+impl Subtask {
+    pub fn new(id: SubtaskId, step: StepId) -> Subtask {
+        Subtask {
+            id,
+            present: true,
+            step,
+            label: String::new(),
+            done: false,
+            ord: None,
+        }
+    }
+
+    pub fn with_present(self, present: bool) -> Subtask {
+        Subtask { present, ..self }
+    }
+
+    pub fn with_label(self, label: String) -> Subtask {
+        Subtask { label, ..self }
+    }
+
+    pub fn with_done(self, done: bool) -> Subtask {
+        Subtask { done, ..self }
+    }
+
+    pub fn with_ord(self, ord: FracKey) -> Subtask {
+        Subtask {
+            ord: Some(ord),
+            ..self
+        }
+    }
+
+    pub fn id(&self) -> &SubtaskId {
+        &self.id
+    }
+
+    pub fn step(&self) -> &StepId {
+        &self.step
+    }
+
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    pub fn done(&self) -> bool {
+        self.done
+    }
+
+    pub fn ord(&self) -> Option<&FracKey> {
+        self.ord.as_ref()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepLink {
+    id: StepLinkId,
+    present: bool,
+    step: StepId,
+    url: Option<String>,
+    title: String,
+    ord: Option<FracKey>,
+}
+
+impl StepLink {
+    pub fn new(id: StepLinkId, step: StepId) -> StepLink {
+        StepLink {
+            id,
+            present: true,
+            step,
+            url: None,
+            title: String::new(),
+            ord: None,
+        }
+    }
+
+    pub fn with_present(self, present: bool) -> StepLink {
+        StepLink { present, ..self }
+    }
+
+    pub fn with_url(self, url: Option<String>) -> StepLink {
+        StepLink { url, ..self }
+    }
+
+    pub fn with_title(self, title: String) -> StepLink {
+        StepLink { title, ..self }
+    }
+
+    pub fn with_ord(self, ord: FracKey) -> StepLink {
+        StepLink {
+            ord: Some(ord),
+            ..self
+        }
+    }
+
+    pub fn id(&self) -> &StepLinkId {
+        &self.id
+    }
+
+    pub fn step(&self) -> &StepId {
+        &self.step
+    }
+
+    pub fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn ord(&self) -> Option<&FracKey> {
+        self.ord.as_ref()
+    }
+}
+
+// A step's note: merged text, keyed by the step it annotates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepNote {
+    step: StepId,
+    text: String,
+}
+
+impl StepNote {
+    pub fn new(step: StepId, text: String) -> StepNote {
+        StepNote { step, text }
+    }
+
+    pub fn step(&self) -> &StepId {
+        &self.step
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+impl Life for Subtask {
+    fn present(&self) -> bool {
+        self.present
+    }
+}
+
+impl Life for StepLink {
+    fn present(&self) -> bool {
+        self.present
+    }
+}
+
 impl Life for Tree {
     fn present(&self) -> bool {
         self.present
@@ -769,5 +947,41 @@ impl Life for Kind {
 impl Life for Pointer {
     fn present(&self) -> bool {
         self.present
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::time::Stamp;
+
+    use super::*;
+
+    #[test]
+    fn a_step_with_no_order_key_sorts_first_and_ties_fall_to_birth_then_id() {
+        let step = |id: &str, born: u64| {
+            let born = RecordStamp::Minted(Stamp::new(born, 0, "r_aaaaaaaaaaaa"));
+            Step::new(StepId::new(id).unwrap(), born)
+        };
+        let mut steps = [
+            step("Big task", 1000).with_ord(FracKey::new("a0")),
+            step("Late task", 2000),
+            step("Early task", 1000),
+            step("Same time", 1000),
+            step("Empty key", 3000).with_ord(FracKey::new("")),
+        ];
+
+        steps.sort_by(|first, second| first.authored_order().cmp(&second.authored_order()));
+
+        let ids: Vec<&str> = steps.iter().map(|step| step.id().as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "Early task",
+                "Same time",
+                "Late task",
+                "Empty key",
+                "Big task"
+            ]
+        );
     }
 }

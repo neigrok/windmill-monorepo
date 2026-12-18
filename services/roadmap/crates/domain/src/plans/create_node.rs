@@ -133,11 +133,8 @@ impl NewNode {
             Some(held) => held.clone(),
             None => {
                 registers.push(StepRegister::Ord);
-                Step::new(
-                    step,
-                    RecordStamp::Unstamped,
-                    FracKey::after(roadmap.last_step_ord()),
-                )
+                Step::new(step, RecordStamp::Unstamped)
+                    .with_ord(FracKey::after(roadmap.last_step_ord()))
             }
         };
 
@@ -288,27 +285,17 @@ mod tests {
     fn account(kind_hue: Hue) -> Account {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let steps = vec![
-            Step::new(step("big-task"), RecordStamp::Unstamped, FracKey::new("a0")),
-            Step::new(
-                step("small-task"),
-                RecordStamp::Unstamped,
-                FracKey::new("az"),
-            ),
-            Step::new(
-                step("gone-task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a5"),
-            )
-            .with_label("Gone".to_owned())
-            .with_present(false),
+            Step::new(step("big-task"), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
+            Step::new(step("small-task"), RecordStamp::Unstamped).with_ord(FracKey::new("az")),
+            Step::new(step("gone-task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a5"))
+                .with_label("Gone".to_owned())
+                .with_present(false),
         ];
         let kinds = vec![
-            Kind::new(
-                KindId::new("build").unwrap(),
-                RecordStamp::Unstamped,
-                FracKey::new("a0"),
-            )
-            .with_hue(kind_hue),
+            Kind::new(KindId::new("build").unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
+                .with_hue(kind_hue),
         ];
         let opened = TreeId::new("t_0000000000000002").unwrap();
         let pointers = vec![Pointer::new(
@@ -352,7 +339,7 @@ mod tests {
                 (
                     step.id().as_str(),
                     registers,
-                    step.ord().as_str(),
+                    step.ord().unwrap().as_str(),
                     step.label(),
                     step.color(),
                 )
@@ -418,7 +405,7 @@ mod tests {
                 (
                     step.id().as_str(),
                     registers,
-                    step.ord().as_str(),
+                    step.ord().unwrap().as_str(),
                     step.present(),
                 )
             })
@@ -458,7 +445,7 @@ mod tests {
         let steps: Vec<Step> = (0..Roadmap::MAX_STEPS)
             .map(|index| {
                 let id = step(&format!("task-{index:05}"));
-                Step::new(id, RecordStamp::Unstamped, FracKey::new("a0"))
+                Step::new(id, RecordStamp::Unstamped).with_ord(FracKey::new("a0"))
             })
             .collect();
         let meta = Some(Meta::new("Original".to_owned()));
@@ -494,12 +481,9 @@ mod tests {
         let planned = plan(account(Hue::Terracotta), &john_doe, tree, &node);
 
         let olive_legend = vec![
-            Kind::new(
-                KindId::new("build").unwrap(),
-                RecordStamp::Unstamped,
-                FracKey::new("a0"),
-            )
-            .with_hue(Hue::Olive),
+            Kind::new(KindId::new("build").unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
+                .with_hue(Hue::Olive),
         ];
         assert_eq!(
             refused,

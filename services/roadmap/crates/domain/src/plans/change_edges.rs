@@ -197,7 +197,7 @@ mod tests {
 
     fn tasks() -> Vec<Step> {
         ["Big task", "Small task", "Last task"]
-            .map(|id| Step::new(step(id), RecordStamp::Unstamped, FracKey::new(id)))
+            .map(|id| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new(id)))
             .to_vec()
     }
 
@@ -305,7 +305,7 @@ mod tests {
         let ids: Vec<StepId> = (0..201).map(|index| step(&format!("Task {index:03}"))).collect();
         let steps: Vec<Step> = ids
             .iter()
-            .map(|id| Step::new(id.clone(), RecordStamp::Unstamped, FracKey::new("a0")))
+            .map(|id| Step::new(id.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0")))
             .collect();
         let pairs: Vec<EdgeKey> = ids
             .iter()
