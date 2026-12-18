@@ -71,43 +71,17 @@ impl PublicLayer {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::io;
     use std::net::{IpAddr, Ipv4Addr};
-    use std::sync::Mutex;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderMap, HeaderName, StatusCode};
     use axum::routing::{any, get};
     use tower::ServiceExt;
-    use tracing_subscriber::fmt::MakeWriter;
     use tracing_subscriber::layer::SubscriberExt;
 
     use super::*;
     use crate::config::{AllowedOrigins, Variables};
-    use crate::telemetry::Telemetry;
-
-    #[derive(Clone)]
-    struct CapturedLines(Arc<Mutex<Vec<u8>>>);
-
-    impl io::Write for CapturedLines {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            let mut lines = self.0.lock().unwrap();
-            lines.extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl<'writer> MakeWriter<'writer> for CapturedLines {
-        type Writer = Self;
-
-        fn make_writer(&'writer self) -> Self::Writer {
-            self.clone()
-        }
-    }
+    use crate::telemetry::{CapturedLines, Telemetry};
 
     #[tokio::test]
     async fn the_layers_lines_name_no_address_origin_or_credential() {
@@ -119,7 +93,7 @@ mod tests {
         let layer = PublicLayer::new(Cors::new(origins), RateLimit::new(), addresses);
         let service = layer.wrap(routes);
 
-        let captured = CapturedLines(Arc::new(Mutex::new(Vec::new())));
+        let captured = CapturedLines::new();
         let subscriber =
             tracing_subscriber::registry().with(Telemetry::json_lines(captured.clone()));
         let _lines = tracing::subscriber::set_default(subscriber);
@@ -141,7 +115,7 @@ mod tests {
             to_bytes(response.into_body(), 1_024).await.unwrap();
         }
 
-        let lines = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        let lines = captured.text();
         let named: Vec<&str> = ["john-doe", "John Doe", "192.0.2.77", "10.0.0.9"]
             .into_iter()
             .filter(|identifying| lines.contains(identifying))

@@ -206,11 +206,13 @@ after the engine's own), one repository per table, each on its own table alone: 
 `PgListings` (the gallery's page in `Listing::rank` order) and `PgRefreshes`, whose every write draws a version
 from one sequence, a stale row keeping the version it turned stale at (`stale_since`) for the claim's order.
 `PgBatchWriter` writes a `Batch` or saves a `VersionedBatch` through them, every refresh row of one transaction,
-saved or marked, in tree order, so two transactions never wait on each other's refresh rows in a circle. `PgHandle`
+saved, marked or purged, in tree order, so two transactions never wait on each other's refresh rows in a circle. `PgHandle`
 is what they run on: the engine's `PgProductStorage`, a `PgRead` snapshot or a connection. A repository given no
 keys runs no statement. `tests/postgres` pins the gallery's order and the projection moving and rolling back with
 its admission, a refused one included: a gesture's row folding to the later seq, and a fork's birth and death
-through the server's door and a replica.
+through the server's door and a replica. It pins the tree order too: a save, a write and a purge, each held between
+its two refresh rows by a third session's row lock while a writer of the same rows comes second, finish first, and
+the second waits for them, with no deadlock.
 
 ### `actions`
 
@@ -275,9 +277,12 @@ reads one concern; the composition root hands each part only its piece of the co
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
   crates, errors to Sentry where a DSN is set, and a panic one `ERROR` line by its location alone, which is
   its one Sentry report.
-- **Listing worker** (`listing_worker.rs`): `ListingWorker` claims and refreshes listings one after another while
-  the service serves, and rests while none is stale. A pass that fails or panics is logged and the worker goes on
-  until the service stops it.
+- **Listing worker** (`listing_worker.rs`): `ListingWorker` runs its `ListingPass` one after another while the
+  service serves, and rests while no listing is stale, for the rest it is given (`Service::LISTING_REST`). A pass
+  that fails or panics is logged, and the worker rests and goes on. A stop lets the pass under way finish, then ends
+  the worker before another rest or pass, and ends a rest at once. `PgListingPass` is the pass `Service::start`
+  gives it: the longest stale listing claimed at its `Clock`'s now, then refreshed. Unit tests run the worker on a
+  scripted pass under tokio's paused clock.
 - **Errors** (`errors.rs`): `ConfigError`, `StartError`, `RunError`, `ServiceError`, `PlatformError` (mapped to
   the port's `CredentialsFault` once) and `Refusal`, what the layer answers itself.
 

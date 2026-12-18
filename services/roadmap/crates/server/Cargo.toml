@@ -41,6 +41,7 @@ url = "2.5"
 [dev-dependencies]
 sync_memory = { path = "../../../../packages/sync/crates/memory" }
 
+tokio = { version = "1.54.1", features = ["test-util"] }
 tower = { version = "0.5.3", features = ["util"] }
 
 [lints]
