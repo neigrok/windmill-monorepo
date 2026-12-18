@@ -184,6 +184,40 @@ impl RoadmapType {
     }
 }
 
+// The refs roadmap reads records by: each a ref the store finds its type's rows through, so no read walks a scope.
+#[derive(Clone, Copy, Debug)]
+pub enum RoadmapRef {
+    PointerOpens,
+    ThreadTree,
+    ProposalTree,
+    ProposalThread,
+}
+
+impl RoadmapRef {
+    pub const ALL: [RoadmapRef; 4] = [
+        RoadmapRef::PointerOpens,
+        RoadmapRef::ThreadTree,
+        RoadmapRef::ProposalTree,
+        RoadmapRef::ProposalThread,
+    ];
+
+    pub fn roadmap_type(self) -> RoadmapType {
+        match self {
+            RoadmapRef::PointerOpens => RoadmapType::Pointer,
+            RoadmapRef::ThreadTree => RoadmapType::CoachThread,
+            RoadmapRef::ProposalTree | RoadmapRef::ProposalThread => RoadmapType::CoachProposal,
+        }
+    }
+
+    pub fn field(self) -> &'static str {
+        match self {
+            RoadmapRef::PointerOpens => "opens",
+            RoadmapRef::ThreadTree | RoadmapRef::ProposalTree => "treeId",
+            RoadmapRef::ProposalThread => "threadId",
+        }
+    }
+}
+
 // What a record holds or a delta writes, read alike: a stored row's record, a replica's delta or the server's.
 pub trait Registers {
     fn value(&self, field: &FieldDecl) -> Option<&Json>;
@@ -349,6 +383,17 @@ impl RecordCodec {
             types.insert(roadmap_type, Arc::clone(decl));
         }
 
+        for by in RoadmapRef::ALL {
+            let type_name = by.roadmap_type().name();
+            let field = registry.type_decl(type_name).and_then(|decl| decl.field(by.field()));
+            if !field.is_some_and(FieldDecl::is_findable) {
+                return Err(BindError::UnfindableRef {
+                    type_name,
+                    field: by.field(),
+                });
+            }
+        }
+
         let Ok(product) = ProductName::new("roadmap") else {
             unreachable!("roadmap is a product name");
         };
@@ -371,6 +416,11 @@ impl RecordCodec {
             unreachable!("every field the codec names was resolved when it was built");
         };
         field
+    }
+
+    // A field roadmap reads its type's records by, which the store finds through its index.
+    pub fn ref_field(&self, by: RoadmapRef) -> &FieldDecl {
+        self.field(by.roadmap_type(), by.field())
     }
 
     pub fn roadmap_type(&self, type_decl: &TypeDecl) -> RoadmapType {
@@ -2404,6 +2454,26 @@ mod tests {
             refused(&with_field),
             Some(
                 r#"the registry's "stepNote" declares a field "mood", which roadmap does not decode"#
+                    .to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn the_codec_refuses_a_registry_whose_pointers_name_what_they_open_by_no_ref() {
+        let registry = String::from_utf8(RoadmapBinding::REGISTRY.to_vec()).unwrap();
+        let opens = r#""opens": { "kind": "lww", "writer": "client", "ref": "tree" }"#;
+        let unref =
+            r#""opens": { "kind": "lww", "writer": "client", "domain": { "type": "string" } }"#;
+        let registry = registry.replacen(opens, unref, 1);
+        let registry = Registry::load(&Json::parse(registry.as_bytes()).unwrap()).unwrap();
+
+        let refused = RecordCodec::new(&registry).err().map(|error| error.to_string());
+
+        assert_eq!(
+            refused,
+            Some(
+                r#"the registry's "pointer" field "opens" is not a ref on an lww, fww or const field other than the parent, which roadmap reads records by"#
                     .to_owned()
             )
         );

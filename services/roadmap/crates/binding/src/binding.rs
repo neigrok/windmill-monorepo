@@ -11,6 +11,7 @@ use sync_server::ports::product::{
 
 use crate::codec::RecordCodec;
 use crate::commands::dispatch::{RoadmapCommands, RoadmapInverses};
+use crate::conversations::EndedConversations;
 use crate::errors::{BindError, WireRefusals};
 use crate::reached::ReachedScopes;
 use crate::rules::RoadmapRules;
@@ -44,6 +45,7 @@ impl RoadmapBinding {
         let rules = RoadmapRules::new(
             Arc::clone(&codec),
             Arc::clone(&reached),
+            EndedConversations::new(Arc::clone(&codec)),
             Arc::clone(&refusals),
         );
         let commands = RoadmapCommands::new(

@@ -26,6 +26,10 @@ pub enum BindError {
         type_name: &'static str,
         field: Box<str>,
     },
+    UnfindableRef {
+        type_name: &'static str,
+        field: &'static str,
+    },
     Commands(BindingError),
     Code(ProductCodeError),
 }
@@ -52,6 +56,10 @@ impl fmt::Display for BindError {
             Self::UndecodedField { type_name, field } => write!(
                 formatter,
                 "the registry's {type_name:?} declares a field {field:?}, which roadmap does not decode"
+            ),
+            Self::UnfindableRef { type_name, field } => write!(
+                formatter,
+                "the registry's {type_name:?} field {field:?} is not a ref on an lww, fww or const field other than the parent, which roadmap reads records by"
             ),
             Self::Commands(error) => write!(formatter, "{error}"),
             Self::Code(error) => write!(formatter, "{error}"),
