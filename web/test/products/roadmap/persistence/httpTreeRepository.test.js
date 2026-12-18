@@ -218,10 +218,28 @@ test('a failed activity read reports and costs only the feed, even a 200 that is
   assert.deepEqual(refused, []);
 });
 
+test('loadProgress keeps the mark the server derives at the unset stamp on a step opening a completed roadmap, reporting nothing', async () => {
+  const answer = {
+    marks: [{ node: 'b', status: 'complete', at: '0:0:', markedAt: 1700000000000 }],
+    subtrees: [{ node: 'b', tree: 't_b', done: 3, total: 3 }],
+  };
+
+  const reported = await answering(() => ok(answer), async (repo) => {
+    assert.deepEqual(await repo.loadProgress(SEEDED), {
+      completed: new Set(['b']),
+      completedAt: { b: 1700000000000 },
+      server: true,
+      subtrees: new Map([['b', Opening.owned({ id: 't_b', done: 3, total: 3, state: 'complete' })]]),
+    });
+  });
+
+  assert.deepEqual(reported, []);
+});
+
 test('loadProgress keeps every valid mark around an invalid legacy row and reports only static failure metadata', async () => {
   await withFetch(() => ok({ marks: [
     { node: 'a', status: 'complete', at: '5:0:server', markedAt: 5 },
-    { node: 'private-invalid-node', status: 'complete', at: '0:0:' },
+    { node: 'private-invalid-node', status: 'complete', at: '0:1:' },
     { node: 'b', status: 'complete', at: '6:0:server', markedAt: 6 },
   ] }), async () => {
     const reports = [];

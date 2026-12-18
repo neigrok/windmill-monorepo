@@ -5,6 +5,8 @@
 // Two clocks: `at` is the stamp and decides what wins; `markedAt` is when the mark was recorded,
 // the server's instant, and the only one that may be shown to a person.
 
+import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
+
 // The stamps the old sync wrote and the owner's marks still arrive in: `<ms>:<counter>:<actor>`, a hybrid logical clock.
 export const UNSET = { ms: 0, counter: 0, actor: '' };
 
@@ -71,26 +73,9 @@ export class VersionVector {
 
 const STATUSES = new Set(['complete', 'none']);
 
-function newMark() {
-  return { status: 'none', at: { ...UNSET }, markedAt: null };
-}
-
-export function progressStamp(text) {
-  if (typeof text !== 'string' || !/^(0|[1-9]\d*):(0|[1-9]\d*):[\x20-\x7e]{1,64}$/.test(text)) return null;
-  const at = parseHlc(text);
-  if (!Number.isSafeInteger(at.ms) || at.counter >= 2 ** 32) return null;
-  return at;
-}
-
 export class ProgressLattice {
   constructor() {
     this.marks = new Map(); // nodeId -> { status, at, markedAt }
-  }
-
-  markRecord(nodeId) {
-    let record = this.marks.get(nodeId);
-    if (!record) { record = newMark(); this.marks.set(nodeId, record); }
-    return record;
   }
 
   // Invalid rows are reported and skipped; every valid row in the frame still joins.
@@ -104,29 +89,31 @@ export class ProgressLattice {
     for (const row of rows) {
       const identity = typeof row?.node === 'string' && row.node.length > 0;
       const status = row?.status === 'active' || row?.status === 'inProgress' || STATUSES.has(row?.status);
-      const at = progressStamp(row?.at);
-      if (!identity || !status || !at) {
+      const stamped = Stamp.isValid(row?.at);  // the shared stamp rule: `0:0:`, the stamp a mark the server derives carries, reads as unset
+      if (!identity || !status || !stamped) {
         onInvalidMark();
         continue;
       }
-      valid.push({ row, at });
+      valid.push({ row, at: Stamp.parse(row.at) });
     }
 
     const frontier = new VersionVector();
     for (const { row, at } of valid) {
       frontier.observe(at);
-      const record = this.markRecord(row.node);
-      const order = compareHlc(at, record.at);
+      const record = this.marks.get(row.node);
+      const order = record ? compareHlc(at, record.at) : 1; // a step not marked yet takes any mark, one at the unset stamp too
       if (order < 0) continue; // an older stamp changes nothing, its date included
       if (order === 0) {
         // Only the server puts a markedAt on the wire, so any that arrives is the receipt.
         if (Number.isFinite(row.markedAt)) record.markedAt = row.markedAt;
         continue;
       }
-      record.status = STATUSES.has(row.status) ? row.status : 'none';
-      record.at = at;
-      // A frame with no instant leaves the register undated rather than guessing one.
-      record.markedAt = Number.isFinite(row.markedAt) ? row.markedAt : null;
+      this.marks.set(row.node, {
+        status: STATUSES.has(row.status) ? row.status : 'none',
+        at,
+        // A frame with no instant leaves the register undated rather than guessing one.
+        markedAt: Number.isFinite(row.markedAt) ? row.markedAt : null,
+      });
     }
     return frontier;
   }

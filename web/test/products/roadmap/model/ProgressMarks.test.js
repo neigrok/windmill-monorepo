@@ -162,7 +162,19 @@ test('an Undo of Reset is a fresh mark: the step completes at the Undo’s time 
   assert.deepEqual([doneOrder(), lattice.overlay().completedAt.parts], [['parts', 'rig', 'course'], 500]);
 });
 
-for (const at of [undefined, null, '', 'not-a-stamp', '0:0:', 'NaN:0:r_a', '1:NaN:r_a', 42,
+test('a mark at the unset stamp, as the server derives one, joins without a report and advances no frontier', () => {
+  const lattice = new ProgressLattice();
+  const skipped = [];
+
+  const frontier = lattice.join(frame(row('opens', 'complete', '0:0:', 3000)), (...args) => skipped.push(args));
+
+  assert.deepEqual(lattice.toFrame(), { marks: [{ node: 'opens', status: 'complete', at: '0:0:', markedAt: 3000 }] });
+  assert.deepEqual(lattice.overlay(), { completed: new Set(['opens']), completedAt: { opens: 3000 } });
+  assert.deepEqual(frontier.toJSON(), {});
+  assert.deepEqual(skipped, []);
+});
+
+for (const at of [undefined, null, '', 'not-a-stamp', '0:1:', 'NaN:0:r_a', '1:NaN:r_a', 42,
   '01:0:r_a', '1:00:r_a', '-1:0:r_a', '1:-1:r_a', '1.5:0:r_a', '1:1.5:r_a',
   '9007199254740992:0:r_a', '1:4294967296:r_a', '1:0:', `1:0:${'a'.repeat(65)}`, '1:0:with\nline', '1:0:☀']) {
   test(`an invalid progress stamp ${JSON.stringify(at)} is skipped while valid marks still join`, () => {
