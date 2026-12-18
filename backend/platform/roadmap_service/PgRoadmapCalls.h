@@ -27,9 +27,11 @@ public:
   void oweErasure(pqxx::work& txn, const UserId& account);
   // One revocation owed in `txn` for each credential id, once however often it is owed.
   void oweRevokes(pqxx::work& txn, const std::vector<std::string>& credentialIds);
+  // The accounts whose erasure is owed, read in `txn`.
+  std::vector<UserId> erasuresOwed(pqxx::work& txn);
 
   std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) override;
-  std::int64_t otherKindsDue(std::int64_t nowMs) override;
+  std::vector<std::string> otherKindsDue(std::int64_t nowMs) override;
   std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) override;
   bool remove(const OwedRoadmapCall& call) override;
 

@@ -239,7 +239,8 @@ With a roadmap service configured, an account whose close turned final first owe
 here, its address and doors included, go only once the service answered `204`. A sign-in that meets that account
 meanwhile, by link, code, Apple or the link door, answers `503 { "code": "account-erasing" }` with `Retry-After: 1`
 before it spends the link, code or Apple ticket it came with, so the same request signs in once the erasure is done;
-Google's callback, whose code Google has spent already, bounces to `/#/?signin=account-erasing`. The call is made
+Google's callback, whose code Google has spent already, bounces to `/?signin=account-erasing`, which the web's sign-in
+door words; a callback refused otherwise bounces to `/?signin=google_failed`. The call is made
 within a second and retried from 1 s doubling to 5 min.
 
 Rows that a foreign key to `users` does not cascade from are named in

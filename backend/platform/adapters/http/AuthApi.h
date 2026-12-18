@@ -17,6 +17,11 @@ namespace wm {
 
 using HttpCallback = std::function<void(const drogon::HttpResponsePtr&)>;
 
+// A sign-in that met an account whose erasure the roadmap service has yet to make (AuthService::AccountErasing): 503
+// `account-erasing` with Retry-After 1 s. Nothing it came with was spent, so the same request signs in once the service
+// has answered.
+drogon::HttpResponsePtr accountErasing();
+
 // The REST surface for auth. The app door asks the same mint for a 6-digit code (`door: "app"` on
 // /magic-link) and types it back at /verify-code. Google and Apple are further doors onto the same
 // `wm_session`; Apple accepts an authorization code, or a verified identity token through its gated native door.

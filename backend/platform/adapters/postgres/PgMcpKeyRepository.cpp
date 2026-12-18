@@ -4,6 +4,9 @@
 
 #include <pqxx/pqxx>
 
+#include <string>
+#include <vector>
+
 namespace wm {
 
 PgMcpKeyRepository::PgMcpKeyRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<RoadmapOwing> owing)
@@ -56,7 +59,7 @@ bool PgMcpKeyRepository::revoke(const UserId& user, const std::string& id) {
       id, user.str());
   if (rows.empty()) return false;
 
-  owing_->endCredentials(txn, RoadmapOwing::Credential::mcpKey, rows);
+  endKeys(txn, rows);
   txn.commit();
   return true;
 }
@@ -64,8 +67,29 @@ bool PgMcpKeyRepository::revoke(const UserId& user, const std::string& id) {
 std::size_t PgMcpKeyRepository::revokeAll(pqxx::work& txn, const UserId& user) {
   const pqxx::result rows = txn.exec_params(
       "SELECT id::text FROM mcp_keys WHERE user_id = $1::uuid AND revoked_ms IS NULL ORDER BY id FOR UPDATE", user.str());
-  owing_->endCredentials(txn, RoadmapOwing::Credential::mcpKey, rows);
+  endKeys(txn, rows);
   return rows.size();
+}
+
+void PgMcpKeyRepository::dropRevoked(pqxx::work& txn, const std::string& id) {
+  txn.exec_params("DELETE FROM mcp_keys WHERE id = $1::uuid AND revoked_ms IS NOT NULL", id);
+}
+
+void PgMcpKeyRepository::endKeys(pqxx::work& txn, const pqxx::result& selected) {
+  std::vector<std::string> ids;
+  for (const auto& row : selected) ids.push_back(row["id"].as<std::string>());
+
+  switch (owing_->credentialsEnded(txn, ids)) {
+    case RoadmapOwing::Ending::now:
+      for (const std::string& id : ids) txn.exec_params("DELETE FROM mcp_keys WHERE id = $1::uuid", id);
+      return;
+    case RoadmapOwing::Ending::marked:
+      for (const std::string& id : ids)
+        txn.exec_params("UPDATE mcp_keys SET revoked_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint "
+                        "WHERE id = $1::uuid",
+                        id);
+      return;
+  }
 }
 
 std::optional<ActiveKey> PgMcpKeyRepository::findActiveKey(const std::string& tokenDigest, long long nowMs) {

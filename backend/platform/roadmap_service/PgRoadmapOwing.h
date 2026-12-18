@@ -1,30 +1,28 @@
 #pragma once
 
-#include "platform/adapters/postgres/PgPool.h"
 #include "platform/adapters/postgres/RoadmapOwing.h"
 #include "platform/roadmap_service/PgRoadmapCalls.h"
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace wm::roadmap_service {
 
-// What the platform owes the roadmap service once one is configured (roadmap-service.md §8.2, §8.5). An ended session,
-// MCP key or OAuth grant is marked unusable in its caller's transaction, which owes the service its revocation, and its
-// row goes once the service acknowledged it: from the mark on every reader takes it for gone and no refresh revives it.
-// A grant's tokens stay with the marked grant, refused by it, and go with it. An account's name and its erasure are owed
-// the same way; the calls themselves are PgRoadmapCalls' to write.
+// What the platform owes the roadmap service once one is configured (roadmap-service.md §8.2, §8.5), each owed through
+// PgRoadmapCalls in the change's own transaction. An ended session, MCP key or OAuth grant is owed its revocation and
+// stays marked unusable, its row going once the service acknowledged it; an account's name and its erasure are owed
+// the same way.
 class PgRoadmapOwing final : public RoadmapOwing {
 public:
-  PgRoadmapOwing(std::shared_ptr<PgPool> pool, std::shared_ptr<PgRoadmapCalls> calls);
+  explicit PgRoadmapOwing(std::shared_ptr<PgRoadmapCalls> calls);
 
-  void endCredentials(pqxx::work& txn, Credential kind, const pqxx::result& selected) override;
+  Ending credentialsEnded(pqxx::work& txn, const std::vector<std::string>& ids) override;
   void accountNamed(pqxx::work& txn, const UserId& account, const std::string& name) override;
   Erasure accountEnded(pqxx::work& txn, const UserId& account) override;
-  void credentialRevoked(const std::string& id) override;
+  std::vector<UserId> erasuresOwed(pqxx::work& txn) override;
 
 private:
-  std::shared_ptr<PgPool> pool_;
   std::shared_ptr<PgRoadmapCalls> calls_;
 };
 

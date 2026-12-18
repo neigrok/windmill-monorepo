@@ -18,9 +18,17 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace wm::fake {
+
+// What a sign-in came to where the account it met waits on no erasure, as a test's sign-ins meet none; a variant holding
+// AuthService::AccountErasing throws, failing the case.
+template <class Result, class Erasing>
+Result completed(std::variant<Result, Erasing> cameTo) {
+  return std::get<Result>(std::move(cameTo));
+}
 
 // Starts at a fixed, comfortably-past-epoch instant so the 90-day window arithmetic never underflows.
 struct FakeClock : Clock {
@@ -177,6 +185,7 @@ struct FakeAuthRepository : AuthRepository {
   std::vector<std::string> erased;                  // ids, in the order eraseAccount took them
   bool refuseTakeOver = false;
   bool refuseFold = false;
+  bool foldedFirst = false;
   bool erasureOwed = false;
   int nextUserId = 0;
   int nextSessionId = 0;
@@ -382,12 +391,14 @@ struct FakeAuthRepository : AuthRepository {
       if (stored.identity.subject == ticket->identity.subject) spentAppleTickets.insert(key);
     return {AppleTicketOutcome::completed, user, created};
   }
-  // `refuseFold` plays data written to `from` after the service asked its footprint.
-  std::optional<std::vector<std::string>> foldAccount(const UserId& from, const UserId& to) override {
-    if (refuseFold) return std::nullopt;
+  // `refuseFold` plays data written to `from` after the service asked its footprint; `foldedFirst`, a link of `from`
+  // from another tab folding it after this one's session was read.
+  FoldOutcome foldAccount(const UserId& from, const UserId& to) override {
+    if (refuseFold) return FoldRefused{};
+    if (foldedFirst || !usersById.count(from.str())) return FoldedAccountGone{};
     for (auto& [key, owner] : identities)
       if (owner == from) owner = to;
-    return deleteUser(from);
+    return Folded{deleteUser(from)};
   }
 
   void insertLink(const std::string& digest, const std::string& codeDigest, const Email& email,

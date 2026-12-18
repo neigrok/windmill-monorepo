@@ -17,6 +17,7 @@
 #include <thread>
 
 using namespace wm;
+using wm::fake::completed;
 
 namespace {
 struct ClosureDatabase {
@@ -405,7 +406,7 @@ struct AccountDoors {
   AuthService::SignedIn signIn() {
     auth.requestLink("closure-pg@example.com", "", std::nullopt, "", [](AuthService::RequestResult) {});
     const std::string& url = email.sent.back().url;
-    return *auth.completeLink(url.substr(url.find("token=") + 6)).signedIn;
+    return *completed(auth.completeLink(url.substr(url.find("token=") + 6))).signedIn;
   }
 };
 }

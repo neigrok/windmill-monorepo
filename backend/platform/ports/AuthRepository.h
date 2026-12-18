@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace wm {
@@ -53,8 +54,7 @@ struct StoredAppleTicket {
   UnixMs expiresAt = 0;
 };
 
-// `accountErasing` is the service's own: the address's account waits on its erasure, and the ticket was left unspent.
-enum class AppleTicketOutcome { completed, expired, identityTaken, noAccount, codeRefused, accountErasing };
+enum class AppleTicketOutcome { completed, expired, identityTaken, noAccount, codeRefused };
 struct AppleTicketResult {
   AppleTicketOutcome outcome;
   std::optional<User> user;
@@ -137,11 +137,19 @@ struct AuthRepository : SessionReplicas {
   virtual AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") = 0;
+  // How a link's fold ended. Folded: the digests of the sessions the folded account held, which went with it. Refused: it
+  // holds data by then, or nothing can prove it empty. Gone: a concurrent link folded it first. Nothing changed but by
+  // Folded.
+  struct Folded {
+    std::vector<std::string> revokedSessions;
+  };
+  struct FoldRefused {};
+  struct FoldedAccountGone {};
+  using FoldOutcome = std::variant<Folded, FoldRefused, FoldedAccountGone>;
   // The link's fold, in one transaction that holds both accounts: `from` is found holding nothing under its lock, every
-  // door of it opens `to` afterwards, its credentials end, its end is told the roadmap service, and its row goes. The
-  // digests of the sessions `from` held, which went with it; nullopt, with nothing changed, where `from` holds data by
-  // then. Either account gone by then throws.
-  virtual std::optional<std::vector<std::string>> foldAccount(const UserId& from, const UserId& to) = 0;
+  // door of it opens `to` afterwards, its credentials end, its end is told the roadmap service, and its row goes. `to`
+  // gone by then throws.
+  virtual FoldOutcome foldAccount(const UserId& from, const UserId& to) = 0;
 
   // One row carries both credentials: the link digest (the key) and its 6-digit code twin's.
   // Either burns the row through the same consumed_ms flip.

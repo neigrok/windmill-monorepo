@@ -277,7 +277,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   std::shared_ptr<RoadmapOwing> owing = std::make_shared<OwingNothing>();
   if (roadmapDoors) {
     roadmapCalls = std::make_shared<roadmap_service::PgRoadmapCalls>(pool);
-    owing = std::make_shared<roadmap_service::PgRoadmapOwing>(pool, roadmapCalls);
+    owing = std::make_shared<roadmap_service::PgRoadmapOwing>(roadmapCalls);
   }
 
   // Built before PgAuthRepository, which revokes an account's tools and keys through them when it closes.

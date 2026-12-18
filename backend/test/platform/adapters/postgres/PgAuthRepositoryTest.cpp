@@ -65,6 +65,7 @@ TEST(pg_auth_bulk_revocations_answer_every_digest_they_dropped_and_only_the_acco
   CHECK(repo.findSession("pgtest-eve-1").has_value());
 }
 
+// Folded again, as a second link of the same caller from another tab reaches it, the account is gone: nothing changes.
 TEST(pg_auth_folding_an_account_moves_its_doors_and_answers_every_session_its_row_took_with_it) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   reset();
@@ -74,10 +75,13 @@ TEST(pg_auth_folding_an_account_moves_its_doors_and_answers_every_session_its_ro
   repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", 1);
   repo.bindIdentity(Provider::google, "pgtest-fold-door", UserId{kFold}, "fold-pgtest@example.com");
 
-  const auto folded = repo.foldAccount(UserId{kFold}, UserId{kEve});
+  const AuthRepository::FoldOutcome folded = repo.foldAccount(UserId{kFold}, UserId{kEve});
+  const AuthRepository::FoldOutcome again = repo.foldAccount(UserId{kFold}, UserId{kEve});
 
-  REQUIRE(folded.has_value());
-  CHECK_EQ(sorted(*folded), (std::vector<std::string>{"pgtest-fold-1", "pgtest-fold-2"}));
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(folded));
+  CHECK_EQ(sorted(std::get<AuthRepository::Folded>(folded).revokedSessions),
+           (std::vector<std::string>{"pgtest-fold-1", "pgtest-fold-2"}));
+  CHECK(std::holds_alternative<AuthRepository::FoldedAccountGone>(again));
   CHECK_FALSE(repo.findUserById(UserId{kFold}).has_value());
   CHECK_FALSE(repo.findSession("pgtest-fold-1").has_value());
   CHECK(repo.findSession("pgtest-eve-1").has_value());

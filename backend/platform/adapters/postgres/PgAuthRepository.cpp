@@ -1,5 +1,6 @@
 #include "platform/adapters/postgres/PgAuthRepository.h"
 
+#include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/application/WriteObservation.h"
 
@@ -122,7 +123,20 @@ RevokedCredentials PgAuthRepository::revokeCredentials(pqxx::work& txn, const Us
 }
 
 std::vector<std::string> PgAuthRepository::endSessions(pqxx::work& txn, const pqxx::result& selected) {
-  owing_->endCredentials(txn, RoadmapOwing::Credential::session, selected);
+  std::vector<std::string> ids;
+  for (const auto& row : selected) ids.push_back(row["id"].template as<std::string>());
+
+  switch (owing_->credentialsEnded(txn, ids)) {
+    case RoadmapOwing::Ending::now:
+      for (const std::string& id : ids) txn.exec_params("DELETE FROM sessions WHERE id = $1::uuid", id);
+      break;
+    case RoadmapOwing::Ending::marked:
+      for (const std::string& id : ids)
+        txn.exec_params("UPDATE sessions SET revoked_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint "
+                        "WHERE id = $1::uuid",
+                        id);
+      break;
+  }
   return digestsOf(selected);
 }
 
@@ -206,18 +220,31 @@ bool PgAuthRepository::reviveUser(const UserId& userId, UnixMs now) {
 std::vector<UserId> PgAuthRepository::finalClosedAccounts(UnixMs now, int limit) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
+  // An account whose erasure is owed is the roadmap service's to answer: left out, so it never fills the limit.
+  Json::Value owed(Json::arrayValue);
+  for (const UserId& account : owing_->erasuresOwed(txn)) owed.append(account.str());
+
   const pqxx::result rows = txn.exec_params(
       "SELECT id::text FROM users WHERE deleted_at IS NOT NULL "
       "AND closes_at <= to_timestamp($1::double precision / 1000.0) "
-      "AND NOT EXISTS (SELECT 1 FROM owed_roadmap_calls o WHERE o.kind = 'erase-account' AND o.target = users.id::text) "
+      "AND id::text NOT IN (SELECT jsonb_array_elements_text($3::jsonb)) "
       "ORDER BY closes_at, id LIMIT $2",
-      static_cast<long long>(now), limit);
+      static_cast<long long>(now), limit, dump(owed));
   std::vector<UserId> accounts;
   for (const auto& row : rows) accounts.push_back(UserId{row[0].template as<std::string>()});
   return accounts;
 }
 
 bool PgAuthRepository::eraseAccount(const UserId& userId, UnixMs now) {
+  OwingNothing erasedHere;
+  return endFinalClose(userId, now, erasedHere) == AccountEnd::erased;
+}
+
+AuthRepository::AccountEnd PgAuthRepository::endAccount(const UserId& userId, UnixMs now) {
+  return endFinalClose(userId, now, *owing_);
+}
+
+AuthRepository::AccountEnd PgAuthRepository::endFinalClose(const UserId& userId, UnixMs now, RoadmapOwing& owing) {
   std::vector<std::vector<std::string>> erasedKeys(productErasures_.size());
   {
     PgLease conn{*pool_};
@@ -232,8 +259,16 @@ bool PgAuthRepository::eraseAccount(const UserId& userId, UnixMs now) {
         "SELECT email::text FROM users WHERE id = $1::uuid AND deleted_at IS NOT NULL "
         "AND closes_at <= to_timestamp($2::double precision / 1000.0) FOR UPDATE",
         userId.str(), static_cast<long long>(now));
-    if (locked.empty()) return false;
+    if (locked.empty()) return AccountEnd::notFinal;
     const std::string email = locked[0][0].as<std::string>();
+
+    switch (owing.accountEnded(txn, userId)) {
+      case RoadmapOwing::Erasure::owed:
+        txn.commit();
+        return AccountEnd::owed;
+      case RoadmapOwing::Erasure::now:
+        break;
+    }
 
     // Every scope the erasure ends is locked before any of it goes, in a death's order: its product scopes and then its
     // trees in one ascending pass, then every overlay it ends, whoever's, in another. The second pass reads once the trees
@@ -270,33 +305,19 @@ bool PgAuthRepository::eraseAccount(const UserId& userId, UnixMs now) {
   }
   for (std::size_t product = 0; product < productErasures_.size(); ++product)
     if (productErasures_[product].committed) productErasures_[product].committed(erasedKeys[product]);
-  return true;
-}
-
-AuthRepository::AccountEnd PgAuthRepository::endAccount(const UserId& userId, UnixMs now) {
-  {
-    PgLease conn{*pool_};
-    pqxx::work txn{*conn};
-    const pqxx::result closed = txn.exec_params(
-        "SELECT 1 FROM users WHERE id = $1::uuid AND deleted_at IS NOT NULL "
-        "AND closes_at <= to_timestamp($2::double precision / 1000.0) FOR UPDATE",
-        userId.str(), static_cast<long long>(now));
-    if (closed.empty()) return AccountEnd::notFinal;
-
-    switch (owing_->accountEnded(txn, userId)) {
-      case RoadmapOwing::Erasure::owed:
-        txn.commit();
-        return AccountEnd::owed;
-      case RoadmapOwing::Erasure::now:
-        break;
-    }
-  }
-  return eraseAccount(userId, now) ? AccountEnd::erased : AccountEnd::notFinal;
+  return AccountEnd::erased;
 }
 
 void PgAuthRepository::accountErased(const UserId& account, UnixMs now) { eraseAccount(account, now); }
 
-void PgAuthRepository::credentialRevoked(const std::string& id) { owing_->credentialRevoked(id); }
+void PgAuthRepository::credentialRevoked(const std::string& id) {
+  PgLease conn{*pool_};
+  pqxx::work txn{*conn};
+  txn.exec_params("DELETE FROM sessions WHERE id = $1::uuid AND revoked_ms IS NOT NULL", id);
+  keys_->dropRevoked(txn, id);
+  oauth_->dropRevoked(txn, id);
+  txn.commit();
+}
 
 std::optional<UserId> PgAuthRepository::findIdentity(Provider provider, const std::string& subject) {
   PgLease conn{*pool_};
@@ -377,7 +398,7 @@ std::optional<std::vector<std::string>> PgAuthRepository::takeOverIdentity(
   if (!footprint_ || from == to) return std::nullopt;
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  if (!lockFold(txn, from, to) || footprint_->lockAndCheck(txn, from)) return std::nullopt;
+  if (lockFold(txn, from, to) || footprint_->lockAndCheck(txn, from)) return std::nullopt;
   const auto moved = txn.exec_params(
       "UPDATE user_identities SET user_id=$3::uuid, seal_key=coalesce($4,seal_key), "
       "refresh_token_sealed=coalesce($5,refresh_token_sealed) "
@@ -392,13 +413,14 @@ std::optional<std::vector<std::string>> PgAuthRepository::takeOverIdentity(
   return std::move(revoked.sessions);
 }
 
-std::optional<std::vector<std::string>> PgAuthRepository::foldAccount(const UserId& from, const UserId& to) {
-  if (!footprint_ || from == to) return std::nullopt;
+AuthRepository::FoldOutcome PgAuthRepository::foldAccount(const UserId& from, const UserId& to) {
+  if (!footprint_ || from == to) return FoldRefused{};
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  if (!lockFold(txn, from, to))
-    throw std::runtime_error("an account the link folds is gone: from=" + from.str() + " to=" + to.str());
-  if (footprint_->lockAndCheck(txn, from)) return std::nullopt;
+  const std::optional<UserId> gone = lockFold(txn, from, to);
+  if (gone == from) return FoldedAccountGone{};
+  if (gone) throw std::runtime_error("the account a link folds into is gone: " + gone->str());
+  if (footprint_->lockAndCheck(txn, from)) return FoldRefused{};
 
   // The destination may already hold a door for the same provider; the (provider, subject) pair is the key and only
   // the folded account's own doors move, so a collision is impossible.
@@ -407,18 +429,18 @@ std::optional<std::vector<std::string>> PgAuthRepository::foldAccount(const User
   owing_->accountEnded(txn, from);
   txn.exec_params("DELETE FROM users WHERE id = $1::uuid", from.str());
   txn.commit();
-  return std::move(revoked.sessions);
+  return Folded{std::move(revoked.sessions)};
 }
 
-bool PgAuthRepository::lockFold(pqxx::work& txn, const UserId& from, const UserId& to) {
+std::optional<UserId> PgAuthRepository::lockFold(pqxx::work& txn, const UserId& from, const UserId& to) {
   // Both accounts, in id order as every lock of two accounts is taken: the folded one against any change, the surviving
   // one only against a change of its own row, so its sign-ins and writes go on while the fold asks the footprint.
   std::vector<std::pair<UserId, std::string>> locks{{from, "FOR UPDATE"}, {to, "FOR NO KEY UPDATE"}};
   if (to.str() < from.str()) std::swap(locks[0], locks[1]);
 
   for (const auto& [account, mode] : locks)
-    if (txn.exec_params("SELECT 1 FROM users WHERE id = $1::uuid " + mode, account.str()).empty()) return false;
-  return true;
+    if (txn.exec_params("SELECT 1 FROM users WHERE id = $1::uuid " + mode, account.str()).empty()) return account;
+  return std::nullopt;
 }
 
 void PgAuthRepository::insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) {

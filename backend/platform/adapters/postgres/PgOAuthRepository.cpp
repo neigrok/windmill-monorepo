@@ -291,7 +291,7 @@ void PgOAuthRepository::revokeGrant(const UserId& user, const std::string& clien
     return;
   }
 
-  if (grants[0]["live"].as<bool>()) owing_->endCredentials(txn, RoadmapOwing::Credential::oauthGrant, grants);
+  if (grants[0]["live"].as<bool>()) endGrants(txn, grants);
   txn.commit();
 }
 
@@ -304,7 +304,37 @@ void PgOAuthRepository::revokeAllGrants(pqxx::work& txn, const UserId& user) {
   txn.exec_params("DELETE FROM oauth_tokens t WHERE t.user_id = $1::uuid AND NOT EXISTS (SELECT 1 FROM oauth_grants g "
                   "WHERE g.user_id = t.user_id AND g.client_id = t.client_id)",
                   user.str());
-  owing_->endCredentials(txn, RoadmapOwing::Credential::oauthGrant, grants);
+  endGrants(txn, grants);
+}
+
+void PgOAuthRepository::dropRevoked(pqxx::work& txn, const std::string& id) {
+  txn.exec_params("WITH dropped AS (DELETE FROM oauth_grants WHERE id = $1::uuid AND revoked_ms IS NOT NULL "
+                  "RETURNING user_id, client_id) "
+                  "DELETE FROM oauth_tokens t USING dropped WHERE t.user_id = dropped.user_id AND t.client_id = dropped.client_id",
+                  id);
+}
+
+void PgOAuthRepository::endGrants(pqxx::work& txn, const pqxx::result& selected) {
+  std::vector<std::string> ids;
+  for (const auto& row : selected) ids.push_back(row["id"].as<std::string>());
+
+  switch (owing_->credentialsEnded(txn, ids)) {
+    case RoadmapOwing::Ending::now:
+      for (const std::string& id : ids) {
+        txn.exec_params("DELETE FROM oauth_tokens t USING oauth_grants g WHERE g.id = $1::uuid "
+                        "AND t.user_id = g.user_id AND t.client_id = g.client_id",
+                        id);
+        txn.exec_params("DELETE FROM oauth_grants WHERE id = $1::uuid", id);
+      }
+      return;
+    case RoadmapOwing::Ending::marked:
+      // Its tokens stay, refused by the mark, and go with it.
+      for (const std::string& id : ids)
+        txn.exec_params("UPDATE oauth_grants SET revoked_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint "
+                        "WHERE id = $1::uuid",
+                        id);
+      return;
+  }
 }
 
 }

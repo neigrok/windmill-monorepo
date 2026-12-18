@@ -8,11 +8,25 @@ import { requestMagicLink } from './AuthClient.js';
 import { pageAiServices } from '../../platform/ai-services/aiServices.js';
 import { API_BASE } from '../apiBase.js';
 import { useAuth } from './AuthProvider.jsx';
+import { t } from '../i18n/entry/index.js';
 import { readNavigation, subscribeNavigation, replaceLocation } from '../navigation.js';
 import { track } from '../../telemetry/beacon.js';
 import { captureError } from '../../telemetry/sentry.js';
 
 const SIGN_IN_PARAM = 'signin';
+
+// The door's first words for a sign-in the server bounced back refused, by the `?signin` value it came with; any other
+// value opens the door as it always opens.
+function bouncedReason(value) {
+  switch (value) {
+    case 'account-erasing':
+      return { title: t('shell.signIn.erasingTitle'), line: t('shell.signIn.erasingLine') };
+    case 'google_failed':
+      return { title: t('shell.signIn.googleFailedTitle'), line: t('shell.signIn.googleFailedLine') };
+    default:
+      return null;
+  }
+}
 
 const DoorContext = createContext(null);
 
@@ -38,7 +52,7 @@ export function SignInDoorProvider({ aiServices = pageAiServices(API_BASE), chil
   const { status } = useAuth();
   const [request, setRequest] = useState(null); // null while shut; { resume, onSent, onDismissed, reason } while open
   const [hosts, setHosts] = useState([]);
-  const [urlAsked, setUrlAsked] = useState(false);
+  const [urlAsked, setUrlAsked] = useState(null); // null, or { reason } once `?signin` asked for the door
 
   const open = useCallback((options = {}) => {
     setRequest({ resume: options.resume ?? null, onSent: options.onSent ?? null, onDismissed: options.onDismissed ?? null,
@@ -54,9 +68,10 @@ export function SignInDoorProvider({ aiServices = pageAiServices(API_BASE), chil
     const claim = () => {
       const url = new URL(readNavigation().href);
       if (!url.searchParams.has(SIGN_IN_PARAM)) return;
+      const reason = bouncedReason(url.searchParams.get(SIGN_IN_PARAM));
       url.searchParams.delete(SIGN_IN_PARAM);
       replaceLocation(url.toString());
-      setUrlAsked(true);
+      setUrlAsked({ reason });
     };
     claim();
     return subscribeNavigation(claim);
@@ -64,8 +79,8 @@ export function SignInDoorProvider({ aiServices = pageAiServices(API_BASE), chil
 
   useEffect(() => {
     if (!urlAsked || status === 'loading') return;
-    setUrlAsked(false);
-    if (status !== 'signed-in') open();
+    setUrlAsked(null);
+    if (status !== 'signed-in') open({ reason: urlAsked.reason });
   }, [urlAsked, status, open]);
 
   useEffect(() => {

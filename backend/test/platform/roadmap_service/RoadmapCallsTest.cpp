@@ -5,7 +5,10 @@
 #include "test/PlayedDoor.h"
 #include "test/testing.h"
 
+#include <trantor/utils/Logger.h>
+
 #include <algorithm>
+#include <cstdio>
 #include <deque>
 #include <functional>
 #include <map>
@@ -40,6 +43,7 @@ struct FakeClock : Clock {
 // The owed calls in memory, each written only over the version it was read at, as Postgres writes them.
 struct FakeCalls : OwedRoadmapCalls {
   std::map<std::int64_t, OwedRoadmapCall> rows;
+  std::vector<std::string> otherKinds;
 
   std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) override {
     const std::vector<CallKind> kinds = kindsOf(lane);
@@ -50,7 +54,7 @@ struct FakeCalls : OwedRoadmapCalls {
         found.push_back(call);
     return found;
   }
-  std::int64_t otherKindsDue(std::int64_t) override { return 0; }
+  std::vector<std::string> otherKindsDue(std::int64_t) override { return otherKinds; }
   std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) override {
     const auto row = rows.find(call.id);
     if (row == rows.end() || row->second.version != call.version) return std::nullopt;
@@ -279,4 +283,50 @@ TEST(roadmap_call_a_call_another_backend_moved_meanwhile_is_neither_finished_nor
   CHECK_EQ(calls.rows.size(), std::size_t{1});
   CHECK_EQ(calls.rows.at(1).attempts, 0);
   CHECK_EQ(*calls.rows.at(1).nextAtMs, now + 30'000 + OwedRoadmapCall::kLeaseSlackMs);
+}
+
+namespace {
+// Every line logged while it lives, appended to `text`.
+struct Logged {
+  trantor::Logger::LogLevel level = trantor::Logger::logLevel();
+  explicit Logged(std::string& text) {
+    trantor::Logger::setLogLevel(trantor::Logger::kInfo);
+    trantor::Logger::setOutputFunction([&text](const char* message, std::uint64_t length) { text.append(message, length); },
+                                       [] {});
+  }
+  ~Logged() {
+    trantor::Logger::setOutputFunction([](const char* message, std::uint64_t length) { fwrite(message, 1, length, stdout); },
+                                       [] { fflush(stdout); });
+    trantor::Logger::setLogLevel(level);
+  }
+};
+}
+
+// A kind this image does not call is reported in the first pass that meets it, and never again by this process, however
+// often the sweep passes it by.
+TEST(roadmap_call_the_sweep_reports_each_kind_it_does_not_call_once) {
+  FakeClock clock;
+  FakeCalls calls;
+  calls.otherKinds = {"release-fence"};
+  FakeDoors doors;
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
+
+  std::string logged;
+  {
+    const Logged capture{logged};
+    sweep.pass(Lane::prompt);
+    sweep.pass(Lane::prompt);
+    calls.otherKinds = {"later-kind", "release-fence"};
+    sweep.pass(Lane::prompt);
+    sweep.pass(Lane::erasures);
+  }
+
+  std::vector<std::string> reported;
+  const std::string marker = "owed calls of kind ";
+  for (std::size_t at = logged.find(marker); at != std::string::npos; at = logged.find(marker, at + 1)) {
+    const std::size_t from = at + marker.size();
+    reported.push_back(logged.substr(from, logged.find(',', from) - from));
+  }
+  CHECK_EQ(reported, (std::vector<std::string>{"release-fence", "later-kind"}));
 }

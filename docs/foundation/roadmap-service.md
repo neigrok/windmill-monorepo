@@ -756,9 +756,10 @@ service's.
     fall between the fence and the link's commit, so a link owes `DELETE /internal/accounts/{id}/fence`, due after
     the link's own deadline, in a transaction committed before it asks. The link's commit replaces that owed release
     with the account's `DELETE` in its own transaction: an erasure owed beside a release reopens the race when the
-    release lands last. Every other end, a refusal, a fence that gave no answer, a failure, makes the release due at
-    once, and the device's next authentication resumes the push. A release that reaches the service after the erasure
-    is harmless.
+    release lands last. The link's commit deletes the owed release at the version it owed it at. If a sweep claimed it
+    since, the link rolls back and answers a retryable 503. Every other ending owes the release again, due at once, as
+    an upsert: a refusal, a fence that gave no answer, a failure. The device's next authentication resumes the push. A
+    release that reaches the service after the erasure is harmless.
   - Until the service has the fence door, the platform asks `GET …/footprint` under the locks, and a push admitted
     after that answer is the one window the fence closes. It lasts until the service erases the account or revokes
     its sessions, not until the link commits: the commit marks the sessions, but the service admits over their open

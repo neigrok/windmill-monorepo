@@ -6,6 +6,8 @@
 #include "platform/roadmap_service/RoadmapCalls.h"
 
 #include <atomic>
+#include <set>
+#include <string>
 
 namespace wm::roadmap_service {
 
@@ -15,7 +17,7 @@ namespace wm::roadmap_service {
 // first, and for each: claims it by a versioned write, calls its door, and finishes it with the version it claimed. An
 // answer that ends a call deletes it once its follow-up ran; one that leaves it owed moves it by the backoff; a 400 parks
 // it. A claim lost to another backend is skipped, a finish lost to one writes nothing. A call of a kind this backend does
-// not call is left for the backend that owes it, reported once a prompt pass. One line per attempt names its kind, the
+// not call is left for the backend that owes it, its kind reported once. One line per attempt names its kind, the
 // answer's word, the outcome and the attempt, never an id, a name or the secret.
 class RoadmapCallSweep {
 public:
@@ -44,6 +46,8 @@ private:
   RoadmapAcknowledgements& acknowledgements_;
   Clock& clock_;
   std::atomic<bool> stopping_{false};
+  // The kinds this backend does not call that it reported, each once: only the prompt lane reads and writes it.
+  std::set<std::string> reportedKinds_;
   // Last, so they destruct first — the rule Heartbeat asks of its callers.
   Heartbeat prompt_{"roadmap-calls"};
   Heartbeat erasures_{"roadmap-erasures"};

@@ -3,11 +3,67 @@
 #include "test/PgTestPool.h"
 #include "test/testing.h"
 
+#include <pqxx/pqxx>
+
+#include <chrono>
 #include <cstdlib>
+#include <future>
 #include <memory>
 #include <string>
+#include <thread>
 
 using namespace wm;
+
+namespace {
+
+std::int64_t wallMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+// No account of the consent cases below, so each begins and ends on none.
+void fresh() {
+  PgLease lease{*pgTestPool()};
+  pqxx::work txn{*lease};
+  txn.exec("DELETE FROM users WHERE email LIKE 'pg-oauth-consent-%'");
+  txn.commit();
+}
+
+std::string scalar(const std::string& statement) {
+  PgLease lease{*pgTestPool()};
+  pqxx::read_transaction txn{*lease};
+  const pqxx::result rows = txn.exec(statement);
+  return rows.empty() || rows[0][0].is_null() ? "" : rows[0][0].as<std::string>();
+}
+
+// Waits until a backend waits on a lock running a statement that starts with `prefix`.
+bool blockedOn(const std::string& prefix) {
+  for (int tries = 0; tries < 100; ++tries) {
+    const std::string waiting = scalar(
+        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '" + prefix + "%'");
+    if (waiting != "0") return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  return false;
+}
+
+// Another account's token holding the access digest a refresh's new pair takes, so the refresh stops at its INSERT
+// holding what it took before, until the holder lets go. It is Bo's, so it shares no lock of Ada's.
+struct HeldDigest {
+  pqxx::connection connection{std::getenv("DATABASE_URL")};
+  pqxx::work held{connection};
+  HeldDigest(const std::string& digest, const UserId& other) {
+    held.exec("INSERT INTO oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, expires_ms) "
+              "VALUES ($1, $2, 'pg-oauth-consent-holder', $3::uuid, 'r', 0)",
+              pqxx::params{digest, digest + "-held", other.str()});
+  }
+};
+
+StoredToken consent(const UserId& user, UnixMs now) {
+  return StoredToken{"pg-oauth-consent-client", user, "https://mcp.example.com/mcp", "", now + 60'000, 0};
+}
+
+}
 
 // An authorization code is bound to the session its consent was given through, read in the statement that spends it: it
 // exchanges, once, while that session is live, and a code whose session was signed out, expired, or was never named, as
@@ -61,4 +117,103 @@ TEST(pg_oauth_code_exchanges_only_while_the_session_it_was_issued_through_is_liv
   pqxx::work tx{*connection};
   tx.exec("DELETE FROM oauth_clients WHERE client_id='code-session-client'");
   tx.commit();
+}
+
+// With no roadmap service, a revocation that meets a refresh mid-way waits for it, then takes the pair it made: no pair
+// outlives its consent.
+TEST(pg_oauth_a_refresh_racing_a_grant_revocation_leaves_no_pair_that_serves) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  fresh();
+  auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
+  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  const UnixMs now = wallMs();
+  const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
+  const User bo = repo.createUser(Email{"pg-oauth-consent-bo@example.com"}, "Bo");
+  REQUIRE(oauth->insertToken("pg-oauth-consent-access-1", "pg-oauth-consent-refresh-1", consent(ada.id, now),
+                             now + 3'600'000, now));
+
+  HeldDigest holder{"pg-oauth-consent-access-2", bo.id};
+  const RefreshedPair pair{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", now + 60'000, now + 3'600'000};
+  auto refreshed = std::async(std::launch::async, [&] {
+    return oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-client", pair, now);
+  });
+  REQUIRE(blockedOn("INSERT INTO oauth_tokens"));
+  auto revoked = std::async(std::launch::async, [&] { oauth->revokeGrant(ada.id, "pg-oauth-consent-client"); });
+  revoked.wait_for(std::chrono::milliseconds(500));
+  holder.held.abort();
+  const RefreshRotation rotation = refreshed.get();
+  revoked.get();
+
+  CHECK(rotation.outcome == RefreshOutcome::rotated);
+  CHECK(!oauth->findAccessToken("pg-oauth-consent-access-2").has_value());
+  CHECK_EQ(scalar("SELECT count(*) FROM oauth_tokens WHERE user_id = '" + ada.id.str() + "'"), std::string("0"));
+  fresh();
+}
+
+// A refresh holds the account's row before its grant's, as a close does, so the two queue and neither fails.
+TEST(pg_oauth_a_refresh_and_an_account_close_on_one_account_never_deadlock) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  fresh();
+  auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
+  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  const UnixMs now = wallMs();
+  const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
+  const User bo = repo.createUser(Email{"pg-oauth-consent-bo@example.com"}, "Bo");
+  REQUIRE(oauth->insertToken("pg-oauth-consent-access-1", "pg-oauth-consent-refresh-1", consent(ada.id, now),
+                             now + 3'600'000, now));
+
+  HeldDigest holder{"pg-oauth-consent-access-2", bo.id};
+  const RefreshedPair pair{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", now + 60'000, now + 3'600'000};
+  auto refreshed = std::async(std::launch::async, [&] {
+    return oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-client", pair, now);
+  });
+  REQUIRE(blockedOn("INSERT INTO oauth_tokens"));
+  std::string closeFailure;
+  auto closed = std::async(std::launch::async, [&] {
+    try {
+      repo.closeAccount(ada.id, now, now + 86'400'000);
+    } catch (const std::exception& error) {
+      closeFailure = error.what();
+    }
+  });
+  closed.wait_for(std::chrono::milliseconds(500));
+  holder.held.abort();
+  std::string refreshFailure;
+  try {
+    refreshed.get();
+  } catch (const std::exception& error) {
+    refreshFailure = error.what();
+  }
+  closed.get();
+
+  CHECK_EQ(refreshFailure, std::string());
+  CHECK_EQ(closeFailure, std::string());
+  CHECK_EQ(scalar("SELECT count(*) FROM oauth_tokens WHERE user_id = '" + ada.id.str() + "'"), std::string("0"));
+  fresh();
+}
+
+// A refresh token presented by another client is spent all the same, so the rightful client's next presentation reads
+// as reuse, the theft signal that revokes the consent (OAuthService).
+TEST(pg_oauth_a_refresh_by_another_client_spends_the_token_so_the_rightful_clients_next_reads_as_reuse) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  fresh();
+  auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
+  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  const UnixMs now = wallMs();
+  const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
+  REQUIRE(oauth->insertToken("pg-oauth-consent-access-1", "pg-oauth-consent-refresh-1", consent(ada.id, now),
+                             now + 3'600'000, now));
+
+  const RefreshedPair stolen{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", now + 60'000, now + 3'600'000};
+  const RefreshRotation byAnother = oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-thief", stolen, now);
+  const RefreshedPair rightful{"pg-oauth-consent-access-3", "pg-oauth-consent-refresh-3", now + 60'000, now + 3'600'000};
+  const RefreshRotation byItsClient =
+      oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-client", rightful, now + 1'000);
+
+  CHECK(byAnother.outcome == RefreshOutcome::foreignClient);
+  CHECK(byItsClient.outcome == RefreshOutcome::reused);
+  CHECK_EQ(byItsClient.spentMs, now);
+  CHECK(!oauth->findAccessToken("pg-oauth-consent-access-2").has_value());
+  CHECK(!oauth->findAccessToken("pg-oauth-consent-access-3").has_value());
+  fresh();
 }

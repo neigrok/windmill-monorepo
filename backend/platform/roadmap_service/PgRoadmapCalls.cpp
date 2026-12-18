@@ -74,17 +74,28 @@ std::vector<OwedRoadmapCall> PgRoadmapCalls::due(Lane lane, std::int64_t nowMs, 
   return calls;
 }
 
-std::int64_t PgRoadmapCalls::otherKindsDue(std::int64_t nowMs) {
+std::vector<UserId> PgRoadmapCalls::erasuresOwed(pqxx::work& txn) {
+  const pqxx::result rows = txn.exec("SELECT target FROM owed_roadmap_calls WHERE kind = 'erase-account'");
+
+  std::vector<UserId> accounts;
+  for (const auto& row : rows) accounts.push_back(UserId{row["target"].as<std::string>()});
+  return accounts;
+}
+
+std::vector<std::string> PgRoadmapCalls::otherKindsDue(std::int64_t nowMs) {
   Json::Value kinds(Json::arrayValue);
   for (const Lane lane : {Lane::prompt, Lane::erasures})
     for (const CallKind kind : kindsOf(lane)) kinds.append(std::string(kindName(kind)));
 
   PgLease lease{*pool_};
   pqxx::read_transaction txn{*lease};
-  const pqxx::result rows = txn.exec("SELECT count(*) FROM owed_roadmap_calls WHERE next_at_ms <= $1 "
-                                     "AND kind NOT IN (SELECT jsonb_array_elements_text($2::jsonb))",
+  const pqxx::result rows = txn.exec("SELECT DISTINCT kind FROM owed_roadmap_calls WHERE next_at_ms <= $1 "
+                                     "AND kind NOT IN (SELECT jsonb_array_elements_text($2::jsonb)) ORDER BY kind",
                                      pqxx::params{nowMs, dump(kinds)});
-  return rows[0][0].as<std::int64_t>();
+
+  std::vector<std::string> others;
+  for (const auto& row : rows) others.push_back(row["kind"].as<std::string>());
+  return others;
 }
 
 std::optional<OwedRoadmapCall> PgRoadmapCalls::update(const OwedRoadmapCall& call) {

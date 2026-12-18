@@ -325,7 +325,7 @@ TEST(write_http_redirect_refusals_are_bounded_outcomes_without_urls_or_response_
   Json::Value body(Json::objectValue);
   body["redirect"] = "https://private.example/callback?error=access_denied&state=PRIVATE TOKEN";
   CHECK_EQ(writeHttpOutcome(jsonResponse(body), "platform.POST.v1.oauth.decision"), std::string("access_denied"));
-  CHECK_EQ(writeHttpOutcome(drogon::HttpResponse::newRedirectionResponse("https://app.example/#/?signin=google_failed"),
+  CHECK_EQ(writeHttpOutcome(drogon::HttpResponse::newRedirectionResponse("https://app.example/?signin=google_failed"),
                            "auth.google.callback"), std::string("google_failed"));
   CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "PRIVATE", "temporarily_unavailable"),
                            "platform.POST.oauth.register"), std::string("temporarily_unavailable"));

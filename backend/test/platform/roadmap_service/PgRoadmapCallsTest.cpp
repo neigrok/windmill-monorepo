@@ -8,16 +8,21 @@
 
 #include <pqxx/pqxx>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <functional>
 #include <future>
 #include <map>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 // The calls the platform owes the roadmap service under WM_PG_TEST (RUNNING.md §7): owed by the changes that owe them,
@@ -78,7 +83,7 @@ void fresh() {
 
 // The owing a configured roadmap service is given.
 std::shared_ptr<PgRoadmapOwing> owing() {
-  return std::make_shared<PgRoadmapOwing>(pgTestPool(), std::make_shared<PgRoadmapCalls>(pgTestPool()));
+  return std::make_shared<PgRoadmapOwing>(std::make_shared<PgRoadmapCalls>(pgTestPool()));
 }
 
 void owe(const std::function<void(PgRoadmapCalls&, pqxx::work&)>& calls) {
@@ -443,8 +448,9 @@ TEST(pg_roadmap_calls_the_email_links_fold_asks_the_services_footprint_under_the
   link.service->answer = [] { return false; };
   const auto folded = link.repo.foldAccount(link.dropped.id, link.kept.id);
 
-  CHECK(!refused.has_value());
-  CHECK_EQ(folded, (std::optional<std::vector<std::string>>{{"pg-roadmap-calls-dropped"}}));
+  CHECK(std::holds_alternative<AuthRepository::FoldRefused>(refused));
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(folded));
+  CHECK_EQ(std::get<AuthRepository::Folded>(folded).revokedSessions, (std::vector<std::string>{"pg-roadmap-calls-dropped"}));
   CHECK(!link.repo.findUserById(link.dropped.id).has_value());
   CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-roadmap-calls-door"), std::optional<UserId>{link.kept.id});
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}, {session, "session"}}),
@@ -489,12 +495,13 @@ TEST(pg_roadmap_calls_a_refresh_racing_a_grant_revocation_leaves_no_pair_that_se
   });
   REQUIRE(blockedOn("INSERT INTO oauth_tokens"));
   auto revoked = std::async(std::launch::async, [&] { oauth->revokeGrant(ada.id, "pg-roadmap-calls-client"); });
-  REQUIRE(blockedOn("SELECT id::text, revoked_ms"));
+  const bool revocationWaited = blockedOn("SELECT id::text, revoked_ms");
   held.abort();
   const RefreshRotation rotation = refreshed.get();
   revoked.get();
 
   const RefreshedPair later{"pg-roadmap-calls-access-3", "pg-roadmap-calls-refresh-3", now + 60'000, now + 3'600'000};
+  CHECK(revocationWaited);
   CHECK(rotation.outcome == RefreshOutcome::rotated);
   CHECK(!oauth->findAccessToken("pg-roadmap-calls-access-2").has_value());
   CHECK(oauth->refresh("pg-roadmap-calls-refresh-2", "pg-roadmap-calls-client", later, now + 1'000).outcome ==
@@ -636,7 +643,7 @@ TEST(pg_roadmap_calls_with_the_switch_off_every_deletion_path_deletes_at_once_an
 
   repo.closeAccount(accounts[1].id, now - 120'000, now - 60'000);
   CHECK(repo.endAccount(accounts[1].id, now) == AuthRepository::AccountEnd::erased);
-  REQUIRE(repo.foldAccount(accounts[2].id, accounts[5].id).has_value());
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(repo.foldAccount(accounts[2].id, accounts[5].id)));
   const ProviderIdentity door{Provider::apple, "pg-roadmap-calls-door", Email{"pg-roadmap-calls-door@example.com"},
                               "Sam", true, true};
   REQUIRE(repo.tryBindIdentity(door, accounts[3].id));
@@ -657,12 +664,31 @@ TEST(pg_roadmap_calls_with_the_switch_off_every_deletion_path_deletes_at_once_an
   fresh();
 }
 
+namespace {
+// The kind check this case lifts, put back however the case ends, so a database it ran on keeps it for every later run.
+struct KindCheckRestored {
+  ~KindCheckRestored() {
+    try {
+      owe([](PgRoadmapCalls&, pqxx::work& txn) {
+        txn.exec("DELETE FROM owed_roadmap_calls WHERE kind NOT IN ('put-account', 'erase-account', 'revoke-credential')");
+        txn.exec("ALTER TABLE owed_roadmap_calls DROP CONSTRAINT IF EXISTS owed_roadmap_calls_kind_check");
+        txn.exec("ALTER TABLE owed_roadmap_calls ADD CONSTRAINT owed_roadmap_calls_kind_check "
+                 "CHECK (kind IN ('put-account', 'erase-account', 'revoke-credential'))");
+      });
+    } catch (const std::exception& error) {
+      std::fprintf(stderr, "owed_roadmap_calls_kind_check not restored: %s\n", error.what());
+    }
+  }
+};
+}
+
 // A kind a later image owes, left by a rollback the deploy allows, is reported and left alone: every other call goes.
 TEST(pg_roadmap_calls_a_kind_this_image_does_not_call_holds_back_no_other_call) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
+  const KindCheckRestored restored;
   owe([](PgRoadmapCalls& calls, pqxx::work& txn) {
-    txn.exec("ALTER TABLE owed_roadmap_calls DROP CONSTRAINT owed_roadmap_calls_kind_check");
+    txn.exec("ALTER TABLE owed_roadmap_calls DROP CONSTRAINT IF EXISTS owed_roadmap_calls_kind_check");
     txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('release-fence', 'later', 0)");
     calls.oweRevokes(txn, {"00000000-0000-4000-8000-000000000001"});
   });
@@ -676,13 +702,8 @@ TEST(pg_roadmap_calls_a_kind_this_image_does_not_call_holds_back_no_other_call) 
   sweep.pass(Lane::erasures);
 
   CHECK_EQ(doors.asked, (std::vector<std::string>{"revoke-credential"}));
-  CHECK_EQ(calls.otherKindsDue(wallMs()), 1);
+  CHECK_EQ(calls.otherKindsDue(wallMs()), (std::vector<std::string>{"release-fence"}));
   CHECK_EQ(scalar("SELECT attempts FROM owed_roadmap_calls WHERE kind = 'release-fence'"), std::string("0"));
-  owe([](PgRoadmapCalls&, pqxx::work& txn) {
-    txn.exec("DELETE FROM owed_roadmap_calls");
-    txn.exec("ALTER TABLE owed_roadmap_calls ADD CONSTRAINT owed_roadmap_calls_kind_check "
-             "CHECK (kind IN ('put-account', 'erase-account', 'revoke-credential'))");
-  });
   fresh();
 }
 
@@ -766,5 +787,196 @@ TEST(pg_roadmap_calls_a_consent_given_again_as_its_revocation_commits_serves_non
   CHECK(exchanged.get());
   CHECK(!oauth->findAccessToken("pg-roadmap-calls-access-1").has_value());
   CHECK(oauth->findAccessToken("pg-roadmap-calls-access-2").has_value());
+  fresh();
+}
+
+// The revocation of a consent given again since is acknowledged late: the consent given again keeps its own id, so the
+// acknowledgement takes only the revoked one's tokens and the new pair still serves and refreshes.
+TEST(pg_roadmap_calls_a_late_acknowledgement_of_a_revoked_grant_leaves_the_consent_given_again) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  const auto gated = owing();
+  auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool(), gated);
+  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth, nullptr, gated};
+  const UnixMs now = wallMs();
+  const User ada = repo.createUser(Email{"pg-roadmap-calls-ada@example.com"}, "Ada");
+  const StoredToken consent{"pg-roadmap-calls-client", ada.id, "https://mcp.example.com/mcp", "", now + 60'000, 0};
+  REQUIRE(oauth->insertToken("pg-roadmap-calls-access-1", "pg-roadmap-calls-refresh-1", consent, now + 3'600'000, now));
+  const std::string revokedGrant = *oauth->findAccessToken("pg-roadmap-calls-access-1")->grantId;
+
+  oauth->revokeGrant(ada.id, "pg-roadmap-calls-client");
+  REQUIRE(oauth->insertToken("pg-roadmap-calls-access-2", "pg-roadmap-calls-refresh-2", consent, now + 3'600'000,
+                             now + 1'000));
+  const std::string givenAgain = *oauth->findAccessToken("pg-roadmap-calls-access-2")->grantId;
+  repo.credentialRevoked(revokedGrant);
+
+  const RefreshedPair later{"pg-roadmap-calls-access-3", "pg-roadmap-calls-refresh-3", now + 60'000, now + 3'600'000};
+  CHECK(givenAgain != revokedGrant);
+  CHECK(!oauth->findAccessToken("pg-roadmap-calls-access-1").has_value());
+  CHECK(oauth->findAccessToken("pg-roadmap-calls-access-2").has_value());
+  CHECK(oauth->refresh("pg-roadmap-calls-refresh-2", "pg-roadmap-calls-client", later, now + 2'000).outcome ==
+        RefreshOutcome::rotated);
+  fresh();
+}
+
+// A fold holds the surviving account against a change of its row only, so a sign-in to it, whose session shares the row,
+// goes on while the fold waits on the service's footprint.
+TEST(pg_roadmap_calls_a_link_asking_the_footprint_holds_no_sign_in_of_the_surviving_account) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  std::promise<void> asked;
+  std::promise<void> answer;
+  std::shared_future<void> answered = answer.get_future().share();
+  link.service->answer = [&] {
+    asked.set_value();
+    answered.wait();
+    return false;
+  };
+
+  auto folded = std::async(std::launch::async, [&] { return link.repo.foldAccount(link.dropped.id, link.kept.id); });
+  const bool footprintAsked = asked.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+  auto signedIn = std::async(std::launch::async, [&] {
+    link.repo.insertSession("pg-roadmap-calls-kept", link.kept.id, wallMs() + 3'600'000, "", wallMs());
+  });
+  const bool signInWaited = signedIn.wait_for(std::chrono::milliseconds(500)) == std::future_status::timeout;
+  answer.set_value();
+  const AuthRepository::FoldOutcome fold = folded.get();
+  signedIn.get();
+
+  CHECK(footprintAsked);
+  CHECK(!signInWaited);
+  CHECK(std::holds_alternative<AuthRepository::Folded>(fold));
+  CHECK(link.repo.findSession("pg-roadmap-calls-kept").has_value());
+}
+
+namespace {
+// Every writer of one consent at once for `seconds`: two exchanges, two refreshes along their chains, a revocation
+// (acknowledged where `acknowledged`) and a reader. Answers every failure's text; none is expected.
+std::vector<std::string> everyWriterOfOneConsent(bool acknowledged, double seconds, const UserId& ada,
+                                                 PgOAuthRepository& oauth, PgAuthRepository& repo) {
+  std::mutex guard;
+  std::vector<std::string> failures;
+  std::vector<std::string> refreshTokens;
+  std::atomic<int> counter{0};
+  std::atomic<bool> running{true};
+  const auto record = [&](const std::string& what) {
+    std::lock_guard lock{guard};
+    failures.push_back(what);
+  };
+  const auto fresh = [&](const std::string& role) { return "pg-roadmap-calls-" + role + "-" + std::to_string(counter++); };
+  const auto consent = [&](UnixMs now) {
+    return StoredToken{"pg-roadmap-calls-client", ada, "https://mcp.example.com/mcp", "", now + 60'000, 0};
+  };
+
+  const auto exchanger = [&] {
+    while (running) {
+      const std::string access = fresh("access");
+      const std::string refresh = fresh("refresh");
+      try {
+        const UnixMs now = wallMs();
+        if (oauth.insertToken(access, refresh, consent(now), now + 3'600'000, now)) {
+          std::lock_guard lock{guard};
+          refreshTokens.push_back(refresh);
+        }
+      } catch (const std::exception& error) {
+        record(std::string("exchange: ") + error.what());
+      }
+    }
+  };
+  const auto refresher = [&] {
+    while (running) {
+      std::string presented;
+      {
+        std::lock_guard lock{guard};
+        if (!refreshTokens.empty()) {
+          presented = refreshTokens.back();
+          refreshTokens.pop_back();
+        }
+      }
+      if (presented.empty()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        continue;
+      }
+      try {
+        const UnixMs now = wallMs();
+        const RefreshedPair pair{fresh("access"), fresh("refresh"), now + 60'000, now + 3'600'000};
+        if (oauth.refresh(presented, "pg-roadmap-calls-client", pair, now).outcome == RefreshOutcome::rotated) {
+          std::lock_guard lock{guard};
+          refreshTokens.push_back(pair.refreshDigest);
+        }
+      } catch (const std::exception& error) {
+        record(std::string("refresh: ") + error.what());
+      }
+    }
+  };
+  const auto revoker = [&] {
+    while (running) {
+      try {
+        oauth.revokeGrant(ada, "pg-roadmap-calls-client");
+        if (acknowledged) {
+          const std::string marked = scalar("SELECT id::text FROM oauth_grants WHERE user_id = '" + ada.str() +
+                                            "' AND revoked_ms IS NOT NULL");
+          if (!marked.empty()) repo.credentialRevoked(marked);
+        }
+      } catch (const std::exception& error) {
+        record(std::string("revoke: ") + error.what());
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  };
+  const auto reader = [&] {
+    while (running) {
+      try {
+        oauth.findAccessToken("pg-roadmap-calls-access-" + std::to_string(std::max(0, counter.load() - 3)));
+        oauth.touchGrantUsed(ada, "pg-roadmap-calls-client", static_cast<UnixMs>(wallMs()), 0);
+      } catch (const std::exception& error) {
+        record(std::string("read: ") + error.what());
+      }
+    }
+  };
+
+  std::vector<std::thread> threads;
+  threads.emplace_back(exchanger);
+  threads.emplace_back(exchanger);
+  threads.emplace_back(refresher);
+  threads.emplace_back(refresher);
+  threads.emplace_back(revoker);
+  threads.emplace_back(reader);
+  std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(seconds * 1000)));
+  running = false;
+  for (std::thread& thread : threads) thread.join();
+  return failures;
+}
+
+// The tokens of the account that serve with no consent row behind them.
+std::string pairsWithoutTheirGrant(const UserId& account) {
+  return scalar("SELECT count(*) FROM oauth_tokens t WHERE t.user_id = '" + account.str() +
+                "' AND t.rotated_ms IS NULL AND NOT EXISTS (SELECT 1 FROM oauth_grants g "
+                "WHERE g.user_id = t.user_id AND g.client_id = t.client_id)");
+}
+}
+
+TEST(pg_roadmap_calls_every_writer_of_one_consent_at_once_neither_deadlocks_nor_leaves_a_pair_without_its_grant) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  const std::shared_ptr<RoadmapOwing> nothing = std::make_shared<OwingNothing>();
+  auto offOAuth = std::make_shared<PgOAuthRepository>(pgTestPool(), nothing);
+  PgAuthRepository offRepo{pgTestPool(), nullptr, {}, offOAuth, nullptr, nothing};
+  const User ada = offRepo.createUser(Email{"pg-roadmap-calls-ada@example.com"}, "Ada");
+
+  const std::vector<std::string> offFailures = everyWriterOfOneConsent(false, 2.0, ada.id, *offOAuth, offRepo);
+  const std::string offOrphans = pairsWithoutTheirGrant(ada.id);
+
+  const std::shared_ptr<RoadmapOwing> gated = owing();
+  auto onOAuth = std::make_shared<PgOAuthRepository>(pgTestPool(), gated);
+  PgAuthRepository onRepo{pgTestPool(), nullptr, {}, onOAuth, nullptr, gated};
+  const std::vector<std::string> onFailures = everyWriterOfOneConsent(true, 2.0, ada.id, *onOAuth, onRepo);
+  const std::string onOrphans = pairsWithoutTheirGrant(ada.id);
+
+  CHECK_EQ(offFailures, std::vector<std::string>{});
+  CHECK_EQ(offOrphans, std::string("0"));
+  CHECK_EQ(onFailures, std::vector<std::string>{});
+  CHECK_EQ(onOrphans, std::string("0"));
   fresh();
 }

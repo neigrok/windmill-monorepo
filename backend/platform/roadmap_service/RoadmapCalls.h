@@ -82,8 +82,8 @@ struct OwedRoadmapCalls {
   virtual ~OwedRoadmapCalls() = default;
   // At most `limit` calls of `lane`'s kinds due at `nowMs`, the earliest due first.
   virtual std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) = 0;
-  // How many calls due at `nowMs` are of a kind this backend does not call: owed by a later backend, left for it.
-  virtual std::int64_t otherKindsDue(std::int64_t nowMs) = 0;
+  // The kinds of the calls due at `nowMs` that this backend does not call: owed by a later backend, left for it.
+  virtual std::vector<std::string> otherKindsDue(std::int64_t nowMs) = 0;
   // `call` written over the row it was read from, at the next version; nullopt, with nothing written, where the row moved
   // past `call.version` or is gone.
   virtual std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) = 0;

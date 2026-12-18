@@ -40,12 +40,11 @@ void RoadmapCallSweep::stop() {
 void RoadmapCallSweep::pass(Lane lane) {
   const std::int64_t now = static_cast<std::int64_t>(clock_.nowMs());
 
-  if (lane == Lane::prompt) {
-    const std::int64_t others = calls_.otherKindsDue(now);
-    if (others != 0)
-      LOG_WARN << "roadmap service: " << others << " owed call(s) of a kind this backend does not call, left for the "
-               << "backend that owes them";
-  }
+  if (lane == Lane::prompt)
+    for (const std::string& kind : calls_.otherKindsDue(now))
+      if (reportedKinds_.insert(kind).second)
+        LOG_WARN << "roadmap service: owed calls of kind " << kind << ", which this backend does not call, are left "
+                 << "for the backend that owes them";
 
   for (const OwedRoadmapCall& due : calls_.due(lane, now, kPerPass))
     if (stopping_ || !attempt(due)) return;

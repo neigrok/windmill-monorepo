@@ -26,7 +26,7 @@ struct AppleLinkingFixture {
 
   ProviderIdentity identity() const { return *verifier->identity; }
   User user(const std::string& address = "sam@example.com") { return repo.createUser(Email{address}, "Sam"); }
-  std::string ticket() { return auth->beginApple(identity()).ticket; }
+  std::string ticket() { return completed(auth->beginApple(identity())).ticket; }
   std::string code(const std::string& address = "sam@example.com") {
     auth->requestLink(address, "", std::nullopt, "app", [](auto) {});
     return email.sent.back().code;

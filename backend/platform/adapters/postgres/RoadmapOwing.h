@@ -5,44 +5,40 @@
 #include <pqxx/pqxx>
 
 #include <string>
+#include <vector>
 
 namespace wm {
 
 // What a change to an account or a credential owes the roadmap service (roadmap-service.md §8.5), written in the change's
 // own transaction. main chooses it once: OwingNothing with no roadmap service configured, roadmap_service::PgRoadmapOwing
-// with one. The repositories call it and never ask which it is.
+// with one. The repositories tell it what changed and act on their own rows by its answer; it writes no table of theirs
+// and they never ask which it is.
 class RoadmapOwing {
 public:
-  enum class Credential { session, mcpKey, oauthGrant };
-  // Whether an ended account's rows here go at once, or once the service erased it.
+  // Whether ended credentials' rows go at once, or stay marked unusable until the service acknowledged each revocation.
+  enum class Ending { now, marked };
+  // Whether an ended account's rows go at once, or once the service erased it.
   enum class Erasure { now, owed };
 
   virtual ~RoadmapOwing() = default;
 
-  // The credentials of `kind` its caller selected and holds, each row of `selected` carrying its `id`: gone at once, or
-  // marked unusable, one revocation owed each, and gone once the service acknowledged it. A grant's tokens go with it.
-  virtual void endCredentials(pqxx::work& txn, Credential kind, const pqxx::result& selected) = 0;
+  // The sessions, MCP keys or OAuth grants `ids` names end.
+  virtual Ending credentialsEnded(pqxx::work& txn, const std::vector<std::string>& ids) = 0;
   // The account's name, new or changed.
   virtual void accountNamed(pqxx::work& txn, const UserId& account, const std::string& name) = 0;
   // The account ends; a name not yet sent is owed no more.
   virtual Erasure accountEnded(pqxx::work& txn, const UserId& account) = 0;
-  // The service acknowledged the revocation of the credential `id` names: its marked row goes, a grant's tokens with it.
-  virtual void credentialRevoked(const std::string& id) = 0;
-
-  // `selected`'s ids as the JSON array the statements below read as `$1::jsonb`.
-  static std::string idsOf(const pqxx::result& selected);
-  // The `id` condition matching the ids `idsOf` lists.
-  static constexpr const char* kAmongIds = "id IN (SELECT jsonb_array_elements_text($1::jsonb)::uuid)";
-  static const char* tableOf(Credential kind);
+  // The accounts whose erasure is owed and not yet acknowledged.
+  virtual std::vector<UserId> erasuresOwed(pqxx::work& txn) = 0;
 };
 
-// With no roadmap service configured: every credential goes at once, an account's rows with it, and nothing is owed.
+// With no roadmap service configured: every credential and every account goes at once, and nothing is owed.
 class OwingNothing final : public RoadmapOwing {
 public:
-  void endCredentials(pqxx::work& txn, Credential kind, const pqxx::result& selected) override;
+  Ending credentialsEnded(pqxx::work& txn, const std::vector<std::string>& ids) override;
   void accountNamed(pqxx::work& txn, const UserId& account, const std::string& name) override;
   Erasure accountEnded(pqxx::work& txn, const UserId& account) override;
-  void credentialRevoked(const std::string& id) override;
+  std::vector<UserId> erasuresOwed(pqxx::work& txn) override;
 };
 
 }
