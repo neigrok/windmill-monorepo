@@ -48,8 +48,7 @@ impl Deeds {
         Deeds { deeds }
     }
 
-    // What one commit's records tell, in the feed's order: a new roadmap tells no genesis kind, and a step or an edge
-    // that comes with a step tells only the step.
+    // What one commit's records tell, in feed order: a new roadmap tells no genesis kind, a new step none of its edges.
     pub fn derived(
         meta: Option<&Touched<Meta>>,
         steps: &[Touched<Step>],

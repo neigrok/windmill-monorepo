@@ -188,9 +188,9 @@ alone.
 - **Binding** (`binding.rs`): `RoadmapBinding::new()` loads the registry; `into_binding` composes the library's
   `Binding` over the projection it is given, keeping the latest revision of each record. `RoadmapProjection::new`
   takes the codec and the read models' tables, built at the composition root. It decodes each commit into the
-  domain's `Commit` (`project`, pure), then reads the gesture's activity rows and the ended forks, each only where
-  there is one to read, and writes the commit's `Batch` in the admitting transaction; a purge writes its own, and
-  an erasure reads the account's forks and writes its own.
+  domain's `Commit` (`project`, pure), then reads the gesture's activity rows and the ended forks, and writes the
+  commit's `Batch` in the admitting transaction; a purge writes its own, and an erasure reads the account's forks
+  and writes its own.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's account as one read of the store holds it
   for the listing worker, with each tree's `OwnScopeEditedAt` and the `ru` of each mark as its `recorded_at`.
 
@@ -205,9 +205,10 @@ after the engine's own), one repository per table, each on its own table alone: 
 from one sequence, a stale row keeping the version it turned stale at (`stale_since`) for the claim's order.
 `PgBatchWriter` writes a `Batch` or saves a `VersionedBatch` through them, every refresh row of one transaction,
 saved or marked, in tree order, so two transactions never wait on each other's refresh rows in a circle. `PgHandle`
-is what they run on: the engine's `PgProductStorage`, a `PgRead` snapshot or a connection. `tests/postgres` pins
-the gallery's order and the projection moving and rolling back with its admission, a refused one included: a
-gesture's row folding to the later seq, and a fork's birth and death through the server's door and a replica.
+is what they run on: the engine's `PgProductStorage`, a `PgRead` snapshot or a connection. A repository given no
+keys runs no statement. `tests/postgres` pins the gallery's order and the projection moving and rolling back with
+its admission, a refused one included: a gesture's row folding to the later seq, and a fork's birth and death
+through the server's door and a replica.
 
 ### `actions`
 

@@ -11,10 +11,7 @@ use sync_server::ports::store::{ReadTransaction, Store};
 use crate::errors::RefreshFailure;
 use crate::transactions::commit_batch;
 
-// A stale listing refreshed from one read of its owner's account and written under the owner's write, so the refresh
-// waits for an erasure in flight and none is written once it has closed the account: a tree with no scope left, or
-// an owner erased, is unlisted under a maintenance write instead. A refresh another worker or a commit moved since it
-// was read runs again.
+// Refreshes a listing under its owner's write, or unlists it under maintenance once the tree or owner is gone.
 pub struct RefreshListing<S, R, F, W> {
     store: Arc<S>,
     codec: Arc<RecordCodec>,

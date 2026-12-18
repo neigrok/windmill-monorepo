@@ -5,8 +5,7 @@ use crate::gallery::{Fork, Listing};
 use crate::ids::{AccountId, TreeId, TreeSeq};
 use crate::refresh::{ListingRefresh, Staleness};
 
-// Every blind write one transaction makes of the read models' tables, keyed as each table is, so a later write of a
-// key stands.
+// Every blind write one transaction makes of the read models' tables, keyed by row so a later write stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Batch {
     activity: BTreeMap<(TreeId, TreeSeq), Option<ActivityRow>>,
@@ -90,8 +89,7 @@ impl Batch {
     }
 }
 
-// A batch with the refreshes it saves, each at the version it was loaded at: the store refuses the whole of it when
-// one has moved since.
+// A batch with the refreshes it saves at their loaded versions, refused whole when one has moved since.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VersionedBatch {
     refreshes: BTreeMap<TreeId, ListingRefresh>,

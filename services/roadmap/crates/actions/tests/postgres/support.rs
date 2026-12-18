@@ -127,8 +127,7 @@ impl Worker {
     }
 }
 
-// A database of the test's own beside ROADMAP_TEST_DATABASE_URL's, its engine schema seeded by the corpus stores and
-// its `roadmap` schema migrated, dropped after the test whether it passes or not.
+// A database of the test's own with both schemas migrated, dropped after the test whether it passes or not.
 pub async fn with_postgres<T>(
     test_name: &str,
     test: impl AsyncFnOnce(&InPostgres, &PgPool, &PgConnectOptions) -> T,

@@ -12,8 +12,7 @@ pub const MIGRATOR: Migrator = Migrator::new(
     )],
 );
 
-// What a repository runs its statements on: the admitting transaction's storage, a read snapshot, or a connection
-// of its own.
+// What a repository runs its statements on: the admitting transaction, a read snapshot or a connection.
 pub trait PgHandle: Send {
     fn connection(&mut self) -> &mut PgConnection;
 }

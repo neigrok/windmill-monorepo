@@ -1,5 +1,4 @@
--- Roadmap's read models: activity and forks written in the admitting transaction, and
--- listings marked stale there and refreshed by the worker. The engine reads none of them.
+-- Roadmap's read models, which the engine never reads: activity, forks, and listings the worker refreshes.
 
 create table roadmap.activity (
   tree    text collate "C" not null,

@@ -55,8 +55,7 @@ impl TouchedRoadmap {
     }
 }
 
-// One admission as the product's tables read it: who wrote, in which gesture and when, the tree records it touched,
-// the roadmaps it touched, and the trees of the overlays it wrote.
+// One admission as the product's tables read it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Commit {
     actor: AccountId,
@@ -139,9 +138,7 @@ impl Commit {
             .collect()
     }
 
-    // The writes the commit makes of the product's tables, given the activity rows and the forks the store held of
-    // its trees. A later intent of a gesture folds into its row, which moves to the later seq; a fork's source and
-    // every tree the commit touched go stale.
+    // The commit's writes: a gesture's row folded to the later seq, forks put or deleted, every tree it touched stale.
     pub fn batch(&self, stored_activity: Vec<ActivityRow>, stored_forks: Vec<Fork>) -> Batch {
         let mut batch = Batch::new();
 
@@ -233,6 +230,7 @@ mod tests {
         );
         let edited_roadmap =
             TouchedRoadmap::new(edited, TreeSeq::new(8), None, vec![renamed], vec![], vec![]);
+
         let fork_meta =
             Meta::new("Fork of big plan".to_owned()).with_forked_from(Some(forked_from));
         let copied_step = Touched::new(None, Some(step("Small task")));
@@ -244,8 +242,10 @@ mod tests {
             vec![],
             vec![],
         );
+
         let alive = Tree::new(gone, None);
         let death = Touched::new(Some(alive.clone()), Some(alive.with_present(false)));
+
         let commit = Commit::new(
             john.clone(),
             Some(drag.clone()),

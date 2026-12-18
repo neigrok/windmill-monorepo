@@ -10,8 +10,7 @@ use sync_server::errors::StoreFault;
 use crate::errors::UnreadColumn;
 use crate::schema::PgHandle;
 
-// `roadmap.refreshes`: one row per tree whose listing was ever marked stale, the worker's unit of work. Every write
-// draws a new version from `roadmap.refresh_versions`; a row remembers the version it turned stale at.
+// `roadmap.refreshes`: the worker's unit of work, one row per tree, every write at a new version of one sequence.
 #[derive(Default)]
 pub struct PgRefreshes;
 
@@ -50,8 +49,7 @@ impl PgRefreshes {
         ))
     }
 
-    // Each tree stale, claimed or not, at a new version, in tree order; a counted mark stays counted, and a stale row
-    // stale since it first turned stale, until a refresh finishes.
+    // Each tree stale at a new version, in tree order, keeping a counted mark and `stale_since` until a refresh ends.
     pub async fn mark_stale(
         &self,
         connection: &mut PgConnection,

@@ -207,6 +207,10 @@ impl<H: PgHandle> ActivityRepository<H> for PgActivity {
         gesture: &GestureId,
         trees: &[TreeId],
     ) -> Result<Vec<ActivityRow>, StoreFault> {
+        if trees.is_empty() {
+            return Ok(Vec::new());
+        }
+
         let tree_texts: Vec<String> = trees.iter().map(|tree| tree.text()).collect();
 
         let found = sqlx::query(

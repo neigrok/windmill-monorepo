@@ -11,8 +11,7 @@ use sync_server::ports::store::Store;
 use crate::errors::RefreshFailure;
 use crate::transactions::commit_batch;
 
-// A worker takes the longest stale listing for its lease: the claim is a versioned save, so of two workers that
-// found one refresh one claims it and the other looks again.
+// Claims the longest stale listing for a lease by a versioned save, so of two workers one claims it.
 pub struct ClaimListingRefresh<S, R, W> {
     store: Arc<S>,
     refreshes: R,

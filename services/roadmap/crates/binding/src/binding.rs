@@ -23,8 +23,7 @@ use crate::errors::{BindError, CodecError, WireRefusals};
 use crate::reached::ReachedScopes;
 use crate::rules::RoadmapRules;
 
-// Roadmap bound to its rails registry: the rules, commands and inverses over one codec, and the projection of its
-// read models once the tables they write are given.
+// Roadmap bound to its rails registry: the rules, commands and inverses over one codec.
 pub struct RoadmapBinding {
     registry: Arc<Registry>,
     codec: Arc<RecordCodec>,
@@ -113,8 +112,7 @@ impl<T> Elsewhere<T> for RoadmapElsewhere {
     }
 }
 
-// Roadmap's read models: a commit decoded into the domain's `Commit`, whose writes of activity, forks and stale marks
-// go into the admitting transaction through the tables given.
+// Roadmap's read models, written in the admitting transaction through the tables given.
 pub struct RoadmapProjection<A, F, W> {
     codec: Arc<RecordCodec>,
     activity: A,
@@ -132,9 +130,7 @@ impl<A, F, W> RoadmapProjection<A, F, W> {
         }
     }
 
-    // The records the commit changed, as the domain reads them: the tree records of the caller's product scope,
-    // each tree scope's meta, steps, kinds and edges at the latest seq it was written at, and the trees of the
-    // overlays it wrote.
+    // The records the commit changed as the domain reads them, each tree scope at the latest seq it was written at.
     pub fn commit(&self, committed: &Committed) -> Result<Commit, CodecError> {
         let mut trees = Vec::new();
         let mut tree_scopes: BTreeMap<TreeId, Vec<&Change>> = BTreeMap::new();
@@ -260,19 +256,13 @@ where
     async fn write(&self, writes: Self::Writes, storage: &mut T) -> Result<(), StoreFault> {
         let commit = writes?;
 
-        let roadmap_trees = commit.roadmap_trees();
         let stored_activity = match commit.gesture() {
-            Some(gesture) if !roadmap_trees.is_empty() => {
-                self.activity.find_by_gesture(storage, gesture, &roadmap_trees).await?
+            Some(gesture) => {
+                self.activity.find_by_gesture(storage, gesture, &commit.roadmap_trees()).await?
             }
-            Some(_) | None => Vec::new(),
+            None => Vec::new(),
         };
-
-        let went = commit.went();
-        let stored_forks = match went.is_empty() {
-            true => Vec::new(),
-            false => self.forks.find(storage, &went).await?,
-        };
+        let stored_forks = self.forks.find(storage, &commit.went()).await?;
 
         let batch = commit.batch(stored_activity, stored_forks);
 

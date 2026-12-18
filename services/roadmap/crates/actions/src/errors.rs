@@ -6,8 +6,7 @@ use domain::errors::RefreshError;
 use domain::ids::TreeId;
 use sync_server::errors::StoreFault;
 
-// Why the listing worker's action did not finish: the store failed, the owner's account did not read, the refresh
-// was not claimable, or other workers moved it at every attempt.
+// Why a listing worker's action did not finish.
 #[derive(Debug)]
 pub enum RefreshFailure {
     Store(StoreFault),

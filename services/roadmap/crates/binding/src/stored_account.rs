@@ -14,8 +14,7 @@ use sync_server::ports::store::{ReadTransaction, RowAddress};
 use crate::codec::{RecordCodec, RoadmapType};
 use crate::errors::StoredAccountError;
 
-// An account as one read of the store holds it, for its listings: every tree record, the roadmap of each alive tree
-// with the owner's marks and pointers of it, and when each tree's own scope was last edited.
+// The owner's account as one read of the store holds it, with when each tree's own scope was last edited.
 pub struct StoredAccount {
     account: Account,
     edited_at: BTreeMap<TreeId, OwnScopeEditedAt>,

@@ -4,8 +4,7 @@ use domain::repositories::BatchWriter;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{Batch as EngineBatch, WriteTransaction};
 
-// Saves the batch in the transaction and commits it, the engine's tables untouched; a refused or failed save undoes
-// the transaction.
+// Saves the batch and commits, the engine's tables untouched; a refused or failed save rolls back.
 pub async fn commit_batch<T, W>(
     writer: &W,
     mut write: T,

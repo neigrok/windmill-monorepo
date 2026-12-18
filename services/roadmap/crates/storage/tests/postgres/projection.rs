@@ -202,8 +202,10 @@ async fn a_fork_s_birth_writes_its_row_and_its_death_deletes_it_each_marking_its
 
         let planted = json(planted);
         let planting = SentIntent::new(&ann, &replica(1), &planted).admit(seeded.engine()).await;
+
         let forked = json(forked);
         let forking = SentIntent::new(&ann, &door, &forked).admit(seeded.engine()).await;
+
         let forks_born = forks(tables).await;
         let marked_at_birth = refreshes(tables).await;
         sqlx::query("truncate roadmap.refreshes").execute(tables).await.unwrap();

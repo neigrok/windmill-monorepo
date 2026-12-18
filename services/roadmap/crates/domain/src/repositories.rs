@@ -8,8 +8,7 @@ use crate::ids::{AccountId, GestureId, TreeId};
 use crate::refresh::ListingRefresh;
 use crate::time::EpochMillis;
 
-// The ports of the product's own tables. Each reads its own table through a handle `H` the caller holds: the
-// admitting transaction's storage, or a read snapshot. Every write goes through one `Batch`.
+// The ports of the product's own tables, each read through the handle `H` its caller holds.
 
 pub trait ActivityRepository<H>: Send + Sync {
     type Fault: Send;
@@ -76,8 +75,7 @@ pub trait RefreshRepository<H>: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ListingRefresh>, Self::Fault>> + Send;
 }
 
-// Writes a batch table by table, every refresh row in tree order. A blind batch fails only by a fault; a versioned
-// one is refused whole with an `OptimisticLockingError` where a refresh it saves moved since it was loaded.
+// Writes a blind batch, failing only by a fault, or saves a versioned one, refused whole where a refresh moved.
 pub trait BatchWriter<H>: Send + Sync {
     type Fault: Send;
 

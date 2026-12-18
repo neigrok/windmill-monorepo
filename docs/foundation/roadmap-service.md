@@ -322,8 +322,11 @@ and a fork's death does not carry its meta.
     subtree's: a mark that completes Q's last step also completes R's step that points at Q. So a
     `Counted` refresh of T marks `Shown` the root of every standing roadmap with an opening of T or of a tree
     under T, hidden ones included, in any state: loaded, unread or dangling, so an opening the change
-    itself ended is among them. It marks up the whole chain at once, each root in turn passing to the
-    roots that open it (`Account::roots_counting`). A `Shown` refresh passes nothing up.
+    itself ended is among them. It marks up the whole chain at once: each root it reaches passes on to
+    the roots of every standing roadmap with an opening of that root or of any tree under it
+    (`Account::roots_counting`). That can mark a root whose counts did not move, which costs one
+    refresh and never a wrong count. A `Counted` refresh does not mark its own tree, and a `Shown`
+    refresh passes nothing up.
   - **Read:** the gallery reads one page of the public rows from the index, in `Listing::rank` order
     (forks, then `updatedAt` newest first, then id), with the total `count`. At read time it adds what
     depends on who asks: `mine`, `forked`, and `sourceTitle`, which names a source only while that

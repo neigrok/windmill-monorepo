@@ -457,9 +457,7 @@ impl Account {
         openers
     }
 
-    // The root of every standing roadmap with an opening, in any state, of the tree or of a tree under it, hidden ones
-    // included, and so on up from each root: every listing a change to the tree's counts can move, an opening the
-    // change itself ended among them.
+    // Every root a change to the tree's counts can move: roots naming it or a tree under it in any state, up the chain.
     pub fn roots_counting(&self, tree: TreeId) -> BTreeSet<TreeId> {
         let mut roots = BTreeSet::new();
         let mut changed = vec![tree];

@@ -228,8 +228,7 @@ impl WireRefusals {
     }
 }
 
-// Why an account was not read for its listings: the store failed, or what it holds does not make the domain's
-// account.
+// Why an account was not read for its listings.
 #[derive(Debug)]
 pub enum StoredAccountError {
     Store(StoreFault),

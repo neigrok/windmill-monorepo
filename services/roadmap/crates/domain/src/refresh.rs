@@ -19,9 +19,7 @@ impl Version {
     }
 }
 
-// What made a listing stale. `Counted` is a change the roadmaps that open the tree count, so its refresh marks
-// their roots stale; `Shown` only moves the tree's own listing, a fork count or what an opened tree passed up.
-// Marks join to the greater.
+// Why a listing is stale: `Counted` if the counts its openers read may have moved, `Shown` if only its own did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Staleness {
     Shown,
@@ -49,9 +47,7 @@ impl RefreshState {
     }
 }
 
-// The worker's unit of work: one tree's listing, stale since a commit or an opened tree marked it, claimed by one
-// worker for a lease, or fresh. Every write of it moves its version, so a refresh that read an older one is
-// refused at its write and runs again.
+// The worker's unit of work: one tree's listing, stale, claimed for a lease or fresh, at the version last written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ListingRefresh {
     tree: TreeId,
@@ -106,9 +102,7 @@ impl ListingRefresh {
         Ok(ListingRefresh { state, ..self })
     }
 
-    // The tree's listing written whole or deleted, as the account shows it now, and the refresh fresh. A change its
-    // openers count marks every root its counts reach stale, up the chain at once and an ended opening's included,
-    // so a refresh those marks start passes nothing further up and a loop of openings ends.
+    // The listing written or deleted and the refresh fresh; a `Counted` one marks every root its counts reach.
     pub fn refresh(
         self,
         account: &Account,
@@ -140,8 +134,7 @@ impl ListingRefresh {
         saved
     }
 
-    // The tree's listing deleted and the refresh fresh: its owner's erasure closed the account, or the store holds
-    // no scope of the tree.
+    // The listing deleted and the refresh fresh, for an erased owner or a tree the store holds no scope of.
     pub fn unlist(self) -> VersionedBatch {
         let mut batch = Batch::new();
         batch.remove_listing(self.tree);
@@ -387,6 +380,7 @@ mod tests {
             counted_marks(&after, inner),
             [(outer, Staleness::Shown), (middle, Staleness::Shown)]
         );
+        assert_eq!(counted_marks(&after, middle), [(outer, Staleness::Shown)]);
         assert_eq!(
             [listed_done(&before, outer), listed_done(&after, outer)],
             [0, 1]

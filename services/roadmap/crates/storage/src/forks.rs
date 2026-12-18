@@ -86,6 +86,10 @@ impl<H: PgHandle> ForkRepository<H> for PgForks {
     type Fault = StoreFault;
 
     async fn find(&self, handle: &mut H, forks: &[TreeId]) -> Result<Vec<Fork>, StoreFault> {
+        if forks.is_empty() {
+            return Ok(Vec::new());
+        }
+
         let copies: Vec<String> = forks.iter().map(|fork| fork.text()).collect();
 
         let found = sqlx::query(

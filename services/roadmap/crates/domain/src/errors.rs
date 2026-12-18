@@ -321,8 +321,7 @@ impl fmt::Display for ActivityError {
 
 impl Error for ActivityError {}
 
-// A versioned write that met another version: something wrote the entity since it was loaded, so the action that
-// loaded it runs again.
+// A versioned write that met another version, so the action that loaded the entity runs again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OptimisticLockingError {
     tree: TreeId,

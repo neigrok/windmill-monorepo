@@ -13,9 +13,7 @@ use crate::listings::PgListings;
 use crate::refreshes::PgRefreshes;
 use crate::schema::PgHandle;
 
-// Writes a batch through each table's repository. Every refresh row a batch writes, saved or marked, is written in
-// tree order, so two transactions marking the same trees take their rows in one order and never wait on each other
-// in a circle.
+// Writes a batch through each table's repository, every refresh row in tree order so no two writers wait in a circle.
 pub struct PgBatchWriter {
     activity: PgActivity,
     forks: PgForks,

@@ -18,9 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::clock::WallClock;
 
-// The listing worker: claims the longest stale listing and refreshes it, one after another, and rests while none is
-// stale. A pass that fails or panics is logged and its claim lapses for another try; the worker rests and goes on
-// until it is stopped.
+// Claims and refreshes the longest stale listing in turn, resting while none is or after a failed or panicked pass.
 pub struct ListingWorker {
     claim: ClaimListingRefresh<PgStore, PgRefreshes, PgBatchWriter>,
     refresh: RefreshListing<PgStore, PgRefreshes, PgForks, PgBatchWriter>,
