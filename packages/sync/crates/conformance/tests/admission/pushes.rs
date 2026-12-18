@@ -84,7 +84,7 @@ pub(crate) fn scored_day(replica: u64, n: u64) -> String {
     )
 }
 
-// What a push was answered, as `<status> lastN <n>: <n> <result>, …; retry <n> in <ms>` or its error.
+// What a push John Doe's phone sends was answered, told whole.
 pub(crate) async fn push<S, R, C, I, E, P, Rt>(
     engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
     body: &str,
@@ -99,7 +99,11 @@ where
     Rt: Runtime,
 {
     let answer = answered(engine, body).await;
+    told_answer(&answer)
+}
 
+// A push's whole answer, as `<status> lastN <n>: <n> <result>, …; retry <n> in <ms>` or `<status> <error>`.
+pub(crate) fn told_answer(answer: &Answer) -> String {
     let status = answer.status().get();
     let body = Json::parse(answer.body().as_str().as_bytes()).unwrap();
     let Some(results) = body.get("results") else {
