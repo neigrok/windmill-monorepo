@@ -121,20 +121,14 @@ mod tests {
         ];
 
         let steps = vec![
-            Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+            Step::new(step("Big task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
                 .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
-            Step::new(
-                step("Small task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a1"),
-            ),
-            Step::new(
-                step("Gone task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a2"),
-            )
-            .with_present(false),
-            Step::new(step("Opener"), RecordStamp::Unstamped, FracKey::new("a3")),
+            Step::new(step("Small task"), RecordStamp::Unstamped).with_ord(FracKey::new("a1")),
+            Step::new(step("Gone task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a2"))
+                .with_present(false),
+            Step::new(step("Opener"), RecordStamp::Unstamped).with_ord(FracKey::new("a3")),
         ];
         let opener = Pointer::new(step("Opener"), opened, RecordStamp::Unstamped);
         let pointers = match owning_step_pointer {

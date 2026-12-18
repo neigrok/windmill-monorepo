@@ -284,11 +284,8 @@ impl SentKind {
         let mut registers = Vec::new();
         let mut written = match held {
             Some(held) => held.clone(),
-            None => Kind::new(
-                self.kind.clone(),
-                RecordStamp::Unstamped,
-                FracKey::new(FracKey::FIRST),
-            ),
+            None => Kind::new(self.kind.clone(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new(FracKey::FIRST)),
         };
 
         if let Some(ord) = new_ord {
@@ -409,8 +406,8 @@ impl BornLegend {
 
         let mut writes = RoadmapWrites::default();
         for (sent, ord) in self.kinds.iter().zip(ords) {
-            let planted =
-                sent.landed_on(Kind::new(sent.kind().clone(), RecordStamp::Unstamped, ord));
+            let planted = sent
+                .landed_on(Kind::new(sent.kind().clone(), RecordStamp::Unstamped).with_ord(ord));
             writes.add_kind(Write::new(
                 planted,
                 &[
@@ -605,18 +602,15 @@ mod tests {
     }
 
     fn kind(id: &str, hue: Hue) -> Kind {
-        Kind::new(
-            KindId::new(id).unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )
-        .with_hue(hue)
+        Kind::new(KindId::new(id).unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
+            .with_hue(hue)
     }
 
     fn jane_does_private_tree() -> Account {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let steps = ["Big task", "Small task"]
-            .map(|id| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0")))
+            .map(|id| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0")))
             .to_vec();
         let kinds = vec![kind("build", Hue::Olive)];
         let meta = Some(Meta::new("Original".to_owned()));
@@ -745,7 +739,8 @@ mod tests {
     #[test]
     fn a_kind_choice_lands_the_hue_its_kind_wears_and_forgives_a_colour_the_step_already_wears() {
         let build = kind("build", Hue::Olive);
-        let gold_step = Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+        let gold_step = Step::new(step("Big task"), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
             .with_color(Hue::Gold);
         let choice = HueChoice::new(Some(Hue::Gold), Some(build.id().clone()));
 
@@ -790,7 +785,7 @@ mod tests {
     fn problems_introduced_are_the_cycles_the_tree_did_not_hold_before() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let steps: Vec<Step> = ["A task", "B task", "C task", "D task"]
-            .map(|id| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0")))
+            .map(|id| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0")))
             .to_vec();
         let edges = |pairs: &[(&str, &str)]| {
             pairs.iter().map(|&(from, to)| Edge::new(step(from), step(to))).collect()

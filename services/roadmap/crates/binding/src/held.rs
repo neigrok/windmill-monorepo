@@ -113,47 +113,47 @@ impl HeldRecords {
             let dead = !row.record().is_alive();
             let returns = row.record().type_decl().may_return();
             let died_here = before.get(address).filter(|before| before.record().is_alive());
-            let lattices = match (dead, died_here) {
-                (true, Some(before)) => before.record().lattices(),
+            let record = match (dead, died_here) {
+                (true, Some(before)) => before.record(),
                 (true, None) if !returns => continue,
-                (true, None) | (false, _) => row.record().lattices(),
+                (true, None) | (false, _) => row.record(),
             };
 
             match codec.roadmap_type(row.record().type_decl()) {
                 RoadmapType::Tree => {
-                    held.trees.push(codec.tree(address, lattices)?.with_present(!dead))
+                    held.trees.push(codec.tree(address, record)?.with_present(!dead))
                 }
                 RoadmapType::CoachThread => {
-                    held.threads.push(codec.thread(address, lattices)?.with_present(!dead))
+                    held.threads.push(codec.thread(address, record)?.with_present(!dead))
                 }
                 RoadmapType::CoachMessage => {
-                    held.messages.push(codec.message(address, lattices)?.with_present(!dead));
+                    held.messages.push(codec.message(address, record)?.with_present(!dead));
                 }
                 RoadmapType::CoachProposal => {
-                    held.proposals.push(codec.proposal(address, lattices)?.with_present(!dead));
+                    held.proposals.push(codec.proposal(address, record)?.with_present(!dead));
                 }
                 RoadmapType::CoachWriteFate => {
-                    held.write_fates.push(codec.write_fate(address, lattices)?.with_present(!dead));
+                    held.write_fates.push(codec.write_fate(address, record)?.with_present(!dead));
                 }
                 RoadmapType::Meta => {
                     let roadmap =
                         held.roadmaps.entry(codec.held_tree(address.scope())).or_default();
-                    roadmap.meta = Some(codec.meta(address, lattices)?);
+                    roadmap.meta = Some(codec.meta(address, record)?);
                 }
                 RoadmapType::Node => {
                     let roadmap =
                         held.roadmaps.entry(codec.held_tree(address.scope())).or_default();
-                    roadmap.steps.push(codec.step(address, lattices)?.with_present(!dead));
+                    roadmap.steps.push(codec.step(address, record)?.with_present(!dead));
                 }
                 RoadmapType::Kind => {
                     let roadmap =
                         held.roadmaps.entry(codec.held_tree(address.scope())).or_default();
-                    roadmap.kinds.push(codec.kind(address, lattices)?.with_present(!dead));
+                    roadmap.kinds.push(codec.kind(address, record)?.with_present(!dead));
                 }
                 RoadmapType::Pointer => {
                     let roadmap =
                         held.roadmaps.entry(codec.held_tree(address.scope())).or_default();
-                    let pointer = codec.pointer(address, lattices)?;
+                    let pointer = codec.pointer(address, record)?;
                     roadmap.pointers.extend(pointer.map(|pointer| pointer.with_present(!dead)));
                 }
                 RoadmapType::Folder

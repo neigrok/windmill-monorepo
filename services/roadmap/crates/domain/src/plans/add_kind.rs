@@ -77,11 +77,10 @@ mod tests {
 
     fn account(kinds: Vec<Kind>) -> Account {
         let tree = TreeId::new("t_0000000000000001").unwrap();
-        let steps = vec![Step::new(
-            StepId::new("Big task").unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )];
+        let steps = vec![
+            Step::new(StepId::new("Big task").unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0")),
+        ];
         let meta = Some(Meta::new("Original".to_owned()));
         let roadmap = Roadmap::new(tree, meta, steps, vec![], kinds, vec![], vec![]).unwrap();
 
@@ -94,12 +93,9 @@ mod tests {
     }
 
     fn kind(id: &str, ord: &str, hue: Hue) -> Kind {
-        Kind::new(
-            KindId::new(id).unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new(ord),
-        )
-        .with_hue(hue)
+        Kind::new(KindId::new(id).unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new(ord))
+            .with_hue(hue)
     }
 
     #[test]
@@ -132,7 +128,11 @@ mod tests {
                 (
                     kind.id().as_str(),
                     registers,
-                    [kind.ord().as_str(), kind.label(), kind.description()],
+                    [
+                        kind.ord().unwrap().as_str(),
+                        kind.label(),
+                        kind.description(),
+                    ],
                     kind.hue(),
                 )
             })

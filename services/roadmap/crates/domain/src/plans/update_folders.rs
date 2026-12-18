@@ -477,7 +477,8 @@ mod tests {
             )
             .unwrap()
         };
-        let owning = Step::new(big_task.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+        let owning = Step::new(big_task.clone(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
             .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
 
         let trees = vec![

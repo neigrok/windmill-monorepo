@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use sync_conformance::budgets::{BUDGETS, Budgets, OperationBudget};
 use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
-use sync_conformance::families::admit::AdmitVector;
+use sync_conformance::families::admit::{AdmitVector, ProbeAdmission};
 use sync_conformance::families::corpus_engine::CorpusEngine;
 use sync_conformance::families::cut_store::Cuts;
 use sync_conformance::families::effect_plan::{PlannedCommands, PlannedInverses, PlannedRules};
@@ -95,19 +95,20 @@ async fn endings(stores: &InPostgres, operation: &OperationBudget, broken: Break
     let file = corpus.read(operation.file()).unwrap();
     let mut vectors = file.vectors().unwrap().iter();
     let vector = vectors.find(|vector| vector.name() == operation.entry()).unwrap();
+    let probe = ProbeAdmission::new(&file, vector).unwrap();
     let vector = AdmitVector::new(&file, vector).unwrap();
 
-    let engine = vector.engine(stores).await.unwrap();
+    let engine = vector.engine(&probe, stores).await.unwrap();
     let seeded = engine.state(ServerClock::new(0, 0).unwrap()).await.unwrap().to_json().unwrap();
     let unbroken = Admission::new(&vector, &engine, 0).await;
     let faulted = unbroken.faulted(&seeded);
 
-    let engine = vector.engine(stores).await.unwrap();
+    let engine = vector.engine(&probe, stores).await.unwrap();
     let later = Admission::new(&vector, &engine, 1_000_000).await;
 
     let mut endings: Vec<String> = Vec::new();
     for k in 1..=operation.statements() {
-        let engine = vector.engine(stores).await.unwrap();
+        let engine = vector.engine(&probe, stores).await.unwrap();
         stores.relay().break_at(k, broken);
         let first = Admission::new(&vector, &engine, 0).await;
         let next = Admission::new(&vector, &engine, 1_000_000).await;

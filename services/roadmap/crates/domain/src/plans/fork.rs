@@ -133,24 +133,23 @@ impl<'a> ForkedBranch<'a> {
         let mut writes = RoadmapWrites::default();
 
         for kind in roadmap.kinds().iter().filter(|kind| kind.present()) {
-            let copied = Kind::new(
-                kind.id().clone(),
-                RecordStamp::Unstamped,
-                kind.ord().clone(),
-            )
-            .with_hue(kind.hue())
-            .with_label(kind.label().to_owned())
-            .with_description(kind.description().to_owned());
-            writes.add_kind(Write::new(
-                copied,
-                &[
-                    KindRegister::Life,
-                    KindRegister::Hue,
-                    KindRegister::Label,
-                    KindRegister::Description,
-                    KindRegister::Ord,
-                ],
-            ));
+            let mut copied = Kind::new(kind.id().clone(), RecordStamp::Unstamped)
+                .with_hue(kind.hue())
+                .with_label(kind.label().to_owned())
+                .with_description(kind.description().to_owned());
+            let mut registers = vec![
+                KindRegister::Life,
+                KindRegister::Hue,
+                KindRegister::Label,
+                KindRegister::Description,
+            ];
+
+            if let Some(ord) = kind.ord() {
+                copied = copied.with_ord(ord.clone());
+                registers.push(KindRegister::Ord);
+            }
+
+            writes.add_kind(Write::new(copied, &registers));
         }
 
         for step in roadmap.steps() {
@@ -167,20 +166,16 @@ impl<'a> ForkedBranch<'a> {
     }
 
     pub fn step_write(&self, tree: TreeId, step: &Step) -> Write<Step> {
-        let mut copied = Step::new(
-            step.id().clone(),
-            RecordStamp::Unstamped,
-            step.ord().clone(),
-        )
-        .with_present(step.present())
-        .with_label(step.label().to_owned())
-        .with_icon(step.icon().to_owned());
-        let mut registers = vec![
-            StepRegister::Life,
-            StepRegister::Label,
-            StepRegister::Icon,
-            StepRegister::Ord,
-        ];
+        let mut copied = Step::new(step.id().clone(), RecordStamp::Unstamped)
+            .with_present(step.present())
+            .with_label(step.label().to_owned())
+            .with_icon(step.icon().to_owned());
+        let mut registers = vec![StepRegister::Life, StepRegister::Label, StepRegister::Icon];
+
+        if let Some(ord) = step.ord() {
+            copied = copied.with_ord(ord.clone());
+            registers.push(StepRegister::Ord);
+        }
 
         if !step.description().is_empty() {
             copied = copied.with_description(step.description().to_owned());
@@ -368,7 +363,8 @@ mod tests {
         let root = tree("t_0000000000000001");
         let subtree = tree("t_0000000000000002");
         let other = tree("t_0000000000000003");
-        let new_step = |id: &str| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0"));
+        let new_step =
+            |id: &str| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0"));
         let opening =
             |id: &str, opens: TreeId| Pointer::new(step(id), opens, RecordStamp::Unstamped);
 
@@ -390,20 +386,14 @@ mod tests {
             Edge::new(step("Small task"), step("Lost task")).with_present(false),
         ];
         let kinds = vec![
-            Kind::new(
-                KindId::new("build").unwrap(),
-                RecordStamp::Unstamped,
-                FracKey::new("a0"),
-            )
-            .with_hue(Hue::Olive)
-            .with_label("Build".to_owned()),
-            Kind::new(
-                KindId::new("learn").unwrap(),
-                RecordStamp::Unstamped,
-                FracKey::new("a1"),
-            )
-            .with_hue(Hue::Gold)
-            .with_present(false),
+            Kind::new(KindId::new("build").unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
+                .with_hue(Hue::Olive)
+                .with_label("Build".to_owned()),
+            Kind::new(KindId::new("learn").unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a1"))
+                .with_hue(Hue::Gold)
+                .with_present(false),
         ];
         let root_meta =
             Meta::new("Original".to_owned()).with_guide("Slowly.".to_owned()).with_reach(reach);

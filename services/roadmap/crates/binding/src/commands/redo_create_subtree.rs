@@ -95,3 +95,60 @@ impl<O> RedoCreateSubtree<O> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sync_core::clock::EpochMs;
+    use sync_core::id::{AccountId, ReplicaId};
+    use sync_core::seq::IntentNumber;
+    use sync_server::ports::inverse::Evidence;
+    use sync_server::ports::product::{IntentView, Origin};
+    use sync_server::ports::store::Epoch;
+
+    use super::*;
+    use crate::binding::RoadmapBinding;
+    use crate::discovery::StoredOwnerReads;
+
+    #[test]
+    fn the_redo_is_proven_by_evidence_that_the_step_s_branch_is_unchanged_since_the_undo() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
+        let discovery = Arc::new(Discovery::new(Arc::clone(&codec), StoredOwnerReads));
+        let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
+        let inverse = RedoCreateSubtree::new(Arc::clone(&codec), discovery, refusals);
+
+        let caller = AccountId::new("A").unwrap();
+        let scope = codec.account_scope(&caller);
+        let origin = Origin::Replica {
+            replica: ReplicaId::new("rp_00000000000000000000000000000001").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let epoch = Epoch::new("ep-1");
+        let now = EpochMs::new(3000).unwrap();
+        let intent = IntentView::new(&scope, &caller, &origin, now, &epoch, &[], &[]);
+        let command = binding.registry().command_id("roadmap.redoCreateSubtree").unwrap();
+        let args = Json::parse(br#"{"input":{"tree":"t_0000000000000001","root":"t_0000000000000001","step":"basics","subtree":"t_0000000000000002"}}"#).unwrap();
+        let evidence = |evidence: &str| {
+            let evidence = Json::parse(evidence.as_bytes()).unwrap();
+            Evidence::parse(binding.registry(), &caller, &evidence).unwrap()
+        };
+        let unchanged = evidence(
+            r#"{"expectedEpoch":"ep-1",
+                "ownedFields":[{"target":{"scope":"tree/t_0000000000000001","t":"node","id":"basics","slot":{"kind":"field","name":"branch"}},"version":{"kind":"stamp","stamp":"2000:0:srv"}}],
+                "unchangedCreatedRecords":[],
+                "unchangedCreatedScopes":[]}"#,
+        );
+        let elsewhere = evidence(
+            r#"{"expectedEpoch":"ep-1",
+                "ownedFields":[{"target":{"scope":"tree/t_0000000000000001","t":"node","id":"advanced","slot":{"kind":"field","name":"branch"}},"version":{"kind":"stamp","stamp":"2000:0:srv"}}],
+                "unchangedCreatedRecords":[],
+                "unchangedCreatedScopes":[]}"#,
+        );
+
+        let proves = |evidence: &Evidence| {
+            inverse.proves(&InverseCall::new(intent, command, &args, evidence))
+        };
+
+        assert_eq!([proves(&unchanged), proves(&elsewhere)], [true, false]);
+    }
+}

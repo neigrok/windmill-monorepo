@@ -204,18 +204,11 @@ mod tests {
         let root = TreeId::new("t_0000000000000001").unwrap();
         let subtree = TreeId::new("t_0000000000000002").unwrap();
         let steps = vec![
-            Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0")),
-            Step::new(
-                step("Small task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a1"),
-            ),
-            Step::new(
-                step("Last task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a2"),
-            )
-            .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
+            Step::new(step("Big task"), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
+            Step::new(step("Small task"), RecordStamp::Unstamped).with_ord(FracKey::new("a1")),
+            Step::new(step("Last task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a2"))
+                .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
         ];
         let edges = vec![
             Edge::new(step("Big task"), step("Small task")),

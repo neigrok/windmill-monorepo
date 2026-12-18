@@ -2,27 +2,38 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use domain::changes::{Change, Changes};
-use domain::coach::{CoachMessage, CoachProposal, CoachThread, CoachWriteFate, MessageState};
+use domain::coach::{
+    CoachMessage, CoachProposal, CoachThread, CoachWriteFate, MessageRole, MessageState, Payload,
+    ProposalState, WriteFateKind,
+};
 use domain::commands::inverses::Proof;
-use domain::ids::{FracKey, KindId, MessageId, ProposalId, StepId, ThreadId, TreeId, WriteFateId};
+use domain::folders::{Folder, FolderName};
+use domain::ids::{
+    FolderId, FracKey, KindId, MessageId, ProposalId, ReplicaId, StepId, StepLinkId, SubtaskId,
+    ThreadId, TreeId, WriteFateId,
+};
 use domain::intent::{
     KindRegister, MessageRegister, MetaRegister, OverlayRecord, StepRegister, TreeRegister, Write,
 };
 use domain::records::{
-    Branch, Hue, Kind, Link, MarkStatus, Meta, Parent, Pointer, Step, Tree, Visibility,
+    Branch, Edge, Hue, Kind, Life, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, StepLink,
+    StepNote, Subtask, Tree, Visibility,
 };
-use domain::time::{RecordStamp, Stamp as DomainStamp};
+use domain::time::{EpochMillis, RecordStamp, Stamp as DomainStamp};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
+use sync_core::delta::{Delta, TextBase, TextWrite};
 use sync_core::id::{
     AccountId, ProductName, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId as ScopeTree, TypeId,
 };
+use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
-use sync_core::record::{Lattices, LifeState};
+use sync_core::record::{LifeState, Record, Text};
 use sync_core::row::Row;
-use sync_core::stamp::Stamp;
+use sync_core::seq::Seq;
+use sync_core::stamp::{Actor, Stamp};
 use sync_core::versions::Slot;
 use sync_server::ports::inverse::Evidence;
 use sync_server::ports::product::{
@@ -91,10 +102,11 @@ impl RoadmapType {
         }
     }
 
-    // The fields roadmap reads or writes, each resolved when the codec is built.
+    // Every field of the type, each resolved when the codec is built.
     pub fn fields(self) -> &'static [&'static str] {
         match self {
             RoadmapType::Tree => &["parent", "folder"],
+            RoadmapType::Folder => &["name", "guide"],
             RoadmapType::Meta => &[
                 "title",
                 "guide",
@@ -116,9 +128,14 @@ impl RoadmapType {
                 "links",
                 "branch",
             ],
+            RoadmapType::Edge => &[],
             RoadmapType::Kind => &["hue", "label", "description", "ord"],
+            RoadmapType::Progress => &["mark"],
             RoadmapType::Pointer => &["opens"],
-            RoadmapType::CoachThread => &["treeId"],
+            RoadmapType::Subtask => &["step", "label", "done", "ord"],
+            RoadmapType::StepLink => &["step", "url", "title", "ord"],
+            RoadmapType::StepNote => &["text"],
+            RoadmapType::CoachThread => &["treeId", "stepId", "title"],
             RoadmapType::CoachMessage => &[
                 "threadId",
                 "role",
@@ -133,14 +150,16 @@ impl RoadmapType {
                 "pictures",
                 "at",
             ],
-            RoadmapType::CoachProposal => &["treeId", "threadId"],
-            RoadmapType::CoachWriteFate => &["messageId"],
-            RoadmapType::Folder
-            | RoadmapType::Edge
-            | RoadmapType::Progress
-            | RoadmapType::Subtask
-            | RoadmapType::StepLink
-            | RoadmapType::StepNote => &[],
+            RoadmapType::CoachProposal => &[
+                "treeId",
+                "threadId",
+                "messageId",
+                "base",
+                "changes",
+                "state",
+                "undone",
+            ],
+            RoadmapType::CoachWriteFate => &["messageId", "receipt", "fate", "code"],
         }
     }
 
@@ -165,33 +184,63 @@ impl RoadmapType {
     }
 }
 
-// What a record holds or a delta writes, read alike: a stored row's lattices, a replica's delta or the server's.
+// What a record holds or a delta writes, read alike: a stored row's record, a replica's delta or the server's.
 pub trait Registers {
     fn value(&self, field: &FieldDecl) -> Option<&Json>;
 
     // The stamp the register stands at; none where it is unset or the server mints it.
     fn stamp(&self, field: &FieldDecl) -> Option<Stamp>;
 
+    fn text(&self, field: &FieldDecl) -> Option<&str>;
+
     fn life(&self) -> Option<LifeState>;
 
     fn born(&self) -> Option<Stamp>;
 }
 
-impl Registers for Lattices {
+impl Registers for Delta {
     fn value(&self, field: &FieldDecl) -> Option<&Json> {
-        self.register(field).map(|register| register.value())
+        self.lattices().register(field).map(|register| register.value())
     }
 
     fn stamp(&self, field: &FieldDecl) -> Option<Stamp> {
-        self.register(field).map(|register| register.stamp())
+        self.lattices().register(field).map(|register| register.stamp())
+    }
+
+    fn text(&self, field: &FieldDecl) -> Option<&str> {
+        let mut texts = self.texts();
+        let written = texts.find(|(decl, _)| decl.id() == field.id());
+        written.map(|(_, write)| write.text())
     }
 
     fn life(&self) -> Option<LifeState> {
-        Lattices::life(self).map(|life| life.state())
+        self.lattices().life().map(|life| life.state())
     }
 
     fn born(&self) -> Option<Stamp> {
-        Lattices::born(self).map(|born| born.stamp())
+        self.lattices().born().map(|born| born.stamp())
+    }
+}
+
+impl Registers for Record {
+    fn value(&self, field: &FieldDecl) -> Option<&Json> {
+        self.lattices().register(field).map(|register| register.value())
+    }
+
+    fn stamp(&self, field: &FieldDecl) -> Option<Stamp> {
+        self.lattices().register(field).map(|register| register.stamp())
+    }
+
+    fn text(&self, field: &FieldDecl) -> Option<&str> {
+        Record::text(self, field).map(Text::text)
+    }
+
+    fn life(&self) -> Option<LifeState> {
+        self.lattices().life().map(|life| life.state())
+    }
+
+    fn born(&self) -> Option<Stamp> {
+        self.lattices().born().map(|born| born.stamp())
     }
 }
 
@@ -206,6 +255,10 @@ impl Registers for ServerDelta {
             WriteStamp::Carried(stamp) => Some(stamp),
             WriteStamp::Minted => None,
         }
+    }
+
+    fn text(&self, field: &FieldDecl) -> Option<&str> {
+        self.texts().get(&field.id()).map(TextWrite::text)
     }
 
     fn life(&self) -> Option<LifeState> {
@@ -385,6 +438,11 @@ impl RecordCodec {
         step.ok_or_else(|| CodecError::new(address.clone(), "id", Some(&id)))
     }
 
+    // The one meta a tree scope holds.
+    pub fn meta_id(&self) -> RecordId {
+        RecordId::named("meta")
+    }
+
     pub fn tree<R: Registers>(
         &self,
         address: &RowAddress,
@@ -395,13 +453,30 @@ impl RecordCodec {
         let folder = match folder {
             None | Some(Json::Null) => None,
             Some(folder) => {
-                let id = folder.as_str().and_then(|text| domain::ids::FolderId::new(text).ok());
+                let id = folder.as_str().and_then(|text| FolderId::new(text).ok());
                 Some(id.ok_or_else(|| CodecError::new(address.clone(), "folder", Some(folder)))?)
             }
         };
 
         let tree = Tree::new(self.tree_id(address)?, parent).with_folder(folder);
         Ok(tree.with_present(registers.life() != Some(LifeState::Dead)))
+    }
+
+    pub fn folder<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+    ) -> Result<Folder, CodecError> {
+        let id = self.minted(address, FolderId::new)?;
+        let name = self.required(address, registers, RoadmapType::Folder, "name")?;
+        let Some(name) = name.as_str() else {
+            return Err(CodecError::new(address.clone(), "name", Some(name)));
+        };
+        let guide = self.text(address, registers, RoadmapType::Folder, "guide")?;
+
+        let born = self.record_stamp(registers.born());
+        let folder = Folder::new(id, born, FolderName::new(name)).with_guide(guide);
+        Ok(folder.with_present(registers.life() != Some(LifeState::Dead)))
     }
 
     pub fn meta<R: Registers>(
@@ -503,7 +578,7 @@ impl RecordCodec {
         };
 
         let born = self.record_stamp(registers.born());
-        let step = Step::new(self.step_id(address)?, born, ord)
+        let step = Step::new(self.step_id(address)?, born)
             .with_label(text("label")?)
             .with_icon(text("icon")?)
             .with_status(status)
@@ -514,7 +589,31 @@ impl RecordCodec {
             Some(color) => step.with_color(color),
             None => step,
         };
+        let step = match ord {
+            Some(ord) => step.with_ord(ord),
+            None => step,
+        };
         Ok(step.with_present(registers.life() != Some(LifeState::Dead)))
+    }
+
+    pub fn edge<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+    ) -> Result<Edge, CodecError> {
+        let id = address.key().id().to_json();
+        let ends = id.as_array().map(|ends| {
+            let end = |at: usize| {
+                ends.get(at).and_then(Json::as_str).and_then(|text| StepId::new(text).ok())
+            };
+            (end(0), end(1), ends.len())
+        });
+        let Some((Some(from), Some(to), 2)) = ends else {
+            return Err(CodecError::new(address.clone(), "id", Some(&id)));
+        };
+
+        let edge = Edge::new(from, to);
+        Ok(edge.with_present(registers.life() != Some(LifeState::Dead)))
     }
 
     pub fn kind<R: Registers>(
@@ -532,11 +631,44 @@ impl RecordCodec {
 
         let born = self.record_stamp(registers.born());
         let hue = self.hue(address, registers, RoadmapType::Kind, "hue")?;
-        let kind = Kind::new(kind_id, born, ord)
-            .with_hue(hue.unwrap_or(Hue::Terracotta))
+        let kind = Kind::new(kind_id, born)
+            .with_hue(hue.unwrap_or(Hue::UNNAMED))
             .with_label(text("label")?)
             .with_description(text("description")?);
+        let kind = match ord {
+            Some(ord) => kind.with_ord(ord),
+            None => kind,
+        };
         Ok(kind.with_present(registers.life() != Some(LifeState::Dead)))
+    }
+
+    // A step's mark, unmarked where none is written.
+    pub fn mark<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+    ) -> Result<Mark, CodecError> {
+        let mark_field = self.field(RoadmapType::Progress, "mark");
+        let set_at = self.record_stamp(registers.stamp(mark_field));
+        let Some(value) = registers.value(mark_field) else {
+            return Ok(Mark::new(
+                self.step_id(address)?,
+                MarkStatus::Unmarked,
+                set_at,
+            ));
+        };
+
+        let status = match value.get("status").and_then(Json::as_str) {
+            Some("none") => MarkStatus::Unmarked,
+            Some("complete") => MarkStatus::Complete,
+            Some(_) | None => return Err(CodecError::new(address.clone(), "mark", Some(value))),
+        };
+        let Some(out_of_order) = value.get("outOfOrder").and_then(Json::as_bool) else {
+            return Err(CodecError::new(address.clone(), "mark", Some(value)));
+        };
+
+        let mark = Mark::new(self.step_id(address)?, status, set_at);
+        Ok(mark.with_out_of_order(out_of_order))
     }
 
     // A pointer that opens no tree is none: it was never set, or its delete carried no value.
@@ -558,6 +690,56 @@ impl RecordCodec {
         ))
     }
 
+    pub fn subtask<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+    ) -> Result<Subtask, CodecError> {
+        let id = self.minted(address, SubtaskId::new)?;
+        let step = self.step_value(address, registers, RoadmapType::Subtask, "step")?;
+        let label = self.text(address, registers, RoadmapType::Subtask, "label")?;
+        let done = self.flag(address, registers, RoadmapType::Subtask, "done")?;
+        let ord = self.ord(address, registers, RoadmapType::Subtask)?;
+
+        let subtask = Subtask::new(id, step).with_label(label).with_done(done);
+        let subtask = match ord {
+            Some(ord) => subtask.with_ord(ord),
+            None => subtask,
+        };
+        Ok(subtask.with_present(registers.life() != Some(LifeState::Dead)))
+    }
+
+    pub fn step_link<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+    ) -> Result<StepLink, CodecError> {
+        let id = self.minted(address, StepLinkId::new)?;
+        let step = self.step_value(address, registers, RoadmapType::StepLink, "step")?;
+        let url = self.written_text(address, registers, RoadmapType::StepLink, "url")?;
+        let title = self.text(address, registers, RoadmapType::StepLink, "title")?;
+        let ord = self.ord(address, registers, RoadmapType::StepLink)?;
+
+        let link = StepLink::new(id, step).with_url(url).with_title(title);
+        let link = match ord {
+            Some(ord) => link.with_ord(ord),
+            None => link,
+        };
+        Ok(link.with_present(registers.life() != Some(LifeState::Dead)))
+    }
+
+    pub fn step_note<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+    ) -> Result<StepNote, CodecError> {
+        let text = registers.text(self.field(RoadmapType::StepNote, "text"));
+        Ok(StepNote::new(
+            self.step_id(address)?,
+            text.unwrap_or_default().to_owned(),
+        ))
+    }
+
     pub fn thread<R: Registers>(
         &self,
         address: &RowAddress,
@@ -568,8 +750,16 @@ impl RecordCodec {
             None | Some(Json::Null) => None,
             Some(tree) => Some(self.tree_value(address, "treeId", tree)?),
         };
+        let step = match self.value(registers, RoadmapType::CoachThread, "stepId") {
+            None | Some(Json::Null) => None,
+            Some(step) => {
+                let parsed = step.as_str().and_then(|text| StepId::new(text).ok());
+                Some(parsed.ok_or_else(|| CodecError::new(address.clone(), "stepId", Some(step)))?)
+            }
+        };
+        let title = self.written_text(address, registers, RoadmapType::CoachThread, "title")?;
 
-        let thread = CoachThread::new(id, tree);
+        let thread = CoachThread::new(id, tree).with_step(step).with_title(title);
         Ok(thread.with_present(registers.life() != Some(LifeState::Dead)))
     }
 
@@ -579,25 +769,69 @@ impl RecordCodec {
         registers: &R,
     ) -> Result<CoachMessage, CodecError> {
         let id = self.minted(address, MessageId::new)?;
-        let thread = self.value(registers, RoadmapType::CoachMessage, "threadId");
-        let thread = thread.and_then(Json::as_str).and_then(|text| ThreadId::new(text).ok());
-        let Some(thread) = thread else {
-            let value = self.value(registers, RoadmapType::CoachMessage, "threadId");
-            return Err(CodecError::new(address.clone(), "threadId", value));
+        let thread =
+            match self.value(registers, RoadmapType::CoachMessage, "threadId") {
+                None => None,
+                Some(thread) => {
+                    let parsed = thread.as_str().and_then(|text| ThreadId::new(text).ok());
+                    Some(parsed.ok_or_else(|| {
+                        CodecError::new(address.clone(), "threadId", Some(thread))
+                    })?)
+                }
+            };
+        let state = self.named(
+            address,
+            registers,
+            RoadmapType::CoachMessage,
+            "state",
+            &MessageState::all(),
+            MessageState::name,
+        )?;
+        let role = self.named(
+            address,
+            registers,
+            RoadmapType::CoachMessage,
+            "role",
+            &MessageRole::all(),
+            MessageRole::name,
+        )?;
+        let replica =
+            self.written_text(address, registers, RoadmapType::CoachMessage, "replica")?;
+        let text = self.written_text(address, registers, RoadmapType::CoachMessage, "text")?;
+        let truncated = self.flag(address, registers, RoadmapType::CoachMessage, "truncated")?;
+        let refusal =
+            self.written_text(address, registers, RoadmapType::CoachMessage, "refusal")?;
+        let proposal = match self.value(registers, RoadmapType::CoachMessage, "proposalId") {
+            None | Some(Json::Null) => None,
+            Some(proposal) => {
+                let parsed = proposal.as_str().and_then(|text| ProposalId::new(text).ok());
+                Some(parsed.ok_or_else(|| {
+                    CodecError::new(address.clone(), "proposalId", Some(proposal))
+                })?)
+            }
         };
-        let state = self.value(registers, RoadmapType::CoachMessage, "state");
-        let state = match state.and_then(Json::as_str) {
-            None => MessageState::Running,
-            Some("running") => MessageState::Running,
-            Some("interrupted") => MessageState::Interrupted,
-            Some("completed") => MessageState::Completed,
-            Some("declined") => MessageState::Declined,
-            Some("failed") => MessageState::Failed,
-            Some("stopped") => MessageState::Stopped,
-            Some(_) => return Err(CodecError::new(address.clone(), "state", state)),
+        let at = match self.value(registers, RoadmapType::CoachMessage, "at") {
+            None => None,
+            Some(at) => {
+                let millis = at.as_number().and_then(Number::safe_count);
+                Some(EpochMillis::new(millis.ok_or_else(|| {
+                    CodecError::new(address.clone(), "at", Some(at))
+                })?))
+            }
         };
+        let payload = |name: &'static str| self.payload(registers, RoadmapType::CoachMessage, name);
 
-        let message = CoachMessage::new(id, thread, state);
+        let message = CoachMessage::new(id, thread, state.unwrap_or(MessageState::Running))
+            .with_role(role)
+            .with_replica(replica.as_deref().map(ReplicaId::new))
+            .with_text(text)
+            .with_truncated(truncated)
+            .with_refusal(refusal)
+            .with_calls(payload("calls"))
+            .with_receipts(payload("receipts"))
+            .with_proposal(proposal)
+            .with_pictures(payload("pictures"))
+            .with_at(at);
         Ok(message.with_present(registers.life() != Some(LifeState::Dead)))
     }
 
@@ -607,18 +841,48 @@ impl RecordCodec {
         registers: &R,
     ) -> Result<CoachProposal, CodecError> {
         let id = self.minted(address, ProposalId::new)?;
-        let thread = self.value(registers, RoadmapType::CoachProposal, "threadId");
-        let thread = thread.and_then(Json::as_str).and_then(|text| ThreadId::new(text).ok());
-        let Some(thread) = thread else {
-            let value = self.value(registers, RoadmapType::CoachProposal, "threadId");
-            return Err(CodecError::new(address.clone(), "threadId", value));
+        let thread =
+            match self.value(registers, RoadmapType::CoachProposal, "threadId") {
+                None => None,
+                Some(thread) => {
+                    let parsed = thread.as_str().and_then(|text| ThreadId::new(text).ok());
+                    Some(parsed.ok_or_else(|| {
+                        CodecError::new(address.clone(), "threadId", Some(thread))
+                    })?)
+                }
+            };
+        let tree = match self.value(registers, RoadmapType::CoachProposal, "treeId") {
+            None => None,
+            Some(tree) => Some(self.tree_value(address, "treeId", tree)?),
         };
-        let tree = self.value(registers, RoadmapType::CoachProposal, "treeId");
-        let Some(tree) = tree else {
-            return Err(CodecError::new(address.clone(), "treeId", None));
-        };
+        let message =
+            match self.value(registers, RoadmapType::CoachProposal, "messageId") {
+                None => None,
+                Some(message) => {
+                    let parsed = message.as_str().and_then(|text| MessageId::new(text).ok());
+                    Some(parsed.ok_or_else(|| {
+                        CodecError::new(address.clone(), "messageId", Some(message))
+                    })?)
+                }
+            };
+        let state = self.named(
+            address,
+            registers,
+            RoadmapType::CoachProposal,
+            "state",
+            &ProposalState::all(),
+            ProposalState::name,
+        )?;
+        let undone = self.flag(address, registers, RoadmapType::CoachProposal, "undone")?;
+        let payload =
+            |name: &'static str| self.payload(registers, RoadmapType::CoachProposal, name);
 
-        let proposal = CoachProposal::new(id, thread, self.tree_value(address, "treeId", tree)?);
+        let proposal = CoachProposal::new(id, thread, tree)
+            .with_message(message)
+            .with_base(payload("base"))
+            .with_changes(payload("changes"))
+            .with_state(state.unwrap_or(ProposalState::Pending))
+            .with_undone(undone);
         Ok(proposal.with_present(registers.life() != Some(LifeState::Dead)))
     }
 
@@ -628,15 +892,382 @@ impl RecordCodec {
         registers: &R,
     ) -> Result<CoachWriteFate, CodecError> {
         let id = self.minted(address, WriteFateId::new)?;
-        let message = self.value(registers, RoadmapType::CoachWriteFate, "messageId");
-        let message = message.and_then(Json::as_str).and_then(|text| MessageId::new(text).ok());
-        let Some(message) = message else {
-            let value = self.value(registers, RoadmapType::CoachWriteFate, "messageId");
-            return Err(CodecError::new(address.clone(), "messageId", value));
+        let message =
+            match self.value(registers, RoadmapType::CoachWriteFate, "messageId") {
+                None => None,
+                Some(message) => {
+                    let parsed = message.as_str().and_then(|text| MessageId::new(text).ok());
+                    Some(parsed.ok_or_else(|| {
+                        CodecError::new(address.clone(), "messageId", Some(message))
+                    })?)
+                }
+            };
+        let receipt =
+            match self.value(registers, RoadmapType::CoachWriteFate, "receipt") {
+                None => None,
+                Some(receipt) => {
+                    let count = receipt.as_number().and_then(Number::safe_count);
+                    Some(count.ok_or_else(|| {
+                        CodecError::new(address.clone(), "receipt", Some(receipt))
+                    })?)
+                }
+            };
+        let fate = self.named(
+            address,
+            registers,
+            RoadmapType::CoachWriteFate,
+            "fate",
+            &WriteFateKind::all(),
+            WriteFateKind::name,
+        )?;
+        let code = self.written_text(address, registers, RoadmapType::CoachWriteFate, "code")?;
+
+        let write_fate =
+            CoachWriteFate::new(id, message).with_receipt(receipt).with_fate(fate).with_code(code);
+        Ok(write_fate.with_present(registers.life() != Some(LifeState::Dead)))
+    }
+
+    pub fn tree_delta(&self, tree: &Tree) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::Tree, RecordId::named(&tree.id().text()));
+        let parent = tree.parent().map_or(Json::Null, |parent| self.place(parent));
+        let folder = tree.folder().map_or(Json::Null, |folder| Json::String(folder.text().into()));
+
+        let delta = self.registered(
+            delta,
+            RoadmapType::Tree,
+            vec![
+                ("parent", parent, WriteStamp::Minted),
+                ("folder", folder, WriteStamp::Minted),
+            ],
+        );
+        self.lived(delta, tree.present())
+    }
+
+    pub fn folder_delta(&self, folder: &Folder) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::Folder, RecordId::named(&folder.id().text()));
+        let delta = delta.with_born(self.write_stamp(folder.born()));
+        let text = |value: &str| Json::String(value.into());
+
+        let delta = self.registered(
+            delta,
+            RoadmapType::Folder,
+            vec![
+                ("name", text(folder.name().text()), WriteStamp::Minted),
+                ("guide", text(folder.guide()), WriteStamp::Minted),
+            ],
+        );
+        self.lived(delta, folder.present())
+    }
+
+    pub fn meta_delta(&self, meta: &Meta) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::Meta, self.meta_id());
+        let text = |value: &str| Json::String(value.into());
+        let guide_at = match meta.guide_set_at() {
+            Some(stamp) => WriteStamp::Carried(self.wire_stamp(stamp)),
+            None => WriteStamp::Minted,
+        };
+        let parent = meta.parent().map_or(Json::Null, |parent| self.place(parent));
+        let depth = Json::Number(Number::count(meta.depth() as u64));
+
+        let mut registers = vec![
+            ("title", text(meta.title()), WriteStamp::Minted),
+            ("guide", text(meta.guide()), guide_at),
+            (
+                "guideInherited",
+                Json::Bool(meta.guide_inherited()),
+                WriteStamp::Minted,
+            ),
+            (
+                "visibility",
+                text(meta.visibility().name()),
+                WriteStamp::Minted,
+            ),
+            ("reach", text(meta.reach().name()), WriteStamp::Minted),
+            ("parent", parent, WriteStamp::Minted),
+            ("depth", depth, WriteStamp::Minted),
+        ];
+        if let Some(root) = meta.root() {
+            registers.push(("root", text(&root.text()), WriteStamp::Minted));
+        }
+        if let Some(source) = meta.forked_from() {
+            registers.push(("forkedFrom", text(&source.text()), WriteStamp::Minted));
+        }
+        self.registered(delta, RoadmapType::Meta, registers)
+    }
+
+    pub fn step_delta(&self, step: &Step) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::Node, RecordId::named(step.id().as_str()));
+        let delta = delta.with_born(self.write_stamp(step.born()));
+        let text = |value: &str| Json::String(value.into());
+        let status = match step.status() {
+            None => Json::Null,
+            Some(MarkStatus::Unmarked) => text("none"),
+            Some(MarkStatus::Complete) => text("complete"),
+        };
+        let links = step.links().iter().map(|link| {
+            ObjectBuilder::new().str("url", link.url()).str("label", link.label()).object()
+        });
+        let (branch, branch_at) = match step.branch() {
+            None => (Json::Null, WriteStamp::Minted),
+            Some(branch) => (
+                text(&branch.tree().text()),
+                self.write_stamp(branch.set_at()),
+            ),
         };
 
-        let write_fate = CoachWriteFate::new(id, message);
-        Ok(write_fate.with_present(registers.life() != Some(LifeState::Dead)))
+        let mut registers = vec![
+            ("label", text(step.label()), WriteStamp::Minted),
+            ("icon", text(step.icon()), WriteStamp::Minted),
+            ("status", status, WriteStamp::Minted),
+            ("description", text(step.description()), WriteStamp::Minted),
+            ("links", Json::Array(links.collect()), WriteStamp::Minted),
+            ("branch", branch, branch_at),
+        ];
+        if let Some(color) = step.written_color() {
+            registers.push(("color", text(color.name()), WriteStamp::Minted));
+        }
+        if let Some(ord) = step.ord() {
+            registers.push(("ord", text(ord.as_str()), WriteStamp::Minted));
+        }
+        let delta = self.registered(delta, RoadmapType::Node, registers);
+        self.lived(delta, step.present())
+    }
+
+    pub fn edge_delta(&self, edge: &Edge) -> ServerDelta {
+        let ends = [edge.from(), edge.to()].map(|end| Json::String(end.as_str().into()));
+        let Ok(id) = RecordId::new(&Json::Array(ends.into())) else {
+            unreachable!("an edge is keyed by its two step ids");
+        };
+
+        let delta = self.new_delta(RoadmapType::Edge, id);
+        self.lived(delta, edge.present())
+    }
+
+    pub fn kind_delta(&self, kind: &Kind) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::Kind, RecordId::named(kind.id().as_str()));
+        let delta = delta.with_born(self.write_stamp(kind.born()));
+        let text = |value: &str| Json::String(value.into());
+
+        let mut registers = vec![
+            ("hue", text(kind.hue().name()), WriteStamp::Minted),
+            ("label", text(kind.label()), WriteStamp::Minted),
+            ("description", text(kind.description()), WriteStamp::Minted),
+        ];
+        if let Some(ord) = kind.ord() {
+            registers.push(("ord", text(ord.as_str()), WriteStamp::Minted));
+        }
+        let delta = self.registered(delta, RoadmapType::Kind, registers);
+        self.lived(delta, kind.present())
+    }
+
+    pub fn mark_delta(&self, mark: &Mark) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::Progress, RecordId::named(mark.step().as_str()));
+        let status = match mark.status() {
+            MarkStatus::Unmarked => "none",
+            MarkStatus::Complete => "complete",
+        };
+        let value = ObjectBuilder::new()
+            .str("status", status)
+            .bool("outOfOrder", mark.out_of_order())
+            .object();
+
+        let stamp = self.write_stamp(mark.stamp());
+        self.registered(delta, RoadmapType::Progress, vec![("mark", value, stamp)])
+    }
+
+    pub fn pointer_delta(&self, pointer: &Pointer) -> ServerDelta {
+        let delta = self.new_delta(
+            RoadmapType::Pointer,
+            RecordId::named(pointer.step().as_str()),
+        );
+        let opens = Json::String(pointer.opens().text().into());
+
+        let stamp = self.write_stamp(pointer.set_at());
+        let delta = self.registered(delta, RoadmapType::Pointer, vec![("opens", opens, stamp)]);
+        self.lived(delta, pointer.present())
+    }
+
+    pub fn subtask_delta(&self, subtask: &Subtask) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::Subtask, RecordId::named(subtask.id().as_str()));
+        let text = |value: &str| Json::String(value.into());
+
+        let mut registers = vec![
+            ("step", text(subtask.step().as_str()), WriteStamp::Minted),
+            ("label", text(subtask.label()), WriteStamp::Minted),
+            ("done", Json::Bool(subtask.done()), WriteStamp::Minted),
+        ];
+        if let Some(ord) = subtask.ord() {
+            registers.push(("ord", text(ord.as_str()), WriteStamp::Minted));
+        }
+        let delta = self.registered(delta, RoadmapType::Subtask, registers);
+        self.lived(delta, subtask.present())
+    }
+
+    pub fn step_link_delta(&self, link: &StepLink) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::StepLink, RecordId::named(link.id().as_str()));
+        let text = |value: &str| Json::String(value.into());
+
+        let mut registers = vec![
+            ("step", text(link.step().as_str()), WriteStamp::Minted),
+            ("title", text(link.title()), WriteStamp::Minted),
+        ];
+        if let Some(url) = link.url() {
+            registers.push(("url", text(url), WriteStamp::Minted));
+        }
+        if let Some(ord) = link.ord() {
+            registers.push(("ord", text(ord.as_str()), WriteStamp::Minted));
+        }
+        let delta = self.registered(delta, RoadmapType::StepLink, registers);
+        self.lived(delta, link.present())
+    }
+
+    pub fn step_note_delta(&self, note: &StepNote) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::StepNote, RecordId::named(note.step().as_str()));
+        let write = TextWrite::new(note.text(), TextBase::Rev(Seq::ZERO));
+
+        let Ok(delta) = delta.with_text(self.field(RoadmapType::StepNote, "text"), write) else {
+            unreachable!("text is a step note's own text field");
+        };
+        delta
+    }
+
+    pub fn thread_delta(&self, thread: &CoachThread) -> ServerDelta {
+        let delta = self.new_delta(
+            RoadmapType::CoachThread,
+            RecordId::named(thread.id().as_str()),
+        );
+        let text = |value: &str| Json::String(value.into());
+        let tree = thread.tree().map_or(Json::Null, |tree| text(&tree.text()));
+        let step = thread.step().map_or(Json::Null, |step| text(step.as_str()));
+
+        let mut registers = vec![
+            ("treeId", tree, WriteStamp::Minted),
+            ("stepId", step, WriteStamp::Minted),
+        ];
+        if let Some(title) = thread.title() {
+            registers.push(("title", text(title), WriteStamp::Minted));
+        }
+        let delta = self.registered(delta, RoadmapType::CoachThread, registers);
+        self.lived(delta, thread.present())
+    }
+
+    pub fn message_delta(&self, message: &CoachMessage) -> ServerDelta {
+        let delta = self.new_delta(
+            RoadmapType::CoachMessage,
+            RecordId::named(message.id().as_str()),
+        );
+        let text = |value: &str| Json::String(value.into());
+        let refusal = message.refusal().map_or(Json::Null, text);
+        let proposal = message.proposal().map_or(Json::Null, |proposal| text(proposal.as_str()));
+
+        let mut registers = vec![
+            ("state", text(message.state().name()), WriteStamp::Minted),
+            (
+                "truncated",
+                Json::Bool(message.truncated()),
+                WriteStamp::Minted,
+            ),
+            ("refusal", refusal, WriteStamp::Minted),
+            ("proposalId", proposal, WriteStamp::Minted),
+        ];
+        let written = [
+            (
+                "threadId",
+                message.thread().map(|thread| text(thread.as_str())),
+            ),
+            ("role", message.role().map(|role| text(role.name()))),
+            (
+                "replica",
+                message.replica().map(|replica| text(replica.as_str())),
+            ),
+            ("text", message.text().map(text)),
+            (
+                "calls",
+                message.calls().map(|calls| self.payload_value(calls)),
+            ),
+            (
+                "receipts",
+                message.receipts().map(|receipts| self.payload_value(receipts)),
+            ),
+            (
+                "pictures",
+                message.pictures().map(|pictures| self.payload_value(pictures)),
+            ),
+            (
+                "at",
+                message.at().map(|at| Json::Number(Number::count(at.millis()))),
+            ),
+        ];
+        for (name, value) in written {
+            if let Some(value) = value {
+                registers.push((name, value, WriteStamp::Minted));
+            }
+        }
+        let delta = self.registered(delta, RoadmapType::CoachMessage, registers);
+        self.lived(delta, message.present())
+    }
+
+    pub fn proposal_delta(&self, proposal: &CoachProposal) -> ServerDelta {
+        let delta = self.new_delta(
+            RoadmapType::CoachProposal,
+            RecordId::named(proposal.id().as_str()),
+        );
+        let text = |value: &str| Json::String(value.into());
+
+        let mut registers = vec![
+            ("state", text(proposal.state().name()), WriteStamp::Minted),
+            ("undone", Json::Bool(proposal.undone()), WriteStamp::Minted),
+        ];
+        let written = [
+            ("treeId", proposal.tree().map(|tree| text(&tree.text()))),
+            (
+                "threadId",
+                proposal.thread().map(|thread| text(thread.as_str())),
+            ),
+            (
+                "messageId",
+                proposal.message().map(|message| text(message.as_str())),
+            ),
+            ("base", proposal.base().map(|base| self.payload_value(base))),
+            (
+                "changes",
+                proposal.changes().map(|changes| self.payload_value(changes)),
+            ),
+        ];
+        for (name, value) in written {
+            if let Some(value) = value {
+                registers.push((name, value, WriteStamp::Minted));
+            }
+        }
+        let delta = self.registered(delta, RoadmapType::CoachProposal, registers);
+        self.lived(delta, proposal.present())
+    }
+
+    pub fn write_fate_delta(&self, write_fate: &CoachWriteFate) -> ServerDelta {
+        let id = RecordId::named(write_fate.id().as_str());
+        let delta = self.new_delta(RoadmapType::CoachWriteFate, id);
+        let text = |value: &str| Json::String(value.into());
+        let code = write_fate.code().map_or(Json::Null, text);
+
+        let mut registers = vec![("code", code, WriteStamp::Minted)];
+        let written = [
+            (
+                "messageId",
+                write_fate.message().map(|message| text(message.as_str())),
+            ),
+            (
+                "receipt",
+                write_fate.receipt().map(|receipt| Json::Number(Number::count(receipt))),
+            ),
+            ("fate", write_fate.fate().map(|fate| text(fate.name()))),
+        ];
+        for (name, value) in written {
+            if let Some(value) = value {
+                registers.push((name, value, WriteStamp::Minted));
+            }
+        }
+        let delta = self.registered(delta, RoadmapType::CoachWriteFate, registers);
+        self.lived(delta, write_fate.present())
     }
 
     pub fn tree_registers(&self, delta: &IntentDelta) -> Vec<TreeRegister> {
@@ -691,24 +1322,23 @@ impl RecordCodec {
 
     pub fn message_registers(&self, delta: &IntentDelta) -> Vec<MessageRegister> {
         let named = [
-            MessageRegister::ThreadId,
-            MessageRegister::Role,
-            MessageRegister::Replica,
-            MessageRegister::Text,
-            MessageRegister::State,
-            MessageRegister::Truncated,
-            MessageRegister::Refusal,
-            MessageRegister::Calls,
-            MessageRegister::Receipts,
-            MessageRegister::ProposalId,
-            MessageRegister::Pictures,
-            MessageRegister::At,
+            ("threadId", MessageRegister::ThreadId),
+            ("role", MessageRegister::Role),
+            ("replica", MessageRegister::Replica),
+            ("text", MessageRegister::Text),
+            ("state", MessageRegister::State),
+            ("truncated", MessageRegister::Truncated),
+            ("refusal", MessageRegister::Refusal),
+            ("calls", MessageRegister::Calls),
+            ("receipts", MessageRegister::Receipts),
+            ("proposalId", MessageRegister::ProposalId),
+            ("pictures", MessageRegister::Pictures),
+            ("at", MessageRegister::At),
         ];
-        let field = |register: &MessageRegister| {
-            let decl = self.type_decl(RoadmapType::CoachMessage).field(register.name());
-            decl.is_some_and(|field| delta.register_stamp(field).is_some())
-        };
-        named.into_iter().filter(field).collect()
+        let written = named.into_iter().filter(|(name, _)| {
+            delta.register_stamp(self.field(RoadmapType::CoachMessage, name)).is_some()
+        });
+        written.map(|(_, register)| register).collect()
     }
 
     // Writes of a step's life and kind's are domain `Write`s of the delta's own values.
@@ -718,7 +1348,7 @@ impl RecordCodec {
         delta: &IntentDelta,
     ) -> Result<Write<Step>, CodecError> {
         let step = match delta {
-            IntentDelta::Replica { delta, .. } => self.step(address, delta.lattices())?,
+            IntentDelta::Replica { delta, .. } => self.step(address, delta)?,
             IntentDelta::Server(delta) => self.step(address, delta)?,
         };
         Ok(Write::new(step, &self.step_registers(delta)))
@@ -730,7 +1360,7 @@ impl RecordCodec {
         delta: &IntentDelta,
     ) -> Result<Write<Kind>, CodecError> {
         let kind = match delta {
-            IntentDelta::Replica { delta, .. } => self.kind(address, delta.lattices())?,
+            IntentDelta::Replica { delta, .. } => self.kind(address, delta)?,
             IntentDelta::Server(delta) => self.kind(address, delta)?,
         };
         let registers = match delta.life() {
@@ -746,7 +1376,7 @@ impl RecordCodec {
         delta: &IntentDelta,
     ) -> Result<Write<Tree>, CodecError> {
         let tree = match delta {
-            IntentDelta::Replica { delta, .. } => self.tree(address, delta.lattices())?,
+            IntentDelta::Replica { delta, .. } => self.tree(address, delta)?,
             IntentDelta::Server(delta) => self.tree(address, delta)?,
         };
         Ok(Write::new(tree, &self.tree_registers(delta)))
@@ -758,7 +1388,7 @@ impl RecordCodec {
         delta: &IntentDelta,
     ) -> Result<Write<Meta>, CodecError> {
         let meta = match delta {
-            IntentDelta::Replica { delta, .. } => self.meta(address, delta.lattices())?,
+            IntentDelta::Replica { delta, .. } => self.meta(address, delta)?,
             IntentDelta::Server(delta) => self.meta(address, delta)?,
         };
         Ok(Write::new(meta, &self.meta_registers(delta)))
@@ -776,6 +1406,23 @@ impl RecordCodec {
             key.type_id() == meta && *slot == Slot::Field(Box::from(visibility.name()))
         });
         by_delta || by_restore
+    }
+
+    // The steps whose life or birth a tree intent restores.
+    pub fn restored_steps(&self, intent: &IntentView<'_>) -> Result<Vec<StepId>, CodecError> {
+        let node = self.type_decl(RoadmapType::Node).id();
+        let mut steps = Vec::new();
+        for (key, slot) in intent.restorable_slots() {
+            let whole_or_life = match slot {
+                Slot::Life | Slot::Born => true,
+                Slot::Field(_) | Slot::Text(_) => false,
+            };
+            if key.type_id() == node && whole_or_life {
+                let address = self.address(intent.scope(), RoadmapType::Node, key.id());
+                steps.push(self.step_id(&address)?);
+            }
+        }
+        Ok(steps)
     }
 
     // Whether an inverse's evidence names all its proof asks: owned branches, created records and created scopes.
@@ -874,7 +1521,7 @@ impl RecordCodec {
 
     // The record a change writes.
     pub fn changed_record(&self, change: &Change, account: &ScopeKey) -> RowAddress {
-        let meta = RecordId::named("meta");
+        let meta = self.meta_id();
         match change {
             Change::ReachWritten { tree, .. }
             | Change::GuideOwned { tree }
@@ -947,12 +1594,15 @@ impl RecordCodec {
             Change::RoadmapPlanted { place, .. } => {
                 vec![(RoadmapType::Tree, "parent", self.place(place))]
             }
-            Change::KindPlanted { kind, .. } => vec![
-                (RoadmapType::Kind, "hue", text(kind.hue().name())),
-                (RoadmapType::Kind, "label", text(kind.label())),
-                (RoadmapType::Kind, "description", text(kind.description())),
-                (RoadmapType::Kind, "ord", text(kind.ord().as_str())),
-            ],
+            Change::KindPlanted { kind, .. } => {
+                let ord = kind.ord().map(|ord| (RoadmapType::Kind, "ord", text(ord.as_str())));
+                let registers = [
+                    (RoadmapType::Kind, "hue", text(kind.hue().name())),
+                    (RoadmapType::Kind, "label", text(kind.label())),
+                    (RoadmapType::Kind, "description", text(kind.description())),
+                ];
+                registers.into_iter().chain(ord).collect()
+            }
             Change::BranchWritten { branch, .. } => {
                 let branch = branch.map_or(Json::Null, |tree| text(&tree.text()));
                 vec![(RoadmapType::Node, "branch", branch)]
@@ -1074,18 +1724,153 @@ impl RecordCodec {
         Ok(Some(hue))
     }
 
-    // An order key as written; the unset key where none is, as a record written before keys were may hold.
+    // An order key as written; none where none is, as a record written before keys were may hold.
     fn ord<R: Registers>(
         &self,
         address: &RowAddress,
         registers: &R,
         roadmap_type: RoadmapType,
-    ) -> Result<FracKey, CodecError> {
+    ) -> Result<Option<FracKey>, CodecError> {
         match self.value(registers, roadmap_type, "ord") {
-            None => Ok(FracKey::unset()),
-            Some(Json::String(ord)) => Ok(FracKey::new(ord)),
+            None => Ok(None),
+            Some(Json::String(ord)) => Ok(Some(FracKey::new(ord))),
             Some(value) => Err(CodecError::new(address.clone(), "ord", Some(value))),
         }
+    }
+
+    // A text as written; none where none is.
+    fn written_text<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+        roadmap_type: RoadmapType,
+        name: &'static str,
+    ) -> Result<Option<String>, CodecError> {
+        match self.value(registers, roadmap_type, name) {
+            None | Some(Json::Null) => Ok(None),
+            Some(Json::String(text)) => Ok(Some(text.to_string())),
+            Some(value) => Err(CodecError::new(address.clone(), name, Some(value))),
+        }
+    }
+
+    // A flag as written; false where none is, as the registry defaults it.
+    fn flag<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+        roadmap_type: RoadmapType,
+        name: &'static str,
+    ) -> Result<bool, CodecError> {
+        match self.value(registers, roadmap_type, name) {
+            None => Ok(false),
+            Some(Json::Bool(flag)) => Ok(*flag),
+            Some(value) => Err(CodecError::new(address.clone(), name, Some(value))),
+        }
+    }
+
+    // One of a closed set of names as written; none where none is.
+    fn named<R: Registers, N: Copy>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+        roadmap_type: RoadmapType,
+        field: &'static str,
+        known: &[N],
+        name: fn(N) -> &'static str,
+    ) -> Result<Option<N>, CodecError> {
+        let Some(value) = self.value(registers, roadmap_type, field) else {
+            return Ok(None);
+        };
+        let found = known.iter().copied().find(|&each| Some(name(each)) == value.as_str());
+        let found = found.ok_or_else(|| CodecError::new(address.clone(), field, Some(value)))?;
+        Ok(Some(found))
+    }
+
+    // A value its record cannot be read without.
+    fn required<'r, R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &'r R,
+        roadmap_type: RoadmapType,
+        name: &'static str,
+    ) -> Result<&'r Json, CodecError> {
+        let value = self.value(registers, roadmap_type, name);
+        value.ok_or_else(|| CodecError::new(address.clone(), name, None))
+    }
+
+    fn step_value<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+        roadmap_type: RoadmapType,
+        name: &'static str,
+    ) -> Result<StepId, CodecError> {
+        let value = self.required(address, registers, roadmap_type, name)?;
+        let step = value.as_str().and_then(|text| StepId::new(text).ok());
+        step.ok_or_else(|| CodecError::new(address.clone(), name, Some(value)))
+    }
+
+    // A JSON value Coach carries whole, as the domain holds it.
+    fn payload<R: Registers>(
+        &self,
+        registers: &R,
+        roadmap_type: RoadmapType,
+        name: &'static str,
+    ) -> Option<Payload> {
+        let value = self.value(registers, roadmap_type, name)?;
+        Some(Payload::new(Canonical::new(value).as_str()))
+    }
+
+    fn payload_value(&self, payload: &Payload) -> Json {
+        let Ok(value) = Json::parse(payload.as_str().as_bytes()) else {
+            unreachable!("a payload holds the canonical text of a JSON value");
+        };
+        value
+    }
+
+    fn new_delta(&self, roadmap_type: RoadmapType, id: RecordId) -> ServerDelta {
+        ServerDelta::new(Arc::clone(self.type_decl(roadmap_type)), id)
+    }
+
+    // Registers written onto a delta of their type.
+    fn registered(
+        &self,
+        delta: ServerDelta,
+        roadmap_type: RoadmapType,
+        registers: Vec<(&'static str, Json, WriteStamp)>,
+    ) -> ServerDelta {
+        registers.into_iter().fold(delta, |delta, (name, value, stamp)| {
+            let Ok(delta) = delta.with_register(self.field(roadmap_type, name), value, stamp)
+            else {
+                unreachable!("the codec writes each type's own registers");
+            };
+            delta
+        })
+    }
+
+    // A whole record's life, at the server stamp.
+    fn lived(&self, delta: ServerDelta, present: bool) -> ServerDelta {
+        let state = match present {
+            true => LifeState::Alive,
+            false => LifeState::Dead,
+        };
+        delta.with_life(state, WriteStamp::Minted)
+    }
+
+    fn write_stamp(&self, stamp: &RecordStamp) -> WriteStamp {
+        match stamp {
+            RecordStamp::Minted(stamp) => WriteStamp::Carried(self.wire_stamp(stamp)),
+            RecordStamp::Unstamped => WriteStamp::Minted,
+        }
+    }
+
+    fn wire_stamp(&self, stamp: &DomainStamp) -> Stamp {
+        let actor = Actor::new(stamp.actor());
+        let stamp = actor.and_then(|actor| Stamp::new(stamp.ms(), stamp.counter(), actor));
+        let Ok(stamp) = stamp else {
+            unreachable!("a domain stamp is one the codec read from the wire");
+        };
+        stamp
     }
 
     fn domain_stamp(&self, stamp: &Stamp) -> DomainStamp {
@@ -1173,6 +1958,309 @@ mod tests {
         deltas.collect()
     }
 
+    fn stored(binding: &RoadmapBinding, row: &str) -> Row {
+        Row::decode(binding.registry(), &Json::parse(row.as_bytes()).unwrap()).unwrap()
+    }
+
+    fn canonical(delta: &ServerDelta) -> String {
+        Canonical::new(&delta.to_json()).as_str().to_owned()
+    }
+
+    #[test]
+    fn every_account_record_encodes_whole_and_decodes_back_to_itself() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let scope = codec.account_scope(&AccountId::new("A").unwrap());
+        let tree = stored(
+            &binding,
+            r#"{"t":"tree","id":"t_0000000000000002","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"parent":[{"tree":"t_0000000000000001","step":"basics"},"1000:0:srv"],"folder":["f_0000000000000001","1000:0:r_aaaaaaaaaaaa"]},
+                "seq":1,"rc":1,"ru":1}"#,
+        );
+        let folder = stored(
+            &binding,
+            r#"{"t":"folder","id":"f_0000000000000001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"name":["Big goals","1000:0:r_aaaaaaaaaaaa"],"guide":["Read me first","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let thread = stored(
+            &binding,
+            r#"{"t":"coachThread","id":"thread0001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"treeId":["t_0000000000000001","1000:0:r_aaaaaaaaaaaa"],"stepId":["basics","1000:0:r_aaaaaaaaaaaa"],
+                "title":["Plan my week","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let message = stored(
+            &binding,
+            r#"{"t":"coachMessage","id":"message0001","life":["dead","2000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"threadId":["thread0001","1000:0:r_aaaaaaaaaaaa"],"role":["coach","1000:0:r_aaaaaaaaaaaa"],
+                "replica":["rp_00000000000000000000000000000001","1000:0:r_aaaaaaaaaaaa"],"text":["Start small","1000:0:r_aaaaaaaaaaaa"],
+                "state":["completed","1000:0:r_aaaaaaaaaaaa"],"truncated":[true,"1000:0:r_aaaaaaaaaaaa"],
+                "refusal":["too-long","1000:0:r_aaaaaaaaaaaa"],"calls":[[{"name":"read"}],"1000:0:r_aaaaaaaaaaaa"],
+                "receipts":[[{"ok":true}],"1000:0:r_aaaaaaaaaaaa"],"proposalId":["proposal001","1000:0:r_aaaaaaaaaaaa"],
+                "pictures":[[{"id":"picture001","mediaType":"image/png","localOnly":true}],"1000:0:r_aaaaaaaaaaaa"],
+                "at":[1000,"1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let proposal = stored(
+            &binding,
+            r#"{"t":"coachProposal","id":"proposal001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"treeId":["t_0000000000000001","1000:0:r_aaaaaaaaaaaa"],"threadId":["thread0001","1000:0:r_aaaaaaaaaaaa"],
+                "messageId":["message0001","1000:0:r_aaaaaaaaaaaa"],"base":[{"seq":1},"1000:0:r_aaaaaaaaaaaa"],
+                "changes":[[{"op":"label"}],"1000:0:r_aaaaaaaaaaaa"],"state":["applied","1000:0:r_aaaaaaaaaaaa"],
+                "undone":[true,"1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let write_fate = stored(
+            &binding,
+            r#"{"t":"coachWriteFate","id":"writefate001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"messageId":["message0001","1000:0:r_aaaaaaaaaaaa"],"receipt":[2,"1000:0:r_aaaaaaaaaaaa"],
+                "fate":["refused","1000:0:r_aaaaaaaaaaaa"],"code":["turn-final","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let address =
+            |roadmap_type: RoadmapType, row: &Row| codec.address(&scope, roadmap_type, row.id());
+
+        let tree_address = address(RoadmapType::Tree, &tree);
+        let decoded_tree = codec.tree(&tree_address, tree.record()).unwrap();
+
+        let folder_address = address(RoadmapType::Folder, &folder);
+        let decoded_folder = codec.folder(&folder_address, folder.record()).unwrap();
+
+        let thread_address = address(RoadmapType::CoachThread, &thread);
+        let decoded_thread = codec.thread(&thread_address, thread.record()).unwrap();
+
+        let message_address = address(RoadmapType::CoachMessage, &message);
+        let decoded_message = codec.message(&message_address, message.record()).unwrap();
+
+        let proposal_address = address(RoadmapType::CoachProposal, &proposal);
+        let decoded_proposal = codec.proposal(&proposal_address, proposal.record()).unwrap();
+
+        let write_fate_address = address(RoadmapType::CoachWriteFate, &write_fate);
+        let decoded_write_fate =
+            codec.write_fate(&write_fate_address, write_fate.record()).unwrap();
+
+        let tree_delta = codec.tree_delta(&decoded_tree);
+        let folder_delta = codec.folder_delta(&decoded_folder);
+        let thread_delta = codec.thread_delta(&decoded_thread);
+        let message_delta = codec.message_delta(&decoded_message);
+        let proposal_delta = codec.proposal_delta(&decoded_proposal);
+        let write_fate_delta = codec.write_fate_delta(&decoded_write_fate);
+        let deltas = [
+            &tree_delta,
+            &folder_delta,
+            &thread_delta,
+            &message_delta,
+            &proposal_delta,
+            &write_fate_delta,
+        ]
+        .map(canonical);
+
+        assert_eq!(
+            deltas,
+            [
+                r#"{"f":{"folder":["f_0000000000000001",null],"parent":[{"step":"basics","tree":"t_0000000000000001"},null]},"id":"t_0000000000000002","life":["alive",null],"t":"tree"}"#,
+                r#"{"born":"1000:0:r_aaaaaaaaaaaa","f":{"guide":["Read me first",null],"name":["Big goals",null]},"id":"f_0000000000000001","life":["alive",null],"t":"folder"}"#,
+                r#"{"f":{"stepId":["basics",null],"title":["Plan my week",null],"treeId":["t_0000000000000001",null]},"id":"thread0001","life":["alive",null],"t":"coachThread"}"#,
+                r#"{"f":{"at":[1000,null],"calls":[[{"name":"read"}],null],"pictures":[[{"id":"picture001","localOnly":true,"mediaType":"image/png"}],null],"proposalId":["proposal001",null],"receipts":[[{"ok":true}],null],"refusal":["too-long",null],"replica":["rp_00000000000000000000000000000001",null],"role":["coach",null],"state":["completed",null],"text":["Start small",null],"threadId":["thread0001",null],"truncated":[true,null]},"id":"message0001","life":["dead",null],"t":"coachMessage"}"#,
+                r#"{"f":{"base":[{"seq":1},null],"changes":[[{"op":"label"}],null],"messageId":["message0001",null],"state":["applied",null],"threadId":["thread0001",null],"treeId":["t_0000000000000001",null],"undone":[true,null]},"id":"proposal001","life":["alive",null],"t":"coachProposal"}"#,
+                r#"{"f":{"code":["turn-final",null],"fate":["refused",null],"messageId":["message0001",null],"receipt":[2,null]},"id":"writefate001","life":["alive",null],"t":"coachWriteFate"}"#,
+            ]
+        );
+        assert_eq!(
+            codec.tree(&tree_address, &tree_delta).unwrap(),
+            decoded_tree
+        );
+        assert_eq!(
+            codec.folder(&folder_address, &folder_delta).unwrap(),
+            decoded_folder
+        );
+        assert_eq!(
+            codec.thread(&thread_address, &thread_delta).unwrap(),
+            decoded_thread
+        );
+        assert_eq!(
+            codec.message(&message_address, &message_delta).unwrap(),
+            decoded_message
+        );
+        assert_eq!(
+            codec.proposal(&proposal_address, &proposal_delta).unwrap(),
+            decoded_proposal
+        );
+        assert_eq!(
+            codec.write_fate(&write_fate_address, &write_fate_delta).unwrap(),
+            decoded_write_fate
+        );
+    }
+
+    #[test]
+    fn every_tree_record_encodes_whole_and_decodes_back_to_itself() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let scope = codec.tree_scope(TreeId::new("t_0000000000000002").unwrap());
+        let meta = stored(
+            &binding,
+            r#"{"t":"meta","id":"meta","f":{"title":["Big task","1000:0:r_aaaaaaaaaaaa"],"guide":["Read me first","1100:0:r_aaaaaaaaaaaa"],
+                "guideInherited":[true,"1000:0:srv"],"visibility":["public","1000:0:r_aaaaaaaaaaaa"],"reach":["public","1000:0:srv"],
+                "root":["t_0000000000000001","1000:0:srv"],"parent":[{"tree":"t_0000000000000001","step":"basics"},"1000:0:srv"],
+                "depth":[1,"1000:0:srv"],"forkedFrom":["t_0000000000000003","1000:0:srv"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let step = stored(
+            &binding,
+            r#"{"t":"node","id":"basics","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"label":["Basics","1000:0:r_aaaaaaaaaaaa"],"icon":["book","1000:0:r_aaaaaaaaaaaa"],"color":["plum","1000:0:r_aaaaaaaaaaaa"],
+                "ord":["a0","1000:0:r_aaaaaaaaaaaa"],"status":["complete","1000:0:r_aaaaaaaaaaaa"],
+                "description":["Start here","1000:0:r_aaaaaaaaaaaa"],"links":[[{"url":"https://example.com","label":"Example"}],"1000:0:r_aaaaaaaaaaaa"],
+                "branch":["t_0000000000000004","1200:0:srv"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let edge = stored(
+            &binding,
+            r#"{"t":"edge","id":["basics","advanced"],"life":["dead","2000:0:r_aaaaaaaaaaaa"],"seq":1,"rc":1,"ru":1}"#,
+        );
+        let kind = stored(
+            &binding,
+            r#"{"t":"kind","id":"skill","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"hue":["sky","1000:0:r_aaaaaaaaaaaa"],"label":["Skill","1000:0:r_aaaaaaaaaaaa"],
+                "description":["Something to learn","1000:0:r_aaaaaaaaaaaa"],"ord":["a1","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let address =
+            |roadmap_type: RoadmapType, row: &Row| codec.address(&scope, roadmap_type, row.id());
+
+        let meta_address = address(RoadmapType::Meta, &meta);
+        let decoded_meta = codec.meta(&meta_address, meta.record()).unwrap();
+
+        let step_address = address(RoadmapType::Node, &step);
+        let decoded_step = codec.step(&step_address, step.record()).unwrap();
+
+        let edge_address = address(RoadmapType::Edge, &edge);
+        let decoded_edge = codec.edge(&edge_address, edge.record()).unwrap();
+
+        let kind_address = address(RoadmapType::Kind, &kind);
+        let decoded_kind = codec.kind(&kind_address, kind.record()).unwrap();
+
+        let meta_delta = codec.meta_delta(&decoded_meta);
+        let step_delta = codec.step_delta(&decoded_step);
+        let edge_delta = codec.edge_delta(&decoded_edge);
+        let kind_delta = codec.kind_delta(&decoded_kind);
+        let deltas = [&meta_delta, &step_delta, &edge_delta, &kind_delta].map(canonical);
+
+        assert_eq!(
+            deltas,
+            [
+                r#"{"f":{"depth":[1,null],"forkedFrom":["t_0000000000000003",null],"guide":["Read me first","1100:0:r_aaaaaaaaaaaa"],"guideInherited":[true,null],"parent":[{"step":"basics","tree":"t_0000000000000001"},null],"reach":["public",null],"root":["t_0000000000000001",null],"title":["Big task",null],"visibility":["public",null]},"id":"meta","t":"meta"}"#,
+                r#"{"born":"1000:0:r_aaaaaaaaaaaa","f":{"branch":["t_0000000000000004","1200:0:srv"],"color":["plum",null],"description":["Start here",null],"icon":["book",null],"label":["Basics",null],"links":[[{"label":"Example","url":"https://example.com"}],null],"ord":["a0",null],"status":["complete",null]},"id":"basics","life":["alive",null],"t":"node"}"#,
+                r#"{"id":["basics","advanced"],"life":["dead",null],"t":"edge"}"#,
+                r#"{"born":"1000:0:r_aaaaaaaaaaaa","f":{"description":["Something to learn",null],"hue":["sky",null],"label":["Skill",null],"ord":["a1",null]},"id":"skill","life":["alive",null],"t":"kind"}"#,
+            ]
+        );
+        assert_eq!(
+            codec.meta(&meta_address, &meta_delta).unwrap(),
+            decoded_meta
+        );
+        assert_eq!(
+            codec.step(&step_address, &step_delta).unwrap(),
+            decoded_step
+        );
+        assert_eq!(
+            codec.edge(&edge_address, &edge_delta).unwrap(),
+            decoded_edge
+        );
+        assert_eq!(
+            codec.kind(&kind_address, &kind_delta).unwrap(),
+            decoded_kind
+        );
+    }
+
+    #[test]
+    fn every_overlay_record_encodes_whole_and_decodes_back_to_itself() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let account = AccountId::new("A").unwrap();
+        let scope = codec.overlay_scope(&account, TreeId::new("t_0000000000000001").unwrap());
+        let mark = stored(
+            &binding,
+            r#"{"t":"progress","id":"basics","f":{"mark":[{"status":"complete","outOfOrder":true},"1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let pointer = stored(
+            &binding,
+            r#"{"t":"pointer","id":"basics","life":["alive","1000:0:r_aaaaaaaaaaaa"],
+                "f":{"opens":["t_0000000000000002","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let subtask = stored(
+            &binding,
+            r#"{"t":"subtask","id":"subtask0001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"step":["basics","1000:0:r_aaaaaaaaaaaa"],"label":["Read chapter 1","1000:0:r_aaaaaaaaaaaa"],
+                "done":[true,"1000:0:r_aaaaaaaaaaaa"],"ord":["a0","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let step_link = stored(
+            &binding,
+            r#"{"t":"stepLink","id":"steplink001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"step":["basics","1000:0:r_aaaaaaaaaaaa"],"url":["https://example.com","1000:0:r_aaaaaaaaaaaa"],
+                "title":["Example","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let step_note = stored(
+            &binding,
+            r#"{"t":"stepNote","id":"basics","x":{"text":{"text":"Start here.","rev":2,"merged":false}},"seq":2,"rc":1,"ru":1}"#,
+        );
+        let address =
+            |roadmap_type: RoadmapType, row: &Row| codec.address(&scope, roadmap_type, row.id());
+
+        let mark_address = address(RoadmapType::Progress, &mark);
+        let decoded_mark = codec.mark(&mark_address, mark.record()).unwrap();
+
+        let pointer_address = address(RoadmapType::Pointer, &pointer);
+        let decoded_pointer = codec.pointer(&pointer_address, pointer.record()).unwrap().unwrap();
+
+        let subtask_address = address(RoadmapType::Subtask, &subtask);
+        let decoded_subtask = codec.subtask(&subtask_address, subtask.record()).unwrap();
+
+        let step_link_address = address(RoadmapType::StepLink, &step_link);
+        let decoded_step_link = codec.step_link(&step_link_address, step_link.record()).unwrap();
+
+        let step_note_address = address(RoadmapType::StepNote, &step_note);
+        let decoded_step_note = codec.step_note(&step_note_address, step_note.record()).unwrap();
+
+        let mark_delta = codec.mark_delta(&decoded_mark);
+        let pointer_delta = codec.pointer_delta(&decoded_pointer);
+        let subtask_delta = codec.subtask_delta(&decoded_subtask);
+        let step_link_delta = codec.step_link_delta(&decoded_step_link);
+        let step_note_delta = codec.step_note_delta(&decoded_step_note);
+        let deltas = [
+            &mark_delta,
+            &pointer_delta,
+            &subtask_delta,
+            &step_link_delta,
+            &step_note_delta,
+        ]
+        .map(canonical);
+
+        assert_eq!(
+            deltas,
+            [
+                r#"{"f":{"mark":[{"outOfOrder":true,"status":"complete"},"1000:0:r_aaaaaaaaaaaa"]},"id":"basics","t":"progress"}"#,
+                r#"{"f":{"opens":["t_0000000000000002","1000:0:r_aaaaaaaaaaaa"]},"id":"basics","life":["alive",null],"t":"pointer"}"#,
+                r#"{"f":{"done":[true,null],"label":["Read chapter 1",null],"ord":["a0",null],"step":["basics",null]},"id":"subtask0001","life":["alive",null],"t":"subtask"}"#,
+                r#"{"f":{"step":["basics",null],"title":["Example",null],"url":["https://example.com",null]},"id":"steplink001","life":["alive",null],"t":"stepLink"}"#,
+                r#"{"id":"basics","t":"stepNote","x":{"text":{"base":{"rev":0},"text":"Start here."}}}"#,
+            ]
+        );
+        assert_eq!(
+            codec.mark(&mark_address, &mark_delta).unwrap(),
+            decoded_mark
+        );
+        assert_eq!(
+            codec.pointer(&pointer_address, &pointer_delta).unwrap().unwrap(),
+            decoded_pointer
+        );
+        assert_eq!(
+            codec.subtask(&subtask_address, &subtask_delta).unwrap(),
+            decoded_subtask
+        );
+        assert_eq!(
+            codec.step_link(&step_link_address, &step_link_delta).unwrap(),
+            decoded_step_link
+        );
+        assert_eq!(
+            codec.step_note(&step_note_address, &step_note_delta).unwrap(),
+            decoded_step_note
+        );
+    }
+
     #[test]
     fn a_register_written_on_a_dead_step_keeps_its_stored_life_and_a_revival_does_not() {
         let binding = RoadmapBinding::new().unwrap();
@@ -1254,8 +2342,8 @@ mod tests {
             let row =
                 Row::decode(binding.registry(), &Json::parse(row.as_bytes()).unwrap()).unwrap();
             let address = codec.address(&scope, RoadmapType::Node, row.id());
-            let step = codec.step(&address, row.record().lattices()).unwrap();
-            (step.written_color(), step.color(), step.ord().clone())
+            let step = codec.step(&address, row.record()).unwrap();
+            (step.written_color(), step.color(), step.ord().cloned())
         };
 
         let unset = decoded(
@@ -1265,7 +2353,10 @@ mod tests {
             r#"{"t":"node","id":"basics","life":["alive","1000:0:r_aaaaaaaaaaaa"],"f":{"color":["plum","1000:0:r_aaaaaaaaaaaa"],"ord":["a0","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
         );
 
-        assert_eq!(unset, (None, Hue::Terracotta, FracKey::unset()));
-        assert_eq!(written, (Some(Hue::Plum), Hue::Plum, FracKey::new("a0")));
+        assert_eq!(unset, (None, Hue::Terracotta, None));
+        assert_eq!(
+            written,
+            (Some(Hue::Plum), Hue::Plum, Some(FracKey::new("a0")))
+        );
     }
 }

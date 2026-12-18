@@ -91,12 +91,8 @@ mod tests {
         let small_task = StepId::new("small task").unwrap();
 
         let steps = vec![
-            Step::new(big_task.clone(), RecordStamp::Unstamped, FracKey::new("a0")),
-            Step::new(
-                small_task.clone(),
-                RecordStamp::Unstamped,
-                FracKey::new("a1"),
-            ),
+            Step::new(big_task.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
+            Step::new(small_task.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a1")),
         ];
         let marks = vec![
             Mark::new(
@@ -145,11 +141,8 @@ mod tests {
         let big_task = StepId::new("big task").unwrap();
         let latest = RecordStamp::Minted(Stamp::new(40000, 0, "john"));
 
-        let home_steps = vec![Step::new(
-            open_goal.clone(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )];
+        let home_steps =
+            vec![Step::new(open_goal.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0"))];
         let home_pointers = vec![Pointer::new(open_goal, goal, latest.clone())];
         let home_meta = Meta::new("Home".to_owned());
         let home_roadmap = Roadmap::new(
@@ -163,11 +156,8 @@ mod tests {
         )
         .unwrap();
 
-        let goal_steps = vec![Step::new(
-            big_task.clone(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )];
+        let goal_steps =
+            vec![Step::new(big_task.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0"))];
         let goal_marks = vec![
             Mark::new(big_task, MarkStatus::Complete, latest)
                 .with_device_at(EpochMillis::new(50000)),

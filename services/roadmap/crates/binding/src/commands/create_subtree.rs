@@ -183,7 +183,7 @@ impl<O> CreateSubtree<O> {
         let step = RecordId::named(planting.step().as_str());
         let node_type = self.codec.type_decl(RoadmapType::Node).id();
         let steps = locked.find_stored(&holder, node_type, slice::from_ref(&step)).await?;
-        let meta = RecordId::named("meta");
+        let meta = self.codec.meta_id();
         let meta_type = self.codec.type_decl(RoadmapType::Meta).id();
         let metas = locked.find_stored(&holder, meta_type, slice::from_ref(&meta)).await?;
         let rows = rows.with_found(holder.key(), steps).with_found(holder.key(), metas);

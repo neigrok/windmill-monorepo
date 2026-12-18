@@ -346,11 +346,11 @@ impl Roadmap {
     }
 
     pub fn last_step_ord(&self) -> Option<&FracKey> {
-        self.steps.iter().rev().map(Step::ord).find(|ord| ord.integer().is_some())
+        self.steps.iter().rev().filter_map(Step::ord).find(|ord| ord.integer().is_some())
     }
 
     pub fn last_kind_ord(&self) -> Option<&FracKey> {
-        self.kinds.iter().rev().map(Kind::ord).find(|ord| ord.integer().is_some())
+        self.kinds.iter().rev().filter_map(Kind::ord).find(|ord| ord.integer().is_some())
     }
 
     pub fn mark(&self, step: &StepId) -> Option<&Mark> {
@@ -402,16 +402,14 @@ mod tests {
                 .with_guide("Slowly.".to_owned())
                 .with_guide_inherited(true);
             let steps = vec![
-                Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+                Step::new(step("Big task"), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a0"))
                     .with_present(false),
-                Step::new(
-                    step("Small task"),
-                    RecordStamp::Unstamped,
-                    FracKey::new("a1"),
-                ),
+                Step::new(step("Small task"), RecordStamp::Unstamped).with_ord(FracKey::new("a1")),
             ];
             let kinds = vec![
-                Kind::new(build.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+                Kind::new(build.clone(), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a0"))
                     .with_present(false),
             ];
             Roadmap::new(tree, Some(meta), steps, vec![], kinds, vec![], vec![]).unwrap()
@@ -488,7 +486,9 @@ mod tests {
                 RecordStamp::Minted(Stamp::new(9000, 0, "john")),
             ),
         ]
-        .map(|(id, ord, born)| Step::new(StepId::new(id).unwrap(), born, FracKey::new(ord)));
+        .map(|(id, ord, born)| {
+            Step::new(StepId::new(id).unwrap(), born).with_ord(FracKey::new(ord))
+        });
 
         let roadmap =
             Roadmap::new(home, None, steps.to_vec(), vec![], vec![], vec![], vec![]).unwrap();
@@ -559,7 +559,8 @@ mod tests {
         let batch = (step_writes, edge_writes).prop_map(move |(steps, edges)| {
             let mut roadmap_writes = RoadmapWrites::default();
             for (index, label, present, registers) in steps {
-                let written = Step::new(step(index), RecordStamp::Unstamped, FracKey::new("b0"))
+                let written = Step::new(step(index), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("b0"))
                     .with_label(format!("Label {label}"))
                     .with_present(present);
                 roadmap_writes.add_step(Write::new(written, &registers));
@@ -580,7 +581,9 @@ mod tests {
                     .enumerate()
                     .map(|(index, &present)| {
                         let ord = FracKey::new(&format!("a{index}"));
-                        Step::new(step(index), RecordStamp::Unstamped, ord).with_present(present)
+                        Step::new(step(index), RecordStamp::Unstamped)
+                            .with_ord(ord)
+                            .with_present(present)
                     })
                     .collect();
                 Roadmap::new(tree, None, steps, vec![], vec![], vec![], vec![]).unwrap()
@@ -591,7 +594,7 @@ mod tests {
                     .iter()
                     .map(|step| {
                         let id = step.id().as_str().to_owned();
-                        let ord = step.ord().as_str().to_owned();
+                        let ord = step.ord().unwrap().as_str().to_owned();
                         (id, step.label().to_owned(), step.present(), ord)
                     })
                     .collect();
@@ -623,11 +626,8 @@ mod tests {
             let kinds = (0..count)
                 .map(|index| {
                     let id = KindId::new(&format!("kind-{index}")).unwrap();
-                    Kind::new(
-                        id,
-                        RecordStamp::Unstamped,
-                        FracKey::new(&format!("a{index}")),
-                    )
+                    Kind::new(id, RecordStamp::Unstamped)
+                        .with_ord(FracKey::new(&format!("a{index}")))
                 })
                 .collect();
             Roadmap::new(tree, None, vec![], vec![], kinds, vec![], vec![]).unwrap()

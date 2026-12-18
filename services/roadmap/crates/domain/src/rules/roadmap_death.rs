@@ -4,6 +4,7 @@ use crate::branches::Branches;
 use crate::changes::{Change, Changes};
 use crate::coach::Coach;
 use crate::ids::TreeId;
+use crate::intent::AccountWrites;
 use crate::records::{Life, Parent, Tree};
 use crate::roadmap::Roadmap;
 use crate::rules::coach::CoachEnding;
@@ -19,6 +20,12 @@ impl<'a> RoadmapDeath<'a> {
             branches,
             roadmaps: roadmaps.into_iter().map(|roadmap| (roadmap.tree(), roadmap)).collect(),
         }
+    }
+
+    // The trees an intent kills: those its writes kill, and those it joined dead.
+    pub fn dying(written: &AccountWrites, joined: &[Tree]) -> Vec<TreeId> {
+        let joined_dead = joined.iter().filter(|tree| !tree.present()).map(Tree::id);
+        written.dying_trees().into_iter().chain(joined_dead).collect()
     }
 
     pub fn ended(&self, dying: &[TreeId]) -> BTreeSet<TreeId> {
@@ -85,10 +92,36 @@ impl<'a> RoadmapDeath<'a> {
 mod tests {
     use crate::coach::{CoachMessage, CoachProposal, CoachThread, CoachWriteFate, MessageState};
     use crate::ids::{FracKey, MessageId, ProposalId, StepId, ThreadId, WriteFateId};
+    use crate::intent::{TreeRegister, Write};
     use crate::records::{Branch, Meta, Pointer, Step};
     use crate::time::RecordStamp;
 
     use super::*;
+
+    #[test]
+    fn an_intent_kills_the_trees_its_writes_kill_and_those_it_joined_dead() {
+        let killed = TreeId::new("t_0000000000000001").unwrap();
+        let renamed = TreeId::new("t_0000000000000002").unwrap();
+        let joined_dead = TreeId::new("t_0000000000000003").unwrap();
+        let joined_alive = TreeId::new("t_0000000000000004").unwrap();
+        let mut written = AccountWrites::default();
+        written.add_tree(Write::new(
+            Tree::new(killed, None).with_present(false),
+            &[TreeRegister::Life],
+        ));
+        written.add_tree(Write::new(
+            Tree::new(renamed, None).with_present(false),
+            &[TreeRegister::Folder],
+        ));
+        let joined = [
+            Tree::new(joined_dead, None).with_present(false),
+            Tree::new(joined_alive, None),
+        ];
+
+        let dying = RoadmapDeath::dying(&written, &joined);
+
+        assert_eq!(dying, [killed, joined_dead]);
+    }
 
     #[test]
     fn a_roots_death_ends_its_subtrees_the_conversations_about_them_and_the_steps_opening_them() {
@@ -111,7 +144,8 @@ mod tests {
         };
 
         let roadmaps = || -> Vec<Roadmap> {
-            let owning = Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+            let owning = Step::new(step("Big task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
                 .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
             let holder = Roadmap::new(
                 root,
@@ -123,15 +157,14 @@ mod tests {
                 vec![],
             )
             .unwrap();
-            let opener = Step::new(step("Opener"), RecordStamp::Unstamped, FracKey::new("a0"));
-            let owner = Step::new(step("Owner"), RecordStamp::Unstamped, FracKey::new("a1"))
+            let opener =
+                Step::new(step("Opener"), RecordStamp::Unstamped).with_ord(FracKey::new("a0"));
+            let owner = Step::new(step("Owner"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a1"))
                 .with_branch(Some(Branch::new(other_subtree, RecordStamp::Unstamped)));
-            let gone = Step::new(
-                step("Gone opener"),
-                RecordStamp::Unstamped,
-                FracKey::new("a2"),
-            )
-            .with_present(false);
+            let gone = Step::new(step("Gone opener"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a2"))
+                .with_present(false);
             let pointers = vec![
                 Pointer::new(step("Opener"), subtree, RecordStamp::Unstamped),
                 Pointer::new(step("Owner"), root, RecordStamp::Unstamped),
@@ -150,11 +183,10 @@ mod tests {
             let stale = Roadmap::new(
                 dead_root,
                 Some(Meta::new("Dead".to_owned())),
-                vec![Step::new(
-                    step("Stale opener"),
-                    RecordStamp::Unstamped,
-                    FracKey::new("a0"),
-                )],
+                vec![
+                    Step::new(step("Stale opener"), RecordStamp::Unstamped)
+                        .with_ord(FracKey::new("a0")),
+                ],
                 vec![],
                 vec![],
                 vec![],
@@ -180,35 +212,35 @@ mod tests {
                 vec![
                     CoachMessage::new(
                         message("first-message"),
-                        thread("about-big-task"),
+                        Some(thread("about-big-task")),
                         MessageState::Completed,
                     ),
                     CoachMessage::new(
                         message("other-message"),
-                        thread("about-everything"),
+                        Some(thread("about-everything")),
                         MessageState::Completed,
                     ),
                 ],
                 vec![
                     CoachProposal::new(
                         ProposalId::new("first-proposal").unwrap(),
-                        thread("about-big-task"),
-                        subtree,
+                        Some(thread("about-big-task")),
+                        Some(subtree),
                     ),
                     CoachProposal::new(
                         ProposalId::new("second-proposal").unwrap(),
-                        thread("about-everything"),
-                        root,
+                        Some(thread("about-everything")),
+                        Some(root),
                     ),
                     CoachProposal::new(
                         ProposalId::new("other-proposal").unwrap(),
-                        thread("about-everything"),
-                        other_root,
+                        Some(thread("about-everything")),
+                        Some(other_root),
                     ),
                 ],
                 vec![CoachWriteFate::new(
                     WriteFateId::new("first-write-fate").unwrap(),
-                    message("first-message"),
+                    Some(message("first-message")),
                 )],
             )
             .unwrap()
@@ -261,12 +293,9 @@ mod tests {
         ];
         let branches = Branches::new(trees.iter().collect());
 
-        let step = Step::new(
-            owning.step().clone(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )
-        .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
+        let step = Step::new(owning.step().clone(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
+            .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
         let pointer = Pointer::new(owning.step().clone(), subtree, RecordStamp::Unstamped);
         let meta = Some(Meta::new("Original".to_owned()));
         let roadmaps = [Roadmap::new(

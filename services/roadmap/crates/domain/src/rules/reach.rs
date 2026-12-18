@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::branches::Branches;
 use crate::changes::{Change, Changes};
 use crate::ids::TreeId;
-use crate::records::{Life, Meta, Parent, Step, Tree, Visibility};
+use crate::records::{Life, LifeChange, Meta, Parent, Step, Touched, Tree, Visibility};
 use crate::roadmap::Roadmap;
 
 pub struct Reach<'a> {
@@ -17,6 +17,33 @@ impl<'a> Reach<'a> {
             branches,
             roadmaps: roadmaps.iter().map(|roadmap| (roadmap.tree(), roadmap)).collect(),
         }
+    }
+
+    // The places whose step came or went.
+    pub fn flipped_steps(touched: &[(TreeId, Touched<Step>)]) -> Vec<Parent> {
+        let flipped = touched.iter().filter(|(_, step)| match step.life_change() {
+            LifeChange::Came(_) | LifeChange::Went(_) => true,
+            LifeChange::Stayed { .. } | LifeChange::Absent => false,
+        });
+        let place = |(tree, step): &(TreeId, Touched<Step>)| {
+            let step = step.after().or(step.before())?;
+            Some(Parent::new(*tree, step.id().clone()))
+        };
+        flipped.filter_map(place).collect()
+    }
+
+    // The trees settling reads: a republished tree and those under it, each place's tree and those hanging from it.
+    pub fn read_trees(
+        branches: &Branches,
+        republished: Option<TreeId>,
+        places: &[Parent],
+    ) -> BTreeSet<TreeId> {
+        let under =
+            republished.into_iter().flat_map(|tree| [tree].into_iter().chain(branches.under(tree)));
+        let hanging = places
+            .iter()
+            .flat_map(|place| [place.tree()].into_iter().chain(branches.hanging_from(place)));
+        under.chain(hanging).collect()
     }
 
     pub fn settle(&self, stored: &[Roadmap]) -> Changes {
@@ -36,21 +63,21 @@ impl<'a> Reach<'a> {
             })
             .collect();
 
-        let flipped_steps: Vec<Parent> = self
+        let touched: Vec<(TreeId, Touched<Step>)> = self
             .roadmaps
             .values()
             .flat_map(|roadmap| {
                 let stored_roadmap = stored_roadmaps.get(&roadmap.tree());
-                roadmap
-                    .steps()
-                    .iter()
-                    .filter(move |step| {
-                        let stored_step = stored_roadmap.and_then(|held| held.step(step.id()));
-                        step.present() != stored_step.is_some_and(Step::present)
-                    })
-                    .map(move |step| Parent::new(roadmap.tree(), step.id().clone()))
+                roadmap.steps().iter().map(move |step| {
+                    let stored_step = stored_roadmap.and_then(|held| held.step(step.id()));
+                    (
+                        roadmap.tree(),
+                        Touched::new(stored_step.cloned(), Some(step.clone())),
+                    )
+                })
             })
             .collect();
+        let flipped_steps = Reach::flipped_steps(&touched);
 
         let republished_subtrees: Vec<TreeId> =
             republished.keys().flat_map(|&root| self.branches.under(root)).collect();
@@ -114,15 +141,61 @@ mod tests {
         let steps = steps
             .iter()
             .map(|&(id, present)| {
-                Step::new(
-                    StepId::new(id).unwrap(),
-                    RecordStamp::Unstamped,
-                    FracKey::new(id),
-                )
-                .with_present(present)
+                Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new(id))
+                    .with_present(present)
             })
             .collect();
         Roadmap::new(tree, Some(meta), steps, vec![], vec![], vec![], vec![]).unwrap()
+    }
+
+    #[test]
+    fn a_step_that_came_or_went_reads_every_tree_hanging_from_it_and_a_republished_root_every_tree_under_it()
+     {
+        let root = TreeId::new("t_0000000000000001").unwrap();
+        let standing = TreeId::new("t_0000000000000002").unwrap();
+        let below = TreeId::new("t_0000000000000003").unwrap();
+        let elsewhere = TreeId::new("t_0000000000000004").unwrap();
+        let place = |tree: TreeId, step: &str| Parent::new(tree, StepId::new(step).unwrap());
+        let trees = [
+            Tree::new(root, None),
+            Tree::new(standing, Some(place(root, "Big task"))),
+            Tree::new(below, Some(place(standing, "Small task"))),
+            Tree::new(elsewhere, Some(place(root, "Other task"))),
+        ];
+        let branches = Branches::new(trees.iter().collect());
+        let step = |id: &str, present: bool| {
+            Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped).with_present(present)
+        };
+        let touched = [
+            (
+                root,
+                Touched::new(Some(step("Big task", true)), Some(step("Big task", false))),
+            ),
+            (
+                root,
+                Touched::new(
+                    Some(step("Other task", true)),
+                    Some(step("Other task", true)),
+                ),
+            ),
+            (standing, Touched::new(None, Some(step("New task", true)))),
+            (standing, Touched::new(None, Some(step("Stillborn", false)))),
+        ];
+
+        let flipped = Reach::flipped_steps(&touched);
+        let hanging = Reach::read_trees(&branches, None, &flipped);
+        let republished = Reach::read_trees(&branches, Some(root), &[]);
+
+        assert_eq!(
+            flipped,
+            [place(root, "Big task"), place(standing, "New task")]
+        );
+        assert_eq!(hanging, BTreeSet::from([root, standing, below]));
+        assert_eq!(
+            republished,
+            BTreeSet::from([root, standing, below, elsewhere])
+        );
     }
 
     #[test]
@@ -313,7 +386,8 @@ mod tests {
 
         let mut renamed = RoadmapWrites::default();
         renamed.add_step(Write::new(
-            Step::new(big_task.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+            Step::new(big_task.clone(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
                 .with_label("Big".to_owned()),
             &[StepRegister::Life, StepRegister::Label],
         ));

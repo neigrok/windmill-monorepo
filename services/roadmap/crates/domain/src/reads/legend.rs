@@ -215,12 +215,9 @@ mod tests {
     #[test]
     fn a_tie_for_the_most_worn_hue_breaks_to_the_first_step_that_follows_nothing() {
         let step = |id: &str, hue: Hue| {
-            Step::new(
-                StepId::new(id).unwrap(),
-                RecordStamp::Unstamped,
-                FracKey::new(id),
-            )
-            .with_color(hue)
+            Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new(id))
+                .with_color(hue)
         };
         let edge =
             |from: &str, to: &str| Edge::new(StepId::new(from).unwrap(), StepId::new(to).unwrap());

@@ -383,12 +383,9 @@ mod tests {
     }
 
     fn step(id: &str, hue: Hue) -> Step {
-        Step::new(
-            StepId::new(id).unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new(id),
-        )
-        .with_color(hue)
+        Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new(id))
+            .with_color(hue)
     }
 
     fn listing(tree: u64, owner: &str, ranking: Ranking, source: Option<u64>) -> Listing {

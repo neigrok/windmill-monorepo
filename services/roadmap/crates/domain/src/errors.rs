@@ -47,6 +47,14 @@ pub enum IdError {
         value: String,
         length: RangeInclusive<usize>,
     },
+    Subtask {
+        value: String,
+        length: RangeInclusive<usize>,
+    },
+    StepLink {
+        value: String,
+        length: RangeInclusive<usize>,
+    },
     RequestEmpty,
     RequestLength {
         value: String,
@@ -107,6 +115,18 @@ impl fmt::Display for IdError {
             IdError::WriteFate { value, length } => write!(
                 formatter,
                 "a write fate id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
+                length.start(),
+                length.end()
+            ),
+            IdError::Subtask { value, length } => write!(
+                formatter,
+                "a subtask id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
+                length.start(),
+                length.end()
+            ),
+            IdError::StepLink { value, length } => write!(
+                formatter,
+                "a step link id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
                 length.start(),
                 length.end()
             ),
@@ -436,7 +456,7 @@ impl fmt::Display for Refusal {
                 "the message {:?} ended its turn {}, so its {} is final",
                 message.as_str(),
                 state.name(),
-                register.name()
+                register.noun()
             ),
         }
     }

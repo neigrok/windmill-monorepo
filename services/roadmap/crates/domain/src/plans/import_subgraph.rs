@@ -161,11 +161,8 @@ impl GraftNode {
         let mut registers = Vec::new();
         let mut written = match held {
             Some(held) => held.clone(),
-            None => Step::new(
-                self.step.clone(),
-                RecordStamp::Unstamped,
-                FracKey::new(FracKey::FIRST),
-            ),
+            None => Step::new(self.step.clone(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new(FracKey::FIRST)),
         };
         if !held.is_some_and(Life::present) {
             written = written.with_present(true);
@@ -190,7 +187,7 @@ impl GraftNode {
             registers.push(StepRegister::Color);
         }
         let order =
-            self.placed_order().filter(|&order| held.is_none_or(|step| step.ord() != order));
+            self.placed_order().filter(|&order| held.is_none_or(|step| step.ord() != Some(order)));
         if let Some(order) = order.or(new_ord) {
             written = written.with_ord(order.clone());
             registers.push(StepRegister::Ord);
@@ -459,11 +456,10 @@ impl Graft {
                     Some(removed) => sent.landed_on(removed.clone()),
                     None => {
                         let unplaced = FracKey::new(FracKey::FIRST);
-                        sent.landed_on(Kind::new(
-                            sent.kind().clone(),
-                            RecordStamp::Unstamped,
-                            unplaced,
-                        ))
+                        sent.landed_on(
+                            Kind::new(sent.kind().clone(), RecordStamp::Unstamped)
+                                .with_ord(unplaced),
+                        )
                     }
                 },
             );
@@ -923,30 +919,27 @@ mod tests {
     fn account() -> Account {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let steps = vec![
-            Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+            Step::new(step("Big task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
                 .with_color(Hue::Olive),
-            Step::new(
-                step("Small task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a1"),
-            )
-            .with_color(Hue::Olive),
-            Step::new(step("Old task"), RecordStamp::Unstamped, FracKey::new("a2"))
+            Step::new(step("Small task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a1"))
+                .with_color(Hue::Olive),
+            Step::new(step("Old task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a2"))
                 .with_color(Hue::Olive)
                 .with_present(false),
-            Step::new(
-                step("Lost task"),
-                RecordStamp::Unstamped,
-                FracKey::new("a1"),
-            )
-            .with_present(false),
+            Step::new(step("Lost task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a1"))
+                .with_present(false),
         ];
         let edges = vec![
             Edge::new(step("Big task"), step("Small task")),
             Edge::new(step("Small task"), step("Old task")),
         ];
         let kinds = vec![
-            Kind::new(kind("build"), RecordStamp::Unstamped, FracKey::new("a0"))
+            Kind::new(kind("build"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
                 .with_hue(Hue::Olive),
         ];
         let marks = vec![Mark::new(
@@ -964,11 +957,8 @@ mod tests {
         let roadmap = Roadmap::new(tree, meta, steps, edges, kinds, marks, pointers).unwrap();
 
         let meta = Some(Meta::new("Opened".to_owned()));
-        let back_steps = vec![Step::new(
-            step("Back task"),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )];
+        let back_steps =
+            vec![Step::new(step("Back task"), RecordStamp::Unstamped).with_ord(FracKey::new("a0"))];
         let back_pointers = vec![Pointer::new(
             step("Back task"),
             tree,
@@ -1009,7 +999,7 @@ mod tests {
                 (
                     step.id().as_str(),
                     registers,
-                    step.ord().as_str(),
+                    step.ord().unwrap().as_str(),
                     step.color(),
                 )
             })
@@ -1316,7 +1306,7 @@ mod tests {
                 (
                     kind.id().as_str(),
                     registers,
-                    kind.ord().as_str(),
+                    kind.ord().unwrap().as_str(),
                     kind.hue(),
                 )
             })
@@ -1530,14 +1520,12 @@ mod tests {
         let hue_unnamed = plan(account(), &john_doe, tree, &unnamed);
         let hue_unnamed_by_the_batch = plan(account(), &john_doe, tree, &unnamed_beside_a_kind);
 
-        let build = Kind::new(kind("build"), RecordStamp::Unstamped, FracKey::new("a0"))
+        let build = Kind::new(kind("build"), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
             .with_hue(Hue::Olive);
-        let learn = Kind::new(
-            kind("learn"),
-            RecordStamp::Unstamped,
-            FracKey::new(FracKey::FIRST),
-        )
-        .with_hue(Hue::Gold);
+        let learn = Kind::new(kind("learn"), RecordStamp::Unstamped)
+            .with_ord(FracKey::new(FracKey::FIRST))
+            .with_hue(Hue::Gold);
         let legend = vec![build.clone()];
         let legend_of_the_batch = vec![build, learn];
         assert_eq!(
@@ -1648,7 +1636,8 @@ mod tests {
             &brought_back("Old task", vec![]),
         );
 
-        let rest = Kind::new(kind("rest"), RecordStamp::Unstamped, FracKey::new("a1"))
+        let rest = Kind::new(kind("rest"), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a1"))
             .with_hue(Hue::UNNAMED);
         let mut legend = RoadmapWrites::default();
         legend.add_kind(Write::new(
@@ -1661,7 +1650,8 @@ mod tests {
         let rehued = brought_back("Lost task", vec![SentKind::new(kind("rest"), Hue::Sky)]);
         let repainted = plan(rest_wears_the_unnamed_hue, &john_doe, tree, &rehued);
 
-        let build = Kind::new(kind("build"), RecordStamp::Unstamped, FracKey::new("a0"))
+        let build = Kind::new(kind("build"), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
             .with_hue(Hue::Olive);
         assert_eq!(
             never_coloured.map(|planned| planned.receipt().unchanged()),

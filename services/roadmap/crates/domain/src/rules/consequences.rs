@@ -332,7 +332,7 @@ mod tests {
                 vec![CoachThread::new(thread.clone(), Some(root))],
                 vec![CoachMessage::new(
                     message.clone(),
-                    thread.clone(),
+                    Some(thread.clone()),
                     MessageState::Completed,
                 )],
                 vec![],
@@ -398,7 +398,8 @@ mod tests {
             .with_depth(1)
             .with_reach(Visibility::Private);
         let step = |present: bool| {
-            Step::new(holder.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+            Step::new(holder.clone(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
                 .with_present(present)
         };
         let held = |present: bool| {

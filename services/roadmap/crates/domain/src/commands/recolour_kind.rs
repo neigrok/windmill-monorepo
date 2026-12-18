@@ -73,20 +73,13 @@ mod tests {
     }
 
     fn kind(hue: Hue) -> Kind {
-        Kind::new(
-            KindId::new("build").unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )
-        .with_hue(hue)
+        Kind::new(KindId::new("build").unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
+            .with_hue(hue)
     }
 
     fn step(id: &str) -> Step {
-        Step::new(
-            StepId::new(id).unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )
+        Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped).with_ord(FracKey::new("a0"))
     }
 
     #[test]

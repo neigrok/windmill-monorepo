@@ -29,7 +29,7 @@ fn a_derived_step_id_answers_every_slug_case_that_falls_back_to_step() {
             .unwrap()
             .iter()
             .map(|id| StepId::new(id.as_str().unwrap()).unwrap())
-            .map(|id| Step::new(id, RecordStamp::Unstamped, FracKey::new(FracKey::FIRST)))
+            .map(|id| Step::new(id, RecordStamp::Unstamped).with_ord(FracKey::new(FracKey::FIRST)))
             .collect();
         let roadmap = Roadmap::new(tree, None, taken, vec![], vec![], vec![], vec![]).unwrap();
 

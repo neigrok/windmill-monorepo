@@ -12,13 +12,15 @@ use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::row::Row;
 use sync_server::access::Reader;
 use sync_server::errors::{RuleError, StoreFault};
-use sync_server::ports::store::{RowAddress, RowRepository, WriteTransaction};
+use sync_server::ports::store::{
+    RowAddress, RowRepository, ScopeRepository, ScopeState, WriteTransaction,
+};
 
 use crate::codec::{RecordCodec, RoadmapType};
 
-// What discovery reads of the caller's own scopes past those an intent names: his account's tree records, his
-// overlays' pointers and his trees' steps. Each is the caller's own, written only under his gate, which the
-// admission holds, so what it reads stands until the admission commits.
+// What discovery reads before any lock: of the caller's own scopes, his account's tree records, his overlays' pointers
+// and his trees' steps, each written only under his gate, which the admission holds, so what it reads stands until the
+// admission commits; and whether the trees an intent names stand, which the engine judges again as it locks them.
 pub trait OwnerReads<T>: Send + Sync {
     fn find_alive_rows(
         &self,
@@ -34,6 +36,13 @@ pub trait OwnerReads<T>: Send + Sync {
         owner: &AccountId,
         addresses: &[RowAddress],
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+
+    // Those of these scopes that stand alive, whoever owns them.
+    fn find_alive_scopes(
+        &self,
+        storage: &mut T,
+        scopes: &[ScopeKey],
+    ) -> impl Future<Output = Result<Vec<ScopeKey>, StoreFault>> + Send;
 }
 
 // The owner's scopes read through the store itself, one statement a scope: what serves until roadmap's own tables
@@ -76,6 +85,19 @@ impl<T: WriteTransaction> OwnerReads<T> for StoredOwnerReads {
         }
         Ok(rows)
     }
+
+    async fn find_alive_scopes(
+        &self,
+        storage: &mut T,
+        scopes: &[ScopeKey],
+    ) -> Result<Vec<ScopeKey>, StoreFault> {
+        let heads = storage.scopes().find(scopes).await?;
+        let alive = heads.into_iter().filter(|head| match head.state() {
+            ScopeState::Alive => true,
+            ScopeState::Dead { .. } | ScopeState::Purged { .. } => false,
+        });
+        Ok(alive.map(|head| head.key().clone()).collect())
+    }
 }
 
 // The scopes an intent's consequences reach, as the corpus README's discovery names them.
@@ -106,6 +128,20 @@ impl<O> Discovery<O> {
         Ok(trees.collect())
     }
 
+    // The scopes of these trees that stand alive, whoever owns them, so access judges the caller there.
+    pub async fn find_standing<T>(
+        &self,
+        storage: &mut T,
+        trees: &[TreeId],
+    ) -> Result<BTreeSet<ScopeKey>, RuleError>
+    where
+        O: OwnerReads<T>,
+    {
+        let scopes: Vec<ScopeKey> = trees.iter().map(|&tree| self.codec.tree_scope(tree)).collect();
+        let standing = self.reads.find_alive_scopes(storage, &scopes).await?;
+        Ok(standing.into_iter().collect())
+    }
+
     // The account's alive tree records as stored, whatever the intent is about to write.
     pub async fn find_trees<T>(
         &self,
@@ -121,7 +157,7 @@ impl<O> Discovery<O> {
         let mut trees = Vec::new();
         for row in &rows {
             let address = self.codec.address(&account, RoadmapType::Tree, row.id());
-            trees.push(self.codec.tree(&address, row.record().lattices())?);
+            trees.push(self.codec.tree(&address, row.record())?);
         }
         Ok(trees)
     }
@@ -146,12 +182,6 @@ impl<O> Discovery<O> {
     pub fn branch(&self, branches: &Branches, place: &Parent) -> BTreeSet<ScopeKey> {
         let hanging = branches.hanging_from(place).into_iter();
         hanging.map(|tree| self.codec.tree_scope(tree)).collect()
-    }
-
-    // The scopes of the alive subtrees under a roadmap.
-    pub fn under(&self, branches: &Branches, tree: TreeId) -> BTreeSet<ScopeKey> {
-        let under = branches.under(tree).into_iter();
-        under.map(|tree| self.codec.tree_scope(tree)).collect()
     }
 
     // For the roadmaps an intent kills and the subtrees under them: the overlays and trees of the owner's steps
@@ -193,7 +223,7 @@ impl<O> Discovery<O> {
                     continue;
                 }
                 let address = self.codec.address(&overlay, RoadmapType::Pointer, row.id());
-                let pointer = self.codec.pointer(&address, row.record().lattices())?;
+                let pointer = self.codec.pointer(&address, row.record())?;
                 let opens_ended =
                     pointer.as_ref().is_some_and(|pointer| ended.contains(&pointer.opens()));
                 if let Some(pointer) = pointer.filter(|_| opens_ended) {
@@ -212,7 +242,7 @@ impl<O> Discovery<O> {
                     continue;
                 }
                 let address = self.codec.address(&scope, RoadmapType::Node, row.id());
-                steps.push(self.codec.step(&address, row.record().lattices())?);
+                steps.push(self.codec.step(&address, row.record())?);
             }
             let roadmap = Roadmap::new(
                 tree.id(),

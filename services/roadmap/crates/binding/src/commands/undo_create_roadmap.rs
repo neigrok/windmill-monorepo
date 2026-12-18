@@ -118,3 +118,74 @@ impl<O> UndoCreateRoadmap<O> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sync_core::clock::EpochMs;
+    use sync_core::id::{AccountId, ReplicaId};
+    use sync_core::seq::IntentNumber;
+    use sync_server::ports::inverse::Evidence;
+    use sync_server::ports::product::{IntentView, Origin};
+    use sync_server::ports::store::Epoch;
+
+    use super::*;
+    use crate::binding::RoadmapBinding;
+    use crate::discovery::StoredOwnerReads;
+
+    #[test]
+    fn the_undo_is_proven_by_evidence_that_its_roadmap_s_record_and_scope_are_unchanged_since_it_was_created()
+     {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
+        let discovery = Arc::new(Discovery::new(Arc::clone(&codec), StoredOwnerReads));
+        let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
+        let inverse = UndoCreateRoadmap::new(Arc::clone(&codec), discovery, refusals);
+
+        let caller = AccountId::new("A").unwrap();
+        let scope = codec.account_scope(&caller);
+        let origin = Origin::Replica {
+            replica: ReplicaId::new("rp_00000000000000000000000000000001").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let epoch = Epoch::new("ep-1");
+        let now = EpochMs::new(3000).unwrap();
+        let intent = IntentView::new(&scope, &caller, &origin, now, &epoch, &[], &[]);
+        let command = binding.registry().command_id("roadmap.undoCreateRoadmap").unwrap();
+        let args = Json::parse(br#"{"input":{"tree":"t_0000000000000001"}}"#).unwrap();
+        let evidence = |evidence: &str| {
+            let evidence = Json::parse(evidence.as_bytes()).unwrap();
+            Evidence::parse(binding.registry(), &caller, &evidence).unwrap()
+        };
+        let unchanged = evidence(
+            r#"{"expectedEpoch":"ep-1",
+                "ownedFields":[],
+                "unchangedCreatedRecords":[{"record":{"scope":"self/roadmap","t":"tree","id":"t_0000000000000001"},"rowSeq":1,"footprint":[{"slot":{"kind":"born"},"version":{"kind":"stamp","stamp":"2000:0:srv"}},{"slot":{"kind":"life"},"version":{"kind":"stamp","stamp":"2000:0:srv"}}]}],
+                "unchangedCreatedScopes":[{"scope":"tree/t_0000000000000001","seq":1}]}"#,
+        );
+        let scope_unproven = evidence(
+            r#"{"expectedEpoch":"ep-1",
+                "ownedFields":[],
+                "unchangedCreatedRecords":[{"record":{"scope":"self/roadmap","t":"tree","id":"t_0000000000000001"},"rowSeq":1,"footprint":[{"slot":{"kind":"born"},"version":{"kind":"stamp","stamp":"2000:0:srv"}},{"slot":{"kind":"life"},"version":{"kind":"stamp","stamp":"2000:0:srv"}}]}],
+                "unchangedCreatedScopes":[]}"#,
+        );
+        let elsewhere = evidence(
+            r#"{"expectedEpoch":"ep-1",
+                "ownedFields":[],
+                "unchangedCreatedRecords":[{"record":{"scope":"self/roadmap","t":"tree","id":"t_0000000000000002"},"rowSeq":1,"footprint":[{"slot":{"kind":"born"},"version":{"kind":"stamp","stamp":"2000:0:srv"}},{"slot":{"kind":"life"},"version":{"kind":"stamp","stamp":"2000:0:srv"}}]}],
+                "unchangedCreatedScopes":[{"scope":"tree/t_0000000000000002","seq":1}]}"#,
+        );
+
+        let proves = |evidence: &Evidence| {
+            inverse.proves(&InverseCall::new(intent, command, &args, evidence))
+        };
+
+        assert_eq!(
+            [
+                proves(&unchanged),
+                proves(&scope_unproven),
+                proves(&elsewhere)
+            ],
+            [true, false, false]
+        );
+    }
+}

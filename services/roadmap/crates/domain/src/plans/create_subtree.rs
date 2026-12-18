@@ -209,7 +209,8 @@ mod tests {
         let root = tree("t_0000000000000001");
         let owned = tree("t_0000000000000002");
         let other = tree("t_0000000000000003");
-        let new_step = |id: &str| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0"));
+        let new_step =
+            |id: &str| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0"));
 
         let steps = vec![
             new_step("Big task"),

@@ -110,7 +110,8 @@ mod tests {
         let subtree = tree("t_0000000000000002");
         let other = tree("t_0000000000000003");
         let hidden = tree("t_0000000000000004");
-        let new_step = |id: &str| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0"));
+        let new_step =
+            |id: &str| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0"));
         let opening =
             |id: &str, opens: TreeId| Pointer::new(step(id), opens, RecordStamp::Unstamped);
 
@@ -137,12 +138,9 @@ mod tests {
             vec![opening("Inner task", root)],
         );
 
-        let lost = Step::new(
-            step("Lost task"),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )
-        .with_present(false);
+        let lost = Step::new(step("Lost task"), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
+            .with_present(false);
         let opener = Roadmap::new(
             other,
             Some(Meta::new("Other".to_owned())),

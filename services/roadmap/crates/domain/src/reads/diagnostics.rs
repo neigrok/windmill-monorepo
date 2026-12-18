@@ -330,11 +330,8 @@ mod tests {
         let steps = opens
             .iter()
             .map(|&(step, _)| {
-                Step::new(
-                    StepId::new(step).unwrap(),
-                    RecordStamp::Unstamped,
-                    FracKey::new(step),
-                )
+                Step::new(StepId::new(step).unwrap(), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new(step))
             })
             .collect();
         let pointers = opens

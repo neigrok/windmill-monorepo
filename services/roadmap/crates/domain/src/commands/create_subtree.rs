@@ -194,11 +194,7 @@ mod tests {
     }
 
     fn step(id: &str) -> Step {
-        Step::new(
-            StepId::new(id).unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )
+        Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped).with_ord(FracKey::new("a0"))
     }
 
     fn planting() -> Planting {
@@ -225,14 +221,11 @@ mod tests {
             .into_iter()
             .map(|(id, hue, label, description, ord)| Change::KindPlanted {
                 tree,
-                kind: Kind::new(
-                    KindId::new(id).unwrap(),
-                    RecordStamp::Unstamped,
-                    FracKey::new(ord),
-                )
-                .with_hue(hue)
-                .with_label(label.to_owned())
-                .with_description(description.to_owned()),
+                kind: Kind::new(KindId::new(id).unwrap(), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new(ord))
+                    .with_hue(hue)
+                    .with_label(label.to_owned())
+                    .with_description(description.to_owned()),
             })
             .collect()
     }
