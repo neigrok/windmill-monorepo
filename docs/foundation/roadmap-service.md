@@ -252,6 +252,19 @@ and roadmap death. Nothing else of the Coach is a server concern.
   into deltas. It is the only code that knows both shapes.
 - **Rules.** `RoadmapRules` implements the library's `Rules`: `declare` names the effect scopes of
   reach, deaths and openers; `check` calls the domain rules (§5.3).
+- **What the account check reads.** No read walks his scope; each is bounded by what the intent ends
+  (sync-server.md §6.4):
+  - his `tree` records by type, dead ones included, only when a tree dies or a joined tree hangs from a
+    step, since his branches decide the subtrees that die and the root a subtree's refusal names. This
+    costs his roadmaps, deleted ones included;
+  - a lost roadmap's openers: its overlays' pointers by `opens`, and the steps they sit on by id;
+  - the Coach rows a death ends: threads and proposals by `treeId`, an ending thread's proposals by
+    `threadId`, its messages and their write fates as children. This costs the conversations that end,
+    never his Coach history.
+
+  The codec refuses a registry whose `treeId`, `threadId` or `opens` is no ref the store finds records
+  by, or whose message `threadId` or write fate `messageId` is not its type's parent. Discovery still
+  reads every pointer of his overlays once per death, because `Discovery` has no read by ref.
 - **Product commands:** `roadmap.createSubtree`, `roadmap.recolourKind`, `roadmap.undoCreateRoadmap`,
   `roadmap.undoCreateSubtree` and `roadmap.redoCreateSubtree`. The capture and restore commands are the
   library's.

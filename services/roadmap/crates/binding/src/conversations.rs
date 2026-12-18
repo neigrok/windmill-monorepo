@@ -6,7 +6,7 @@ use sync_core::id::{RecordId, RecordKey};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{Change, Locked};
 
-use crate::codec::{RecordCodec, RoadmapRef, RoadmapType};
+use crate::codec::{RecordCodec, RoadmapParent, RoadmapRef, RoadmapType};
 use crate::held::HeldRows;
 
 // The Coach rows of the conversations an account write ends, each read by the ids that name it, never by its scope.
@@ -39,8 +39,7 @@ impl EndedConversations {
             before && !change.after().record().is_alive()
         };
 
-        let lost_ids: Vec<RecordId> =
-            lost.iter().map(|tree| RecordId::named(&tree.text())).collect();
+        let lost_ids = self.codec.tree_record_ids(lost);
         let thread_tree = self.codec.ref_field(RoadmapRef::ThreadTree);
         let threads_about = locked.find_by_ref(&own, thread_tree, &lost_ids).await?;
         let proposal_tree = self.codec.ref_field(RoadmapRef::ProposalTree);
@@ -56,13 +55,13 @@ impl EndedConversations {
             }
         }
         let died_threads = of_type(RoadmapType::CoachThread).filter(died);
-        let ending_threads: BTreeSet<RecordId> = died_threads
+        let ending: BTreeSet<RecordId> = died_threads
             .map(|change| change.after().id().clone())
             .chain(joined_about)
             .chain(threads_about.iter().map(|thread| thread.id().clone()))
             .collect();
 
-        let ending_threads: Vec<RecordId> = ending_threads.into_iter().collect();
+        let ending_threads: Vec<RecordId> = ending.into_iter().collect();
         let proposal_thread = self.codec.ref_field(RoadmapRef::ProposalThread);
         let thread_proposals = locked.find_by_ref(&own, proposal_thread, &ending_threads).await?;
 
@@ -76,7 +75,7 @@ impl EndedConversations {
                 )
             })
             .collect();
-        let message_type = self.codec.type_decl(RoadmapType::CoachMessage).id();
+        let message_type = self.codec.child_type(RoadmapParent::MessageThread);
         let thread_messages = locked.find_children(&threads, message_type).await?;
 
         let died_messages = of_type(RoadmapType::CoachMessage).filter(died);
@@ -88,7 +87,7 @@ impl EndedConversations {
             .into_iter()
             .map(|message| (locked.own_scope(), RecordKey::new(message_type, message)))
             .collect();
-        let write_fate_type = self.codec.type_decl(RoadmapType::CoachWriteFate).id();
+        let write_fate_type = self.codec.child_type(RoadmapParent::WriteFateMessage);
         let write_fates = locked.find_children(&messages, write_fate_type).await?;
 
         let rows = rows

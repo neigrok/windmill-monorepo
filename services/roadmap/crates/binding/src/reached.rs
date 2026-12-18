@@ -95,10 +95,13 @@ impl ReachedScopes {
         lost: &BTreeSet<TreeId>,
         rows: HeldRows,
     ) -> Result<HeldRows, RuleError> {
+        if lost.is_empty() {
+            return Ok(rows);
+        }
+
         let opens = self.codec.ref_field(RoadmapRef::PointerOpens);
         let node_type = self.codec.type_decl(RoadmapType::Node).id();
-        let lost_ids: Vec<RecordId> =
-            lost.iter().map(|tree| RecordId::named(&tree.text())).collect();
+        let lost_ids = self.codec.tree_record_ids(lost);
 
         let mut rows = rows;
         let mut opened = Vec::new();

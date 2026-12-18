@@ -122,6 +122,43 @@ fn roadmap_death(crowd: usize) -> String {
     )
 }
 
+// A folder written on this tree of an account holding a root, a subtree of it, and so many dead roadmaps.
+fn folder_write(tree: &str, dead: usize) -> String {
+    let stamp = "1000:0:r_aaaaaaaaaaaa";
+    let held = format!(r#""seq": 1, "rc": 100, "ru": 100, "born": "{stamp}""#);
+
+    let deleted = (1..=dead).map(|tree| {
+        format!(r#"{{"t": "tree", "id": "t_000000000000d{tree:03}", "life": ["dead", "2000:0:r_aaaaaaaaaaaa"], {held}}}"#)
+    });
+    let standing = [
+        format!(
+            r#"{{"t": "tree", "id": "t_0000000000000001", "life": ["alive", "{stamp}"], {held}}}"#
+        ),
+        format!(
+            r#"{{"t": "tree", "id": "t_0000000000000002", "life": ["alive", "{stamp}"], {held}, "f": {{"parent": [{{"tree": "t_0000000000000001", "step": "big"}}, "{stamp}"]}}}}"#
+        ),
+    ];
+    let folder = format!(
+        r#"{{"t": "folder", "id": "f_0000000000000001", "life": ["alive", "{stamp}"], {held}, "f": {{"name": ["Work", "{stamp}"]}}}}"#
+    );
+    let rows: Vec<String> = [folder].into_iter().chain(standing).chain(deleted).collect();
+    let rows = rows.join(", ");
+
+    format!(
+        r#"[{{"name": "a folder written on {tree}", "expect": {{}}, "input": {{
+            "state": {{"epoch": "ep-1", "clock": {{"ms": 3000, "counter": 0}}, "accounts": {{"A": {{"name": "John Doe"}}}},
+                "scopes": {{"acct:A/roadmap": {{"kind": "product", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
+                    "digest": "0000000000000000000000000000000000000000000000000000000000000000"}}}},
+                "rows": {{"acct:A/roadmap": [{rows}]}}}},
+            "origin": {{"kind": "replica", "account": "A", "replica": "rp_0000000000000000000000000000000a", "n": 1}},
+            "intent": {{"scope": "self/roadmap", "d": [
+                {{"t": "tree", "id": "{tree}", "born": "{stamp}", "f": {{"folder": ["f_0000000000000001", "5000:0:r_aaaaaaaaaaaa"]}}}}
+            ]}},
+            "serverNow": 10000
+        }}}}]"#
+    )
+}
+
 #[tokio::test]
 async fn a_thread_s_death_reads_its_own_conversation_however_many_the_account_holds() {
     let (alone, lone_answer) = with_postgres("lone_thread", async |stores| {
@@ -188,4 +225,39 @@ async fn a_lost_roadmap_s_openers_are_read_by_the_pointers_that_open_it() {
 
     assert_eq!(dead_steps(&lone_answer), ["opener"]);
     assert_eq!(dead_steps(&crowded_answer), ["opener"]);
+}
+
+#[tokio::test]
+async fn a_subtree_s_write_reads_his_trees_dead_ones_included_and_a_root_s_reads_none() {
+    let (lone_subtree, lone_subtree_answer) = with_postgres("lone_subtree", async |stores| {
+        admitted_counted(stores, &folder_write("t_0000000000000002", 0)).await
+    })
+    .await;
+    let (crowded_subtree, crowded_subtree_answer) =
+        with_postgres("crowded_subtree", async |stores| {
+            admitted_counted(stores, &folder_write("t_0000000000000002", 100)).await
+        })
+        .await;
+    let (lone_root, lone_root_answer) = with_postgres("lone_root", async |stores| {
+        admitted_counted(stores, &folder_write("t_0000000000000001", 0)).await
+    })
+    .await;
+    let (crowded_root, crowded_root_answer) = with_postgres("crowded_root", async |stores| {
+        admitted_counted(stores, &folder_write("t_0000000000000001", 100)).await
+    })
+    .await;
+
+    let result =
+        |answer: &Json| Canonical::new(answer.get("result").unwrap_or(answer)).as_str().to_owned();
+    let refused = r#"{"code":"not-a-root","s":"refused"}"#;
+
+    assert_eq!(result(&lone_subtree_answer), refused);
+    assert_eq!(result(&crowded_subtree_answer), refused);
+    assert_eq!(result(&lone_root_answer), r#"{"s":"ok","seq":2}"#);
+    assert_eq!(result(&crowded_root_answer), r#"{"s":"ok","seq":2}"#);
+
+    // Only his branches name the root a subtree's refusal is worded by; a root's write reads none of his trees.
+    assert_eq!(crowded_subtree.statements(), lone_subtree.statements());
+    assert_eq!(crowded_subtree.rows() - lone_subtree.rows(), 100);
+    assert_eq!(crowded_root, lone_root);
 }

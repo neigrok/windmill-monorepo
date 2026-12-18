@@ -26,7 +26,26 @@ pub enum BindError {
         type_name: &'static str,
         field: Box<str>,
     },
-    UnfindableRef {
+    RefParent {
+        type_name: &'static str,
+        field: &'static str,
+    },
+    RefUndeclared {
+        type_name: &'static str,
+        field: &'static str,
+    },
+    RefKind {
+        type_name: &'static str,
+        field: &'static str,
+        kind: &'static str,
+    },
+    RefTarget {
+        type_name: &'static str,
+        field: &'static str,
+        expected: &'static str,
+        named: &'static str,
+    },
+    NotParent {
         type_name: &'static str,
         field: &'static str,
     },
@@ -57,9 +76,34 @@ impl fmt::Display for BindError {
                 formatter,
                 "the registry's {type_name:?} declares a field {field:?}, which roadmap does not decode"
             ),
-            Self::UnfindableRef { type_name, field } => write!(
+            Self::RefParent { type_name, field } => write!(
                 formatter,
-                "the registry's {type_name:?} field {field:?} is not a ref on an lww, fww or const field other than the parent, which roadmap reads records by"
+                "the registry's {type_name:?} field {field:?} is its type's parent, which the store finds children by, and roadmap reads records by it as a ref"
+            ),
+            Self::RefUndeclared { type_name, field } => write!(
+                formatter,
+                "the registry's {type_name:?} field {field:?} declares no ref, and roadmap reads records by it as one"
+            ),
+            Self::RefKind {
+                type_name,
+                field,
+                kind,
+            } => write!(
+                formatter,
+                "the registry's {type_name:?} field {field:?} is a {kind} field, which holds no id, and roadmap reads records by it as a ref"
+            ),
+            Self::RefTarget {
+                type_name,
+                field,
+                expected,
+                named,
+            } => write!(
+                formatter,
+                "the registry's {type_name:?} field {field:?} names {named:?}, and roadmap reads it as naming {expected:?}"
+            ),
+            Self::NotParent { type_name, field } => write!(
+                formatter,
+                "the registry's {type_name:?} field {field:?} is not its type's parent, and roadmap reads its records as children under it"
             ),
             Self::Commands(error) => write!(formatter, "{error}"),
             Self::Code(error) => write!(formatter, "{error}"),

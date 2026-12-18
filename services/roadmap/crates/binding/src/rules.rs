@@ -180,6 +180,42 @@ impl RoadmapRules {
         Ok(self.codec.encode(&changes, &self.codec.account_scope(owner), rows.stamps()))
     }
 
+    // What the account check reads (roadmap-service.md §6.2): trees where branches decide, the rest by ref.
+    pub async fn find_account_rows<T, L: Locked<T>>(
+        &self,
+        intent: &IntentView<'_>,
+        joined: &[Change],
+        rows: HeldRows,
+        locked: &mut L,
+    ) -> Result<HeldRows, RuleError> {
+        let mut joined_trees = Vec::new();
+        for change in joined {
+            let after = change.after();
+            let roadmap_type = self.codec.roadmap_type(after.record().type_decl());
+            if roadmap_type == RoadmapType::Tree {
+                let address = self.codec.address(change.scope(), roadmap_type, after.id());
+                joined_trees.push(self.codec.tree(&address, after.record())?);
+            }
+        }
+
+        let dying = RoadmapDeath::dying(&self.account_writes(intent)?, &joined_trees);
+        let placed = joined_trees.iter().any(|tree| tree.parent().is_some());
+        if dying.is_empty() && !placed {
+            return self.conversations.find_rows(locked, joined, &BTreeSet::new(), rows).await;
+        }
+
+        let own = locked.own_scope();
+        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let trees = locked.find_rows(&own, tree_type).await?;
+        let rows = rows.with_stored(own.key(), trees);
+        let branches = rows.stored(&self.codec)?.branches();
+
+        let owner = intent.caller();
+        let lost = RoadmapDeath::new(&branches, Vec::new()).lost(&dying);
+        let rows = self.reached.find_opener_rows(locked, owner, &branches, &lost, rows).await?;
+        self.conversations.find_rows(locked, joined, &lost, rows).await
+    }
+
     // Each scope's meta, and the step each of these trees hangs from where its holder is among them.
     pub async fn find_reached<T, L: Locked<T>>(
         &self,
@@ -283,33 +319,7 @@ impl<T: Send> Rules<T> for RoadmapRules {
 
         let seat = match intent.scope().place() {
             ScopePlace::Product { .. } => {
-                let mut joined_trees = Vec::new();
-                for change in
-                    joined.iter().filter(|change| joined_type(change) == RoadmapType::Tree)
-                {
-                    let after = change.after();
-                    let address = self.codec.address(change.scope(), RoadmapType::Tree, after.id());
-                    joined_trees.push(self.codec.tree(&address, after.record())?);
-                }
-
-                let mut lost = BTreeSet::new();
-                if !joined_trees.is_empty() {
-                    let own = locked.own_scope();
-                    let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
-                    let trees = locked.find_rows(&own, tree_type).await?;
-                    rows = rows.with_stored(&account, trees);
-                    let branches = rows.stored(&self.codec)?.branches();
-
-                    let dying = RoadmapDeath::dying(&self.account_writes(intent)?, &joined_trees);
-                    lost = RoadmapDeath::new(&branches, Vec::new()).lost(&dying);
-                    if !lost.is_empty() {
-                        let openers =
-                            self.reached.find_opener_rows(locked, owner, &branches, &lost, rows);
-                        rows = openers.await?;
-                    }
-                }
-
-                rows = self.conversations.find_rows(locked, joined, &lost, rows).await?;
+                rows = self.find_account_rows(intent, joined, rows, locked).await?;
                 Seat::Account
             }
             ScopePlace::Tree(tree) => {

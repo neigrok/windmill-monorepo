@@ -6,6 +6,7 @@ use sync_conformance::families::admit::{AdmitVector, admitted};
 use sync_conformance::names::CorpusPath;
 use sync_conformance::stores::InMemory;
 use sync_core::jcs::Canonical;
+use sync_core::json::Json;
 
 use crate::support::{RailsAdmission, claim};
 
@@ -58,4 +59,41 @@ async fn a_replay_past_a_guard_that_no_longer_holds_is_refused_stale_where_the_r
             Some(r#"{"detail":{"windmillKit":{"effects":[{"beforeSeq":6,"rows":[],"scope":"self/roadmap","seq":6},{"beforeSeq":1,"rows":[],"scope":"self/overlay/t_0000000000000001","seq":1},{"beforeSeq":4,"rows":[],"scope":"tree/t_0000000000000001","seq":4},{"beforeSeq":2,"rows":[],"scope":"tree/t_0000000000000002","seq":2},{"beforeSeq":2,"rows":[],"scope":"tree/t_0000000000000003","seq":2},{"beforeSeq":null,"rows":[],"scope":"tree/t_00000000000000a1","seq":null}],"v":1}},"s":"ok","seq":6,"write":[{"born":"2000:0:srv","from":"t_00000000000000a1","id":"t_0000000000000002","t":"tree"}]}"#.to_owned()),
         ]
     );
+}
+
+// A thread the intent moves onto a roadmap it kills is read by its id, since no stored ref names the roadmap yet.
+#[tokio::test]
+async fn a_thread_moved_onto_a_root_its_intent_kills_ends_with_its_messages() {
+    let file = variants();
+    let vectors = file.vectors().unwrap();
+    let moved = vectors
+        .iter()
+        .find(|vector| {
+            vector.name().as_str()
+                == "a thread the dying root's intent moves onto it ends with its messages"
+        })
+        .unwrap();
+
+    let differing = claim(&file, &[moved], &BTreeMap::new(), &InMemory).await;
+
+    let spent = moved.expect().get("state").and_then(|state| state.get("spent"));
+    let account = spent.and_then(|spent| spent.get("acct:A/roadmap")).and_then(Json::as_array);
+    let ended: Vec<&str> =
+        account.unwrap().iter().map(|row| row.get("id").and_then(Json::as_str).unwrap()).collect();
+    assert_eq!(
+        ended,
+        [
+            "message0001",
+            "message0002",
+            "message0003",
+            "message0004",
+            "proposal001",
+            "proposal002",
+            "thread0001",
+            "thread0003",
+            "thread0004",
+            "fate000001"
+        ]
+    );
+    assert_eq!(differing, Vec::<String>::new());
 }
