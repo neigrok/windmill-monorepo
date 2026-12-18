@@ -24,13 +24,12 @@ pub trait ListingPass: Send + Sync {
 // Runs its pass in turn until stopped, resting while no listing is stale or after a failed or panicked pass.
 pub struct ListingWorker<P> {
     pass: P,
+    rest: Duration,
 }
 
 impl<P: ListingPass> ListingWorker<P> {
-    pub const REST: Duration = Duration::from_secs(2);
-
-    pub fn new(pass: P) -> Self {
-        Self { pass }
+    pub fn new(pass: P, rest: Duration) -> Self {
+        Self { pass, rest }
     }
 
     // A stop lets the pass under way finish, and ends a rest at once.
@@ -39,22 +38,20 @@ impl<P: ListingPass> ListingWorker<P> {
             let pass = AssertUnwindSafe(self.pass.refresh_next()).catch_unwind().await;
             let rest = match pass {
                 Ok(Ok(Some(_))) => Duration::ZERO,
-                Ok(Ok(None)) => Self::REST,
+                Ok(Ok(None)) => self.rest,
                 Ok(Err(failure)) => {
                     tracing::warn!(%failure, "the listing worker's pass failed: it rests and tries again");
-                    Self::REST
+                    self.rest
                 }
                 Err(_) => {
                     tracing::error!("the listing worker's pass panicked: it rests and tries again");
-                    Self::REST
+                    self.rest
                 }
             };
 
-            tokio::select! {
-                biased;
-                () = stop.cancelled() => return,
-                () = tokio::time::sleep(rest) => {}
-            }
+            let Some(()) = stop.run_until_cancelled(tokio::time::sleep(rest)).await else {
+                return;
+            };
         }
     }
 }
@@ -187,7 +184,7 @@ mod tests {
             tracing_subscriber::registry().with(Telemetry::json_lines(captured.clone()));
         let _lines = tracing::subscriber::set_default(subscriber);
 
-        ListingWorker::new(pass).run(stop).await;
+        ListingWorker::new(pass, Duration::from_secs(2)).run(stop).await;
 
         let logged: Vec<Value> = captured
             .text()
@@ -224,16 +221,16 @@ mod tests {
         let stop = CancellationToken::new();
         let notes = Arc::new(Mutex::new(Vec::new()));
         let pass = ScriptedPass::new(vec![Step::FindNone], Arc::clone(&notes));
-        let half_a_rest = ListingWorker::<ScriptedPass>::REST / 2;
+        let rest = Duration::from_secs(2);
         let started = Instant::now();
 
-        let worker = tokio::spawn(ListingWorker::new(pass).run(stop.clone()));
-        tokio::time::sleep(half_a_rest).await;
+        let worker = tokio::spawn(ListingWorker::new(pass, rest).run(stop.clone()));
+        tokio::time::sleep(rest / 2).await;
         stop.cancel();
         worker.await.unwrap();
 
         assert_eq!(*notes.lock().unwrap(), ["found none at 0s"]);
-        assert_eq!(started.elapsed(), half_a_rest);
+        assert_eq!(started.elapsed(), rest / 2);
     }
 
     #[tokio::test(start_paused = true)]
@@ -241,9 +238,11 @@ mod tests {
         let stop = CancellationToken::new();
         let notes = Arc::new(Mutex::new(Vec::new()));
         let pass = ScriptedPass::new(vec![Step::StopAndRefresh(stop.clone())], Arc::clone(&notes));
+        let started = Instant::now();
 
-        ListingWorker::new(pass).run(stop).await;
+        ListingWorker::new(pass, Duration::from_secs(2)).run(stop).await;
 
         assert_eq!(*notes.lock().unwrap(), ["refreshed at 1s"]);
+        assert_eq!(started.elapsed(), Duration::from_secs(1));
     }
 }

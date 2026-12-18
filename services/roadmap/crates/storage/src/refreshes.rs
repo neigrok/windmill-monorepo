@@ -121,12 +121,21 @@ impl PgRefreshes {
         Ok(saved.rows_affected() == 1)
     }
 
+    // Each tree's row deleted, every row locked first in tree order, as marks and saves take theirs.
     pub async fn purge(
         &self,
         connection: &mut PgConnection,
         trees: &[TreeId],
     ) -> Result<(), StoreFault> {
         let trees: Vec<String> = trees.iter().map(|tree| tree.text()).collect();
+
+        sqlx::query(
+            "select tree from roadmap.refreshes where tree = any($1::text[]) order by tree for update",
+        )
+        .bind(&trees)
+        .execute(&mut *connection)
+        .await
+        .map_err(store_fault)?;
 
         sqlx::query("delete from roadmap.refreshes where tree = any($1::text[])")
             .bind(trees)

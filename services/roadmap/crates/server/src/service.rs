@@ -99,6 +99,9 @@ impl Service {
     // How often the store's claim is asked whether it stands (sync-server.md §9.2): a service that lost it stops.
     pub const CLAIM_CONFIRM: Duration = Duration::from_secs(5);
 
+    // How long the listing worker rests while no listing is stale, and after a pass that failed or panicked.
+    pub const LISTING_REST: Duration = Duration::from_secs(2);
+
     // Starts and serves until SIGTERM, SIGINT or `stop`, which stop the start too; logs once the failure it ends by.
     pub async fn run(config: &Config, stop: CancellationToken) -> Result<(), ServiceError> {
         let mut terminate = signal(SignalKind::terminate()).map_err(ServiceError::Signals)?;
@@ -168,11 +171,12 @@ impl Service {
         }
 
         let claim = ServiceClaim::new(&door_store).await?;
-        let listings = ListingWorker::new(PgListingPass::new(
+        let pass = PgListingPass::new(
             door_store.with_registry(Arc::clone(door_store.registry())),
             codec,
             Arc::new(WallClock),
-        ));
+        );
+        let listings = ListingWorker::new(pass, Self::LISTING_REST);
 
         let mut read = door_store.read().await.map_err(StartError::ReadOpen)?;
         let epoch = read.find_epoch().await.map_err(StartError::ReadEpoch)?;
