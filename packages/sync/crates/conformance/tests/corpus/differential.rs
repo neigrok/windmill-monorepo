@@ -96,11 +96,12 @@ where
     ran
 }
 
+// Seed 60 is the first of the memory store's to end a run that a restore left with no start.
 #[test]
 fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
     let ran = finished(run_seeds(
         &InMemory,
-        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 60],
         400,
         PUSH_RESPONSE_MAX_BYTES,
     ));
@@ -130,6 +131,7 @@ fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
             "hello unauthenticated",
             "live change",
             "live death",
+            "live run ended with no start",
             "pull 200",
             "pull 401",
             "pull page gone",
@@ -174,6 +176,7 @@ fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
     );
 }
 
+// Seed 65 is the first of PostgreSQL's to end a run that a restore left with no start.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
@@ -181,7 +184,7 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
         let registry = Arc::new(load_probe_registry().unwrap());
         let stores = InPostgres::new(&options, registry).await.unwrap();
 
-        let ran = run_seeds(&stores, &[4, 12, 30], 400, PUSH_RESPONSE_MAX_BYTES).await;
+        let ran = run_seeds(&stores, &[4, 12, 30, 65], 400, PUSH_RESPONSE_MAX_BYTES).await;
 
         let outcomes: Vec<&str> = ran.outcomes().keys().map(String::as_str).collect();
         assert_eq!(
@@ -207,6 +210,7 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
                 "hello unauthenticated",
                 "live change",
                 "live death",
+                "live run ended with no start",
                 "pull 200",
                 "pull 401",
                 "pull page gone",

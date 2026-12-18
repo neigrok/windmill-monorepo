@@ -417,7 +417,7 @@ impl fmt::Display for Disagreement {
 }
 
 impl Ran {
-    // A step's outcomes: status or result, push results and retries, pages, live events, merged texts.
+    // A step's outcomes: status, results and retries, pages, live events, merged texts, runs ended with no start.
     pub fn count(&mut self, step: &Step, answer: &Json) {
         let response = answer.get("response");
         let body = response.and_then(|response| response.get("body"));
@@ -477,6 +477,14 @@ impl Ran {
             for (_, text) in texts.flat_map(Object::members) {
                 if text.get("merged").and_then(Json::as_bool) == Some(true) {
                     outcomes.push("text merged".to_string());
+                }
+            }
+
+            // Only a run a restore created, or a push wrote, without `startedAt` ends with no start.
+            let runs = rows.iter().filter(|row| row.get("t").and_then(Json::as_str) == Some("run"));
+            for fields in runs.filter_map(|run| run.get("f")) {
+                if fields.get("endedAt").is_some() && fields.get("startedAt").is_none() {
+                    outcomes.push("live run ended with no start".to_string());
                 }
             }
         }
