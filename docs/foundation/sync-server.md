@@ -783,19 +783,22 @@ pub struct Binding<R, C, I, E, P> {
 
 pub struct ReadScope<L> { key: ScopeKey, .. }       // a scope a product may read: only admission's view `L` makes one
 
-pub trait Locked<T>: Send + Sized {
+pub trait OwnScope<T>: Send + Sized {               // what a replay rule alone is handed at step 7: the intent's own scope
     fn storage(&mut self) -> &mut T;                // the store's product storage, no transaction
-    fn own_scope(&self) -> ReadScope<Self>;         // the intent's own, which step 3.7 cleared
-    fn declares(&self, scope: &ScopeKey) -> bool;   // whether `declared` answers it
-    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;   // the own one, or a target step 8 cleared
-    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;   // a tree the intent names, or `not-found`
+    fn own_scope(&self) -> ReadScope<Self>;         // the intent's own, which step 3.7 cleared, and its one scope
     fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
     fn find_children(&mut self, parents: &[(ReadScope<Self>, RecordKey)], child_type: TypeId) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
     fn find_stored(&mut self, scope: &ReadScope<Self>, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, RuleError>> + Send;
-    fn find_id_states(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
     fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
     fn find_rows(&mut self, scope: &ReadScope<Self>, type_id: TypeId) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
     fn find_by_ref(&mut self, scope: &ReadScope<Self>, field: &FieldDecl, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
+}
+
+pub trait Locked<T>: OwnScope<T> {                 // what a check, a command's answer, an undo and a builder are handed
+    fn declares(&self, scope: &ScopeKey) -> bool;   // whether `declared` answers it
+    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;   // the own one, or a target step 8 cleared
+    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;   // a tree the intent names, or `not-found`
+    fn find_id_states(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
 }
 
 pub trait Discovery<T>: Locked<T> {                // what a `declare` alone is handed: the caller's own scopes, unlocked
@@ -809,8 +812,10 @@ pub trait Rules<T>: Send + Sync {
 }
 
 pub trait Commands<T>: Send + Sync {
-    fn find_replay<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Option<Replay>, RuleError>> + Send;
+    type Replay: Send;                                                           // what step 7 finds, carried to step 8
+    fn find_replay<O: OwnScope<T>>(&self, call: &CommandCall<'_>, own: &mut O) -> impl Future<Output = Result<Option<Self::Replay>, RuleError>> + Send;
     fn declare<D: Discovery<T>>(&self, call: &CommandCall<'_>, discovery: &mut D) -> impl Future<Output = Result<Declared, RuleError>> + Send;
+    fn replay<L: Locked<T>>(&self, call: &CommandCall<'_>, replay: Self::Replay, locked: &mut L) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
     fn run<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
 }
 
@@ -834,7 +839,7 @@ pub trait Projection<T>: Send + Sync {
 ```
 
 - **Product storage.** A rule, a command and the projection reach the product's tables through
-  `Locked::storage()` or the `storage` each `Projection` method is handed: the store's product storage (§6.1),
+  `OwnScope::storage()` or the `storage` each `Projection` method is handed: the store's product storage (§6.1),
   in the admitting transaction. So a product's writes commit or roll back with the engine's, and the library
   names no product table. `sync_memory` holds a product's tables as one opaque copy-on-write value of the
   product's own type, seeded and dumped through its `ProductSection`.
@@ -894,12 +899,12 @@ pub trait Projection<T>: Send + Sync {
     overlay outlives its tree; every overlay in one statement. A tree type's rows are no discovery's: asking
     for them is a technical contract failure (§6.6).
   - `find_own_trees(trees)` answers the heads, alive or dead, of those of the trees he owns; another's tree,
-    or an absent one, answers none, so discovery learns nothing of another's. The product declares those
-    that stand.
-  - A tree `find_own_trees` cannot answer, another's that an inverse's input may name, is declared only where
-    it stands (`Declared::with_standing_trees`), as roadmap's Undo and Redo of a subtree declare the trees their
-    input names. Step 8's `Declarations` hold each declared scope with its `Reach`: a target, or a tree only where
-    it stands. Such a tree is read with the targets, before any of step 8's locks, and where it is absent its
+    or an absent one, answers none, so discovery learns nothing of another's.
+  - A tree a product declares only while it stands is declared by one rule: one of the caller's own where the
+    head `find_own_trees` answers is alive, as `probe.sprout` declares its step's tree, and one it cannot answer,
+    another's that an inverse's input may name, through `Declared::with_standing_trees`, as roadmap's Undo and
+    Redo of a subtree declare the trees their input names. Step 8's `Declarations` hold each declared scope
+    with its `Reach`: a target, or a tree only where it stands. Such a tree is read with the targets, before any of step 8's locks, and where it is absent its
     governing id is locked and it is read again. Only a tree its caller reads is a target: it is judged as one
     on that unlocked read, so another's open tree is `forbidden` there, then locked and judged again with the
     others. One he does not read is no target: its scope is never locked, nothing is refused for it and no
@@ -921,10 +926,10 @@ pub trait Projection<T>: Send + Sync {
     and a death's discovery reads every pointer committed before it. A pointer that reaches the server after
     the death, as a replica's offline write may, is the one dangling end the law leaves, and roadmap's
     `get_diagnostics` lists it in `danglingPointers` (Roadmap on the sync engine §5).
-  - A check, a command's replay and run, and an undo are bound by `Locked`: an impl of one that asks for a
-    `Discovery` does not compile (E0276), as four `compile_fail` doctests beside `Discovery` pin, with a
-    compiling twin. `Locked`'s reads stop at the scopes the admission locked or cleared, and `storage()` reaches
-    none of the engine's rows (Product storage, above).
+  - A check, a command's replay found and answered, its run, and an undo are bound by `OwnScope` or `Locked`: an
+    impl of one that asks for a `Discovery` does not compile (E0276), as five `compile_fail` doctests beside
+    `Discovery` pin, with a compiling twin. `Locked`'s reads stop at the scopes the admission locked or cleared, and
+    `storage()` reaches none of the engine's rows (Product storage, above).
 - **What a product reads and returns.** An `IntentView` carries the intent's scope, caller, `Origin`
   (D-23: a replica's numbered intent, or the server with its request), the server's time, the epoch,
   and its deltas and guards parsed once at step 2 (S-6, D-19). `Effects` are typed deltas by scope: a
@@ -942,10 +947,24 @@ pub trait Projection<T>: Send + Sync {
   `ProductCommand` enum, which says whether it names inverses. It refuses a registry command the product
   leaves unbound and a product command the registry does not declare there (`BindingError`), so a dispatch
   is an exhaustive match, and no port meets a command of the other's.
-  - **A replay is answered whole, once.** Step 7 asks `find_replay`. A `Replay` holds the scopes its answer
-    writes and its full `CommandOutcome`, since a replay may write: `roadmap.createSubtree` revives a dead
-    step (Appendix A). It skips the intent's guards and nothing else, so its scopes are locked and its
-    effects shaped and joined as a first call's are. `declare` and `run` serve first calls alone.
+  - **A replay is found before the guards and answered under the locks.** Step 7 asks `find_replay`, handed an
+    `OwnScope`: the intent's own scope, which 3.5 locked, and the product's storage. It finds the product's
+    `Replay`, what its rule found there, judged once. It has no `readable`, no `declared` and no
+    `find_id_states`, so it reads no scope but its own and locks no global id: it decides and never refuses, as
+    the reference's `isReplay` answers yes or no. It has `storage()` because a replay is found by its receipt,
+    which the product keeps in its own tables (engine.md §6.4: the arguments, or their digest, "stored with its
+    receipt"). The library names no product table: `storage()` hands the product its own type, whose reads take
+    whatever key the product names, a plain `ScopeKey` and no `ReadScope`, so the product holds those reads to
+    the own scope, not the type. A rule that asks step 7 for a `Locked`, a tree, a declared scope or id states
+    does not compile, as four `compile_fail` doctests beside `OwnScope` pin with a compiling twin
+    (`own_scope_bounds.md`). A replay skips the intent's guards and nothing else. Its call's
+    `declare` is asked at step 8 as a first call's is, so the scopes its answer reads are cleared and locked in
+    the one pass, and `replay` answers with the `Replay` under those locks, handed a `Locked` as `run` is, since
+    a replay may read and write beyond its own scope: `roadmap.createSubtree` revives a dead step in its tree
+    (Appendix A). Its effects are shaped and joined as a first call's are, and `run` serves first calls alone.
+    Finding the replay after step 8 would lock a stale intent's targets only to refuse it, and refuse it by a
+    target where the reference answers `stale`. Reading a target at step 7 would let a refusal of it, such as
+    `not-found`, come before the guards and before the targets step 8 judges in their order.
   - **A product says it has no inverse.** The binding takes the inverses as a part of their own, with no
     default, so a product that forgets them does not compile. `NoInverses` stands for none, and
     `NoInverses::new(&Registry)` refuses a registry that declares one.
@@ -984,7 +1003,7 @@ pub trait Projection<T>: Send + Sync {
   - An inverse writes the engine's rows through `undo` alone, which is asked only while every condition
     holds, so it writes none of them for an act whose evidence is broken. The product's own tables are outside
     this, as they are outside `ReadScope`'s proof: what `declare`, or an `undo` that answers `Skipped`,
-    writes through `Locked::storage()` commits beside the `skipped` outcome.
+    writes through `OwnScope::storage()` commits beside the `skipped` outcome.
   - It returns no detail. `Undo::Applied` and `Undo::Skipped` become the outcome engine.md §6.4 reports, so an
     inverse that reports none cannot be written.
   - An inverse has no replay rule, so it has none to ask: called again, it meets what its first call left.
@@ -1006,8 +1025,8 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.4 | `Clearance`: the access engine.md §6.1 step 3.7 asks, and the locks it lets the intent ask for | the heads of the intent's scope and of the trees it names, unlocked; none for a product scope that names no tree |
 | 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | in the one order (§7.2), the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`; no argument tree; what the builder reads under them |
 | 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
-| 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
-| 8 | `Declarations` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them and settled into `Targets`, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | what each `declare` reads of the caller's own scopes through `Discovery`, unlocked; the heads of their trees, unlocked; the governing ids of the declared trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
+| 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads of the intent's own scope |
+| 8 | `Declarations` of what the rules and the command, replayed or not, declare and of what an inverse's evidence names, cleared before its locks and after them and settled into `Targets`, then the command's `replay` or its run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | what each `declare` reads of the caller's own scopes through `Discovery`, unlocked; the heads of their trees, unlocked; the governing ids of the declared trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |

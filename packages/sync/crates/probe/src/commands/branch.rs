@@ -10,7 +10,7 @@ use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
-    Replay, ServerDelta, WriteEntry, WriteStamp,
+    OwnScope, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -52,21 +52,23 @@ impl BranchBoard {
 }
 
 impl<T: ProbeTables> Commands<T> for BranchBoard {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = CommandOutcome;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        own: &mut O,
+    ) -> Result<Option<CommandOutcome>, RuleError> {
         let args = Arguments::new(call.args());
         let called = Branch::new(args.text("parent")?, args.text("title")?);
-        let scope = locked.own_scope();
+        let scope = own.own_scope();
 
-        let branched = locked.storage().find_branch(scope.key(), args.text("child")?).await?;
+        let branched = own.storage().find_branch(scope.key(), args.text("child")?).await?;
         if branched != Some(called) {
             return Ok(None);
         }
         let child = args.id("child")?;
-        let stored = locked.find_stored(&scope, self.board.id(), slice::from_ref(&child)).await?;
+        let stored = own.find_stored(&scope, self.board.id(), slice::from_ref(&child)).await?;
 
         let board = stored.iter().find_map(Stored::alive_row);
         let write = board.map(|board| WriteEntry::resolved(board, &child));
@@ -75,7 +77,7 @@ impl<T: ProbeTables> Commands<T> for BranchBoard {
             write.into_iter().collect(),
             Self::detail(false),
         );
-        Ok(Some(Replay::new(Self::titled(&args)?, outcome)))
+        Ok(Some(outcome))
     }
 
     async fn declare<D: Discovery<T>>(
@@ -84,6 +86,15 @@ impl<T: ProbeTables> Commands<T> for BranchBoard {
         _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Self::titled(&Arguments::new(call.args()))?)
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        Ok(replay)
     }
 
     async fn run<L: Locked<T>>(

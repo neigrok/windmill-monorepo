@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 
 use sqlx::postgres::PgPoolOptions;
@@ -16,7 +17,7 @@ use sync_server::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFa
 use sync_server::ports::inverse::Inverses;
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    Elsewhere, IntentView, Locked, Origin, Projection, Replay, RevisionsKept, Rules, ServerDelta,
+    Elsewhere, IntentView, Locked, Origin, OwnScope, Projection, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
@@ -85,11 +86,13 @@ impl<T: Send> Rules<T> for Discovering {
 }
 
 impl<T: Send> Commands<T> for Discovering {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = Infallible;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        _own: &mut O,
+    ) -> Result<Option<Infallible>, RuleError> {
         Ok(None)
     }
 
@@ -99,6 +102,15 @@ impl<T: Send> Commands<T> for Discovering {
         _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: Infallible,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        match replay {}
     }
 
     async fn run<L: Locked<T>>(

@@ -193,27 +193,31 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `ports::product`: `Binding` composes a product's `Rules`, `Commands`, `Inverses`, `Elsewhere` and
     `Projection` with its registry. Each is generic over the store's product storage `T`, which the product
     bounds by its own storage trait, so the library never names a product table and a product's
-    writes land in admission's commit. `Locked<T>` is what admission gives a rule, a command or a builder:
-    the heads, rows, stored records, id states and alive rows of the scopes it locked, and `storage()`,
-    the product storage, as every `Projection` method is handed it. Each other read takes a `ReadScope`, the proof only this
-    crate can make, for one view alone, that its caller was let into the scope: `own_scope`, a target step 8
-    cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and an
-    absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
+    writes land in admission's commit. `OwnScope<T>` is what step 7 gives a replay rule: the heads, rows,
+    stored records and alive rows of the intent's own scope (`own_scope`), and `storage()`, the product storage, as
+    every `Projection` method is handed it. `Locked<T>`, an `OwnScope<T>` with the other scopes admission cleared,
+    is what it gives a rule, a command's answer or a builder: id states, and the scopes behind each other
+    `ReadScope`, the proof only this crate can make, for one view alone, that its caller was let into the scope: a
+    target step 8 cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and
+    an absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
     `find_rows` answers one type's rows of such a scope, dead ones included, and `find_by_ref` its alive rows of a
     field's type whose field, a ref on an lww, fww or const field but a parent, names one of some ids; asking by any
     other field is a fault raised before any read (`RefFieldForeign`, `RefFieldParent`, `RefFieldUndeclared`, and
     `RefFieldKind` for a `ref` on a text, serial, ranked or time field, which holds no id), never an empty answer. `Discovery<T>`, a `Locked<T>` with the
     caller's own scopes read unlocked, is what a `declare` alone is handed: a type's rows in his scope of its product
     or in every overlay he keeps of a tree of his own (`find_own_rows`, one statement), and his trees' heads
-    (`find_own_trees`). A check, a replay, a run and an undo are bound by `Locked`: an impl of one that asks for a
-    `Discovery` does not compile, as four `compile_fail` doctests beside the trait pin (`discovery_bounds.md`).
+    (`find_own_trees`). A check, a replay found or answered, a run and an undo are bound by `OwnScope` or `Locked`: an
+    impl of one that asks for a `Discovery` does not compile, as five `compile_fail` doctests beside the trait pin
+    (`discovery_bounds.md`), and a replay rule that asks step 7 for a `Locked`, a tree, a declared scope or id
+    states does not either, as four pin (`own_scope_bounds.md`).
     `storage()` reaches no engine row: a product written for a store's product storage finds no repository there,
     and one that bounds its storage by the store's `WriteTransaction` compiles alone but binds into no engine, as four
     `compile_fail` doctests beside `Projection` pin with a compiling twin (`product_storage_bounds.md`). Product
     SQL names only the product's own schema: on PostgreSQL the storage runs it in the admitting transaction, where no
     type can tell `sync.*` from its own.
-    `Commands` answers a replay whole (`find_replay`, a `Replay` of its declared scopes and its
-    `CommandOutcome`), so `declare` and `run` serve first calls alone. `CommandTable` resolves the
+    `Commands` finds a replay in the intent's own scope before the guards (`find_replay`, the product's `Replay`),
+    asks every call's `declare`, and answers the replay under step 8's locks (`replay`), so `run` serves first
+    calls alone. `CommandTable` resolves the
     registry's command ids of one port, the commands' or the inverses', into a product's `ProductCommand`
     enum once, so a dispatch is an exhaustive match. The data they exchange: `IntentView` (scope, caller,
     `Origin`, server time, epoch, the parsed `IntentDelta`s and `Guard`s, and the slots its restore may
@@ -230,7 +234,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     (`undo`), an `Undo::Applied` of effects or an `Undo::Skipped` for a condition of the product's own.
     The engine asks `undo` only while the evidence holds, and writes the outcome itself, so an inverse
     neither writes an engine row past broken evidence nor leaves its outcome unsaid. What it writes to the
-    product's own tables through `Locked::storage()` is outside that, and commits beside a `skipped`
+    product's own tables through `OwnScope::storage()` is outside that, and commits beside a `skipped`
     outcome. The inverses are a part of the `Binding`, so a product that forgets them does not compile, and
     `NoInverses`, the part of a product that has none, is made only for a registry that declares none.
   - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with

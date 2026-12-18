@@ -8,9 +8,10 @@ use domain::ids::{StepId, TreeId};
 use domain::roadmap::Roadmap;
 use sync_core::id::{RecordId, ScopeKey};
 use sync_core::json::Json;
+use sync_core::row::Row;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, Declared, Discovery, IdState, Locked, WriteEntry,
+    CommandCall, CommandOutcome, Declared, Discovery, IdState, Locked, OwnScope, WriteEntry,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 
@@ -82,7 +83,53 @@ impl CreateSubtree {
         Ok(Declared::new(scopes))
     }
 
-    // Steps 1 to 6 under the locks: the subtree the step owns answers, revived where dead, else a subtree is planted.
+    // Step 1 in the owner's trees, before the guards: the row of the subtree the step owns, if it owns one.
+    pub async fn find_replay<T, O: OwnScope<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        own: &mut O,
+    ) -> Result<Option<Row>, RuleError> {
+        let planting = self.planting(call.args())?;
+        let scope = own.own_scope();
+        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let trees = own.find_rows(&scope, tree_type).await?;
+
+        let rows = HeldRows::new().with_stored(scope.key(), trees.clone());
+        let held = rows.stored(&self.codec)?;
+        let Some(owned_tree) = planting.owned(held.trees()) else {
+            return Ok(None);
+        };
+
+        let owned_id = RecordId::named(&owned_tree.text());
+        let Some(owned) = trees.into_iter().find(|row| row.id() == &owned_id) else {
+            unreachable!("the owned subtree is one of the trees the scope holds");
+        };
+        Ok(Some(owned))
+    }
+
+    // Step 1 under the locks: the subtree the step owns answers, the holder's step revived where it is dead.
+    pub async fn replay<T, L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        owned: Row,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        let planting = self.planting(call.args())?;
+        let rows = self.find_holder(&planting, HeldRows::new(), locked).await?;
+
+        let held = rows.stored(&self.codec)?;
+        let holder = held.roadmap(planting.tree());
+        let step = holder.and_then(|holder| holder.step(planting.step()));
+        let revived = planting.replay(step);
+
+        let own = locked.own_scope();
+        let called = RecordId::named(&planting.subtree().text());
+        let write = WriteEntry::resolved(&owned, &called);
+        let effects = self.codec.command_effects(&revived, own.key(), rows.stamps());
+        Ok(CommandOutcome::new(effects, vec![write], None))
+    }
+
+    // Steps 2 to 6 under the locks: a subtree is planted.
     pub async fn run<T, L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
@@ -91,26 +138,7 @@ impl CreateSubtree {
         let planting = self.planting(call.args())?;
         let owner = call.intent().caller();
 
-        let own = locked.own_scope();
-        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
-        let trees = locked.find_rows(&own, tree_type).await?;
-        let rows = HeldRows::new().with_stored(own.key(), trees.clone());
-        let rows = self.find_holder(&planting, rows, locked).await?;
-
-        let held = rows.stored(&self.codec)?;
-        let holder = held.roadmap(planting.tree());
-        let step = holder.and_then(|holder| holder.step(planting.step()));
-        if let Some(replayed) = planting.replay(held.trees(), step) {
-            let owned = RecordId::named(&replayed.owned().text());
-            let Some(owned) = trees.iter().find(|row| row.id() == &owned) else {
-                unreachable!("the replay answers a tree the scope holds");
-            };
-
-            let called = RecordId::named(&planting.subtree().text());
-            let write = WriteEntry::resolved(owned, &called);
-            let effects = self.codec.command_effects(replayed.changes(), own.key(), rows.stamps());
-            return Ok(CommandOutcome::new(effects, vec![write], None));
-        }
+        let rows = self.find_holder(&planting, HeldRows::new(), locked).await?;
 
         let step = RecordId::named(planting.step().as_str());
         let overlay = locked.declared(&self.codec.overlay_scope(owner, planting.tree()))?;

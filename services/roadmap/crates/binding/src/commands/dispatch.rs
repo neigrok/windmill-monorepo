@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
+use sync_core::row::Row;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked,
-    ProductCommand, Replay,
+    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked, OwnScope,
+    ProductCommand,
 };
 
 use crate::codec::RecordCodec;
@@ -93,14 +94,17 @@ impl RoadmapCommands {
 }
 
 impl<T: Send> Commands<T> for RoadmapCommands {
-    // createSubtree answers its replay in `run`: the revival reads the holder's step, which step 7 may not read.
-    async fn find_replay<L: Locked<T>>(
+    // The row of the subtree createSubtree's step owns, as step 7 found it in the owner's trees.
+    type Replay = Row;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        own: &mut O,
+    ) -> Result<Option<Row>, RuleError> {
         match self.command(call) {
-            RoadmapCommand::CreateSubtree | RoadmapCommand::RecolourKind => Ok(None),
+            RoadmapCommand::CreateSubtree => self.create_subtree.find_replay(call, own).await,
+            RoadmapCommand::RecolourKind => Ok(None),
         }
     }
 
@@ -112,6 +116,18 @@ impl<T: Send> Commands<T> for RoadmapCommands {
         match self.command(call) {
             RoadmapCommand::CreateSubtree => self.create_subtree.declare(call, discovery).await,
             RoadmapCommand::RecolourKind => Ok(Declared::default()),
+        }
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        replay: Row,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        match self.command(call) {
+            RoadmapCommand::CreateSubtree => self.create_subtree.replay(call, replay, locked).await,
+            RoadmapCommand::RecolourKind => unreachable!("recolourKind has no replay rule"),
         }
     }
 

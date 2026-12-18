@@ -8,7 +8,7 @@ use sync_core::number::Number;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
-    Replay, ServerDelta, WriteStamp,
+    OwnScope, ServerDelta, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 
@@ -38,11 +38,13 @@ impl TickRuns {
 }
 
 impl<T: ProbeTables> Commands<T> for TickRuns {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = CommandOutcome;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        _own: &mut O,
+    ) -> Result<Option<CommandOutcome>, RuleError> {
         Ok(None)
     }
 
@@ -52,6 +54,15 @@ impl<T: ProbeTables> Commands<T> for TickRuns {
         _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        Ok(replay)
     }
 
     async fn run<L: Locked<T>>(

@@ -47,6 +47,7 @@ pub const LEDGER: Ledger = {
         ("admit/lifecycle.json", Served(Vectors(Admit))),
         ("admit/record-bound.json", Served(Vectors(Admit))),
         ("admit/references.json", Served(Vectors(Admit))),
+        ("admit/replays.json", Served(Vectors(Admit))),
         ("admit/requests.json", Served(Vectors(Requests))),
         ("admit/restore.json", Served(Vectors(Admit))),
         ("admit/scoped-receipts.json", Served(Vectors(Admit))),

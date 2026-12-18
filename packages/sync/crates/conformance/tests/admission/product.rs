@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
@@ -26,7 +27,7 @@ use sync_server::errors::{
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed, Declared,
-    Discovery, Effects, Elsewhere, IntentView, Locked, Origin, Projection, Replay, RevisionsKept,
+    Discovery, Effects, Elsewhere, IntentView, Locked, Origin, OwnScope, Projection, RevisionsKept,
     Rules, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
@@ -506,11 +507,13 @@ struct CarriedEdit {
 }
 
 impl<T: Send> Commands<T> for CarriedEdit {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = Infallible;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        _own: &mut O,
+    ) -> Result<Option<Infallible>, RuleError> {
         Ok(None)
     }
 
@@ -520,6 +523,15 @@ impl<T: Send> Commands<T> for CarriedEdit {
         _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: Infallible,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        match replay {}
     }
 
     async fn run<L: Locked<T>>(
@@ -899,17 +911,19 @@ struct RunOnce {
 }
 
 impl<T: Send> Commands<T> for RunOnce {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = CommandOutcome;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        _own: &mut O,
+    ) -> Result<Option<CommandOutcome>, RuleError> {
         let ran = self.ran.lock().unwrap_or_else(PoisonError::into_inner);
         let replays = ran.as_ref() == Some(call.sent_args());
 
         let replayed = Json::String("replayed".into());
         let outcome = CommandOutcome::new(Effects::new(), Vec::new(), Some(replayed));
-        Ok(replays.then(|| Replay::new(Declared::default(), outcome)))
+        Ok(replays.then_some(outcome))
     }
 
     async fn declare<D: Discovery<T>>(
@@ -918,6 +932,15 @@ impl<T: Send> Commands<T> for RunOnce {
         _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        Ok(replay)
     }
 
     async fn run<L: Locked<T>>(
@@ -1007,14 +1030,14 @@ impl Retitling {
 }
 
 impl<T: Send> Commands<T> for Retitling {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = ();
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
-        let declared = Declared::new(BTreeSet::from([self.tree.clone()]));
-        let outcome = CommandOutcome::new(self.titled(), self.write(), None);
-        Ok(Some(Replay::new(declared, outcome)))
+        _own: &mut O,
+    ) -> Result<Option<()>, RuleError> {
+        Ok(Some(()))
     }
 
     async fn declare<D: Discovery<T>>(
@@ -1022,7 +1045,16 @@ impl<T: Send> Commands<T> for Retitling {
         _call: &CommandCall<'_>,
         _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
-        unreachable!("a replay declares its own scopes")
+        Ok(Declared::new(BTreeSet::from([self.tree.clone()])))
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _replay: (),
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        Ok(CommandOutcome::new(self.titled(), self.write(), None))
     }
 
     async fn run<L: Locked<T>>(
@@ -1030,7 +1062,7 @@ impl<T: Send> Commands<T> for Retitling {
         _call: &CommandCall<'_>,
         _locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        unreachable!("a replay holds its outcome")
+        unreachable!("every call is a replay")
     }
 }
 

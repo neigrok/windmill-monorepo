@@ -1,3 +1,4 @@
+use std::slice;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -5,18 +6,19 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::relay::Relay;
 use sync_core::clock::EpochMs;
-use sync_core::id::{AccountId, ReplicaId};
+use sync_core::id::{AccountId, ReplicaId, ScopeKey, TreeId};
 use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_core::seq::IntentNumber;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::postgres::PgProbeTables;
+use sync_server::access::Reader;
 use sync_server::admission::bounds::Bounds;
 use sync_server::admission::result::Admitted;
 use sync_server::engine::ServedStore;
 use sync_server::ports::product::Origin;
-use sync_server::ports::store::Store;
+use sync_server::ports::store::{LockMode, ScopeLocks, ScopeRepository, Store, WriteTransaction};
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
@@ -789,6 +791,125 @@ async fn two_accounts_copying_onto_one_fresh_board_on_two_servers_at_once_make_i
             ]
         );
         assert_eq!(copies, ["acct:John Doe/probe b_0000000a"]);
+    })
+    .await;
+}
+
+// engine.md §6.1 steps 7 and 8: a replay is found in its own scope before its guards, and reads the tree of its step
+// only under step 8's one lock pass, so another server's writer of that tree waits for it and finds the step revived.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_replay_past_a_stale_guard_holds_the_tree_it_revives_a_step_in_so_another_servers_writer_waits()
+ {
+    with_database("replay_locks", async |options, pool| {
+        let watch = Arc::new(Watch::default());
+        let server = ProbeEngine::in_postgres(
+            options.clone(),
+            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}},
+                "scopes": {
+                    "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 2, "counters": {"card": 1},
+                        "digest": "0000000000000000000000000000000000000000000000000000000000000000"},
+                    "tree:b_0000000a": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+                        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                        "governedBy": "acct:John Doe/probe#board#b_0000000a"}},
+                "rows": {
+                    "acct:John Doe/probe": [
+                        {"t": "board", "id": "b_0000000a", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+                         "seq": 1, "rc": 1000, "ru": 1000},
+                        {"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+                         "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 2, "rc": 1000, "ru": 1000}],
+                    "tree:b_0000000a": [
+                        {"t": "tag", "id": "oak", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+                         "f": {"label": ["Oak", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}]}}"#,
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        );
+        let server = server.await.unwrap();
+        let registry = Arc::clone(server.engine().binding().registry());
+        let other_store = PgStore::new(options, PgPoolOptions::new(), registry);
+
+        let john = AccountId::new("John Doe").unwrap();
+        let sprout = Json::parse(
+            br#"{"scope": "self/probe", "guard": [{"t": "card", "id": "card0001", "field": "title", "stamp": "1000:0:r_aaaaaaaaaaaa"}],
+                 "cmd": {"name": "probe.sprout", "args": {"board": "b_0000000a", "tag": "oak", "child": "b_0000000b"}}}"#,
+        )
+        .unwrap();
+        let retitled = Json::parse(
+            br#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": "1000:0:r_aaaaaaaaaaaa",
+                 "f": {"title": ["Small task", "2000:0:r_aaaaaaaaaaaa"]}}]}"#,
+        )
+        .unwrap();
+        let felled = Json::parse(
+            br#"{"scope": "tree/b_0000000a", "d": [{"t": "tag", "id": "oak", "born": "1000:0:r_aaaaaaaaaaaa",
+                 "life": ["dead", "2000:0:r_aaaaaaaaaaaa"]}]}"#,
+        )
+        .unwrap();
+        let mut answers = Vec::new();
+        for (n, intent) in [(1, &sprout), (2, &retitled), (3, &felled)] {
+            let answer = server.admit(&john, &replica('a', n), intent).await.unwrap();
+            answers.push(described(&answer));
+        }
+
+        let after_its_locks = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&after_its_locks).lock_owned().await;
+        watch.clear();
+        watch.pause_after(2, "rows.lock", after_its_locks);
+        let laptops_origin = replica('b', 1);
+        let replayed = server.admit(&john, &laptops_origin, &sprout);
+        let written = async {
+            watch.reach_pause().await;
+            let tree = ScopeKey::tree(&TreeId::new("b_0000000a").unwrap());
+            let mut writer = other_store.maintain().await.unwrap();
+            let heads = writer.scopes().find(slice::from_ref(&tree)).await.unwrap();
+            let writable = Reader::new(Some(&john)).writable(&tree, heads.first()).unwrap();
+
+            let mut locks = ScopeLocks::new();
+            locks.lock(&writable, LockMode::NoKeyUpdate);
+            let held_scopes = writer.scopes().lock(&locks).await.unwrap();
+            writer.rollback().await.unwrap();
+            held_scopes[0].head().seq().get()
+        };
+        let (replayed, seq_found, ()) =
+            tokio::join!(replayed, written, let_go_at_a_lock_wait(&pool, held));
+        answers.push(described(&replayed.unwrap()));
+
+        let oak: Vec<String> = sqlx::query_scalar(
+            r#"select state || ' at ' || seq::text from sync.rows where id = '"oak"'"#,
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            answers,
+            [
+                "answered ok b_0000000b",
+                "answered ok",
+                "answered ok",
+                "answered ok b_0000000b"
+            ]
+        );
+        assert_eq!(
+            watch.calls(),
+            [
+                "write",
+                "replicas.bind",
+                "scopes.lock",
+                "rows.lock",
+                "product.find_by_value",
+                "rows.lock",
+                "scopes.find",
+                "scopes.find",
+                "scopes.lock",
+                "rows.lock",
+                "rows.lock",
+                "product.write",
+                "commit",
+            ]
+        );
+        assert_eq!(seq_found, 3);
+        assert_eq!(oak, ["present at 3"]);
     })
     .await;
 }

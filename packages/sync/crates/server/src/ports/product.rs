@@ -113,27 +113,15 @@ impl<L> ReadScope<L> {
     }
 }
 
-// What an admission holds or has seen, as a product reads it, scope by scope it cleared. An overlay's tree is only
-// guarded: each read of it stands alone, and answers `not-found` once its owner has closed it. A builder or a command
-// that needs one state of a tree names it, which holds it still.
-pub trait Locked<T>: Send + Sized {
+// The intent's own scope as step 3.5's lock holds it, and the product's own storage: all a replay rule reads at
+// step 7. It proves no other scope, so each engine read it makes takes the one `own_scope` gives.
+pub trait OwnScope<T>: Send + Sized {
     // The product's own tables in the admitting transaction: the store's product storage, which reaches no engine
     // repository, so the engine's rows are read only by the proofs below.
     fn storage(&mut self) -> &mut T;
 
     // The intent's own scope, which step 3.7 cleared.
     fn own_scope(&self) -> ReadScope<Self>;
-
-    // Whether `declared` answers the scope: a rule that reads what its discovery chose asks first.
-    fn declares(&self, scope: &ScopeKey) -> bool;
-
-    // The intent's own scope or one step 8 declared and cleared, an inverse's evidence's among them; a scope never
-    // declared is a fault.
-    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
-
-    // A tree the intent names, if the caller may read it: `not-found` alike for one private to another,
-    // dead or absent. A tree the intent names nowhere was never judged, so asking for it is a fault.
-    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
 
     // The scope's head as its lock holds it, or as it was seen before any row of it was read; none where no scope
     // stands yet.
@@ -153,14 +141,6 @@ pub trait Locked<T>: Send + Sized {
         type_id: TypeId,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<Vec<Stored>, RuleError>> + Send;
-
-    // Each id's §4.2 state in the scope; a global id the scope does not hold is locked, then looked up elsewhere.
-    fn find_id_states(
-        &mut self,
-        scope: &ReadScope<Self>,
-        type_decl: &TypeDecl,
-        ids: &[RecordId],
-    ) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
 
     // Every alive row the scope stores, by type and id.
     fn find_alive_rows(
@@ -185,6 +165,30 @@ pub trait Locked<T>: Send + Sized {
     ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 }
 
+// What an admission holds or has seen, as a product reads it, scope by scope it cleared. An overlay's tree is only
+// guarded: each read of it stands alone, and answers `not-found` once its owner has closed it. A builder or a command
+// that needs one state of a tree names it, which holds it still.
+pub trait Locked<T>: OwnScope<T> {
+    // Whether `declared` answers the scope: a rule that reads what its discovery chose asks first.
+    fn declares(&self, scope: &ScopeKey) -> bool;
+
+    // The intent's own scope or one step 8 declared and cleared, an inverse's evidence's among them; a scope never
+    // declared is a fault.
+    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
+
+    // A tree the intent names, if the caller may read it: `not-found` alike for one private to another,
+    // dead or absent. A tree the intent names nowhere was never judged, so asking for it is a fault.
+    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
+
+    // Each id's §4.2 state in the scope; a global id the scope does not hold is locked, then looked up elsewhere.
+    fn find_id_states(
+        &mut self,
+        scope: &ReadScope<Self>,
+        type_decl: &TypeDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
+}
+
 // What step 8's discovery reads besides what `Locked` gives: the caller's own scopes, unlocked. Every write of them
 // holds his account's lock to its commit, so they stand until the admission commits, and every scope declared from
 // them is judged again under its lock. Only a `declare` is handed one: a check, a run and an undo get a `Locked`.
@@ -203,10 +207,17 @@ pub trait Discovery<T>: Locked<T> {
     ) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
 
-// A `declare` alone is handed a `Discovery`: a check, a replay, a run or an undo that asks for one does not compile.
+// A `declare` alone is handed a `Discovery`: a check, a replay found or answered, a run or an undo that asks for one
+// does not compile.
 #[cfg(doctest)]
 #[doc = include_str!("discovery_bounds.md")]
 pub struct DiscoveryBounds;
+
+// A replay rule is handed the intent's own scope alone: one that asks step 7 for a `Locked`, a tree, a declared scope
+// or id states does not compile.
+#[cfg(doctest)]
+#[doc = include_str!("own_scope_bounds.md")]
+pub struct OwnScopeBounds;
 
 // The rules: the scopes an intent reaches, then the check that may refuse or append deltas.
 pub trait Rules<T>: Send + Sync {
@@ -224,22 +235,36 @@ pub trait Rules<T>: Send + Sync {
     ) -> impl Future<Output = Result<Effects<ServerDelta>, RuleError>> + Send;
 }
 
-// The commands, dispatched on the product's own enum. A call answered before is found first and answers
-// whole; only a first call is asked for its scopes and run.
+// The commands, dispatched on the product's own enum. A call that replays one answered before is found in the
+// intent's own scope, before its guards; every call is asked for its scopes, then answered under their locks.
 pub trait Commands<T>: Send + Sync {
-    // Step 7: the answer of a call that replays one already answered, which no guard of it stops.
-    fn find_replay<L: Locked<T>>(
+    // What a replay rule finds in the intent's own scope, carried to the answer it gives under step 8's locks.
+    type Replay: Send;
+
+    // Step 7: the replay a call makes of one already answered, which no guard of it stops. It reads the intent's own
+    // scope alone, so it decides and never refuses by another.
+    fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
-    ) -> impl Future<Output = Result<Option<Replay>, RuleError>> + Send;
+        own: &mut O,
+    ) -> impl Future<Output = Result<Option<Self::Replay>, RuleError>> + Send;
 
+    // Step 8: the scopes a call reaches, a replay's as a first call's.
     fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
         discovery: &mut D,
     ) -> impl Future<Output = Result<Declared, RuleError>> + Send;
 
+    // Step 8, under the locks: the answer of the replay step 7 found.
+    fn replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        replay: Self::Replay,
+        locked: &mut L,
+    ) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
+
+    // Step 8, under the locks: a first call's run.
     fn run<L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
@@ -257,7 +282,7 @@ pub trait Elsewhere<T>: Send + Sync {
 }
 
 // The product's read models: a pure projection of the committed admission, written in its commit through the
-// product storage it is handed, as `Locked::storage()` hands it.
+// product storage it is handed, as `OwnScope::storage()` hands it.
 pub trait Projection<T>: Send + Sync {
     type Writes: Send;
 
@@ -286,7 +311,7 @@ pub trait Projection<T>: Send + Sync {
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
-// A product reaches no engine repository through `Locked::storage()` or a `Projection`'s storage: a product that
+// A product reaches no engine repository through `OwnScope::storage()` or a `Projection`'s storage: a product that
 // asks for one does not compile.
 #[cfg(doctest)]
 #[doc = include_str!("product_storage_bounds.md")]
@@ -1202,31 +1227,9 @@ impl CommandOutcome {
     pub fn detail(&self) -> Option<&Json> {
         self.detail.as_ref()
     }
-}
 
-// A call already answered, whole: the scopes its answer writes, if any, and that answer. What it writes
-// goes through the same steps as a first call's.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Replay {
-    declared: Declared,
-    outcome: CommandOutcome,
-}
-
-impl Replay {
-    pub fn new(declared: Declared, outcome: CommandOutcome) -> Self {
-        Self { declared, outcome }
-    }
-
-    pub fn declared(&self) -> &Declared {
-        &self.declared
-    }
-
-    pub fn outcome(&self) -> &CommandOutcome {
-        &self.outcome
-    }
-
-    pub fn into_outcome(self) -> CommandOutcome {
-        self.outcome
+    pub fn with_effects(self, effects: Effects<CommandDelta>) -> Self {
+        Self { effects, ..self }
     }
 }
 
