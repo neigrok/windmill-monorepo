@@ -502,6 +502,15 @@ impl ScopeKind {
             Self::Tree | Self::Overlay => None,
         }
     }
+
+    // The kind of the scopes it lives in, as `ScopePlace::kind_name` names a scope's.
+    pub fn kind_name(self) -> &'static str {
+        match self {
+            Self::Product(_) => "product",
+            Self::Tree => "tree",
+            Self::Overlay => "overlay",
+        }
+    }
 }
 
 impl Origins {

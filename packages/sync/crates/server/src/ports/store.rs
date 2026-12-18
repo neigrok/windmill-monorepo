@@ -391,6 +391,14 @@ pub trait ReadTransaction: Send {
         type_id: TypeId,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+
+    // The types' present and dead rows in every alive scope the account owns, his product scopes, his trees and his
+    // overlays, decoded, in one statement: as many as he wrote there, since no one else writes them.
+    fn find_owned_rows(
+        &mut self,
+        owner: &AccountId,
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send;
 }
 
 // The store's epoch: every cursor names it, and a reset follows its change. D-18 keeps it within a hello's widest.
@@ -1047,6 +1055,39 @@ impl FoundRows {
             return Err(Refusal::new(RefusalCode::NotFound));
         }
         Ok(self.rows)
+    }
+}
+
+// An account's rows by scope and type, each type's in id order; a spent id is no row.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnedRows {
+    scopes: BTreeMap<ScopeKey, BTreeMap<TypeId, Vec<Row>>>,
+}
+
+impl OwnedRows {
+    pub fn new(stored: &[StoredRow]) -> Result<Self, StoreFault> {
+        let mut scopes: BTreeMap<ScopeKey, BTreeMap<TypeId, Vec<Row>>> = BTreeMap::new();
+        for stored_row in stored {
+            let Some(row) = stored_row.row()? else {
+                continue;
+            };
+
+            let address = stored_row.address();
+            let types = scopes.entry(address.scope().clone()).or_default();
+            types.entry(address.key().type_id()).or_default().push(row);
+        }
+
+        for rows in scopes.values_mut().flat_map(BTreeMap::values_mut) {
+            rows.sort_by(|row, next| row.id().cmp(next.id()));
+        }
+
+        Ok(Self { scopes })
+    }
+
+    // The scope's rows of the type; none where it holds none, or is not his or not alive.
+    pub fn rows(&self, scope: &ScopeKey, type_id: TypeId) -> &[Row] {
+        let types = self.scopes.get(scope);
+        types.and_then(|types| types.get(&type_id)).map(Vec::as_slice).unwrap_or_default()
     }
 }
 

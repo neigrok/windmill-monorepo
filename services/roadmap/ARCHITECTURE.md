@@ -192,7 +192,8 @@ alone.
   commit's `Batch` in the admitting transaction; a purge writes its own, and an erasure reads the account's forks
   and writes its own.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's account as one read of the store holds it
-  for the listing worker, with each tree's `OwnScopeEditedAt` and the `ru` of each mark as its `recorded_at`.
+  for the listing worker, with each tree's `OwnScopeEditedAt` and the `ru` of each mark as its `recorded_at`. It
+  reads his trees and every alive tree's rows and marks in one statement (`find_owned_rows`), however many he holds.
 
 `tests/rails` claims the rails corpus `admit.json` through `sync_conformance` on the memory store, and on
 PostgreSQL beside `ROADMAP_TEST_DATABASE_URL`.

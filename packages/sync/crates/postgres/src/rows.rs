@@ -16,8 +16,8 @@ use sync_core::row::Row as SyncRow;
 use sync_core::seq::{Seq, Serial};
 use sync_server::errors::{FaultCause, StoreFault};
 use sync_server::ports::store::{
-    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows, RowAddress, RowRepository,
-    RowState, RowWrite, SerialGroup, StoredRow, Tally,
+    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows, OwnedRows, RowAddress,
+    RowRepository, RowState, RowWrite, SerialGroup, StoredRow, Tally,
 };
 
 use crate::columns::Column;
@@ -202,6 +202,50 @@ impl<'t> PgRows<'t> {
         }
 
         Ok(decoded)
+    }
+
+    // The owner's scopes are one range of `scopes_owned`, the alive ones kept, and each one's rows of each asked type of
+    // its kind a range of the primary key, in a subquery of its own that `offset 0` keeps whole: whatever the plan, the
+    // rows table is read scope by scope and type by type, and a dead scope's rows are never reached.
+    pub async fn find_owned_rows(
+        &mut self,
+        owner: &AccountId,
+        types: &[TypeId],
+    ) -> Result<OwnedRows, StoreFault> {
+        let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
+        let mut type_names = Vec::new();
+        let mut scope_kinds = Vec::new();
+        for type_id in wanted {
+            let type_decl = self.registry.type_decl_by_id(type_id);
+            type_names.push(type_decl.name());
+            scope_kinds.push(type_decl.scope().kind_name());
+        }
+
+        let rows = sqlx::query(
+            "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    r.hash, r.body_hash, r.rc, r.ru
+             from sync.scopes o
+             join unnest($2::text[], $3::sync.scope_kind[]) as k(type, kind) on k.kind = o.kind
+             cross join lateral (
+               select * from sync.rows r
+               where r.scope_id = o.id and r.type = k.type and r.state <> 'spent'
+               offset 0
+             ) as r
+             where o.owner = $1 and o.state = 'alive'",
+        )
+        .bind(owner.as_str())
+        .bind(type_names)
+        .bind(scope_kinds)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut stored = Vec::new();
+        for row in &rows {
+            stored.push(RowColumns::decode(self.registry, row)?);
+        }
+
+        OwnedRows::new(&stored)
     }
 
     // Every row, by scope, type and id, as a server state writes them: each decoded for its peers.

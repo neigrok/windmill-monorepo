@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::refresh_listing::RefreshListing;
 use binding::binding::RoadmapBinding;
 use domain::gallery::Fork;
 use domain::ids::{AccountId, TreeId};
@@ -8,10 +9,15 @@ use domain::refresh::Staleness;
 use domain::time::EpochMillis;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use storage::batch::PgBatchWriter;
 use storage::forks::PgForks;
 use storage::refreshes::PgRefreshes;
+use sync_conformance::corpus::{CorpusFile, Document};
 use sync_conformance::families::admit::AdmitVector;
 use sync_conformance::families::sent::SentIntent;
+use sync_conformance::names::CorpusPath;
+use sync_conformance::postgres::InPostgres;
+use sync_conformance::relay::Sent;
 use sync_core::id::{AccountId as EngineAccount, ReplicaId};
 use sync_core::json::Json;
 use sync_core::seq::IntentNumber;
@@ -21,6 +27,94 @@ use sync_server::ports::product::Origin;
 use sync_server::ports::store::{ReadTransaction, Store, WriteTransaction};
 
 use crate::support::{ProjectedAdmission, Worker, admit_corpus, with_postgres};
+
+// Ann's roadmaps 1 to `count`, each titled, of three steps, the first marked complete in her overlay.
+fn roadmaps(count: u64) -> String {
+    let stamp = "1000:0:r_aaaaaaaaaaaa";
+    let zeros = "0000000000000000000000000000000000000000000000000000000000000000";
+    let alive = format!(
+        r#""life": ["alive", "{stamp}"], "born": "{stamp}", "seq": 1, "rc": 100, "ru": 100"#
+    );
+
+    let mut scopes = vec![format!(
+        r#""acct:A/roadmap": {{"kind": "product", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
+            "digest": "{zeros}"}}"#
+    )];
+    let mut rows = Vec::new();
+    let mut trees = Vec::new();
+    for tree in (1..=count).map(|tree| format!("t_{tree:016x}")) {
+        trees.push(format!(r#"{{"t": "tree", "id": "{tree}", {alive}}}"#));
+        scopes.push(format!(
+            r#""tree:{tree}": {{"kind": "tree", "owner": "A", "state": "alive", "seq": 1, "counters": {{"node": 3}},
+                "digest": "{zeros}", "governedBy": "acct:A/roadmap#tree#{tree}"}},
+              "acct:A/overlay/{tree}": {{"kind": "overlay", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
+                "digest": "{zeros}", "governedBy": "tree:{tree}"}}"#
+        ));
+        rows.push(format!(
+            r#""tree:{tree}": [
+                {{"t": "meta", "id": "meta", "f": {{"title": ["Reading", "{stamp}"]}}, "seq": 1, "rc": 100, "ru": 100}},
+                {{"t": "node", "id": "a", {alive}, "f": {{"label": ["Big task", "{stamp}"], "ord": ["a0", "{stamp}"]}}}},
+                {{"t": "node", "id": "b", {alive}, "f": {{"label": ["Small task", "{stamp}"], "ord": ["a1", "{stamp}"]}}}},
+                {{"t": "node", "id": "c", {alive}, "f": {{"label": ["Last task", "{stamp}"], "ord": ["a2", "{stamp}"]}}}}],
+              "acct:A/overlay/{tree}": [
+                {{"t": "progress", "id": "a", "f": {{"mark": [{{"status": "complete", "outOfOrder": false}}, "{stamp}"]}},
+                  "seq": 1, "rc": 100, "ru": 100}}]"#
+        ));
+    }
+    rows.push(format!(r#""acct:A/roadmap": [{}]"#, trees.join(", ")));
+
+    format!(
+        r#"[{{"name": "Ann's {count} roadmaps", "expect": {{}}, "input": {{
+            "state": {{"epoch": "ep-1", "clock": {{"ms": 3000, "counter": 0}}, "accounts": {{"A": {{"name": "Ann"}}}},
+                "scopes": {{{}}}, "rows": {{{}}}}},
+            "origin": {{"kind": "replica", "account": "A", "replica": "rp_0000000000000000000000000000000a", "n": 1}},
+            "intent": {{"scope": "self/roadmap", "d": []}},
+            "serverNow": 10000
+        }}}}]"#,
+        scopes.join(", "),
+        rows.join(", ")
+    )
+}
+
+// Ann's first roadmap refreshed over the vector's state, beside what that refresh alone sent through the relay.
+async fn refreshed_counted(
+    stores: &InPostgres,
+    tables: &PgPool,
+    vectors: &str,
+) -> (
+    Sent,
+    Vec<(String, String, String, i64, i64, i64, i64, String)>,
+) {
+    let path = CorpusPath::new("listings.json");
+    let file = CorpusFile::new(
+        path.clone(),
+        Document::new(&path, vectors.as_bytes()).unwrap(),
+    );
+    let vector = &file.vectors().unwrap()[0];
+    let _seeded =
+        AdmitVector::new(&file, vector).unwrap().engine(&ProjectedAdmission, stores).await.unwrap();
+
+    let binding = RoadmapBinding::new().unwrap();
+    let relayed = stores.relay().options().clone();
+    let store = Arc::new(PgStore::new(
+        relayed,
+        PgPoolOptions::new().max_connections(1),
+        Arc::clone(binding.registry()),
+    ));
+    let refresh = RefreshListing::new(
+        Arc::clone(&store),
+        Arc::clone(binding.codec()),
+        PgRefreshes::new(),
+        PgForks::new(),
+        PgBatchWriter::tables(),
+    );
+    mark_stale(tables, &[(1, Staleness::Counted)]).await;
+
+    stores.relay().take();
+    refresh.run(TreeId::derived(1)).await.unwrap();
+    let sent = stores.relay().take_once_idle(store.pool()).await.unwrap();
+    (sent, listings(tables).await)
+}
 
 async fn listings(tables: &PgPool) -> Vec<(String, String, String, i64, i64, i64, i64, String)> {
     sqlx::query_as(
@@ -95,6 +189,35 @@ async fn a_subtree_s_mark_passes_up_to_every_root_that_opens_it_and_a_fork_count
         assert_eq!(stale(tables).await, Vec::<String>::new());
     })
     .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_refresh_reads_an_account_of_a_hundred_roadmaps_in_as_many_statements_as_one_of_one() {
+    let (alone, lone_listings) =
+        with_postgres("refresh_one_roadmap", async |stores, tables, _options| {
+            refreshed_counted(stores, tables, &roadmaps(1)).await
+        })
+        .await;
+    let (crowded, crowded_listings) = with_postgres(
+        "refresh_hundred_roadmaps",
+        async |stores, tables, _options| refreshed_counted(stores, tables, &roadmaps(100)).await,
+    )
+    .await;
+
+    let first = (
+        "t_0000000000000001".to_owned(),
+        "A".to_owned(),
+        "Reading".to_owned(),
+        1,
+        3,
+        0,
+        100,
+        "private".to_owned(),
+    );
+    assert_eq!([alone.statements(), crowded.statements()], [11, 11]);
+    assert_eq!(lone_listings, crowded_listings);
+    assert_eq!(crowded_listings, [first]);
 }
 
 #[tokio::test]

@@ -34,10 +34,21 @@ impl StoredAccount {
             )
         };
 
+        let types = [
+            RoadmapType::Tree,
+            RoadmapType::Meta,
+            RoadmapType::Node,
+            RoadmapType::Edge,
+            RoadmapType::Kind,
+            RoadmapType::Progress,
+            RoadmapType::Pointer,
+        ];
+        let owned = read.find_owned_rows(owner, &types.map(type_id)).await?;
+
         let account_scope = codec.account_scope(owner);
         let mut trees = Vec::new();
-        for row in read.find_rows(&account_scope, type_id(RoadmapType::Tree)).await? {
-            trees.push(codec.tree(&address(account_scope.clone(), &row), row.record())?);
+        for row in owned.rows(&account_scope, type_id(RoadmapType::Tree)) {
+            trees.push(codec.tree(&address(account_scope.clone(), row), row.record())?);
         }
 
         let mut roadmaps = Vec::new();
@@ -46,14 +57,14 @@ impl StoredAccount {
             let scope = codec.tree_scope(tree);
             let overlay = codec.overlay_scope(owner, tree);
 
-            let metas = read.find_rows(&scope, type_id(RoadmapType::Meta)).await?;
-            let nodes = read.find_rows(&scope, type_id(RoadmapType::Node)).await?;
-            let edges = read.find_rows(&scope, type_id(RoadmapType::Edge)).await?;
-            let kinds = read.find_rows(&scope, type_id(RoadmapType::Kind)).await?;
-            let progress = read.find_rows(&overlay, type_id(RoadmapType::Progress)).await?;
-            let pointers = read.find_rows(&overlay, type_id(RoadmapType::Pointer)).await?;
+            let metas = owned.rows(&scope, type_id(RoadmapType::Meta));
+            let nodes = owned.rows(&scope, type_id(RoadmapType::Node));
+            let edges = owned.rows(&scope, type_id(RoadmapType::Edge));
+            let kinds = owned.rows(&scope, type_id(RoadmapType::Kind));
+            let progress = owned.rows(&overlay, type_id(RoadmapType::Progress));
+            let pointers = owned.rows(&overlay, type_id(RoadmapType::Pointer));
 
-            let own_rows = metas.iter().chain(&nodes).chain(&edges).chain(&kinds);
+            let own_rows = metas.iter().chain(nodes).chain(edges).chain(kinds);
             let latest = own_rows.map(|row| row.ru().get()).max().unwrap_or_default();
             edited_at.insert(tree, OwnScopeEditedAt::new(EpochMillis::new(latest)));
 

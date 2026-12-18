@@ -12,8 +12,8 @@ use sync_core::seq::Seq;
 use sync_server::errors::{OpenError, StoreFault};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, ReadTransaction, Removals,
-    ScopeHead, ScopeRepository, Store, Tally, WriteTransaction,
+    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, ReadTransaction,
+    Removals, ScopeHead, ScopeRepository, Store, Tally, WriteTransaction,
 };
 
 use crate::accounts::PgAccounts;
@@ -444,6 +444,15 @@ impl ReadTransaction for PgRead {
     ) -> Result<Vec<Row>, StoreFault> {
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
         rows.find_rows(scope, type_id, Some(ids)).await
+    }
+
+    async fn find_owned_rows(
+        &mut self,
+        owner: &AccountId,
+        types: &[TypeId],
+    ) -> Result<OwnedRows, StoreFault> {
+        let mut rows = PgRows::new(&mut self.transaction, &self.registry);
+        rows.find_owned_rows(owner, types).await
     }
 }
 

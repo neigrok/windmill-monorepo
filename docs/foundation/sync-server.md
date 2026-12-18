@@ -456,6 +456,25 @@ found by its value: a command that finds a record so, such as an open run or the
 model by key. Nothing in `sync` references a product table and nothing cascades between them. Purging a scope is
 an explicit store operation with a product hook (§9.3).
 
+A model that spans an account, such as roadmap's listings and its MCP reads, is built from the account whole, read
+outside admission by `find_owned_rows(owner, types)` (§6.1):
+- **Its reach.** The asked types' present and dead rows in every alive scope the account owns: his product scopes,
+  his trees and his overlays, his overlays of another's trees included. A dead scope's rows wait for its purge
+  (§9.3), and its governing record is dead too (engine.md D-5), so none is read; nor is a spent id, nor any scope of
+  another account's, its overlays of his trees included.
+- **Its cost.** One statement, however many scopes he holds: his scopes through `scopes_owned`, then, in each alive
+  one, a range of the primary key for each asked type that lives in a scope of its kind. So it reads his heads and
+  the rows it answers alone, whatever other accounts hold, and a dead scope costs it one head.
+- **Its bound.** It answers the account whole, as large as he made it, and does not page: its caller builds one
+  model of the account, which paging would hold the same once it had read every page, in as many statements more.
+  No one else adds to it, since only he writes rows into his scopes (engine.md D-4), and each type's cap bounds its
+  alive rows in a scope. A read transaction holds one pooled connection and makes one statement at a time, so the
+  read pool's size bounds how many accounts are read at once, and the listing worker reads one.
+- **No lock.** It is one statement of the read's own snapshot, so every scope it reads stands at one moment, and a
+  reader of an account decides no write: what a product writes from it is its own model, saved under that model's
+  version, as a listing's refresh is refused whole once a commit has marked it stale again (roadmap-service.md
+  §6.3).
+
 In PostgreSQL the product's storage is `PgProductStorage`: the admitting transaction, whose connection the
 product's SQL runs on, so its tables commit with the admission. It lends that connection and nothing else: no
 repository of the engine's and no method that commits or rolls back. Nor can a product build a repository on that
@@ -700,7 +719,9 @@ pub trait Store: Send + Sync + 'static {
   and `rows_visible`, §5.1), so a scope's dead and spent rows cost its boot and its hello nothing.
 
   For products there are the typed range reads `find_rows(scope, type)` and
-  `find_rows_by_ids(scope, type, ids)`, which return decoded `Row`s.
+  `find_rows_by_ids(scope, type, ids)`, which return decoded `Row`s, and an account read whole,
+  `find_owned_rows(owner, types) -> OwnedRows`: the types' rows of every alive scope he owns in one statement, by
+  scope and type (§5.3).
 - **Faults.** `StoreFault` names §7.3's classes, each with the adapter's `AdapterReport`: transient
   `Deadlock`, `Serialization`, `LockTimeout`, `Connection`, `Pool` and `Shutdown`, and the engine's
   own `Contended { contended }`, the owner each attempt met in order (§7.2); fault
@@ -2144,6 +2165,9 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
   they answer with however many dead and spent rows lie between them;
 - `find_alive` reading only a scope's alive rows, and each of the probe's finds only what it answers,
   beside the same two layouts;
+- `find_owned_rows` reading only the account's heads and the asked types' rows of his alive scopes, beside 20,000
+  rows of another type in his own scope, a closed tree of his and the same two layouts of other accounts, and
+  answering as the memory store does;
 - every probe command taking as many statements beside sixty rows and twenty-five deltas as beside
   one, and leaving in PostgreSQL the answers, the state and the findings it leaves in memory;
 - two servers at once, over one database: two replicas of one account that start a run share the one
