@@ -99,20 +99,15 @@ impl BootPage {
             )?;
             Ok::<_, LatencyError>(engine)
         };
-        let engine = match built.await {
-            Ok(engine) => engine,
-            Err(error) => {
-                // The seeding's error is the cause to tell, whether or not the drop succeeds.
-                let _undropped = database.drop().await;
-                return Err(error);
-            }
-        };
 
-        Ok(Self {
-            engine,
-            credentials,
-            database,
-        })
+        match built.await {
+            Ok(engine) => Ok(Self {
+                engine,
+                credentials,
+                database,
+            }),
+            Err(failure) => Err(database.drop_after(failure).await),
+        }
     }
 
     // John's scope holding his board, and the board's tree holding its tags, each tag in a seq of its own.

@@ -8,8 +8,20 @@ pub struct Comparison {
     scenario: &'static str,
     budget: Duration,
     head_p99: Duration,
-    base_p99: Option<Duration>,
-    ratios: Vec<f64>,
+    base: Base,
+}
+
+// What a head's rounds were compared against: a base's least p99 and median ratio, or why there is none.
+pub enum Base {
+    Measured { p99: Duration, median_ratio: f64 },
+    Absent(Absence),
+}
+
+// Why a head's rounds run alone.
+pub enum Absence {
+    Unnamed,
+    NoScenario,
+    OtherProtocol { said: String },
 }
 
 impl Comparison {
@@ -20,43 +32,66 @@ impl Comparison {
     // A head fails past this many times its base's p99 in the median round: a doubled cost does, noise does not.
     const PAST_BASE: f64 = 1.5;
 
+    // Head first in even rounds and base first in odd ones, so neither side always opens a round warm.
     pub async fn new<H: Contender, B: Contender>(
         scenario: &'static str,
         budget: Duration,
         head: &mut H,
-        mut base: Option<&mut B>,
+        base: &mut B,
     ) -> Result<Self, LatencyError> {
-        let mut comparison = Self {
-            scenario,
-            budget,
-            head_p99: Duration::MAX,
-            base_p99: None,
-            ratios: Vec::with_capacity(Self::ROUNDS),
-        };
-
+        let mut head_p99 = Duration::MAX;
+        let mut base_p99 = Duration::MAX;
+        let mut ratios = Vec::with_capacity(Self::ROUNDS);
         for round in 0..Self::ROUNDS {
-            let head_first = round.is_multiple_of(2);
-            let (head_p99, base_p99) = match base.as_deref_mut() {
-                None => (head.round().await?, None),
-                Some(base) if head_first => {
-                    let head_p99 = head.round().await?;
-                    (head_p99, Some(base.round().await?))
-                }
-                Some(base) => {
-                    let base_p99 = base.round().await?;
-                    (head.round().await?, Some(base_p99))
-                }
-            };
-
-            comparison.head_p99 = comparison.head_p99.min(head_p99);
-            if let Some(base_p99) = base_p99 {
-                let least = comparison.base_p99.map_or(base_p99, |least| least.min(base_p99));
-                comparison.base_p99 = Some(least);
-                comparison.ratios.push(head_p99.as_secs_f64() / base_p99.as_secs_f64());
+            let head_round;
+            let base_round;
+            if round.is_multiple_of(2) {
+                head_round = head.round().await?;
+                base_round = base.round().await?;
+            } else {
+                base_round = base.round().await?;
+                head_round = head.round().await?;
             }
+
+            head_p99 = head_p99.min(head_round);
+            base_p99 = base_p99.min(base_round);
+            ratios.push(head_round.as_secs_f64() / base_round.as_secs_f64());
         }
 
-        Ok(comparison)
+        ratios.sort_by(f64::total_cmp);
+        let Some(median_ratio) = ratios.get(Self::ROUNDS / 2).copied() else {
+            unreachable!("every round gives a ratio");
+        };
+
+        Ok(Self {
+            scenario,
+            budget,
+            head_p99,
+            base: Base::Measured {
+                p99: base_p99,
+                median_ratio,
+            },
+        })
+    }
+
+    pub async fn alone<H: Contender>(
+        scenario: &'static str,
+        budget: Duration,
+        head: &mut H,
+        absence: Absence,
+    ) -> Result<Self, LatencyError> {
+        let mut head_p99 = Duration::MAX;
+        for _ in 0..Self::ROUNDS {
+            let head_round = head.round().await?;
+            head_p99 = head_p99.min(head_round);
+        }
+
+        Ok(Self {
+            scenario,
+            budget,
+            head_p99,
+            base: Base::Absent(absence),
+        })
     }
 
     pub fn scenario(&self) -> &'static str {
@@ -67,19 +102,12 @@ impl Comparison {
         self.head_p99
     }
 
-    pub fn base_p99(&self) -> Option<Duration> {
-        self.base_p99
+    pub fn base(&self) -> &Base {
+        &self.base
     }
 
     pub fn rounds(&self) -> usize {
         Self::ROUNDS
-    }
-
-    // The middle of the rounds' head-over-base ratios; none without a base.
-    pub fn median_ratio(&self) -> Option<f64> {
-        let mut ratios = self.ratios.clone();
-        ratios.sort_by(f64::total_cmp);
-        ratios.get(ratios.len() / 2).copied()
     }
 
     pub fn check(&self) -> Result<(), LatencyError> {
@@ -93,7 +121,7 @@ impl Comparison {
             });
         }
 
-        let Some(median_ratio) = self.median_ratio() else {
+        let Base::Measured { median_ratio, .. } = self.base else {
             return Ok(());
         };
         if median_ratio > Self::PAST_BASE {
@@ -101,7 +129,7 @@ impl Comparison {
                 scenario: self.scenario,
                 median_ratio,
                 limit: Self::PAST_BASE,
-                rounds: self.ratios.len(),
+                rounds: Self::ROUNDS,
             });
         }
 
@@ -111,12 +139,13 @@ impl Comparison {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::collections::VecDeque;
     use std::time::Duration;
 
-    use super::Comparison;
+    use super::{Absence, Base, Comparison};
     use crate::errors::LatencyError;
-    use crate::latency::contender::Local;
+    use crate::latency::contender::{Contender, Local};
     use crate::latency::scenario::Scenario;
 
     // A scenario whose every run of a round takes that round's time, after a warm-up run.
@@ -152,22 +181,78 @@ mod tests {
         }
     }
 
-    async fn compared(head: &[u64], base: Option<&[u64]>) -> Comparison {
-        let mut head = Local::new(Scripted::new(head));
-        let mut base = base.map(|base| Local::new(Scripted::new(base)));
-
-        Comparison::new(Scripted::NAME, Scripted::BUDGET, &mut head, base.as_mut()).await.unwrap()
+    // A contender noting the turn, counted across both sides, at which each of its rounds ran.
+    struct Turns<'a> {
+        next_turn: &'a Cell<usize>,
+        taken: Vec<usize>,
     }
 
-    fn read(comparison: &Comparison) -> (usize, Duration, Option<f64>, Result<(), String>) {
-        let median_ratio = comparison.median_ratio().map(|ratio| (ratio * 100.0).round() / 100.0);
+    impl<'a> Turns<'a> {
+        fn new(next_turn: &'a Cell<usize>) -> Self {
+            Self {
+                next_turn,
+                taken: Vec::new(),
+            }
+        }
+    }
+
+    impl Contender for Turns<'_> {
+        async fn round(&mut self) -> Result<Duration, LatencyError> {
+            let turn = self.next_turn.get();
+            self.taken.push(turn);
+            self.next_turn.set(turn + 1);
+            Ok(Duration::from_micros(100))
+        }
+    }
+
+    // A comparison read as its head's least p99, its median ratio and what its check says.
+    async fn compared(
+        head: &[u64],
+        base: Option<&[u64]>,
+    ) -> (Duration, Option<f64>, Result<(), String>) {
+        let mut head = Local::new(Scripted::new(head));
+        let comparison = match base {
+            Some(base) => {
+                let mut base = Local::new(Scripted::new(base));
+                Comparison::new(Scripted::NAME, Scripted::BUDGET, &mut head, &mut base).await
+            }
+            None => {
+                Comparison::alone(
+                    Scripted::NAME,
+                    Scripted::BUDGET,
+                    &mut head,
+                    Absence::Unnamed,
+                )
+                .await
+            }
+        };
+        let comparison = comparison.unwrap();
+
+        let median_ratio = match comparison.base() {
+            Base::Measured { median_ratio, .. } => Some((median_ratio * 100.0).round() / 100.0),
+            Base::Absent(_) => None,
+        };
         let checked = comparison.check().map_err(|error| error.to_string());
-        (
-            comparison.rounds(),
-            comparison.head_p99(),
-            median_ratio,
-            checked,
-        )
+        (comparison.head_p99(), median_ratio, checked)
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn nine_rounds_alternate_which_build_goes_first() {
+        let next_turn = Cell::new(0);
+        let mut head = Turns::new(&next_turn);
+        let mut base = Turns::new(&next_turn);
+
+        let comparison =
+            Comparison::new(Scripted::NAME, Scripted::BUDGET, &mut head, &mut base).await.unwrap();
+
+        assert_eq!(
+            (head.taken, base.taken, comparison.rounds()),
+            (
+                vec![0, 3, 4, 7, 8, 11, 12, 15, 16],
+                vec![1, 2, 5, 6, 9, 10, 13, 14, 17],
+                9
+            )
+        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -185,11 +270,10 @@ mod tests {
         .await;
 
         assert_eq!(
-            [read(&within), read(&past)],
+            [within, past],
             [
-                (9, Duration::from_micros(140), Some(1.4), Ok(())),
+                (Duration::from_micros(140), Some(1.4), Ok(())),
                 (
-                    9,
                     Duration::from_micros(140),
                     Some(1.6),
                     Err("a scripted scenario takes 1.60 times its base's p99 in the median of 9 paired rounds, past 1.5"
@@ -208,9 +292,8 @@ mod tests {
         .await;
 
         assert_eq!(
-            read(&doubled),
+            doubled,
             (
-                9,
                 Duration::from_micros(160),
                 Some(2.0),
                 Err("a scripted scenario takes 2.00 times its base's p99 in the median of 9 paired rounds, past 1.5"
@@ -226,11 +309,10 @@ mod tests {
         let past = compared(&[250, 250, 250, 250, 250, 250, 250, 250, 210], None).await;
 
         assert_eq!(
-            [read(&within), read(&past)],
+            [within, past],
             [
-                (9, Duration::from_micros(190), None, Ok(())),
+                (Duration::from_micros(190), None, Ok(())),
                 (
-                    9,
                     Duration::from_micros(210),
                     None,
                     Err("a scripted scenario takes 210.0µs at p99, past 200.0µs for its budget of 100.0µs"

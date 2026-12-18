@@ -2115,27 +2115,30 @@ cancels out, and a base slowed in a few rounds does not hide a slower head. The 
 one round's ratio, and fixed, so every run is judged by one rule. The boot page's tree is vacuumed once
 seeded, as autovacuum leaves a store; otherwise an autovacuum reaches one build's database and not yet the
 other's, and the two read the tree by different plans. Where the base has no `latencies`, or not that
-scenario, only twice its budget holds, and the test says so. Locally, `latencies --base` compares the tree
-with a build from any commit (packages/sync/ARCHITECTURE.md, Checks).
+scenario, or speaks another protocol to its workers, only twice its budget holds, and the test says so.
+Locally, `latencies --base` compares the tree with a build from any commit (packages/sync/ARCHITECTURE.md,
+Checks).
 
-The least p99 of twenty runs against an unchanged base, on an Apple M3 Pro beside other units' tests at a load
-average of 3–11: on macOS beside PostgreSQL 14 on its local socket, and on Linux in a container of four of its
-cores beside PostgreSQL 16 in another. CI's x86_64 runner read the round-1 load test, with the boot page's tree
-not yet vacuumed:
+A change meant to cost more, past 1.5 times its base, fails the paired check in its own pull request and only
+there: its author says why in the pull request and moves the scenario's budget here by review, and the next
+change is compared against it. No flag skips the check.
 
-| Budget | Limit | macOS | Linux | CI x86_64 |
-|---|---|---|---|---|
-| decision stages, intent of 16 deltas | 200 µs | 124 µs | 147 µs | 179 µs |
-| push of one intent | 20 ms | 1.4 ms | 1.6 ms | 3.1–3.8 ms |
-| boot page of 1 MiB, 10 000 rows | 40 ms | 13.6 ms | 9.6 ms | 14.0 ms |
-| one frame to 1 000 followers | 4 ms | 248 µs | 215 µs | 309 µs |
+The load test runs the scenarios in this order, each round of a scenario timing the runs below:
 
-Decision stages run past their budget everywhere: 1.2–1.8 times it, and on CI's runner a tenth short of twice
-it. Under load its least p99 passes twice it: at load averages of 6–230 it did in 6 of 20 unchanged runs on
-macOS and 8 of 20 on Linux.
+| Scenario | Budget | Fails past | Runs a round |
+|---|---|---|---|
+| decision stages on the memory store, intent of 16 deltas | 100 µs | 200 µs | 1 000 |
+| one frame to 1 000 followers | 2 ms | 4 ms | 1 000 |
+| push of one intent over PostgreSQL | 10 ms | 20 ms | 300 |
+| boot page of 1 MiB from 10 000 rows over PostgreSQL | 20 ms | 40 ms | 300 |
+
+A run's log holds what it measured: each scenario's least p99, its base's and the median of their ratios.
+Measured values move with every landing and every machine, so they are read there and in the pull request that
+moves them, never kept here. A machine busy with other work can pass twice a budget that CI's runner holds;
+such a local run is the machine's reading, and CI's is the check.
 
 Two reads grow with a scope's rows: every boot page's `total` (engine.md §6.7 step 3) counts the boot's rows,
-and hello's `holdings` (engine.md §9.2) counts the headline type's visible rows. Measured on the same Mac
+and hello's `holdings` (engine.md §9.2) counts the headline type's visible rows. Measured on an Apple M3 Pro
 against PostgreSQL 14 with no other load: without statistics, as an import leaves a store, and after `analyze`
 or `vacuum analyze`. A count's, the tally's and hello's p99 are of 30 calls, so each is the slowest of them; the
 first page's is the least of five rounds of 100, as the load test read it then; a whole boot was walked five

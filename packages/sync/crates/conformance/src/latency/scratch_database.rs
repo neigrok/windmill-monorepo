@@ -49,4 +49,10 @@ impl ScratchDatabase {
         admin.close().await?;
         Ok(())
     }
+
+    // Gone after what was built over it failed: that failure is the cause to tell, whether or not the drop succeeds.
+    pub async fn drop_after(self, failure: LatencyError) -> LatencyError {
+        let _undropped = self.drop().await;
+        failure
+    }
 }

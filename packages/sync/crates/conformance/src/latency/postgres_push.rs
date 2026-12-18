@@ -94,23 +94,18 @@ impl PostgresPush {
             )?;
             Ok::<_, LatencyError>(engine)
         };
-        let engine = match built.await {
-            Ok(engine) => engine,
-            Err(error) => {
-                // The seeding's error is the cause to tell, whether or not the drop succeeds.
-                let _undropped = database.drop().await;
-                return Err(error);
-            }
-        };
 
-        Ok(Self {
-            engine,
-            wall,
-            credentials,
-            session_replicas: MemorySessionReplicas::new(),
-            phone: Phone::new(),
-            database,
-        })
+        match built.await {
+            Ok(engine) => Ok(Self {
+                engine,
+                wall,
+                credentials,
+                session_replicas: MemorySessionReplicas::new(),
+                phone: Phone::new(),
+                database,
+            }),
+            Err(failure) => Err(database.drop_after(failure).await),
+        }
     }
 }
 
