@@ -18,6 +18,7 @@ use sync_server::errors::{
 use sync_server::ports::store::Epoch;
 use tokio::time::error::Elapsed;
 
+use crate::columns::Column;
 use crate::rows::RowMark;
 use crate::visibility::StaleVisibility;
 
@@ -94,11 +95,15 @@ pub fn open_error(error: sqlx::Error, held: &Epoch) -> OpenError {
     match database.code().as_deref() {
         Some("SYE01") => return OpenError::Erased,
         Some("SYE02") => {
-            let stored =
+            let detail =
                 database.try_downcast_ref::<PgDatabaseError>().and_then(PgDatabaseError::detail);
+            let stored = match Column::new("sync.meta.epoch").epoch(detail.unwrap_or_default()) {
+                Ok(stored) => stored,
+                Err(error) => return OpenError::Store(StoreFault::from(error)),
+            };
             let changed = TransientCause::EpochChanged {
                 held: held.clone(),
-                stored: Epoch::new(stored.unwrap_or_default()),
+                stored,
             };
             return OpenError::Store(StoreFault::Transient(changed));
         }

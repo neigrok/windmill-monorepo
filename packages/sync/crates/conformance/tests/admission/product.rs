@@ -735,7 +735,7 @@ fn an_engine_whose_store_reads_under_another_load_of_the_registry_does_not_start
 
     let store = WatchedStore::new(store, Arc::new(Watch::default()));
     let engine = ProbeEngine::over(
-        ServedStore::new(store, Epoch::new("ep-1")),
+        ServedStore::new(store, Epoch::new("ep-1").unwrap()),
         ServerClock::new(0, 0).unwrap(),
         EpochMs::new(1_000_000).unwrap(),
         ProbeBinding::new().unwrap().into_binding(),

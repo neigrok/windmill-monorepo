@@ -341,16 +341,16 @@ links it yet: the C++ server in `backend/platform` serves every product.
     that lock for as long as the socket is open.
     `frame` writes and reads the texts: `LiveFrame`, whose change is shared by every socket that hears it,
     and `ClientFrame`, a `ping` or a `LiveRequest`.
-  - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull` reads the epoch in a snapshot of its own, checks the
-    envelope, then per scope reads access in one snapshot, runs `beforePull` with none open, logging a
-    refused or failed run, and reads the head and the page in a fresh one; `hello` reads one snapshot. Each loads through the read
-    ports and hands what it read to `pages` or `hello`. `push` answers in the epoch its engine holds, binds
-    the replica, hands each turn of its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads
-    the row a turn it left is measured against, and once that answers `200` prunes and records the session's
-    replica; its
-    `PushLimits` are the only bounds it reads. `open_live` registers a live socket between two proofs of
-    its credentials, and answers its three parts or a refusal (`Upgrade`). `before_pull`
-    is the engine's side of `BeforePull`: the command called as the scope owner's, with no request.
+  - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull`
+    reads the epoch in a snapshot of its own, checks the envelope, then per scope reads access in one
+    snapshot, runs `beforePull` with none open, logging a refused or failed run, and reads the head and the
+    page in a fresh one; `hello` reads one snapshot. Each loads through the read ports and hands what it read
+    to `pages` or `hello`. `push` answers in the epoch its engine holds, binds the replica, hands each turn of
+    its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads the row a turn it left is measured
+    against, and once that answers `200` prunes and records the session's replica; its `PushLimits` are the
+    only bounds it reads. `open_live` registers a live socket between two proofs of its credentials, and
+    answers its three parts or a refusal (`Upgrade`). `before_pull` is the engine's side of `BeforePull`: the
+    command called as the scope owner's, with no request.
   - `client`: who the doors and the hub count a request or a socket as, `Client`: its account, or the
     `ClientAddress` of an anonymous one, an IPv4 address or an IPv6 /64.
   - `retention`: what expires and how it goes (sync-server.md §9.3). A `Retention` is one kind: its name,

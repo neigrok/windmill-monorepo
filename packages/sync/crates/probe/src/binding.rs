@@ -106,7 +106,7 @@ mod tests {
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1000).unwrap()));
         let store = MemoryStore::new(Arc::clone(binding.registry()), tables);
         let engine = Engine::new(
-            ServedStore::new(store, Epoch::new("ep-1")),
+            ServedStore::new(store, Epoch::new("ep-1").unwrap()),
             binding,
             EngineClock::new(ServerClock::new(1, 0).unwrap(), wall),
             Gates::new(Arc::new(MemoryKeyHash::new())),

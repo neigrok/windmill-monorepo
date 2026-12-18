@@ -12,7 +12,7 @@ use crate::errors::{BindingError, RuleError};
 use crate::ports::product::{
     CommandDelta, Declared, Discovery, Effects, IntentView, Locked, WriteEntry,
 };
-use crate::ports::store::{Epoch, ExpectedEpoch, RowAddress};
+use crate::ports::store::{ExpectedEpoch, RowAddress};
 
 // The product's inverse commands (K-3). The engine alone reads the evidence and says what became of the
 // call: the product names what the evidence must prove, and what the call writes while it holds.

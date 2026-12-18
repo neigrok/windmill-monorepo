@@ -80,7 +80,7 @@ fn probe_engine<S: Store<ProductStorage: ProbeTables>>(
 ) -> Arc<ProbeEngine<S>> {
     let clock = EngineClock::new(*state(&binding).clock(), Arc::new(MemoryClock::new(now)));
     let engine = Engine::new(
-        ServedStore::new(store, Epoch::new("Epoch one")),
+        ServedStore::new(store, Epoch::new("Epoch one").unwrap()),
         binding.into_binding(),
         clock,
         Gates::new(Arc::new(MemoryKeyHash::new())),

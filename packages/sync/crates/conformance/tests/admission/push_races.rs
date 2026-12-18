@@ -474,7 +474,7 @@ async fn a_push_across_a_rotation_stops_at_its_first_intent_after_and_its_engine
         let crossing = tokio::spawn(async move { answered(&engine, &three_cards).await });
         door.watch.reach_pause().await;
 
-        let rotated = RotateEpoch::new(&pool).run(&Epoch::new("ep-1")).await.unwrap();
+        let rotated = RotateEpoch::new(&pool).run(&Epoch::new("ep-1").unwrap()).await.unwrap();
         drop(before_the_second);
         let crossing = crossing.await.unwrap();
 

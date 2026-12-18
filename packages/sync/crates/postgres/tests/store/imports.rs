@@ -172,7 +172,7 @@ async fn an_import_of_an_account_the_store_erased_is_refused_and_writes_nothing(
         erasure.commit(batch).await.unwrap();
 
         let refused = import(&store, &input(3, None)).await.unwrap_err().to_string();
-        let opened = match store.write(&john, &Epoch::new("ep-1")).await {
+        let opened = match store.write(&john, &Epoch::new("ep-1").unwrap()).await {
             Ok(_) => "opens".to_string(),
             Err(OpenError::Erased) => "refused as erased".to_string(),
             Err(OpenError::Store(fault)) => fault.to_string(),

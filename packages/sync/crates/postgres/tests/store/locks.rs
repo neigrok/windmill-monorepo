@@ -345,7 +345,7 @@ async fn an_erasures_tree_lock_waits_for_an_overlay_writer_holding_nothing_it_ta
         batch.put_scope(overlay.clone());
         store.maintain().await.unwrap().commit(batch).await.unwrap();
 
-        let mut writer = store.write(&jane, &Epoch::new("ep-1")).await.unwrap();
+        let mut writer = store.write(&jane, &Epoch::new("ep-1").unwrap()).await.unwrap();
         sqlx::query("select 1 from sync.scopes where key = $1 for share")
             .bind(tree.key().as_str())
             .execute(writer.connection())

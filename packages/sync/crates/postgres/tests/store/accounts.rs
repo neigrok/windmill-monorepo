@@ -46,7 +46,7 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
         let john = AccountId::new("John Doe").unwrap();
         let jane = AccountId::new("Jane Doe").unwrap();
 
-        let first = store.write(&john, &Epoch::new("ep-1")).await.unwrap();
+        let first = store.write(&john, &Epoch::new("ep-1").unwrap()).await.unwrap();
         let mut erasure = store.maintain().await.unwrap();
         let ending_first = async {
             wait_for_lock_waiters(&pool, 1).await;
@@ -60,7 +60,7 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
         };
         locked.unwrap();
 
-        let epoch = Epoch::new("ep-1");
+        let epoch = Epoch::new("ep-1").unwrap();
         let waiting = store.write(&john, &epoch);
         let erasing = async {
             wait_for_lock_waiters(&pool, 1).await;
@@ -71,8 +71,8 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
             held_by_erasure
         };
         let (waited, held_by_erasure) = tokio::join!(waiting, erasing);
-        let after = store.write(&john, &Epoch::new("ep-1")).await;
-        let janes = store.write(&jane, &Epoch::new("ep-1")).await;
+        let after = store.write(&john, &Epoch::new("ep-1").unwrap()).await;
+        let janes = store.write(&jane, &Epoch::new("ep-1").unwrap()).await;
         let is_erased = store.read().await.unwrap().is_erased(&john).await.unwrap();
 
         assert_eq!(held_first, ["ExclusiveLock"]);
@@ -108,9 +108,9 @@ async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_th
         batch.erase_account(john.clone());
         erasure.commit(batch).await.unwrap();
 
-        let refused = one.write(&john, &Epoch::new("ep-1")).await;
+        let refused = one.write(&john, &Epoch::new("ep-1").unwrap()).await;
         let held_after_refusal = held(&pool, &john).await;
-        let next = one.write(&jane, &Epoch::new("ep-1")).await.unwrap();
+        let next = one.write(&jane, &Epoch::new("ep-1").unwrap()).await.unwrap();
         let held_by_next = held(&pool, &jane).await;
         let mut batch = Batch::new();
         batch.put_account(Account::new(
@@ -154,7 +154,7 @@ async fn a_write_of_an_erased_account_is_refused_whatever_strings_conform_to() {
         batch.erase_account(john.clone());
         erasure.commit(batch).await.unwrap();
 
-        let refused = nonconforming.write(&john, &Epoch::new("ep-1")).await;
+        let refused = nonconforming.write(&john, &Epoch::new("ep-1").unwrap()).await;
         let setting: String = sqlx::query_scalar("show standard_conforming_strings")
             .fetch_one(nonconforming.pool())
             .await

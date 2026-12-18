@@ -1150,7 +1150,7 @@ async fn an_owners_overlay_rows_are_those_of_his_open_overlays_of_his_own_trees_
             }
             batch
         };
-        let tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
         let memory = MemoryStore::new(Arc::clone(&registry), tables);
         memory.maintain().await.unwrap().commit(batch()).await.unwrap();
         store.maintain().await.unwrap().commit(batch()).await.unwrap();

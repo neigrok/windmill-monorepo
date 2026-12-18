@@ -21,7 +21,7 @@ async fn a_write_to_a_store_that_holds_no_epoch_is_refused_saying_so() {
     with_store("no_epoch", async |store, _pool| {
         let john = AccountId::new("John Doe").unwrap();
 
-        let refused = store.write(&john, &Epoch::new("ep-1")).await.map(|_| "opens");
+        let refused = store.write(&john, &Epoch::new("ep-1").unwrap()).await.map(|_| "opens");
 
         let report = AdapterReport::new(
             "postgres",
@@ -69,7 +69,7 @@ async fn every_transaction_bounds_its_statements_itself_and_a_maintenance_has_lo
             sqlx::query_scalar::<_, String>(bounds).fetch_one(connection).await.unwrap()
         };
 
-        let mut write = store.write(&AccountId::new("John Doe").unwrap(), &Epoch::new("ep-1")).await.unwrap();
+        let mut write = store.write(&AccountId::new("John Doe").unwrap(), &Epoch::new("ep-1").unwrap()).await.unwrap();
         let of_a_write = bounds(write.connection()).await;
         write.rollback().await.unwrap();
 

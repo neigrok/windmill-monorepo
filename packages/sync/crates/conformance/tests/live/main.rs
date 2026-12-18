@@ -123,7 +123,7 @@ impl<S: Store<ProductStorage: ProbeTables> + 'static> LiveServer<S> {
         }
 
         let engine = Engine::new(
-            ServedStore::new(store, Epoch::new("Epoch one")),
+            ServedStore::new(store, Epoch::new("Epoch one").unwrap()),
             binding.into_binding(),
             EngineClock::new(clock, wall),
             Gates::new(Arc::new(MemoryKeyHash::new())),
