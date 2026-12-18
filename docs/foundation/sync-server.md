@@ -91,7 +91,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_http` | the doors `/v1/sync/hello`, `push`, `pull` and `live`, what their requests may hold, the connections they come over, the live sockets upgraded from them and the stop | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `form_urlencoded`, `futures-util`, `tokio`, `tokio-tungstenite`, `tokio-util`, `tracing` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
-| `sync_conformance` | the corpus runner, the differential driver against the JS reference and the statement-budget harness (test-only) | every crate above, `sqlx`, `tokio` |
+| `sync_conformance` | the corpus runner, the differential driver against the JS reference, the statement-budget harness and the latency load test (test-only) | every crate above, `sqlx`, `tokio` |
 
 `check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. A
 product service's domain crate depends on none of these: only its binding crate does
@@ -135,7 +135,7 @@ packages/sync/
                      errors.rs  (+ migrations/0001_probe.sql 0002_findings.sql)
                      commands/    dispatch.rs arguments.rs start.rs end.rs tick.rs copy.rs branch.rs
                                   unbranch.rs sprout.rs adopt.rs
-    conformance/     src/ (runner, stores, relay, families, budgets)  budgets.json
+    conformance/     src/ (runner, stores, relay, families, budgets, latency, bin/latencies)  benches/  budgets.json
                      tests/ (corpus/, admission/, live/, doors/: a binary each)
   check-dependencies.sh
 ```
@@ -2098,14 +2098,91 @@ at; for a push, what it sends once and for each intent; and for each file the st
 The harness counts statements at the connection, through a relay between the store and the server. A
 statement is a query the store sends, simple or prepared: the first use's preparing and a connection's
 return to the pool are trips and not statements, so a count does not depend on what ran before it.
-Latency budgets are measured by a `criterion` suite and a load test in CI:
+Latency budgets are the design's targets, held on the reference machine, an Apple M-series Mac like the one they
+were read on:
 - decision stages on the memory store, per intent of 16 deltas: p99 ≤ 100 µs;
 - push of one intent on a local PostgreSQL: p99 ≤ 10 ms;
 - a 1 MiB boot page from a 10 000-row scope: p99 ≤ 20 ms;
 - one frame to 1 000 subscribers: ≤ 2 ms.
 
-CI fails at twice a budget, which catches a regression of shape rather than noise. Statement counts are
-exact.
+Statement counts are exact. Latencies are held by three checks of one load test, `sync_conformance`'s
+`latencies`, each catching a regression of shape rather than noise:
+- **Against the base, in CI.** The tree this one merges into is built and run on the same runner. A scenario fails
+  past 1.5 times its p99 in the median of paired rounds: one step's cost.
+- **Against the anchor, in CI.** The commit `crates/conformance/latency-anchor` names is built and run on the same
+  runner in the same rounds, and a scenario fails past 1.5 times its p99 likewise. This bounds drift: steps each
+  within 1.5 times their base cannot add up past 1.5 times the anchor.
+- **The reference, on the reference machine.** `latencies --reference` runs the head alone, and a scenario fails past
+  twice its budget. CI holds no absolute time: one shared runner reads twice what another does for the same tree.
+
+The load test times each scenario in nine rounds of at least 300 runs, after a warm-up of a tenth of a round, so a
+round's p99 is a quantile of real runs, and a build's p99 is the least of its rounds', since noise only adds time.
+In each round the head and every build beside it run the scenario back to back, each first in turn, so all see the
+same load and none always opens a round warm; a round gives one ratio for each build beside the head, the head's
+p99 over that build's. A scenario fails when the median of its nine ratios to a build passes 1.5: a doubled cost
+fails, the runner's speed cancels out, and a build slowed in a few rounds does not hide a slower head. The count is
+odd, so the median is one round's ratio, and fixed, so every run is judged by one rule. The boot page's tree is
+vacuumed once seeded, as autovacuum leaves a store; otherwise an autovacuum reaches one build's database and not yet
+another's, and the two read the tree by different plans. Where the base has no `latencies`, or not that scenario, or
+speaks another protocol to its workers, the head is not compared with it, and the test says so: the change may bring
+the scenario or the protocol. The anchor may not be absent so, as the drift would go unbounded: an anchor without
+`latencies` fails, and so does each scenario it does not run. Every build is compiled by the head's toolchain, each
+with its own `Cargo.lock`, so the checks in CI compare code under one compiler, and a toolchain's own cost shows only
+under `--reference`. Locally, `latencies --base` and `--anchor` compare the tree with builds of any commits
+(packages/sync/ARCHITECTURE.md, Checks), and the same scenarios run under `criterion` to read one closely.
+
+The anchor file holds the anchor's full SHA on its first line, and on its second what that commit is. CI fails
+without the file, and unless its first line is 40 lowercase hex characters naming a commit on the head's history. A
+pull request moves the anchor in its last commit, which changes only the file and names the commit before it: the
+pull request's own change. Its CI's base check measures that change against the tree it merges into, and its body
+carries a `latencies --reference` run of the new anchor; any budget that run passes twice moves in the same review.
+Merges keep the named commit on main's history, so the next pull request is held to the new anchor from its first
+run. The anchor moves after an improvement, to tighten the bound, and with a change that adds or renames a scenario
+or changes the worker protocol, which no earlier anchor would run. A change meant to cost more, past 1.5 times its
+base, moves it too: its base check fails in its own pull request, where its author says why, and once more in main's
+run of its merge, and it lands by review. No flag skips either check.
+
+The load test runs the scenarios in this order, each round of a scenario timing the runs below:
+
+| Scenario | Budget | The reference fails past | Runs a round |
+|---|---|---|---|
+| decision stages on the memory store, intent of 16 deltas | 100 µs | 200 µs | 1 000 |
+| one frame to 1 000 followers | 2 ms | 4 ms | 1 000 |
+| push of one intent over PostgreSQL | 10 ms | 20 ms | 300 |
+| boot page of 1 MiB from 10 000 rows over PostgreSQL | 20 ms | 40 ms | 300 |
+
+A run's log holds what it measured: each scenario's least p99, each build's beside it and the median of their
+ratios. The load test's values move with every landing and every machine, so they are read there and in the pull
+request that moves the anchor, and this law keeps none of them. The reference run is read on a quiet machine: one
+busy with other work can pass twice a budget the code holds.
+
+Two reads grow with a scope's rows: every boot page's `total` (engine.md §6.7 step 3) counts the boot's rows,
+and hello's `holdings` (engine.md §9.2) counts the headline type's visible rows. Measured on an Apple M3 Pro
+against PostgreSQL 14 with no other load: without statistics, as an import leaves a store, and after `analyze`
+or `vacuum analyze`. A count's, the tally's and hello's p99 are of 30 calls, so each is the slowest of them; the
+first page's is the least of five rounds of 100, as the load test read it then; a whole boot was walked five
+times.
+
+| Read | 10 000 rows | 100 000 rows |
+|---|---|---|
+| the boot's count, p50 | 0.5–0.9 ms | 7.4–9.2 ms |
+| the first boot page, least p99 | 11.3–11.6 ms | 15.2–16.6 ms |
+| every page of a boot, median | 6.7–9.0 ms (2 pages) | 15.0–18.4 ms (18 full pages of 19) |
+| every page of a boot, worst | 7.5–13.5 ms | 24.7–25.4 ms |
+| the holdings tally, p50 | 0.9–1.0 ms | 10.9–12.8 ms |
+| the holdings tally, p99 | 1.3–1.9 ms | 12.1 ms analyzed, 25.5 ms without statistics |
+| hello, p99 | 1.3–1.4 ms | 14.6–18.2 ms |
+
+At 100 000 rows the first page's least p99, hello's p99 and every page's median stay within the boot page's
+20 ms. A boot's worst page and the tally's p99 without statistics pass it; in a rerun at a load average of 3–4 a
+single round's p99 of the first page ranged 16–41 ms, past 20 ms in 8 of 15 rounds; and with other units' tests
+running against the same PostgreSQL the pages took medians of 21–42 ms. Both counts grow linearly, by about
+8–9 ms per 100 000 rows, so the first page's least p99 passes 20 ms at about 150 000. Until a vacuum marks a
+scope's rows visible neither count reads its index alone: the boot's count is a bitmap heap scan over
+`rows_boot` (4 001 heap blocks at 100 000 rows), and the tally an index scan fetching every row, or, analyzed
+on a table of one scope, a sequential scan. Once vacuumed each is a count of index entries. A counter on the
+scope row, moved by each commit at step 13 as the digest is, is the only way found to remove the growth; it is
+not taken, as no product comes near 100 000 rows in a scope.
 
 ### §12.6 Mutants
 

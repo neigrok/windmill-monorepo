@@ -591,6 +591,27 @@ links it yet: the C++ server in `backend/platform` serves every product.
   revocation. `sync_postgres`'s `tests/support/measured.rs`
   counts a transaction's index entries for its own tests and these, and its tests count their round trips
   through the `Relay`.
+  `latency` holds sync-server.md §12.5's latency budgets, each a `Scenario`: one run of it timed alone, and
+  what it made closed after. John Doe's `Phone` sends one intent of 16 deltas after another: `DecisionStages`
+  admits them through the engine over the memory store, `PostgresPush` pushes them over PostgreSQL. `BootPage`
+  pulls the first page of a vacuumed tree of 10 000 tags from no cursor, and `FanOut` publishes one change to a
+  thousand `LiveDevice`s following a tree and takes it from every socket. The two over PostgreSQL each own a
+  `ScratchDatabase`, a `sync_pg_test_*` database beside the one `SYNC_TEST_DATABASE_URL` names, dropped when
+  the scenario closes. A `Contender` answers one round's p99: `Local` runs a scenario in this process, a `Worker`
+  asks a build of `latencies` running it in another, started in a process group of its own so a Ctrl-C reaches
+  only the driver, and closing its scenario when its stdin closes. The worker protocol is a contract with the
+  builds of other commits: a worker's first line is `ready <protocol> <scenario>`, or `unknown <scenario>` where
+  its build has no such scenario; a change to what the driver and its workers say changes `Worker::PROTOCOL`.
+  A `Rival` is a build named beside the head, the base or the anchor (`Role`), with its commit and its `Entry`:
+  a contender running the scenario, or the `Absence` that keeps it out, which `Role` allows a base and not the
+  anchor. `Rounds` runs nine rounds, the head and every running rival back to back in each, each first in turn,
+  and keeps the head's least p99 and a `Comparison` with each rival: its least p99 and the median of the rounds'
+  ratios of the head's p99 to its own, or its absence. `check_rivals` fails the first comparison past 1.5 or
+  with the anchor absent, and `check_budget`, the reference check, the head's least p99 past twice its budget.
+  `Builds` runs each scenario as workers of this build and of each `Build` named beside it. The binary
+  `latencies` is the load test of CI and of the reference machine, asked through an `Invocation`: to serve one
+  scenario as a worker, to hold the budgets, or to compare with the builds named; `benches/latencies.rs` runs
+  the same scenarios under `criterion`.
 
 ## Crates
 
@@ -602,7 +623,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, and the `differential` run against the reference |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule
 
@@ -649,6 +670,8 @@ From `packages/sync`, as `.github/workflows/sync.yml` runs them:
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+cargo run --release --locked -p sync_conformance --bin latencies -- \
+  --base <commit> <its latencies> --anchor <commit> <its latencies>
 ```
 
 The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus, budgets, statement faults,
@@ -670,6 +693,52 @@ SYNC_WRITE_BUDGETS=1 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
 ```
 
 The differential run needs `node` on the path, the version `.github/workflows/sync.yml` sets up.
+
+The latency load test needs `SYNC_TEST_DATABASE_URL` as well. It holds each scenario in one of two ways, and
+fails naming the scenario, the limit it passed and what passed it, or the anchor that ran none of it:
+- **Against builds of other commits,** as CI runs it. `--base <commit> <latencies>` names the build of the tree
+  this one merges into, and `--anchor <commit> <latencies>` the build of the commit
+  `crates/conformance/latency-anchor` names; either, both or neither may be given. Each is run on the same machine
+  in the same rounds, and the median ratio to its p99 is held to 1.5. A base may lack a scenario or speak another
+  worker protocol and is then left out; an anchor may not. No absolute time is held: CI's runners differ too
+  much.
+- **Against the budgets,** with `--reference` on the reference machine, an Apple M-series Mac read quiet. The head
+  runs alone, and each scenario's least p99 is held to twice its budget in sync-server.md §12.5.
+
+CI builds the base and the anchor each in a target of its own, as here:
+
+```sh
+git worktree add --detach /tmp/sync-base main
+cargo build --release --locked -p sync_conformance --bin latencies \
+  --manifest-path /tmp/sync-base/packages/sync/Cargo.toml --target-dir /tmp/sync-base-target
+cp /tmp/sync-base-target/release/latencies /tmp/latencies-base
+anchor=$(sed -n 1p crates/conformance/latency-anchor)
+git worktree add --detach /tmp/sync-anchor "$anchor"
+cargo build --release --locked -p sync_conformance --bin latencies \
+  --manifest-path /tmp/sync-anchor/packages/sync/Cargo.toml --target-dir /tmp/sync-anchor-target
+cp /tmp/sync-anchor-target/release/latencies /tmp/latencies-anchor
+cargo build --release --locked -p sync_conformance --bin latencies
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' target/release/latencies \
+  --base "$(git rev-parse --short main)" /tmp/latencies-base --anchor "${anchor:0:9}" /tmp/latencies-anchor
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' target/release/latencies --reference
+```
+
+`crates/conformance/latency-anchor` holds the anchor's full SHA on its first line, and what that commit is on its
+second. CI fails without the file, unless its first line is 40 lowercase hex characters, and unless GitHub finds
+that commit on the head's history. To move the anchor, end the pull request with a commit that changes only that
+file and names the commit before it; merges keep that commit on main. The pull request's CI then measures the
+change against its base, and its body carries a `--reference` run of the new anchor; any budget in
+sync-server.md §12.5 that run passes twice moves in the same review. The anchor moves after an improvement; with
+a change that adds or renames a scenario or changes the worker protocol, which no earlier anchor would run; and
+with a change meant to cost more than 1.5 times its base, which fails its base check in its own pull request: say
+why there, and land it by review. No flag skips either check.
+
+To read one scenario closely under `criterion`, or compare it between trees:
+
+```sh
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
+  cargo bench -p sync_conformance --bench latencies -- --save-baseline main
+```
 
 Mutants of `sync_core` and of `sync_server`'s admission are not run in CI: there are over two thousand
 and they take hours. The crates' tests read the probe registry from `../api-contract`, so the mutants' copies
