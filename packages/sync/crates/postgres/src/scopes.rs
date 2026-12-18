@@ -152,6 +152,20 @@ impl<'t> PgScopes<'t> {
             .await
             .map_err(store_fault)
     }
+
+    // The interned ids of the owner's alive scopes, in key order: one range of `scopes_owned`.
+    pub async fn find_alive_owned_ids(
+        &mut self,
+        owner: &AccountId,
+    ) -> Result<Vec<i64>, StoreFault> {
+        sqlx::query_scalar(
+            "select id from sync.scopes where owner = $1 and state = 'alive' order by key",
+        )
+        .bind(owner.as_str())
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)
+    }
 }
 
 impl ScopeRepository for PgScopes<'_> {

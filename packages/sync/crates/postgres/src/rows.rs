@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use futures_util::TryStreamExt;
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{AssertSqlSafe, PgConnection, Postgres, Row};
@@ -11,13 +12,13 @@ use sync_core::digest::RowHash;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_core::limits::{ByteCount, TOOL_SLICE_BYTES, TOOL_SLICE_ROWS};
+use sync_core::limits::{ByteCount, OWNED_SLICE_SCOPES, TOOL_SLICE_BYTES, TOOL_SLICE_ROWS};
 use sync_core::row::Row as SyncRow;
 use sync_core::seq::{Seq, Serial};
 use sync_server::errors::{FaultCause, StoreFault};
 use sync_server::ports::store::{
-    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows, RowAddress, RowRepository,
-    RowState, RowWrite, SerialGroup, StoredRow, Tally,
+    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows, OwnedRows, RowAddress,
+    RowRepository, RowState, RowWrite, SerialGroup, StoredRow, Tally,
 };
 
 use crate::columns::Column;
@@ -202,6 +203,49 @@ impl<'t> PgRows<'t> {
         }
 
         Ok(decoded)
+    }
+
+    // Slice by slice of scopes, each one's rows of each asked type of its kind, a range of the primary key in id order.
+    pub async fn find_in_scopes(
+        &mut self,
+        scope_ids: &[i64],
+        types: &[TypeId],
+    ) -> Result<OwnedRows, StoreFault> {
+        let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
+        let mut type_names = Vec::new();
+        let mut scope_kinds = Vec::new();
+        for type_id in wanted {
+            let type_decl = self.registry.type_decl_by_id(type_id);
+            type_names.push(type_decl.name());
+            scope_kinds.push(type_decl.scope().kind_name());
+        }
+
+        let mut owned = OwnedRows::new();
+        for slice in scope_ids.chunks(OWNED_SLICE_SCOPES) {
+            let mut lines = sqlx::query(
+                "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                        r.hash, r.body_hash, r.rc, r.ru
+                 from sync.scopes o
+                 join unnest($2::text[], $3::sync.scope_kind[]) as k(type, kind) on k.kind = o.kind
+                 cross join lateral (
+                   select * from sync.rows r
+                   where r.scope_id = o.id and r.type = k.type and r.state <> 'spent'
+                   order by r.id
+                 ) as r
+                 where o.id = any($1::bigint[])",
+            )
+            .bind(slice)
+            .bind(type_names.as_slice())
+            .bind(scope_kinds.as_slice())
+            .fetch(&mut *self.connection);
+
+            while let Some(line) = lines.try_next().await.map_err(store_fault)? {
+                let stored = RowColumns::decode(self.registry, &line)?;
+                owned.add(&stored)?;
+            }
+        }
+
+        Ok(owned)
     }
 
     // Every row, by scope, type and id, as a server state writes them: each decoded for its peers.

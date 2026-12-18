@@ -13,8 +13,8 @@ use sync_core::seq::Seq;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, ReadTransaction, Removals,
-    RowAddress, ScopeHead, Store, Tally, WriteTransaction,
+    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, ReadTransaction,
+    Removals, RowAddress, ScopeHead, Store, Tally, WriteTransaction,
 };
 
 use crate::tables::{
@@ -439,6 +439,29 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         let decoded: Result<Vec<Option<Row>>, StoreFault> = stored.map(|row| row.row()).collect();
 
         ready(decoded.map(|rows| rows.into_iter().flatten().collect()))
+    }
+
+    fn find_owned_rows(
+        &mut self,
+        owner: &AccountId,
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send {
+        let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
+        let tables = &self.tables;
+        let owned = tables.scopes().find_owned(owner);
+
+        let mut rows = OwnedRows::new();
+        let added = owned
+            .iter()
+            .filter(|head| head.is_alive())
+            .flat_map(|head| {
+                wanted
+                    .iter()
+                    .flat_map(move |type_id| tables.rows().find_by_type(head.key(), *type_id))
+            })
+            .try_for_each(|stored| rows.add(&stored));
+
+        ready(added.map(|()| rows))
     }
 }
 

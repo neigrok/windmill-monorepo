@@ -169,7 +169,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     the clock floor, the
     pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
     (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
-    a `Tally` of count and greatest `ru`), and decoded rows by type or id. Its data: `ScopeHead`
+    a `Tally` of count and greatest `ru`), decoded rows by type or id, and an account whole: the asked types'
+    rows of every alive scope he owns, as `OwnedRows` by scope and type. Its data: `ScopeHead`
     (one constructor per kind; a tree keeps its governor's `RowAddress`, and every head the greatest
     ms of a `ServerStamp` it stores, as `clock_ms`, so no replica's stamp raises the clock floor),
     `StoredRow` (a row as stored: its declaration, its `wire`, and as `RowState` its hash, `rc` and
@@ -444,7 +445,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   no read walks a dead or spent row it does not answer with; the revisions statement cuts each
   pruned field to its latest n, counting the batch's own puts and drops. `find_by_type` is a range of
   the primary key, and `find_in_overlays` finds an owner's overlays and their trees through
-  `scopes_owned`, then reads one range of the primary key per overlay. The two insert-then-lock
+  `scopes_owned`, then reads one range of the primary key per overlay; `find_owned_rows` finds the alive scopes of
+  that range, then, `OWNED_SLICE_SCOPES` of them a statement, one range of the primary key per scope and asked type
+  of its kind, decoding each row into `OwnedRows` as the statement's stream answers it. The two insert-then-lock
   writes and the walks one statement cannot make are PL/pgSQL functions of the migrations:
   `sync.lock_scopes` (keys in byte order, each absent head inserted, then locked in its mode, and
   answered with its insert's own `found`), `sync.bind_replica` (which dates a replica whose date is
@@ -460,9 +463,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   alone (`RowColumns::decode_wire`), so it costs no body. Digests are taken as stored, and a record id,
   which places a row, is proven canonical. A read
   decodes no record it doesn't answer, and whoever decodes one (`StoredRow::stored`) refuses a text that
-  is no JSON, no record of its type, or another record than its address names. `find_rows` and
-  `find_rows_by_ids` decode the rows they return, and the corpus dump's `find_all` decodes each row
-  once, for its `RowWrite`'s peers, visibility and parent. `columns` reads one column into its domain type
+  is no JSON, no record of its type, or another record than its address names. `find_rows`,
+  `find_rows_by_ids` and `find_owned_rows` decode the rows they return, and the corpus dump's `find_all` decodes
+  each row once, for its `RowWrite`'s peers, visibility and parent. `columns` reads one column into its domain type
   and names the column in its `ColumnError`; `errors` holds `store_fault`, the one SQLSTATE-to-class
   map product storage reuses, `lock_fault`, the same of a statement that only waits for locks, and
   `MigrateError`. `migrate` is a forward-only `Migrator` per schema
@@ -677,9 +680,9 @@ sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and f
 offence, on a crate outside the table, an edge between the crates outside `ALLOWED_EDGES`, a normal
 dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and
 `OUTSIDE_ALLOWED_EDGES` (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose
-binaries start a runtime, `tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on
-tokio for `sync_http`, `sqlx` and `tokio` for the test-only `sync_conformance`, whose relay stands between a
-store and its server). It reads each product crate's source in `PRODUCT_SOURCES` too, today `crates/probe/src`
+binaries start a runtime, and `futures-util`, whose stream an account read decodes row by row, `tokio` and
+`tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on tokio for `sync_http`, `sqlx` and `tokio`
+for the test-only `sync_conformance`, whose relay stands between a store and its server). It reads each product crate's source in `PRODUCT_SOURCES` too, today `crates/probe/src`
 alone and its migrations aside, whole, through `check-product-source.pl`. That perl pass fails at the file and line
 that names a `sync.*` table in any case, an advisory lock, or one of the engine modules of `sync_postgres` it lists,
 by a path or a `use`, across lines and nested braces, a glob included. It also fails where a source is no directory,

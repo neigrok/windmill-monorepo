@@ -28,7 +28,8 @@ use sync_server::ports::before_pull::BeforePull;
 use sync_server::ports::clock::{Clock, ClockFloor};
 use sync_server::ports::publisher::Publisher;
 use sync_server::ports::store::{
-    Account, BootPosition, Epoch, FeedMark, FeedPage, ReadTransaction, ScopeHead, Store, Tally,
+    Account, BootPosition, Epoch, FeedMark, FeedPage, OwnedRows, ReadTransaction, ScopeHead, Store,
+    Tally,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::InlineRuntime;
@@ -338,6 +339,15 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     ) -> Result<Vec<Row>, StoreFault> {
         self.log.record("find_rows_by_ids");
         self.read.find_rows_by_ids(scope, type_id, ids).await
+    }
+
+    async fn find_owned_rows(
+        &mut self,
+        owner: &AccountId,
+        types: &[TypeId],
+    ) -> Result<OwnedRows, StoreFault> {
+        self.log.record("find_owned_rows");
+        self.read.find_owned_rows(owner, types).await
     }
 }
 

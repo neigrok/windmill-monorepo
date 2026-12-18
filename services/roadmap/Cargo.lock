@@ -2371,6 +2371,7 @@ dependencies = [
 name = "sync_postgres"
 version = "0.0.0"
 dependencies = [
+ "futures-util",
  "sqlx",
  "sync_core",
  "sync_server",

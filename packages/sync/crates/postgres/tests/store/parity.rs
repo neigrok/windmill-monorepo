@@ -1172,6 +1172,138 @@ async fn an_owners_overlay_rows_are_those_of_his_open_overlays_of_his_own_trees_
     .await;
 }
 
+// John's alive scopes answer the asked types' rows, dead ones but no spent one; his closed tree and Jane's answer none.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_accounts_rows_are_those_of_the_asked_types_in_his_alive_scopes_in_either_store() {
+    with_store("parity_owned_rows", async |store, _pool| {
+        let registry = Arc::clone(store.registry());
+        let type_id = |name: &str| registry.type_id(name).unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let overlay = |owner: &AccountId, tree: &str| {
+            ScopeHead::overlay(owner.clone(), TreeId::new(tree).unwrap())
+        };
+
+        let johns_scope = probe_scope("John Doe");
+        let johns_first = probe_tree("John Doe", "b_00000001");
+        let johns_closed = probe_tree("John Doe", "b_00000002").killed(EpochMs::new(5_000).unwrap());
+        let johns_overlay = overlay(&john, "b_00000001");
+        let johns_of_janes = overlay(&john, "b_00000003");
+
+        let janes_scope = probe_scope("Jane Doe");
+        let janes_tree = probe_tree("Jane Doe", "b_00000003");
+        let janes_of_johns = overlay(&jane, "b_00000001");
+
+        let scopes = [
+            &johns_scope,
+            &johns_first,
+            &johns_closed,
+            &johns_overlay,
+            &johns_of_janes,
+            &janes_scope,
+            &janes_tree,
+            &janes_of_johns,
+        ];
+
+        let stamp = "1000:0:r_aaaaaaaaaaaa";
+        let board = |scope: &ScopeHead, id: &str, life: &str| {
+            let board = format!(
+                r#"{{"t": "board", "id": "{id}", "life": ["{life}", "{stamp}"], "born": "{stamp}", "seq": 1, "rc": 1000,
+                    "ru": 1000}}"#
+            );
+            row_write(&registry, scope.key(), &board)
+        };
+        let tag = |scope: &ScopeHead, id: &str, life: &str| {
+            let tag = format!(
+                r#"{{"t": "tag", "id": "{id}", "life": ["{life}", "{stamp}"], "born": "{stamp}",
+                    "f": {{"label": ["Big task", "{stamp}"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#
+            );
+            row_write(&registry, scope.key(), &tag)
+        };
+        let mark = |scope: &ScopeHead, id: &str| {
+            let mark = format!(
+                r#"{{"t": "mark", "id": "{id}", "f": {{"opens": ["b_00000001", "{stamp}"]}}, "seq": 1, "rc": 1000,
+                    "ru": 1000}}"#
+            );
+            row_write(&registry, scope.key(), &mark)
+        };
+
+        let card = format!(
+            r#"{{"t": "card", "id": "card0001", "life": ["alive", "{stamp}"], "born": "{stamp}",
+                "f": {{"title": ["Small task", "{stamp}"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#
+        );
+        let spent_tag = format!(r#"{{"born":"{stamp}","id":"fir","life":["dead","{stamp}"],"seq":1,"t":"tag"}}"#);
+        let spent_tag = RowWrite::spent(
+            johns_first.key().clone(),
+            Arc::clone(registry.type_decl("tag").unwrap()),
+            RecordId::new(&Json::String("fir".into())).unwrap(),
+            Seq::new(1).unwrap(),
+            Canonical::new(&Json::parse(spent_tag.as_bytes()).unwrap()),
+        );
+
+        let rows = [
+            board(&johns_scope, "b_00000002", "dead"),
+            board(&johns_scope, "b_00000001", "alive"),
+            row_write(&registry, johns_scope.key(), &card),
+            tag(&johns_first, "oak", "alive"),
+            tag(&johns_first, "elm", "dead"),
+            spent_tag,
+            tag(&johns_closed, "ash", "alive"),
+            tag(&johns_closed, "yew", "dead"),
+            mark(&johns_overlay, "oak"),
+            mark(&johns_of_janes, "pine"),
+            board(&janes_scope, "b_00000003", "alive"),
+            tag(&janes_tree, "pine", "alive"),
+            mark(&janes_of_johns, "oak"),
+        ];
+        let batch = || {
+            let mut batch = Batch::new();
+            for scope in scopes {
+                batch.put_scope(scope.clone());
+            }
+            for row in &rows {
+                batch.put_row(row.clone());
+            }
+            batch
+        };
+
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
+        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        memory.maintain().await.unwrap().commit(batch()).await.unwrap();
+        store.maintain().await.unwrap().commit(batch()).await.unwrap();
+
+        let types = [type_id("mark"), type_id("tag"), type_id("board"), type_id("tag")];
+        let in_postgres = store.read().await.unwrap().find_owned_rows(&john, &types).await.unwrap();
+        let in_memory = memory.read().await.unwrap().find_owned_rows(&john, &types).await.unwrap();
+
+        let mut answered = Vec::new();
+        for scope in scopes {
+            for name in ["board", "card", "tag", "mark"] {
+                for row in in_postgres.rows(scope.key(), type_id(name)) {
+                    let id = row.id().canonical().as_str();
+                    answered.push(format!("{} {name} {id}", scope.key().as_str()));
+                }
+            }
+        }
+
+        assert_eq!(in_memory, in_postgres);
+        assert_eq!(
+            answered,
+            [
+                r#"acct:John Doe/probe board "b_00000001""#,
+                r#"acct:John Doe/probe board "b_00000002""#,
+                r#"tree:b_00000001 tag "elm""#,
+                r#"tree:b_00000001 tag "oak""#,
+                r#"acct:John Doe/overlay/b_00000001 mark "oak""#,
+                r#"acct:John Doe/overlay/b_00000003 mark "pine""#,
+            ]
+        );
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built_from_a_dump() {

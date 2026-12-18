@@ -391,6 +391,13 @@ pub trait ReadTransaction: Send {
         type_id: TypeId,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+
+    // The types' present and dead rows of every alive scope the account owns, his products', trees' and overlays'.
+    fn find_owned_rows(
+        &mut self,
+        owner: &AccountId,
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send;
 }
 
 // The store's epoch: every cursor names it, and a reset follows its change. D-18 keeps it within a hello's widest.
@@ -1047,6 +1054,39 @@ impl FoundRows {
             return Err(Refusal::new(RefusalCode::NotFound));
         }
         Ok(self.rows)
+    }
+}
+
+// An account's rows by scope and type, each type's in id order; a spent id is no row.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnedRows {
+    scopes: BTreeMap<ScopeKey, BTreeMap<TypeId, Vec<Row>>>,
+}
+
+impl OwnedRows {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // The stored row decoded into its place among its scope's of its type, by id; a spent id adds none.
+    pub fn add(&mut self, stored: &StoredRow) -> Result<(), StoreFault> {
+        let Some(row) = stored.row()? else {
+            return Ok(());
+        };
+
+        let address = stored.address();
+        let types = self.scopes.entry(address.scope().clone()).or_default();
+        let rows = types.entry(address.key().type_id()).or_default();
+        let place = rows.partition_point(|held| held.id() < row.id());
+        rows.insert(place, row);
+
+        Ok(())
+    }
+
+    // The scope's rows of the type; none where it holds none, or is not his or not alive.
+    pub fn rows(&self, scope: &ScopeKey, type_id: TypeId) -> &[Row] {
+        let types = self.scopes.get(scope);
+        types.and_then(|types| types.get(&type_id)).map(Vec::as_slice).unwrap_or_default()
     }
 }
 

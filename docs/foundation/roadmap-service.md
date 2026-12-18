@@ -315,9 +315,11 @@ and a fork's death does not carry its meta.
   - **Claimed** longest stale first. A row keeps the version it turned stale at, `stale_since`, through
     every later mark until a refresh finishes it, and the claim takes the lowest. A claim and a refresh
     are versioned saves: one that moved since it was read is refused whole, and the worker reads again.
-  - **Cost:** one refresh reads in one repeatable-read snapshot: its row, the epoch, the root's head,
-    the owner's trees, six reads per alive tree (meta, steps, edges, kinds, marks and pointers) and the
-    fork count. That is 6N + 5 statements for N alive trees, before the write.
+  - **Cost:** one refresh reads in one repeatable-read snapshot: its row, the epoch, the root's head, the owner's
+    account and the fork count. The account is one read (`StoredAccount::find`, sync-server.md §5.3): his trees,
+    and each alive tree's meta, steps, edges, kinds, marks and pointers, from every alive scope he owns, his scopes
+    in one statement and their rows in one a slice. That is 6 statements while his scopes fit one slice, as his
+    product scope and 127 trees with their overlays do, and one more for each further slice, before the write.
   - **Passed up** by the same worker. An opening counts toward its holder, a pointer's as much as a
     subtree's: a mark that completes Q's last step also completes R's step that points at Q. So a
     `Counted` refresh of T marks `Shown` the root of every standing roadmap with an opening of T or of a tree
