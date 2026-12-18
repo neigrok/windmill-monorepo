@@ -4,15 +4,16 @@ use std::sync::Arc;
 use binding::calls::built::CallAnswer;
 use binding::calls::fork::ForkCall;
 use binding::codec::RecordCodec;
+use binding::errors::CallRefusal;
 use binding::stored_account::{AccountRead, StoredAccount};
 use domain::ids::{AccountId, Entropy, IdSeed, RequestId, TreeId, TreeSeq};
-use domain::plans::fork::{self, ForkRead, ForkRequest, Forked};
+use domain::plans::fork::{self, ForkRead, ForkRequest, Forked, SourceHeads};
 use domain::plans::planned::{Caller, Grant};
 use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::calls::ServerCalls;
-use crate::errors::{CallFailure, ForkFailure};
+use crate::errors::{CallFailure, ForkFailure, StoredFailure};
 
 // Forks a readable root's branch into the caller's account: read, planned and called again while the source moves.
 pub struct ForkTree<S, C> {
@@ -69,18 +70,26 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
                 .iter()
                 .flat_map(|account| account.branch(asked.source()).into_keys())
                 .collect();
-            let scopes: Vec<_> = branch.iter().map(|&tree| self.codec.tree_scope(tree)).collect();
+            let tree_scopes: Vec<_> =
+                branch.iter().map(|&tree| self.codec.tree_scope(tree)).collect();
+            let owner = source_heads.first().map(|head| head.owner());
+            let overlay_scopes: Vec<_> = owner
+                .iter()
+                .flat_map(|&owner| branch.iter().map(|&tree| self.codec.overlay_scope(owner, tree)))
+                .collect();
+            let scopes = [tree_scopes.as_slice(), overlay_scopes.as_slice()].concat();
             let found = read.find_scopes(&scopes).await?;
             drop(read);
 
-            let heads: BTreeMap<TreeId, TreeSeq> = branch
-                .iter()
-                .zip(&scopes)
-                .filter_map(|(&tree, scope)| {
+            let seqs = |scopes: &[_]| -> BTreeMap<TreeId, TreeSeq> {
+                let scoped = branch.iter().zip(scopes);
+                let seqs = scoped.filter_map(|(&tree, scope)| {
                     let head = found.iter().find(|head| head.key() == scope)?;
                     Some((tree, TreeSeq::new(head.seq().get())))
-                })
-                .collect();
+                });
+                seqs.collect()
+            };
+            let heads = SourceHeads::new(seqs(&tree_scopes), seqs(&overlay_scopes));
 
             let fork_read = ForkRead::new(source.as_ref(), heads, &forker, &seed, asked);
             let refused = fork_read.planned().err().cloned();
@@ -88,8 +97,15 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
 
             let failure = match self.calls.call(caller, request, Arc::new(call)).await {
                 Ok(CallAnswer::Done(forked)) => return Ok(forked),
+                Ok(CallAnswer::Refused(CallRefusal::Unexpected(stored))) => {
+                    let failure = StoredFailure::new(request.cloned(), Some(stored.code()));
+                    return Err(ForkFailure::Stored(failure));
+                }
                 Ok(CallAnswer::Refused(refusal)) => return Err(ForkFailure::Refused(refusal)),
-                Ok(CallAnswer::Unread(unread)) => return Err(ForkFailure::Unread(unread)),
+                Ok(CallAnswer::Unread(_)) => {
+                    let failure = StoredFailure::new(request.cloned(), None);
+                    return Err(ForkFailure::Stored(failure));
+                }
                 Err(failure) => failure,
             };
 

@@ -118,12 +118,16 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
   service stopped under a plant, it answers so until the request's lease passes (60 s), and the same plant then
   resumes from what landed. A plant cut short leaves the copies' `tree` rows, which no list shows until it ends.
   If the source changed before the plant was sent again, the resend kills those copies and answers `409`
-  `source-moved`, then the same each time: the account holds no copy, and nothing is left to mend.
+  `source-moved`, then the same each time: the account holds no copy, and nothing is left to mend. If the account
+  deleted its copy first, the resend answers `409` `copy-gone`, then the same each time.
+- A plant whose request stored an answer that is no plant outcome answers `409` `fork-failed` each time, and logs
+  once per send at `ERROR` with outcome `failed`, naming the request and the code it stored. It is a bug of ours:
+  the request's stored answer never changes, so report it rather than resending.
 
-Every failure answers `{"code", "error"}`, a `401` included; a `503`'s or a `500`'s sentence never says what failed,
-which the log line does. Each answer leaves one `roadmap.internal.<door>` line (`put_account`, `erase_account`,
+Every failure answers `{"code", "error"}`, a `401` included; the sentence of a `503`, a `500` or a `fork-failed`
+never says what failed, which the log line does. Each answer leaves one `roadmap.internal.<door>` line (`put_account`, `erase_account`,
 `account_footprint`, `revoke_credential`, `describe_signup_fork`, `plant_signup_fork`) with its `outcome` (`ok`,
-`refused`, `transient` or `fault`, a fault at `ERROR`), its `status` and `micros`. A request without the secret, or
+`refused`, `failed`, `transient` or `fault`, a failure and a fault at `ERROR`), its `status` and `micros`. A request without the secret, or
 with another, is answered `401` and leaves a `roadmap.internal.secret` line: on the `internal-doors` network that
 means the two services hold different secrets.
 

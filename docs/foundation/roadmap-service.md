@@ -195,8 +195,9 @@ A plan never stamps: admission mints every stamp.
 
 A fork is a call of several admits (engine.md §6.3), planned whole by `domain::plans::fork` from one read of its
 source:
-- **Opening.** It stores the receipt, the copies and the head each source tree was read at, and plants the copies'
-  `tree` records. A read that refuses opens nothing, and a branch that moved or turned unreadable since the read
+- **Opening.** It stores the receipt, the copies and the head each source tree was read at, with the head of the
+  owner's overlay of each where the owner forks her own and so copies her pointers, and plants the copies' `tree`
+  records. A read that refuses opens nothing, and a branch that moved or turned unreadable since the read
   is read again, so the only refusal an opening stores is `id-taken`, for a copy id the caller holds in any state.
 - **Stages.** Each copy's content, the subtrees' metas deepest first, the owner's pointers, and the root's meta
   last, so nothing of the copy stands until all of it has landed. Each stage plans against the receipt the
@@ -205,6 +206,13 @@ source:
   stored, the read plans that very receipt and the call goes on from what landed. Where any head moved, the call
   kills every copy the opening planted and ends with the stored refusal `source-moved`, worded from the tree that
   moved. It is final and leaves no hidden tree row; the caller may fork again under a new request id.
+- **Stored deaths decide the rest.** Once a part holds those deaths, every later send ends `source-moved` whatever
+  its own read plans, so a sleeper past its lease (engine.md §6.3) that wakes after a resend killed the copies
+  writes none of them again.
+- **A deleted copy ends the fork.** Where the caller deleted a copy before the fork landed, the next stage's scope
+  is dead and the call ends with the stored refusal `copy-gone`, worded from the root's copy: final as well.
+- **A stored answer that is no fork outcome** is a bug of ours, final as stored: the service reports it once,
+  naming the request and the code it stored, and answers it as `fork-failed`.
 
 ### §5.5 Folders
 
@@ -760,6 +768,11 @@ service's.
   - `409` `source-moved`: a plant cut short whose source changed before it was sent again. The resend killed every
     copy the plant had planted, so the account holds none; stored, so the same plant again answers the same. The
     sentence names the tree that moved.
+  - `409` `copy-gone`: a plant cut short whose copy the account deleted before it was sent again. Nothing more of
+    the fork lands; stored, so the same plant again answers the same. The sentence names the root's copy.
+  - `409` `fork-failed`: the plant stored an answer that is no plant outcome, such as a later admit the rules
+    refuse, whose root's meta never lands, so no copy stands. A bug of ours, reported once as an error naming the
+    request and the code it stored, never its values; final, since a stored answer never changes.
   - `403` `not-granted` is one of the internal doors' codes, but the plant never answers it: it always holds the
     write grant.
   - `503` `busy`: the engine took no more work; the source moved under each of `ForkTree::ATTEMPTS` reads; or
@@ -770,8 +783,8 @@ service's.
   - `400` `invalid` for a body that is no such object, a source that is no tree id, or an account id the engine
     takes none of.
   - `409` `too-large` should never be answered, since no admit outgrows `PUSH_MAX_BYTES`; it is typed all the
-    same. `500` `internal` for any other failure, reported, such as a later admit the rules refuse: the root's meta
-    never lands, so no copy stands.
+    same. `500` `internal` stays owed only for a failure that stores nothing, reported: a store fault, or a call
+    the engine left unrecorded.
 - **Status classes.** `200` (the receipt) and the refusals (`404`, `409`, `400`) end a plant. `503`, `500`, any
   status not named here, no connection and no whole answer within the deadline leave it owed.
 - **What the platform does with them.** The platform owns the plant's retry, as it owns a `PUT`'s: an owed plant is

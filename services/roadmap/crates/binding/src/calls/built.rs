@@ -36,15 +36,10 @@ pub trait BuiltCall: Send + Sync {
         locked: &mut L,
     ) -> impl Future<Output = Result<Opened<Self::Receipt>, RuleError>> + Send;
 
-    // The stages after an opening that stored `receipt`, in order: a resend goes on at the first it has not finished.
-    fn stages(&self, receipt: &Self::Receipt) -> Vec<Self::Stage>;
+    // The stages after the opening that stored `receipt`, by those its parts `finished`: a resend takes the first left.
+    fn stages(&self, receipt: &Self::Receipt, finished: &[Self::Stage]) -> Vec<Self::Stage>;
 
-    fn stage_scope(
-        &self,
-        codec: &RecordCodec,
-        receipt: &Self::Receipt,
-        stage: &Self::Stage,
-    ) -> ScopeRef;
+    fn stage_scope(&self, codec: &RecordCodec, stage: &Self::Stage) -> ScopeRef;
 
     // What the stage's scope lacks under its lock, planned against the stored receipt: none ends the stage.
     fn missing<T, L: Locked<T>>(
@@ -146,7 +141,6 @@ impl<'c, T, C: BuiltCall> CallAdmits<T> for BuiltAdmits<'c, C> {
     fn next(&self, results: &[Json]) -> Option<BuiltAdmit<'c, C>> {
         let opening = results.first()?.get("detail")?.get("receipt")?;
         let receipt = C::Receipt::decode(opening)?;
-        let stages = self.call.stages(&receipt);
 
         let finished: Vec<C::Stage> = results
             .iter()
@@ -155,12 +149,13 @@ impl<'c, T, C: BuiltCall> CallAdmits<T> for BuiltAdmits<'c, C> {
             .filter(|detail| detail.get("more") == Some(&Json::Bool(false)))
             .filter_map(|detail| C::Stage::decode(detail.get("stage")?))
             .collect();
+        let stages = self.call.stages(&receipt, &finished);
         let stage = stages.into_iter().find(|stage| !finished.contains(stage))?;
 
         Some(BuiltAdmit::Stage {
             codec: self.codec,
             call: self.call,
-            scope: self.call.stage_scope(self.codec, &receipt, &stage),
+            scope: self.call.stage_scope(self.codec, &stage),
             stage,
             receipt,
         })

@@ -123,10 +123,11 @@ I/O, the one crate `check-dependencies.sh` allows it.
     order, each on the account the rows before it leave, and holds the folder cap on what the last row leaves;
     `fork` copies a branch in one pass through `ForkedBranch`, writing a step's description and links only when
     set, and owns the call's whole plan: `ForkRead` is one send's read, the heads it read and the `ForkPlan` they
-    make or its refusal; `ForkPlan` holds the receipt (`Forked`: the copies and each source tree's head as read),
-    every write and the `ForkStage`s in C++ DoorForks' order; and `ForkRead::stages` decides a resume from the
-    receipt its opening stored, going on only where this read plans that very receipt, else killing every copy
-    and ending `SourceMoved`.
+    make or its refusal; `ForkPlan` holds the receipt (`Forked`: the copies and the `SourceHeads` as read, each
+    source tree's and, where the owner forks her own pointers, her overlay's of each), every write and the
+    `ForkStage`s in C++ DoorForks' order; and `ForkRead::stages` decides a resume from the receipt its opening
+    stored and the stages its parts finished, going on only where this read plans that very receipt and no part
+    holds the copies' deaths, else killing every copy and ending `SourceMoved`.
 - **Deeds** (`deeds.rs`): the typed `Deed`s one commit tells, declared in feed order and derived from the
   records it touched, and the `ActivityRow` a later intent of the same gesture folds into.
 - **Gallery** (`gallery.rs`): activity and forks are projected in the admitting transaction, and listings are
@@ -207,12 +208,14 @@ alone.
   under its lock and plants, then each stage writes what its scope lacks (`absent`), planned against the receipt
   the opening stored, an intent of at most `PUSH_MAX_BYTES` at a time, until it lacks nothing. Every part stores
   the receipt and the stage it wrote, so whichever part ends the call answers the receipt, and a resend replays
-  them and goes on with the first stage of its list no part finished. `answer` reads the call's stored answer
+  them and goes on with the first stage no part finished of the list the call makes from the receipt and the
+  finished stages. `answer` reads the call's stored answer
   into its receipt, the call's own refusal (`CallRefusal::Own`) or the library's about the request.
   `fork.rs` only encodes the domain's `ForkRead`: its opening declines, transient and unstored, where the read
   refused or any tree of the branch moved or turned unreadable since the read, and refuses a copy id the caller
   holds in any state (`id-taken`, naming it); its stages write the plan's deltas, the copies' deaths, and the
-  stored `stale` refusal (`{"source": tree}`) a moved source ends a resume with, decoded as `SourceMoved`.
+  stored `stale` refusal (`{"source": tree}`) a moved source ends a resume with, decoded as `SourceMoved`; a stage
+  whose copy the caller deleted is refused `scope-dead` before it builds, decoded as `CopyGone`.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's whole account as one read of the store
   holds it, with each tree's `OwnScopeEditedAt` for the listing worker, each tree record's dates for
   `list_trees`, and the `ru` of each mark as its `recorded_at`. It reads his trees and every alive tree's rows and
@@ -255,10 +258,11 @@ dates and folders.
 
 The fork's two actions: `DescribeFork` (`describe_fork.rs`), the source's title and present steps for the
 sign-up mail, from one snapshot; and `ForkTree` (`fork_tree.rs`), which checks the write grant, reads the source's
-account and the heads of its branch, reads the fork in the domain (`ForkRead`) and makes the `ForkCall` through the
-`ServerCalls` port (`calls.rs`) even where that read refuses, so a request whose opening stood ends `source-moved`;
-a fresh request's opening then declines and the read's refusal is answered, nothing stored. It reads, plans and
-calls whole again while the source moves under the call, at most `ATTEMPTS` times.
+account and the heads of its branch and of its owner's overlays, reads the fork in the domain (`ForkRead`) and makes
+the `ForkCall` through the `ServerCalls` port (`calls.rs`) even where that read refuses, so a request whose opening
+stood ends `source-moved`; a fresh request's opening then declines and the read's refusal is answered, nothing
+stored. It reads, plans and calls whole again while the source moves under the call, at most `ATTEMPTS` times. A
+stored answer that is no fork outcome comes back as `ForkFailure::Stored`, named by its request and code alone.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`:
 `ClaimListingRefresh` (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and
@@ -271,9 +275,11 @@ refresh on either side of an erasure's close and racing one, and an erased forke
 branch copied stage by stage in C++'s order under ids from its key, its receipt answered again even once the copy
 and its source died, every refusal made before a copy is written (a held copy id alive or dead among them), a
 subtree's death, a rename and a root turned private between the read and the lock, a call cut short answering busy
-until its lease lapses and then finished from its stored parts around a step its new owner deleted, a resume whose
-source moved since (a kind swapped, a hidden subtree revived, a finished copy's source killed) killing every copy
-and answering `source-moved` again, and a fork at the legal maximum.
+until its lease lapses, refusing a grantless resend and then finished from its stored parts around a step its new
+owner deleted, a resume whose source moved since (a kind swapped, a hidden subtree revived, a finished copy's source
+killed, the owner's pointer retargeted) killing every copy and answering `source-moved` again, a sleeper waking after
+a resend stored those deaths answering the same, a copy deleted before the fork landed answering `copy-gone`, a
+request holding no fork outcome failing for good, and a fork at the legal maximum.
 
 ### `mcp`
 

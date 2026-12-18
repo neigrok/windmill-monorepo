@@ -435,6 +435,12 @@ impl InternalError {
             Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::SourceMoved {
                 ..
             }))) => InternalCode::SourceMoved,
+            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::CopyGone { .. }))) => {
+                InternalCode::CopyGone
+            }
+            Self::Fork(
+                ForkFailure::Stored(_) | ForkFailure::Refused(CallRefusal::Unexpected(_)),
+            ) => InternalCode::ForkFailed,
             Self::Fork(ForkFailure::Refused(CallRefusal::RequestConflict)) => {
                 InternalCode::RequestConflict
             }
@@ -471,8 +477,7 @@ impl InternalError {
                 ),
             )
             | Self::Fork(
-                ForkFailure::Refused(CallRefusal::Unexpected(_))
-                | ForkFailure::Call(CallFailure::Call(
+                ForkFailure::Call(CallFailure::Call(
                     CallError::Transient(StoreFault::Fault(_)) | CallError::Unrecorded { .. },
                 ))
                 | ForkFailure::Store(StoreFault::Fault(_))
@@ -482,8 +487,7 @@ impl InternalError {
                     | StoredAccountError::Roadmap(_)
                     | StoredAccountError::Account(_)
                     | StoredAccountError::Folders(_),
-                )
-                | ForkFailure::Unread(_),
+                ),
             ) => InternalCode::Internal,
         }
     }
@@ -554,6 +558,8 @@ pub enum InternalCode {
     IdTaken,
     Cap,
     SourceMoved,
+    CopyGone,
+    ForkFailed,
     RequestConflict,
     TooLarge,
     Busy,
@@ -572,6 +578,8 @@ impl InternalCode {
             Self::IdTaken => "id-taken",
             Self::Cap => "cap",
             Self::SourceMoved => "source-moved",
+            Self::CopyGone => "copy-gone",
+            Self::ForkFailed => "fork-failed",
             Self::RequestConflict => "request-conflict",
             Self::TooLarge => "too-large",
             Self::Busy => "busy",
@@ -590,6 +598,8 @@ impl InternalCode {
             | Self::IdTaken
             | Self::Cap
             | Self::SourceMoved
+            | Self::CopyGone
+            | Self::ForkFailed
             | Self::RequestConflict
             | Self::TooLarge => StatusCode::CONFLICT,
             Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
@@ -608,18 +618,21 @@ impl InternalCode {
             | Self::IdTaken
             | Self::Cap
             | Self::SourceMoved
+            | Self::CopyGone
             | Self::RequestConflict
             | Self::TooLarge => InternalOutcome::Refused,
+            Self::ForkFailed => InternalOutcome::Failed,
             Self::Busy => InternalOutcome::Transient,
             Self::Internal => InternalOutcome::Fault,
         }
     }
 }
 
-// How an internal door's failure is told: the platform's to mend, a moment's to pass, or ours to report.
+// How an internal door's failure is told: the platform's to mend, ours for good, a moment's to pass, or ours to report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InternalOutcome {
     Refused,
+    Failed,
     Transient,
     Fault,
 }
@@ -628,6 +641,7 @@ impl InternalOutcome {
     pub fn name(self) -> &'static str {
         match self {
             Self::Refused => "refused",
+            Self::Failed => "failed",
             Self::Transient => "transient",
             Self::Fault => "fault",
         }

@@ -248,6 +248,21 @@ impl<'a> ForkedBranch<'a> {
         Write::new(copied, &registers)
     }
 
+    // The heads of what the fork copies: its trees', and its owner's overlays' where it copies the pointers.
+    pub fn copied_heads(&self, read: &SourceHeads) -> SourceHeads {
+        let copied = |heads: &BTreeMap<TreeId, TreeSeq>| -> BTreeMap<TreeId, TreeSeq> {
+            let held = heads.iter().filter(|&(tree, _)| self.copies.contains_key(tree));
+            held.map(|(&tree, &seq)| (tree, seq)).collect()
+        };
+
+        let trees = copied(read.trees());
+        if !self.owns_source {
+            return SourceHeads::new(trees, BTreeMap::new());
+        }
+
+        SourceHeads::new(trees, copied(read.overlays()))
+    }
+
     pub fn overlay_writes(&self, roadmap: &Roadmap) -> OverlayWrites {
         let mut writes = OverlayWrites::default();
         if !self.owns_source {
@@ -287,20 +302,56 @@ impl<'a> ForkedBranch<'a> {
     }
 }
 
-// The fork's receipt: the root's copy, each source tree's copy, and the head each source tree was read at.
+// The heads one read of a fork's source saw, by tree: each source tree's, and its owner's overlay of each.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SourceHeads {
+    trees: BTreeMap<TreeId, TreeSeq>,
+    overlays: BTreeMap<TreeId, TreeSeq>,
+}
+
+impl SourceHeads {
+    pub fn new(
+        trees: BTreeMap<TreeId, TreeSeq>,
+        overlays: BTreeMap<TreeId, TreeSeq>,
+    ) -> SourceHeads {
+        SourceHeads { trees, overlays }
+    }
+
+    pub fn trees(&self) -> &BTreeMap<TreeId, TreeSeq> {
+        &self.trees
+    }
+
+    pub fn overlays(&self) -> &BTreeMap<TreeId, TreeSeq> {
+        &self.overlays
+    }
+
+    // The first tree whose head, then whose overlay's, a later read holds otherwise or holds where this saw none.
+    pub fn moved(&self, later: &SourceHeads) -> Option<TreeId> {
+        let changed = |earlier: &BTreeMap<TreeId, TreeSeq>, later: &BTreeMap<TreeId, TreeSeq>| {
+            let changed = earlier.iter().find(|&(tree, seq)| later.get(tree) != Some(seq));
+            changed.map(|(&tree, _)| tree)
+        };
+        let added = |earlier: &BTreeMap<TreeId, TreeSeq>, later: &BTreeMap<TreeId, TreeSeq>| {
+            later.keys().find(|tree| !earlier.contains_key(tree)).copied()
+        };
+
+        changed(&self.trees, &later.trees)
+            .or_else(|| changed(&self.overlays, &later.overlays))
+            .or_else(|| added(&self.trees, &later.trees))
+            .or_else(|| added(&self.overlays, &later.overlays))
+    }
+}
+
+// The fork's receipt: the root's copy, each source tree's copy, and the heads the read that planned them saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Forked {
     tree: TreeId,
     copies: BTreeMap<TreeId, TreeId>,
-    heads: BTreeMap<TreeId, TreeSeq>,
+    heads: SourceHeads,
 }
 
 impl Forked {
-    pub fn new(
-        tree: TreeId,
-        copies: BTreeMap<TreeId, TreeId>,
-        heads: BTreeMap<TreeId, TreeSeq>,
-    ) -> Forked {
+    pub fn new(tree: TreeId, copies: BTreeMap<TreeId, TreeId>, heads: SourceHeads) -> Forked {
         Forked {
             tree,
             copies,
@@ -316,16 +367,8 @@ impl Forked {
         &self.copies
     }
 
-    pub fn heads(&self) -> &BTreeMap<TreeId, TreeSeq> {
+    pub fn heads(&self) -> &SourceHeads {
         &self.heads
-    }
-
-    // The first source tree a later read holds at another head than this receipt's, or holds where it read none.
-    pub fn moved(&self, heads: &BTreeMap<TreeId, TreeSeq>) -> Option<TreeId> {
-        let changed = self.heads.iter().find(|&(tree, seq)| heads.get(tree) != Some(seq));
-        let added = heads.keys().find(|tree| !self.heads.contains_key(tree));
-
-        changed.map(|(&tree, _)| tree).or(added.copied())
     }
 }
 
@@ -380,18 +423,19 @@ impl ForkPlan {
     }
 }
 
-// One send's read of a fork's source: the heads it read, and the plan they make or its refusal.
+// One send's read of a fork's source: the heads it read, the root's copy its request names, and the plan or refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkRead {
     source: TreeId,
-    heads: BTreeMap<TreeId, TreeSeq>,
+    copy: TreeId,
+    heads: SourceHeads,
     planned: Result<ForkPlan, ForkError>,
 }
 
 impl ForkRead {
     pub fn new(
         source: Option<&Account>,
-        heads: BTreeMap<TreeId, TreeSeq>,
+        heads: SourceHeads,
         caller: &Caller,
         seed: &IdSeed,
         request: &ForkRequest,
@@ -405,12 +449,17 @@ impl ForkRead {
 
         ForkRead {
             source: request.source(),
+            copy: request.root(seed),
             heads,
             planned,
         }
     }
 
-    pub fn heads(&self) -> &BTreeMap<TreeId, TreeSeq> {
+    pub fn copy(&self) -> TreeId {
+        self.copy
+    }
+
+    pub fn heads(&self) -> &SourceHeads {
         &self.heads
     }
 
@@ -418,15 +467,16 @@ impl ForkRead {
         self.planned.as_ref()
     }
 
-    // A resume goes on only from the receipt this read plans; else every copy dies and the call ends `source-moved`.
-    pub fn stages(&self, receipt: &Forked) -> Vec<ForkStage> {
-        match &self.planned {
-            Ok(plan) if plan.receipt() == receipt => plan.stages(),
-            Ok(_) | Err(_) => {
-                let tree = receipt.moved(&self.heads).unwrap_or(self.source);
-                vec![ForkStage::Deaths, ForkStage::SourceMoved { tree }]
-            }
-        }
+    // A resume goes on from the receipt this read plans until deaths are stored; else it ends moved, naming what moved.
+    pub fn stages(&self, receipt: &Forked, finished: &[ForkStage]) -> Vec<ForkStage> {
+        let deaths_stored = finished.contains(&ForkStage::Deaths);
+        let tree = match &self.planned {
+            Ok(plan) if plan.receipt() == receipt && !deaths_stored => return plan.stages(),
+            Ok(plan) => receipt.heads().moved(plan.receipt().heads()).unwrap_or(self.source),
+            Err(_) => self.source,
+        };
+
+        vec![ForkStage::Deaths, ForkStage::SourceMoved { tree }]
     }
 }
 
@@ -474,7 +524,7 @@ pub fn require_write(caller: &Caller) -> Result<(), ForkError> {
 
 pub fn plan(
     source: &Account,
-    heads: &BTreeMap<TreeId, TreeSeq>,
+    heads: &SourceHeads,
     caller: &Caller,
     seed: &IdSeed,
     request: &ForkRequest,
@@ -539,9 +589,7 @@ pub fn plan(
     };
     let writes = branch.writes(title);
 
-    let read: BTreeMap<TreeId, TreeSeq> =
-        branch.copies().keys().filter_map(|tree| Some((*tree, *heads.get(tree)?))).collect();
-    let receipt = Forked::new(root, branch.copies().clone(), read);
+    let receipt = Forked::new(root, branch.copies().clone(), branch.copied_heads(heads));
     let depths = branch
         .copies()
         .iter()
@@ -570,8 +618,10 @@ mod tests {
         TreeId::new(id).unwrap()
     }
 
-    fn heads(trees: &[&str]) -> BTreeMap<TreeId, TreeSeq> {
-        trees.iter().map(|&id| (tree(id), TreeSeq::new(1))).collect()
+    fn heads(trees: &[&str]) -> SourceHeads {
+        let read: BTreeMap<TreeId, TreeSeq> =
+            trees.iter().map(|&id| (tree(id), TreeSeq::new(1))).collect();
+        SourceHeads::new(read.clone(), read)
     }
 
     fn seed(caller: &str) -> IdSeed {
@@ -765,7 +815,13 @@ mod tests {
                     (tree("t_0000000000000001"), root_copy),
                     (tree("t_0000000000000002"), subtree_copy),
                 ]),
-                heads(&["t_0000000000000001", "t_0000000000000002"]),
+                SourceHeads::new(
+                    BTreeMap::from([
+                        (tree("t_0000000000000001"), TreeSeq::new(1)),
+                        (tree("t_0000000000000002"), TreeSeq::new(1)),
+                    ]),
+                    BTreeMap::new(),
+                ),
             )
         );
         assert_eq!(
@@ -989,7 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn a_resume_goes_on_only_from_the_receipt_its_read_plans_and_else_kills_every_copy_and_names_what_moved()
+    fn a_resume_goes_on_only_from_the_receipt_its_read_plans_before_any_death_and_else_kills_every_copy_and_names_what_moved()
      {
         let root = tree("t_0000000000000001");
         let subtree = tree("t_0000000000000002");
@@ -1010,19 +1066,36 @@ mod tests {
         );
         let receipt = opened.planned().map(|plan| plan.receipt().clone()).unwrap();
 
-        let moved = BTreeMap::from([(root, TreeSeq::new(1)), (subtree, TreeSeq::new(2))]);
-        let after_a_write = ForkRead::new(Some(&source), moved, &jane, &seed("Jane Doe"), &request);
+        let at_one = BTreeMap::from([(root, TreeSeq::new(1)), (subtree, TreeSeq::new(1))]);
+        let at_two = BTreeMap::from([(root, TreeSeq::new(1)), (subtree, TreeSeq::new(2))]);
+        let written = SourceHeads::new(at_two.clone(), at_one.clone());
+        let repointed = SourceHeads::new(at_one, at_two);
+        let after_a_write =
+            ForkRead::new(Some(&source), written, &jane, &seed("Jane Doe"), &request);
+        let after_a_pointer =
+            ForkRead::new(Some(&source), repointed, &jane, &seed("Jane Doe"), &request);
         let unread = ForkRead::new(Some(&source), branch, &john, &seed("Jane Doe"), &request);
-        let gone = ForkRead::new(None, BTreeMap::new(), &jane, &seed("Jane Doe"), &request);
-
-        let before_the_subtree = Forked::new(
-            root_copy,
-            BTreeMap::from([(root, root_copy)]),
-            BTreeMap::from([(root, TreeSeq::new(1))]),
+        let gone = ForkRead::new(
+            None,
+            SourceHeads::default(),
+            &jane,
+            &seed("Jane Doe"),
+            &request,
         );
 
-        let stages = [&opened, &after_a_write, &unread, &gone].map(|read| read.stages(&receipt));
-        let grown = opened.stages(&before_the_subtree);
+        let before_the_subtree_and_any_overlay = Forked::new(
+            root_copy,
+            BTreeMap::from([(root, root_copy)]),
+            SourceHeads::new(BTreeMap::from([(root, TreeSeq::new(1))]), BTreeMap::new()),
+        );
+
+        let reads = [&opened, &after_a_write, &after_a_pointer, &unread, &gone];
+        let stages = reads.map(|read| read.stages(&receipt, &[]));
+        let grown = opened.stages(&before_the_subtree_and_any_overlay, &[]);
+        let after_deaths = opened.stages(
+            &receipt,
+            &[ForkStage::Content { copy: root_copy }, ForkStage::Deaths],
+        );
         assert_eq!(
             stages,
             [
@@ -1035,6 +1108,7 @@ mod tests {
                     ForkStage::Meta { copy: root_copy },
                 ],
                 vec![ForkStage::Deaths, ForkStage::SourceMoved { tree: subtree }],
+                vec![ForkStage::Deaths, ForkStage::SourceMoved { tree: subtree }],
                 vec![ForkStage::Deaths, ForkStage::SourceMoved { tree: root }],
                 vec![ForkStage::Deaths, ForkStage::SourceMoved { tree: root }],
             ]
@@ -1042,6 +1116,10 @@ mod tests {
         assert_eq!(
             grown,
             [ForkStage::Deaths, ForkStage::SourceMoved { tree: subtree }]
+        );
+        assert_eq!(
+            after_deaths,
+            [ForkStage::Deaths, ForkStage::SourceMoved { tree: root }]
         );
     }
 }

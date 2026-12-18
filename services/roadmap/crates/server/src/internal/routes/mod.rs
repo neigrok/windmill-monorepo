@@ -166,7 +166,7 @@ impl InternalDoor {
                         micros,
                         %error
                     ),
-                    InternalOutcome::Fault => tracing::error!(
+                    InternalOutcome::Failed | InternalOutcome::Fault => tracing::error!(
                         operation,
                         outcome = outcome.name(),
                         status = status.as_u16(),
@@ -192,6 +192,10 @@ impl From<&InternalError> for InternalErrorOut {
         let code = error.code();
         let sentence = match code.outcome() {
             InternalOutcome::Refused => error.to_string(),
+            InternalOutcome::Failed => {
+                "the roadmap service failed for good, and the failure is reported: sending it again answers the same"
+                    .to_owned()
+            }
             InternalOutcome::Transient => {
                 "the roadmap service is busy for now: send the request again after a backoff"
                     .to_owned()
@@ -213,13 +217,13 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
 
-    use actions::errors::{ForkFailure, ReadFailure};
+    use actions::errors::{ForkFailure, ReadFailure, StoredFailure};
     use axum::body::{Body, to_bytes};
     use axum::http::Method;
     use binding::errors::CallRefusal;
     use domain::errors::{CopyId, ForkError};
-    use domain::ids::{AccountId as DomainAccount, TreeId, TreeSeq};
-    use domain::plans::fork::{ForkDescription, Forked};
+    use domain::ids::{AccountId as DomainAccount, RequestId, TreeId, TreeSeq};
+    use domain::plans::fork::{ForkDescription, Forked, SourceHeads};
     use serde_json::{Value, json};
     use sqlx::postgres::PgPoolOptions;
     use sync_core::clock::EpochMs;
@@ -290,7 +294,7 @@ mod tests {
         }
     }
 
-    // Records each call beside the accounts'; `u-taken`, `u-moved`, `u-running`, `u-large` and `u-broken` fail.
+    // Records each call beside the accounts'; every `u-` account but `u-john` fails as its name says.
     struct FakeForks {
         calls: Arc<Mutex<Vec<String>>>,
     }
@@ -325,6 +329,12 @@ mod tests {
                     id: CopyId::Derived,
                 })),
                 "u-moved" => Err(ForkFailure::from(ForkError::SourceMoved { tree: source })),
+                "u-gone" => Err(ForkFailure::from(ForkError::CopyGone { tree: copy })),
+                "u-failed" => {
+                    let request = RequestId::new("signup-t_0000000000000001").unwrap();
+                    let failure = StoredFailure::new(Some(request), Some("forbidden"));
+                    Err(ForkFailure::Stored(failure))
+                }
                 "u-running" => Err(ForkFailure::Refused(CallRefusal::RequestRunning)),
                 "u-large" => Err(ForkFailure::Refused(CallRefusal::TooLarge)),
                 "u-broken" => {
@@ -333,7 +343,8 @@ mod tests {
                 }
                 _ => {
                     let copies = BTreeMap::from([(source, copy)]);
-                    let heads = BTreeMap::from([(source, TreeSeq::new(1))]);
+                    let trees = BTreeMap::from([(source, TreeSeq::new(1))]);
+                    let heads = SourceHeads::new(trees, BTreeMap::new());
                     Ok(Forked::new(copy, copies, heads))
                 }
             }
@@ -566,6 +577,8 @@ mod tests {
                 .await,
             served.answered(Method::POST, fork, bearer, &plant("u-taken")).await,
             served.answered(Method::POST, fork, bearer, &plant("u-moved")).await,
+            served.answered(Method::POST, fork, bearer, &plant("u-gone")).await,
+            served.answered(Method::POST, fork, bearer, &plant("u-failed")).await,
             served.answered(Method::POST, fork, bearer, &plant("u-large")).await,
             served.answered(Method::POST, fork, bearer, &plant("u-running")).await,
             served.answered(Method::POST, fork, bearer, &plant("u-broken")).await,
@@ -660,6 +673,20 @@ mod tests {
                     json!({
                         "code": "source-moved",
                         "error": "t_0000000000000001 changed while the fork was cut short, so its copies were removed: fork again under a new request id",
+                    })
+                ),
+                Answered::new(
+                    409,
+                    json!({
+                        "code": "copy-gone",
+                        "error": "the copy t_00000000000000aa, or one beneath it, was deleted before the fork landed: fork again under a new request id",
+                    })
+                ),
+                Answered::new(
+                    409,
+                    json!({
+                        "code": "fork-failed",
+                        "error": "the roadmap service failed for good, and the failure is reported: sending it again answers the same",
                     })
                 ),
                 Answered::new(

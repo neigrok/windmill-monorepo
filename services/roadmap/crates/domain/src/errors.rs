@@ -1306,7 +1306,7 @@ pub enum CopyId {
     Derived,
 }
 
-// Why a fork stands nowhere: each refused before its first write, but a resume whose source moved (§5.4).
+// Why a fork stands nowhere: refused before its first write, or a cut fork's moved source or deleted copy (§5.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ForkError {
     NotGranted,
@@ -1329,6 +1329,9 @@ pub enum ForkError {
         max: usize,
     },
     SourceMoved {
+        tree: TreeId,
+    },
+    CopyGone {
         tree: TreeId,
     },
 }
@@ -1383,6 +1386,11 @@ impl fmt::Display for ForkError {
             ForkError::SourceMoved { tree } => write!(
                 formatter,
                 "{} changed while the fork was cut short, so its copies were removed: fork again under a new request id",
+                tree.text()
+            ),
+            ForkError::CopyGone { tree } => write!(
+                formatter,
+                "the copy {}, or one beneath it, was deleted before the fork landed: fork again under a new request id",
                 tree.text()
             ),
         }

@@ -1,9 +1,9 @@
 use std::error::Error;
 use std::fmt;
 
-use binding::errors::{CallRefusal, StoredAccountError, UnreadAnswer};
+use binding::errors::{CallRefusal, StoredAccountError};
 use domain::errors::{ForkError, RefreshError};
-use domain::ids::{AccountId, TreeId};
+use domain::ids::{AccountId, RequestId, TreeId};
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 
 // Why a listing worker's action did not finish.
@@ -129,20 +129,52 @@ impl Error for CallFailure {}
 #[derive(Debug)]
 pub enum ForkFailure {
     Refused(CallRefusal<ForkError>),
+    Stored(StoredFailure),
     Call(CallFailure),
     Store(StoreFault),
     Account(StoredAccountError),
-    Unread(UnreadAnswer),
 }
 
 impl fmt::Display for ForkFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ForkFailure::Refused(refusal) => write!(formatter, "{refusal}"),
+            ForkFailure::Stored(failure) => write!(formatter, "{failure}"),
             ForkFailure::Call(failure) => write!(formatter, "{failure}"),
             ForkFailure::Store(fault) => write!(formatter, "{fault}"),
             ForkFailure::Account(error) => write!(formatter, "{error}"),
-            ForkFailure::Unread(unread) => write!(formatter, "{unread}"),
+        }
+    }
+}
+
+// A stored answer that is no fork outcome, final as stored: named by its request and code, never by its values.
+#[derive(Debug)]
+pub struct StoredFailure {
+    request: Option<RequestId>,
+    code: Option<Box<str>>,
+}
+
+impl StoredFailure {
+    pub fn new(request: Option<RequestId>, code: Option<&str>) -> Self {
+        Self {
+            request,
+            code: code.map(Box::from),
+        }
+    }
+}
+
+impl fmt::Display for StoredFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let request = self.request.as_ref().map_or("none", RequestId::as_str);
+        match &self.code {
+            Some(code) => write!(
+                formatter,
+                "the fork's request {request} holds a refusal no fork makes, `{code}`: the fork failed for good"
+            ),
+            None => write!(
+                formatter,
+                "the fork's request {request} holds an answer with no receipt: the fork failed for good"
+            ),
         }
     }
 }
