@@ -47,13 +47,13 @@ where
     async fn call<B: BuiltCall + 'static>(
         &self,
         caller: &AccountId,
-        request: Option<&RequestId>,
+        request: &RequestId,
         call: Arc<B>,
     ) -> Result<CallAnswer<B::Receipt, B::Refusal>, CallFailure> {
         let Ok(engine_caller) = EngineAccount::new(caller.as_str()) else {
             return Err(CallFailure::Caller(caller.clone()));
         };
-        let request = request.map(|request| request.as_str().to_owned());
+        let request = request.as_str().to_owned();
         let engine = Arc::clone(&self.engine);
         let codec = Arc::clone(&self.codec);
 
@@ -61,7 +61,7 @@ where
             let admits = BuiltAdmits::new(&codec, &*call);
             let args = call.args();
             let tool = call.tool();
-            let admitted = engine.call(&engine_caller, request.as_deref(), tool, &args, &admits);
+            let admitted = engine.call(&engine_caller, Some(&request), tool, &args, &admits);
             admitted.await.map(|admitted| admits.answer(&admitted))
         });
         match called.await {

@@ -209,8 +209,8 @@ alone.
   the opening stored, an intent of at most `PUSH_MAX_BYTES` at a time, until it lacks nothing. Every part stores
   the receipt and the stage it wrote, so whichever part ends the call answers the receipt, and a resend replays
   them and goes on with the first stage no part finished of the list the call makes from the receipt and the
-  finished stages. `answer` reads the call's stored answer
-  into its receipt, the call's own refusal (`CallRefusal::Own`) or the library's about the request.
+  finished stages. `answer` reads the call's stored answer into its receipt, the call's own refusal
+  (`CallRefusal::Own`), the library's about the request, or `CallAnswer::Undecoded`, named by the code it holds.
   `fork.rs` only encodes the domain's `ForkRead`: its opening declines, transient and unstored, where the read
   refused or any tree of the branch moved or turned unreadable since the read, and refuses a copy id the caller
   holds in any state (`id-taken`, naming it); its stages write the plan's deltas, the copies' deaths, and the
@@ -262,7 +262,9 @@ account and the heads of its branch and of its owner's overlays, reads the fork 
 the `ForkCall` through the `ServerCalls` port (`calls.rs`) even where that read refuses, so a request whose opening
 stood ends `source-moved`; a fresh request's opening then declines and the read's refusal is answered, nothing
 stored. It reads, plans and calls whole again while the source moves under the call, at most `ATTEMPTS` times. A
-stored answer that is no fork outcome comes back as `ForkFailure::Stored`, named by its request and code alone.
+stored answer that is no fork outcome comes back as `ForkFailure::Stored`, named by its request and code alone. The
+port and `ForkTree::run` take a `&RequestId`, never an `Option`: a call of several admits resumes only through its
+stored parts, so the next tools' calls take the same shape.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`:
 `ClaimListingRefresh` (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and

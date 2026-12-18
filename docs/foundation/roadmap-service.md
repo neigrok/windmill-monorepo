@@ -197,7 +197,7 @@ A fork is a call of several admits (engine.md §6.3), planned whole by `domain::
 source:
 - **Opening.** It stores the receipt, the copies and the head each source tree was read at, with the head of the
   owner's overlay of each where the owner forks her own and so copies her pointers, and plants the copies' `tree`
-  records. A read that refuses opens nothing, and a branch that moved or turned unreadable since the read
+  records. A fork is always sent under a request id, since only its stored parts resume it. A read that refuses opens nothing, and a branch that moved or turned unreadable since the read
   is read again, so the only refusal an opening stores is `id-taken`, for a copy id the caller holds in any state.
 - **Stages.** Each copy's content, the subtrees' metas deepest first, the owner's pointers, and the root's meta
   last, so nothing of the copy stands until all of it has landed. Each stage plans against the receipt the
@@ -206,6 +206,10 @@ source:
   stored, the read plans that very receipt and the call goes on from what landed. Where any head moved, the call
   kills every copy the opening planted and ends with the stored refusal `source-moved`, worded from the tree that
   moved. It is final and leaves no hidden tree row; the caller may fork again under a new request id.
+- **Any workspace edit moves a self-fork's source.** The overlay's head moves on every write to it: a mark, a
+  pointer, a subtask, a step link or a step note. So any such edit by the owner ends her cut self-fork with
+  `source-moved`, not only a pointer's. That is conservative; a digest of the copied pointers would be precise, and
+  is the fix if it is ever met in practice.
 - **Stored deaths decide the rest.** Once a part holds those deaths, every later send ends `source-moved` whatever
   its own read plans, so a sleeper past its lease (engine.md §6.3) that wakes after a resend killed the copies
   writes none of them again.
@@ -213,6 +217,8 @@ source:
   is dead and the call ends with the stored refusal `copy-gone`, worded from the root's copy: final as well.
 - **A stored answer that is no fork outcome** is a bug of ours, final as stored: the service reports it once,
   naming the request and the code it stored, and answers it as `fork-failed`.
+- **`copy-gone` and `fork-failed` write no deaths**, since the refusal that ends them reaches no builder. They may
+  leave the opening's copies alive and hidden: never standing, never listed, and counted toward no cap.
 
 ### §5.5 Folders
 

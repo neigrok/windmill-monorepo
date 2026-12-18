@@ -8,7 +8,6 @@ use domain::ids::TreeId;
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::JsonError;
 use sync_core::errors::RegistryError;
-use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_server::errors::ProductCodeError;
 use sync_server::errors::{AdapterReport, BindingError, FaultCause, RuleError, StoreFault};
@@ -344,14 +343,13 @@ impl fmt::Display for StoredRefusal {
 
 impl Error for StoredRefusal {}
 
-// Why a built call wrote nothing more: its own refusal, the library's about its request, or one it never makes.
+// Why a built call wrote nothing more: its own refusal, or the library's about its request.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CallRefusal<F> {
     Own(F),
     RequestConflict,
     RequestRunning,
     TooLarge,
-    Unexpected(StoredRefusal),
 }
 
 impl<F: fmt::Display> fmt::Display for CallRefusal<F> {
@@ -366,31 +364,8 @@ impl<F: fmt::Display> fmt::Display for CallRefusal<F> {
             Self::TooLarge => formatter.write_str(
                 "an admit of the call outgrew what the engine admits: the call wrote what stands before it",
             ),
-            Self::Unexpected(stored) => write!(formatter, "{stored}"),
         }
     }
 }
 
 impl<F: fmt::Debug + fmt::Display> Error for CallRefusal<F> {}
-
-// A call's answer that is no receipt of its kind and no refusal, as the store holds it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct UnreadAnswer(Canonical);
-
-impl UnreadAnswer {
-    pub fn new(answer: &Json) -> Self {
-        Self(Canonical::new(answer))
-    }
-}
-
-impl fmt::Display for UnreadAnswer {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "a call answered what no call of its kind answers: {}",
-            self.0.as_str()
-        )
-    }
-}
-
-impl Error for UnreadAnswer {}

@@ -332,7 +332,7 @@ mod tests {
                 "u-gone" => Err(ForkFailure::from(ForkError::CopyGone { tree: copy })),
                 "u-failed" => {
                     let request = RequestId::new("signup-t_0000000000000001").unwrap();
-                    let failure = StoredFailure::new(Some(request), Some("forbidden"));
+                    let failure = StoredFailure::new(request, Some("forbidden"));
                     Err(ForkFailure::Stored(failure))
                 }
                 "u-running" => Err(ForkFailure::Refused(CallRefusal::RequestRunning)),

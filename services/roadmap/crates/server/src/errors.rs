@@ -438,9 +438,7 @@ impl InternalError {
             Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::CopyGone { .. }))) => {
                 InternalCode::CopyGone
             }
-            Self::Fork(
-                ForkFailure::Stored(_) | ForkFailure::Refused(CallRefusal::Unexpected(_)),
-            ) => InternalCode::ForkFailed,
+            Self::Fork(ForkFailure::Stored(_)) => InternalCode::ForkFailed,
             Self::Fork(ForkFailure::Refused(CallRefusal::RequestConflict)) => {
                 InternalCode::RequestConflict
             }

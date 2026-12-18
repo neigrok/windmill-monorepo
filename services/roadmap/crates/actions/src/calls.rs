@@ -6,12 +6,12 @@ use domain::ids::{AccountId, RequestId};
 
 use crate::errors::CallFailure;
 
-// The engine's server-origin calls (sync-server.md §9.1): its threads in the service, an engine of their own in tests.
+// The engine's server-origin calls (sync-server.md §9.1), each under a request id, since only its parts resume it.
 pub trait ServerCalls: Send + Sync {
     fn call<C: BuiltCall + 'static>(
         &self,
         caller: &AccountId,
-        request: Option<&RequestId>,
+        request: &RequestId,
         call: Arc<C>,
     ) -> impl Future<Output = Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure>> + Send;
 }

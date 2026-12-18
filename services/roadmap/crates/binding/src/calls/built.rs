@@ -13,7 +13,7 @@ use sync_server::ports::product::{IdState, Locked, ServerDelta};
 use sync_server::refusal::RefusalCode;
 
 use crate::codec::RecordCodec;
-use crate::errors::{CallRefusal, StoredRefusal, UnreadAnswer};
+use crate::errors::{CallRefusal, StoredRefusal};
 
 // A server-origin call of several admits (engine.md §6.3): an opening that judges and plants, then its stages.
 pub trait BuiltCall: Send + Sync {
@@ -81,12 +81,12 @@ impl<R> Opened<R> {
     }
 }
 
-// What a call answered: its receipt, a refusal, or an answer no call of its kind gives.
+// What a call answered: its receipt, a refusal, or an answer no call of its kind gives, named by its code alone.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CallAnswer<R, F> {
     Done(R),
     Refused(CallRefusal<F>),
-    Unread(UnreadAnswer),
+    Undecoded { code: Option<Box<str>> },
 }
 
 // The library's admits of a `BuiltCall`: every part stores the receipt and the stage it wrote, so a resend goes on.
@@ -116,14 +116,16 @@ impl<'c, C: BuiltCall> BuiltAdmits<'c, C> {
             }
             return match self.call.refusal(&stored) {
                 Some(refusal) => CallAnswer::Refused(CallRefusal::Own(refusal)),
-                None => CallAnswer::Refused(CallRefusal::Unexpected(stored)),
+                None => CallAnswer::Undecoded {
+                    code: Some(Box::from(code)),
+                },
             };
         }
 
         let receipt = answered.get("detail").and_then(|detail| detail.get("receipt"));
         match receipt.and_then(C::Receipt::decode) {
             Some(receipt) => CallAnswer::Done(receipt),
-            None => CallAnswer::Unread(UnreadAnswer::new(&answered)),
+            None => CallAnswer::Undecoded { code: None },
         }
     }
 }

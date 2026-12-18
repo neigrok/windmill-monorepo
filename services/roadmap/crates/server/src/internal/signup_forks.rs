@@ -53,14 +53,6 @@ impl<S: Store + 'static, C: ServerCalls + 'static> SignupForks for ActionForks<S
 
         let asked = ForkRequest::new(source);
         let grants = [Grant::Write];
-        self.fork
-            .run(
-                account,
-                &grants,
-                Some(&request),
-                Entropy::new(entropy),
-                &asked,
-            )
-            .await
+        self.fork.run(account, &grants, &request, Entropy::new(entropy), &asked).await
     }
 }

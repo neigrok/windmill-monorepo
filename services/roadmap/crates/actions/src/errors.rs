@@ -150,12 +150,12 @@ impl fmt::Display for ForkFailure {
 // A stored answer that is no fork outcome, final as stored: named by its request and code, never by its values.
 #[derive(Debug)]
 pub struct StoredFailure {
-    request: Option<RequestId>,
+    request: RequestId,
     code: Option<Box<str>>,
 }
 
 impl StoredFailure {
-    pub fn new(request: Option<RequestId>, code: Option<&str>) -> Self {
+    pub fn new(request: RequestId, code: Option<&str>) -> Self {
         Self {
             request,
             code: code.map(Box::from),
@@ -165,7 +165,7 @@ impl StoredFailure {
 
 impl fmt::Display for StoredFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let request = self.request.as_ref().map_or("none", RequestId::as_str);
+        let request = self.request.as_str();
         match &self.code {
             Some(code) => write!(
                 formatter,
