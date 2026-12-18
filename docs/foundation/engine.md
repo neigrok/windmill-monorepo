@@ -990,8 +990,9 @@ every lattice field, and its text and serial values equal the server's.
   answers `id-taken` without its state. (A governing record's global id reveals that it is in use: to whoever
   creates one under it, and to whoever targets its tree or declares it where it stands, since an absent tree
   costs its id's lock and a second read, which a private or dead one does not, §6.1 step 8. Their answers
-  stay alike, targeted or declared where they stand, so they part only in time, and that tells only whether
-  the id is in use, which `id-taken` tells whoever creates under it.)
+  stay alike, targeted or declared where they stand, but for a `scopedEffects` command's target: an absent one
+  is named with null seqs where a private or dead one is `not-found`, so its answer tells which it is (§6.1
+  step 8). Either way they tell only whether the id is in use, which `id-taken` tells whoever creates under it.)
 - (f) A tree opens to other readers only through its `opens` field, which is `server`-written
   (§2.4, §4.4).
 

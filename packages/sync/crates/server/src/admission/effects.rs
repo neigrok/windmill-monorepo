@@ -428,6 +428,44 @@ mod tests {
     }
 
     #[test]
+    fn a_tree_declared_both_by_id_and_where_it_stands_is_a_target_so_absent_it_is_not_found() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let johns_product = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
+        let absent_tree = TreeId::new("b_00000006").unwrap();
+
+        let added = Json::parse(
+            br#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": null,
+                "life": ["alive", null], "f": {"title": ["Big task", null]}}]}"#,
+        )
+        .unwrap();
+        let server_now = EpochMs::new(1_000_000).unwrap();
+        let server = Origin::Server { request: None };
+        let intent = shape::check(&registry, &john, &server, &added, server_now).unwrap();
+        let held = HeldScope::new(johns_product, LockMode::NoKeyUpdate, false);
+        let working = Working::new(&john, intent, server_now).with_locked(vec![held]);
+
+        let declared = Declared::new(BTreeSet::from([ScopeKey::tree(&absent_tree)]))
+            .with_standing_trees(BTreeSet::from([absent_tree]));
+        let declarations = Declarations::new(working.intent().scope(), &[declared], None);
+
+        let read = declarations.trees_to_read(working.scopes());
+        let working = working.with_seen(&read, Vec::new());
+        let governing = declarations.governing_ids(&registry, working.scopes());
+
+        let targets = declarations.settled(working.scopes());
+        let refused = targets.refuse_absent(&working);
+
+        let governing: Vec<&str> =
+            governing.iter().map(|key| key.id().canonical().as_str()).collect();
+        let targets: Vec<&str> = targets.scopes().iter().map(ScopeKey::as_str).collect();
+        assert_eq!(governing, [r#""b_00000006""#]);
+        assert_eq!(targets, ["tree:b_00000006"]);
+        assert_eq!(refused, Err(Refusal::new(RefusalCode::NotFound)));
+    }
+
+    #[test]
     fn a_target_is_locked_once_its_tree_is_read_and_an_absent_ones_governing_id_before_it_is_read_again()
      {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
