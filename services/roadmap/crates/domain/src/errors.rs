@@ -1429,7 +1429,7 @@ impl fmt::Display for AskError {
             ),
             AskError::Cursor { got } => write!(
                 formatter,
-                "unknown cursor: {got} — it names no tree in this gallery; ask again without a cursor to walk it from the start"
+                "cursor must be a gallery page's nextCursor, sent back as it came; got {got}"
             ),
         }
     }

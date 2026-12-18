@@ -21,7 +21,7 @@ use sqlx::PgPool;
 use crate::config::Secret;
 use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::revocation::Revocation;
-use crate::errors::{InternalError, InternalOutcome};
+use crate::errors::{InternalError, Outcome};
 use crate::internal::accounts::Accounts;
 use crate::internal::signup_forks::SignupForks;
 
@@ -159,14 +159,14 @@ impl InternalDoor {
                 let outcome = code.outcome();
                 let status = code.status();
                 match outcome {
-                    InternalOutcome::Refused | InternalOutcome::Transient => tracing::warn!(
+                    Outcome::Refused | Outcome::Transient => tracing::warn!(
                         operation,
                         outcome = outcome.name(),
                         status = status.as_u16(),
                         micros,
                         %error
                     ),
-                    InternalOutcome::Failed | InternalOutcome::Fault => tracing::error!(
+                    Outcome::Failed | Outcome::Fault => tracing::error!(
                         operation,
                         outcome = outcome.name(),
                         status = status.as_u16(),
@@ -191,16 +191,16 @@ impl From<&InternalError> for InternalErrorOut {
     fn from(error: &InternalError) -> Self {
         let code = error.code();
         let sentence = match code.outcome() {
-            InternalOutcome::Refused => error.to_string(),
-            InternalOutcome::Failed => {
+            Outcome::Refused => error.to_string(),
+            Outcome::Failed => {
                 "the roadmap service failed for good, and the failure is reported: sending it again answers the same"
                     .to_owned()
             }
-            InternalOutcome::Transient => {
+            Outcome::Transient => {
                 "the roadmap service is busy for now: send the request again after a backoff"
                     .to_owned()
             }
-            InternalOutcome::Fault => {
+            Outcome::Fault => {
                 "the roadmap service failed, and the failure is reported".to_owned()
             }
         };

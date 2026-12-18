@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use actions::describe_fork::DescribeFork;
-use actions::fork_tree::ForkTree;
+use actions::fork_tree::{ForkCeiling, ForkTree};
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
@@ -33,6 +33,7 @@ use sync_postgres::store::PgStore;
 use sync_server::admission::gates::{Gates, RandomKeyHash};
 use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::live::hub::LiveHub;
+use sync_server::ports::clock::Clock;
 use sync_server::ports::store::{ReadTransaction, Store};
 use sync_server::runtimes::TokioRuntime;
 use sync_server::threads::EngineThreads;
@@ -42,7 +43,7 @@ use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
-use crate::clock::{OsEntropy, WallClock};
+use crate::clock::OsEntropy;
 use crate::config::Config;
 use crate::credentials::admission::{AppAdmission, McpAdmission};
 use crate::credentials::cache::CredentialCache;
@@ -120,7 +121,11 @@ impl Service {
     pub const LISTING_REST: Duration = Duration::from_secs(2);
 
     // Starts and serves until SIGTERM, SIGINT or `stop`, which stop the start too; logs once the failure it ends by.
-    pub async fn run(config: &Config, stop: CancellationToken) -> Result<(), ServiceError> {
+    pub async fn run(
+        config: &Config,
+        clock: Arc<dyn Clock>,
+        stop: CancellationToken,
+    ) -> Result<(), ServiceError> {
         let mut terminate = signal(SignalKind::terminate()).map_err(ServiceError::Signals)?;
         let mut interrupt = signal(SignalKind::interrupt()).map_err(ServiceError::Signals)?;
         let signalled = stop.clone();
@@ -135,7 +140,7 @@ impl Service {
         });
 
         let started = tokio::select! {
-            started = Self::start(config) => started,
+            started = Self::start(config, clock) => started,
             () = stop.cancelled() => {
                 tracing::info!("the service stops before it serves");
                 return Ok(());
@@ -153,7 +158,8 @@ impl Service {
         Ok(())
     }
 
-    pub async fn start(config: &Config) -> Result<Self, StartError> {
+    // `clock` is the wall time every part reads: the engine, the credentials' cache, the live hub and the listings.
+    pub async fn start(config: &Config, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
         let database = config.database();
         let binding = RoadmapBinding::new().map_err(StartError::Binding)?;
         let codec = Arc::clone(binding.codec());
@@ -167,7 +173,7 @@ impl Service {
         let registry = Arc::clone(binding.registry());
 
         let platform = PlatformCredentials::new(config.platform()).map_err(StartError::Platform)?;
-        let credentials = Arc::new(CredentialCache::new(platform, Arc::new(WallClock)));
+        let credentials = Arc::new(CredentialCache::new(platform, Arc::clone(&clock)));
         let platform_replicas = PlatformSessionReplicas::new(config.platform())?;
 
         let workers = database.engine_connections().workers();
@@ -191,7 +197,7 @@ impl Service {
         let pass = PgListingPass::new(
             door_store.with_registry(Arc::clone(door_store.registry())),
             Arc::clone(&codec),
-            Arc::new(WallClock),
+            Arc::clone(&clock),
         );
         let listings = ListingWorker::new(pass, Self::LISTING_REST);
 
@@ -199,20 +205,21 @@ impl Service {
         let epoch = read.find_epoch().await.map_err(StartError::ReadEpoch)?;
         let floor = read.find_clock_floor().await.map_err(StartError::ReadClockFloor)?;
         drop(read);
-        let clock = floor.clock().map_err(StartError::ClockFloor)?;
+        let floor_clock = floor.clock().map_err(StartError::ClockFloor)?;
 
-        let hub = Arc::new(LiveHub::new(Arc::new(WallClock)));
+        let hub = Arc::new(LiveHub::new(Arc::clone(&clock)));
         let engine_connect = database.connect().clone();
         let engine_pool = database.engine_pool();
         let engine_hub = Arc::clone(&hub);
         let engine_epoch = epoch.clone();
+        let engine_wall = Arc::clone(&clock);
         let composed = engine
             .run(async move {
                 let store = PgStore::new(engine_connect, engine_pool, registry);
                 Engine::new(
                     ServedStore::new(store, engine_epoch),
                     binding,
-                    EngineClock::new(clock, Arc::new(WallClock)),
+                    EngineClock::new(floor_clock, engine_wall),
                     Gates::new(Arc::new(RandomKeyHash::new())),
                     Arc::new(OsEntropy),
                     engine_hub,
@@ -223,54 +230,13 @@ impl Service {
             .map_err(StartError::EngineRefused)?;
         let composed = Arc::new(composed.map_err(StartError::Engine)?);
 
-        // The internal doors act on the engine as the sync doors do; a revocation clears what every door shares.
-        let accounts = EngineAccounts::new(Arc::clone(&engine), Arc::clone(&composed));
-        let revocation = Revocation::new(Arc::clone(&credentials), Arc::clone(&hub));
-        let fork_reads = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
-        let calls = EngineCalls::new(
-            Arc::clone(&engine),
-            Arc::clone(&composed),
-            Arc::clone(&codec),
-        );
-        let forks = ActionForks::new(
-            DescribeFork::new(Arc::clone(&fork_reads), Arc::clone(&codec)),
-            ForkTree::new(fork_reads, calls, Arc::clone(&codec)),
-        );
-        let internal_doors = InternalDoors::new(accounts, forks, revocation);
-        let internal_secret = config.internal_secret().clone();
-        let internal_routes =
-            internal::routes::router(door_store.pool().clone(), internal_secret, internal_doors);
-
-        // The apps' REST routes read the store as the doors do and fork through the engine as the sign-up plant does.
-        let app_store = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
-        let app_calls = EngineCalls::new(
-            Arc::clone(&engine),
-            Arc::clone(&composed),
-            Arc::clone(&codec),
-        );
-        let app = AppRoutes::new(
-            AppAdmission::new(Arc::clone(&credentials)),
-            ForkTree::new(Arc::clone(&app_store), app_calls, Arc::clone(&codec)),
-            ReadProgress::new(Arc::clone(&app_store), Arc::clone(&codec)),
-            ReadActivity::new(
-                Arc::clone(&app_store),
-                Arc::clone(&codec),
-                PgActivity::new(),
-            ),
-            ReadGallery::new(
-                app_store,
-                Arc::clone(&codec),
-                PgListings::new(),
-                PgForks::new(),
-            ),
-        );
-
+        // The sync doors' allowance is every door's: an account's engine calls share its turns with its pushes and pulls.
         let (replica_reports, _reporting) = ReplicaReporter::new(platform_replicas).start();
         // `with_registry` copies the door store, which is not Clone: the doors' reads share its pool.
         let door_reads = door_store.with_registry(Arc::clone(door_store.registry()));
         let actions = EngineActions::new(
             door_reads,
-            composed,
+            Arc::clone(&composed),
             Arc::clone(&credentials),
             replica_reports,
             Arc::clone(&hub),
@@ -287,6 +253,56 @@ impl Service {
             origins,
             epoch,
         );
+        let allowance = Arc::clone(doors.allowance());
+
+        // Both fork doors draw on one ceiling, so long forks never hold more than a quarter of the engine's threads.
+        let ceiling = Arc::new(ForkCeiling::new(workers.get()));
+
+        // The internal doors act on the engine as the sync doors do; a revocation clears what every door shares.
+        let accounts = EngineAccounts::new(Arc::clone(&engine), Arc::clone(&composed));
+        let revocation = Revocation::new(Arc::clone(&credentials), Arc::clone(&hub));
+        let fork_reads = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
+        let calls = EngineCalls::new(
+            Arc::clone(&engine),
+            Arc::clone(&composed),
+            Arc::clone(&codec),
+            Arc::clone(&allowance),
+        );
+        let forks = ActionForks::new(
+            DescribeFork::new(Arc::clone(&fork_reads), Arc::clone(&codec)),
+            ForkTree::new(fork_reads, calls, Arc::clone(&codec), Arc::clone(&ceiling)),
+        );
+        let internal_doors = InternalDoors::new(accounts, forks, revocation);
+        let internal_secret = config.internal_secret().clone();
+        let internal_routes =
+            internal::routes::router(door_store.pool().clone(), internal_secret, internal_doors);
+
+        // The apps' REST routes read the store as the doors do and fork through the engine as the sign-up plant does.
+        let app_store = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
+        let app_calls =
+            EngineCalls::new(Arc::clone(&engine), composed, Arc::clone(&codec), allowance);
+        let app = AppRoutes::new(
+            AppAdmission::new(Arc::clone(&credentials)),
+            ForkTree::new(
+                Arc::clone(&app_store),
+                app_calls,
+                Arc::clone(&codec),
+                ceiling,
+            ),
+            ReadProgress::new(Arc::clone(&app_store), Arc::clone(&codec)),
+            ReadActivity::new(
+                Arc::clone(&app_store),
+                Arc::clone(&codec),
+                PgActivity::new(),
+            ),
+            ReadGallery::new(
+                app_store,
+                Arc::clone(&codec),
+                PgListings::new(),
+                PgForks::new(),
+            ),
+        );
+
         let mcp_config = config.mcp();
         let reads = StoreReads::new(
             Arc::new(door_store.with_registry(Arc::clone(door_store.registry()))),

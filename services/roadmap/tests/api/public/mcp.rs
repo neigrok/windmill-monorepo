@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::routing::post;
 use serde_json::{Value, json};
+use server::clock::WallClock;
 use tokio::net::TcpListener;
 
 use crate::support::{Served, with_database};
@@ -30,7 +33,7 @@ async fn a_read_key_opens_a_session_reads_through_it_and_ends_it() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let platform_url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, platform).await });
-        let served = Served::serve(&Served::config_with_platform(database_url, &platform_url)).await;
+        let served = Served::serve(&Served::config_with_platform(database_url, &platform_url), Arc::new(WallClock)).await;
         let endpoint = served.public_url("/roadmap/mcp");
         let client = reqwest::Client::new();
 

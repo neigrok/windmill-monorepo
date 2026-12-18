@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::SinkExt;
 use reqwest::Method;
 use serde_json::{Value, json};
+use server::clock::WallClock;
 use server::config::{Config, Variables};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
@@ -21,7 +23,7 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
         let sessions = BTreeMap::from([("john-phone", "u-john-doe"), ("jane-tablet", "u-jane-doe")]);
         let platform = Platform::serve(&sessions).await;
         let served =
-            Served::serve(&Served::config_with_platform(database_url, platform.url())).await;
+            Served::serve(&Served::config_with_platform(database_url, platform.url()), Arc::new(WallClock)).await;
         let mut tool = PgConnection::connect(database_url).await.unwrap();
         let titled = |tree: &str, title: &str| {
             let step = |id: &str| json!({"t": "node", "id": id, "born": "1000:2:r_aaaaaaaaaaaa",
@@ -232,7 +234,7 @@ async fn a_second_erasure_of_an_account_waits_its_turn_off_the_engine_while_the_
         ];
         let variables = variables.map(|(name, value)| (name.into(), value.into()));
         let config = Config::new(&Variables::new(BTreeMap::from(variables))).unwrap();
-        let served = Served::serve(&config).await;
+        let served = Served::serve(&config, Arc::new(WallClock)).await;
         let mut tool = PgConnection::connect(database_url).await.unwrap();
 
         let put = served.internal(Method::PUT, "/internal/accounts/u-john-doe");

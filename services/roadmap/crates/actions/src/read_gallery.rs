@@ -3,9 +3,8 @@ use std::sync::Arc;
 
 use binding::codec::RecordCodec;
 use binding::stored_sources::StoredSources;
-use domain::errors::AskError;
 use domain::gallery::{Asker, Fork, Gallery, GalleryAsk};
-use domain::plans::planned::Reader;
+use domain::reads::reader::Reader;
 use domain::repositories::{ForkRepository, ListingRepository};
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{ReadTransaction, Store};
@@ -54,18 +53,7 @@ impl<S: Store, L, F> ReadGallery<S, L, F> {
         F: ForkRepository<R, Fault = StoreFault>,
     {
         let count = self.listings.count_public(read).await?;
-        let after = match asked.cursor() {
-            None => None,
-            Some(cursor) => {
-                let Some(listing) = self.listings.find_public(read, cursor).await? else {
-                    return Err(GalleryFailure::Asked(AskError::Cursor {
-                        got: cursor.text(),
-                    }));
-                };
-                Some(listing)
-            }
-        };
-        let listed = self.listings.find_public_after(read, after.as_ref(), asked.listed()).await?;
+        let listed = self.listings.find_public_after(read, asked.cursor(), asked.listed()).await?;
 
         let forked = match reader.account() {
             None => BTreeSet::new(),

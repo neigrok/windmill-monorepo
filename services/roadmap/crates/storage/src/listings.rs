@@ -1,5 +1,5 @@
 use domain::account::Counts;
-use domain::gallery::{Cover, Listing, Ranking};
+use domain::gallery::{Cover, Listing, RankCursor, Ranking};
 use domain::ids::{AccountId, TreeId};
 use domain::records::{Hue, Visibility};
 use domain::repositories::ListingRepository;
@@ -17,6 +17,19 @@ use crate::schema::PgHandle;
 pub struct PgListings;
 
 impl PgListings {
+    // Answered from `listings_public` alone, an index-only scan wherever the visibility map covers the table.
+    pub const PUBLIC_COUNT: &str = "select count(*) from roadmap.listings where reach = 'public'";
+
+    pub const FIRST_PUBLIC_PAGE: &str = "select * from roadmap.listings where reach = 'public'
+         order by forks desc, updated_at desc, tree limit $1";
+
+    // The row comparison bounds `listings_gallery`'s scan at the cursor, so a page reads what it holds and no more.
+    pub const PUBLIC_PAGE_PAST: &str = "select * from roadmap.listings
+         where reach = 'public'
+           and (forks, updated_at) <= ($1, $2)
+           and not (forks = $1 and updated_at = $2 and tree <= $3)
+         order by forks desc, updated_at desc, tree limit $4";
+
     pub fn new() -> PgListings {
         PgListings
     }
@@ -200,60 +213,37 @@ impl<H: PgHandle> ListingRepository<H> for PgListings {
     type Fault = StoreFault;
 
     async fn count_public(&self, handle: &mut H) -> Result<usize, StoreFault> {
-        let counted: i64 =
-            sqlx::query_scalar("select count(*) from roadmap.listings where reach = 'public'")
-                .fetch_one(handle.connection())
-                .await
-                .map_err(store_fault)?;
+        let counted: i64 = sqlx::query_scalar(PgListings::PUBLIC_COUNT)
+            .fetch_one(handle.connection())
+            .await
+            .map_err(store_fault)?;
 
         Ok(counted.cast_unsigned() as usize)
     }
 
-    async fn find_public(
-        &self,
-        handle: &mut H,
-        tree: TreeId,
-    ) -> Result<Option<Listing>, StoreFault> {
-        let found =
-            sqlx::query("select * from roadmap.listings where tree = $1 and reach = 'public'")
-                .bind(tree.text())
-                .fetch_optional(handle.connection())
-                .await
-                .map_err(store_fault)?;
-
-        found.as_ref().map(PgListings::stored_listing).transpose()
-    }
-
-    // Seeks past `after` on the rank's own columns, so a page costs what it holds and not what precedes it.
     async fn find_public_after(
         &self,
         handle: &mut H,
-        after: Option<&Listing>,
+        after: Option<RankCursor>,
         limit: usize,
     ) -> Result<Vec<Listing>, StoreFault> {
-        let forks = after.map(|listing| listing.ranking().forks() as i64);
-        let updated_at = after.map(|listing| listing.ranking().updated_at().millis().cast_signed());
-        let tree = after.map(|listing| listing.tree().text());
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let query = match after {
+            None => sqlx::query(PgListings::FIRST_PUBLIC_PAGE).bind(limit),
+            // A rank past what a column holds saturates, which keeps its place in the order: past every stored one.
+            Some(cursor) => {
+                let ranking = cursor.ranking();
+                let forks = i64::try_from(ranking.forks()).unwrap_or(i64::MAX);
+                let updated_at = i64::try_from(ranking.updated_at().millis()).unwrap_or(i64::MAX);
+                sqlx::query(PgListings::PUBLIC_PAGE_PAST)
+                    .bind(forks)
+                    .bind(updated_at)
+                    .bind(cursor.tree().text())
+                    .bind(limit)
+            }
+        };
 
-        let found = sqlx::query(
-            "select * from roadmap.listings
-             where reach = 'public'
-               and ($1::bigint is null
-                 or forks < $1
-                 or (forks = $1 and updated_at < $2)
-                 or (forks = $1 and updated_at = $2 and tree > $3))
-             order by forks desc, updated_at desc, tree
-             limit $4",
-        )
-        .bind(forks)
-        .bind(updated_at)
-        .bind(tree)
-        .bind(limit)
-        .fetch_all(handle.connection())
-        .await
-        .map_err(store_fault)?;
-
+        let found = query.fetch_all(handle.connection()).await.map_err(store_fault)?;
         found.iter().map(PgListings::stored_listing).collect()
     }
 }

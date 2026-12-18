@@ -6,9 +6,10 @@ use axum::Json;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
+use domain::errors::AskError;
 use domain::ids::TreeId;
-use domain::reads::activity::{ActivityAsk, ActivityEvent};
-use serde::Serialize;
+use domain::reads::activity::ActivityAsk;
+use rest::tree_activity::ActivityOut;
 use url::form_urlencoded;
 
 use crate::errors::{ApiError, SentError};
@@ -36,44 +37,9 @@ impl ActivityIn {
 
         asked
     }
-}
 
-// The events after the asked seq, oldest first, as the web's activity log reads them.
-#[derive(Serialize)]
-pub struct ActivityOut {
-    events: Vec<EventOut>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EventOut {
-    id: String,
-    seq: u64,
-    at: u64,
-    actor: String,
-    verb: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    node_id: Option<String>,
-    label: String,
-    kind: &'static str,
-    summary: String,
-}
-
-impl From<&ActivityEvent> for EventOut {
-    fn from(event: &ActivityEvent) -> Self {
-        let told = event.first();
-
-        Self {
-            id: event.seq().value().to_string(),
-            seq: event.seq().value(),
-            at: event.at().millis(),
-            actor: event.actor().to_owned(),
-            verb: told.verb().name(),
-            node_id: told.step().map(|step| step.as_str().to_owned()),
-            label: told.label().to_owned(),
-            kind: told.kind().map_or("", |hue| hue.name()),
-            summary: event.summary().to_owned(),
-        }
+    pub fn asked(&self) -> Result<ActivityAsk, AskError> {
+        ActivityAsk::new(self.since.as_deref(), self.limit.as_deref())
     }
 }
 
@@ -87,15 +53,13 @@ pub async fn tree_activity<C: ServerCalls>(
     let began = Instant::now();
 
     let answered: Result<Response, ApiError> = async {
-        let sent = ActivityIn::new(query.as_deref());
-        let asked = ActivityAsk::new(sent.since.as_deref(), sent.limit.as_deref())?;
+        let asked = ActivityIn::new(query.as_deref()).asked()?;
         let reader = routes.admission().admit(&headers).await?;
         let tree = TreeId::new(&id).map_err(|_| SentError::Tree(id.clone()))?;
 
         let events = routes.activity().run(&reader, tree, asked).await?;
 
-        let events = events.iter().map(EventOut::from).collect();
-        Ok(Json(ActivityOut { events }).into_response())
+        Ok(Json(ActivityOut::from(events)).into_response())
     }
     .await;
 

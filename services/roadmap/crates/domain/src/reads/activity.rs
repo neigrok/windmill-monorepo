@@ -237,9 +237,7 @@ impl ActivityEvent {
     pub const LEGACY_OWNER: &str = "dev";
     pub const LEGACY_GUEST_MARK: char = 'u';
 
-    // None for a row of no deeds, which a commit never writes. A row of one deed says its sentence; a row of several
-    // sums them by verb in the order they first come, "removed 2 nodes and unlinked 1 link", where each deed about the
-    // legend says its own sentence.
+    // One deed says its own sentence; several are summed by verb ("removed 2 nodes"); none is no event.
     pub fn new(roadmap: &Roadmap, row: &ActivityRow) -> Option<ActivityEvent> {
         let told: Vec<Told> =
             row.deeds().deeds().iter().map(|deed| Told::new(roadmap, deed)).collect();

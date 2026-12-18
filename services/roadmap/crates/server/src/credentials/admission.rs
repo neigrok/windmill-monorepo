@@ -5,7 +5,7 @@ use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, WWW_AUTHENTICATE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use domain::ids::AccountId as DomainAccount;
-use domain::plans::planned::Reader;
+use domain::reads::reader::Reader;
 use serde_json::json;
 use sync_server::envelope::SentCredentials;
 use sync_server::errors::CredentialsFault;
@@ -148,9 +148,10 @@ impl<S: CredentialSource> McpAdmission<S> {
     }
 }
 
-// Why an app's REST request is admitted as no one: its credentials name no one account, or the platform was not asked.
+// Why an app's REST request is admitted as no one: its credentials are malformed, name no one account, or went unasked.
 #[derive(Debug)]
 pub enum AppInadmissible {
+    Malformed,
     Unnamed,
     Unresolved(CredentialsFault),
 }
@@ -158,6 +159,10 @@ pub enum AppInadmissible {
 impl fmt::Display for AppInadmissible {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            AppInadmissible::Malformed => write!(
+                formatter,
+                "the request's credentials are malformed: send at most one Authorization: Bearer token and one wm_session cookie"
+            ),
             AppInadmissible::Unnamed => write!(
                 formatter,
                 "Sign in again: this request's credentials do not name one signed-in account."
@@ -189,10 +194,11 @@ impl<C: Credentials> AppAdmission<C> {
             .map(|(name, value)| (name.as_str(), value.as_bytes()))
             .collect();
         let sent = SentCredentials::new(&lines);
-        let lapsed_alone = matches!(
-            sent,
-            SentCredentials::Bearer(_) | SentCredentials::Cookie(_)
-        );
+        let lapsed_alone = match sent {
+            SentCredentials::Unresolvable => return Err(AppInadmissible::Malformed),
+            SentCredentials::Bearer(_) | SentCredentials::Cookie(_) => true,
+            SentCredentials::None | SentCredentials::Both { .. } => false,
+        };
 
         let resolved = sent.resolve(self.credentials.as_ref()).await;
         match resolved.map_err(AppInadmissible::Unresolved)? {
@@ -378,9 +384,13 @@ mod tests {
      {
         let admission = AppAdmission::new(Arc::new(FakeSessions));
 
-        let sent: [&[(&str, &str)]; 7] = [
+        let sent: [&[(&str, &str)]; 8] = [
             &[],
             &[("cookie", "theme=dark; wm_session=john-doe-session")],
+            &[(
+                "cookie",
+                "wm_session=john-doe-session; wm_session=jane-roe-session",
+            )],
             &[("authorization", "Bearer jane-roe-session")],
             &[("authorization", "Bearer lapsed-session")],
             &[
@@ -413,6 +423,7 @@ mod tests {
             [
                 "anyone",
                 "john-doe",
+                "the request's credentials are malformed: send at most one Authorization: Bearer token and one wm_session cookie",
                 "jane-roe",
                 "anyone",
                 "john-doe",

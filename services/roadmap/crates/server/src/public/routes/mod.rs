@@ -26,7 +26,7 @@ use sync_postgres::store::PgStore;
 use crate::credentials::admission::AppAdmission;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
-use crate::errors::ApiError;
+use crate::errors::{ApiError, Outcome};
 use crate::public::routes::mcp::McpRoute;
 use crate::public::routes::protected_resource::ProtectedResource;
 
@@ -133,7 +133,7 @@ impl AppRoute {
         }
     }
 
-    // The route's answer, logged once with its outcome, status and time; a fault reaches Sentry, and no body says it.
+    // The route's answer, logged once with its outcome, status and time; a failure reaches Sentry, and no body says it.
     pub fn answer(self, began: Instant, answered: Result<Response, ApiError>) -> Response {
         let operation = self.operation();
         let micros = began.elapsed().as_micros();
@@ -148,15 +148,16 @@ impl AppRoute {
         };
 
         let status = error.status().as_u16();
-        match error {
-            ApiError::Refused { .. } | ApiError::NotARoot { .. } => {
-                tracing::info!(operation, outcome = "refused", status, micros, %error);
+        let outcome = error.outcome();
+        match outcome {
+            Outcome::Refused => {
+                tracing::info!(operation, outcome = outcome.name(), status, micros, %error);
             }
-            ApiError::Busy { .. } => {
-                tracing::warn!(operation, outcome = "transient", status, micros, %error);
+            Outcome::Transient => {
+                tracing::warn!(operation, outcome = outcome.name(), status, micros, %error);
             }
-            ApiError::Fault { .. } => {
-                tracing::error!(operation, outcome = "fault", status, micros, %error);
+            Outcome::Failed | Outcome::Fault => {
+                tracing::error!(operation, outcome = outcome.name(), status, micros, %error);
             }
         }
         (error.status(), Json(ErrorOut::from(&error))).into_response()

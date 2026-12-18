@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
+use sync_core::clock::EpochMs;
+use sync_memory::clock::MemoryClock;
 
 use crate::support::{Platform, Push, Served, sailing, wait_for_listings, with_database};
 
@@ -10,7 +13,8 @@ use crate::support::{Platform, Push, Served, sailing, wait_for_listings, with_da
 async fn the_gallery_pages_public_roadmaps_by_forks_and_tells_a_signed_in_reader_what_he_forked() {
     with_database("rest_gallery", async |database_url| {
         let platform = Platform::serve(&BTreeMap::from([("s-ann", "A"), ("s-bob", "B")])).await;
-        let served = Served::serve(&Served::config_with_platform(database_url, platform.url())).await;
+        let clock = Arc::new(MemoryClock::new(EpochMs::new(1_800_000_000_000).unwrap()));
+        let served = Served::serve(&Served::config_with_platform(database_url, platform.url()), clock).await;
         let stamp = |counter: u32| format!("2000:{counter}:r_aaaaaaaaaaaa");
         let step = |id: &str, label: &str, counter: u32| {
             json!({"t": "node", "id": id, "born": stamp(counter), "life": ["alive", stamp(counter)],
@@ -56,32 +60,31 @@ async fn the_gallery_pages_public_roadmaps_by_forks_and_tells_a_signed_in_reader
         };
 
         let first_page = gallery("?limit=1", None).await;
-        let second_page = gallery("?limit=1&cursor=t_0000000000000002", None).await;
+        let second_page = gallery("?limit=1&cursor=1.1800000000000.t_0000000000000002", None).await;
+        let forged = gallery("?limit=1&cursor=t_0000000000000002", None).await;
         let bobs = gallery("", Some("s-bob")).await;
 
-        let updated: BTreeMap<String, i64> =
-            sqlx::query_as::<_, (String, i64)>("select tree, updated_at from roadmap.listings")
-                .fetch_all(&mut tool)
-                .await
-                .unwrap()
-                .into_iter()
-                .collect();
         served.stop().await.unwrap();
 
         let sailing = json!({"id": "t_0000000000000001", "title": "Learn to sail", "total": 3, "done": 1,
-            "updatedAt": updated["t_0000000000000001"], "dominantKind": "sky", "forks": 0, "mine": false, "forked": false});
+            "updatedAt": 1_800_000_000_000_u64, "dominantKind": "sky", "forks": 0, "mine": false, "forked": false});
         let cooking = |forked: bool| {
             json!({"id": "t_0000000000000002", "title": "Learn to cook", "total": 3, "done": 0,
-                "updatedAt": updated["t_0000000000000002"], "dominantKind": "terracotta", "forks": 1, "mine": false,
+                "updatedAt": 1_800_000_000_000_u64, "dominantKind": "terracotta", "forks": 1, "mine": false,
                 "forked": forked})
         };
         assert_eq!(forked, 201);
         assert_eq!(
             first_page,
-            json!({"entries": [cooking(false)], "count": 2, "nextCursor": "t_0000000000000002"})
+            json!({"entries": [cooking(false)], "count": 2, "nextCursor": "1.1800000000000.t_0000000000000002"})
         );
         assert_eq!(second_page, json!({"entries": [sailing.clone()], "count": 2}));
         assert_eq!(bobs, json!({"entries": [cooking(true), sailing], "count": 2}));
+        assert_eq!(
+            forged,
+            json!({"code": "bad-cursor",
+                "error": "cursor must be a gallery page's nextCursor, sent back as it came; got t_0000000000000002"})
+        );
     })
     .await;
 }

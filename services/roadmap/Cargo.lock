@@ -311,6 +311,7 @@ dependencies = [
  "domain",
  "futures-util",
  "mcp",
+ "rest",
  "serde_json",
  "sqlx",
  "storage",
@@ -1738,6 +1739,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rest"
+version = "0.0.0"
+dependencies = [
+ "domain",
+ "serde",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2064,6 +2073,7 @@ dependencies = [
  "getrandom 0.3.4",
  "mcp",
  "reqwest",
+ "rest",
  "sentry",
  "serde",
  "serde_json",

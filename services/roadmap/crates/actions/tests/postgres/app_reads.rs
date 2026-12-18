@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use actions::errors::{GalleryFailure, ReadFailure};
+use actions::errors::ReadFailure;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
@@ -8,11 +8,11 @@ use binding::binding::RoadmapBinding;
 use binding::codec::RecordCodec;
 use domain::account::Counts;
 use domain::deeds::{ActivityRow, Deed, Deeds};
-use domain::gallery::{Cover, Fork, GalleryAsk, Listing, Ranking};
+use domain::gallery::{Cover, Fork, Gallery, GalleryAsk, Listing, Ranking};
 use domain::ids::{AccountId, StepId, TreeId, TreeSeq};
-use domain::plans::planned::Reader;
 use domain::reads::activity::ActivityAsk;
 use domain::reads::progress::ShownProgress;
+use domain::reads::reader::Reader;
 use domain::records::{Hue, Visibility};
 use domain::time::EpochMillis;
 use sqlx::PgPool;
@@ -305,7 +305,8 @@ async fn the_gallery_walks_by_cursor_in_rank_order_naming_sources_and_what_the_a
  {
     with_postgres("app_gallery", async |stores, tables, _| {
         let (store, codec) = seeded(stores).await;
-        let gallery = ReadGallery::new(Arc::clone(&store), codec, PgListings::new(), PgForks::new());
+        let gallery =
+            ReadGallery::new(Arc::clone(&store), codec, PgListings::new(), PgForks::new());
 
         let private = Listing::new(
             TreeId::derived(0xfff),
@@ -325,7 +326,11 @@ async fn the_gallery_walks_by_cursor_in_rank_order_naming_sources_and_what_the_a
             ],
         )
         .await;
-        let fork = Fork::new(TreeId::derived(0xb1), TreeId::derived(1), AccountId::new("B"));
+        let fork = Fork::new(
+            TreeId::derived(0xb1),
+            TreeId::derived(1),
+            AccountId::new("B"),
+        );
         let mut connection = tables.acquire().await.unwrap();
         PgForks::new().put(&mut connection, &[&fork]).await.unwrap();
         drop(connection);
@@ -337,7 +342,8 @@ async fn the_gallery_walks_by_cursor_in_rank_order_naming_sources_and_what_the_a
         loop {
             stores.relay().take();
             let page = gallery.run(&bob, one(cursor.as_deref())).await.unwrap();
-            let statements = stores.relay().take_once_idle(store.pool()).await.unwrap().statements();
+            let statements =
+                stores.relay().take_once_idle(store.pool()).await.unwrap().statements();
             for entry in page.entries() {
                 walked.push((
                     entry.listing().tree().text(),
@@ -353,11 +359,8 @@ async fn the_gallery_walks_by_cursor_in_rank_order_naming_sources_and_what_the_a
             };
             cursor = Some(next.text());
         }
-        let anonymous = gallery.run(&Reader::Anonymous, GalleryAsk::new(None, None).unwrap()).await.unwrap();
-        let unknown = gallery.run(&bob, one(Some("t_0000000000000fff"))).await.map(|_| ()).map_err(|failure| {
-            let asked = matches!(failure, GalleryFailure::Asked(_));
-            (asked, failure.to_string())
-        });
+        let anonymous =
+            gallery.run(&Reader::Anonymous, GalleryAsk::new(None, None).unwrap()).await.unwrap();
 
         let anonymously: Vec<(String, bool, bool)> = anonymous
             .entries()
@@ -368,8 +371,15 @@ async fn the_gallery_walks_by_cursor_in_rank_order_naming_sources_and_what_the_a
             walked,
             [
                 ("t_00000000000000b2".to_owned(), true, false, None, 3, 8),
-                ("t_0000000000000001".to_owned(), false, true, None, 3, 6),
-                ("t_00000000000000b1".to_owned(), true, false, Some("Learn to sail".to_owned()), 3, 9),
+                ("t_0000000000000001".to_owned(), false, true, None, 3, 5),
+                (
+                    "t_00000000000000b1".to_owned(),
+                    true,
+                    false,
+                    Some("Learn to sail".to_owned()),
+                    3,
+                    8
+                ),
             ]
         );
         assert_eq!(
@@ -381,10 +391,118 @@ async fn the_gallery_walks_by_cursor_in_rank_order_naming_sources_and_what_the_a
             ]
         );
         assert_eq!(anonymous.next_cursor(), None);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_signed_in_stranger_is_shown_a_public_roadmap_as_anyone_is() {
+    with_postgres("app_stranger", async |stores, _, _| {
+        let (store, codec) = seeded(stores).await;
+        let progress = ReadProgress::new(Arc::clone(&store), codec);
+        let bob = Reader::Account(AccountId::new("B"));
+
+        let strangers = progress.run(&bob, TreeId::derived(1)).await.unwrap();
+        let anyones = progress.run(&Reader::Anonymous, TreeId::derived(1)).await.unwrap();
+
         assert_eq!(
-            unknown,
-            Err((true, "unknown cursor: t_0000000000000fff — it names no tree in this gallery; ask again without a cursor to walk it from the start".to_owned()))
+            shown_marks(&strangers),
+            [
+                (
+                    "a",
+                    "complete",
+                    "1000:0:r_aaaaaaaaaaaa".to_owned(),
+                    Some(100)
+                ),
+                ("b", "complete", "0:0:".to_owned(), Some(100)),
+            ]
         );
+        assert_eq!(shown_marks(&strangers), shown_marks(&anyones));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn activity_after_since_holds_only_the_rows_after_it() {
+    with_postgres("app_since", async |stores, tables, _| {
+        let (store, codec) = seeded(stores).await;
+        let activity = ReadActivity::new(Arc::clone(&store), codec, PgActivity::new());
+
+        let rows: Vec<ActivityRow> = (1..=4)
+            .map(|seq| {
+                let added = Deed::StepAdded {
+                    step: StepId::new("a").unwrap(),
+                    label: "Big task".to_owned(),
+                };
+                ActivityRow::new(
+                    TreeId::derived(1),
+                    TreeSeq::new(seq),
+                    None,
+                    AccountId::new("A"),
+                    Deeds::new(vec![added]),
+                    EpochMillis::new(seq * 1000),
+                )
+            })
+            .collect();
+        let mut connection = tables.acquire().await.unwrap();
+        PgActivity::new().put(&mut connection, &rows.iter().collect::<Vec<_>>()).await.unwrap();
+        drop(connection);
+
+        let after_third = ActivityAsk::new(Some("3"), None).unwrap();
+        let events =
+            activity.run(&Reader::Anonymous, TreeId::derived(1), after_third).await.unwrap();
+
+        let seqs: Vec<u64> = events.iter().map(|event| event.seq().value()).collect();
+        assert_eq!(seqs, [4]);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_cursor_walks_on_past_its_rank_when_its_listing_moves_up_or_turns_private() {
+    with_postgres("app_cursor", async |stores, tables, _| {
+        let (store, codec) = seeded(stores).await;
+        let gallery =
+            ReadGallery::new(Arc::clone(&store), codec, PgListings::new(), PgForks::new());
+        put_listings(
+            tables,
+            &[
+                listing(0xa, "A", "Big plan", 1, None),
+                listing(0xc, "A", "Middle plan", 0, None),
+                listing(0xd, "A", "Small plan", 0, None),
+            ],
+        )
+        .await;
+
+        let two = |cursor: Option<&str>| GalleryAsk::new(Some("2"), cursor).unwrap();
+        let ids = |page: &Gallery| -> Vec<String> {
+            page.entries().iter().map(|entry| entry.listing().tree().text()).collect()
+        };
+
+        let first = gallery.run(&Reader::Anonymous, two(None)).await.unwrap();
+        let cursor = first.next_cursor().unwrap().text();
+
+        put_listings(tables, &[listing(0xc, "A", "Middle plan", 2, None)]).await;
+        let moved_up = gallery.run(&Reader::Anonymous, two(Some(&cursor))).await.unwrap();
+
+        let unlisted = Listing::new(
+            TreeId::derived(0xc),
+            AccountId::new("A"),
+            Cover::new("Middle plan".to_owned(), Counts::new(1, 3), Some(Hue::Sky)),
+            Ranking::new(2, EpochMillis::new(5000)),
+            None,
+            Visibility::Private,
+        );
+        put_listings(tables, &[unlisted]).await;
+        let turned_private = gallery.run(&Reader::Anonymous, two(Some(&cursor))).await.unwrap();
+
+        assert_eq!(ids(&first), ["t_000000000000000a", "t_000000000000000c"]);
+        assert_eq!(cursor, "0.5000.t_000000000000000c");
+        assert_eq!(ids(&moved_up), ["t_000000000000000d"]);
+        assert_eq!(ids(&turned_private), ["t_000000000000000d"]);
     })
     .await;
 }

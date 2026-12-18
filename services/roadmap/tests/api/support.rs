@@ -12,11 +12,13 @@ use axum::routing::{post, put};
 use futures_util::{FutureExt, StreamExt};
 use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
+use server::clock::WallClock;
 use server::config::{Config, Variables};
 use server::errors::RunError;
 use server::service::Service;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
+use sync_server::ports::clock::Clock;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::WebSocketStream;
@@ -105,10 +107,16 @@ impl Served {
 
     // The deployment the tests serve, its credentials resolved by the platform at `platform_url`.
     pub fn config_with_platform(database_url: &str, platform_url: &str) -> Config {
+        Self::config_on_engine(database_url, platform_url, "8")
+    }
+
+    // The deployment the tests serve, its credentials resolved at `platform_url` and its engine on `connections` workers.
+    pub fn config_on_engine(database_url: &str, platform_url: &str, connections: &str) -> Config {
         let variables = [
             ("ROADMAP_DATABASE_URL", database_url),
             ("ROADMAP_PUBLIC_ADDRESS", "127.0.0.1:0"),
             ("ROADMAP_INTERNAL_ADDRESS", "127.0.0.1:0"),
+            ("ROADMAP_ENGINE_CONNECTIONS", connections),
             ("WINDMILL_APP_URL", "https://windmill.works"),
             ("WINDMILL_API_URL", "https://api.windmill.works"),
             ("WINDMILL_ALLOWED_ORIGINS", "http://localhost:5173"),
@@ -122,11 +130,12 @@ impl Served {
     }
 
     pub async fn new(database_url: &str) -> Self {
-        Self::serve(&Self::config(database_url)).await
+        Self::serve(&Self::config(database_url), Arc::new(WallClock)).await
     }
 
-    pub async fn serve(config: &Config) -> Self {
-        let service = Service::start(config).await.unwrap();
+    // The service on the clock given: the wall's, or one the test sets so what the service stamps is known ahead.
+    pub async fn serve(config: &Config, clock: Arc<dyn Clock>) -> Self {
+        let service = Service::start(config, clock).await.unwrap();
         let public = service.public_address().unwrap();
         let internal = service.internal_address().unwrap();
         let stop = CancellationToken::new();

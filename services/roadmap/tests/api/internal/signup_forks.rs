@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::http::StatusCode;
 use axum::routing::{post, put};
 use serde_json::{Value, json};
+use server::clock::WallClock;
 use sqlx::{Connection, PgConnection};
 use tokio::net::TcpListener;
 
@@ -29,7 +32,7 @@ async fn a_signup_fork_is_described_by_its_title_and_steps_and_planted_once_howe
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let platform_url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, platform).await });
-        let served = Served::serve(&Served::config_with_platform(database_url, &platform_url)).await;
+        let served = Served::serve(&Served::config_with_platform(database_url, &platform_url), Arc::new(WallClock)).await;
         let client = reqwest::Client::new();
 
         let stamp = |counter: u32| format!("1000:{counter}:r_aaaaaaaaaaaa");

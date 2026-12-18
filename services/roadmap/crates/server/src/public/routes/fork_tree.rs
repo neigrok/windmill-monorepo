@@ -5,16 +5,17 @@ use actions::calls::ServerCalls;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
+use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use domain::ids::{Entropy, RequestId, TreeId};
-use domain::plans::fork::{ForkRequest, Forked};
-use domain::plans::planned::{Grant, Reader};
+use domain::ids::{RequestId, TreeId};
+use domain::plans::fork::ForkRequest;
+use domain::plans::planned::Grant;
+use domain::reads::reader::Reader;
 use domain::values::TreeTitle;
-use serde::{Deserialize, Serialize};
-use sync_server::ports::clock::Entropy as _;
+use rest::fork_tree::ForkOut;
+use serde::Deserialize;
 
-use crate::clock::OsEntropy;
 use crate::errors::{ApiError, SentError};
 use crate::public::routes::{AppRoute, AppRoutes};
 
@@ -29,14 +30,15 @@ pub struct ForkTreeIn {
 
 impl ForkTreeIn {
     pub const IDEMPOTENCY_KEY: &str = "idempotency-key";
+    pub const JSON: &str = "application/json";
 
-    // An empty body asks the fork with nothing but the header's key.
-    pub fn new(body: &[u8]) -> Result<ForkTreeIn, SentError> {
-        if body.is_empty() {
-            return Ok(ForkTreeIn {
-                request_id: None,
-                id: None,
-                title: None,
+    // A JSON object, sent as JSON as both apps send it.
+    pub fn new(headers: &HeaderMap, body: &[u8]) -> Result<ForkTreeIn, SentError> {
+        let sent = headers.get(CONTENT_TYPE).map(|value| String::from_utf8_lossy(value.as_bytes()));
+        let media = sent.as_deref().and_then(|sent| sent.split(';').next()).map(str::trim);
+        if !media.is_some_and(|media| media.eq_ignore_ascii_case(ForkTreeIn::JSON)) {
+            return Err(SentError::ContentType {
+                sent: sent.map(|sent| sent.into_owned()),
             });
         }
 
@@ -81,27 +83,6 @@ impl ForkTreeIn {
     }
 }
 
-// The root's copy, under `data` as the web and the iPhone read it.
-#[derive(Serialize)]
-pub struct ForkOut {
-    data: ForkedOut,
-}
-
-#[derive(Serialize)]
-pub struct ForkedOut {
-    id: String,
-}
-
-impl From<Forked> for ForkOut {
-    fn from(forked: Forked) -> Self {
-        Self {
-            data: ForkedOut {
-                id: forked.tree().text(),
-            },
-        }
-    }
-}
-
 // `POST /v1/trees/{id}/fork`: the signed-in caller's copy of a readable root's branch, a resend answering the same copy.
 pub async fn fork_tree<C: ServerCalls>(
     State(routes): State<Arc<AppRoutes<C>>>,
@@ -116,22 +97,11 @@ pub async fn fork_tree<C: ServerCalls>(
             return Err(SentError::SignedOut.into());
         };
         let source = TreeId::new(&id).map_err(|_| SentError::Tree(id.clone()))?;
-        let sent = ForkTreeIn::new(&body)?;
+        let sent = ForkTreeIn::new(&headers, &body)?;
         let request = sent.request(&headers)?;
         let asked = sent.asked(source)?;
 
-        let mut entropy = [0; 16];
-        OsEntropy.fill(&mut entropy);
-        let forked = routes
-            .fork()
-            .run(
-                &caller,
-                &Grant::all(),
-                &request,
-                Entropy::new(entropy),
-                &asked,
-            )
-            .await?;
+        let forked = routes.fork().run(&caller, &Grant::all(), &request, &asked).await?;
 
         Ok((StatusCode::CREATED, Json(ForkOut::from(forked))).into_response())
     }
@@ -142,31 +112,75 @@ pub async fn fork_tree<C: ServerCalls>(
 
 #[cfg(test)]
 mod tests {
+    use actions::errors::{ForkFailure, StoredFailure};
     use axum::http::HeaderValue;
+    use serde_json::{Value, json};
 
     use super::*;
+    use crate::telemetry::CapturedLines;
+
+    #[test]
+    fn a_stored_failure_is_answered_as_failed_for_good_and_reported() {
+        let captured = CapturedLines::new();
+        let _installed = captured.install();
+        let request = RequestId::new("fork-1").unwrap();
+        let stored = ForkFailure::Stored(StoredFailure::new(request, Some("forbidden")));
+
+        let answer = AppRoute::ForkTree.answer(Instant::now(), Err(ApiError::from(stored)));
+
+        let mut logged: Value = serde_json::from_str(captured.lines().trim()).unwrap();
+        let logged = logged.as_object_mut().unwrap();
+        logged.remove("timestamp");
+        logged.remove("micros");
+        assert_eq!(answer.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            Value::Object(logged.clone()),
+            json!({
+                "level": "ERROR",
+                "operation": "roadmap.rest.fork_tree",
+                "outcome": "failed",
+                "status": 409,
+                "error": "the fork's request fork-1 holds a refusal no fork makes, `forbidden`: the fork failed for good",
+            })
+        );
+    }
 
     #[test]
     fn a_fork_names_its_request_by_the_body_or_the_idempotency_key_and_refuses_two_that_differ() {
-        let keyed = |key: &str| {
+        let unkeyed = || {
             let mut headers = HeaderMap::new();
+            headers.insert(
+                CONTENT_TYPE,
+                HeaderValue::from_static("application/json; charset=utf-8"),
+            );
+            headers
+        };
+        let keyed = |key: &str| {
+            let mut headers = unkeyed();
             headers.insert(
                 ForkTreeIn::IDEMPOTENCY_KEY,
                 HeaderValue::from_str(key).unwrap(),
             );
             headers
         };
-        let unkeyed = HeaderMap::new();
         let asked = |body: &str, headers: &HeaderMap| {
-            let sent = ForkTreeIn::new(body.as_bytes()).unwrap();
+            let sent = ForkTreeIn::new(headers, body.as_bytes()).unwrap();
             match sent.request(headers) {
                 Ok(request) => request.as_str().to_owned(),
                 Err(refused) => refused.to_string(),
             }
         };
+        let unkeyed = unkeyed();
+        let untyped = ForkTreeIn::new(&HeaderMap::new(), br#"{"requestId": "fork-1"}"#).err();
+        let mut form = HeaderMap::new();
+        form.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+        let formed = ForkTreeIn::new(&form, b"requestId=fork-1").err();
 
         let answers = [
-            asked("", &keyed("fork-1")),
+            asked("{}", &keyed("fork-1")),
             asked(r#"{"requestId": "fork-1"}"#, &unkeyed),
             asked(r#"{"requestId": "fork-1"}"#, &keyed("fork-1")),
             asked(r#"{"requestId": "", "id": ""}"#, &keyed("fork-1")),
@@ -183,6 +197,16 @@ mod tests {
                 "fork-1",
                 "the body's requestId fork-1 and the Idempotency-Key fork-2 name two requests: send one, or the same id in both",
                 "send a requestId in the body or an Idempotency-Key header: a fork is made once for each request id",
+            ]
+        );
+        assert_eq!(
+            [untyped.map(|refused| refused.to_string()), formed.map(|refused| refused.to_string())],
+            [
+                Some("a fork is sent as JSON, with Content-Type: application/json; got no Content-Type".to_owned()),
+                Some(
+                    "a fork is sent as JSON, with Content-Type: application/json; got application/x-www-form-urlencoded"
+                        .to_owned()
+                ),
             ]
         );
     }

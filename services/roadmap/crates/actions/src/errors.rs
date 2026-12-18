@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use binding::errors::{CallRefusal, StoredAccountError};
-use domain::errors::{AskError, ForkError, RefreshError};
+use domain::errors::{ForkError, RefreshError};
 use domain::ids::{AccountId, RequestId, TreeId};
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 
@@ -97,10 +97,9 @@ impl From<StoredAccountError> for ReadFailure {
     }
 }
 
-// Why a gallery page has no answer: its query asks for nothing it can answer, or the store failed.
+// Why a gallery page has no answer: the store failed, or held what no listing's source decodes from.
 #[derive(Debug)]
 pub enum GalleryFailure {
-    Asked(AskError),
     Store(StoreFault),
     Account(StoredAccountError),
 }
@@ -108,7 +107,6 @@ pub enum GalleryFailure {
 impl fmt::Display for GalleryFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            GalleryFailure::Asked(error) => write!(formatter, "{error}"),
             GalleryFailure::Store(fault) => write!(formatter, "{fault}"),
             GalleryFailure::Account(error) => write!(formatter, "{error}"),
         }
@@ -129,11 +127,12 @@ impl From<StoredAccountError> for GalleryFailure {
     }
 }
 
-// Why a server-origin call has no answer: an admit failed, the engine's threads were full, or the caller is no account.
+// Why a server-origin call has no answer: an admit failed, no turn was free for it, or the caller is no account.
 #[derive(Debug)]
 pub enum CallFailure {
     Call(CallError),
     Unserved(EngineRefusal),
+    Exchanges { most: usize },
     Caller(AccountId),
 }
 
@@ -144,6 +143,10 @@ impl fmt::Display for CallFailure {
             CallFailure::Unserved(refusal) => {
                 write!(formatter, "the engine took no call: {refusal}")
             }
+            CallFailure::Exchanges { most } => write!(
+                formatter,
+                "the caller has {most} exchanges under way already, as many as one account may: retry once one ends"
+            ),
             CallFailure::Caller(caller) => {
                 write!(
                     formatter,
@@ -157,9 +160,10 @@ impl fmt::Display for CallFailure {
 
 impl Error for CallFailure {}
 
-// Why a fork answered no copy: refused, before anything was written or by its stored answer, or failed.
+// Why a fork answered no copy: crowded out, refused before anything was written or by its stored answer, or failed.
 #[derive(Debug)]
 pub enum ForkFailure {
+    Crowded { most: usize },
     Refused(CallRefusal<ForkError>),
     Stored(StoredFailure),
     Call(CallFailure),
@@ -170,6 +174,10 @@ pub enum ForkFailure {
 impl fmt::Display for ForkFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            ForkFailure::Crowded { most } => write!(
+                formatter,
+                "{most} forks are running already, as many as the engine runs at once: retry shortly"
+            ),
             ForkFailure::Refused(refusal) => write!(formatter, "{refusal}"),
             ForkFailure::Stored(failure) => write!(formatter, "{failure}"),
             ForkFailure::Call(failure) => write!(formatter, "{failure}"),

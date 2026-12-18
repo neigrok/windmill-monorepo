@@ -107,6 +107,7 @@ services/roadmap/
     actions/    one file per operation the doors call, over the engine and the domain's ports
     storage/    the `roadmap` schema: activity, forks and listings, implementing the domain's ports
     mcp/        the MCP protocol, tool catalog, arguments, error sentences, read shapes, quickstart
+    rest/       the REST routes' answers as the apps parse them, which the server ships and the copy compares
     server/     the composition root: config, HTTP routes, pages, internal doors, credentials, telemetry
   migrations/   the `roadmap` schema (the `sync` schema is the library's own)
   tools/copy/   the one-off copy from the C++ database (§9)
@@ -121,8 +122,9 @@ services/roadmap/
 | `storage` | `domain`, `binding`, `sync_server`, `sync_postgres` |
 | `actions` | `domain`, `binding`, `sync_server` |
 | `mcp` | `domain`, `actions` |
+| `rest` | `domain` |
 | `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `sync_core`, `sync_server`, `sync_postgres` |
+| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `rest`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
 `ActivityRepository`, `ForkRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
@@ -569,15 +571,35 @@ anonymous and reads what is open to readers.
 
 | Route | Caller today | Notes |
 |---|---|---|
-| `POST /v1/trees/{id}/fork` | web, iPhone | the fork plan through a server-origin call; `Idempotency-Key` or `requestId`, one of them required and the two the same where both are sent; answers `201 {"data": {"id"}}`, the copy's id being all either app reads of C++'s `TreeData` |
+| `POST /v1/trees/{id}/fork` | web, iPhone | the fork plan through a server-origin call, sent as `Content-Type: application/json` (`415` `bad-content-type` otherwise; both apps send it); `Idempotency-Key` or `requestId`, one of them required and the two the same where both are sent, the copy's `id` and `title` bound to it (another under the same request is `409` `request-conflict`); answers `201 {"data": {"id"}}`, the copy's id being all either app reads of C++'s `TreeData` |
 | `GET /v1/trees/{id}/progress` | web, iPhone | owner's marks or what readers see, with subtree counts |
 | `GET /v1/trees/{id}/activity?since&limit` | web | one range read of `roadmap.activity`, `limit ≤ 500` |
-| `GET /v1/gallery?limit&cursor` | web | one page of `roadmap.listings` in `Listing::rank` order, `limit ≤ 60`, with the count and the sources' titles; `forkedSources` from `roadmap.forks` for a signed-in caller |
+| `GET /v1/gallery?limit&cursor` | web | one page of `roadmap.listings` in `Listing::rank` order, `limit ≤ 60`, with the count and the sources' titles; `forkedSources` from `roadmap.forks` for a signed-in caller; `nextCursor` is the last entry's rank, `<forks>.<updatedAt>.<id>`, opaque to the web, and the next page seeks `listings_gallery` past it: a listing that moved or turned private since never serves twice nor stops the walk, and a cursor that is no such rank is `400` `bad-cursor`; the count reads `listings_public` alone |
 
 Every route takes the credentials the apps send today, the web's cookie and the iPhone's bearer,
 resolved as §8.2 says. A lone credential that names no one reads as anonymous, as C++ reads a lapsed session; the
-fork then answers `401`. Every refusal answers `{"error": "<a sentence>", "code": "…"}`, a fork's `not-a-root` with
-the root and the `parent` it hangs from, and a limit outside its range is refused (`bad-limit`), never clamped.
+fork then answers `401`, and credentials that are malformed (two bearers, two `wm_session` cookies, a scheme that is
+no bearer) answer `401` saying so. Every refusal answers `{"error": "<a sentence>", "code": "…"}`, a fork's
+`not-a-root` with the root and the `parent` it hangs from, and a limit outside its range is refused (`bad-limit`),
+never clamped.
+
+The fork answers each failure as the sign-up plant does (§8.5), by one classification of `ForkFailure`
+(`server::errors::ForkCode`): `404` `no-source`, the `409`s, `503` `busy`, `500` `internal`. A stored answer that
+is no fork outcome is `409` `fork-failed`, logged at error level as `failed`; a missing grant is impossible on a
+route that holds every grant, so it is `500` `internal`.
+
+- **Turns.** A fork is the longest engine call there is: a large one runs many admits back to back on one turn of
+  the engine's threads. Two rules bound it, both shared with the sign-up plant:
+  - At most `max(1, workers / 4)` forks run at once (`ForkCeiling`), the REST forks and the plants together. A fork
+    past the ceiling answers `503` `busy` before it takes a turn; both apps handle it.
+  - Every engine call takes a turn of its caller's share of the engine's threads, the share the sync doors give the
+    account (`sync_http::Allowance`, `max(1, workers / 2)` turns and 16 exchanges), so one account holds at most half
+    the turns across sync and REST together. MCP reads take no engine turn. An account past its 16 exchanges answers
+    `503` `busy`.
+  - The internal account doors (put, erase) take a turn of the threads but no account's share: the platform calls
+    them once per account event, never in a stream.
+  - A call still holds its turn from its first admit to its last; giving it back between admits is a library change
+    still to come.
 
 ### §8.4 Pages
 
@@ -801,15 +823,16 @@ service's.
   - `409` `fork-failed`: the plant stored an answer that is no plant outcome, such as a later admit the rules
     refuse, whose root's meta never lands, so no copy stands. A bug of ours, reported once as an error naming the
     request and the code it stored, never its values; final, since a stored answer never changes.
-  - `403` `not-granted` is one of the internal doors' codes, but the plant never answers it: it always holds the
-    write grant.
+  - A missing grant is impossible, since the plant always holds the write grant: it is `500` `internal`, reported.
+  - The plant answers each failure by the classification the REST fork answers it by (`ForkCode`, §8.3), and draws on
+    the same fork ceiling and the new account's share of the engine's turns; past the ceiling it answers `503` `busy`.
   - `503` `busy`: the engine took no more work; the source moved under each of `ForkTree::ATTEMPTS` reads; or
     the same plant is still running, one the platform's deadline cut short among them. A later admit that fails
     leaves its request running until the request's lease passes, 60 s (`REQUEST_LEASE_MS`, engine.md §6.3), as
     does a plant whose service stopped under it. Until then the same plant sent again answers `503` `busy`; once
     the lease passes, it goes on from what landed or ends `source-moved`.
   - `400` `invalid` for a body that is no such object, a source that is no tree id, or an account id the engine
-    takes none of.
+    takes none of. An account id the door took that the engine then refuses is `500` `internal`, reported.
   - `409` `too-large` should never be answered, since no admit outgrows `PUSH_MAX_BYTES`; it is typed all the
     same. `500` `internal` stays owed only for a failure that stores nothing, reported: a store fault, or a call
     the engine left unrecorded.

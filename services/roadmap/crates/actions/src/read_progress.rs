@@ -4,9 +4,9 @@ use binding::codec::RecordCodec;
 use binding::stored_neighbourhood::StoredNeighbourhood;
 use binding::stored_tree::StoredTree;
 use domain::ids::TreeId;
-use domain::plans::planned::Reader;
 use domain::reads::neighbourhood::Reach;
 use domain::reads::progress::ShownProgress;
+use domain::reads::reader::Reader;
 use sync_server::ports::store::Store;
 
 use crate::errors::ReadFailure;

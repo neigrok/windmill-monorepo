@@ -3,7 +3,7 @@ use std::future::Future;
 use crate::batch::{Batch, VersionedBatch};
 use crate::deeds::ActivityRow;
 use crate::errors::BatchError;
-use crate::gallery::{Fork, Listing};
+use crate::gallery::{Fork, Listing, RankCursor};
 use crate::ids::{AccountId, GestureId, TreeId, TreeSeq};
 use crate::refresh::ListingRefresh;
 use crate::time::EpochMillis;
@@ -62,18 +62,11 @@ pub trait ListingRepository<H>: Send + Sync {
         handle: &mut H,
     ) -> impl Future<Output = Result<usize, Self::Fault>> + Send;
 
-    // The tree's listing while it is public.
-    fn find_public(
-        &self,
-        handle: &mut H,
-        tree: TreeId,
-    ) -> impl Future<Output = Result<Option<Listing>, Self::Fault>> + Send;
-
-    // Up to `limit` public listings in `Listing::rank` order, the first of them ranked after `after`.
+    // Up to `limit` public listings in `Listing::rank` order, past the cursor's rank where one is given.
     fn find_public_after(
         &self,
         handle: &mut H,
-        after: Option<&Listing>,
+        after: Option<RankCursor>,
         limit: usize,
     ) -> impl Future<Output = Result<Vec<Listing>, Self::Fault>> + Send;
 }

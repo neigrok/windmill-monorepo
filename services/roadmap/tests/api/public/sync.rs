@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use axum::Json;
 use axum::routing::post;
 use serde_json::{Value, json};
+use server::clock::WallClock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -40,7 +42,7 @@ async fn every_credentials_vector_is_served_by_the_mounted_hello_unless_its_head
         let platform_url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, platform).await });
 
-        let served = Served::serve(&Served::config_with_platform(database_url, &platform_url)).await;
+        let served = Served::serve(&Served::config_with_platform(database_url, &platform_url), Arc::new(WallClock)).await;
         let hello = served.public_url("/roadmap/v1/sync/hello");
         let address = hello.trim_start_matches("http://").split('/').next().unwrap().to_owned();
 
@@ -112,8 +114,11 @@ async fn every_credentials_vector_is_served_by_the_mounted_hello_unless_its_head
 async fn a_roadmap_and_its_step_pushed_through_the_mounted_doors_are_pulled_back() {
     with_database("round_trip", async |database_url| {
         let platform = Platform::serve(&BTreeMap::from([("s-john", "A")])).await;
-        let served =
-            Served::serve(&Served::config_with_platform(database_url, platform.url())).await;
+        let served = Served::serve(
+            &Served::config_with_platform(database_url, platform.url()),
+            Arc::new(WallClock),
+        )
+        .await;
         let client = reqwest::Client::new();
 
         let results = served

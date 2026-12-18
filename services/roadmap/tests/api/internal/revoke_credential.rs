@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use futures_util::SinkExt;
 use reqwest::Method;
 use serde_json::{Value, json};
+use server::clock::WallClock;
 use sqlx::{Connection, PgConnection};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -17,7 +19,7 @@ async fn a_revoked_session_has_its_socket_closed_before_the_answer_and_resolves_
             BTreeMap::from([("john-phone", "u-john-doe"), ("john-tablet", "u-john-doe")]);
         let platform = Platform::serve(&sessions).await;
         let served =
-            Served::serve(&Served::config_with_platform(database_url, platform.url())).await;
+            Served::serve(&Served::config_with_platform(database_url, platform.url()), Arc::new(WallClock)).await;
         let mut tool = PgConnection::connect(database_url).await.unwrap();
         let tablet = |replica, tree| Push {
             token: "john-tablet",

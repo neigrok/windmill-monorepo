@@ -414,37 +414,12 @@ impl InternalError {
             Self::AccountId(_)
             | Self::Source(_)
             | Self::Body(_)
-            | Self::Put(PutAccountFailure::Name(_))
-            | Self::Fork(ForkFailure::Call(CallFailure::Caller(_))) => InternalCode::Invalid,
+            | Self::Put(PutAccountFailure::Name(_)) => InternalCode::Invalid,
             Self::Put(PutAccountFailure::Erased) => InternalCode::Erased,
-            Self::NoSource(_)
-            | Self::Describe(ReadFailure::NoSuchTree(_))
-            | Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::NoSuchTree {
-                ..
-            }))) => InternalCode::NoSource,
-            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::NotGranted))) => {
-                InternalCode::NotGranted
+            Self::NoSource(_) | Self::Describe(ReadFailure::NoSuchTree(_)) => {
+                InternalCode::NoSource
             }
-            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::NotARoot { .. }))) => {
-                InternalCode::NotARoot
-            }
-            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::TreeIdTaken {
-                ..
-            }))) => InternalCode::IdTaken,
-            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::OverCapacity {
-                ..
-            }))) => InternalCode::Cap,
-            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::SourceMoved {
-                ..
-            }))) => InternalCode::SourceMoved,
-            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::CopyGone { .. }))) => {
-                InternalCode::CopyGone
-            }
-            Self::Fork(ForkFailure::Stored(_)) => InternalCode::ForkFailed,
-            Self::Fork(ForkFailure::Refused(CallRefusal::RequestConflict)) => {
-                InternalCode::RequestConflict
-            }
-            Self::Fork(ForkFailure::Refused(CallRefusal::TooLarge)) => InternalCode::TooLarge,
+            Self::Fork(failure) => InternalCode::Fork(ForkCode::new(failure)),
             Self::Put(
                 PutAccountFailure::Threads(_) | PutAccountFailure::Store(StoreFault::Transient(_)),
             )
@@ -454,34 +429,12 @@ impl InternalError {
             | Self::Describe(
                 ReadFailure::Store(StoreFault::Transient(_))
                 | ReadFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))),
-            )
-            | Self::Fork(
-                ForkFailure::Refused(CallRefusal::RequestRunning)
-                | ForkFailure::Call(
-                    CallFailure::Unserved(_)
-                    | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))),
-                )
-                | ForkFailure::Store(StoreFault::Transient(_))
-                | ForkFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))),
             ) => InternalCode::Busy,
             Self::Put(PutAccountFailure::Store(StoreFault::Fault(_)))
             | Self::Engine(EngineFailure::Store(StoreFault::Fault(_)))
             | Self::Describe(
                 ReadFailure::Store(StoreFault::Fault(_))
                 | ReadFailure::Account(
-                    StoredAccountError::Store(StoreFault::Fault(_))
-                    | StoredAccountError::Codec(_)
-                    | StoredAccountError::Roadmap(_)
-                    | StoredAccountError::Account(_)
-                    | StoredAccountError::Folders(_),
-                ),
-            )
-            | Self::Fork(
-                ForkFailure::Call(CallFailure::Call(
-                    CallError::Transient(StoreFault::Fault(_)) | CallError::Unrecorded { .. },
-                ))
-                | ForkFailure::Store(StoreFault::Fault(_))
-                | ForkFailure::Account(
                     StoredAccountError::Store(StoreFault::Fault(_))
                     | StoredAccountError::Codec(_)
                     | StoredAccountError::Roadmap(_)
@@ -551,9 +504,52 @@ impl From<ForkFailure> for InternalError {
 pub enum InternalCode {
     Unauthorized,
     Invalid,
-    NotGranted,
     NoSource,
     Erased,
+    Busy,
+    Internal,
+    Fork(ForkCode),
+}
+
+impl InternalCode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Unauthorized => "unauthorized",
+            Self::Invalid => "invalid",
+            Self::NoSource => "no-source",
+            Self::Erased => "erased",
+            Self::Busy => "busy",
+            Self::Internal => "internal",
+            Self::Fork(code) => code.name(),
+        }
+    }
+
+    pub fn status(self) -> StatusCode {
+        match self {
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Invalid => StatusCode::BAD_REQUEST,
+            Self::NoSource => StatusCode::NOT_FOUND,
+            Self::Erased => StatusCode::GONE,
+            Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Fork(code) => code.status(),
+        }
+    }
+
+    pub fn outcome(self) -> Outcome {
+        match self {
+            Self::Unauthorized | Self::Invalid | Self::NoSource | Self::Erased => Outcome::Refused,
+            Self::Busy => Outcome::Transient,
+            Self::Internal => Outcome::Fault,
+            Self::Fork(code) => code.outcome(),
+        }
+    }
+}
+
+// A fork's failure as both its doors answer it, the apps' REST route and the sign-up plant: one code, status and outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForkCode {
+    NoSource,
     NotARoot,
     IdTaken,
     Cap,
@@ -566,14 +562,52 @@ pub enum InternalCode {
     Internal,
 }
 
-impl InternalCode {
+impl ForkCode {
+    pub fn new(failure: &ForkFailure) -> ForkCode {
+        match failure {
+            ForkFailure::Refused(CallRefusal::Own(ForkError::NoSuchTree { .. })) => Self::NoSource,
+            ForkFailure::Refused(CallRefusal::Own(ForkError::NotARoot { .. })) => Self::NotARoot,
+            ForkFailure::Refused(CallRefusal::Own(ForkError::TreeIdTaken { .. })) => Self::IdTaken,
+            ForkFailure::Refused(CallRefusal::Own(ForkError::OverCapacity { .. })) => Self::Cap,
+            ForkFailure::Refused(CallRefusal::Own(ForkError::SourceMoved { .. })) => {
+                Self::SourceMoved
+            }
+            ForkFailure::Refused(CallRefusal::Own(ForkError::CopyGone { .. })) => Self::CopyGone,
+            ForkFailure::Refused(CallRefusal::RequestConflict) => Self::RequestConflict,
+            ForkFailure::Refused(CallRefusal::TooLarge) => Self::TooLarge,
+            ForkFailure::Stored(_) => Self::ForkFailed,
+            ForkFailure::Crowded { .. }
+            | ForkFailure::Refused(CallRefusal::RequestRunning)
+            | ForkFailure::Call(
+                CallFailure::Unserved(_)
+                | CallFailure::Exchanges { .. }
+                | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))),
+            )
+            | ForkFailure::Store(StoreFault::Transient(_))
+            | ForkFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))) => {
+                Self::Busy
+            }
+            ForkFailure::Refused(CallRefusal::Own(ForkError::NotGranted))
+            | ForkFailure::Call(
+                CallFailure::Caller(_)
+                | CallFailure::Call(
+                    CallError::Transient(StoreFault::Fault(_)) | CallError::Unrecorded { .. },
+                ),
+            )
+            | ForkFailure::Store(StoreFault::Fault(_))
+            | ForkFailure::Account(
+                StoredAccountError::Store(StoreFault::Fault(_))
+                | StoredAccountError::Codec(_)
+                | StoredAccountError::Roadmap(_)
+                | StoredAccountError::Account(_)
+                | StoredAccountError::Folders(_),
+            ) => Self::Internal,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
-            Self::Unauthorized => "unauthorized",
-            Self::Invalid => "invalid",
-            Self::NotGranted => "not-granted",
             Self::NoSource => "no-source",
-            Self::Erased => "erased",
             Self::NotARoot => "not-a-root",
             Self::IdTaken => "id-taken",
             Self::Cap => "cap",
@@ -589,11 +623,7 @@ impl InternalCode {
 
     pub fn status(self) -> StatusCode {
         match self {
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Invalid => StatusCode::BAD_REQUEST,
-            Self::NotGranted => StatusCode::FORBIDDEN,
             Self::NoSource => StatusCode::NOT_FOUND,
-            Self::Erased => StatusCode::GONE,
             Self::NotARoot
             | Self::IdTaken
             | Self::Cap
@@ -607,37 +637,33 @@ impl InternalCode {
         }
     }
 
-    pub fn outcome(self) -> InternalOutcome {
+    pub fn outcome(self) -> Outcome {
         match self {
-            Self::Unauthorized
-            | Self::Invalid
-            | Self::NotGranted
-            | Self::NoSource
-            | Self::Erased
+            Self::NoSource
             | Self::NotARoot
             | Self::IdTaken
             | Self::Cap
             | Self::SourceMoved
             | Self::CopyGone
             | Self::RequestConflict
-            | Self::TooLarge => InternalOutcome::Refused,
-            Self::ForkFailed => InternalOutcome::Failed,
-            Self::Busy => InternalOutcome::Transient,
-            Self::Internal => InternalOutcome::Fault,
+            | Self::TooLarge => Outcome::Refused,
+            Self::ForkFailed => Outcome::Failed,
+            Self::Busy => Outcome::Transient,
+            Self::Internal => Outcome::Fault,
         }
     }
 }
 
-// How an internal door's failure is told: the platform's to mend, ours for good, a moment's to pass, or ours to report.
+// How a door's failure is told: the sender's to mend, ours for good, a moment's to pass, or ours to report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InternalOutcome {
+pub enum Outcome {
     Refused,
     Failed,
     Transient,
     Fault,
 }
 
-impl InternalOutcome {
+impl Outcome {
     pub fn name(self) -> &'static str {
         match self {
             Self::Refused => "refused",
@@ -660,6 +686,7 @@ pub enum SentError {
     RequestsDiffer { body: String, header: String },
     NoRequest,
     SignedOut,
+    ContentType { sent: Option<String> },
 }
 
 impl fmt::Display for SentError {
@@ -688,6 +715,14 @@ impl fmt::Display for SentError {
                 "send a requestId in the body or an Idempotency-Key header: a fork is made once for each request id"
             ),
             Self::SignedOut => write!(formatter, "sign in to fork"),
+            Self::ContentType { sent: None } => write!(
+                formatter,
+                "a fork is sent as JSON, with Content-Type: application/json; got no Content-Type"
+            ),
+            Self::ContentType { sent: Some(sent) } => write!(
+                formatter,
+                "a fork is sent as JSON, with Content-Type: application/json; got {sent}"
+            ),
         }
     }
 }
@@ -707,6 +742,11 @@ pub enum ApiError {
         root: TreeId,
         sentence: String,
     },
+    Failed {
+        status: StatusCode,
+        code: &'static str,
+        cause: String,
+    },
     Busy {
         cause: String,
     },
@@ -717,6 +757,7 @@ pub enum ApiError {
 
 impl ApiError {
     pub const BUSY: &str = "the roadmap service is busy for now: send the request again shortly";
+    pub const FAILED: &str = "the roadmap service failed for good, and the failure is reported: sending it again answers the same";
     pub const FAULT: &str = "the roadmap service failed, and the failure is reported";
 
     pub fn refused(status: StatusCode, code: &'static str, refusal: &dyn fmt::Display) -> Self {
@@ -739,9 +780,18 @@ impl ApiError {
         }
     }
 
+    pub fn outcome(&self) -> Outcome {
+        match self {
+            Self::Refused { .. } | Self::NotARoot { .. } => Outcome::Refused,
+            Self::Failed { .. } => Outcome::Failed,
+            Self::Busy { .. } => Outcome::Transient,
+            Self::Fault { .. } => Outcome::Fault,
+        }
+    }
+
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::Refused { status, .. } => *status,
+            Self::Refused { status, .. } | Self::Failed { status, .. } => *status,
             Self::NotARoot { .. } => StatusCode::CONFLICT,
             Self::Busy { .. } => StatusCode::SERVICE_UNAVAILABLE,
             Self::Fault { .. } => StatusCode::INTERNAL_SERVER_ERROR,
@@ -750,7 +800,7 @@ impl ApiError {
 
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Refused { code, .. } => code,
+            Self::Refused { code, .. } | Self::Failed { code, .. } => code,
             Self::NotARoot { .. } => "not-a-root",
             Self::Busy { .. } => "busy",
             Self::Fault { .. } => "internal",
@@ -760,6 +810,7 @@ impl ApiError {
     pub fn sentence(&self) -> &str {
         match self {
             Self::Refused { sentence, .. } | Self::NotARoot { sentence, .. } => sentence,
+            Self::Failed { .. } => Self::FAILED,
             Self::Busy { .. } => Self::BUSY,
             Self::Fault { .. } => Self::FAULT,
         }
@@ -772,7 +823,9 @@ impl fmt::Display for ApiError {
             Self::Refused { sentence, .. } | Self::NotARoot { sentence, .. } => {
                 formatter.write_str(sentence)
             }
-            Self::Busy { cause } | Self::Fault { cause } => formatter.write_str(cause),
+            Self::Failed { cause, .. } | Self::Busy { cause } | Self::Fault { cause } => {
+                formatter.write_str(cause)
+            }
         }
     }
 }
@@ -795,6 +848,11 @@ impl From<SentError> for ApiError {
             SentError::SignedOut => {
                 Self::refused(StatusCode::UNAUTHORIZED, "unauthenticated", &error)
             }
+            SentError::ContentType { .. } => Self::refused(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "bad-content-type",
+                &error,
+            ),
         }
     }
 }
@@ -802,7 +860,7 @@ impl From<SentError> for ApiError {
 impl From<AppInadmissible> for ApiError {
     fn from(inadmissible: AppInadmissible) -> Self {
         match inadmissible {
-            AppInadmissible::Unnamed => {
+            AppInadmissible::Unnamed | AppInadmissible::Malformed => {
                 Self::refused(StatusCode::UNAUTHORIZED, "unauthenticated", &inadmissible)
             }
             AppInadmissible::Unresolved(_) => Self::busy(&inadmissible),
@@ -815,9 +873,7 @@ impl From<AskError> for ApiError {
         match error {
             AskError::Limit { .. } => Self::refused(StatusCode::BAD_REQUEST, "bad-limit", &error),
             AskError::Since { .. } => Self::refused(StatusCode::BAD_REQUEST, "bad-since", &error),
-            AskError::Cursor { .. } => {
-                Self::refused(StatusCode::BAD_REQUEST, "unknown-cursor", &error)
-            }
+            AskError::Cursor { .. } => Self::refused(StatusCode::BAD_REQUEST, "bad-cursor", &error),
         }
     }
 }
@@ -847,7 +903,6 @@ impl From<ReadFailure> for ApiError {
 impl From<GalleryFailure> for ApiError {
     fn from(failure: GalleryFailure) -> Self {
         match failure {
-            GalleryFailure::Asked(error) => Self::from(error),
             GalleryFailure::Store(StoreFault::Transient(_))
             | GalleryFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))) => {
                 Self::busy(&failure)
@@ -864,70 +919,164 @@ impl From<GalleryFailure> for ApiError {
     }
 }
 
+// The fork's failure by its one classification (`ForkCode`); a non-root also names where it hangs.
 impl From<ForkFailure> for ApiError {
     fn from(failure: ForkFailure) -> Self {
-        match failure {
-            ForkFailure::Refused(CallRefusal::Own(ForkError::NotARoot { tree, place, root })) => {
-                let sentence = ForkError::NotARoot {
-                    tree,
-                    place: place.clone(),
-                    root,
-                }
-                .to_string();
-                Self::NotARoot {
-                    place,
-                    root,
-                    sentence,
-                }
-            }
-            ForkFailure::Refused(CallRefusal::Own(ForkError::NotGranted)) => {
-                Self::refused(StatusCode::FORBIDDEN, "not-granted", &failure)
-            }
-            ForkFailure::Refused(CallRefusal::Own(ForkError::NoSuchTree { .. })) => {
-                Self::refused(StatusCode::NOT_FOUND, "no-such-tree", &failure)
-            }
-            ForkFailure::Refused(CallRefusal::Own(ForkError::TreeIdTaken { .. })) => {
-                Self::refused(StatusCode::CONFLICT, "id-taken", &failure)
-            }
-            ForkFailure::Refused(CallRefusal::Own(ForkError::OverCapacity { .. })) => {
-                Self::refused(StatusCode::CONFLICT, "cap", &failure)
-            }
-            ForkFailure::Refused(CallRefusal::Own(ForkError::SourceMoved { .. })) => {
-                Self::refused(StatusCode::CONFLICT, "source-moved", &failure)
-            }
-            ForkFailure::Refused(CallRefusal::Own(ForkError::CopyGone { .. })) => {
-                Self::refused(StatusCode::CONFLICT, "copy-gone", &failure)
-            }
-            ForkFailure::Refused(CallRefusal::RequestConflict) => {
-                Self::refused(StatusCode::CONFLICT, "request-conflict", &failure)
-            }
-            ForkFailure::Refused(CallRefusal::TooLarge) => {
-                Self::refused(StatusCode::CONFLICT, "too-large", &failure)
-            }
-            ForkFailure::Stored(_) => Self::refused(StatusCode::CONFLICT, "fork-failed", &failure),
-            ForkFailure::Refused(CallRefusal::RequestRunning)
-            | ForkFailure::Call(
-                CallFailure::Unserved(_)
-                | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))),
-            )
-            | ForkFailure::Store(StoreFault::Transient(_))
-            | ForkFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))) => {
-                Self::busy(&failure)
-            }
-            ForkFailure::Call(
-                CallFailure::Caller(_)
-                | CallFailure::Call(
-                    CallError::Transient(StoreFault::Fault(_)) | CallError::Unrecorded { .. },
-                ),
-            )
-            | ForkFailure::Store(StoreFault::Fault(_))
-            | ForkFailure::Account(
-                StoredAccountError::Store(StoreFault::Fault(_))
-                | StoredAccountError::Codec(_)
-                | StoredAccountError::Roadmap(_)
-                | StoredAccountError::Account(_)
-                | StoredAccountError::Folders(_),
-            ) => Self::fault(&failure),
+        let code = ForkCode::new(&failure);
+        let ForkFailure::Refused(CallRefusal::Own(ForkError::NotARoot { tree, place, root })) =
+            failure
+        else {
+            return match code.outcome() {
+                Outcome::Refused => Self::refused(code.status(), code.name(), &failure),
+                Outcome::Failed => Self::Failed {
+                    status: code.status(),
+                    code: code.name(),
+                    cause: failure.to_string(),
+                },
+                Outcome::Transient => Self::busy(&failure),
+                Outcome::Fault => Self::fault(&failure),
+            };
+        };
+
+        let sentence = ForkError::NotARoot {
+            tree,
+            place: place.clone(),
+            root,
         }
+        .to_string();
+        Self::NotARoot {
+            place,
+            root,
+            sentence,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use actions::errors::StoredFailure;
+    use domain::errors::{Capacity, CopyId};
+    use domain::ids::{AccountId as DomainAccount, RequestId, StepId};
+    use serde_json::json;
+    use sync_server::errors::{FaultCause, TransientCause};
+
+    use super::*;
+    use crate::public::routes::ErrorOut;
+
+    #[test]
+    fn both_fork_doors_tell_each_failure_by_one_code_status_and_outcome() {
+        let failures = || {
+            let tree = |id: u64| TreeId::derived(id);
+            let transient = || {
+                StoreFault::Transient(TransientCause::Connection(AdapterReport::new(
+                    "postgres", "Big lag",
+                )))
+            };
+            let fault = || {
+                StoreFault::Fault(FaultCause::Adapter(AdapterReport::new(
+                    "postgres",
+                    "Big outage",
+                )))
+            };
+            let request = RequestId::new("fork-1").unwrap();
+            [
+                ForkFailure::from(ForkError::NoSuchTree { tree: tree(1) }),
+                ForkFailure::from(ForkError::NotARoot {
+                    tree: tree(2),
+                    place: Parent::new(tree(1), StepId::new("big-task").unwrap()),
+                    root: tree(1),
+                }),
+                ForkFailure::from(ForkError::TreeIdTaken {
+                    tree: tree(0xb1),
+                    id: CopyId::Asked,
+                }),
+                ForkFailure::from(ForkError::OverCapacity {
+                    source: tree(1),
+                    capacity: Capacity::Steps,
+                    count: 600,
+                    max: 500,
+                }),
+                ForkFailure::from(ForkError::SourceMoved { tree: tree(1) }),
+                ForkFailure::from(ForkError::CopyGone { tree: tree(0xb1) }),
+                ForkFailure::Stored(StoredFailure::new(request, Some("forbidden"))),
+                ForkFailure::Refused(CallRefusal::RequestConflict),
+                ForkFailure::Refused(CallRefusal::TooLarge),
+                ForkFailure::Crowded { most: 1 },
+                ForkFailure::Refused(CallRefusal::RequestRunning),
+                ForkFailure::Call(CallFailure::Unserved(EngineRefusal::QueueFull)),
+                ForkFailure::Call(CallFailure::Exchanges { most: 16 }),
+                ForkFailure::Call(CallFailure::Call(CallError::Transient(transient()))),
+                ForkFailure::Store(transient()),
+                ForkFailure::Account(StoredAccountError::Store(transient())),
+                ForkFailure::from(ForkError::NotGranted),
+                ForkFailure::Call(CallFailure::Caller(DomainAccount::new("John/Doe"))),
+                ForkFailure::Call(CallFailure::Call(CallError::Transient(fault()))),
+                ForkFailure::Call(CallFailure::Call(CallError::Unrecorded {
+                    fault: fault(),
+                    recording: Box::new(fault()),
+                })),
+                ForkFailure::Store(fault()),
+                ForkFailure::Account(StoredAccountError::Store(fault())),
+            ]
+        };
+
+        let rest: Vec<(u16, &str, &str)> = failures()
+            .map(|failure| {
+                let error = ApiError::from(failure);
+                (
+                    error.status().as_u16(),
+                    error.code(),
+                    error.outcome().name(),
+                )
+            })
+            .into_iter()
+            .collect();
+        let plant: Vec<(u16, &str, &str)> = failures()
+            .map(|failure| {
+                let code = InternalError::Fork(failure).code();
+                (code.status().as_u16(), code.name(), code.outcome().name())
+            })
+            .into_iter()
+            .collect();
+        let [_, not_a_root, ..] = failures();
+        let not_a_root = serde_json::to_value(ErrorOut::from(&ApiError::from(not_a_root))).unwrap();
+
+        assert_eq!(
+            rest,
+            [
+                (404, "no-source", "refused"),
+                (409, "not-a-root", "refused"),
+                (409, "id-taken", "refused"),
+                (409, "cap", "refused"),
+                (409, "source-moved", "refused"),
+                (409, "copy-gone", "refused"),
+                (409, "fork-failed", "failed"),
+                (409, "request-conflict", "refused"),
+                (409, "too-large", "refused"),
+                (503, "busy", "transient"),
+                (503, "busy", "transient"),
+                (503, "busy", "transient"),
+                (503, "busy", "transient"),
+                (503, "busy", "transient"),
+                (503, "busy", "transient"),
+                (503, "busy", "transient"),
+                (500, "internal", "fault"),
+                (500, "internal", "fault"),
+                (500, "internal", "fault"),
+                (500, "internal", "fault"),
+                (500, "internal", "fault"),
+                (500, "internal", "fault"),
+            ]
+        );
+        assert_eq!(plant, rest);
+        assert_eq!(
+            not_a_root,
+            json!({
+                "error": "t_0000000000000002 hangs from step big-task of t_0000000000000001: fork its root t_0000000000000001, which copies it too",
+                "code": "not-a-root",
+                "parent": {"tree": "t_0000000000000001", "step": "big-task"},
+                "root": "t_0000000000000001",
+            })
+        );
     }
 }
