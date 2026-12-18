@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use sync_postgres::errors::{CommandError, ToolError};
 use sync_postgres::tools::audit_digests::DigestAudit;
 use sync_postgres::tools::database::ToolDatabase;
+use sync_server::ports::store::Store;
 
 const USAGE: &str = "usage: DATABASE_URL=<url> sync-digest audit --composition <directory>";
 
@@ -28,7 +29,8 @@ fn run() -> Result<(), CommandError> {
 
     ToolDatabase::block_on(async {
         let store = database.store(Path::new(composition))?;
-        let mut audit = DigestAudit::new(&store).await.map_err(ToolError::Store)?;
+        let read = store.read().await.map_err(ToolError::Store)?;
+        let mut audit = DigestAudit::new(read);
         let walked = loop {
             match audit.next().await {
                 Ok(true) => {}

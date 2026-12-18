@@ -1,0 +1,3228 @@
+{
+  "t_0cb416243bc6c826": [
+    {
+      "count": 5,
+      "edges": [
+        {
+          "from": "tie-it-blindfolded",
+          "to": "teach-a-friend"
+        },
+        {
+          "from": "tie-it-slowly",
+          "to": "tie-it-behind-your-back"
+        },
+        {
+          "from": "tie-it-behind-your-back",
+          "to": "tie-it-blindfolded"
+        },
+        {
+          "from": "tie-it-one-handed",
+          "to": "tie-it-blindfolded"
+        },
+        {
+          "from": "tie-it-slowly",
+          "to": "tie-it-one-handed"
+        }
+      ],
+      "nextCursor": "tie-it-one-handed",
+      "seq": 3,
+      "tree": {
+        "depth": 2,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [
+          {
+            "text": "Practise every knot until you can tie it with your eyes closed.",
+            "title": "Learn to sail",
+            "treeId": "t_c32fb07f3ffcf55f",
+            "yours": true
+          }
+        ],
+        "id": "t_0cb416243bc6c826",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "teach-a-friend",
+            "kind": "milestone",
+            "label": "Teach a friend",
+            "order": "a0",
+            "prerequisites": [
+              "tie-it-blindfolded"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_0cb416243bc6c826?step=teach-a-friend"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "tie-it-behind-your-back",
+            "kind": "build",
+            "label": "Tie it behind your back",
+            "order": "a1",
+            "prerequisites": [
+              "tie-it-slowly"
+            ],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_0cb416243bc6c826?step=tie-it-behind-your-back"
+          },
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "tie-it-blindfolded",
+            "kind": "milestone",
+            "label": "Tie it blindfolded",
+            "order": "a2",
+            "prerequisites": [
+              "tie-it-behind-your-back",
+              "tie-it-one-handed"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_0cb416243bc6c826?step=tie-it-blindfolded"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "tie-it-one-handed",
+            "kind": "build",
+            "label": "Tie it one-handed",
+            "order": "a3",
+            "prerequisites": [
+              "tie-it-slowly"
+            ],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_0cb416243bc6c826?step=tie-it-one-handed"
+          }
+        ],
+        "parent": {
+          "step": "tie-a-bowline",
+          "tree": "t_dfcb30b3d166e4fe"
+        },
+        "path": [
+          {
+            "step": "knots",
+            "title": "Learn to sail",
+            "tree": "t_c32fb07f3ffcf55f"
+          },
+          {
+            "step": "tie-a-bowline",
+            "title": "Knots",
+            "tree": "t_dfcb30b3d166e4fe"
+          }
+        ],
+        "root": "t_c32fb07f3ffcf55f",
+        "title": "Tie a bowline",
+        "url": "http://localhost:5173/#/app/t_0cb416243bc6c826"
+      }
+    },
+    {
+      "count": 5,
+      "edges": [
+        {
+          "from": "tie-it-blindfolded",
+          "to": "teach-a-friend"
+        },
+        {
+          "from": "tie-it-slowly",
+          "to": "tie-it-behind-your-back"
+        },
+        {
+          "from": "tie-it-behind-your-back",
+          "to": "tie-it-blindfolded"
+        },
+        {
+          "from": "tie-it-one-handed",
+          "to": "tie-it-blindfolded"
+        },
+        {
+          "from": "tie-it-slowly",
+          "to": "tie-it-one-handed"
+        }
+      ],
+      "seq": 3,
+      "tree": {
+        "depth": 2,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "id": "t_0cb416243bc6c826",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "tie-it-slowly",
+            "kind": "learn",
+            "label": "Tie it slowly",
+            "order": "a4",
+            "prerequisites": [],
+            "state": "complete",
+            "status": "complete",
+            "url": "http://localhost:5173/#/app/t_0cb416243bc6c826?step=tie-it-slowly"
+          }
+        ],
+        "parent": {
+          "step": "tie-a-bowline",
+          "tree": "t_dfcb30b3d166e4fe"
+        },
+        "path": [
+          {
+            "step": "knots",
+            "title": "Learn to sail",
+            "tree": "t_c32fb07f3ffcf55f"
+          },
+          {
+            "step": "tie-a-bowline",
+            "title": "Knots",
+            "tree": "t_dfcb30b3d166e4fe"
+          }
+        ],
+        "root": "t_c32fb07f3ffcf55f",
+        "title": "Tie a bowline",
+        "url": "http://localhost:5173/#/app/t_0cb416243bc6c826"
+      }
+    }
+  ],
+  "t_1ff22f0216c508b0": [
+    {
+      "count": 6,
+      "edges": [
+        {
+          "from": "rig-the-boat",
+          "to": "knots"
+        },
+        {
+          "from": "wear-a-life-jacket",
+          "to": "rig-the-boat"
+        },
+        {
+          "from": "knots",
+          "to": "sail-solo"
+        },
+        {
+          "from": "navigation",
+          "to": "sail-solo"
+        }
+      ],
+      "nextCursor": "sail-solo",
+      "seq": 3,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "Practise every knot until you can tie it with your eyes closed.",
+          "yours": false
+        },
+        "guides": [
+          {
+            "text": "Practise every knot until you can tie it with your eyes closed.",
+            "title": "Learn to sail",
+            "treeId": "t_1ff22f0216c508b0",
+            "yours": false
+          }
+        ],
+        "id": "t_1ff22f0216c508b0",
+        "kinds": [
+          {
+            "description": "Something to practise on the water",
+            "hue": "sky",
+            "id": "skill",
+            "label": "Skill"
+          },
+          {
+            "description": "Something to read about ashore",
+            "hue": "olive",
+            "id": "theory",
+            "label": "Theory"
+          },
+          {
+            "description": "A day worth remembering",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          },
+          {
+            "description": "What keeps you afloat",
+            "hue": "plum",
+            "id": "safety",
+            "label": "Safety first"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "sky",
+            "description": "Six knots every sailor ties without looking.",
+            "icon": "",
+            "id": "knots",
+            "kind": "skill",
+            "label": "Knots",
+            "opens": {
+              "state": "open",
+              "title": "Knots",
+              "treeId": "t_b1955ef927d020dc"
+            },
+            "order": "a0",
+            "prerequisites": [
+              "rig-the-boat"
+            ],
+            "state": "locked",
+            "status": "none",
+            "subtree": {
+              "done": 0,
+              "id": "t_b1955ef927d020dc",
+              "state": "open",
+              "total": 3
+            },
+            "summary": "Six knots every sailor ties without looking.",
+            "url": "http://localhost:5173/#/app/t_1ff22f0216c508b0?step=knots"
+          },
+          {
+            "color": "olive",
+            "icon": "🧭",
+            "id": "navigation",
+            "kind": "theory",
+            "label": "Navigation",
+            "opens": {
+              "state": "open",
+              "title": "Navigation",
+              "treeId": "t_84efce266270e521"
+            },
+            "order": "a1",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "subtree": {
+              "done": 0,
+              "id": "t_84efce266270e521",
+              "state": "open",
+              "total": 3
+            },
+            "url": "http://localhost:5173/#/app/t_1ff22f0216c508b0?step=navigation"
+          },
+          {
+            "color": "sky",
+            "icon": "⛵",
+            "id": "rig-the-boat",
+            "kind": "skill",
+            "label": "Rig the dinghy",
+            "links": [
+              {
+                "label": "Rigging guide",
+                "url": "https://example.com/sailing/rigging"
+              }
+            ],
+            "order": "a2",
+            "prerequisites": [
+              "wear-a-life-jacket"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_1ff22f0216c508b0?step=rig-the-boat"
+          },
+          {
+            "color": "gold",
+            "description": "Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new. Tack a few times, then gybe once the tacks feel calm, and count each one aloud. When a gust comes, ease the mainsheet first and think second. Come back to the slipway before you are tired, because the landing is the hardest part. Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new. Tack a few times, then gybe once the tacks feel calm, and count each one aloud. When a gust comes, ease the mainsheet first and think second. Come back to the slipway before you are tired, because the landing is the hardest part. Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new. Tack a few times, then gybe once the tacks feel calm, and count each one aloud. When a gust comes, ease the mainsheet first and think second. Come back to the slipway before you are tired, because the landing is the hardest part. Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new. Tack a few times, then gybe once the tacks feel calm, and count each one aloud. When a gust comes, ease the mainsheet first and think second. Come back to the slipway before you are tired, because the landing is the hardest part. Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new.",
+            "icon": "",
+            "id": "sail-solo",
+            "kind": "milestone",
+            "label": "Sail solo",
+            "links": [
+              {
+                "label": "Solo sailing checklist",
+                "url": "https://example.com/sailing/solo"
+              }
+            ],
+            "order": "a3",
+            "prerequisites": [
+              "knots",
+              "navigation"
+            ],
+            "state": "locked",
+            "status": "none",
+            "summary": "Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore…",
+            "url": "http://localhost:5173/#/app/t_1ff22f0216c508b0?step=sail-solo"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_1ff22f0216c508b0",
+        "title": "Learn to sail",
+        "url": "http://localhost:5173/#/app/t_1ff22f0216c508b0"
+      }
+    },
+    {
+      "count": 6,
+      "edges": [
+        {
+          "from": "rig-the-boat",
+          "to": "knots"
+        },
+        {
+          "from": "wear-a-life-jacket",
+          "to": "rig-the-boat"
+        },
+        {
+          "from": "knots",
+          "to": "sail-solo"
+        },
+        {
+          "from": "navigation",
+          "to": "sail-solo"
+        }
+      ],
+      "seq": 3,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "Practise every knot until you can tie it with your eyes closed.",
+          "yours": false
+        },
+        "id": "t_1ff22f0216c508b0",
+        "kinds": [
+          {
+            "description": "Something to practise on the water",
+            "hue": "sky",
+            "id": "skill",
+            "label": "Skill"
+          },
+          {
+            "description": "Something to read about ashore",
+            "hue": "olive",
+            "id": "theory",
+            "label": "Theory"
+          },
+          {
+            "description": "A day worth remembering",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          },
+          {
+            "description": "What keeps you afloat",
+            "hue": "plum",
+            "id": "safety",
+            "label": "Safety first"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "plum",
+            "icon": "",
+            "id": "wear-a-life-jacket",
+            "kind": "safety",
+            "label": "Wear a life jacket",
+            "order": "a4",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_1ff22f0216c508b0?step=wear-a-life-jacket"
+          },
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "build-stamina",
+            "kind": "milestone",
+            "label": "Build stamina",
+            "order": "a5",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_1ff22f0216c508b0?step=build-stamina"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_1ff22f0216c508b0",
+        "title": "Learn to sail",
+        "url": "http://localhost:5173/#/app/t_1ff22f0216c508b0"
+      }
+    }
+  ],
+  "t_2fa1e4144310c9bc": [
+    {
+      "count": 3,
+      "edges": [
+        {
+          "from": "knead",
+          "to": "bake-the-loaf"
+        },
+        {
+          "from": "mix-the-dough",
+          "to": "knead"
+        }
+      ],
+      "seq": 3,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [],
+        "id": "t_2fa1e4144310c9bc",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "bake-the-loaf",
+            "kind": "milestone",
+            "label": "Bake the loaf",
+            "order": "a0",
+            "prerequisites": [
+              "knead"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_2fa1e4144310c9bc?step=bake-the-loaf"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "knead",
+            "kind": "build",
+            "label": "Knead",
+            "order": "a1",
+            "prerequisites": [
+              "mix-the-dough"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_2fa1e4144310c9bc?step=knead"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "mix-the-dough",
+            "kind": "build",
+            "label": "Mix the dough",
+            "order": "a2",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_2fa1e4144310c9bc?step=mix-the-dough"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_2fa1e4144310c9bc",
+        "title": "Bake bread",
+        "url": "http://localhost:5173/#/app/t_2fa1e4144310c9bc"
+      }
+    }
+  ],
+  "t_4f8cb5b948d9424d": [
+    {
+      "count": 5,
+      "edges": [
+        {
+          "from": "exchange-two-balls",
+          "to": "cascade-three-balls"
+        },
+        {
+          "from": "toss-one-ball",
+          "to": "exchange-two-balls"
+        },
+        {
+          "from": "juggle-for-a-minute",
+          "to": "juggle-at-a-party"
+        },
+        {
+          "from": "cascade-three-balls",
+          "to": "juggle-for-a-minute"
+        }
+      ],
+      "nextCursor": "juggle-for-a-minute",
+      "seq": 3,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [],
+        "id": "t_4f8cb5b948d9424d",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "cascade-three-balls",
+            "kind": "build",
+            "label": "Cascade three balls",
+            "order": "a0",
+            "prerequisites": [
+              "exchange-two-balls"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_4f8cb5b948d9424d?step=cascade-three-balls"
+          },
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "exchange-two-balls",
+            "kind": "learn",
+            "label": "Exchange two balls",
+            "order": "a1",
+            "prerequisites": [
+              "toss-one-ball"
+            ],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_4f8cb5b948d9424d?step=exchange-two-balls"
+          },
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "juggle-at-a-party",
+            "kind": "milestone",
+            "label": "Juggle at a party",
+            "order": "a2",
+            "prerequisites": [
+              "juggle-for-a-minute"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_4f8cb5b948d9424d?step=juggle-at-a-party"
+          },
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "juggle-for-a-minute",
+            "kind": "milestone",
+            "label": "Juggle for a minute",
+            "order": "a3",
+            "prerequisites": [
+              "cascade-three-balls"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_4f8cb5b948d9424d?step=juggle-for-a-minute"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_4f8cb5b948d9424d",
+        "title": "Learn to juggle",
+        "url": "http://localhost:5173/#/app/t_4f8cb5b948d9424d"
+      }
+    },
+    {
+      "count": 5,
+      "edges": [
+        {
+          "from": "exchange-two-balls",
+          "to": "cascade-three-balls"
+        },
+        {
+          "from": "toss-one-ball",
+          "to": "exchange-two-balls"
+        },
+        {
+          "from": "juggle-for-a-minute",
+          "to": "juggle-at-a-party"
+        },
+        {
+          "from": "cascade-three-balls",
+          "to": "juggle-for-a-minute"
+        }
+      ],
+      "seq": 3,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "id": "t_4f8cb5b948d9424d",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "toss-one-ball",
+            "kind": "learn",
+            "label": "Toss one ball",
+            "order": "a4",
+            "prerequisites": [],
+            "state": "complete",
+            "status": "complete",
+            "url": "http://localhost:5173/#/app/t_4f8cb5b948d9424d?step=toss-one-ball"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_4f8cb5b948d9424d",
+        "title": "Learn to juggle",
+        "url": "http://localhost:5173/#/app/t_4f8cb5b948d9424d"
+      }
+    }
+  ],
+  "t_53549a8a0c9aa34b": [
+    {
+      "count": 3,
+      "edges": [
+        {
+          "from": "read-a-chart",
+          "to": "take-a-bearing"
+        },
+        {
+          "from": "take-a-bearing",
+          "to": "plot-a-course"
+        }
+      ],
+      "seq": 6,
+      "tree": {
+        "depth": 1,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [
+          {
+            "text": "Practise every knot until you can tie it with your eyes closed.",
+            "title": "Learn to sail",
+            "treeId": "t_c32fb07f3ffcf55f",
+            "yours": true
+          }
+        ],
+        "id": "t_53549a8a0c9aa34b",
+        "kinds": [
+          {
+            "description": "",
+            "hue": "olive",
+            "id": "theory",
+            "label": "Theory"
+          },
+          {
+            "description": "",
+            "hue": "sky",
+            "id": "skill",
+            "label": "Skill"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "read-a-chart",
+            "kind": "theory",
+            "label": "Read a chart",
+            "order": "a0",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_53549a8a0c9aa34b?step=read-a-chart"
+          },
+          {
+            "color": "sky",
+            "icon": "",
+            "id": "take-a-bearing",
+            "kind": "skill",
+            "label": "Take a bearing",
+            "order": "a1",
+            "prerequisites": [
+              "read-a-chart"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_53549a8a0c9aa34b?step=take-a-bearing"
+          },
+          {
+            "color": "sky",
+            "icon": "",
+            "id": "plot-a-course",
+            "kind": "skill",
+            "label": "Plot a course",
+            "order": "a2",
+            "prerequisites": [
+              "take-a-bearing"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_53549a8a0c9aa34b?step=plot-a-course"
+          }
+        ],
+        "parent": {
+          "step": "navigation",
+          "tree": "t_c32fb07f3ffcf55f"
+        },
+        "path": [
+          {
+            "step": "navigation",
+            "title": "Learn to sail",
+            "tree": "t_c32fb07f3ffcf55f"
+          }
+        ],
+        "root": "t_c32fb07f3ffcf55f",
+        "title": "Navigation",
+        "url": "http://localhost:5173/#/app/t_53549a8a0c9aa34b"
+      }
+    }
+  ],
+  "t_568d379ea244d07f": [
+    {
+      "count": 6,
+      "edges": [
+        {
+          "from": "bake-a-pie",
+          "to": "cook-dinner-for-four"
+        },
+        {
+          "from": "make-a-roux",
+          "to": "cook-dinner-for-four"
+        },
+        {
+          "from": "sear-a-steak",
+          "to": "cook-dinner-for-four"
+        },
+        {
+          "from": "season-to-taste",
+          "to": "cook-dinner-for-four"
+        },
+        {
+          "from": "chop-an-onion",
+          "to": "make-a-roux"
+        }
+      ],
+      "nextCursor": "make-a-roux",
+      "seq": 4,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [],
+        "id": "t_568d379ea244d07f",
+        "kinds": [
+          {
+            "description": "",
+            "hue": "brick",
+            "id": "knife",
+            "label": "Knife work"
+          },
+          {
+            "description": "",
+            "hue": "terracotta",
+            "id": "heat",
+            "label": "Heat"
+          },
+          {
+            "description": "",
+            "hue": "olive",
+            "id": "sauce",
+            "label": "Sauces"
+          },
+          {
+            "description": "",
+            "hue": "gold",
+            "id": "bake",
+            "label": "Baking"
+          },
+          {
+            "description": "A meal worth sharing",
+            "hue": "sky",
+            "id": "milestone",
+            "label": "Milestone"
+          },
+          {
+            "description": "Season as you go",
+            "hue": "plum",
+            "id": "tasting",
+            "label": "Tasting"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "bake-a-pie",
+            "kind": "bake",
+            "label": "Bake a pie",
+            "order": "a0",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_568d379ea244d07f?step=bake-a-pie"
+          },
+          {
+            "color": "brick",
+            "icon": "",
+            "id": "chop-an-onion",
+            "kind": "knife",
+            "label": "Chop an onion",
+            "order": "a1",
+            "prerequisites": [],
+            "state": "complete",
+            "status": "complete",
+            "url": "http://localhost:5173/#/app/t_568d379ea244d07f?step=chop-an-onion"
+          },
+          {
+            "color": "sky",
+            "icon": "",
+            "id": "cook-dinner-for-four",
+            "kind": "milestone",
+            "label": "Cook dinner for four",
+            "order": "a2",
+            "prerequisites": [
+              "bake-a-pie",
+              "make-a-roux",
+              "sear-a-steak",
+              "season-to-taste"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_568d379ea244d07f?step=cook-dinner-for-four"
+          },
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "make-a-roux",
+            "kind": "sauce",
+            "label": "Make a roux",
+            "order": "a3",
+            "prerequisites": [
+              "chop-an-onion"
+            ],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_568d379ea244d07f?step=make-a-roux"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_568d379ea244d07f",
+        "title": "Learn to cook",
+        "url": "http://localhost:5173/#/app/t_568d379ea244d07f"
+      }
+    },
+    {
+      "count": 6,
+      "edges": [
+        {
+          "from": "bake-a-pie",
+          "to": "cook-dinner-for-four"
+        },
+        {
+          "from": "make-a-roux",
+          "to": "cook-dinner-for-four"
+        },
+        {
+          "from": "sear-a-steak",
+          "to": "cook-dinner-for-four"
+        },
+        {
+          "from": "season-to-taste",
+          "to": "cook-dinner-for-four"
+        },
+        {
+          "from": "chop-an-onion",
+          "to": "make-a-roux"
+        }
+      ],
+      "seq": 4,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "id": "t_568d379ea244d07f",
+        "kinds": [
+          {
+            "description": "",
+            "hue": "brick",
+            "id": "knife",
+            "label": "Knife work"
+          },
+          {
+            "description": "",
+            "hue": "terracotta",
+            "id": "heat",
+            "label": "Heat"
+          },
+          {
+            "description": "",
+            "hue": "olive",
+            "id": "sauce",
+            "label": "Sauces"
+          },
+          {
+            "description": "",
+            "hue": "gold",
+            "id": "bake",
+            "label": "Baking"
+          },
+          {
+            "description": "A meal worth sharing",
+            "hue": "sky",
+            "id": "milestone",
+            "label": "Milestone"
+          },
+          {
+            "description": "Season as you go",
+            "hue": "plum",
+            "id": "tasting",
+            "label": "Tasting"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "sear-a-steak",
+            "kind": "heat",
+            "label": "Sear a steak",
+            "order": "a4",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_568d379ea244d07f?step=sear-a-steak"
+          },
+          {
+            "color": "plum",
+            "icon": "",
+            "id": "season-to-taste",
+            "kind": "tasting",
+            "label": "Season to taste",
+            "order": "a5",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_568d379ea244d07f?step=season-to-taste"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_568d379ea244d07f",
+        "title": "Learn to cook",
+        "url": "http://localhost:5173/#/app/t_568d379ea244d07f"
+      }
+    }
+  ],
+  "t_5ce35584ac37fe6b": [
+    {
+      "count": 4,
+      "edges": [
+        {
+          "from": "plant-out",
+          "to": "harvest"
+        },
+        {
+          "from": "sow-indoors",
+          "to": "plant-out"
+        },
+        {
+          "from": "buy-seeds",
+          "to": "sow-indoors"
+        }
+      ],
+      "seq": 4,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [],
+        "id": "t_5ce35584ac37fe6b",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "buy-seeds",
+            "kind": "build",
+            "label": "Buy seeds",
+            "order": "a0",
+            "prerequisites": [],
+            "state": "complete",
+            "status": "complete",
+            "url": "http://localhost:5173/#/app/t_5ce35584ac37fe6b?step=buy-seeds"
+          },
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "harvest",
+            "kind": "milestone",
+            "label": "Harvest",
+            "order": "a1",
+            "prerequisites": [
+              "plant-out"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_5ce35584ac37fe6b?step=harvest"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "plant-out",
+            "kind": "build",
+            "label": "Plant out",
+            "order": "a2",
+            "prerequisites": [
+              "sow-indoors"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_5ce35584ac37fe6b?step=plant-out"
+          },
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "sow-indoors",
+            "kind": "learn",
+            "label": "Sow indoors",
+            "order": "a3",
+            "prerequisites": [
+              "buy-seeds"
+            ],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_5ce35584ac37fe6b?step=sow-indoors"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_5ce35584ac37fe6b",
+        "title": "Grow tomatoes",
+        "url": "http://localhost:5173/#/app/t_5ce35584ac37fe6b"
+      }
+    }
+  ],
+  "t_7ab2fcb8f88c0ce9": [
+    {
+      "count": 4,
+      "edges": [
+        {
+          "from": "run-5-km",
+          "to": "run-10-km"
+        },
+        {
+          "from": "run-10-km",
+          "to": "run-a-half-marathon"
+        },
+        {
+          "from": "run-a-half-marathon",
+          "to": "run-the-marathon"
+        }
+      ],
+      "seq": 2,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [
+          {
+            "text": "Practise every knot until you can tie it with your eyes closed.",
+            "title": "Learn to sail",
+            "treeId": "t_c32fb07f3ffcf55f",
+            "yours": true
+          }
+        ],
+        "id": "t_7ab2fcb8f88c0ce9",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "run-10-km",
+            "kind": "build",
+            "label": "Run 10 km",
+            "order": "a0",
+            "prerequisites": [
+              "run-5-km"
+            ],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_7ab2fcb8f88c0ce9?step=run-10-km"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "run-5-km",
+            "kind": "build",
+            "label": "Run 5 km",
+            "order": "a1",
+            "prerequisites": [],
+            "state": "complete",
+            "status": "complete",
+            "url": "http://localhost:5173/#/app/t_7ab2fcb8f88c0ce9?step=run-5-km"
+          },
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "run-a-half-marathon",
+            "kind": "milestone",
+            "label": "Run a half marathon",
+            "order": "a2",
+            "prerequisites": [
+              "run-10-km"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_7ab2fcb8f88c0ce9?step=run-a-half-marathon"
+          },
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "run-the-marathon",
+            "kind": "milestone",
+            "label": "Run the marathon",
+            "order": "a3",
+            "prerequisites": [
+              "run-a-half-marathon"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_7ab2fcb8f88c0ce9?step=run-the-marathon"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_7ab2fcb8f88c0ce9",
+        "title": "Run a marathon",
+        "url": "http://localhost:5173/#/app/t_7ab2fcb8f88c0ce9"
+      }
+    }
+  ],
+  "t_84efce266270e521": [
+    {
+      "count": 3,
+      "edges": [
+        {
+          "from": "read-a-chart",
+          "to": "take-a-bearing"
+        },
+        {
+          "from": "take-a-bearing",
+          "to": "plot-a-course"
+        }
+      ],
+      "seq": 3,
+      "tree": {
+        "depth": 1,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [
+          {
+            "text": "Practise every knot until you can tie it with your eyes closed.",
+            "title": "Learn to sail",
+            "treeId": "t_1ff22f0216c508b0",
+            "yours": false
+          }
+        ],
+        "id": "t_84efce266270e521",
+        "kinds": [
+          {
+            "description": "",
+            "hue": "olive",
+            "id": "theory",
+            "label": "Theory"
+          },
+          {
+            "description": "",
+            "hue": "sky",
+            "id": "skill",
+            "label": "Skill"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "read-a-chart",
+            "kind": "theory",
+            "label": "Read a chart",
+            "order": "a0",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_84efce266270e521?step=read-a-chart"
+          },
+          {
+            "color": "sky",
+            "icon": "",
+            "id": "take-a-bearing",
+            "kind": "skill",
+            "label": "Take a bearing",
+            "order": "a1",
+            "prerequisites": [
+              "read-a-chart"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_84efce266270e521?step=take-a-bearing"
+          },
+          {
+            "color": "sky",
+            "icon": "",
+            "id": "plot-a-course",
+            "kind": "skill",
+            "label": "Plot a course",
+            "order": "a2",
+            "prerequisites": [
+              "take-a-bearing"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_84efce266270e521?step=plot-a-course"
+          }
+        ],
+        "parent": {
+          "step": "navigation",
+          "tree": "t_1ff22f0216c508b0"
+        },
+        "path": [
+          {
+            "step": "navigation",
+            "title": "Learn to sail",
+            "tree": "t_1ff22f0216c508b0"
+          }
+        ],
+        "root": "t_1ff22f0216c508b0",
+        "title": "Navigation",
+        "url": "http://localhost:5173/#/app/t_84efce266270e521"
+      }
+    }
+  ],
+  "t_9e407a96b5330ebe": [
+    {
+      "count": 17,
+      "edges": [
+        {
+          "from": "dream",
+          "to": "boat-parts"
+        },
+        {
+          "from": "jibing",
+          "to": "capsize"
+        },
+        {
+          "from": "first-solo",
+          "to": "day-cruise"
+        },
+        {
+          "from": "forecast",
+          "to": "day-cruise"
+        },
+        {
+          "from": "water-rules",
+          "to": "day-cruise"
+        },
+        {
+          "from": "jibing",
+          "to": "docking"
+        },
+        {
+          "from": "tacking",
+          "to": "docking"
+        },
+        {
+          "from": "boat-parts",
+          "to": "first-aboard"
+        },
+        {
+          "from": "capsize",
+          "to": "first-solo"
+        },
+        {
+          "from": "mob-drill",
+          "to": "first-solo"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "forecast"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "jibing"
+        },
+        {
+          "from": "rigging",
+          "to": "jibing"
+        },
+        {
+          "from": "tacking",
+          "to": "mob-drill"
+        },
+        {
+          "from": "day-cruise",
+          "to": "night-sail"
+        },
+        {
+          "from": "wind-basics",
+          "to": "points-of-sail"
+        },
+        {
+          "from": "first-aboard",
+          "to": "rigging"
+        },
+        {
+          "from": "day-cruise",
+          "to": "skipper-weekend"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "tacking"
+        },
+        {
+          "from": "rigging",
+          "to": "tacking"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "water-rules"
+        },
+        {
+          "from": "dream",
+          "to": "wind-basics"
+        }
+      ],
+      "nextCursor": "docking",
+      "seq": 60,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [],
+        "id": "t_9e407a96b5330ebe",
+        "kinds": [
+          {
+            "description": "The days you'll remember",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Milestones"
+          },
+          {
+            "description": "Hands on the boat — drills until they're reflex",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Practice"
+          },
+          {
+            "description": "What you learn ashore — wind, rules, weather",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Theory"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "gold",
+            "icon": "anchor",
+            "id": "boat-parts",
+            "kind": "milestone",
+            "label": "Parts of the boat",
+            "order": "a0",
+            "prerequisites": [
+              "dream"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=boat-parts"
+          },
+          {
+            "color": "olive",
+            "icon": "rotate-ccw",
+            "id": "capsize",
+            "kind": "learn",
+            "label": "Capsize & recover",
+            "order": "a1",
+            "prerequisites": [
+              "jibing"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=capsize"
+          },
+          {
+            "color": "terracotta",
+            "icon": "users",
+            "id": "day-cruise",
+            "kind": "build",
+            "label": "Day cruise with crew",
+            "order": "a2",
+            "prerequisites": [
+              "first-solo",
+              "forecast",
+              "water-rules"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=day-cruise"
+          },
+          {
+            "color": "olive",
+            "icon": "anchor",
+            "id": "docking",
+            "kind": "learn",
+            "label": "Docking under sail",
+            "order": "a3",
+            "prerequisites": [
+              "jibing",
+              "tacking"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=docking"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_9e407a96b5330ebe",
+        "title": "Learn to sail",
+        "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe"
+      }
+    },
+    {
+      "count": 17,
+      "edges": [
+        {
+          "from": "dream",
+          "to": "boat-parts"
+        },
+        {
+          "from": "jibing",
+          "to": "capsize"
+        },
+        {
+          "from": "first-solo",
+          "to": "day-cruise"
+        },
+        {
+          "from": "forecast",
+          "to": "day-cruise"
+        },
+        {
+          "from": "water-rules",
+          "to": "day-cruise"
+        },
+        {
+          "from": "jibing",
+          "to": "docking"
+        },
+        {
+          "from": "tacking",
+          "to": "docking"
+        },
+        {
+          "from": "boat-parts",
+          "to": "first-aboard"
+        },
+        {
+          "from": "capsize",
+          "to": "first-solo"
+        },
+        {
+          "from": "mob-drill",
+          "to": "first-solo"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "forecast"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "jibing"
+        },
+        {
+          "from": "rigging",
+          "to": "jibing"
+        },
+        {
+          "from": "tacking",
+          "to": "mob-drill"
+        },
+        {
+          "from": "day-cruise",
+          "to": "night-sail"
+        },
+        {
+          "from": "wind-basics",
+          "to": "points-of-sail"
+        },
+        {
+          "from": "first-aboard",
+          "to": "rigging"
+        },
+        {
+          "from": "day-cruise",
+          "to": "skipper-weekend"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "tacking"
+        },
+        {
+          "from": "rigging",
+          "to": "tacking"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "water-rules"
+        },
+        {
+          "from": "dream",
+          "to": "wind-basics"
+        }
+      ],
+      "nextCursor": "forecast",
+      "seq": 60,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "id": "t_9e407a96b5330ebe",
+        "kinds": [
+          {
+            "description": "The days you'll remember",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Milestones"
+          },
+          {
+            "description": "Hands on the boat — drills until they're reflex",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Practice"
+          },
+          {
+            "description": "What you learn ashore — wind, rules, weather",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Theory"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "terracotta",
+            "icon": "sparkles",
+            "id": "dream",
+            "kind": "build",
+            "label": "Dream about sailing",
+            "order": "a4",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=dream"
+          },
+          {
+            "color": "olive",
+            "icon": "sailboat",
+            "id": "first-aboard",
+            "kind": "learn",
+            "label": "First time on board",
+            "order": "a5",
+            "prerequisites": [
+              "boat-parts"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=first-aboard"
+          },
+          {
+            "color": "terracotta",
+            "icon": "flag",
+            "id": "first-solo",
+            "kind": "build",
+            "label": "First solo lap",
+            "order": "a6",
+            "prerequisites": [
+              "capsize",
+              "mob-drill"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=first-solo"
+          },
+          {
+            "color": "gold",
+            "icon": "cloud-sun",
+            "id": "forecast",
+            "kind": "milestone",
+            "label": "Read a forecast",
+            "order": "a7",
+            "prerequisites": [
+              "points-of-sail"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=forecast"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_9e407a96b5330ebe",
+        "title": "Learn to sail",
+        "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe"
+      }
+    },
+    {
+      "count": 17,
+      "edges": [
+        {
+          "from": "dream",
+          "to": "boat-parts"
+        },
+        {
+          "from": "jibing",
+          "to": "capsize"
+        },
+        {
+          "from": "first-solo",
+          "to": "day-cruise"
+        },
+        {
+          "from": "forecast",
+          "to": "day-cruise"
+        },
+        {
+          "from": "water-rules",
+          "to": "day-cruise"
+        },
+        {
+          "from": "jibing",
+          "to": "docking"
+        },
+        {
+          "from": "tacking",
+          "to": "docking"
+        },
+        {
+          "from": "boat-parts",
+          "to": "first-aboard"
+        },
+        {
+          "from": "capsize",
+          "to": "first-solo"
+        },
+        {
+          "from": "mob-drill",
+          "to": "first-solo"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "forecast"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "jibing"
+        },
+        {
+          "from": "rigging",
+          "to": "jibing"
+        },
+        {
+          "from": "tacking",
+          "to": "mob-drill"
+        },
+        {
+          "from": "day-cruise",
+          "to": "night-sail"
+        },
+        {
+          "from": "wind-basics",
+          "to": "points-of-sail"
+        },
+        {
+          "from": "first-aboard",
+          "to": "rigging"
+        },
+        {
+          "from": "day-cruise",
+          "to": "skipper-weekend"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "tacking"
+        },
+        {
+          "from": "rigging",
+          "to": "tacking"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "water-rules"
+        },
+        {
+          "from": "dream",
+          "to": "wind-basics"
+        }
+      ],
+      "nextCursor": "points-of-sail",
+      "seq": 60,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "id": "t_9e407a96b5330ebe",
+        "kinds": [
+          {
+            "description": "The days you'll remember",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Milestones"
+          },
+          {
+            "description": "Hands on the boat — drills until they're reflex",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Practice"
+          },
+          {
+            "description": "What you learn ashore — wind, rules, weather",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Theory"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "olive",
+            "icon": "corner-down-right",
+            "id": "jibing",
+            "kind": "learn",
+            "label": "Jibing",
+            "order": "a8",
+            "prerequisites": [
+              "points-of-sail",
+              "rigging"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=jibing"
+          },
+          {
+            "color": "olive",
+            "icon": "life-buoy",
+            "id": "mob-drill",
+            "kind": "learn",
+            "label": "Man-overboard drill",
+            "order": "a9",
+            "prerequisites": [
+              "tacking"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=mob-drill"
+          },
+          {
+            "color": "terracotta",
+            "icon": "moon",
+            "id": "night-sail",
+            "kind": "build",
+            "label": "First night sail",
+            "order": "aA",
+            "prerequisites": [
+              "day-cruise"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=night-sail"
+          },
+          {
+            "color": "gold",
+            "icon": "compass",
+            "id": "points-of-sail",
+            "kind": "milestone",
+            "label": "Points of sail",
+            "order": "aB",
+            "prerequisites": [
+              "wind-basics"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=points-of-sail"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_9e407a96b5330ebe",
+        "title": "Learn to sail",
+        "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe"
+      }
+    },
+    {
+      "count": 17,
+      "edges": [
+        {
+          "from": "dream",
+          "to": "boat-parts"
+        },
+        {
+          "from": "jibing",
+          "to": "capsize"
+        },
+        {
+          "from": "first-solo",
+          "to": "day-cruise"
+        },
+        {
+          "from": "forecast",
+          "to": "day-cruise"
+        },
+        {
+          "from": "water-rules",
+          "to": "day-cruise"
+        },
+        {
+          "from": "jibing",
+          "to": "docking"
+        },
+        {
+          "from": "tacking",
+          "to": "docking"
+        },
+        {
+          "from": "boat-parts",
+          "to": "first-aboard"
+        },
+        {
+          "from": "capsize",
+          "to": "first-solo"
+        },
+        {
+          "from": "mob-drill",
+          "to": "first-solo"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "forecast"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "jibing"
+        },
+        {
+          "from": "rigging",
+          "to": "jibing"
+        },
+        {
+          "from": "tacking",
+          "to": "mob-drill"
+        },
+        {
+          "from": "day-cruise",
+          "to": "night-sail"
+        },
+        {
+          "from": "wind-basics",
+          "to": "points-of-sail"
+        },
+        {
+          "from": "first-aboard",
+          "to": "rigging"
+        },
+        {
+          "from": "day-cruise",
+          "to": "skipper-weekend"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "tacking"
+        },
+        {
+          "from": "rigging",
+          "to": "tacking"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "water-rules"
+        },
+        {
+          "from": "dream",
+          "to": "wind-basics"
+        }
+      ],
+      "nextCursor": "water-rules",
+      "seq": 60,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "id": "t_9e407a96b5330ebe",
+        "kinds": [
+          {
+            "description": "The days you'll remember",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Milestones"
+          },
+          {
+            "description": "Hands on the boat — drills until they're reflex",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Practice"
+          },
+          {
+            "description": "What you learn ashore — wind, rules, weather",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Theory"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "olive",
+            "icon": "cable",
+            "id": "rigging",
+            "kind": "learn",
+            "label": "Rig the boat yourself",
+            "order": "aC",
+            "prerequisites": [
+              "first-aboard"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=rigging"
+          },
+          {
+            "color": "terracotta",
+            "icon": "map",
+            "id": "skipper-weekend",
+            "kind": "build",
+            "label": "Skipper a weekend trip",
+            "order": "aD",
+            "prerequisites": [
+              "day-cruise"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=skipper-weekend"
+          },
+          {
+            "color": "olive",
+            "icon": "corner-up-right",
+            "id": "tacking",
+            "kind": "learn",
+            "label": "Tacking",
+            "order": "aE",
+            "prerequisites": [
+              "points-of-sail",
+              "rigging"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=tacking"
+          },
+          {
+            "color": "gold",
+            "icon": "scale",
+            "id": "water-rules",
+            "kind": "milestone",
+            "label": "Rules of the water",
+            "order": "aF",
+            "prerequisites": [
+              "points-of-sail"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=water-rules"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_9e407a96b5330ebe",
+        "title": "Learn to sail",
+        "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe"
+      }
+    },
+    {
+      "count": 17,
+      "edges": [
+        {
+          "from": "dream",
+          "to": "boat-parts"
+        },
+        {
+          "from": "jibing",
+          "to": "capsize"
+        },
+        {
+          "from": "first-solo",
+          "to": "day-cruise"
+        },
+        {
+          "from": "forecast",
+          "to": "day-cruise"
+        },
+        {
+          "from": "water-rules",
+          "to": "day-cruise"
+        },
+        {
+          "from": "jibing",
+          "to": "docking"
+        },
+        {
+          "from": "tacking",
+          "to": "docking"
+        },
+        {
+          "from": "boat-parts",
+          "to": "first-aboard"
+        },
+        {
+          "from": "capsize",
+          "to": "first-solo"
+        },
+        {
+          "from": "mob-drill",
+          "to": "first-solo"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "forecast"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "jibing"
+        },
+        {
+          "from": "rigging",
+          "to": "jibing"
+        },
+        {
+          "from": "tacking",
+          "to": "mob-drill"
+        },
+        {
+          "from": "day-cruise",
+          "to": "night-sail"
+        },
+        {
+          "from": "wind-basics",
+          "to": "points-of-sail"
+        },
+        {
+          "from": "first-aboard",
+          "to": "rigging"
+        },
+        {
+          "from": "day-cruise",
+          "to": "skipper-weekend"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "tacking"
+        },
+        {
+          "from": "rigging",
+          "to": "tacking"
+        },
+        {
+          "from": "points-of-sail",
+          "to": "water-rules"
+        },
+        {
+          "from": "dream",
+          "to": "wind-basics"
+        }
+      ],
+      "seq": 60,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "id": "t_9e407a96b5330ebe",
+        "kinds": [
+          {
+            "description": "The days you'll remember",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Milestones"
+          },
+          {
+            "description": "Hands on the boat — drills until they're reflex",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Practice"
+          },
+          {
+            "description": "What you learn ashore — wind, rules, weather",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Theory"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "gold",
+            "icon": "wind",
+            "id": "wind-basics",
+            "kind": "milestone",
+            "label": "How wind moves a boat",
+            "order": "aG",
+            "prerequisites": [
+              "dream"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe?step=wind-basics"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_9e407a96b5330ebe",
+        "title": "Learn to sail",
+        "url": "http://localhost:5173/#/app/t_9e407a96b5330ebe"
+      }
+    }
+  ],
+  "t_b1955ef927d020dc": [
+    {
+      "count": 3,
+      "edges": [
+        {
+          "from": "tie-a-bowline",
+          "to": "tie-a-reef-knot"
+        }
+      ],
+      "seq": 3,
+      "tree": {
+        "depth": 1,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [
+          {
+            "text": "Practise every knot until you can tie it with your eyes closed.",
+            "title": "Learn to sail",
+            "treeId": "t_1ff22f0216c508b0",
+            "yours": false
+          }
+        ],
+        "id": "t_b1955ef927d020dc",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "sky",
+            "icon": "",
+            "id": "tie-a-bowline",
+            "label": "Tie a bowline",
+            "opens": {
+              "state": "open",
+              "title": "Tie a bowline",
+              "treeId": "t_d056ee147259c4e7"
+            },
+            "order": "a0",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "subtree": {
+              "done": 0,
+              "id": "t_d056ee147259c4e7",
+              "state": "open",
+              "total": 5
+            },
+            "url": "http://localhost:5173/#/app/t_b1955ef927d020dc?step=tie-a-bowline"
+          },
+          {
+            "color": "sky",
+            "icon": "",
+            "id": "tie-a-cleat-hitch",
+            "label": "Tie a cleat hitch",
+            "order": "a1",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_b1955ef927d020dc?step=tie-a-cleat-hitch"
+          },
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "tie-a-reef-knot",
+            "kind": "learn",
+            "label": "Tie a reef knot",
+            "order": "a2",
+            "prerequisites": [
+              "tie-a-bowline"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_b1955ef927d020dc?step=tie-a-reef-knot"
+          }
+        ],
+        "parent": {
+          "step": "knots",
+          "tree": "t_1ff22f0216c508b0"
+        },
+        "path": [
+          {
+            "step": "knots",
+            "title": "Learn to sail",
+            "tree": "t_1ff22f0216c508b0"
+          }
+        ],
+        "root": "t_1ff22f0216c508b0",
+        "title": "Knots",
+        "url": "http://localhost:5173/#/app/t_b1955ef927d020dc"
+      }
+    }
+  ],
+  "t_c32fb07f3ffcf55f": [
+    {
+      "count": 6,
+      "edges": [
+        {
+          "from": "rig-the-boat",
+          "to": "knots"
+        },
+        {
+          "from": "wear-a-life-jacket",
+          "to": "rig-the-boat"
+        },
+        {
+          "from": "knots",
+          "to": "sail-solo"
+        },
+        {
+          "from": "navigation",
+          "to": "sail-solo"
+        }
+      ],
+      "nextCursor": "sail-solo",
+      "seq": 23,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "Practise every knot until you can tie it with your eyes closed.",
+          "yours": true
+        },
+        "guides": [
+          {
+            "text": "Practise every knot until you can tie it with your eyes closed.",
+            "title": "Learn to sail",
+            "treeId": "t_c32fb07f3ffcf55f",
+            "yours": true
+          }
+        ],
+        "id": "t_c32fb07f3ffcf55f",
+        "kinds": [
+          {
+            "description": "Something to practise on the water",
+            "hue": "sky",
+            "id": "skill",
+            "label": "Skill"
+          },
+          {
+            "description": "Something to read about ashore",
+            "hue": "olive",
+            "id": "theory",
+            "label": "Theory"
+          },
+          {
+            "description": "A day worth remembering",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          },
+          {
+            "description": "What keeps you afloat",
+            "hue": "plum",
+            "id": "safety",
+            "label": "Safety first"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "sky",
+            "description": "Six knots every sailor ties without looking.",
+            "icon": "",
+            "id": "knots",
+            "kind": "skill",
+            "label": "Knots",
+            "opens": {
+              "state": "open",
+              "title": "Knots",
+              "treeId": "t_dfcb30b3d166e4fe"
+            },
+            "order": "a0",
+            "prerequisites": [
+              "rig-the-boat"
+            ],
+            "state": "available",
+            "status": "none",
+            "subtree": {
+              "done": 1,
+              "id": "t_dfcb30b3d166e4fe",
+              "state": "open",
+              "total": 3
+            },
+            "summary": "Six knots every sailor ties without looking.",
+            "url": "http://localhost:5173/#/app/t_c32fb07f3ffcf55f?step=knots"
+          },
+          {
+            "color": "olive",
+            "icon": "🧭",
+            "id": "navigation",
+            "kind": "theory",
+            "label": "Navigation",
+            "opens": {
+              "state": "open",
+              "title": "Navigation",
+              "treeId": "t_53549a8a0c9aa34b"
+            },
+            "order": "a1",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "subtree": {
+              "done": 0,
+              "id": "t_53549a8a0c9aa34b",
+              "state": "open",
+              "total": 3
+            },
+            "url": "http://localhost:5173/#/app/t_c32fb07f3ffcf55f?step=navigation"
+          },
+          {
+            "color": "sky",
+            "icon": "⛵",
+            "id": "rig-the-boat",
+            "kind": "skill",
+            "label": "Rig the dinghy",
+            "links": [
+              {
+                "label": "Rigging guide",
+                "url": "https://example.com/sailing/rigging"
+              }
+            ],
+            "order": "a2",
+            "prerequisites": [
+              "wear-a-life-jacket"
+            ],
+            "state": "complete",
+            "status": "complete",
+            "url": "http://localhost:5173/#/app/t_c32fb07f3ffcf55f?step=rig-the-boat"
+          },
+          {
+            "color": "gold",
+            "description": "Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new. Tack a few times, then gybe once the tacks feel calm, and count each one aloud. When a gust comes, ease the mainsheet first and think second. Come back to the slipway before you are tired, because the landing is the hardest part. Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new. Tack a few times, then gybe once the tacks feel calm, and count each one aloud. When a gust comes, ease the mainsheet first and think second. Come back to the slipway before you are tired, because the landing is the hardest part. Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new. Tack a few times, then gybe once the tacks feel calm, and count each one aloud. When a gust comes, ease the mainsheet first and think second. Come back to the slipway before you are tired, because the landing is the hardest part. Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new. Tack a few times, then gybe once the tacks feel calm, and count each one aloud. When a gust comes, ease the mainsheet first and think second. Come back to the slipway before you are tired, because the landing is the hardest part. Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore where you are going and when you mean to be back. Rig the dinghy slowly, checking every shackle, pin and line as you go. Push off, settle on a close reach and let the boat find its speed before you try anything new.",
+            "icon": "",
+            "id": "sail-solo",
+            "kind": "milestone",
+            "label": "Sail solo",
+            "links": [
+              {
+                "label": "Solo sailing checklist",
+                "url": "https://example.com/sailing/solo"
+              }
+            ],
+            "order": "a3",
+            "outOfOrder": true,
+            "prerequisites": [
+              "knots",
+              "navigation"
+            ],
+            "state": "complete",
+            "status": "complete",
+            "summary": "Sailing solo is the day the boat is yours alone, from the first knot to the last line made fast. Pick a light breeze, a sheltered bay and a morning with nothing else planned. Tell someone ashore…",
+            "url": "http://localhost:5173/#/app/t_c32fb07f3ffcf55f?step=sail-solo"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_c32fb07f3ffcf55f",
+        "title": "Learn to sail",
+        "url": "http://localhost:5173/#/app/t_c32fb07f3ffcf55f"
+      }
+    },
+    {
+      "count": 6,
+      "edges": [
+        {
+          "from": "rig-the-boat",
+          "to": "knots"
+        },
+        {
+          "from": "wear-a-life-jacket",
+          "to": "rig-the-boat"
+        },
+        {
+          "from": "knots",
+          "to": "sail-solo"
+        },
+        {
+          "from": "navigation",
+          "to": "sail-solo"
+        }
+      ],
+      "seq": 23,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "Practise every knot until you can tie it with your eyes closed.",
+          "yours": true
+        },
+        "id": "t_c32fb07f3ffcf55f",
+        "kinds": [
+          {
+            "description": "Something to practise on the water",
+            "hue": "sky",
+            "id": "skill",
+            "label": "Skill"
+          },
+          {
+            "description": "Something to read about ashore",
+            "hue": "olive",
+            "id": "theory",
+            "label": "Theory"
+          },
+          {
+            "description": "A day worth remembering",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          },
+          {
+            "description": "What keeps you afloat",
+            "hue": "plum",
+            "id": "safety",
+            "label": "Safety first"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "plum",
+            "icon": "",
+            "id": "wear-a-life-jacket",
+            "kind": "safety",
+            "label": "Wear a life jacket",
+            "order": "a4",
+            "prerequisites": [],
+            "state": "complete",
+            "status": "complete",
+            "url": "http://localhost:5173/#/app/t_c32fb07f3ffcf55f?step=wear-a-life-jacket"
+          },
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "build-stamina",
+            "kind": "milestone",
+            "label": "Build stamina",
+            "opens": {
+              "state": "open",
+              "title": "Run a marathon",
+              "treeId": "t_7ab2fcb8f88c0ce9"
+            },
+            "order": "a5",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_c32fb07f3ffcf55f?step=build-stamina"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_c32fb07f3ffcf55f",
+        "title": "Learn to sail",
+        "url": "http://localhost:5173/#/app/t_c32fb07f3ffcf55f"
+      }
+    }
+  ],
+  "t_d056ee147259c4e7": [
+    {
+      "count": 5,
+      "edges": [
+        {
+          "from": "tie-it-blindfolded",
+          "to": "teach-a-friend"
+        },
+        {
+          "from": "tie-it-slowly",
+          "to": "tie-it-behind-your-back"
+        },
+        {
+          "from": "tie-it-behind-your-back",
+          "to": "tie-it-blindfolded"
+        },
+        {
+          "from": "tie-it-one-handed",
+          "to": "tie-it-blindfolded"
+        },
+        {
+          "from": "tie-it-slowly",
+          "to": "tie-it-one-handed"
+        }
+      ],
+      "nextCursor": "tie-it-one-handed",
+      "seq": 3,
+      "tree": {
+        "depth": 2,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [
+          {
+            "text": "Practise every knot until you can tie it with your eyes closed.",
+            "title": "Learn to sail",
+            "treeId": "t_1ff22f0216c508b0",
+            "yours": false
+          }
+        ],
+        "id": "t_d056ee147259c4e7",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "teach-a-friend",
+            "kind": "milestone",
+            "label": "Teach a friend",
+            "order": "a0",
+            "prerequisites": [
+              "tie-it-blindfolded"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_d056ee147259c4e7?step=teach-a-friend"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "tie-it-behind-your-back",
+            "kind": "build",
+            "label": "Tie it behind your back",
+            "order": "a1",
+            "prerequisites": [
+              "tie-it-slowly"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_d056ee147259c4e7?step=tie-it-behind-your-back"
+          },
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "tie-it-blindfolded",
+            "kind": "milestone",
+            "label": "Tie it blindfolded",
+            "order": "a2",
+            "prerequisites": [
+              "tie-it-behind-your-back",
+              "tie-it-one-handed"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_d056ee147259c4e7?step=tie-it-blindfolded"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "tie-it-one-handed",
+            "kind": "build",
+            "label": "Tie it one-handed",
+            "order": "a3",
+            "prerequisites": [
+              "tie-it-slowly"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_d056ee147259c4e7?step=tie-it-one-handed"
+          }
+        ],
+        "parent": {
+          "step": "tie-a-bowline",
+          "tree": "t_b1955ef927d020dc"
+        },
+        "path": [
+          {
+            "step": "knots",
+            "title": "Learn to sail",
+            "tree": "t_1ff22f0216c508b0"
+          },
+          {
+            "step": "tie-a-bowline",
+            "title": "Knots",
+            "tree": "t_b1955ef927d020dc"
+          }
+        ],
+        "root": "t_1ff22f0216c508b0",
+        "title": "Tie a bowline",
+        "url": "http://localhost:5173/#/app/t_d056ee147259c4e7"
+      }
+    },
+    {
+      "count": 5,
+      "edges": [
+        {
+          "from": "tie-it-blindfolded",
+          "to": "teach-a-friend"
+        },
+        {
+          "from": "tie-it-slowly",
+          "to": "tie-it-behind-your-back"
+        },
+        {
+          "from": "tie-it-behind-your-back",
+          "to": "tie-it-blindfolded"
+        },
+        {
+          "from": "tie-it-one-handed",
+          "to": "tie-it-blindfolded"
+        },
+        {
+          "from": "tie-it-slowly",
+          "to": "tie-it-one-handed"
+        }
+      ],
+      "seq": 3,
+      "tree": {
+        "depth": 2,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "id": "t_d056ee147259c4e7",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "tie-it-slowly",
+            "kind": "learn",
+            "label": "Tie it slowly",
+            "order": "a4",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_d056ee147259c4e7?step=tie-it-slowly"
+          }
+        ],
+        "parent": {
+          "step": "tie-a-bowline",
+          "tree": "t_b1955ef927d020dc"
+        },
+        "path": [
+          {
+            "step": "knots",
+            "title": "Learn to sail",
+            "tree": "t_1ff22f0216c508b0"
+          },
+          {
+            "step": "tie-a-bowline",
+            "title": "Knots",
+            "tree": "t_b1955ef927d020dc"
+          }
+        ],
+        "root": "t_1ff22f0216c508b0",
+        "title": "Tie a bowline",
+        "url": "http://localhost:5173/#/app/t_d056ee147259c4e7"
+      }
+    }
+  ],
+  "t_dfcb30b3d166e4fe": [
+    {
+      "count": 3,
+      "edges": [
+        {
+          "from": "tie-a-bowline",
+          "to": "tie-a-reef-knot"
+        }
+      ],
+      "seq": 4,
+      "tree": {
+        "depth": 1,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [
+          {
+            "text": "Practise every knot until you can tie it with your eyes closed.",
+            "title": "Learn to sail",
+            "treeId": "t_c32fb07f3ffcf55f",
+            "yours": true
+          }
+        ],
+        "id": "t_dfcb30b3d166e4fe",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "sky",
+            "icon": "",
+            "id": "tie-a-bowline",
+            "label": "Tie a bowline",
+            "opens": {
+              "state": "open",
+              "title": "Tie a bowline",
+              "treeId": "t_0cb416243bc6c826"
+            },
+            "order": "a0",
+            "prerequisites": [],
+            "state": "available",
+            "status": "none",
+            "subtree": {
+              "done": 1,
+              "id": "t_0cb416243bc6c826",
+              "state": "open",
+              "total": 5
+            },
+            "url": "http://localhost:5173/#/app/t_dfcb30b3d166e4fe?step=tie-a-bowline"
+          },
+          {
+            "color": "sky",
+            "icon": "",
+            "id": "tie-a-cleat-hitch",
+            "label": "Tie a cleat hitch",
+            "order": "a1",
+            "prerequisites": [],
+            "state": "complete",
+            "status": "complete",
+            "url": "http://localhost:5173/#/app/t_dfcb30b3d166e4fe?step=tie-a-cleat-hitch"
+          },
+          {
+            "color": "olive",
+            "icon": "",
+            "id": "tie-a-reef-knot",
+            "kind": "learn",
+            "label": "Tie a reef knot",
+            "order": "a2",
+            "prerequisites": [
+              "tie-a-bowline"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_dfcb30b3d166e4fe?step=tie-a-reef-knot"
+          }
+        ],
+        "parent": {
+          "step": "knots",
+          "tree": "t_c32fb07f3ffcf55f"
+        },
+        "path": [
+          {
+            "step": "knots",
+            "title": "Learn to sail",
+            "tree": "t_c32fb07f3ffcf55f"
+          }
+        ],
+        "root": "t_c32fb07f3ffcf55f",
+        "title": "Knots",
+        "url": "http://localhost:5173/#/app/t_dfcb30b3d166e4fe"
+      }
+    }
+  ],
+  "t_f36d6c71760ffedb": [
+    {
+      "count": 5,
+      "edges": [
+        {
+          "from": "second-coat",
+          "to": "admire-the-fence"
+        },
+        {
+          "from": "prime-the-wood",
+          "to": "first-coat"
+        },
+        {
+          "from": "sand-the-boards",
+          "to": "prime-the-wood"
+        },
+        {
+          "from": "first-coat",
+          "to": "second-coat"
+        }
+      ],
+      "nextCursor": "sand-the-boards",
+      "seq": 3,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "guides": [],
+        "id": "t_f36d6c71760ffedb",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "gold",
+            "icon": "",
+            "id": "admire-the-fence",
+            "kind": "milestone",
+            "label": "Admire the fence",
+            "order": "a0",
+            "prerequisites": [
+              "second-coat"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_f36d6c71760ffedb?step=admire-the-fence"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "first-coat",
+            "kind": "build",
+            "label": "First coat",
+            "order": "a1",
+            "prerequisites": [
+              "prime-the-wood"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_f36d6c71760ffedb?step=first-coat"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "prime-the-wood",
+            "kind": "build",
+            "label": "Prime the wood",
+            "order": "a2",
+            "prerequisites": [
+              "sand-the-boards"
+            ],
+            "state": "available",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_f36d6c71760ffedb?step=prime-the-wood"
+          },
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "sand-the-boards",
+            "kind": "build",
+            "label": "Sand the boards",
+            "order": "a3",
+            "prerequisites": [],
+            "state": "complete",
+            "status": "complete",
+            "url": "http://localhost:5173/#/app/t_f36d6c71760ffedb?step=sand-the-boards"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_f36d6c71760ffedb",
+        "title": "Paint the fence",
+        "url": "http://localhost:5173/#/app/t_f36d6c71760ffedb"
+      }
+    },
+    {
+      "count": 5,
+      "edges": [
+        {
+          "from": "second-coat",
+          "to": "admire-the-fence"
+        },
+        {
+          "from": "prime-the-wood",
+          "to": "first-coat"
+        },
+        {
+          "from": "sand-the-boards",
+          "to": "prime-the-wood"
+        },
+        {
+          "from": "first-coat",
+          "to": "second-coat"
+        }
+      ],
+      "seq": 3,
+      "tree": {
+        "depth": 0,
+        "guide": {
+          "text": "",
+          "yours": true
+        },
+        "id": "t_f36d6c71760ffedb",
+        "kinds": [
+          {
+            "description": "Things you make",
+            "hue": "terracotta",
+            "id": "build",
+            "label": "Build"
+          },
+          {
+            "description": "Things you figure out",
+            "hue": "olive",
+            "id": "learn",
+            "label": "Learn"
+          },
+          {
+            "description": "Moments that matter",
+            "hue": "gold",
+            "id": "milestone",
+            "label": "Milestone"
+          }
+        ],
+        "nodes": [
+          {
+            "color": "terracotta",
+            "icon": "",
+            "id": "second-coat",
+            "kind": "build",
+            "label": "Second coat",
+            "order": "a4",
+            "prerequisites": [
+              "first-coat"
+            ],
+            "state": "locked",
+            "status": "none",
+            "url": "http://localhost:5173/#/app/t_f36d6c71760ffedb?step=second-coat"
+          }
+        ],
+        "parent": null,
+        "path": [],
+        "root": "t_f36d6c71760ffedb",
+        "title": "Paint the fence",
+        "url": "http://localhost:5173/#/app/t_f36d6c71760ffedb"
+      }
+    }
+  ]
+}

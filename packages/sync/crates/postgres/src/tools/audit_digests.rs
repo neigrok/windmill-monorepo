@@ -1,21 +1,24 @@
 use std::collections::BTreeMap;
+use std::ops::DerefMut;
 use std::sync::Arc;
 
+use sqlx::PgConnection;
 use sync_core::declarations::registry::Registry;
 use sync_core::seq::Seq;
 use sync_server::errors::StoreFault;
-use sync_server::ports::store::{RowWrite, Store};
+use sync_server::ports::store::RowWrite;
 
 use crate::errors::{StoreFinding, StoreFindings, StoredRowFault};
 use crate::rows::{PgRows, RowMark, SlicedRow};
 use crate::scope_sums::ScopeSums;
 use crate::scopes::PgScopes;
-use crate::store::{PgRead, PgStore};
+use crate::store::PgRead;
 
 // Every scope's head held against what its rows come to, and every row read as the engine would read it: in
-// one snapshot, so a store that is served meanwhile is audited as it stood at the start.
-pub struct DigestAudit {
-    read: PgRead,
+// one snapshot, so a store that is served meanwhile is audited as it stood at the start. A tool audits its own
+// write before it commits, on the write's connection.
+pub struct DigestAudit<C = sqlx::Transaction<'static, sqlx::Postgres>> {
+    read: PgRead<C>,
     registry: Arc<Registry>,
     after_scope: i64,
     after_row: RowMark,
@@ -24,17 +27,17 @@ pub struct DigestAudit {
     findings: StoreFindings,
 }
 
-impl DigestAudit {
-    pub async fn new(store: &PgStore) -> Result<Self, StoreFault> {
-        Ok(Self {
-            read: store.read().await?,
-            registry: Arc::clone(store.registry()),
+impl<C: DerefMut<Target = PgConnection> + Send> DigestAudit<C> {
+    pub fn new(read: PgRead<C>) -> Self {
+        Self {
+            registry: Arc::clone(read.registry()),
+            read,
             after_scope: 0,
             after_row: RowMark::new(0, "", &[]),
             scopes: 0,
             rows: 0,
             findings: StoreFindings::new(),
-        })
+        }
     }
 
     // The next slice of scopes with all their rows, until every scope is read: whether there was one.

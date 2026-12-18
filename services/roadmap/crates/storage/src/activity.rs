@@ -20,6 +20,53 @@ impl PgActivity {
         PgActivity
     }
 
+    // How many rows the table holds.
+    pub async fn count(&self, connection: &mut PgConnection) -> Result<u64, StoreFault> {
+        let counted: i64 = sqlx::query_scalar("select count(*) from roadmap.activity")
+            .fetch_one(connection)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(counted.cast_unsigned())
+    }
+
+    // Every row, by tree and seq.
+    pub async fn find_all(
+        &self,
+        connection: &mut PgConnection,
+    ) -> Result<Vec<ActivityRow>, StoreFault> {
+        let rows = sqlx::query(
+            "select tree, seq, gesture, actor, deeds::text as deeds, at from roadmap.activity
+             order by tree collate \"C\", seq",
+        )
+        .fetch_all(connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut found = Vec::new();
+        for row in rows {
+            let tree: String = row.try_get("tree").map_err(store_fault)?;
+            let seq: i64 = row.try_get("seq").map_err(store_fault)?;
+            let gesture: Option<String> = row.try_get("gesture").map_err(store_fault)?;
+            let actor: String = row.try_get("actor").map_err(store_fault)?;
+            let deeds: String = row.try_get("deeds").map_err(store_fault)?;
+            let at: i64 = row.try_get("at").map_err(store_fault)?;
+
+            let tree = TreeId::new(&tree)
+                .map_err(|_| UnreadColumn::new("roadmap.activity.tree", &tree))?;
+            found.push(ActivityRow::new(
+                tree,
+                TreeSeq::new(seq.cast_unsigned()),
+                gesture.as_deref().map(GestureId::new),
+                AccountId::new(&actor),
+                PgActivity::stored_deeds(&deeds)?,
+                EpochMillis::new(at.cast_unsigned()),
+            ));
+        }
+
+        Ok(found)
+    }
+
     // Each deed as an object named by its `deed`, in the order told.
     pub fn deeds_json(deeds: &Deeds) -> String {
         let told: Vec<Value> = deeds

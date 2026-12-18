@@ -461,6 +461,10 @@ impl StoreFindings {
     pub fn found(&self) -> usize {
         self.found
     }
+
+    pub fn kept(&self) -> &[StoreFinding] {
+        &self.kept
+    }
 }
 
 // A line for each, as its tool prints them.
@@ -495,6 +499,43 @@ pub enum StoreFinding {
         mark: RowMark,
         fault: StoredRowFault,
     },
+}
+
+impl StoreFinding {
+    pub fn scope(&self) -> &str {
+        match self {
+            Self::Unreadable { scope, .. } | Self::Head { scope, .. } | Self::Row { scope, .. } => {
+                scope
+            }
+        }
+    }
+
+    // The row it is about; none for a scope's head or a scope that could not be read.
+    pub fn row(&self) -> Option<&RowMark> {
+        match self {
+            Self::Row { mark, .. } => Some(mark),
+            Self::Unreadable { .. } | Self::Head { .. } => None,
+        }
+    }
+
+    // What is wrong, as a code that names no value.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Unreadable { .. } => "scope-unreadable",
+            Self::Head { difference, .. } => match difference {
+                HeadDifference::Digest { .. } => "head-digest",
+                HeadDifference::Counter { .. } => "head-counter",
+                HeadDifference::Clock { .. } => "head-clock",
+                HeadDifference::Open { .. } => "head-open",
+            },
+            Self::Row { fault, .. } => match fault {
+                StoredRowFault::Unreadable(_) => "row-unreadable",
+                StoredRowFault::Rewritten => "row-rewritten",
+                StoredRowFault::Derived { .. } => "row-derived",
+                StoredRowFault::PastHead { .. } => "row-past-head",
+            },
+        }
+    }
 }
 
 impl fmt::Display for StoreFinding {

@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::ops::DerefMut;
 use std::sync::Arc;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -162,6 +163,11 @@ impl PgWrite {
     pub fn erased_accounts(&mut self) -> PgErasedAccounts<'_> {
         PgErasedAccounts::new(self.storage.connection())
     }
+
+    // The write's own view, uncommitted rows included; under an import's exclusive claim nothing else commits.
+    pub fn read_own(&mut self) -> PgRead<&mut PgConnection> {
+        PgRead::new(self.storage.connection(), Arc::clone(&self.registry))
+    }
 }
 
 impl WriteTransaction for PgWrite {
@@ -304,21 +310,27 @@ impl PgProductStorage {
 #[doc = include_str!("constructor_bounds.md")]
 pub struct ConstructorBounds;
 
-// A read transaction over one snapshot: it reads through the repositories and lends none.
-pub struct PgRead {
-    transaction: Transaction<'static, Postgres>,
+// A read transaction over one snapshot: it reads through the repositories and lends none. It is the store's own
+// transaction, or a write's connection that a tool reads its own writes on.
+pub struct PgRead<C = Transaction<'static, Postgres>> {
+    transaction: C,
     registry: Arc<Registry>,
 }
 
-impl PgRead {
-    pub(crate) fn new(
-        transaction: Transaction<'static, Postgres>,
-        registry: Arc<Registry>,
-    ) -> Self {
+impl<C: DerefMut<Target = PgConnection> + Send> PgRead<C> {
+    pub(crate) fn new(transaction: C, registry: Arc<Registry>) -> Self {
         Self {
             transaction,
             registry,
         }
+    }
+
+    pub fn registry(&self) -> &Arc<Registry> {
+        &self.registry
+    }
+
+    pub fn scopes(&mut self) -> PgScopes<'_> {
+        PgScopes::new(&mut self.transaction, &self.registry)
     }
 
     // The snapshot's connection, on which a product's storage reads its own tables.
@@ -362,7 +374,7 @@ impl PgRead {
     }
 }
 
-impl ReadTransaction for PgRead {
+impl<C: DerefMut<Target = PgConnection> + Send> ReadTransaction for PgRead<C> {
     async fn find_epoch(&mut self) -> Result<Epoch, StoreFault> {
         PgMeta::new(&mut self.transaction).find_epoch().await
     }

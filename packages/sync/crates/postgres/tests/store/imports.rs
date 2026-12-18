@@ -3,19 +3,25 @@ use std::io::BufReader;
 use sqlx::{Executor, PgPool};
 use sync_core::clock::EpochMs;
 use sync_core::digest::{Digest, RowHash};
-use sync_core::id::AccountId;
+use sync_core::id::{AccountId, AccountName, ProductName};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::row::Row;
+use sync_core::seq::Seq;
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::import::errors::ImportError;
+use sync_postgres::import::form::{HeldCounts, ImportEntry, ImportWriter, ImportedScope};
 use sync_postgres::import::import_store::{ImportStore, Imported};
+use sync_postgres::scope_sums::ScopeSums;
 use sync_postgres::store::PgStore;
+use sync_postgres::tools::audit_digests::DigestAudit;
 use sync_server::errors::OpenError;
 use sync_server::ports::store::{
-    AccountRepository, Batch, Epoch, ReadTransaction, Store, WriteTransaction,
+    Account, AccountRepository, Batch, Epoch, ReadTransaction, ScopeHead, Store, Stored,
+    WriteTransaction,
 };
 
-use crate::database::with_store;
+use crate::database::{probe_registry, with_store};
 
 // The line of an entry, under its text's sha256.
 fn line(entry: &str) -> String {
@@ -188,6 +194,59 @@ async fn an_import_of_an_account_the_store_erased_is_refused_and_writes_nothing(
             ["ep-1", "{}", "accounts 0", "scopes 0", "visible rows 0"]
         );
         assert_eq!((opened.as_str(), is_erased), ("refused as erased", true));
+    })
+    .await;
+}
+
+// An import takes a head summed from its rows, reads back its own before it commits, and leaves none after a rollback.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_import_reads_its_own_rows_before_it_commits_and_none_after_a_rollback() {
+    with_store("import_own", async |store, pool| {
+        pool.execute("insert into sync.meta (epoch) values ('ep-1')").await.unwrap();
+        let registry = probe_registry();
+
+        let cards = [
+            r#"{"t": "card", "id": "card00001", "life": ["alive", "1001:0:r_aaaaaaaaaaaa"], "born": "1001:0:r_aaaaaaaaaaaa",
+                "f": {"title": ["Big task", "1001:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1001, "ru": 1001}"#,
+            r#"{"t": "card", "id": "card00002", "life": ["alive", "1500:0:srv"], "born": "1500:0:srv",
+                "f": {"title": ["Small task", "1500:0:srv"]}, "seq": 2, "rc": 1500, "ru": 1500}"#,
+        ];
+        let rows: Vec<Row> =
+            cards.iter().map(|card| Row::decode(&registry, &Json::parse(card.as_bytes()).unwrap()).unwrap()).collect();
+        let mut sums = ScopeSums::new(&registry);
+        for row in &rows {
+            sums.add(row.record(), row.page_form().hash());
+        }
+        let account = AccountId::new("John Doe").unwrap();
+        let head = ScopeHead::product(account.clone(), ProductName::new("probe").unwrap()).with_seq(Seq::new(2).unwrap());
+        let head = sums.summed_head(head);
+
+        let mut writer = ImportWriter::new(Vec::new(), &registry);
+        writer.write(&ImportEntry::Account(Account::new(account, AccountName::new("John").unwrap()))).unwrap();
+        writer.write(&ImportEntry::Scope(ImportedScope::new(head.clone(), HeldCounts::new().with_rows(2)))).unwrap();
+        for row in rows {
+            writer.write(&ImportEntry::Record(Stored::Row(row))).unwrap();
+        }
+        let text = writer.finish().unwrap();
+
+        let write = store.maintain().await.unwrap();
+        let import = ImportStore::new(EpochMs::new(1_000_000).unwrap());
+        let (mut write, _) = import.run(write, &mut text.as_slice()).await.unwrap();
+        let mut audit = DigestAudit::new(write.read_own());
+        while audit.next().await.unwrap() {}
+        let audited = (audit.scopes(), audit.rows(), audit.findings().found());
+        let own_scopes = write.read_own().find_all().await.unwrap().scopes().len();
+        write.rollback().await.unwrap();
+
+        let card = registry.type_decl("card").unwrap().id();
+        let digest = cards
+            .iter()
+            .map(|card| RowHash::new(&Canonical::new(&Json::parse(card.as_bytes()).unwrap())))
+            .fold(Digest::ZERO, Digest::add_hash);
+        assert_eq!((head.digest(), head.counter(card), head.clock_ms()), (digest, 2, 1_500));
+        assert_eq!((audited, own_scopes), ((1, 2, 0), 1));
+        assert_eq!(held(&pool).await, ["ep-1", "{}", "accounts 0", "scopes 0", "visible rows 0"]);
     })
     .await;
 }

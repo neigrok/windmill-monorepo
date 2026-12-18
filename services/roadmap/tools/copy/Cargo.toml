@@ -1,0 +1,36 @@
+[package]
+name = "copy"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The one-off copy of roadmap's data from the C++ database into the service's (roadmap-service.md §9).
+[[bin]]
+name = "roadmap-copy"
+path = "src/main.rs"
+
+[dependencies]
+actions = { path = "../../crates/actions" }
+binding = { path = "../../crates/binding" }
+domain = { path = "../../crates/domain" }
+mcp = { path = "../../crates/mcp" }
+storage = { path = "../../crates/storage" }
+sync_core = { path = "../../../../packages/sync/crates/core" }
+sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
+sync_server = { path = "../../../../packages/sync/crates/server" }
+
+serde_json = "1.0.154"
+# No `macros`: each statement is checked on a real database.
+sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1.54.1", features = ["macros", "rt"] }
+
+[dev-dependencies]
+futures-util = "0.3.31"
+
+# The PostgreSQL tests, one crate: the fixture copied, and each refusal.
+[[test]]
+name = "postgres"
+path = "tests/postgres/main.rs"
+
+[lints]
+workspace = true

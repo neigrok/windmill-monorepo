@@ -260,7 +260,7 @@ async fn sync_digest_holds_each_head_and_each_derived_column_against_the_rows() 
         let mut told = Vec::new();
         for damage in damages {
             pool.execute(damage).await.unwrap();
-            let mut audit = DigestAudit::new(&store).await.unwrap();
+            let mut audit = DigestAudit::new(store.read().await.unwrap());
             while audit.next().await.unwrap() {}
             told.push(audit.findings().to_string());
 

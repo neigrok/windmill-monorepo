@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use domain::batch::{Batch, VersionedBatch};
 use domain::errors::{BatchError, OptimisticLockingError};
@@ -90,6 +90,19 @@ impl PgBatchWriter {
         self.listings.erase(connection, &erased).await?;
 
         Ok(())
+    }
+
+    // How many rows each of roadmap's tables holds, by its name: a copy fills them while they hold none.
+    pub async fn count_rows(
+        &self,
+        connection: &mut PgConnection,
+    ) -> Result<BTreeMap<&'static str, u64>, StoreFault> {
+        Ok(BTreeMap::from([
+            ("roadmap.activity", self.activity.count(connection).await?),
+            ("roadmap.forks", self.forks.count(connection).await?),
+            ("roadmap.listings", self.listings.count(connection).await?),
+            ("roadmap.refreshes", self.refreshes.count(connection).await?),
+        ]))
     }
 }
 
