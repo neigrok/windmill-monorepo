@@ -197,6 +197,18 @@ alone.
   domain's `Commit` (`project`, pure), then reads the gesture's activity rows and the ended forks, and writes the
   commit's `Batch` in the admitting transaction; a purge writes its own, and an erasure reads the account's forks
   and writes its own.
+- **Built calls** (`calls/`): the server's calls of several admits (engine.md §6.3), each built under its own
+  lock. `built.rs` holds the `BuiltCall` a tool implements, with its `Receipt`, its `Stage` and its own
+  `Refusal`, and `BuiltAdmits`, the library's `CallAdmits` over one, given the codec: the opening admit judges
+  under its lock and plants, then each stage writes what its scope lacks (`absent`), an intent of at most
+  `PUSH_MAX_BYTES` at a time, until it lacks nothing. A part stores only the receipt and the stage it wrote, so a
+  resend replays them and goes on with the first stage no part finished. `answer` reads the call's stored answer
+  into its receipt, the call's own refusal (`CallRefusal::Own`) or the library's about the request.
+  `fork.rs` is the fork's: `ForkCall`, planned from one read of the source, whose opening refuses an unreadable
+  root (`no-source`) or a copy id the caller holds in any state (`id-taken`, naming it) and answers transient
+  where any other tree of the branch moved since the read; its `ForkStage`s follow C++ DoorForks: each copy's
+  content, the subtrees' metas deepest first, the deaths of copies whose source no longer stands, the owner's
+  pointers, and the root's meta last, so nothing of the copy stands until all of it has landed.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's whole account as one read of the store
   holds it, with each tree's `OwnScopeEditedAt` for the listing worker, each tree record's dates for
   `list_trees`, and the `ru` of each mark as its `recorded_at`. It reads his trees and every alive tree's rows and
@@ -237,6 +249,12 @@ whole account does, a read's statements the same over 1 roadmap and 100 with a r
 tree is closed or absent, the owner's guided read and the list the same over 1 and 100 too, and the list's order,
 dates and folders.
 
+The fork's two actions: `DescribeFork` (`describe_fork.rs`), the source's title and present steps for the
+sign-up mail, from one snapshot; and `ForkTree` (`fork_tree.rs`), which reads the source's account and the heads of
+its branch, plans the fork in the domain, which refuses before anything is written, and makes the `ForkCall`
+through the `ServerCalls` port (`calls.rs`), read, planned and called whole again while the source moves under the
+call, at most `ATTEMPTS` times.
+
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`:
 `ClaimListingRefresh` (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and
 `RefreshListing` (`refresh_listing.rs`) refreshes one from one snapshot of its owner's account and commits it once:
@@ -244,7 +262,10 @@ under `Store::write(owner)`, or under a maintenance write unlisted where the own
 tree is gone, so none is written once the owner's erasure has closed the account. `tests/postgres` pins a pass-up, the claim's
 order, a fork counted while it lives, a root's death, two racing workers, a refresh refused and read again after a
 write moved it, a headless tree's refresh forgotten alone and one born between its read and its write refreshed, a
-refresh on either side of an erasure's close and racing one, and an erased forker's forks.
+refresh on either side of an erasure's close and racing one, and an erased forker's forks. Its fork tests pin a
+branch copied stage by stage in C++'s order under ids from its key, its receipt answered again even once the copy
+died, every refusal made before a copy is written, a subtree's death between the read and the lock read again, a
+call cut short finished from its stored parts, and a fork at the legal maximum.
 
 ### `mcp`
 
@@ -315,8 +336,13 @@ reads one concern; the composition root hands each part only its piece of the co
   `Health::WAIT`, else `503 {"status":"unavailable"}`, each with a `roadmap.internal.health` line.
   - `routes/mod.rs`: `router` mounts `/health` open and every other door behind `require_secret`, which answers
     `401` to a request whose bearer the internal `Secret` does not admit before any door reads it.
-    `InternalDoors` is what those doors act through: an `Accounts` and a `Revocation`. `InternalDoor` names each door and logs its answer once, as `roadmap.internal.<door>` with
-    its outcome, status and duration.
+    `InternalDoors` is what those doors act through: an `Accounts`, the `SignupForks` and a `Revocation`.
+    `InternalDoor` names each door and logs its answer once, as `roadmap.internal.<door>` with its outcome, status
+    and duration; every failure, the guard's `401` included, answers `{code, error}` (`InternalErrorOut`), whose
+    sentence never says what failed.
+  - `signup_forks.rs`: `SignupForks`, the port of the sign-up fork doors (`describe`, `plant`, keyed
+    `signup-<source>`), and `ActionForks`, which runs `DescribeFork` and `ForkTree`, its calls on the engine's threads
+    through `EngineCalls` (`engine_calls.rs`). The doors' tests answer it with a fake.
   - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `holds_data`), and
     `EngineAccounts`, which runs each on the engine's threads: the library's `put_account`, its `erase_account`,
     whose acts write roadmap's own rows through the binding's projection in their own commits and close the
@@ -326,8 +352,10 @@ reads one concern; the composition root hands each part only its piece of the co
     counts it. The doors' tests answer it with a fake.
   - `put_account.rs` (`PUT /internal/accounts/{id}`, `AccountIn`), `erase_account.rs` (`DELETE`),
     `account_footprint.rs` (`GET …/footprint`, `FootprintOut`) and `revoke_credential.rs`
-    (`POST /internal/credentials/{id}/revoke`): each parses its id at the edge and maps its failure once through
-    `InternalError`. The revoke door answers once its `Revocation` has run.
+    (`POST /internal/credentials/{id}/revoke`), `signup_forks_describe.rs` (`POST /internal/signup-forks/describe`)
+    and `signup_forks.rs` (`POST /internal/signup-forks`): each parses its id or body at the edge and maps its failure
+    once through `InternalError`, whose `InternalCode` gives its status and how it is told. The revoke door answers
+    once its `Revocation` has run.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
   crates, errors to Sentry where a DSN is set, and a panic one `ERROR` line by its location alone, which is
   its one Sentry report.
@@ -339,11 +367,12 @@ reads one concern; the composition root hands each part only its piece of the co
   scripted pass under tokio's paused clock.
 - **Errors** (`errors.rs`): `ConfigError`, `StartError`, `RunError`, `ServiceError`, `PlatformError` (mapped to
   the port's `CredentialsFault` once), `Refusal`, what the layer answers itself, `PutAccountFailure` and
-  `EngineFailure`, why an `Accounts` operation failed, and `InternalError`, what an internal door answers in place of its success, by
-  its status and its `InternalOutcome` (refused, transient or fault).
+  `EngineFailure`, why an `Accounts` operation failed, and `InternalError`, what an internal door answers in place
+  of its success, by its `InternalCode`: the code its body names, its status and its `InternalOutcome` (refused,
+  transient or fault).
 
-Unit tests pin each decision in its module, the internal doors' secret and status classes over a fake `Accounts`
-among them; the credentials vectors of
+Unit tests pin each decision in its module, the internal doors' secret, status classes and failure bodies over a
+fake `Accounts` and a fake `SignupForks` among them; the credentials vectors of
 `packages/api-contract/sync/corpus/envelope/credentials.json` are claimed over HTTP on the mounted hello,
 against a fake C++ resolve door (`tests/api/public/sync.rs`), beside a roadmap and its step pushed and pulled
 back through the doors. The functional tests in

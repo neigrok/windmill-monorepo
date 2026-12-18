@@ -351,6 +351,14 @@ impl Writes {
         self.roadmaps.get(&tree)
     }
 
+    pub fn roadmaps(&self) -> &BTreeMap<TreeId, RoadmapWrites> {
+        &self.roadmaps
+    }
+
+    pub fn overlays(&self) -> &BTreeMap<TreeId, OverlayWrites> {
+        &self.overlays
+    }
+
     pub fn overlay(&self, tree: TreeId) -> Option<&OverlayWrites> {
         self.overlays.get(&tree)
     }

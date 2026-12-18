@@ -3,14 +3,18 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 
+use actions::errors::{CallFailure, ForkFailure, ReadFailure};
 use axum::http::StatusCode;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
-use binding::errors::BindError;
+use binding::errors::{BindError, CallRefusal, StoredAccountError};
+use domain::errors::{ForkError, IdError as DomainIdError};
+use domain::ids::TreeId;
 use sync_core::errors::{AccountNameError, IdError, StampError};
 use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{
-    AdapterReport, BindingError, CredentialsFault, EngineRefusal, PutAccountError, StoreFault,
+    AdapterReport, BindingError, CallError, CredentialsFault, EngineRefusal, PutAccountError,
+    StoreFault,
 };
 use url::Url;
 
@@ -390,47 +394,94 @@ impl From<StoreFault> for EngineFailure {
 // What an internal door answers in place of its success, by the class roadmap-service.md §8.5 gives it.
 #[derive(Debug)]
 pub enum InternalError {
+    Unauthorized,
     AccountId(IdError),
+    Source(DomainIdError),
     Body(serde_json::Error),
     Put(PutAccountFailure),
     Engine(EngineFailure),
+    NoSource(TreeId),
+    Describe(ReadFailure),
+    Fork(ForkFailure),
 }
 
 impl InternalError {
-    pub fn status(&self) -> StatusCode {
+    pub fn code(&self) -> InternalCode {
         match self {
-            Self::AccountId(_) | Self::Body(_) | Self::Put(PutAccountFailure::Name(_)) => {
-                StatusCode::BAD_REQUEST
-            }
-            Self::Put(PutAccountFailure::Erased) => StatusCode::GONE,
-            Self::Put(
-                PutAccountFailure::Threads(_) | PutAccountFailure::Store(StoreFault::Transient(_)),
-            )
-            | Self::Engine(
-                EngineFailure::Threads(_) | EngineFailure::Store(StoreFault::Transient(_)),
-            ) => StatusCode::SERVICE_UNAVAILABLE,
-            Self::Put(PutAccountFailure::Store(StoreFault::Fault(_)))
-            | Self::Engine(EngineFailure::Store(StoreFault::Fault(_))) => {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
-        }
-    }
-
-    pub fn outcome(&self) -> InternalOutcome {
-        match self {
+            Self::Unauthorized => InternalCode::Unauthorized,
             Self::AccountId(_)
+            | Self::Source(_)
             | Self::Body(_)
-            | Self::Put(PutAccountFailure::Name(_) | PutAccountFailure::Erased) => {
-                InternalOutcome::Refused
+            | Self::Put(PutAccountFailure::Name(_))
+            | Self::Fork(ForkFailure::Call(CallFailure::Caller(_))) => InternalCode::Invalid,
+            Self::Put(PutAccountFailure::Erased) => InternalCode::Erased,
+            Self::NoSource(_)
+            | Self::Describe(ReadFailure::NoSuchTree(_))
+            | Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::NoSuchTree {
+                ..
+            }))) => InternalCode::NoSource,
+            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::NotGranted))) => {
+                InternalCode::NotGranted
             }
+            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::NotARoot { .. }))) => {
+                InternalCode::NotARoot
+            }
+            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::TreeIdTaken {
+                ..
+            }))) => InternalCode::IdTaken,
+            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::OverCapacity {
+                ..
+            }))) => InternalCode::Cap,
+            Self::Fork(ForkFailure::Refused(CallRefusal::RequestConflict)) => {
+                InternalCode::RequestConflict
+            }
+            Self::Fork(ForkFailure::Refused(CallRefusal::TooLarge)) => InternalCode::TooLarge,
             Self::Put(
                 PutAccountFailure::Threads(_) | PutAccountFailure::Store(StoreFault::Transient(_)),
             )
             | Self::Engine(
                 EngineFailure::Threads(_) | EngineFailure::Store(StoreFault::Transient(_)),
-            ) => InternalOutcome::Transient,
+            )
+            | Self::Describe(
+                ReadFailure::Store(StoreFault::Transient(_))
+                | ReadFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))),
+            )
+            | Self::Fork(
+                ForkFailure::Refused(CallRefusal::RequestRunning)
+                | ForkFailure::Call(
+                    CallFailure::Unserved(_)
+                    | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))),
+                )
+                | ForkFailure::Store(StoreFault::Transient(_))
+                | ForkFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))),
+            ) => InternalCode::Busy,
             Self::Put(PutAccountFailure::Store(StoreFault::Fault(_)))
-            | Self::Engine(EngineFailure::Store(StoreFault::Fault(_))) => InternalOutcome::Fault,
+            | Self::Engine(EngineFailure::Store(StoreFault::Fault(_)))
+            | Self::Describe(
+                ReadFailure::Store(StoreFault::Fault(_))
+                | ReadFailure::Account(
+                    StoredAccountError::Store(StoreFault::Fault(_))
+                    | StoredAccountError::Codec(_)
+                    | StoredAccountError::Roadmap(_)
+                    | StoredAccountError::Account(_)
+                    | StoredAccountError::Folders(_),
+                ),
+            )
+            | Self::Fork(
+                ForkFailure::Refused(CallRefusal::Unexpected(_))
+                | ForkFailure::Call(CallFailure::Call(
+                    CallError::Transient(StoreFault::Fault(_)) | CallError::Unrecorded { .. },
+                ))
+                | ForkFailure::Store(StoreFault::Fault(_))
+                | ForkFailure::Account(
+                    StoredAccountError::Store(StoreFault::Fault(_))
+                    | StoredAccountError::Codec(_)
+                    | StoredAccountError::Roadmap(_)
+                    | StoredAccountError::Account(_)
+                    | StoredAccountError::Folders(_),
+                )
+                | ForkFailure::Unread(_),
+            ) => InternalCode::Internal,
         }
     }
 }
@@ -438,12 +489,26 @@ impl InternalError {
 impl fmt::Display for InternalError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::AccountId(error) => write!(formatter, "the path names no account: {error}"),
+            Self::Unauthorized => formatter.write_str(
+                "the request's bearer is not the internal secret: send ROADMAP_INTERNAL_SECRET",
+            ),
+            Self::AccountId(error) => write!(formatter, "the request names no account: {error}"),
+            Self::Source(error) => write!(formatter, "the source is no tree id: {error}"),
             Self::Body(error) => {
-                write!(formatter, "the body is not {{\"name\": text}}: {error}")
+                write!(
+                    formatter,
+                    "the body is not the JSON object the door takes: {error}"
+                )
             }
             Self::Put(failure) => write!(formatter, "{failure}"),
             Self::Engine(failure) => write!(formatter, "{failure}"),
+            Self::NoSource(tree) => write!(
+                formatter,
+                "{} is no open roadmap's root: link the root of an open roadmap",
+                tree.text()
+            ),
+            Self::Describe(failure) => write!(formatter, "{failure}"),
+            Self::Fork(failure) => write!(formatter, "{failure}"),
         }
     }
 }
@@ -459,6 +524,86 @@ impl From<PutAccountFailure> for InternalError {
 impl From<EngineFailure> for InternalError {
     fn from(failure: EngineFailure) -> Self {
         Self::Engine(failure)
+    }
+}
+
+impl From<ReadFailure> for InternalError {
+    fn from(failure: ReadFailure) -> Self {
+        Self::Describe(failure)
+    }
+}
+
+impl From<ForkFailure> for InternalError {
+    fn from(failure: ForkFailure) -> Self {
+        Self::Fork(failure)
+    }
+}
+
+// An internal door's failure by the code its body carries, each with its status and how it is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InternalCode {
+    Unauthorized,
+    Invalid,
+    NotGranted,
+    NoSource,
+    Erased,
+    NotARoot,
+    IdTaken,
+    Cap,
+    RequestConflict,
+    TooLarge,
+    Busy,
+    Internal,
+}
+
+impl InternalCode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Unauthorized => "unauthorized",
+            Self::Invalid => "invalid",
+            Self::NotGranted => "not-granted",
+            Self::NoSource => "no-source",
+            Self::Erased => "erased",
+            Self::NotARoot => "not-a-root",
+            Self::IdTaken => "id-taken",
+            Self::Cap => "cap",
+            Self::RequestConflict => "request-conflict",
+            Self::TooLarge => "too-large",
+            Self::Busy => "busy",
+            Self::Internal => "internal",
+        }
+    }
+
+    pub fn status(self) -> StatusCode {
+        match self {
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Invalid => StatusCode::BAD_REQUEST,
+            Self::NotGranted => StatusCode::FORBIDDEN,
+            Self::NoSource => StatusCode::NOT_FOUND,
+            Self::Erased => StatusCode::GONE,
+            Self::NotARoot | Self::IdTaken | Self::Cap | Self::RequestConflict | Self::TooLarge => {
+                StatusCode::CONFLICT
+            }
+            Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    pub fn outcome(self) -> InternalOutcome {
+        match self {
+            Self::Unauthorized
+            | Self::Invalid
+            | Self::NotGranted
+            | Self::NoSource
+            | Self::Erased
+            | Self::NotARoot
+            | Self::IdTaken
+            | Self::Cap
+            | Self::RequestConflict
+            | Self::TooLarge => InternalOutcome::Refused,
+            Self::Busy => InternalOutcome::Transient,
+            Self::Internal => InternalOutcome::Fault,
+        }
     }
 }
 

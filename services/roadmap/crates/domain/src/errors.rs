@@ -1252,11 +1252,7 @@ impl fmt::Display for PlanError {
                 )
             }
             PlanError::TreeIdTaken { tree } => {
-                write!(
-                    formatter,
-                    "the account holds the tree {} already",
-                    tree.text()
-                )
+                write!(formatter, "the tree id {} is taken", tree.text())
             }
             PlanError::TreeEditEmpty => write!(
                 formatter,
@@ -1302,3 +1298,68 @@ impl fmt::Display for PlanError {
 }
 
 impl Error for PlanError {}
+
+// Why a fork copies nothing, each decided before its first write (roadmap-service.md §5.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ForkError {
+    NotGranted,
+    NoSuchTree {
+        tree: TreeId,
+    },
+    NotARoot {
+        tree: TreeId,
+        place: Parent,
+        root: TreeId,
+    },
+    TreeIdTaken {
+        tree: TreeId,
+    },
+    OverCapacity {
+        source: TreeId,
+        capacity: Capacity,
+        count: usize,
+        max: usize,
+    },
+}
+
+impl fmt::Display for ForkError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ForkError::NotGranted => write!(
+                formatter,
+                "a fork writes a copy, and the caller holds no write grant: connect with roadmap:write"
+            ),
+            ForkError::NoSuchTree { tree } => write!(
+                formatter,
+                "the caller reads no roadmap {}: fork a public roadmap or one of the caller's own",
+                tree.text()
+            ),
+            ForkError::NotARoot { tree, place, root } => write!(
+                formatter,
+                "{} hangs from step {} of {}: fork its root {}, which copies it too",
+                tree.text(),
+                place.step().as_str(),
+                place.tree().text(),
+                root.text()
+            ),
+            ForkError::TreeIdTaken { tree } => write!(
+                formatter,
+                "the copy's tree id {} is taken: ask for another id, or for none",
+                tree.text()
+            ),
+            ForkError::OverCapacity {
+                source,
+                capacity,
+                count,
+                max,
+            } => write!(
+                formatter,
+                "{} holds {count} {}, past the {max} a copy may hold: fork a roadmap within it",
+                source.text(),
+                capacity.noun()
+            ),
+        }
+    }
+}
+
+impl Error for ForkError {}

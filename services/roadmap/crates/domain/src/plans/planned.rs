@@ -608,7 +608,6 @@ mod tests {
     use crate::plans::create_node::{self, NewNode};
     use crate::plans::create_subtree::{self, NewSubtree};
     use crate::plans::delete_node::{self, Deletion};
-    use crate::plans::fork::{self, ForkRequest};
     use crate::plans::import_subgraph::{self, Graft, GraftNode, PrerequisiteMode};
     use crate::plans::update_kind::{self, KindEdit};
     use crate::plans::update_nodes::{self, NodeEdit, NodeEdits};
@@ -685,7 +684,6 @@ mod tests {
         let tree_edit =
             TreeEdit::new(Some(TreeTitle::new("Renamed").unwrap()), None, None).unwrap();
         let seed = IdSeed::new(reader, None, Entropy::new([0; 16]));
-        let forker = Account::new(reader.clone(), vec![], vec![]).unwrap();
 
         let account = jane_does_private_tree;
         vec![
@@ -706,7 +704,6 @@ mod tests {
             )
             .map(|_| ()),
             update_tree::plan(account(), caller, tree, &tree_edit).map(|_| ()),
-            fork::plan(&account(), &forker, grants, &seed, &ForkRequest::new(tree)).map(|_| ()),
             delete_tree::plan(account(), caller, tree).map(|_| ()),
         ]
     }
@@ -736,7 +733,6 @@ mod tests {
                 delete.clone(),
                 delete.clone(),
                 write.clone(),
-                write.clone(),
                 write,
                 delete,
             ]
@@ -752,10 +748,10 @@ mod tests {
         let private = every_plan(&AccountId::new("john-doe"), &grants, tree);
         let missing = every_plan(&AccountId::new("jane-doe"), &grants, absent);
 
-        assert_eq!(private, vec![Err(PlanError::NoSuchTree { tree }); 12]);
+        assert_eq!(private, vec![Err(PlanError::NoSuchTree { tree }); 11]);
         assert_eq!(
             missing,
-            vec![Err(PlanError::NoSuchTree { tree: absent }); 12]
+            vec![Err(PlanError::NoSuchTree { tree: absent }); 11]
         );
     }
 

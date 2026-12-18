@@ -364,6 +364,17 @@ impl Account {
         self.standings.standing(id)
     }
 
+    // The root's branch: every tree that stands under it, the root among them, with its depth.
+    pub fn branch(&self, root: TreeId) -> BTreeMap<TreeId, usize> {
+        self.trees()
+            .into_iter()
+            .filter_map(|tree| match self.standing(tree.id()) {
+                Standing::Stands { root: held, depth } if held == root => Some((tree.id(), depth)),
+                Standing::Stands { .. } | Standing::Hidden | Standing::Unknown => None,
+            })
+            .collect()
+    }
+
     pub fn title(&self, id: TreeId) -> Option<&str> {
         if !self.standing(id).stands() {
             return None;

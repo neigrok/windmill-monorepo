@@ -74,7 +74,7 @@ impl StoredRoadmap {
             meta = Some(codec.meta(&address(&scope, row), row.record())?);
         }
         let mut steps = Vec::new();
-        for row in rows.nodes.iter().filter(alive) {
+        for row in rows.nodes {
             steps.push(codec.step(&address(&scope, row), row.record())?);
         }
         let mut links = Vec::new();

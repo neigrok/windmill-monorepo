@@ -10,6 +10,7 @@ use sync_core::id::AccountId;
 use crate::errors::InternalError;
 use crate::internal::accounts::Accounts;
 use crate::internal::routes::{InternalDoor, InternalDoors};
+use crate::internal::signup_forks::SignupForks;
 
 // Whether the account holds roadmap data, for the platform's `AccountFootprint::anyData`.
 #[derive(Serialize)]
@@ -24,8 +25,8 @@ impl FootprintOut {
 }
 
 // `GET /internal/accounts/{id}/footprint`: `{"holds": true}` while the engine holds anything of the account.
-pub async fn account_footprint<A: Accounts>(
-    State(doors): State<Arc<InternalDoors<A>>>,
+pub async fn account_footprint<A: Accounts, F: SignupForks>(
+    State(doors): State<Arc<InternalDoors<A, F>>>,
     Path(id): Path<String>,
 ) -> Response {
     let began = Instant::now();

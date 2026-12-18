@@ -28,7 +28,7 @@ use sync_server::ports::store::{ReadTransaction, Store, WriteTransaction};
 
 use crate::support::{ProjectedAdmission, Worker, admit_corpus, with_postgres};
 
-// Ann's roadmaps 1 to `count`, each titled, of three steps, the first marked complete in her overlay.
+// Ann's roadmaps 1 to `count`, each titled, of three steps and a dead one, the first marked complete in her overlay.
 fn roadmaps(count: u64) -> String {
     let stamp = "1000:0:r_aaaaaaaaaaaa";
     let zeros = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -55,7 +55,9 @@ fn roadmaps(count: u64) -> String {
                 {{"t": "meta", "id": "meta", "f": {{"title": ["Reading", "{stamp}"]}}, "seq": 1, "rc": 100, "ru": 100}},
                 {{"t": "node", "id": "a", {alive}, "f": {{"label": ["Big task", "{stamp}"], "ord": ["a0", "{stamp}"]}}}},
                 {{"t": "node", "id": "b", {alive}, "f": {{"label": ["Small task", "{stamp}"], "ord": ["a1", "{stamp}"]}}}},
-                {{"t": "node", "id": "c", {alive}, "f": {{"label": ["Last task", "{stamp}"], "ord": ["a2", "{stamp}"]}}}}],
+                {{"t": "node", "id": "c", {alive}, "f": {{"label": ["Last task", "{stamp}"], "ord": ["a2", "{stamp}"]}}}},
+                {{"t": "node", "id": "d", "life": ["dead", "{stamp}"], "born": "{stamp}", "seq": 1, "rc": 100, "ru": 100,
+                  "f": {{"label": ["Gone task", "{stamp}"], "ord": ["a3", "{stamp}"]}}}}],
               "acct:A/overlay/{tree}": [
                 {{"t": "progress", "id": "a", "f": {{"mark": [{{"status": "complete", "outOfOrder": false}}, "{stamp}"]}},
                   "seq": 1, "rc": 100, "ru": 100}}]"#

@@ -4,9 +4,11 @@ use std::fmt;
 use domain::errors::{
     AccountError, CommandRefusal, FolderError, Refusal as DomainRefusal, RoadmapError,
 };
+use domain::ids::TreeId;
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::JsonError;
 use sync_core::errors::RegistryError;
+use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_server::errors::ProductCodeError;
 use sync_server::errors::{AdapterReport, BindingError, FaultCause, RuleError, StoreFault};
@@ -299,3 +301,96 @@ impl From<StoredAccountError> for StoreFault {
         }
     }
 }
+
+// A refusal as a call's stored answer holds it: its wire code and the values it names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredRefusal {
+    code: Box<str>,
+    detail: Option<Json>,
+}
+
+impl StoredRefusal {
+    pub fn new(code: &str, detail: Option<&Json>) -> Self {
+        Self {
+            code: code.into(),
+            detail: detail.cloned(),
+        }
+    }
+
+    pub fn is(&self, code: &RefusalCode) -> bool {
+        &*self.code == code.name()
+    }
+
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    // The tree id the refusal's detail names under `name`.
+    pub fn tree(&self, name: &str) -> Option<TreeId> {
+        let named = self.detail.as_ref()?.get(name)?.as_str()?;
+        TreeId::new(named).ok()
+    }
+}
+
+impl fmt::Display for StoredRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the engine refused a write of the call: {}",
+            self.code
+        )
+    }
+}
+
+impl Error for StoredRefusal {}
+
+// Why a built call wrote nothing more: its own refusal, the library's about its request, or one it never makes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CallRefusal<F> {
+    Own(F),
+    RequestConflict,
+    RequestRunning,
+    TooLarge,
+    Unexpected(StoredRefusal),
+}
+
+impl<F: fmt::Display> fmt::Display for CallRefusal<F> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Own(refusal) => write!(formatter, "{refusal}"),
+            Self::RequestConflict => formatter.write_str(
+                "the request id was sent before with other arguments: send this call under a new one",
+            ),
+            Self::RequestRunning => formatter
+                .write_str("the same request is still running: send it again in a moment"),
+            Self::TooLarge => formatter.write_str(
+                "an admit of the call outgrew what the engine admits: the call wrote what stands before it",
+            ),
+            Self::Unexpected(stored) => write!(formatter, "{stored}"),
+        }
+    }
+}
+
+impl<F: fmt::Debug + fmt::Display> Error for CallRefusal<F> {}
+
+// A call's answer that is no receipt of its kind and no refusal, as the store holds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnreadAnswer(Canonical);
+
+impl UnreadAnswer {
+    pub fn new(answer: &Json) -> Self {
+        Self(Canonical::new(answer))
+    }
+}
+
+impl fmt::Display for UnreadAnswer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "a call answered what no call of its kind answers: {}",
+            self.0.as_str()
+        )
+    }
+}
+
+impl Error for UnreadAnswer {}

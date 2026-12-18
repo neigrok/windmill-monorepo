@@ -551,6 +551,11 @@ Both services' internal listeners sit on the `internal-doors` network only, and 
 the shared secret of the service it calls. This service's is `ROADMAP_INTERNAL_SECRET`, which the C++ backend sends
 as `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>` to every door below but `/health`; the service compares it in
 constant time, and answers a request without it, or with another, `401` before the door reads it, changing nothing.
+Every failure of a door behind the secret, that `401` included, answers `{"code": "…", "error": "<a sentence>"}`
+beside its status. The platform reads `code` only where one status holds several outcomes, the sign-up fork doors'
+`409`; everywhere else it reads the status alone and ignores the body. The sentence is for a person reading the
+platform's line: a refusal says what was refused, a `503` only that the service is busy and a `500` only that it
+failed, never what failed, which the service reports itself.
 
 The C++ backend calls these doors on the roadmap service:
 
@@ -642,7 +647,7 @@ service's.
     ```
   - `DELETE /internal/accounts/{id}`, with no body, inside the account's deletion before the platform's own rows go.
   - `GET /internal/accounts/{id}/footprint`, for the account's `AccountFootprint::anyData`.
-- **Answers.** A success carries what follows; an error answer carries no body, its reason is in the service's line.
+- **Answers.** A success carries what follows; a failure's reason is in the service's line.
   - `PUT`: `204` once the name is kept, the same name again included.
   - `DELETE`: `204` once no table the service owns, the engine's or roadmap's, holds a row of the account, and
     every live socket of the account is closed (sync-server.md §9.4). An account erased before, or never known,
@@ -688,8 +693,66 @@ service's.
   too, so a revocation retried after a lost answer is acknowledged.
 - **Status classes.** These are all. `204` acknowledges the revocation, and the platform may then delete the
   credential. `401` is the secret. Any other status, no connection, or no answer within the deadline leaves it owed,
-  called again across restarts, from 1 s doubling to at most 5 min, until a `204`. An error answer carries no body.
+  called again across restarts, from 1 s doubling to at most 5 min, until a `204`.
 - **Deadline.** 2 s: the door clears memory alone, waiting at most for a socket's one write already under way.
+
+**The sign-up fork doors' wire.** `cpp-doors` builds the C++ side from this text, and
+`internal/routes/signup_forks_describe.rs` and `internal/routes/signup_forks.rs` are the service's. Each failure's
+`code` is named beside its status below.
+- **Describe.** `POST /internal/signup-forks/describe` with `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>`
+  and `Content-Type: application/json`:
+
+  ```json
+  {"source": "t_0123456789abcdef"}
+  ```
+
+  - `200` with the words the magic-link mail shows, `meta` counting the root's present steps, `1 step` or
+    `N steps`:
+
+    ```json
+    {"title": "Reading", "meta": "2 steps"}
+    ```
+  - `404` `no-source` when the source is no open root that stands: absent, private, dead, or a subtree.
+  - `400` `invalid` for a body that is no such object or a source that is no tree id; `503` `busy` for a store
+    busy for now; `500` `internal` for one that failed.
+- **Plant.** `POST /internal/signup-forks` with the same headers:
+
+  ```json
+  {"source": "t_0123456789abcdef", "account": "u-42"}
+  ```
+
+  The fork is the account's call keyed `signup-<source>`, its copies' ids `sha256(account\nsignup-<source>\nsource)`
+  (§5.4), so the same plant again answers the same copy and writes nothing, even once the copy was deleted.
+  - **How it lands.** The service reads the source once and plans the copy from that read. The call's first
+    admit checks the read under its lock and plants the copies' `tree` records; each later admit writes, under
+    its own lock, what one copy still lacks, an intent of at most `PUSH_MAX_BYTES` at a time. The copies'
+    content comes first, then the subtrees' metas deepest first, the deaths of copies whose source died since,
+    and the root's meta last. Until that last admit no copy is listed or opened anywhere, though the account
+    holds the copies' `tree` records, and the same plant sent again finishes it from what landed.
+  - `200` with the root's copy:
+
+    ```json
+    {"tree": "t_014ad5469e7e3a35"}
+    ```
+  - Refused before anything is written: the account holds nothing of the fork.
+    - `404` `no-source`: the account reads no such roadmap.
+    - `409` `not-a-root`, or `cap` where a copy would hold more steps, links or kinds than a roadmap may. These
+      are judged from the read and stored nowhere, so a plant again judges the source as it then is.
+    - `409` `id-taken`, naming the copy whose id the account already holds, and `404` `no-source` for a root that
+      died under the first admit's lock: both stored, so the same plant again answers the same.
+    - `409` `request-conflict`: `signup-<source>` was sent before with other arguments.
+  - `503` `busy`: the engine took no more work; the source moved under each of `ForkTree::ATTEMPTS` reads; or
+    the same plant is still running, one the platform's deadline cut short among them. A later admit that fails
+    leaves its request running until the request's lease passes, 60 s (`REQUEST_LEASE_MS`, engine.md §6.3), as
+    does a plant whose service stopped under it. Until then the same plant sent again answers `503` `busy` and the
+    platform's backoff retries it; once the lease passes, the same plant resumes from what landed.
+  - `400` `invalid` for a body that is no such object, a source that is no tree id, or an account id the engine
+    takes none of.
+  - `409` `too-large` should never be answered, since no admit outgrows `PUSH_MAX_BYTES`; it is typed all the
+    same. `500` `internal` for any other failure, reported, such as a later admit refused: the root's meta never
+    lands, so no copy stands.
+- **Deadline.** The C++ backend waits 5 s. A plant the deadline cut short runs on to its end on the engine's
+  threads; the same plant sent again answers `503` `busy` while it runs, then what it stored.
 
 ## §9 The copy
 
