@@ -102,3 +102,43 @@ impl TransportFactory for BoundedSends {
         }
     }
 }
+
+// What `Telemetry::json_lines` writes, kept in memory for a test to read.
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub struct CapturedLines(Arc<std::sync::Mutex<Vec<u8>>>);
+
+#[cfg(test)]
+impl CapturedLines {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn text(&self) -> String {
+        let written = self.0.lock().unwrap().clone();
+
+        String::from_utf8(written).unwrap()
+    }
+}
+
+#[cfg(test)]
+impl io::Write for CapturedLines {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl<'writer> MakeWriter<'writer> for CapturedLines {
+    type Writer = Self;
+
+    fn make_writer(&'writer self) -> Self::Writer {
+        self.clone()
+    }
+}

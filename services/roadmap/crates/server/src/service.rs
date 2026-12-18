@@ -40,7 +40,7 @@ use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
 use crate::errors::{RunError, ServiceError, StartError};
 use crate::internal;
-use crate::listing_worker::ListingWorker;
+use crate::listing_worker::{ListingWorker, PgListingPass};
 use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
 use crate::public::rate_limit::RateLimit;
@@ -79,7 +79,7 @@ pub struct Service {
     credentials: Arc<CredentialCache<PlatformCredentials>>,
     hub: Arc<LiveHub>,
     claim: ServiceClaim,
-    listings: ListingWorker,
+    listings: ListingWorker<PgListingPass>,
     sync: Router,
     public: TcpListener,
     internal: TcpListener,
@@ -168,10 +168,11 @@ impl Service {
         }
 
         let claim = ServiceClaim::new(&door_store).await?;
-        let listings = ListingWorker::new(
+        let listings = ListingWorker::new(PgListingPass::new(
             door_store.with_registry(Arc::clone(door_store.registry())),
             codec,
-        );
+            Arc::new(WallClock),
+        ));
 
         let mut read = door_store.read().await.map_err(StartError::ReadOpen)?;
         let epoch = read.find_epoch().await.map_err(StartError::ReadEpoch)?;

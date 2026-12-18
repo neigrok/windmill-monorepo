@@ -20,7 +20,7 @@ sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_memory = { path = "../../../../packages/sync/crates/memory" }
 
 futures-util = "0.3.31"
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
 
 # The PostgreSQL tests, one crate.
 [[test]]
