@@ -59,6 +59,7 @@ impl Served {
             ("ROADMAP_PUBLIC_ADDRESS", "127.0.0.1:0"),
             ("ROADMAP_INTERNAL_ADDRESS", "127.0.0.1:0"),
             ("WINDMILL_APP_URL", "https://windmill.works"),
+            ("WINDMILL_API_URL", "https://api.windmill.works"),
             ("WINDMILL_ALLOWED_ORIGINS", "http://localhost:5173"),
             ("ROADMAP_PLATFORM_URL", platform_url),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),

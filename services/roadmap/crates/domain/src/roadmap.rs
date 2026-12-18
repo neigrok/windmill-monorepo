@@ -4,7 +4,7 @@ use crate::changes::{Change, Changes};
 use crate::errors::{Capacity, PlanError, RoadmapError};
 use crate::ids::{FracKey, KindId, StepId, TreeId};
 use crate::intent::{Record, Writes};
-use crate::records::{Edge, Kind, Life, Mark, Meta, Pointer, Step};
+use crate::records::{Branch, Edge, Kind, Life, Mark, Meta, Pointer, Step};
 
 pub struct Roadmap {
     tree: TreeId,
@@ -369,6 +369,21 @@ impl Roadmap {
         self.pointers.values().collect()
     }
 
+    // The trees its present steps open, by a branch or a present pointer, whether or not they stand.
+    pub fn opened_trees(&self) -> BTreeSet<TreeId> {
+        let present_steps = self.steps.iter().filter(|step| step.present());
+
+        let mut opened = BTreeSet::new();
+        for step in present_steps {
+            opened.extend(step.branch().map(Branch::tree));
+            opened.extend(
+                self.pointer(step.id()).filter(|pointer| pointer.present()).map(Pointer::opens),
+            );
+        }
+
+        opened
+    }
+
     pub fn completed_by_own_marks(&self) -> Vec<&Step> {
         self.steps
             .iter()
@@ -656,5 +671,38 @@ mod tests {
                 max: 6,
             })
         );
+    }
+
+    #[test]
+    fn a_roadmap_opens_what_its_present_steps_branch_into_or_point_at() {
+        let home = TreeId::new("t_0000000000000001").unwrap();
+        let tree = |n: u64| TreeId::derived(n);
+        let step = |id: &str| StepId::new(id).unwrap();
+        let steps = vec![
+            Step::new(step("Big task"), RecordStamp::Unstamped)
+                .with_branch(Some(Branch::new(tree(2), RecordStamp::Unstamped))),
+            Step::new(step("Small task"), RecordStamp::Unstamped),
+            Step::new(step("Gone task"), RecordStamp::Unstamped)
+                .with_branch(Some(Branch::new(tree(3), RecordStamp::Unstamped)))
+                .with_present(false),
+            Step::new(step("Last task"), RecordStamp::Unstamped),
+        ];
+        let pointers = vec![
+            Pointer::new(step("Small task"), tree(4), RecordStamp::Unstamped),
+            Pointer::new(step("Last task"), tree(5), RecordStamp::Unstamped).with_present(false),
+        ];
+
+        let roadmap = Roadmap::new(
+            home,
+            None,
+            steps,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            pointers,
+        )
+        .unwrap();
+
+        assert_eq!(roadmap.opened_trees(), BTreeSet::from([tree(2), tree(4)]));
     }
 }

@@ -62,6 +62,7 @@ pub struct Config {
     internal_address: SocketAddr,
     database: DatabaseConfig,
     origins: AllowedOrigins,
+    mcp: McpConfig,
     platform: PlatformConfig,
     telemetry: TelemetryConfig,
 }
@@ -76,11 +77,16 @@ impl Config {
         let internal_address =
             variables.socket_address("ROADMAP_INTERNAL_ADDRESS", Self::INTERNAL_ADDRESS)?;
 
+        let database = DatabaseConfig::new(variables)?;
+        let origins = AllowedOrigins::new(variables)?;
+        let mcp = McpConfig::new(variables, origins.app())?;
+
         Ok(Self {
             public_address,
             internal_address,
-            database: DatabaseConfig::new(variables)?,
-            origins: AllowedOrigins::new(variables)?,
+            database,
+            origins,
+            mcp,
             platform: PlatformConfig::new(variables)?,
             telemetry: TelemetryConfig::new(variables)?,
         })
@@ -100,6 +106,10 @@ impl Config {
 
     pub fn origins(&self) -> &AllowedOrigins {
         &self.origins
+    }
+
+    pub fn mcp(&self) -> &McpConfig {
+        &self.mcp
     }
 
     pub fn platform(&self) -> &PlatformConfig {
@@ -194,39 +204,127 @@ impl DatabaseConfig {
     }
 }
 
-// The app's origin and those WINDMILL_ALLOWED_ORIGINS adds, each as a browser sends it, read as the C++ backend does.
-#[derive(Clone)]
-pub struct AllowedOrigins(Vec<HeaderValue>);
+// An origin spelled as a browser spells its own, held as its text and as the header value that names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebOrigin {
+    text: String,
+    header: HeaderValue,
+}
 
-impl AllowedOrigins {
-    pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
-        let app = variables.required("WINDMILL_APP_URL")?;
-        let added = variables.optional("WINDMILL_ALLOWED_ORIGINS")?.unwrap_or_default();
-
-        let mut origins = vec![Self::origin("WINDMILL_APP_URL", app)?];
-        for named in added.split(',') {
-            let named = named.trim_matches(' ').trim_end_matches('/');
-            if named.is_empty() {
-                continue;
-            }
-            origins.push(Self::origin("WINDMILL_ALLOWED_ORIGINS", named)?);
-        }
-        Ok(Self(origins))
-    }
-
-    pub fn values(&self) -> &[HeaderValue] {
-        &self.0
-    }
-
-    // The origin a value names, refused unless it is spelled as a browser spells its own.
-    fn origin(variable: &'static str, value: &str) -> Result<HeaderValue, ConfigError> {
+impl WebOrigin {
+    // Refused unless the value, its trailing slash aside, is the origin's own serialization.
+    pub fn new(variable: &'static str, value: &str) -> Result<Self, ConfigError> {
         let named = value.trim_end_matches('/');
         let url = Url::parse(named).map_err(|_| ConfigError::NotAnOrigin(variable))?;
         if url.origin().ascii_serialization() != named {
             return Err(ConfigError::NotAnOrigin(variable));
         }
+        let header =
+            HeaderValue::from_str(named).map_err(|_| ConfigError::NotAnOrigin(variable))?;
 
-        HeaderValue::from_str(named).map_err(|_| ConfigError::NotAnOrigin(variable))
+        Ok(Self {
+            text: named.to_owned(),
+            header,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    pub fn header(&self) -> &HeaderValue {
+        &self.header
+    }
+}
+
+// The app's origin and those WINDMILL_ALLOWED_ORIGINS adds, each as a browser sends it, read as the C++ backend does.
+#[derive(Clone)]
+pub struct AllowedOrigins {
+    app: WebOrigin,
+    values: Vec<HeaderValue>,
+}
+
+impl AllowedOrigins {
+    pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
+        let app = WebOrigin::new("WINDMILL_APP_URL", variables.required("WINDMILL_APP_URL")?)?;
+        let added = variables.optional("WINDMILL_ALLOWED_ORIGINS")?.unwrap_or_default();
+
+        let mut values = vec![app.header().clone()];
+        for named in added.split(',') {
+            let named = named.trim_matches(' ').trim_end_matches('/');
+            if named.is_empty() {
+                continue;
+            }
+            values.push(WebOrigin::new("WINDMILL_ALLOWED_ORIGINS", named)?.header().clone());
+        }
+
+        Ok(Self { app, values })
+    }
+
+    pub fn app(&self) -> &WebOrigin {
+        &self.app
+    }
+
+    pub fn values(&self) -> &[HeaderValue] {
+        &self.values
+    }
+}
+
+// Which browser origins read MCP's answers: any, where the list names `*`, or those it lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpOrigins {
+    Any,
+    Listed(Vec<HeaderValue>),
+}
+
+// MCP's own deployment: the app its answers link to, the API that issues its tokens, and its browser origins.
+#[derive(Clone)]
+pub struct McpConfig {
+    app_url: WebOrigin,
+    api_url: WebOrigin,
+    origins: McpOrigins,
+}
+
+impl McpConfig {
+    pub fn new(variables: &Variables, app_url: &WebOrigin) -> Result<Self, ConfigError> {
+        let api_url = WebOrigin::new("WINDMILL_API_URL", variables.required("WINDMILL_API_URL")?)?;
+        let named = variables.optional("WINDMILL_MCP_ALLOWED_ORIGINS")?.unwrap_or_default();
+
+        let mut listed = Vec::new();
+        for origin in named.split(',').map(|origin| origin.trim_matches(' ')) {
+            match origin {
+                "" => {}
+                "*" => {
+                    return Ok(Self {
+                        app_url: app_url.clone(),
+                        api_url,
+                        origins: McpOrigins::Any,
+                    });
+                }
+                origin => {
+                    let listed_origin = WebOrigin::new("WINDMILL_MCP_ALLOWED_ORIGINS", origin)?;
+                    listed.push(listed_origin.header().clone());
+                }
+            }
+        }
+
+        Ok(Self {
+            app_url: app_url.clone(),
+            api_url,
+            origins: McpOrigins::Listed(listed),
+        })
+    }
+
+    pub fn app_url(&self) -> &str {
+        self.app_url.as_str()
+    }
+
+    pub fn api_url(&self) -> &str {
+        self.api_url.as_str()
+    }
+
+    pub fn origins(&self) -> &McpOrigins {
+        &self.origins
     }
 }
 
@@ -331,10 +429,12 @@ mod tests {
             ("ROADMAP_PUBLIC_ADDRESS", "127.0.0.1:9086"),
             ("ROADMAP_ENGINE_CONNECTIONS", "16"),
             ("WINDMILL_APP_URL", "https://windmill.works/"),
+            ("WINDMILL_API_URL", "https://api.windmill.works/"),
             (
                 "WINDMILL_ALLOWED_ORIGINS",
                 " https://beta.windmill.works/, ,http://localhost:5173",
             ),
+            ("WINDMILL_MCP_ALLOWED_ORIGINS", "https://claude.ai, "),
             ("ROADMAP_PLATFORM_URL", "http://server:8081"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
             ("SENTRY_RELEASE", ""),
@@ -369,6 +469,14 @@ mod tests {
                 "http://localhost:5173"
             ]
         );
+        assert_eq!(
+            (config.mcp().app_url(), config.mcp().api_url()),
+            ("https://windmill.works", "https://api.windmill.works")
+        );
+        assert_eq!(
+            config.mcp().origins(),
+            &McpOrigins::Listed(vec![HeaderValue::from_static("https://claude.ai")])
+        );
         assert_eq!(config.platform().url().as_str(), "http://server:8081/");
         assert_eq!(config.platform().secret().expose(), "Big secret");
         assert_eq!(config.telemetry().release(), None);
@@ -379,6 +487,7 @@ mod tests {
         let complete = [
             ("ROADMAP_DATABASE_URL", "postgresql://db/windmill_roadmap"),
             ("WINDMILL_APP_URL", "https://windmill.works"),
+            ("WINDMILL_API_URL", "https://api.windmill.works"),
             ("ROADMAP_PLATFORM_URL", "http://server:8081"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
         ];

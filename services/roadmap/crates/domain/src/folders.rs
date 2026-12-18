@@ -143,7 +143,7 @@ impl Life for Folder {
     }
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Folders {
     folders: BTreeMap<FolderId, Folder>,
     eldest_twins: BTreeMap<FolderId, FolderId>,

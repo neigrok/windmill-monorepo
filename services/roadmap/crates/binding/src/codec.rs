@@ -9,8 +9,8 @@ use domain::coach::{
 use domain::commands::inverses::Proof;
 use domain::folders::{Folder, FolderName};
 use domain::ids::{
-    FolderId, FracKey, KindId, MessageId, ProposalId, ReplicaId, StepId, StepLinkId, SubtaskId,
-    ThreadId, TreeId, WriteFateId,
+    AccountId as DomainAccount, FolderId, FracKey, KindId, MessageId, ProposalId, ReplicaId,
+    StepId, StepLinkId, SubtaskId, ThreadId, TreeId, WriteFateId,
 };
 use domain::intent::{
     KindRegister, MessageRegister, MetaRegister, OverlayRecord, StepRegister, TreeRegister, Write,
@@ -515,6 +515,11 @@ impl RecordCodec {
             unreachable!("the engine holds the types of the registry the binding was built with");
         };
         *roadmap_type
+    }
+
+    // The engine's id of a domain account; none for one the engine cannot name, which holds nothing.
+    pub fn engine_account(&self, account: &DomainAccount) -> Option<AccountId> {
+        AccountId::new(account.as_str()).ok()
     }
 
     pub fn account_scope(&self, account: &AccountId) -> ScopeKey {

@@ -90,20 +90,7 @@ impl Telemetry {
     }
 }
 
-// Sentry's sends, each bounded, so a slow Sentry holds no report open past `Telemetry::SEND`.
-struct BoundedSends;
-
-impl TransportFactory for BoundedSends {
-    fn create_transport_with_options(&self, options: TransportOptions) -> Arc<dyn Transport> {
-        let transport = ReqwestHttpTransportOptions::from(options);
-        match reqwest::Client::builder().timeout(Telemetry::SEND).build() {
-            Ok(client) => Arc::new(transport.with_client(client).build()),
-            Err(_) => Arc::new(transport.build()),
-        }
-    }
-}
-
-// What `Telemetry::json_lines` writes, kept in memory for a test to read.
+// Lines as a test reads them; every test that logs installs one, or a callsite it meets first is `never` in every thread.
 #[cfg(test)]
 #[derive(Clone, Default)]
 pub struct CapturedLines(Arc<std::sync::Mutex<Vec<u8>>>);
@@ -114,9 +101,14 @@ impl CapturedLines {
         Self::default()
     }
 
-    pub fn text(&self) -> String {
-        let written = self.0.lock().unwrap().clone();
+    // The lines go here until the guard drops, on this thread alone.
+    pub fn install(&self) -> tracing::subscriber::DefaultGuard {
+        let subscriber = tracing_subscriber::registry().with(Telemetry::json_lines(self.clone()));
+        tracing::subscriber::set_default(subscriber)
+    }
 
+    pub fn lines(&self) -> String {
+        let written = self.0.lock().unwrap().clone();
         String::from_utf8(written).unwrap()
     }
 }
@@ -125,7 +117,6 @@ impl CapturedLines {
 impl io::Write for CapturedLines {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.0.lock().unwrap().extend_from_slice(bytes);
-
         Ok(bytes.len())
     }
 
@@ -140,5 +131,18 @@ impl<'writer> MakeWriter<'writer> for CapturedLines {
 
     fn make_writer(&'writer self) -> Self::Writer {
         self.clone()
+    }
+}
+
+// Sentry's sends, each bounded, so a slow Sentry holds no report open past `Telemetry::SEND`.
+struct BoundedSends;
+
+impl TransportFactory for BoundedSends {
+    fn create_transport_with_options(&self, options: TransportOptions) -> Arc<dyn Transport> {
+        let transport = ReqwestHttpTransportOptions::from(options);
+        match reqwest::Client::builder().timeout(Telemetry::SEND).build() {
+            Ok(client) => Arc::new(transport.with_client(client).build()),
+            Err(_) => Arc::new(transport.build()),
+        }
     }
 }

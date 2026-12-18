@@ -107,10 +107,9 @@ mod tests {
 
     use serde_json::{Value, json};
     use tokio::time::Instant;
-    use tracing_subscriber::layer::SubscriberExt;
 
     use super::*;
-    use crate::telemetry::{CapturedLines, Telemetry};
+    use crate::telemetry::CapturedLines;
 
     // What one of the fake's passes does.
     enum Step {
@@ -180,14 +179,12 @@ mod tests {
         let pass = ScriptedPass::new(steps, Arc::clone(&notes));
 
         let captured = CapturedLines::new();
-        let subscriber =
-            tracing_subscriber::registry().with(Telemetry::json_lines(captured.clone()));
-        let _lines = tracing::subscriber::set_default(subscriber);
+        let _installed = captured.install();
 
         ListingWorker::new(pass, Duration::from_secs(2)).run(stop).await;
 
         let logged: Vec<Value> = captured
-            .text()
+            .lines()
             .lines()
             .map(|line| {
                 let mut event: Value = serde_json::from_str(line).unwrap();

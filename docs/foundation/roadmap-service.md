@@ -342,12 +342,33 @@ and a fork's death does not carry its meta.
 
 - **Transport.** Streamable HTTP at `/roadmap/mcp`, with JSON-RPC 2.0.
 - **Version negotiation.** `initialize` agrees a protocol version: the client's when the service
-  supports it, else the newest the service supports. Later requests carry `MCP-Protocol-Version` and
-  are refused `400` on an unsupported version. The supported versions are one constant, pinned by a
-  test.
-- **Sessions.** A session id is issued at `initialize` and bound to the principal. `DELETE` ends a
-  session only with that principal's credential: another principal's answers `404`, and an absent
+  supports it, else the newest the service supports; a `protocolVersion` that is not a string is refused
+  `-32602`, as C++ refuses it. Requests of every method carry `MCP-Protocol-Version` and are refused `400`
+  on an unsupported version, and a version or session header that is empty or not visible ASCII is refused
+  `400`, never read as absent. The supported versions are one enum, pinned by a test. On a session the
+  header names the version that session agreed, or is absent: another supported version is refused `400`,
+  "MCP-Protocol-Version 2025-06-18 is not this session's: it agreed 2025-03-26", on `POST` and `DELETE`.
+- **Messages.** A notification or a client's own JSON-RPC response answers `202`. Valid JSON that is not an
+  object or an array answers `-32600`, not a parse error. A session negotiated at `2025-03-26` takes
+  batches, as that version requires: each element in order, one array of answers, `202` where none asks
+  for one, and an `initialize` inside answered `-32600`; under any other version a batch answers `-32600`
+  "batches are not supported". A batch holds at most 16 messages (`Endpoint::MAX_BATCH`): a longer one is
+  refused `400` whole, before any message runs, `-32600` "a batch holds at most 16 messages, got 17", so
+  one POST costs at most 16 reads, which with the layer's 25 a second per address keeps the door pool's
+  load bounded. An `initialize` sent as a notification is refused `400` and opens nothing; inside a batch
+  it is refused by the same `-32600` error as that batch's element, with a null id, since it names no id to
+  answer and JSON-RPC answers an invalid element of a batch in place while the rest run.
+- **Sessions.** A session id is issued at `initialize` and bound to the principal, the credential that
+  opened it, and keeps its negotiated version. A credential holds at most 100 sessions: past that its own
+  idlest session goes, never another's, and past 10 000 in all, the idlest of all; each eviction is
+  O(log n) through idle-ordered indexes. `DELETE` ends a session only with that principal's credential:
+  another principal's answers `404`, one without `Mcp-Session-Id` answers `400`, and an absent
   credential answers `401`.
+- **Origins.** A browser origin the policy refuses answers `403` with C++'s JSON-RPC body,
+  `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"origin not allowed"}}`.
+- **Departures kept.** Each tool has its `roadmap_` name alone: C++'s unprefixed aliases are dropped.
+  `serverInfo.name` is `windmill-roadmap`, since this endpoint serves roadmap alone, where C++'s
+  `windmill` names the combined server. `DELETE` answers `204` where C++ answers `200`.
 - **Tools.** Every tool declares an input schema and an output schema, answers `structuredContent`, and
   carries annotations: read-only, destructive, idempotent.
 - **Discovery.** `/.well-known/oauth-protected-resource/roadmap/mcp` names the C++ backend as the
@@ -361,6 +382,15 @@ There are 19 tools, keeping today's names with the `roadmap_` prefix, arguments,
 - **Write:** `update_nodes`, `change_edges`, `create_tree`, `create_subtree`, `update_tree`,
   `create_node`, `add_kind`, `update_kind`, `import_subgraph`, `update_folders`.
 - **Delete:** `delete_tree`, `delete_node`, `remove_kind`.
+
+A read of one tree decides from reads keyed by its id alone, its scope's head and its meta, whether its caller
+reads on: a tree closed to him answers `no such tree` as one nobody holds does, after the same two statements,
+whatever the owner's account holds. It then loads the roadmaps around the tree, as C++'s `Around::tree` does: the
+tree, what its steps open in turn and every roadmap above those, so its cost follows the tree's neighbourhood, not
+the account. Only the owner's `get_tree` loads his whole account, since his guides come from every roadmap that
+opens the tree, a pointer anywhere in it among them. It and `list_trees` read the whole account as the listing
+worker does (`StoredAccount::find`), in statements that do not grow with the trees he holds, each tree record once
+with its dates.
 
 A grant is `roadmap:read`, `roadmap:write` or `roadmap:delete`, and none implies another. Every write
 is a server-origin call (sync-server.md §9.1), deduplicated when it carries a `requestId`, with its
@@ -442,8 +472,8 @@ backend's does today:
   (`backend/platform/infra/main.cpp`). To an origin `WINDMILL_MCP_ALLOWED_ORIGINS` lists, or to any where it
   lists `*`, it answers `Access-Control-Allow-Origin` (`*` or that origin), `Access-Control-Expose-Headers:
   Mcp-Session-Id` and `Vary: Origin`, never `Access-Control-Allow-Credentials`: its credentials are tokens,
-  not cookies. It answers its own preflight. The layer dresses none of its answers, a `429` among them, and
-  counts none of its preflights; `Cors::OWN_POLICY` names the route.
+  not cookies. It answers its own preflight. The layer's own answer there, a `429`, wears this policy too, and the
+  layer counts none of its preflights; `Cors::OWN_POLICY` names the route.
 
 ### §8.2 Credentials
 
@@ -453,7 +483,12 @@ backend owns sessions, so the service resolves each token through it:
 - **Resolution.** The service asks `POST /internal/credentials/resolve` on the C++ internal listener about
   each token, naming who asks (the wire is §8.5's): `app` for the sync doors and the REST routes, `mcp` for
   `/roadmap/mcp`.
-  - A session token resolves for either audience.
+  - A session token resolves for either audience. The resolve door answers it, but `/roadmap/mcp` admits
+    only a credential that carries grants: it reads the `Authorization: Bearer` header alone, never the
+    cookie, and answers a session, or a request with only a cookie, `401` with `resource_metadata`, as it
+    answers an absent credential. Each `401` says what was sent: no `Authorization`, one sent twice or not
+    as `Bearer <token>`, a cookie it does not read, a session, or a token it does not know. A cookie it read would let any page call MCP as its visitor, since a simple
+    form POST carries a Lax cookie.
   - A personal MCP key, or an OAuth access token bound to `/roadmap/mcp`, resolves for `mcp` alone and is
     unknown to `app`. So an MCP credential never opens a sync session (engine.md §9.1).
   - The answer names the credential's kind, its id, its account, its grants where the kind carries them, and

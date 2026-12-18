@@ -1,0 +1,19 @@
+[package]
+name = "mcp"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+actions = { path = "../actions" }
+domain = { path = "../domain" }
+
+getrandom = "0.3.4"
+serde = "1.0"
+serde_json = "1.0.154"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

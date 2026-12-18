@@ -3,10 +3,13 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::reads::StoreReads;
 use axum::Router;
 use axum::http::HeaderName;
 use binding::binding::{RoadmapBinding, RoadmapProjection};
 use futures_util::FutureExt;
+use mcp::protocol::Endpoint;
+use mcp::shapes::AppOrigin;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
 use storage::forks::PgForks;
@@ -35,6 +38,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::clock::{OsEntropy, WallClock};
 use crate::config::Config;
+use crate::credentials::admission::McpAdmission;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
@@ -44,6 +48,9 @@ use crate::listing_worker::{ListingWorker, PgListingPass};
 use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
 use crate::public::rate_limit::RateLimit;
+use crate::public::routes;
+use crate::public::routes::mcp::McpRoute;
+use crate::public::routes::protected_resource::ProtectedResource;
 
 // One of the service's two listeners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,7 +180,7 @@ impl Service {
         let claim = ServiceClaim::new(&door_store).await?;
         let pass = PgListingPass::new(
             door_store.with_registry(Arc::clone(door_store.registry())),
-            codec,
+            Arc::clone(&codec),
             Arc::new(WallClock),
         );
         let listings = ListingWorker::new(pass, Self::LISTING_REST);
@@ -228,7 +235,19 @@ impl Service {
             origins,
             epoch,
         );
-        let sync = Router::new().nest(Self::SYNC_BASE, router(doors));
+        let mcp_config = config.mcp();
+        let reads = StoreReads::new(
+            Arc::new(door_store.with_registry(Arc::clone(door_store.registry()))),
+            codec,
+        );
+        let endpoint = Endpoint::new(reads, AppOrigin::new(mcp_config.app_url()));
+        let protected_resource = ProtectedResource::new(mcp_config.api_url());
+        let admission =
+            McpAdmission::new(Arc::clone(&credentials), &protected_resource.metadata_url());
+        let mcp = McpRoute::new(endpoint, admission, mcp_config.origins().clone());
+        let sync = Router::new()
+            .nest(Self::SYNC_BASE, router(doors))
+            .merge(routes::router(Arc::new(mcp), Arc::new(protected_resource)));
 
         let public =
             TcpListener::bind(config.public_address()).await.map_err(|error| StartError::Bind {
@@ -244,7 +263,7 @@ impl Service {
             }
         })?;
 
-        let cors = Cors::new(config.origins().clone());
+        let cors = Cors::new(config.origins().clone(), config.mcp().origins().clone());
         let layer = PublicLayer::new(cors, RateLimit::new(), addresses);
 
         Ok(Self {

@@ -1,0 +1,767 @@
+use domain::plans::planned::Grant;
+use domain::records::Hue;
+use serde_json::{Value, json};
+
+use crate::shapes::{KindField, NodeField, NodePage, NodeView, ProgressField};
+
+// Every tool the endpoint serves, under the `roadmap_` names agents call today (§7.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Tool {
+    GetNodes,
+    ListTrees,
+    GetTree,
+    GetDiagnostics,
+    GetProgress,
+    FindNodes,
+}
+
+impl Tool {
+    pub const PREFIX: &str = "roadmap_";
+
+    // In the order tools/list lists them.
+    pub fn all() -> [Tool; 6] {
+        [
+            Tool::GetNodes,
+            Tool::ListTrees,
+            Tool::GetTree,
+            Tool::GetDiagnostics,
+            Tool::GetProgress,
+            Tool::FindNodes,
+        ]
+    }
+
+    pub fn named(public_name: &str) -> Option<Tool> {
+        Tool::all().into_iter().find(|tool| tool.public_name() == public_name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::GetNodes => "get_nodes",
+            Tool::ListTrees => "list_trees",
+            Tool::GetTree => "get_tree",
+            Tool::GetDiagnostics => "get_diagnostics",
+            Tool::GetProgress => "get_progress",
+            Tool::FindNodes => "find_nodes",
+        }
+    }
+
+    pub fn public_name(self) -> String {
+        format!("{}{}", Tool::PREFIX, self.name())
+    }
+
+    // "Roadmap · Get tree": the product's word first, so a client's search groups one product's tools.
+    pub fn title(self) -> String {
+        let words = self.name().replace('_', " ");
+        let mut characters = words.chars();
+        let capitalised: String = match characters.next() {
+            Some(first) => first.to_uppercase().chain(characters).collect(),
+            None => String::new(),
+        };
+        format!("Roadmap \u{b7} {capitalised}")
+    }
+
+    // The grant that reaches the tool; none implies another.
+    pub fn grant(self) -> Grant {
+        match self {
+            Tool::GetNodes
+            | Tool::ListTrees
+            | Tool::GetTree
+            | Tool::GetDiagnostics
+            | Tool::GetProgress
+            | Tool::FindNodes => Grant::Read,
+        }
+    }
+
+    // A delete-level tool destroys by definition; a write is idempotent when the same arguments leave it unchanged.
+    pub fn destructive(self) -> bool {
+        match self.grant() {
+            Grant::Read | Grant::Write => false,
+            Grant::Delete => true,
+        }
+    }
+
+    pub fn idempotent(self) -> bool {
+        match self.grant() {
+            Grant::Read => true,
+            Grant::Write | Grant::Delete => false,
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Tool::GetNodes => {
+                "Read nodes by exact id, in the order asked. Use it when you know the ids; roadmap_get_tree pages \
+                 the whole roadmap and roadmap_find_nodes searches it."
+            }
+            Tool::ListTrees => {
+                "List the top-level roadmaps you own, most recently active first, each with the id the other \
+                 tools take as `treeId`. A subtree is reached from the step that owns it."
+            }
+            Tool::GetTree => {
+                "Read a roadmap: its title, guides, legend and a page of its nodes, with the `seq` it stands at. \
+                 Call it before editing to learn node ids, and read the guides before working the tree."
+            }
+            Tool::GetDiagnostics => {
+                "Report what is wrong with a roadmap's graph: cycles, dangling edges, self-edges and smells. Edits \
+                 that break the graph are accepted, so read this after structural edits and repair what it lists."
+            }
+            Tool::GetProgress => {
+                "Read your own progress on a roadmap: the ids of the nodes you have completed. For progress beside \
+                 each node, ask roadmap_get_tree or roadmap_find_nodes for the `status` or `state` field."
+            }
+            Tool::FindNodes => {
+                "Search a roadmap's nodes by hue, kind, state, text or owned subtree, best match first; every \
+                 filter set must match. `state: \"available\"` answers what you can work on now. Use it to find \
+                 nodes without reading the whole roadmap."
+            }
+        }
+    }
+
+    // Closed objects throughout: the gate names a key no schema declares rather than dropping it.
+    pub fn input_schema(self) -> Value {
+        let fields = json!({
+            "type": "array",
+            "description": "The fields to return. A field not asked for is left out, whatever it holds.",
+            "items": {"type": "string", "enum": NodeField::names()},
+        });
+        let limit = json!({"type": "integer", "default": NodePage::DEFAULT_LIMIT});
+        let cursor =
+            json!({"type": "string", "description": "The `nextCursor` of the page before."});
+        let tree_id = json!({"type": "string"});
+
+        let (properties, required) = match self {
+            Tool::GetNodes => (
+                json!({
+                    "treeId": tree_id,
+                    "nodeIds": {"type": "array", "items": {"type": "string"}},
+                    "fields": fields,
+                }),
+                json!(["treeId", "nodeIds"]),
+            ),
+            Tool::ListTrees => (
+                json!({
+                    "folder": {
+                        "type": "string",
+                        "description": "A folder's id: list only the roadmaps filed in it.",
+                    },
+                }),
+                json!([]),
+            ),
+            Tool::GetTree => (
+                json!({
+                    "treeId": tree_id,
+                    "fields": fields,
+                    "kindFields": {"type": "array", "items": {"type": "string", "enum": KindField::names()}},
+                    "includeEdges": {"type": "boolean"},
+                    "includeGuides": {"type": "boolean"},
+                    "limit": limit,
+                    "cursor": cursor,
+                }),
+                json!(["treeId"]),
+            ),
+            Tool::GetDiagnostics => (
+                json!({
+                    "treeId": tree_id,
+                    "includePointers": {
+                        "type": "boolean",
+                        "description":
+                            "On a roadmap you own, also report loops and dead ends among the trees its nodes open.",
+                    },
+                }),
+                json!(["treeId"]),
+            ),
+            Tool::GetProgress => (
+                json!({
+                    "treeId": tree_id,
+                    "fields": {
+                        "type": "array",
+                        "description": "The fields to return. A field not asked for is left out, whatever it holds.",
+                        "items": {"type": "string", "enum": ProgressField::names()},
+                    },
+                }),
+                json!(["treeId"]),
+            ),
+            Tool::FindNodes => {
+                let hues: Vec<&str> = Hue::palette().into_iter().map(Hue::name).collect();
+                (
+                    json!({
+                        "treeId": tree_id,
+                        "color": {"type": "string", "enum": hues},
+                        "kind": {
+                            "type": "string",
+                            "description": "A legend kind's id, standing for the hue that kind wears.",
+                        },
+                        "query": {
+                            "type": "string",
+                            "description": "Text to find in a node's id, label or description, in any case.",
+                        },
+                        "state": {"type": "string", "enum": ["locked", "available", "complete"]},
+                        "owns": {
+                            "type": "boolean",
+                            "description":
+                                "True for the steps that own a subtree, false for the steps that own none.",
+                        },
+                        "fields": fields,
+                        "limit": limit,
+                        "cursor": cursor,
+                    }),
+                    json!(["treeId"]),
+                )
+            }
+        };
+
+        json!({
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": false,
+        })
+    }
+
+    // What an answer holds, as its `structuredContent` carries it, closed wherever the answer is.
+    pub fn output_schema(self) -> Value {
+        let hues: Vec<&str> = Hue::palette().into_iter().map(Hue::name).collect();
+        let text = json!({"type": "string"});
+        let count = json!({"type": "integer"});
+        let ids = json!({"type": "array", "items": text});
+        let nodes = json!({"type": "array", "items": NodeView::schema()});
+        let edges = json!({
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"from": text, "to": text},
+                "required": ["from", "to"],
+                "additionalProperties": false,
+            },
+        });
+
+        let (properties, required) = match self {
+            Tool::GetNodes => (
+                json!({
+                    "treeId": text,
+                    "seq": count,
+                    "nodes": nodes,
+                    "missingNodeIds": ids,
+                }),
+                json!(["treeId", "seq", "nodes", "missingNodeIds"]),
+            ),
+            Tool::ListTrees => (
+                json!({
+                    "trees": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": text,
+                                "title": text,
+                                "url": text,
+                                "total": count,
+                                "done": count,
+                                "createdAt": count,
+                                "updatedAt": count,
+                                "dominantKind": {"type": "string", "enum": hues},
+                                "folder": {
+                                    "type": "object",
+                                    "properties": {"id": text, "name": text},
+                                    "required": ["id", "name"],
+                                    "additionalProperties": false,
+                                },
+                            },
+                            "required": ["id", "title", "url", "total", "done", "createdAt", "updatedAt"],
+                            "additionalProperties": false,
+                        },
+                    },
+                }),
+                json!(["trees"]),
+            ),
+            Tool::GetTree => {
+                let tree = json!({
+                    "type": "object",
+                    "properties": {
+                        "id": text,
+                        "title": text,
+                        "url": text,
+                        "root": text,
+                        "parent": {
+                            "type": ["object", "null"],
+                            "properties": {"tree": text, "step": text},
+                            "required": ["tree", "step"],
+                            "additionalProperties": false,
+                        },
+                        "depth": count,
+                        "path": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {"tree": text, "step": text, "title": text},
+                                "required": ["tree", "step", "title"],
+                                "additionalProperties": false,
+                            },
+                        },
+                        "guide": {
+                            "type": "object",
+                            "properties": {"text": text, "yours": {"type": "boolean"}},
+                            "required": ["text", "yours"],
+                            "additionalProperties": false,
+                        },
+                        "kinds": {"type": "array", "items": KindField::schema()},
+                        "guides": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "treeId": text,
+                                    "folderId": text,
+                                    "title": text,
+                                    "text": text,
+                                    "yours": {"type": "boolean"},
+                                },
+                                "required": ["title", "text", "yours"],
+                                "additionalProperties": false,
+                            },
+                        },
+                        "nodes": nodes,
+                    },
+                    "required": ["id", "title", "url", "root", "parent", "depth", "path", "guide", "kinds", "nodes"],
+                    "additionalProperties": false,
+                });
+                (
+                    json!({
+                        "count": count,
+                        "seq": count,
+                        "nextCursor": text,
+                        "pageBytes": count,
+                        "tree": tree,
+                        "edges": edges,
+                        "edgesOmitted": text,
+                    }),
+                    json!(["count", "seq", "tree"]),
+                )
+            }
+            Tool::GetDiagnostics => {
+                let cycles = json!({
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"count": count, "nodes": ids},
+                        "required": ["count", "nodes"],
+                        "additionalProperties": false,
+                    },
+                });
+                let smells = json!({
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "kind": {
+                                "type": "string",
+                                "enum": ["empty-legend", "unclaimed-hue", "label-too-long", "empty-icon", "high-in-degree"],
+                            },
+                            "hue": {"type": "string", "enum": hues},
+                            "count": count,
+                            "nodes": ids,
+                        },
+                        "required": ["kind"],
+                        "additionalProperties": false,
+                    },
+                });
+                let tree_loops = json!({
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "node": text,
+                            "path": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {"treeId": text, "title": text},
+                                    "required": ["treeId", "title"],
+                                    "additionalProperties": false,
+                                },
+                            },
+                            "pathOmitted": count,
+                        },
+                        "required": ["node", "path"],
+                        "additionalProperties": false,
+                    },
+                });
+                let dangling_pointers = json!({
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"node": text, "treeId": text},
+                        "required": ["node", "treeId"],
+                        "additionalProperties": false,
+                    },
+                });
+                (
+                    json!({
+                        "cycles": cycles,
+                        "cyclesOmitted": count,
+                        "dangling": edges,
+                        "danglingOmitted": count,
+                        "selfEdges": edges,
+                        "selfEdgesOmitted": count,
+                        "smells": smells,
+                        "treeLoops": tree_loops,
+                        "treeLoopsOmitted": count,
+                        "danglingPointers": dangling_pointers,
+                        "danglingPointersOmitted": count,
+                    }),
+                    json!(["cycles", "dangling", "selfEdges", "smells"]),
+                )
+            }
+            Tool::GetProgress => (
+                json!({"completed": ids, "cleared": ids, "outOfOrder": ids}),
+                json!([]),
+            ),
+            Tool::FindNodes => (
+                json!({"count": count, "nodes": nodes, "nextCursor": text, "pageBytes": count}),
+                json!(["count", "nodes"]),
+            ),
+        };
+
+        json!({
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": false,
+        })
+    }
+
+    // The tools/list entry an agent reads, with the annotations and `_meta` derived from the grant, never declared.
+    pub fn declaration(self) -> Value {
+        json!({
+            "name": self.public_name(),
+            "title": self.title(),
+            "description": self.description(),
+            "inputSchema": self.input_schema(),
+            "outputSchema": self.output_schema(),
+            "annotations": {
+                "title": self.title(),
+                "readOnlyHint": self.grant() == Grant::Read,
+                "destructiveHint": self.destructive(),
+                "idempotentHint": self.idempotent(),
+                "openWorldHint": false,
+            },
+            "_meta": {"product": "roadmap", "access": self.grant().name()},
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use domain::account::Account;
+    use domain::ids::{AccountId, FracKey, KindId, StepId, TreeId, TreeSeq};
+    use domain::plans::planned::Caller;
+    use domain::reads::reading::TreeRead;
+    use domain::reads::summaries::{TreeDates, TreeSummaries};
+    use domain::records::{
+        Branch, Edge, Kind, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree,
+    };
+    use domain::roadmap::Roadmap;
+    use domain::time::{EpochMillis, RecordStamp};
+
+    use super::*;
+    use crate::arguments::Arguments;
+    use crate::shapes::AppOrigin;
+    use crate::tools::find_nodes::FindNodes;
+    use crate::tools::get_diagnostics::GetDiagnostics;
+    use crate::tools::get_nodes::GetNodes;
+    use crate::tools::get_progress::GetProgress;
+    use crate::tools::get_tree::GetTree;
+    use crate::tools::list_trees::ListTrees;
+
+    // Each path where a value breaks the schema subset the output schemas use.
+    fn violations(schema: &Value, value: &Value, path: &str) -> Vec<String> {
+        let given = match value {
+            Value::Null => "null",
+            Value::Bool(_) => "boolean",
+            Value::Number(number) if number.is_f64() => "number",
+            Value::Number(_) => "integer",
+            Value::String(_) => "string",
+            Value::Array(_) => "array",
+            Value::Object(_) => "object",
+        };
+        let wanted: Vec<&str> = match &schema["type"] {
+            Value::String(one) => vec![one.as_str()],
+            Value::Array(several) => several.iter().filter_map(Value::as_str).collect(),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => vec![given],
+        };
+        if !wanted.contains(&given) {
+            return vec![format!(
+                "{path}: wanted {}, got {given}",
+                wanted.join(" or ")
+            )];
+        }
+        if let Some(legal) = schema["enum"].as_array().filter(|legal| !legal.contains(value)) {
+            return vec![format!(
+                "{path}: {value} is not one of {}",
+                Value::Array(legal.clone())
+            )];
+        }
+
+        match value {
+            Value::Object(fields) => {
+                let mut found = Vec::new();
+                for (key, field) in fields {
+                    match schema["properties"].get(key) {
+                        Some(declared) => {
+                            found.extend(violations(declared, field, &format!("{path}.{key}")))
+                        }
+                        None if schema["additionalProperties"] == json!(false) => {
+                            found.push(format!("{path}.{key}: not declared"))
+                        }
+                        None => {}
+                    }
+                }
+                let required = schema["required"].as_array().cloned().unwrap_or_default();
+                for key in required.iter().filter_map(Value::as_str) {
+                    if !fields.contains_key(key) {
+                        found.push(format!("{path}.{key}: required, missing"));
+                    }
+                }
+                found
+            }
+            Value::Array(items) => items
+                .iter()
+                .enumerate()
+                .flat_map(|(index, item)| {
+                    violations(&schema["items"], item, &format!("{path}[{index}]"))
+                })
+                .collect(),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Vec::new(),
+        }
+    }
+
+    // A test's step ids are written by hand, so one that does not parse fails the test it is written in.
+    fn step(id: &str) -> StepId {
+        StepId::new(id).unwrap()
+    }
+
+    // John Doe's roadmap with something for every field and every fault, and a step owning a subtree that points back.
+    fn read() -> TreeRead {
+        let home = TreeId::new("t_0000000000000001").unwrap();
+        let below = TreeId::new("t_0000000000000002").unwrap();
+        let gone = TreeId::new("t_00000000000000ff").unwrap();
+
+        let steps = vec![
+            Step::new(step("Big task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
+                .with_label("Big task".to_owned())
+                .with_icon("star".to_owned())
+                .with_color(Hue::Terracotta)
+                .with_description("Big task ".repeat(30))
+                .with_links(vec![Link::new(
+                    "https://example.com".to_owned(),
+                    "Example".to_owned(),
+                )]),
+            Step::new(step("Small task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a1"))
+                .with_label("Small task".to_owned())
+                .with_color(Hue::Sky),
+            Step::new(step("Owner"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a2"))
+                .with_label("Owner".to_owned())
+                .with_branch(Some(Branch::new(below, RecordStamp::Unstamped))),
+        ];
+        let marks = vec![
+            Mark::new(
+                step("Big task"),
+                MarkStatus::Complete,
+                RecordStamp::Unstamped,
+            ),
+            Mark::new(
+                step("Small task"),
+                MarkStatus::Complete,
+                RecordStamp::Unstamped,
+            )
+            .with_out_of_order(true),
+            Mark::new(step("Owner"), MarkStatus::Unmarked, RecordStamp::Unstamped),
+        ];
+        let build = Kind::new(KindId::new("build").unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
+            .with_hue(Hue::Terracotta)
+            .with_label("Build".to_owned())
+            .with_description("Things you make".to_owned());
+        let meta = Meta::new("Home".to_owned()).with_guide("Big guide".to_owned());
+        let edges = vec![
+            Edge::new(step("Big task"), step("Small task")),
+            Edge::new(step("Small task"), step("Big task")),
+            Edge::new(step("Big task"), step("Absent task")),
+            Edge::new(step("Owner"), step("Owner")),
+        ];
+        let removed = Pointer::new(step("Small task"), gone, RecordStamp::Unstamped);
+        let home_roadmap = Roadmap::new(
+            home,
+            Some(meta),
+            steps,
+            edges,
+            vec![build],
+            marks.clone(),
+            vec![removed],
+        )
+        .unwrap();
+
+        let leaf = Step::new(step("Leaf"), RecordStamp::Unstamped).with_ord(FracKey::new("a0"));
+        let done = Mark::new(step("Leaf"), MarkStatus::Complete, RecordStamp::Unstamped);
+        let back_home = Pointer::new(step("Leaf"), home, RecordStamp::Unstamped);
+        let below_roadmap = Roadmap::new(
+            below,
+            Some(Meta::new(String::new())),
+            vec![leaf],
+            vec![],
+            vec![],
+            vec![done],
+            vec![back_home],
+        )
+        .unwrap();
+
+        let trees = vec![
+            Tree::new(home, None),
+            Tree::new(below, Some(Parent::new(home, step("Owner")))),
+            Tree::new(gone, None).with_present(false),
+        ];
+        let account = Account::new(
+            AccountId::new("john-doe"),
+            trees,
+            vec![home_roadmap, below_roadmap],
+        )
+        .unwrap();
+        let owner = Caller::new(AccountId::new("john-doe"), &[Grant::Read]);
+
+        TreeRead::new(account, &owner, home, TreeSeq::new(7)).unwrap().with_own_marks(marks)
+    }
+
+    #[test]
+    fn every_read_answer_holds_to_its_tools_output_schema() {
+        let read = read();
+        let origin = AppOrigin::new("https://app.example");
+        let fields = NodeField::names();
+
+        let answers: Vec<(Tool, Value)> = Tool::all()
+            .into_iter()
+            .map(|tool| {
+                let answer = match tool {
+                    Tool::GetNodes => {
+                        let sent = json!({"treeId": "t_0000000000000001", "nodeIds": ["Big task", "Absent task"], "fields": fields});
+                        GetNodes::new(&Arguments::new(&sent).unwrap()).unwrap().answer(&read, &origin)
+                    }
+                    Tool::ListTrees => {
+                        let home = TreeId::new("t_0000000000000001").unwrap();
+                        let dates = TreeDates::new(EpochMillis::new(1000), EpochMillis::new(2000));
+                        let summaries =
+                            TreeSummaries::new(read.account(), &BTreeMap::from([(home, dates)]));
+                        let sent = json!({});
+                        ListTrees::new(&Arguments::new(&sent).unwrap())
+                            .unwrap()
+                            .answer(&summaries, &origin)
+                            .unwrap()
+                    }
+                    Tool::GetTree => {
+                        let sent = json!({
+                            "treeId": "t_0000000000000001",
+                            "fields": fields,
+                            "kindFields": KindField::names(),
+                            "includeEdges": true,
+                        });
+                        GetTree::new(&Arguments::new(&sent).unwrap()).unwrap().answer(&read, &origin).unwrap()
+                    }
+                    Tool::GetDiagnostics => {
+                        let sent = json!({"treeId": "t_0000000000000001"});
+                        GetDiagnostics::new(&Arguments::new(&sent).unwrap()).unwrap().answer(&read)
+                    }
+                    Tool::GetProgress => {
+                        let sent = json!({"treeId": "t_0000000000000001", "fields": ProgressField::names()});
+                        GetProgress::new(&Arguments::new(&sent).unwrap()).unwrap().answer(&read)
+                    }
+                    Tool::FindNodes => {
+                        let sent = json!({"treeId": "t_0000000000000001", "fields": fields, "limit": 1});
+                        FindNodes::new(&Arguments::new(&sent).unwrap()).unwrap().answer(&read, &origin).unwrap()
+                    }
+                };
+                (tool, answer)
+            })
+            .collect();
+
+        let found: Vec<String> = answers
+            .iter()
+            .flat_map(|(tool, answer)| violations(&tool.output_schema(), answer, tool.name()))
+            .collect();
+        let covered: Vec<(&str, Vec<&str>)> = answers
+            .iter()
+            .map(|(tool, answer)| {
+                let keys = answer.as_object().unwrap().keys().map(String::as_str).collect();
+                (tool.name(), keys)
+            })
+            .collect();
+        assert_eq!(found, Vec::<String>::new());
+        assert_eq!(
+            covered,
+            [
+                (
+                    "get_nodes",
+                    vec!["missingNodeIds", "nodes", "seq", "treeId"]
+                ),
+                ("list_trees", vec!["trees"]),
+                ("get_tree", vec!["count", "edges", "seq", "tree"]),
+                (
+                    "get_diagnostics",
+                    vec![
+                        "cycles",
+                        "dangling",
+                        "danglingPointers",
+                        "selfEdges",
+                        "smells",
+                        "treeLoops"
+                    ]
+                ),
+                ("get_progress", vec!["cleared", "completed", "outOfOrder"]),
+                ("find_nodes", vec!["count", "nextCursor", "nodes"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_schema_checker_names_each_value_a_schema_refuses_by_its_path() {
+        let found_wrong =
+            json!({"count": "two", "extra": true, "nodes": [12, {"id": 12, "colour": "sky"}]});
+        let tree_wrong = json!({"count": 1});
+        let diagnostics_wrong = json!({
+            "cycles": [],
+            "dangling": [{"from": "Big task"}],
+            "selfEdges": [],
+            "smells": [{"kind": "empty-icon", "hue": 3}],
+        });
+
+        let mut found = violations(&Tool::FindNodes.output_schema(), &found_wrong, "find_nodes");
+        found.extend(violations(
+            &Tool::GetTree.output_schema(),
+            &tree_wrong,
+            "get_tree",
+        ));
+        found.extend(violations(
+            &Tool::GetDiagnostics.output_schema(),
+            &diagnostics_wrong,
+            "get_diagnostics",
+        ));
+
+        assert_eq!(
+            found,
+            [
+                "find_nodes.count: wanted integer, got string",
+                "find_nodes.extra: not declared",
+                "find_nodes.nodes[0]: wanted object, got integer",
+                "find_nodes.nodes[1].colour: not declared",
+                "find_nodes.nodes[1].id: wanted string, got integer",
+                "get_tree.seq: required, missing",
+                "get_tree.tree: required, missing",
+                "get_diagnostics.dangling[0].to: required, missing",
+                "get_diagnostics.smells[0].hue: wanted string, got integer",
+            ]
+        );
+    }
+}

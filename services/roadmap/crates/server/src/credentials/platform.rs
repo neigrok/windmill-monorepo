@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use domain::plans::planned::Grant;
 use serde::{Deserialize, Serialize};
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
@@ -10,7 +11,7 @@ use url::Url;
 
 use crate::config::{PlatformConfig, Secret};
 use crate::credentials::credential::{
-    Audience, Credential, CredentialId, CredentialSource, Grant, McpCredential, McpKind,
+    Audience, Credential, CredentialId, CredentialSource, McpCredential, McpKind,
 };
 use crate::errors::PlatformError;
 
@@ -153,7 +154,7 @@ impl McpIn {
             Some(expires_at) => Some(EpochMs::new(expires_at).ok_or(PlatformError::Misshapen)?),
             None => None,
         };
-        let grants = self.grants.iter().filter_map(|grant| Grant::named(grant)).collect();
+        let grants = self.grants.iter().filter_map(|grant| Grant::scoped(grant)).collect();
         let id = CredentialId::new(&self.id);
 
         Ok(McpCredential::new(kind, id, account, expires_at, grants))

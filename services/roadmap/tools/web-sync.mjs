@@ -118,7 +118,8 @@ try {
   const service = spawn(binary, [], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env,
     ROADMAP_DATABASE_URL: databaseUrl.href, ROADMAP_PUBLIC_ADDRESS: `127.0.0.1:${ports[0]}`,
     ROADMAP_INTERNAL_ADDRESS: `127.0.0.1:${ports[1]}`, WINDMILL_APP_URL: 'https://windmill.works',
-    WINDMILL_ALLOWED_ORIGINS: 'http://localhost:5173', ROADMAP_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`,
+    WINDMILL_API_URL: 'https://api.windmill.works', WINDMILL_ALLOWED_ORIGINS: 'http://localhost:5173',
+    ROADMAP_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`,
     ROADMAP_PLATFORM_SECRET: 'Big secret' } });
   started.push({ stop: () => service.kill('SIGTERM') });
   let ended = null;

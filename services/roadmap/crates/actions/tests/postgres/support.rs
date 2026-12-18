@@ -162,3 +162,46 @@ pub async fn with_postgres<T>(
         Err(panic) => resume_unwind(panic),
     }
 }
+
+// Ann's roadmaps 1 to `count`, each public, of one step, and one more of hers, t_0000000000000fff, private.
+pub fn public_roadmaps(count: u64) -> String {
+    let stamp = "1000:0:r_aaaaaaaaaaaa";
+    let zeros = "0000000000000000000000000000000000000000000000000000000000000000";
+    let alive = format!(
+        r#""life": ["alive", "{stamp}"], "born": "{stamp}", "seq": 1, "rc": 100, "ru": 100"#
+    );
+
+    let mut scopes = vec![format!(
+        r#""acct:A/roadmap": {{"kind": "product", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
+            "digest": "{zeros}"}}"#
+    )];
+    let mut rows = Vec::new();
+    let mut trees = Vec::new();
+    let reached = (1..=count).map(|tree| (tree, "public")).chain([(0xfff, "private")]);
+    for (tree, reach) in reached.map(|(tree, reach)| (format!("t_{tree:016x}"), reach)) {
+        trees.push(format!(r#"{{"t": "tree", "id": "{tree}", {alive}}}"#));
+        scopes.push(format!(
+            r#""tree:{tree}": {{"kind": "tree", "owner": "A", "state": "alive", "seq": 1, "counters": {{"node": 1}},
+                "digest": "{zeros}", "governedBy": "acct:A/roadmap#tree#{tree}"}}"#
+        ));
+        rows.push(format!(
+            r#""tree:{tree}": [
+                {{"t": "meta", "id": "meta", "f": {{"title": ["Reading", "{stamp}"], "reach": ["{reach}", "{stamp}"]}},
+                  "seq": 1, "rc": 100, "ru": 100}},
+                {{"t": "node", "id": "a", {alive}, "f": {{"label": ["Big task", "{stamp}"], "ord": ["a0", "{stamp}"]}}}}]"#
+        ));
+    }
+    rows.push(format!(r#""acct:A/roadmap": [{}]"#, trees.join(", ")));
+
+    format!(
+        r#"[{{"name": "Ann's {count} public roadmaps and a private one", "expect": {{}}, "input": {{
+            "state": {{"epoch": "ep-1", "clock": {{"ms": 3000, "counter": 0}}, "accounts": {{"A": {{"name": "Ann"}}}},
+                "scopes": {{{}}}, "rows": {{{}}}}},
+            "origin": {{"kind": "replica", "account": "A", "replica": "rp_0000000000000000000000000000000a", "n": 1}},
+            "intent": {{"scope": "self/roadmap", "d": []}},
+            "serverNow": 10000
+        }}}}]"#,
+        scopes.join(", "),
+        rows.join(", ")
+    )
+}

@@ -1,6 +1,9 @@
 pub mod diagnostics;
 pub mod graph;
 pub mod guides;
+pub mod head;
 pub mod legend;
 pub mod progress;
+pub mod reading;
 pub mod search;
+pub mod summaries;
