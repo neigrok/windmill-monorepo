@@ -1,9 +1,9 @@
 name: iOS App tests
 
 # The App's unit and UI tests and SyncProbe's own, one lane per simulator; App/Tools/ci_lanes.py says what each run's lanes
-# test. A pull request's lanes each build the App's tests over main's last build; on main and nightly one job builds
-# them and every lane runs those products. iOS CI calls it for pull requests and main; iOS nightly calls it with the nightly classes, which skip unless
-# the runner sees WM_NIGHTLY_UI=1.
+# test. One job builds the App's tests over main's last build, and every lane runs those products on its own simulator.
+# iOS CI calls it for pull requests and main; iOS nightly calls it with the nightly classes, which skip unless the runner
+# sees WM_NIGHTLY_UI=1.
 
 on:
   workflow_call:
@@ -46,9 +46,9 @@ jobs:
           lanes=$(python3 apps/ios/App/Tools/ci_lanes.py lanes "$RUN")
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
 
-  # The App and its unit and UI test bundles, built once and handed to every lane.
+  # The App and its unit and UI test bundles, built once on a runner with no simulator and handed to every lane: since
+  # image 20261216.0451.1, a build beside a simulator's first boot outlasts its 25-minute limit.
   build:
-    if: inputs.run != 'pull-request'
     runs-on: xcode-27
     timeout-minutes: 40
     permissions:
@@ -113,6 +113,13 @@ jobs:
             xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64
 
+      # The warning gate main's Release build passes, over this Debug build and the same sources: the App's, its Live
+      # Activity's and WindmillKit's, not the tests'.
+      - name: Check the App kept no warning
+        run: |
+          python3 Tools/warning_gate.py --sources Sources --sources WorkoutActivityShared --sources WorkoutActivityWidget \
+            --sources ../../WindmillKit "$RUNNER_TEMP/ios-app-build"
+
       - name: Find the App's test run
         run: |
           runs=("$RUNNER_TEMP"/ios-app-build/Build/Products/*.xctestrun)
@@ -148,12 +155,12 @@ jobs:
           compression-level: 1
           overwrite: true
 
+  # A lane runs only over a build that succeeded: a build the runner never picked up is cancelled, not failed.
   lane:
     name: ${{ matrix.lane }}
     needs: [plan, build]
-    if: ${{ !failure() && !cancelled() }}
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.run == 'nightly' && 135 || inputs.run == 'main' && 75 || 60 }}
+    timeout-minutes: ${{ inputs.run == 'nightly' && 135 || 75 }}
     strategy:
       fail-fast: false
       matrix:
@@ -199,72 +206,13 @@ jobs:
           device=$(python3 Tools/prepare_simulator.py "Windmill CI ${{ matrix.lane }}")
           echo "UI_SIMULATOR=$device" >> "$GITHUB_ENV"
 
-      - name: Install XcodeGen
-        if: inputs.run == 'pull-request' || matrix.probe
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install xcodegen
-
-      - name: Restore the package checkouts
-        id: packages
-        if: inputs.run == 'pull-request' || matrix.probe
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/source-packages
-          key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
-          restore-keys: ios-source-packages-
-
-      - name: Stamp the checkout by content
-        if: inputs.run == 'pull-request'
-        run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
-
-      # A build cache is the commit's and the Xcode build's. Main saves one for each commit it builds and keeps the newest, so
-      # a pull request starts from main's last build, and a new Xcode from none of the old one's products.
-      - name: Name the App's build cache
-        id: build-key
-        if: inputs.run == 'pull-request'
-        run: |
-          xcode=$(xcodebuild -version | awk '/Build version/ {print $3}')
-          echo "family=ios-app-build-$xcode-" >> "$GITHUB_OUTPUT"
-          echo "commit=ios-app-build-$xcode-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the App's last build
-        id: build-cache
-        if: inputs.run == 'pull-request'
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/ios-app-build
-          key: ${{ steps.build-key.outputs.commit }}
-          restore-keys: ${{ steps.build-key.outputs.family }}
-
-      # The build finishes and releases its memory before the first test launches the app.
-      - name: Build the App's tests
-        if: inputs.run == 'pull-request'
-        timeout-minutes: 25
-        run: |
-          rm -f "$RUNNER_TEMP"/ios-app-build/Build/Products/*.xctestrun
-          python3 Tools/generate_project.py
-          python3 Tools/report_build.py --label "App tests build" --cache "${{ steps.build-cache.outputs.cache-matched-key }}" -- \
-            xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64
-
-      # The warning gate main's Release build passes, over this Debug build and the same sources: the App's, its Live
-      # Activity's and WindmillKit's, not the tests'.
-      - name: Check the App kept no warning
-        if: inputs.run == 'pull-request' && matrix.unit
-        run: |
-          python3 Tools/warning_gate.py --sources Sources --sources WorkoutActivityShared --sources WorkoutActivityWidget \
-            --sources ../../WindmillKit "$RUNNER_TEMP/ios-app-build"
-
       - name: Fetch the App's tests
-        if: inputs.run != 'pull-request'
         uses: actions/download-artifact@v4
         with:
           name: ios-app-tests
           path: ${{ runner.temp }}
 
       - name: Unpack the App's tests
-        if: inputs.run != 'pull-request'
         run: |
           mkdir -p "$RUNNER_TEMP/ios-app-build/Build"
           tar -C "$RUNNER_TEMP/ios-app-build/Build" -xf "$RUNNER_TEMP/ios-app-tests.tar"
@@ -278,11 +226,10 @@ jobs:
           fi
           echo "XCTESTRUN=${runs[0]}" >> "$GITHUB_ENV"
 
-      # A freshly booted simulator spends 20 to 25 minutes on first-boot work, the runner's load at 300 to 650 against under
-      # 100 once it settles, and tests started in it fail on their waits. A pull request's build fills that time; main and
-      # nightly have none, so their first test waits for the load to fall, at most 25 minutes.
+      # A freshly booted simulator spends up to 25 minutes on first-boot work, the runner's load at 300 to 800 against under
+      # 100 once it settles, and tests started in it fail on their waits; so the first test waits for the load to fall, at
+      # most 25 minutes. Nothing else heavy runs on the lane's runner until then.
       - name: Wait for the simulator's first-boot work
-        if: inputs.run != 'pull-request'
         timeout-minutes: 26
         run: |
           start=$SECONDS
@@ -325,6 +272,22 @@ jobs:
           UI_TEST_SELECTION: ${{ matrix.ui }}
           UI_TEST_LOG: ${{ runner.temp }}/ios-ui-${{ matrix.lane }}.log
         run: python3 Tools/check_ui_results.py
+
+      # The probe builds here, after the App's tests, from the checkouts iOS CI's packages job keeps: restoring them beside
+      # the simulator's first boot held the runner's disk for up to an hour.
+      - name: Install XcodeGen
+        if: ${{ matrix.probe && !cancelled() && steps.simulator.outcome == 'success' }}
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+
+      - name: Restore the package checkouts
+        if: ${{ matrix.probe && !cancelled() && steps.simulator.outcome == 'success' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/source-packages
+          key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
+          restore-keys: ios-source-packages-
 
       # The probe's own tests, a bundle with no host app: the pause recorder's energy at the values the rule pins.
       - name: Run the SyncProbe app's own tests

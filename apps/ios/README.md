@@ -199,9 +199,10 @@ each; `App/Tools/ci_lanes.py` says what each lane runs:
 | Pull request, main and dispatch | `unit`, the App's unit tests; `smoke`, twelve UI methods across the rooms, then SyncProbe's tests |
 | iOS nightly | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding and roadmap classes, then SyncProbe's tests; and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
-A pull request's lanes each build the App's tests. On main and nightly one job builds them and hands the products and
-their `.xctestrun` to every lane, which runs them with `test-without-building` once its fresh simulator's first-boot
-work has settled (the runner's load under 100, at most 25 minutes). A pull request's run and main's hold at
+One job builds the App's tests on a runner with no simulator and hands the products and their `.xctestrun` to every
+lane, which runs them with `test-without-building` once its fresh simulator's first-boot work has settled (the runner's
+load under 100, at most 25 minutes). A build beside a first boot outlasts its limit on the xcode-27 image, so no lane
+builds the App. A pull request's run and main's hold at
 most three macOS runners at once; nightly's replay fuzz can overlap its three lanes, four at once for a few minutes. A
 newer push cancels a pull request's run; on main a running suite finishes, and the newest push waits in its place.
 Every UI class outside the smoke set runs only at night, so a regression there shows up the next morning, and whoever
