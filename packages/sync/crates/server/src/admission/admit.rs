@@ -119,11 +119,11 @@ impl From<RuleError> for Stop {
 impl<S, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt>
 where
     S: Store,
-    R: Rules<S::Write>,
-    C: Commands<S::Write>,
-    I: Inverses<S::Write>,
-    E: Elsewhere<S::Write>,
-    P: Projection<S::Write>,
+    R: Rules<S::ProductStorage>,
+    C: Commands<S::ProductStorage>,
+    I: Inverses<S::ProductStorage>,
+    E: Elsewhere<S::ProductStorage>,
+    P: Projection<S::ProductStorage>,
     Rt: Runtime,
 {
     // engine.md §6.1: a replica's numbered intent at the one `serverNow` its push read, admitted whole,
@@ -154,7 +154,7 @@ where
     // One admission from either sender: the intent its builder opens, through steps 1 and 2, then its
     // attempts. A panic is caught around the opening and around each transaction, where it is a fault
     // (§6.6) like any other: an attempt's is counted under the gates the attempt held.
-    pub async fn admit_built<B: IntentBuilder<S::Write>>(
+    pub async fn admit_built<B: IntentBuilder<S::ProductStorage>>(
         &self,
         admission: &Admission<'_>,
         builder: &B,
@@ -199,7 +199,7 @@ where
     }
 
     // One attempt under its gates, made again while a head it read beside rows moved, `ADMISSION_READS` times at most.
-    async fn attempt<B: IntentBuilder<S::Write>>(
+    async fn attempt<B: IntentBuilder<S::ProductStorage>>(
         &self,
         admission: &Admission<'_>,
         builder: &B,
@@ -219,7 +219,7 @@ where
     }
 
     // One transaction, rolled back at a stop or committed at step 17; a publisher's panic after it changes no answer.
-    async fn transact<B: IntentBuilder<S::Write>>(
+    async fn transact<B: IntentBuilder<S::ProductStorage>>(
         &self,
         admission: &Admission<'_>,
         builder: &B,
@@ -291,7 +291,7 @@ where
     }
 
     // Steps 3.3 to 16 in the attempt's transaction: the batch step 17 commits, frames and answer.
-    async fn decide<B: IntentBuilder<S::Write>>(
+    async fn decide<B: IntentBuilder<S::ProductStorage>>(
         &self,
         transaction: &mut S::Write,
         admission: &Admission<'_>,
@@ -524,7 +524,7 @@ where
         }
 
         let writes = self.binding().projection().project(&committed);
-        self.binding().projection().write(writes, transaction).await?;
+        self.binding().projection().write(writes, transaction.product_storage()).await?;
         Ok((batch, frames, result))
     }
 

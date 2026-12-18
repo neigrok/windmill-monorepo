@@ -18,16 +18,16 @@ use crate::refusal::{Refusal, RefusalCode};
 impl<S, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt>
 where
     S: Store,
-    R: Rules<S::Write>,
-    C: Commands<S::Write>,
-    I: Inverses<S::Write>,
-    E: Elsewhere<S::Write>,
-    P: Projection<S::Write>,
+    R: Rules<S::ProductStorage>,
+    C: Commands<S::ProductStorage>,
+    I: Inverses<S::ProductStorage>,
+    E: Elsewhere<S::ProductStorage>,
+    P: Projection<S::ProductStorage>,
     Rt: Runtime,
 {
     // engine.md §6.3: a tool's admits run in order to the first refusal or the last result. With a
     // request the call runs once: each admit stores its part, and the same call again is answered.
-    pub async fn call<A: CallAdmits<S::Write>>(
+    pub async fn call<A: CallAdmits<S::ProductStorage>>(
         &self,
         caller: &AccountId,
         request: Option<&str>,

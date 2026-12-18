@@ -4,7 +4,7 @@ use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_memory::store::MemoryWrite;
+use sync_memory::store::MemoryProductStorage;
 use sync_probe::memory::MemoryProbeTables;
 use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
@@ -24,7 +24,7 @@ impl Johns {
     }
 
     // John calls the tool at `now`, its arguments the card it adds.
-    fn add_card<A: CallAdmits<MemoryWrite<MemoryProbeTables>>>(
+    fn add_card<A: CallAdmits<MemoryProductStorage<MemoryProbeTables>>>(
         &self,
         now: u64,
         card: &Json,
@@ -47,7 +47,7 @@ struct Slow<'c> {
     sent_again: &'c [u64],
 }
 
-impl<'c> CallAdmits<MemoryWrite<MemoryProbeTables>> for Slow<'c> {
+impl<'c> CallAdmits<MemoryProductStorage<MemoryProbeTables>> for Slow<'c> {
     type Builder = FixedIntent<'c>;
 
     fn first(&self) -> Self::Builder {

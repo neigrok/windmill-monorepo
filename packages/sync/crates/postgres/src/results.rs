@@ -16,7 +16,7 @@ pub struct PgResults<'t> {
 }
 
 impl<'t> PgResults<'t> {
-    pub fn new(connection: &'t mut PgConnection) -> Self {
+    pub(crate) fn new(connection: &'t mut PgConnection) -> Self {
         Self { connection }
     }
 

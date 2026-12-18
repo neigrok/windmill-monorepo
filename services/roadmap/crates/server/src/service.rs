@@ -11,8 +11,6 @@ use sync_core::json::Json;
 use sync_http::connections::Connections;
 use sync_http::head::AddressSource;
 use sync_postgres::claims::ServiceClaim;
-use sync_postgres::errors::store_fault;
-use sync_postgres::meta::PgMeta;
 use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
 use sync_server::threads::EngineThreads;
@@ -142,10 +140,7 @@ impl Service {
 
         migrate(door_store.pool()).await?;
 
-        let connection = door_store.pool().acquire().await;
-        let mut connection = connection.map_err(|error| StartError::Create(store_fault(error)))?;
-        let created = PgMeta::new(&mut connection).create().await.map_err(StartError::Create)?;
-        drop(connection);
+        let created = door_store.create().await.map_err(StartError::Create)?;
         if created {
             tracing::info!("the store is created under a fresh epoch");
         }

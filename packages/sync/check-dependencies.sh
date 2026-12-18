@@ -58,6 +58,13 @@ CORE_ALLOWED_CRATES='ryu-js
 sha2
 base64'
 
+# Each product crate's source, one per line. A product keeps to its own tables through the storage its store lends
+# it (sync-server.md §5.3): its SQL names no `sync.*` table, and it imports none of the modules in which sync_postgres
+# keeps the engine's tables and claims. Its migrations, which run on the pool before a service serves, are not read.
+PRODUCT_SOURCES='crates/probe/src'
+
+ENGINE_MODULES='accounts|claims|erased_accounts|meta|replicas|requests|results|revisions|rows|scopes'
+
 # Run from the workspace so rustup picks the pinned toolchain and cargo finds the manifest.
 cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
@@ -121,6 +128,26 @@ while IFS= read -r edge; do
     broken=1
   fi
 done <<<"$outside_edges"
+
+while IFS= read -r source; do
+  if [[ ! -d "$source" ]]; then
+    echo "check-dependencies.sh: $source is in PRODUCT_SOURCES but is no directory, so nothing of it is read" >&2
+    broken=1
+    continue
+  fi
+
+  while IFS=: read -r file line table; do
+    [[ -n "$file" ]] || continue
+    echo "check-dependencies.sh: $file:$line names $table, but a product's SQL names only its own tables" >&2
+    broken=1
+  done <<<"$(grep -rnoE '\bsync\.[a-z_]+' "$source" || true)"
+
+  while IFS=: read -r file line path; do
+    [[ -n "$file" ]] || continue
+    echo "check-dependencies.sh: $file:$line imports sync_postgres::${path##*[^a-z_]}, but a product reaches no engine module of sync_postgres" >&2
+    broken=1
+  done <<<"$(grep -rnoE "sync_postgres::(\{[^}]*)?\b($ENGINE_MODULES)\b" "$source" || true)"
+done <<<"$PRODUCT_SOURCES"
 
 if (( broken )); then
   exit 1

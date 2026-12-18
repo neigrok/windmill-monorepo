@@ -25,7 +25,7 @@ use sync_server::runtimes::InlineRuntime;
 use crate::commands::let_go_at_a_lock_wait;
 use crate::database::with_database;
 use crate::strangers::johns_phone;
-use crate::watched::{Watch, WatchedWrite};
+use crate::watched::{Watch, WatchedProductStorage};
 use crate::{ProbeEngine, Unanswered};
 
 // A product whose rules' discovery reads the caller's own rows of some types and the heads of some trees, notes what
@@ -324,9 +324,9 @@ async fn discovered<S, I, E, P, Rt>(
 ) -> (Vec<String>, Vec<&'static str>, Vec<String>)
 where
     S: Store,
-    I: Inverses<WatchedWrite<S::Write>>,
-    E: Elsewhere<WatchedWrite<S::Write>>,
-    P: Projection<WatchedWrite<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
     Rt: Runtime,
 {
     let john = AccountId::new("John Doe").unwrap();

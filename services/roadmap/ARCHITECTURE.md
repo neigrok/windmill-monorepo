@@ -162,7 +162,7 @@ reads one concern; the composition root hands each part only its piece of the co
   as the serving, and logs once the failure it ends by; `main` prints it once to stderr and exits `1`.
   `Service::start` composes the `CredentialCache` over `PlatformCredentials`, opens the engine's threads, the
   engine's store on them and the doors' store, migrates the `sync` schema, creates the store with the
-  library's `PgMeta::create()` (an epoch the database draws, where it holds none), takes the store's
+  library's `PgStore::create()` (an epoch the database draws, where it holds none), takes the store's
   `ServiceClaim` and binds both listeners, in that order, failing at the first step that fails. `serve` serves
   until it is told to stop, its claim is lost (`confirm()` every `CLAIM_CONFIRM`, 5 s) or a `Listener` ends or
   panics (`Listener::serve` catches the panic and names the listener); then it stops both listeners, the

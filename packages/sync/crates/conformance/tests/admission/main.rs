@@ -63,7 +63,7 @@ use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::probe_publisher::{HeldPublication, ProbePublisher};
-use crate::watched::{Watch, WatchedStore, WatchedWrite};
+use crate::watched::{Watch, WatchedProductStorage, WatchedStore};
 
 // The engine over a watched store seeded with a probe state: in memory, or in a PostgreSQL database.
 pub(crate) struct ProbeEngine<S, R, C, I, E, P, Rt> {
@@ -75,11 +75,11 @@ pub(crate) struct ProbeEngine<S, R, C, I, E, P, Rt> {
 impl<S, R, C, I, E, P, Rt> ProbeEngine<S, R, C, I, E, P, Rt>
 where
     S: Store,
-    R: Rules<WatchedWrite<S::Write>>,
-    C: Commands<WatchedWrite<S::Write>>,
-    I: Inverses<WatchedWrite<S::Write>>,
-    E: Elsewhere<WatchedWrite<S::Write>>,
-    P: Projection<WatchedWrite<S::Write>>,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
     Rt: Runtime,
 {
     // Its wall clock stands at `now`, its server clock where the seeded state left it.
@@ -145,11 +145,11 @@ where
 
 impl<R, C, I, E, P, Rt> ProbeEngine<MemoryStore<MemoryProbeTables>, R, C, I, E, P, Rt>
 where
-    R: Rules<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
-    C: Commands<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
-    I: Inverses<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
-    E: Elsewhere<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
-    P: Projection<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
+    R: Rules<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
+    C: Commands<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
+    I: Inverses<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
+    E: Elsewhere<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
+    P: Projection<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
     Rt: Runtime,
 {
     // In memory; the watch sees every store call.
@@ -183,11 +183,11 @@ where
 
 impl<R, C, I, E, P, Rt> ProbeEngine<PgStore, R, C, I, E, P, Rt>
 where
-    R: Rules<WatchedWrite<PgWrite>>,
-    C: Commands<WatchedWrite<PgWrite>>,
-    I: Inverses<WatchedWrite<PgWrite>>,
-    E: Elsewhere<WatchedWrite<PgWrite>>,
-    P: Projection<WatchedWrite<PgWrite>>,
+    R: Rules<WatchedProductStorage<PgWrite>>,
+    C: Commands<WatchedProductStorage<PgWrite>>,
+    I: Inverses<WatchedProductStorage<PgWrite>>,
+    E: Elsewhere<WatchedProductStorage<PgWrite>>,
+    P: Projection<WatchedProductStorage<PgWrite>>,
     Rt: Runtime,
 {
     // In the empty database `options` names, migrated and seeded in one commit; the watch sees every call.

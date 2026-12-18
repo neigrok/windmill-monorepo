@@ -16,7 +16,7 @@ use crate::ports::store::{
 impl<S, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt>
 where
     S: Store,
-    P: Projection<S::Write>,
+    P: Projection<S::ProductStorage>,
 {
     // sync-server.md §9.4: everything of the account gone for good, and nothing of anyone else's.
     pub async fn erase_account(&self, account: &AccountId) -> Result<Removals, StoreFault> {
@@ -32,7 +32,7 @@ pub struct EraseAccount<'a, E> {
 impl<'a, S, R, C, I, E, P, Rt> EraseAccount<'a, Engine<S, R, C, I, E, P, Rt>>
 where
     S: Store,
-    P: Projection<S::Write>,
+    P: Projection<S::ProductStorage>,
 {
     pub fn new(engine: &'a Engine<S, R, C, I, E, P, Rt>) -> Self {
         Self { engine }
@@ -79,7 +79,7 @@ where
                 let (batch, closed) = Erasure::new(account).close(&replicas, &requests);
                 let removals = transaction.count_removals(&batch).await?;
                 let projection = self.engine.binding().projection();
-                projection.account_erased(account, &mut transaction).await?;
+                projection.account_erased(account, transaction.product_storage()).await?;
                 Ok((batch, closed, removals))
             };
             let (batch, closed, removals) = match decided.await {
@@ -193,7 +193,7 @@ where
             let purged: Vec<ScopeKey> = batch.purges().keys().cloned().collect();
             if !purged.is_empty() {
                 let projection = self.engine.binding().projection();
-                projection.scopes_purged(&purged, &mut transaction).await?;
+                projection.scopes_purged(&purged, transaction.product_storage()).await?;
             }
             Ok((batch, removals, deaths))
         };

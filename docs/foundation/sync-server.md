@@ -93,7 +93,8 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
 | `sync_conformance` | the corpus runner, the differential driver against the JS reference, the statement-budget harness and the latency load test (test-only) | every crate above, `sqlx`, `tokio` |
 
-`check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. A
+`check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`, and on a product
+crate's source that names a `sync.*` table or imports an engine module of `sync_postgres` (§5.3). A
 product service's domain crate depends on none of these: only its binding crate does
 ([roadmap-service.md §4](roadmap-service.md)).
 
@@ -425,10 +426,22 @@ twenty-five or more.
 
 A product keeps its own read models, which engine.md §6.9 calls projections: its activity feed, its
 listings and its media. They live in the product's own tables, and the product's `Projection` writes
-them in the admitting transaction (§6.4). A command that finds a record by a field's value, such as an
-open run or the tag a label names, reads such a model by key: the engine indexes no field, and no port
-finds a row by a field's value. Nothing in `sync` references a product table and nothing
-cascades between them. Purging a scope is an explicit store operation with a product hook (§9.3).
+them in the admitting transaction (§6.4), through the store's product storage (§6.1). A command that finds a
+record by a field's value, such as an open run or the tag a label names, reads such a model by key: the engine
+indexes no field, and no port finds a row by a field's value. Nothing in `sync` references a product table and
+nothing cascades between them. Purging a scope is an explicit store operation with a product hook (§9.3).
+
+In PostgreSQL the product's storage is `PgProductStorage`: the admitting transaction, whose connection the
+product's SQL runs on, so its tables commit with the admission. It lends that connection and nothing else: no
+repository of the engine's, no commit and no rollback. Nor can a product build one on that connection: every engine
+repository's constructor, and `PgWrite`'s and `PgRead`'s, is `sync_postgres`'s own (`pub(crate)`), so the engine's
+tables are reached only through the store's ports, and a product's rows reach it through `Locked` alone (§6.4). No
+type reads the SQL sent on the connection, so the law is the product's: what a product runs through its storage
+names only its own schema, never `sync.*`. `check-dependencies.sh` holds it: it fails, naming the file and the line,
+where a product crate's source names a `sync.*` table or imports one of `sync_postgres`'s engine modules (its
+tables' and its claims'). The product's migrations run on the pool before the service serves, outside any storage,
+and are not read: they may read `sync.*` to refuse a store they cannot cut over, as the probe's `0002_findings.sql`
+refuses one that holds rows.
 
 ### §5.4 Migrations
 
@@ -457,7 +470,8 @@ port method that does I/O returns `impl Future + Send`, never an `async fn` in a
 
 ```rust
 pub trait Store: Send + Sync + 'static {
-    type Write: WriteTransaction;
+    type ProductStorage: Send;                                                       // a binding's `T` (§6.4)
+    type Write: WriteTransaction<ProductStorage = Self::ProductStorage>;             // lends it by `product_storage()`
     type Read: ReadTransaction;
 
     fn registry(&self) -> &Arc<Registry>;                                            // what it reads rows under
@@ -492,13 +506,15 @@ pub trait Store: Send + Sync + 'static {
   store's own registry and take no other.
 - **Owned transactions.** A transaction borrows nothing of the store. A PostgreSQL write is an
   `sqlx::Transaction<'static, Postgres>` begun on the pool, and a memory write holds an `Arc` of the
-  store's committed tables. So the engine bounds a binding by `S::Write` with no higher-ranked
-  lifetime, and an admission's future is `Send`, which the engine's runtime (§7.5) needs to spawn it.
+  store's committed tables. So the engine bounds a binding by `S::ProductStorage`, which the write owns, with
+  no higher-ranked lifetime, and an admission's future is `Send`, which the engine's runtime (§7.5) needs to
+  spawn it.
   `sync_probe` pins this with an admission's port calls over the memory store, run in a future that
   must be `Send`.
 
 - **Write transaction.** It exposes one repository per table: scopes, rows, revisions, replicas, results
-  and requests. It has none for `sync.meta`: the engine holds its epoch (§9.2). Each repository reads and
+  and requests, and lends the product its storage apart from them (Product storage, below). It has none for
+  `sync.meta`: the engine holds its epoch (§9.2). Each repository reads and
   locks only its own table, every call takes every key at once, as `= any($1)` or `unnest`, and every
   query is a verb: `find`, `find_children`, `find_holders`, `find_max_serials`, `lock`. Accounts are the
   platform's (§9.4): a batch carries `put_account`, and `erase_account`, which deletes the account's row
@@ -611,10 +627,16 @@ pub trait Store: Send + Sync + 'static {
     `requests.lock_started` then read what is still there under its locks, as `scopes.lock` does.
     `count_removals(&Batch)` says how many entries of each table a batch's deletes and purges take,
     counted under those locks.
-- **Product storage.** A product's tables are not the store's. Each product defines its own async
-  storage trait, and each store's write transaction implements it in the product's crate: the
-  probe's `ProbeTables` (receipts, copies, branches and findings) for `sync_memory`'s `MemoryWrite` and
-  `sync_postgres`'s `PgWrite`. The library's ports never name a product table (§6.4).
+- **Product storage.** A product's tables are not the store's. Each store names a type for them,
+  `Store::ProductStorage`, which its write transaction owns and lends by `product_storage()`, apart from the
+  transaction: it carries no engine repository, implements no engine port, and the write's own repositories go
+  through it. `sync_postgres`'s `PgProductStorage` holds the admitting `sqlx` transaction and lends its connection
+  alone, the commit and the rollback staying `PgWrite`'s (§5.3); `sync_memory`'s `MemoryProductStorage<P>` holds
+  the transaction's copy-on-write `Arc` of the product's table and whether it was written, which the commit
+  installs. Each product defines its own async storage trait and implements it, in the product's crate, for each
+  store's product storage, never for a transaction: the probe's `ProbeTables` (receipts, copies, branches and
+  findings) for `MemoryProductStorage<MemoryProbeTables>` and `PgProductStorage`. The library's ports never name a
+  product table (§6.4).
 - **Read transaction.** It exposes the scope heads, the accounts a page header names, the clock
   floor (§6.2), and the three reads engine.md §6.7 needs, each streaming stored `wire` bytes in feed
   order until a byte budget:
@@ -637,7 +659,8 @@ pub trait Store: Send + Sync + 'static {
   `StatementTimeout`, `Adapter` (any other failure of the adapter's own) and a stored row the engine
   cannot read back. The memory store's lost race is `Serialization`, and its poisoned mutex a fault.
 - **Static dispatch.** The engine is generic over `S: Store`, and over a binding whose parts implement
-  `Rules<S::Write>`, `Commands<S::Write>`, `Elsewhere<S::Write>` and `Projection<S::Write>`.
+  `Rules<S::ProductStorage>`, `Commands<S::ProductStorage>`, `Inverses<S::ProductStorage>`,
+  `Elsewhere<S::ProductStorage>` and `Projection<S::ProductStorage>`.
   `sync_postgres` and `sync_memory` are its two implementations.
 
 ### §6.2 Clock, ids and publication
@@ -669,8 +692,8 @@ and the bearer's alike, all of one account, so the live hub can close what the e
 ### §6.4 The product binding
 
 A product plugs in through one `Binding`, composed of named traits rather than a trait hierarchy.
-Each is generic over `T`, the store's write transaction, which the product bounds by its own storage
-trait (§6.1):
+Each is generic over `T`, the store's product storage (§6.1), which the product bounds by its own storage
+trait:
 
 ```rust
 pub struct Binding<R, C, I, E, P> {
@@ -685,7 +708,7 @@ pub struct Binding<R, C, I, E, P> {
 pub struct ReadScope<L> { key: ScopeKey, .. }       // a scope a product may read: only admission's view `L` makes one
 
 pub trait Locked<T>: Send + Sized {
-    fn storage(&mut self) -> &mut T;                // the transaction, as the product's storage
+    fn storage(&mut self) -> &mut T;                // the store's product storage, no transaction
     fn own_scope(&self) -> ReadScope<Self>;         // the intent's own, which step 3.7 cleared
     fn declares(&self, scope: &ScopeKey) -> bool;   // whether `declared` answers it
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;   // the own one, or a target step 8 cleared
@@ -729,14 +752,15 @@ pub trait Projection<T>: Send + Sync {
     fn project(&self, committed: &Committed) -> Self::Writes;                            // pure
     fn write(&self, writes: Self::Writes, storage: &mut T) -> impl Future<Output = Result<(), StoreFault>> + Send;
     fn scopes_purged(&self, scopes: &[ScopeKey], storage: &mut T) -> impl Future<Output = Result<(), StoreFault>> + Send;
+    fn account_erased(&self, account: &AccountId, storage: &mut T) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 ```
 
 - **Product storage.** A rule, a command and the projection reach the product's tables through
-  `Locked::storage()` or the `storage` they are handed, which is the admitting transaction itself. So
-  a product's writes commit or roll back with the engine's, and the library names no product table.
-  `sync_memory` holds a product's tables as one opaque copy-on-write value of the product's own type,
-  seeded and dumped through its `ProductSection`.
+  `Locked::storage()` or the `storage` each `Projection` method is handed: the store's product storage (§6.1),
+  in the admitting transaction. So a product's writes commit or roll back with the engine's, and the library
+  names no product table. `sync_memory` holds a product's tables as one opaque copy-on-write value of the
+  product's own type, seeded and dumped through its `ProductSection`.
 - **Judged scopes only.** `Locked` gives a product the heads, rows, stored records (a spent id as the
   thin record it died in) and id states of the scopes the admission has judged and locked, staged changes
   included, decoded. It is async because a rule or a command reads rows on demand, as engine.md §6.4
@@ -745,10 +769,16 @@ pub trait Projection<T>: Send + Sync {
     which belongs to the view that made it, so a product can neither read a scope through `Locked` that it
     was not let into nor keep a proof for a later admission. `own_scope` is the intent's, which step 3.7
     cleared; `declared` is a target step 8 cleared; `readable` is a tree the intent names.
-  - **`storage()` is outside the proof.** It is the whole transaction as the product's own storage trait
-    sees it, for the product's own tables. A product bounds it by that trait alone, never by the
-    library's `WriteTransaction`; nothing but that keeps it out of other scopes, since one that bounds it by
-    `WriteTransaction` reads any scope through it, from a check, a run or an undo too.
+  - **`storage()` reaches no engine row.** It holds the product's own tables and needs no proof, since it
+    reaches nothing else: it is no transaction, carries no engine repository and implements no engine port. A
+    product written for a store's product storage finds no `rows()` or `scopes()` there, and one that bounds
+    `T` by the library's `WriteTransaction` compiles alone but binds into no engine, whose parts are bound by
+    `S::ProductStorage`: four `compile_fail` doctests beside `Projection` pin both, a check's and a
+    projection's, with a compiling twin (`product_storage_bounds.md`). Nor does a product build an engine
+    repository on the connection a PostgreSQL storage lends: their constructors are the store's own. What no
+    type can stop is a product's own SQL naming `sync.*` on that connection, which is the admitting transaction
+    because the product's writes must commit with it; the law forbids it and `check-dependencies.sh` holds it
+    (§5.3).
   - **A refusal tells nothing apart.** `readable` applies the engine's one access rule and answers
     `not-found` alike for a tree private to another, dead or absent, so a product neither repeats the rule
     nor learns which of the three it met.
@@ -795,8 +825,8 @@ pub trait Projection<T>: Send + Sync {
     `get_diagnostics` lists it in `danglingPointers` (Roadmap on the sync engine §5).
   - A check, a command's replay and run, and an undo are bound by `Locked`: an impl of one that asks for a
     `Discovery` does not compile (E0276), as four `compile_fail` doctests beside `Discovery` pin, with a
-    compiling twin. `Locked`'s reads stop at the scopes the admission locked or cleared; `storage()` does not
-    (Product storage, above).
+    compiling twin. `Locked`'s reads stop at the scopes the admission locked or cleared, and `storage()` reaches
+    none of the engine's rows (Product storage, above).
 - **What a product reads and returns.** An `IntentView` carries the intent's scope, caller, `Origin`
   (D-23: a replica's numbered intent, or the server with its request), the server's time, the epoch,
   and its deltas and guards parsed once at step 2 (S-6, D-19). `Effects` are typed deltas by scope: a
@@ -1409,7 +1439,7 @@ a socket that opens and closes.
 `Engine::admit` takes a replica's intent alone, so no server intent skips its request.
 
 ```rust
-pub async fn call<A: CallAdmits<S::Write>>(
+pub async fn call<A: CallAdmits<S::ProductStorage>>(
     &self, caller: &AccountId, request: Option<&str>, tool: &str, args: &Json, admits: &A,
 ) -> Result<Admitted, CallError>;
 
@@ -1458,7 +1488,7 @@ pub trait IntentBuilder<T>: Send + Sync {
 ### §9.2 Epoch
 
 `sync.meta.epoch` is drawn when the store is created. A service creates its store at each start, after its
-migrations and before its claim: `meta::PgMeta::create()` writes `sync.meta`'s one row with an epoch the database
+migrations and before its claim: `PgStore::create()` writes `sync.meta`'s one row with an epoch the database
 draws, as `rotate` draws one, and answers whether this call created it. Where the row is there already it writes
 nothing and the store keeps its epoch, so every start may call it, and two starting at once create one store.
 The claim then reads that row's rules (§9.7). `sync-epoch rotate --expect <epoch>`

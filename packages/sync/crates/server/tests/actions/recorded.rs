@@ -130,6 +130,7 @@ impl<S> RecordedStore<S> {
 }
 
 impl<S: Store> Store for RecordedStore<S> {
+    type ProductStorage = S::ProductStorage;
     type Write = S::Write;
     type Read = RecordedRead<S::Read>;
 

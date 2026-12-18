@@ -14,5 +14,7 @@ pub mod rows;
 pub mod scope_sums;
 pub mod scopes;
 pub mod store;
+#[cfg(test)]
+mod test_database;
 pub mod tools;
 pub mod visibility;

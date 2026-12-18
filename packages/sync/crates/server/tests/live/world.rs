@@ -75,6 +75,7 @@ impl PausedStore {
 }
 
 impl Store for PausedStore {
+    type ProductStorage = <MemoryStore<MemoryProbeTables> as Store>::ProductStorage;
     type Write = <MemoryStore<MemoryProbeTables> as Store>::Write;
     type Read = <MemoryStore<MemoryProbeTables> as Store>::Read;
 

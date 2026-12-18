@@ -36,7 +36,7 @@ pub struct ProbeServer<'c, C: CorpusStore<MemoryProbeTables>> {
 
 impl<'c, C> ProbeServer<'c, C>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     pub async fn new(stores: &'c C, state: &Json) -> Result<Self, StateError> {
         let started = CorpusEngine::probe(stores, state, EpochMs::ZERO).await?;

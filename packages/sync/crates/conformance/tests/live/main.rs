@@ -99,7 +99,7 @@ impl LiveServer<PgStore> {
     }
 }
 
-impl<S: Store<Write: ProbeTables> + 'static> LiveServer<S> {
+impl<S: Store<ProductStorage: ProbeTables> + 'static> LiveServer<S> {
     fn accounts(binding: &ProbeBinding) -> ServerState<MemoryProbeTables> {
         let state = br#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0},
             "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}}}"#;

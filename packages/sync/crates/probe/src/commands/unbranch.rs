@@ -122,7 +122,7 @@ impl<T: ProbeTables> Inverses<T> for UnbranchBoard {
 mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::id::{AccountId, ScopeRef};
-    use sync_memory::store::MemoryWrite;
+    use sync_memory::store::MemoryProductStorage;
     use sync_server::ports::inverse::Evidence;
     use sync_server::ports::product::{IntentView, Origin};
     use sync_server::ports::store::Epoch;
@@ -160,7 +160,7 @@ mod tests {
             let view = IntentView::new(&scope, &john, &origin, now, &epoch, &[], &[]);
             let command = registry.command_id("probe.unbranch").unwrap();
             let call = InverseCall::new(view, command, &args, &evidence);
-            Inverses::<MemoryWrite<MemoryProbeTables>>::proves(&unbranch, &call)
+            Inverses::<MemoryProductStorage<MemoryProbeTables>>::proves(&unbranch, &call)
         };
 
         assert_eq!(

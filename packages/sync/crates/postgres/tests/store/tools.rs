@@ -8,17 +8,12 @@ use sync_core::id::{AccountId, TreeId};
 use sync_core::json::Json;
 use sync_core::seq::Seq;
 use sync_core::stamp::{ServerStamp, Stamp};
-use sync_postgres::claims::{PgClaims, ServiceClaim};
-use sync_postgres::meta::PgMeta;
-use sync_postgres::rows::{PgRows, RowMark};
-use sync_postgres::scopes::PgScopes;
+use sync_postgres::claims::ServiceClaim;
 use sync_postgres::store::PgStore;
 use sync_postgres::tools::audit_digests::DigestAudit;
-use sync_server::errors::OpenError;
-use sync_server::ports::store::{Batch, Epoch, RowWrite, ScopeHead, Store, WriteTransaction};
+use sync_server::ports::store::{Batch, RowWrite, ScopeHead, Store, WriteTransaction};
 
-use crate::database::{probe_scope, row_write, wait_for_lock_waiters, with_store};
-use crate::measured::IndexReads;
+use crate::database::{probe_scope, row_write, with_store};
 
 // The probe as the one product of a composition, in a directory of its own.
 fn composition(name: &str) -> PathBuf {
@@ -186,47 +181,6 @@ async fn sync_epoch_rotates_the_epoch_it_is_told_and_no_other() {
     .await;
 }
 
-// The proof reads a snapshot taken once the store's lock is held, so it meets the epoch the rotation drew.
-#[tokio::test(flavor = "current_thread")]
-#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn a_write_that_waited_for_a_rotation_is_refused_by_the_epoch_it_drew() {
-    with_store("rotated_waiter", async |store, pool| {
-        pool.execute("insert into sync.meta (epoch) values ('ep-1')").await.unwrap();
-        let john = AccountId::new("John Doe").unwrap();
-        let held = Epoch::new("ep-1");
-
-        let mut rotation = pool.begin().await.unwrap();
-        assert!(PgClaims::new(&mut rotation).take_for_transaction().await.unwrap());
-
-        let waiting = store.write(&john, &held);
-        let rotating = async {
-            wait_for_lock_waiters(&pool, 1).await;
-            let rotated = PgMeta::new(&mut rotation).rotate(&held).await.unwrap().unwrap();
-            rotation.commit().await.unwrap();
-            rotated
-        };
-        let (waited, rotated) = tokio::join!(waiting, rotating);
-
-        let refused = match waited {
-            Ok(_) => "opens".to_string(),
-            Err(OpenError::Erased) => "refused as erased".to_string(),
-            Err(OpenError::Store(fault)) => fault.to_string(),
-        };
-
-        let opened = store.write(&john, &rotated).await.unwrap();
-        opened.rollback().await.unwrap();
-
-        assert_eq!(
-            refused,
-            format!(
-                "transient epoch change (the engine serves under epoch ep-1, the store holds {})",
-                rotated.as_str()
-            )
-        );
-    })
-    .await;
-}
-
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn sync_digest_tells_each_scope_and_row_the_engine_would_not_have_left_so() {
@@ -388,71 +342,6 @@ async fn sync_visibility_derives_every_flag_anew_but_those_of_rows_it_cannot_rea
         .unwrap();
         assert_eq!(run(tool, Some(&pool), &rebuild).await, [r#"acct:John Doe/probe card "card0002": fault: the stored card row "card0002" in acct:John Doe/probe holds a wire that is not the text its hash was kept for: it hashes to 28542536acf55430bd08f0c669b655f6bae7ed5388a9af7f1977b9e75ac381dc, not fe0dc8c8868d809a4aa238ee2cf14ed1386408ee0e6740eaaeac3724e3a47065"#, "read 5 rows, changed 0 flags before the fault", "sync-visibility: fault: postgres: P0001 the rebuild is cut", "exit 2"]);
         fs::remove_dir_all(directory).unwrap();
-    })
-    .await;
-}
-
-// A slice of the tools' walks among 6,000 scopes and 60,000 rows, its rows without statistics too, as an
-// import leaves a store: the planner reads an entry or two more, at the ends of the index, and the last
-// scope's rows end at the fourth of 1 MiB.
-#[tokio::test(flavor = "current_thread")]
-#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn a_slice_reads_no_more_than_its_bounds_whatever_the_store_holds() {
-    with_store("tool_reads", async |store, pool| {
-        let fill = "
-            insert into sync.scopes (key, kind, owner, state, seq, counters, digest, open, clock_ms)
-            select 'acct:Account ' || i || '/probe', 'product', 'Account ' || i, 'alive', 1, '{}', sha256(''), false, 0
-            from generate_series(1, 6000) i;
-            insert into sync.rows (scope_id, type, id, seq, state, wire, hash, rc, ru, boot, visible)
-            select s.id, 'lap', convert_to(to_json('lap' || n)::text, 'UTF8'), n, 'present',
-                   case when s.id = 6000 and n <= 6 then convert_to(repeat('a', 1048576), 'UTF8') else '{}' end,
-                   sha256('{}'), 1, 1, true, true
-            from sync.scopes s, generate_series(1, 10) n";
-        pool.execute(fill).await.unwrap();
-
-        let mut reads = Vec::new();
-        for statistics in ["", "analyze"] {
-            pool.execute(statistics).await.unwrap();
-            let mut session = pool.begin().await.unwrap();
-
-            for after in [RowMark::new(0, "", &[]), RowMark::new(3000, "lap", b"\"lap5\""), RowMark::new(5999, "lap", b"\"lap9\"")] {
-                let before = IndexReads::new(&mut session, "sync", &["rows"]).await;
-                let mut rows = PgRows::new(&mut session, store.registry());
-                let slice = rows.read_slice(&after, i64::MAX).await.unwrap().len();
-                let read = IndexReads::new(&mut session, "sync", &["rows"]).await;
-                reads.push(format!("{slice} rows of {}", read.since(&before)));
-            }
-
-            let before = IndexReads::new(&mut session, "sync", &["rows"]).await;
-            let mut rows = PgRows::new(&mut session, store.registry());
-            let held = rows.find_held_types(&["card", "day", "lap"]).await.unwrap();
-            let read = IndexReads::new(&mut session, "sync", &["rows"]).await;
-            reads.push(format!("{held:?} of {}", read.since(&before)));
-
-            session.rollback().await.unwrap();
-        }
-
-        let mut session = pool.begin().await.unwrap();
-        let before = IndexReads::new(&mut session, "sync", &["scopes"]).await;
-        let mut scopes = PgScopes::new(&mut session, store.registry());
-        let heads = scopes.read_slice(0).await.unwrap();
-        let read = IndexReads::new(&mut session, "sync", &["scopes"]).await;
-        reads.push(format!("{} heads of {}", heads.len(), read.since(&before)));
-
-        assert_eq!(
-            reads,
-            [
-                "1000 rows of rows 1000",
-                "1000 rows of rows 1000",
-                "5 rows of rows 10",
-                r#"{"lap"} of rows 1"#,
-                "1000 rows of rows 1002",
-                "1000 rows of rows 1001",
-                "5 rows of rows 10",
-                r#"{"lap"} of rows 1"#,
-                "500 heads of scopes 501",
-            ]
-        );
     })
     .await;
 }

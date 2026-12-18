@@ -24,7 +24,7 @@ use crate::stores::CorpusStore;
 // `pull/serve.json`: `{response}`, and `{state, live}` where one is expected or the pull left another.
 pub async fn served<C>(file: &CorpusFile, vector: &Vector, stores: &C) -> Result<Json, CorpusError>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     let malformed = |reason| file.malformed(vector, reason);
     let Some(state) = vector.input().get("state") else {

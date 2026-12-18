@@ -18,7 +18,7 @@ use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
 
 use crate::ProbeEngine;
-use crate::watched::WatchedWrite;
+use crate::watched::WatchedProductStorage;
 
 // A push of John Doe's phone as one of its replicas: an intent for each of its numbers, all writing the
 // same kind of row.
@@ -91,11 +91,11 @@ pub(crate) async fn push<S, R, C, I, E, P, Rt>(
 ) -> String
 where
     S: Store,
-    R: Rules<WatchedWrite<S::Write>>,
-    C: Commands<WatchedWrite<S::Write>>,
-    I: Inverses<WatchedWrite<S::Write>>,
-    E: Elsewhere<WatchedWrite<S::Write>>,
-    P: Projection<WatchedWrite<S::Write>>,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
     Rt: Runtime,
 {
     let answer = answered(engine, body).await;
@@ -121,11 +121,11 @@ pub(crate) async fn answered<S, R, C, I, E, P, Rt>(
 ) -> Answer
 where
     S: Store,
-    R: Rules<WatchedWrite<S::Write>>,
-    C: Commands<WatchedWrite<S::Write>>,
-    I: Inverses<WatchedWrite<S::Write>>,
-    E: Elsewhere<WatchedWrite<S::Write>>,
-    P: Projection<WatchedWrite<S::Write>>,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
     Rt: Runtime,
 {
     let engine = engine.engine();

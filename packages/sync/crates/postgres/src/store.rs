@@ -53,9 +53,16 @@ impl PgStore {
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
+
+    // The store's epoch drawn once it is migrated, and whether this drew it: a created store keeps its own.
+    pub async fn create(&self) -> Result<bool, StoreFault> {
+        let mut connection = self.pool.acquire().await.map_err(store_fault)?;
+        PgMeta::new(&mut connection).create().await
+    }
 }
 
 impl Store for PgStore {
+    type ProductStorage = PgProductStorage;
     type Write = PgWrite;
     type Read = PgRead;
 
@@ -120,16 +127,20 @@ impl Store for PgStore {
     }
 }
 
-// A write transaction: each repository works its own table, the batch commits them in one go.
+// A write transaction: its product storage holds the admitting transaction, each repository works its own table on
+// that connection, and the batch commits them in one go.
 pub struct PgWrite {
-    transaction: Transaction<'static, Postgres>,
+    storage: PgProductStorage,
     registry: Arc<Registry>,
 }
 
 impl PgWrite {
-    pub fn new(transaction: Transaction<'static, Postgres>, registry: Arc<Registry>) -> Self {
+    pub(crate) fn new(
+        transaction: Transaction<'static, Postgres>,
+        registry: Arc<Registry>,
+    ) -> Self {
         Self {
-            transaction,
+            storage: PgProductStorage::new(transaction),
             registry,
         }
     }
@@ -140,20 +151,21 @@ impl PgWrite {
 
     // The store's one meta row, which only a tool or an import writes: an engine holds the epoch it read.
     pub fn meta(&mut self) -> PgMeta<'_> {
-        PgMeta::new(&mut self.transaction)
+        PgMeta::new(self.storage.connection())
     }
 
-    // The transaction's connection, on which a product's storage writes its own tables.
+    // The transaction's connection, on which a tool or an import runs beside the repositories.
     pub fn connection(&mut self) -> &mut PgConnection {
-        &mut self.transaction
+        self.storage.connection()
     }
 
     pub fn erased_accounts(&mut self) -> PgErasedAccounts<'_> {
-        PgErasedAccounts::new(&mut self.transaction)
+        PgErasedAccounts::new(self.storage.connection())
     }
 }
 
 impl WriteTransaction for PgWrite {
+    type ProductStorage = PgProductStorage;
     type Accounts<'t> = PgAccounts<'t>;
     type Scopes<'t> = PgScopes<'t>;
     type Rows<'t> = PgRows<'t>;
@@ -163,38 +175,42 @@ impl WriteTransaction for PgWrite {
     type Requests<'t> = PgRequests<'t>;
 
     fn accounts(&mut self) -> PgAccounts<'_> {
-        PgAccounts::new(&mut self.transaction)
+        PgAccounts::new(self.storage.connection())
     }
 
     fn scopes(&mut self) -> PgScopes<'_> {
-        PgScopes::new(&mut self.transaction, &self.registry)
+        PgScopes::new(self.storage.connection(), &self.registry)
     }
 
     fn rows(&mut self) -> PgRows<'_> {
-        PgRows::new(&mut self.transaction, &self.registry)
+        PgRows::new(self.storage.connection(), &self.registry)
     }
 
     fn revisions(&mut self) -> PgRevisions<'_> {
-        PgRevisions::new(&mut self.transaction, &self.registry)
+        PgRevisions::new(self.storage.connection(), &self.registry)
     }
 
     fn replicas(&mut self) -> PgReplicas<'_> {
-        PgReplicas::new(&mut self.transaction)
+        PgReplicas::new(self.storage.connection())
     }
 
     fn results(&mut self) -> PgResults<'_> {
-        PgResults::new(&mut self.transaction)
+        PgResults::new(self.storage.connection())
     }
 
     fn requests(&mut self) -> PgRequests<'_> {
-        PgRequests::new(&mut self.transaction)
+        PgRequests::new(self.storage.connection())
+    }
+
+    fn product_storage(&mut self) -> &mut PgProductStorage {
+        &mut self.storage
     }
 
     // The advisory lock is the transaction's, so it ends with the deletes it guards, however that comes:
     // a session that died gives it up with its work undone, and one gone silent is ended by the server.
     async fn claim_sweep(&mut self) -> Result<bool, StoreFault> {
         sqlx::query_scalar("select pg_try_advisory_xact_lock(hashtext('sweep'), hashtext('sync'))")
-            .fetch_one(&mut *self.transaction)
+            .fetch_one(self.storage.connection())
             .await
             .map_err(store_fault)
     }
@@ -248,11 +264,35 @@ impl WriteTransaction for PgWrite {
             return Err(fault);
         }
 
-        self.transaction.commit().await.map_err(store_fault)
+        self.storage.commit().await
     }
 
     // ROLLBACK sent and answered, so every row lock the write took is free when this returns.
     async fn rollback(self) -> Result<(), StoreFault> {
+        self.storage.rollback().await
+    }
+}
+
+// A product's storage in a write: the admitting transaction, whose connection the product's SQL runs on, so its
+// tables commit with the admission. It lends no repository of the engine's, and only the engine's write ends it.
+pub struct PgProductStorage {
+    transaction: Transaction<'static, Postgres>,
+}
+
+impl PgProductStorage {
+    pub(crate) fn new(transaction: Transaction<'static, Postgres>) -> Self {
+        Self { transaction }
+    }
+
+    pub fn connection(&mut self) -> &mut PgConnection {
+        &mut self.transaction
+    }
+
+    pub(crate) async fn commit(self) -> Result<(), StoreFault> {
+        self.transaction.commit().await.map_err(store_fault)
+    }
+
+    pub(crate) async fn rollback(self) -> Result<(), StoreFault> {
         self.transaction.rollback().await.map_err(store_fault)
     }
 }
@@ -264,7 +304,10 @@ pub struct PgRead {
 }
 
 impl PgRead {
-    pub fn new(transaction: Transaction<'static, Postgres>, registry: Arc<Registry>) -> Self {
+    pub(crate) fn new(
+        transaction: Transaction<'static, Postgres>,
+        registry: Arc<Registry>,
+    ) -> Self {
         Self {
             transaction,
             registry,
@@ -394,5 +437,54 @@ impl ReadTransaction for PgRead {
     ) -> Result<Vec<Row>, StoreFault> {
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
         rows.find_rows(scope, type_id, Some(ids)).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::Executor;
+
+    use super::*;
+    use crate::test_database::{wait_for_lock_waiters, with_store};
+
+    // The proof reads a snapshot taken once the store's lock is held, so it meets the epoch the rotation drew.
+    #[tokio::test(flavor = "current_thread")]
+    #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+    async fn a_write_that_waited_for_a_rotation_is_refused_by_the_epoch_it_drew() {
+        with_store("rotated_waiter", async |store, pool| {
+            pool.execute("insert into sync.meta (epoch) values ('ep-1')").await.unwrap();
+            let john = AccountId::new("John Doe").unwrap();
+            let held = Epoch::new("ep-1");
+
+            let mut rotation = pool.begin().await.unwrap();
+            assert!(PgClaims::new(&mut rotation).take_for_transaction().await.unwrap());
+
+            let waiting = store.write(&john, &held);
+            let rotating = async {
+                wait_for_lock_waiters(&pool, 1).await;
+                let rotated = PgMeta::new(&mut rotation).rotate(&held).await.unwrap().unwrap();
+                rotation.commit().await.unwrap();
+                rotated
+            };
+            let (waited, rotated) = tokio::join!(waiting, rotating);
+
+            let refused = match waited {
+                Ok(_) => "opens".to_string(),
+                Err(OpenError::Erased) => "refused as erased".to_string(),
+                Err(OpenError::Store(fault)) => fault.to_string(),
+            };
+
+            let opened = store.write(&john, &rotated).await.unwrap();
+            opened.rollback().await.unwrap();
+
+            assert_eq!(
+                refused,
+                format!(
+                    "transient epoch change (the engine serves under epoch ep-1, the store holds {})",
+                    rotated.as_str()
+                )
+            );
+        })
+        .await;
     }
 }

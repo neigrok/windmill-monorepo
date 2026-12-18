@@ -163,7 +163,7 @@ struct Aged<'c, C: CorpusStore<MemoryProbeTables>> {
 impl<'c, C> Aged<'c, C>
 where
     C: CorpusStore<MemoryProbeTables>,
-    <C::Store as Store>::Write: ProbeTables,
+    <C::Store as Store>::ProductStorage: ProbeTables,
 {
     async fn new(
         stores: &'c C,
@@ -281,7 +281,7 @@ where
 async fn swept_at_the_horizons<C>(stores: &C)
 where
     C: CorpusStore<MemoryProbeTables>,
-    <C::Store as Store>::Write: ProbeTables,
+    <C::Store as Store>::ProductStorage: ProbeTables,
 {
     let replicas = [(1, 8_377_599_999), (2, 8_377_600_000), (3, 8_377_600_001)];
     let requests = [
@@ -375,7 +375,7 @@ async fn a_sweep_of_postgres_removes_what_a_sweep_of_the_memory_store_does() {
 async fn swept_after_their_last_binds<C>(stores: &C)
 where
     C: CorpusStore<MemoryProbeTables>,
-    <C::Store as Store>::Write: ProbeTables,
+    <C::Store as Store>::ProductStorage: ProbeTables,
 {
     let empty = Json::parse(
         br#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
@@ -433,7 +433,7 @@ async fn postgres_keeps_a_replica_as_long_after_its_last_bind_as_the_memory_stor
 async fn swept_past_one_batch<C>(stores: &C)
 where
     C: CorpusStore<MemoryProbeTables>,
-    <C::Store as Store>::Write: ProbeTables,
+    <C::Store as Store>::ProductStorage: ProbeTables,
 {
     let replicas: Vec<(u64, u64)> = (1..=502).map(|n| (n, 8_377_599_999 - n)).collect();
     let requests: Vec<(String, u64)> =

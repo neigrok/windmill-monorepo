@@ -29,9 +29,11 @@ use crate::errors::{AdmitError, FaultCause, OpenError, PositionError, StoreFault
 use crate::ports::clock::ClockFloor;
 use crate::refusal::{Refusal, RefusalCode};
 
-// The engine's storage: a write from an admission's locks to its commit, or a read, each owned.
+// The engine's storage: a write from an admission's locks to its commit, or a read, each owned. A binding is bound to
+// the product storage each write holds.
 pub trait Store: Send + Sync + 'static {
-    type Write: WriteTransaction;
+    type ProductStorage: Send;
+    type Write: WriteTransaction<ProductStorage = Self::ProductStorage>;
     type Read: ReadTransaction;
 
     // The one load of the registry its rows are read under: a type of another load is a foreign one.
@@ -53,8 +55,9 @@ pub trait Store: Send + Sync + 'static {
     fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send;
 }
 
-// One repository per engine table, each taking every key at once; product storage is the product's.
+// One repository per engine table, each taking every key at once, and the product's storage beside them.
 pub trait WriteTransaction: Send {
+    type ProductStorage: Send;
     type Accounts<'t>: AccountRepository
     where
         Self: 't;
@@ -84,6 +87,9 @@ pub trait WriteTransaction: Send {
     fn replicas(&mut self) -> Self::Replicas<'_>;
     fn results(&mut self) -> Self::Results<'_>;
     fn requests(&mut self) -> Self::Requests<'_>;
+
+    // The product's own tables in this transaction, of a type that reaches none of the repositories above.
+    fn product_storage(&mut self) -> &mut Self::ProductStorage;
 
     // Whether this transaction is the store's one sweeper until it ends: false at once while another is.
     // A maintaining session then silent, or at one statement, past its bound is ended undone, so none keeps

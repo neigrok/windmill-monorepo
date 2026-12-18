@@ -25,7 +25,7 @@ use sync_core::versions::Slot;
 use crate::errors::{BindingError, RuleError, StoreFault};
 use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored};
 
-// A product plugged into the engine, each part generic over the transaction the product stores in.
+// A product plugged into the engine, each part generic over the store's product storage it keeps its tables in.
 pub struct Binding<R, C, I, E, P> {
     registry: Arc<Registry>,
     rules: R,
@@ -117,8 +117,8 @@ impl<L> ReadScope<L> {
 // guarded: each read of it stands alone, and answers `not-found` once its owner has closed it. A builder or a command
 // that needs one state of a tree names it, which holds it still.
 pub trait Locked<T>: Send + Sized {
-    // The product's own storage, in the admitting transaction. It is the whole transaction, outside every proof: a
-    // product that bounds `T` by the store's `WriteTransaction` reads any scope through it.
+    // The product's own tables in the admitting transaction: the store's product storage, which reaches no engine
+    // repository, so the engine's rows are read only by the proofs below.
     fn storage(&mut self) -> &mut T;
 
     // The intent's own scope, which step 3.7 cleared.
@@ -247,7 +247,8 @@ pub trait Elsewhere<T>: Send + Sync {
     ) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send;
 }
 
-// The product's read models: a pure projection of the committed admission, written in its commit.
+// The product's read models: a pure projection of the committed admission, written in its commit through the
+// product storage it is handed, as `Locked::storage()` hands it.
 pub trait Projection<T>: Send + Sync {
     type Writes: Send;
 
@@ -275,6 +276,12 @@ pub trait Projection<T>: Send + Sync {
         storage: &mut T,
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
+
+// A product reaches no engine repository through `Locked::storage()` or a `Projection`'s storage: a product that
+// asks for one does not compile.
+#[cfg(doctest)]
+#[doc = include_str!("product_storage_bounds.md")]
+pub struct ProductStorageBounds;
 
 // A product's commands as one enum, so a dispatch is an exhaustive match: those its `Commands` run, or
 // those its `Inverses` answer.

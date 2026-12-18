@@ -5,7 +5,7 @@ use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_server::errors::StoreFault;
 
-// The probe's storage, which each store's write transaction implements: what its commands keep of
+// The probe's storage, which each store's product storage implements: what its commands keep of
 // their calls, and what they find an alive record by.
 pub trait ProbeTables: Send {
     fn find_receipt(
