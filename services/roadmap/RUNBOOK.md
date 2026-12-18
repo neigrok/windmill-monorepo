@@ -140,3 +140,64 @@ Each address in `CF-Connecting-IP` may send 25 requests a second in bursts of 50
 {"code":"rate_limited","error":"rate limited"}` and a `roadmap.public.rate_limit` line. A request without the
 header is served uncounted and leaves a line with `addressed=false`: in production that means Caddy or
 Cloudflare does not write it, so no address is limited.
+
+## Copy roadmap's data
+
+At the cut-over (roadmap-service.md §11, step 4) `roadmap-copy` moves roadmap's data from the C++ server's database into
+the service's, as §9 lays out, and stops at the first check that fails. It rides in this image beside the service, and
+runs only through **Ops · roadmap copy** (`.github/workflows/ops-roadmap-copy.yml`), dispatched by hand from `main`:
+
+| Input | Holds |
+|---|---|
+| `rehearse` | `true` (the default): every step runs and every check is made, then the copy rolls back, writing nothing. `false`: it commits. |
+| `target` | `scratch` (the default): a database the run makes and drops, which the service prepares as it starts on any. `service`: the database compose's `roadmap` service holds. |
+| `confirm` | For `rehearse: false` alone, exactly `copy roadmap at the cut-over`. |
+
+It refuses before anything reaches the host: from any ref but `main`; while a deploy runs or waits to run; a copy into
+`scratch`; a copy without the confirmation. The runner builds the capture image (`tools/copy/cpp_answers`) and, for
+`scratch`, this image from the dispatched commit, and sends them to the host with the host's scripts.
+
+On the host, `services/roadmap/tools/copy/host/copy-on-host.sh` runs from `~/windmill`, in this order:
+
+1. Reads the deployment: the images the live `db` and `server` run. For `service`, it reads the `roadmap` service's
+   image, `ROADMAP_DATABASE_URL` and networks from `docker compose config`, and refuses a deployment with no `roadmap`
+   service, an image that is not on the host, or one that does not carry `roadmap-copy`. For `scratch`, it loads the
+   image the run brought. It loads the capture image either way.
+2. Measures the tables it restores in production's database (`pg_total_relation_size`, their sum, into the sealed log
+   alone) and refuses when they pass a quarter of the run's Postgres: its data sits in a 1 GiB tmpfs, under a 1.25 GiB
+   memory limit, and holds the restore, the capture's clone of it and a scratch target.
+3. Starts that Postgres, from the image production's `db` runs, on an internal network with no way out.
+4. Restores production's schema into it, then the tables the copy reads and `sync_meta`, whose one row the C++ server
+   needs to start, in one snapshot: `pg_dump` in the live `db` container is the only connection to production's
+   database, and it only reads.
+5. Captures the C++ server's answers (`host/capture-cpp-answers`), so the answers and the copy's source are one state:
+   - clones the restore, and opens the clone's closing accounts again: a close keeps an account from signing in, while
+     no roadmap read looks at it;
+   - starts the live `server` image on the clone, on the internal network alone, under a 512 MiB limit, with no mail,
+     Sentry or AI key, and `WINDMILL_WITHHELD_PRODUCTS` empty;
+   - mints a session in the clone for each owner of an alive roadmap, and the capture image reads through the
+     server's own doors, as `fixture/generate.py` does: an MCP key per owner, each alive roadmap's `get_tree` pages and
+     activity, each owner's `list_trees`, and the gallery for each owner and for nobody. It refuses a server whose
+     hello holds roadmap records for no owner: an image that withholds roadmap whatever the switch says;
+   - removes the server and drops the clone, whatever the server wrote with it.
+6. For `scratch`, starts the service once on a new database in the run's Postgres until it answers ready, then stops
+   it, which migrates the store and creates it as a dark launch does. For `service`, stops the `roadmap` service if it
+   runs: the import takes the store's claim, and refuses `Claimed` while a service holds it.
+7. Runs `roadmap-copy` with the restore as its source.
+8. However it ended: removes its containers, network and images, starts the `roadmap` service again if it stopped it,
+   and hands the runner the report and every command's output, which the runner seals.
+
+The run stops and starts one service, `roadmap`, and only for `target: service`; it never touches the C++ server or any
+other. The store's claim guards what the run cannot: a service started while the copy writes refuses `Maintained` once
+its wait for the claim runs out, and one that holds its share when the copy begins makes the copy refuse `Claimed`.
+The job log says which stage the host reached and whether it ended clean; the report is in the sealed bundle, opened as
+[backend/deploy/README.md](../../backend/deploy/README.md#open-the-roadmap-copys-bundle) says.
+
+At the cut-over:
+
+1. Any time before: rehearse into `scratch`. Its report must read `rehearsed`, with no difference and no audit finding.
+2. Once the service is deployed dark: rehearse into `service`, which also proves its store is empty and migrated.
+3. With the window open (§11, step 3): `rehearse: false`, `target: service`, and the confirmation. A report reading
+   `committed` means every check of §9 passed in the transaction that committed. A copy that stopped wrote nothing; a
+   second copy into a store that holds one refuses `target-holds-scopes`.
+4. Smoke (§11, step 5).
