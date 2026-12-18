@@ -96,7 +96,7 @@ is retired.
   argument's path.
 - **A resend under the same `requestId` answers the first send's reply whole**, byte for byte, with no `resumed`
   field.
-- **Busy has four sentences, each naming the caller's next move** (new; the transcript has no busy step):
+- **Busy has five sentences, each naming the caller's next move** (new; the transcript has no busy step):
   - nothing was written: `<tool>: the roadmap is busy just now and nothing was written. Send the same call again in a
     moment.` It also answers a call whose tree moved under each of its three plans.
   - the tree may have landed without the caller's marks or pointers, sent with a `requestId`: `<tool>: the roadmap is
@@ -108,6 +108,9 @@ is retired.
   - another send of the same `requestId` still holds it: `<tool>: another send of this requestId is still running,
     and it may have written. Send the same call again with the same requestId in a moment and it answers what that
     send wrote.`
+  - a call of one step whose answer was lost, a connection dropped after its commit among them: `<tool>: the roadmap
+    failed while writing this call, so it may have been written. Read the tree with get_tree before sending it
+    again.`
 - **A write lands its tree and the caller's own marks and pointers in two steps, not together** (the C++ door wrote
   them together, or not at all). Between the two, a reader may see the tree's edit without the caller's marks or
   pointers; nothing reads the marks or pointers without the tree. Each path that stops between them says so:
@@ -117,6 +120,11 @@ is retired.
     before its pointers were written: the call wrote the tree, and none of your own marks or pointers. Read the tree
     with get_tree before sending them again.`
   - the second step was cut off: the busy sentences above that say the tree may have been written.
+  - the second step's own scope moved since the call read it (the caller's marks or pointers changed elsewhere): the
+    refusal above, with code `stale`.
+  - a resend under a `requestId` already answered with a refusal, which cannot tell how far that send got: `<tool>:
+    this requestId was answered before: the roadmap refused that send (<code>), which may have written the tree.
+    Read the tree with get_tree before sending any new edit.` A deleted opened tree still answers its own sentence.
 - **A dry run's `opensError` says it applied nothing**: `Some steps own a subtree, which each opens whatever its
   opens holds: their opens would be left as it is — those ids are listed in opensRefused. This dry run applied
   nothing. To open another roadmap from this tree, set opens on a step that owns no subtree.` A landed call answers

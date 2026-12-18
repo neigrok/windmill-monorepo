@@ -235,12 +235,15 @@ alone.
   whose copy the caller deleted is refused `scope-dead` before it builds, decoded as `CopyGone`.
   `planned.rs` holds the calls whose admits one plan fixed before the call, as MCP's edits are: `PlannedCall`
   and its `CallPlan`, the plan's `Writes` mapped whole to `PlannedAdmit`s in landing order (the account, each
-  tree, each overlay naming the trees its pointers open), so no write can miss its admit. The first admit pins
-  the heads its plan read (`ReadHeads`) and the trees it names, and declines, transient and unstored, where one
-  moved or turned unreadable; it keeps the rest with the reply, and each kept admit refuses `stale`
-  (`{"tree": id}`), stored, where a tree it opens no longer stands. `CallProgress` tells the action a decline from
-  the engine's own transient failure and counts the admits that landed before a refusal. `edit.rs` makes one
-  tree's edit such a call (`EditCall`), the tree and the trees it would open pinned as `EditedTree` names them.
+  tree, each overlay naming the trees its pointers open), so no write can miss its admit. Every admit pins its own
+  scope at the head its plan read (`ReadHeads`, where a scope the read never asked is no head at all); the first
+  also pins the trees it names, and declines, transient and unstored, where one moved or turned unreadable. It
+  keeps the rest with the reply and the heads, and each kept admit refuses `stale`, stored, where a tree it opens
+  no longer stands (`{"tree": id}`) or its own scope moved. `PlannedAdmits::answer` tells the action a decline
+  from the engine's own failure, and how many admits landed before a refusal (`LandedAdmits`): counted by the
+  send, or unknown where a request's stored answer is replayed. `edit.rs` makes one tree's edit such a call
+  (`EditCall`), the tree and the trees it would open pinned as `EditedTree` names them, and the caller's account
+  and overlay read beside them.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's whole account as one read of the store
   holds it, with each tree's `OwnScopeEditedAt` for the copy's exhibits, each tree record's dates for
   `list_trees`, and the `ru` of each mark as its `recorded_at`. It reads his trees and every alive tree's rows and
@@ -327,10 +330,12 @@ it reads the tree's head, the roadmaps around the tree and around every tree the
 (`StoredNeighbourhood::find_waves`, `Neighbourhood::with_opening`), a reader's own marks, and the heads of the
 scopes it read; plans in the domain; and makes the `EditCall` through the `PlannedCalls` port (`calls.rs`),
 planning again where its first admit declines, at most `ATTEMPTS` times (roadmap-service.md §7.3). An edit takes
-no `CallPlace`: it is one plan's few admits, as short as a push, so its caller's share of the turns bounds it. Its
-request is optional, and a send without one that may have landed its tree alone says so. `tests/postgres/edit_tree.rs`
-pins each tool's landing, a resend's one write, races on one tree, a dying target, a reader's own marks, a call
-cut between its admits and finished by its resend, a kept pointer whose tree died since, and the three-plan bound.
+no `CallPlace`: a near-cap import holds its worker about 2.2 times a push's largest admission, so its caller's share
+of the turns bounds it. Its request is optional, and a send without one that may have landed its tree alone says so.
+`tests/postgres/edit_tree.rs` pins each tool's landing, a resend's one write, races on one tree, a dying target, a
+reader's own marks, a call cut between its admits and finished by its resend, a kept pointer whose tree died since,
+a kept admit whose own scope moved, the replay of a stored refusal, an answer lost after its commit, and the
+three-plan bound.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`

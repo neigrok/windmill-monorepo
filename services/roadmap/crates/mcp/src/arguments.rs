@@ -159,6 +159,9 @@ pub enum Refusal {
     EngineRefusedPartly {
         code: String,
     },
+    EngineRefusedEarlier {
+        code: String,
+    },
     OpensGone {
         tree: String,
     },
@@ -198,7 +201,7 @@ impl Refusal {
     pub const NODE_HINT: &str =
         "Call get_tree with fields [\"id\",\"label\"] to list the ids this tree has.";
 
-    // Every refusal is named by the tool's public name, the name the call sent (§7.3).
+    // Every refusal is named by the tool's public name, the name the call sent.
     pub fn sentence(&self, tool: Tool) -> String {
         format!("{}: {self}", tool.public_name())
     }
@@ -262,6 +265,7 @@ impl Refusal {
             | Refusal::Plan { .. }
             | Refusal::EngineRefused { .. }
             | Refusal::EngineRefusedPartly { .. }
+            | Refusal::EngineRefusedEarlier { .. }
             | Refusal::OpensGone { .. } => "refused",
         }
     }
@@ -491,6 +495,11 @@ impl fmt::Display for Refusal {
                 "the roadmap wrote this call's tree, then refused your own marks or pointers ({code}); they were \
                  not written. Read the tree with get_tree before sending them again."
             ),
+            Refusal::EngineRefusedEarlier { code } => write!(
+                formatter,
+                "this requestId was answered before: the roadmap refused that send ({code}), which may have written \
+                 the tree. Read the tree with get_tree before sending any new edit."
+            ),
             Refusal::OpensGone { tree } => write!(
                 formatter,
                 "the tree \"{tree}\" this call opens was deleted before its pointers were written: the call wrote \
@@ -510,6 +519,11 @@ impl fmt::Display for Refusal {
                 formatter,
                 "another send of this requestId is still running, and it may have written. Send the same call again \
                  with the same requestId in a moment and it answers what that send wrote."
+            ),
+            Refusal::Busy(Resend::Uncertain) => write!(
+                formatter,
+                "the roadmap failed while writing this call, so it may have been written. Read the tree with \
+                 get_tree before sending it again."
             ),
             Refusal::Busy(Resend::AfterReading) => write!(
                 formatter,
@@ -1762,6 +1776,12 @@ mod tests {
             ),
             (
                 Tool::CreateNode,
+                Refusal::EngineRefusedEarlier {
+                    code: "too-large".to_owned(),
+                },
+            ),
+            (
+                Tool::CreateNode,
                 Refusal::OpensGone {
                     tree: "t_0000000000000002".to_owned(),
                 },
@@ -1769,6 +1789,7 @@ mod tests {
             (Tool::ChangeEdges, Refusal::Busy(Resend::Same)),
             (Tool::DeleteNode, Refusal::Busy(Resend::Finish)),
             (Tool::DeleteNode, Refusal::Busy(Resend::AfterReading)),
+            (Tool::ChangeEdges, Refusal::Busy(Resend::Uncertain)),
             (Tool::UpdateNodes, Refusal::Busy(Resend::Running)),
             (
                 Tool::ImportSubgraph,
@@ -1836,6 +1857,8 @@ mod tests {
                 "roadmap_delete_node: the roadmap refused this write (too-large); nothing was written.",
                 "roadmap_update_nodes: the roadmap wrote this call's tree, then refused your own marks or pointers \
                  (too-large); they were not written. Read the tree with get_tree before sending them again.",
+                "roadmap_create_node: this requestId was answered before: the roadmap refused that send (too-large), \
+                 which may have written the tree. Read the tree with get_tree before sending any new edit.",
                 "roadmap_create_node: the tree \"t_0000000000000002\" this call opens was deleted before its pointers \
                  were written: the call wrote the tree, and none of your own marks or pointers. Read the tree with \
                  get_tree before sending them again.",
@@ -1847,6 +1870,8 @@ mod tests {
                 "roadmap_delete_node: the roadmap is busy just now, and this call, sent without a requestId, may have \
                  written the tree but not your own marks or pointers. Read it with get_tree before sending the call \
                  again, or send it with a requestId so a resend finishes it.",
+                "roadmap_change_edges: the roadmap failed while writing this call, so it may have been written. Read \
+                 the tree with get_tree before sending it again.",
                 "roadmap_update_nodes: another send of this requestId is still running, and it may have written. Send \
                  the same call again with the same requestId in a moment and it answers what that send wrote.",
                 "roadmap_import_subgraph: nodes carries 6291556 bytes of description text, 100 over the 6291456-byte \
@@ -1874,6 +1899,8 @@ mod tests {
                 "refused",
                 "refused",
                 "refused",
+                "refused",
+                "busy",
                 "busy",
                 "busy",
                 "busy",

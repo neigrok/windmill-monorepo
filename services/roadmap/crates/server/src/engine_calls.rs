@@ -170,7 +170,7 @@ impl<T: ToolCalls> ServerCalls for EngineCalls<T> {
     }
 }
 
-// An edit is one plan's few admits, as short as a push: its caller's share bounds it, and no ceiling does.
+// An edit holds a worker at most ~2.2 times a push's largest admission; its share keeps an account to half the turns.
 impl<T: ToolCalls> PlannedCalls for EngineCalls<T> {
     async fn call<Planned: PlannedCall + 'static>(
         &self,
@@ -191,11 +191,7 @@ impl<T: ToolCalls> PlannedCalls for EngineCalls<T> {
             let admits = PlannedAdmits::new(&*call, &progress);
             let tool = call.tool();
             let admitted = engine.call(&admitting, request.as_deref(), tool, call.args(), &admits);
-            match admitted.await {
-                Ok(admitted) => Ok(progress.answer(&admitted)),
-                Err(_) if progress.declined() => Err(CallFailure::Declined),
-                Err(error) => Err(CallFailure::Call(error)),
-            }
+            admits.answer(admitted.await).map_err(CallFailure::from)
         });
 
         self.run_on_turn(&engine_caller, work).await
@@ -204,12 +200,17 @@ impl<T: ToolCalls> PlannedCalls for EngineCalls<T> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::future;
     use std::num::NonZeroUsize;
+    use std::pin::pin;
 
     use actions::calls::CallCeiling;
     use binding::binding::RoadmapBinding;
+    use binding::calls::edit::{EditCall, EditedTree};
     use binding::calls::fork::ForkCall;
+    use binding::calls::planned::LandedAdmits;
+    use binding::errors::{CallRefusal, StoredRefusal};
     use domain::ids::{Entropy, IdSeed, TreeId};
     use domain::plans::fork::{ForkRead, ForkRequest, SourceHeads};
     use domain::plans::planned::Caller;
@@ -295,5 +296,61 @@ mod tests {
             [true, false, true]
         );
         assert_eq!(threads.unclaimed(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_edits_work_holds_its_callers_one_turn_until_it_ends_and_the_next_waits_for_it() {
+        let threads = Arc::new(EngineThreads::new(NonZeroUsize::new(2).unwrap()).unwrap());
+        let engine = Arc::new(GatedEngine {
+            began: Semaphore::new(0),
+            let_go: Semaphore::new(0),
+        });
+        let codec = Arc::clone(RoadmapBinding::new().unwrap().codec());
+        let allowance = Arc::new(Allowance::new(Allowance::CLIENT_HELD, 2));
+        let calls = EngineCalls::new(
+            Arc::clone(&threads),
+            Arc::clone(&engine),
+            Arc::clone(&codec),
+            allowance,
+        );
+
+        let john = AccountId::new("u-john-doe");
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let edited = EditedTree::new(tree, true, BTreeSet::new());
+        let call = Arc::new(EditCall::declined(&codec, "update_nodes", "{}", &edited));
+
+        let first = PlannedCalls::call(&calls, &john, None, Arc::clone(&call));
+        let hung_up_while_its_work_ran = tokio::select! {
+            _answered = first => false,
+            began = engine.began.acquire() => {
+                began.unwrap().forget();
+                true
+            }
+        };
+
+        let mut second = pin!(PlannedCalls::call(&calls, &john, None, call));
+        let second_answered_at_once = tokio::select! {
+            biased;
+            _answered = &mut second => true,
+            () = future::ready(()) => false,
+        };
+        let running_while_the_first_runs = threads.running();
+
+        engine.let_go.add_permits(2);
+        let second = second.await.unwrap();
+        threads.finished().await;
+
+        assert_eq!(
+            [hung_up_while_its_work_ran, second_answered_at_once],
+            [true, false]
+        );
+        assert_eq!(running_while_the_first_runs, 1);
+        assert_eq!(
+            second,
+            CallAnswer::Refused(CallRefusal::Own(PlannedRefusal::new(
+                StoredRefusal::new("internal", None),
+                LandedAdmits::Counted(0)
+            )))
+        );
     }
 }

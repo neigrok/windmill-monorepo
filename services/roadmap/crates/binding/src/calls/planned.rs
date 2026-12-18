@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use domain::ids::{TreeId, TreeSeq};
@@ -6,10 +7,10 @@ use domain::intent::Writes;
 use domain::records::Life;
 use sync_core::clock::EpochMs;
 use sync_core::id::{ScopeKey, ScopeRef, TreeId as ScopeTree};
-use sync_core::json::{Json, Object};
+use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::seq::Seq;
 use sync_server::admission::result::Admitted;
-use sync_server::errors::{RuleError, StoreFault, TransientCause};
+use sync_server::errors::{CallError, RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, BuiltDeltas, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::product::{Locked, ServerDelta};
 use sync_server::ports::store::{ReadTransaction, ScopeHead};
@@ -19,7 +20,7 @@ use crate::calls::built::CallAnswer;
 use crate::codec::RecordCodec;
 use crate::errors::{CallRefusal, StoredRefusal};
 
-// A call whose admits one plan fixed (§7.2); without a request, several admits are lawful only by §7.3's busy rule.
+// A call whose admits one plan fixed; without a request, a failure between two answers that the first may stand.
 pub trait PlannedCall: Send + Sync {
     fn tool(&self) -> &'static str;
 
@@ -28,7 +29,7 @@ pub trait PlannedCall: Send + Sync {
     fn plan(&self) -> &CallPlan;
 }
 
-// The heads a plan's read found, by scope; a scope absent or dead stands at zero, as one its admission creates.
+// The heads a plan's read found, by scope it asked; one absent or dead stands at zero, as one its admission creates.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReadHeads {
     seqs: BTreeMap<ScopeKey, Seq>,
@@ -40,15 +41,50 @@ impl ReadHeads {
         scopes: &[ScopeKey],
     ) -> Result<ReadHeads, StoreFault> {
         let found = read.find_scopes(scopes).await?;
-        let alive = found.iter().filter(|head| head.is_alive());
+        let alive: BTreeMap<&ScopeKey, Seq> = found
+            .iter()
+            .filter(|head| head.is_alive())
+            .map(|head| (head.key(), head.seq()))
+            .collect();
 
+        let seqs = scopes.iter().map(|scope| {
+            let seq = alive.get(scope).copied().unwrap_or(Seq::ZERO);
+            (scope.clone(), seq)
+        });
         Ok(ReadHeads {
-            seqs: alive.map(|head| (head.key().clone(), head.seq())).collect(),
+            seqs: seqs.collect(),
         })
     }
 
-    pub fn seq(&self, scope: &ScopeKey) -> Seq {
-        self.seqs.get(scope).copied().unwrap_or(Seq::ZERO)
+    // The head the read found the scope at; none where it never asked, which no admit may pin.
+    pub fn seq(&self, scope: &ScopeKey) -> Option<Seq> {
+        self.seqs.get(scope).copied()
+    }
+
+    // Whether the scope stands, as an admit locked it, where the read found it; dead or absent alike at zero.
+    pub fn holds(&self, scope: &ScopeKey, locked: Option<&ScopeHead>) -> bool {
+        let Some(read) = self.seq(scope) else {
+            unreachable!("an admit pins only a scope its plan read: {scope}");
+        };
+        let alive = locked.filter(|head| head.is_alive());
+
+        alive.map_or(Seq::ZERO, ScopeHead::seq) == read
+    }
+
+    pub fn to_json(&self) -> Json {
+        let heads = self.seqs.iter().fold(ObjectBuilder::new(), |heads, (scope, seq)| {
+            heads.count(scope.as_str(), seq.get())
+        });
+        heads.object()
+    }
+
+    pub fn decode(kept: &Json) -> Option<ReadHeads> {
+        let mut seqs = BTreeMap::new();
+        for (scope, seq) in kept.as_object()?.members() {
+            seqs.insert(ScopeKey::parse(scope).ok()?, Seq::parse(seq)?);
+        }
+
+        Some(ReadHeads { seqs })
     }
 }
 
@@ -181,6 +217,7 @@ pub enum CallPlan {
 impl CallPlan {
     pub const REPLY: &str = "reply";
     pub const KEPT: &str = "kept";
+    pub const HEADS: &str = "heads";
     pub const GONE: &str = "tree";
 
     // The seq the edited tree stands at once a plan's call lands: one past the head it read where the plan writes it.
@@ -193,11 +230,14 @@ impl CallPlan {
         }
     }
 
-    // Whether a send that failed may have landed its first admit and not those it kept: only a request resumes it.
-    pub fn may_land_partly(&self) -> bool {
+    // How many of the plan's admits write rows: what a send that failed may have written, whole or in part.
+    pub fn writing_admits(&self) -> usize {
         match self {
-            CallPlan::Admits { kept, .. } => !kept.is_empty(),
-            CallPlan::Declined { .. } => false,
+            CallPlan::Admits { first, kept, .. } => {
+                let admits = iter::once(first).chain(kept);
+                admits.filter(|admit| !admit.deltas().is_empty()).count()
+            }
+            CallPlan::Declined { .. } => 0,
         }
     }
 }
@@ -214,43 +254,31 @@ impl CallProgress {
         Self::default()
     }
 
-    pub fn declined(&self) -> bool {
-        self.declined.load(Ordering::SeqCst)
+    // The first admit's decline, unstored, so the plan is made again on what stands now.
+    pub fn decline(&self, scope: ScopeKey) -> RuleError {
+        self.declined.store(true, Ordering::SeqCst);
+
+        let scopes = vec![scope];
+        RuleError::Store(StoreFault::Transient(TransientCause::Moved { scopes }))
     }
+}
 
-    // What the call answered, fresh or stored: the reply its admits kept, or why one was refused and after how many.
-    pub fn answer(&self, admitted: &Admitted) -> CallAnswer<String, PlannedRefusal> {
-        let answered = admitted.to_json();
-
-        if let Some(code) = answered.get("code").and_then(Json::as_str) {
-            let stored = StoredRefusal::new(code, answered.get("detail"));
-            if stored.is(&RefusalCode::RequestConflict) {
-                return CallAnswer::Refused(CallRefusal::RequestConflict);
-            }
-            if stored.is(&RefusalCode::RequestRunning) {
-                return CallAnswer::Refused(CallRefusal::RequestRunning);
-            }
-            let landed = self.landed.load(Ordering::SeqCst);
-            return CallAnswer::Refused(CallRefusal::Own(PlannedRefusal::new(stored, landed)));
-        }
-
-        let reply = answered.get("detail").and_then(|detail| detail.get(CallPlan::REPLY));
-        match reply.and_then(Json::as_str) {
-            Some(reply) => CallAnswer::Done(reply.to_owned()),
-            None => CallAnswer::Undecoded { code: None },
-        }
-    }
+// How many admits landed before the one refused: as this send counted, or unknown, its request's answer replayed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LandedAdmits {
+    Counted(usize),
+    Replayed,
 }
 
 // A planned call's refusal as its admit stored it, and how many of its admits landed before the one refused.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlannedRefusal {
     stored: StoredRefusal,
-    landed: usize,
+    landed: LandedAdmits,
 }
 
 impl PlannedRefusal {
-    pub fn new(stored: StoredRefusal, landed: usize) -> Self {
+    pub fn new(stored: StoredRefusal, landed: LandedAdmits) -> Self {
         Self { stored, landed }
     }
 
@@ -258,9 +286,16 @@ impl PlannedRefusal {
         &self.stored
     }
 
-    pub fn landed(&self) -> usize {
+    pub fn landed(&self) -> LandedAdmits {
         self.landed
     }
+}
+
+// Why a planned call answered nothing: its first admit declined, so its plan is made again, or the engine failed.
+#[derive(Debug)]
+pub enum PlannedFailure {
+    Declined,
+    Call(CallError),
 }
 
 // The library's admits of a planned call: its first, then those the first kept, whichever send's plan made them.
@@ -272,6 +307,46 @@ pub struct PlannedAdmits<'c, C> {
 impl<'c, C: PlannedCall> PlannedAdmits<'c, C> {
     pub fn new(call: &'c C, progress: &'c CallProgress) -> Self {
         Self { call, progress }
+    }
+
+    // What the engine said of the call, fresh or stored: its reply, why an admit was refused, or why it failed.
+    pub fn answer(
+        &self,
+        called: Result<Admitted, CallError>,
+    ) -> Result<CallAnswer<String, PlannedRefusal>, PlannedFailure> {
+        let admitted = match called {
+            Ok(admitted) => admitted,
+            Err(_) if self.progress.declined.load(Ordering::SeqCst) => {
+                return Err(PlannedFailure::Declined);
+            }
+            Err(error) => return Err(PlannedFailure::Call(error)),
+        };
+        let answered = admitted.to_json();
+
+        if let Some(code) = answered.get("code").and_then(Json::as_str) {
+            let stored = StoredRefusal::new(code, answered.get("detail"));
+            if stored.is(&RefusalCode::RequestConflict) {
+                return Ok(CallAnswer::Refused(CallRefusal::RequestConflict));
+            }
+            if stored.is(&RefusalCode::RequestRunning) {
+                return Ok(CallAnswer::Refused(CallRefusal::RequestRunning));
+            }
+
+            let landed = match (&admitted, self.progress.landed.load(Ordering::SeqCst)) {
+                (Admitted::Stored(_), 0) => LandedAdmits::Replayed,
+                (Admitted::Stored(_) | Admitted::Answered(_), landed) => {
+                    LandedAdmits::Counted(landed)
+                }
+            };
+            let refused = PlannedRefusal::new(stored, landed);
+            return Ok(CallAnswer::Refused(CallRefusal::Own(refused)));
+        }
+
+        let reply = answered.get("detail").and_then(|detail| detail.get(CallPlan::REPLY));
+        match reply.and_then(Json::as_str) {
+            Some(reply) => Ok(CallAnswer::Done(reply.to_owned())),
+            None => Ok(CallAnswer::Undecoded { code: None }),
+        }
     }
 }
 
@@ -305,13 +380,18 @@ impl<'c, T, C: PlannedCall> CallAdmits<T> for PlannedAdmits<'c, C> {
         let detail = results.first()?.get("detail")?;
         let kept = detail.get(CallPlan::KEPT)?.as_array()?;
         let admit = PlannedAdmit::decode(kept.get(results.len() - 1)?)?;
+        let heads = ReadHeads::decode(detail.get(CallPlan::HEADS)?)?;
         let reply = detail.get(CallPlan::REPLY)?.clone();
 
-        Some(PlannedBuilder::Kept { admit, reply })
+        Some(PlannedBuilder::Kept {
+            admit,
+            heads,
+            reply,
+        })
     }
 }
 
-// One admit of a planned call: the first pinned to its read heads, a refused plan's declining, or a kept one.
+// One admit of a planned call: the first, a refused plan's declining one, or one the first kept; each pins its scope.
 pub enum PlannedBuilder<'c> {
     Pinned {
         admit: &'c PlannedAdmit,
@@ -326,6 +406,7 @@ pub enum PlannedBuilder<'c> {
     },
     Kept {
         admit: PlannedAdmit,
+        heads: ReadHeads,
         reply: Json,
     },
 }
@@ -343,21 +424,15 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
         }
     }
 
-    // A moved head or gone tree declines the first, unstored; a kept admit's gone tree is refused and stored.
+    // The first declines, unstored, on a moved head or gone tree; a kept one refuses, stored, as the first landed.
     async fn build<L: Locked<T>>(
         &self,
         _server_now: EpochMs,
         locked: &mut L,
     ) -> Result<Built, RuleError> {
-        let declined = |progress: &CallProgress, scope: ScopeKey| {
-            progress.declined.store(true, Ordering::SeqCst);
-            let scopes = vec![scope];
-            RuleError::Store(StoreFault::Transient(TransientCause::Moved { scopes }))
-        };
-
         let (admit, detail) = match self {
             Self::Declining { progress, .. } => {
-                return Err(declined(progress, locked.own_scope().key().clone()));
+                return Err(progress.decline(locked.own_scope().key().clone()));
             }
             Self::Pinned {
                 admit,
@@ -367,22 +442,20 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
                 progress,
             } => {
                 let own = locked.own_scope();
-                let held = locked.head(&own).map_or(Seq::ZERO, ScopeHead::seq);
-                if held != heads.seq(own.key()) {
-                    return Err(declined(progress, own.key().clone()));
+                if !heads.holds(own.key(), locked.head(&own)) {
+                    return Err(progress.decline(own.key().clone()));
                 }
 
                 for tree in admit.trees() {
                     let scope = match locked.readable(tree) {
                         Ok(scope) => scope,
                         Err(RuleError::Refused(_)) => {
-                            return Err(declined(progress, ScopeKey::tree(tree)));
+                            return Err(progress.decline(ScopeKey::tree(tree)));
                         }
                         Err(other) => return Err(other),
                     };
-                    let held = locked.head(&scope).map_or(Seq::ZERO, ScopeHead::seq);
-                    if held != heads.seq(scope.key()) {
-                        return Err(declined(progress, scope.key().clone()));
+                    if !heads.holds(scope.key(), locked.head(&scope)) {
+                        return Err(progress.decline(scope.key().clone()));
                     }
                 }
 
@@ -390,10 +463,15 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
                 let detail = BTreeMap::from([
                     (Box::from(CallPlan::REPLY), Json::String((*reply).into())),
                     (Box::from(CallPlan::KEPT), Json::Array(kept)),
+                    (Box::from(CallPlan::HEADS), heads.to_json()),
                 ]);
                 (*admit, detail)
             }
-            Self::Kept { admit, reply } => {
+            Self::Kept {
+                admit,
+                heads,
+                reply,
+            } => {
                 for tree in admit.trees() {
                     match locked.readable(tree) {
                         Ok(_) => {}
@@ -410,6 +488,11 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
                     }
                 }
 
+                let own = locked.own_scope();
+                if !heads.holds(own.key(), locked.head(&own)) {
+                    return Err(RuleError::Refused(Refusal::new(RefusalCode::Stale)));
+                }
+
                 let detail = BTreeMap::from([(Box::from(CallPlan::REPLY), reply.clone())]);
                 (admit, detail)
             }
@@ -424,5 +507,62 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
         Ok(Built::Deltas(
             BuiltDeltas::new(admit.deltas().to_vec()).with_detail(detail),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use sync_server::admission::result::IntentResult;
+    use sync_server::errors::AdapterReport;
+
+    use crate::binding::RoadmapBinding;
+    use crate::calls::edit::{EditCall, EditedTree};
+
+    use super::*;
+
+    #[test]
+    fn a_send_answers_its_decline_apart_from_a_failure_and_a_replayed_refusal_as_uncounted() {
+        let binding = RoadmapBinding::new().unwrap();
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let edited = EditedTree::new(tree, true, BTreeSet::new());
+        let call = EditCall::declined(binding.codec(), "update_nodes", "{}", &edited);
+        let lost = || {
+            let report = AdapterReport::new("postgres", "connection lost");
+            Err(CallError::Transient(StoreFault::Transient(
+                TransientCause::Connection(report),
+            )))
+        };
+        let too_large = IntentResult::Refused(Refusal::new(RefusalCode::TooLarge));
+
+        let declining = CallProgress::new();
+        let _declined = declining.decline(ScopeKey::tree(&binding.codec().scope_tree(tree)));
+        let declined = PlannedAdmits::new(&call, &declining).answer(lost());
+
+        let progress = CallProgress::new();
+        let admits = PlannedAdmits::new(&call, &progress);
+        let failed = admits.answer(lost());
+        let refused = admits.answer(Ok(Admitted::Answered(too_large.clone())));
+        let replayed = admits.answer(Ok(Admitted::Stored(too_large.to_json())));
+
+        let answers = [declined, failed, refused, replayed].map(|answer| match answer {
+            Ok(CallAnswer::Refused(CallRefusal::Own(refused))) => {
+                format!("{} after {:?}", refused.stored().code(), refused.landed())
+            }
+            Ok(other) => format!("{other:?}"),
+            Err(PlannedFailure::Declined) => "declined".to_owned(),
+            Err(PlannedFailure::Call(error)) => format!("failed: {error}"),
+        });
+        assert_eq!(
+            answers,
+            [
+                "declined",
+                "failed: an admit of the call failed, and those before it stand: transient connection failure \
+                 (postgres: connection lost)",
+                "too-large after Counted(0)",
+                "too-large after Replayed",
+            ]
+        );
     }
 }

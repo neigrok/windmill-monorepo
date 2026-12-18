@@ -35,7 +35,7 @@ use sync_core::clock::EpochMs;
 use sync_core::id::AccountId as EngineAccount;
 use sync_core::json::Json;
 use sync_postgres::store::PgStore;
-use sync_server::errors::{RuleError, StoreFault, TransientCause};
+use sync_server::errors::{AdapterReport, CallError, RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::product::Locked;
 
@@ -189,8 +189,27 @@ impl PlannedCalls for CutOnce<'_, '_> {
         let engine = self.calls.engine().engine();
 
         let called = engine.call(&account, request, call.tool(), call.args(), &admits).await;
-        let admitted = called.map_err(CallFailure::Call)?;
-        Ok(progress.answer(&admitted))
+        admits.admits.answer(called).map_err(CallFailure::from)
+    }
+}
+
+// Lets every call land, then loses its answer as a connection dropped after its commit would.
+struct CommitLost<'e, 'c> {
+    calls: EngineCalls<'e, 'c>,
+}
+
+impl PlannedCalls for CommitLost<'_, '_> {
+    async fn call<C: PlannedCall + 'static>(
+        &self,
+        caller: &AccountId,
+        request: Option<&RequestId>,
+        call: Arc<C>,
+    ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
+        let _landed = self.calls.call(caller, request, call).await?;
+
+        let lost = AdapterReport::new("postgres", "connection lost");
+        let lost = StoreFault::Transient(TransientCause::Connection(lost));
+        Err(CallFailure::Call(CallError::Transient(lost)))
     }
 }
 
@@ -241,15 +260,18 @@ impl Stood {
             ids.sort();
             ids
         };
+
         let standing_edges = read.roadmap().edges().iter().filter(|edge| edge.present());
         let mut edges: Vec<String> = standing_edges
             .map(|edge| format!("{} -> {}", edge.from().as_str(), edge.to().as_str()))
             .collect();
         edges.sort();
+
         let marked = read.marked(MarkStatus::Complete);
         let mut complete: Vec<String> =
             marked.iter().map(|mark| mark.step().as_str().to_owned()).collect();
         complete.sort();
+
         Self {
             seq: read.seq().value(),
             standing: named(true),
@@ -729,12 +751,14 @@ async fn writers_racing_on_one_tree_each_land_on_what_stands_at_their_lock_or_ar
         let small_task = create("o", "Small task", &[]);
         let big_sent = sent("create m");
         let small_sent = sent("create o");
+
         let side_by_side = tokio::join!(
             edits.run(&caller, &big_sent, &big_task, &LandedAt),
             edits.run(&caller, &small_sent, &small_task, &LandedAt),
         );
         let mut landed = [side_by_side.0, side_by_side.1].map(answered);
         landed.sort();
+
         let stood = Stood::read(stores).await;
 
         assert_eq!(
@@ -951,10 +975,11 @@ async fn a_call_cut_between_its_admits_is_finished_by_its_resend_past_the_lease(
     .await;
 }
 
-// The same cut, the opened tree dying before the resend: no pointer to it lands, the tree written alone.
+// The same cut, the opened tree dying before the resend: no pointer to it lands, and each later resend says so.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_resend_never_lands_a_kept_pointer_to_a_tree_that_died_since() {
+async fn a_resend_never_lands_a_kept_pointer_to_a_tree_that_died_since_and_its_replay_answers_the_same()
+ {
     with_postgres("review_cut_stale", async |stores, _tables, _options| {
         let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
         let edits = edit_tree(
@@ -970,18 +995,96 @@ async fn a_resend_never_lands_a_kept_pointer_to_a_tree_that_died_since() {
         let cut = edits.run(&ann(), &sending, &node, &LandedAt).await;
         admit_as(&engine, "A", &kill_inner()).await;
         engine.wall().set(EpochMs::new(10_000 + 60_001).unwrap());
+
         let resent = edits.run(&ann(), &sending, &node, &LandedAt).await;
+        let replayed = edits.run(&ann(), &sending, &node, &LandedAt).await;
         let steps = standing_pointers(stores).await;
 
         assert_eq!(
-            [cut, resent].map(answered),
+            [cut, resent, replayed].map(answered),
             [
                 "failed: the engine was busy and the edit may have written its tree alone; its request finishes it",
+                "failed: the edit wrote its tree, and t_0000000000000002 its pointers open was gone before they were \
+                 written",
                 "failed: the edit wrote its tree, and t_0000000000000002 its pointers open was gone before they were \
                  written",
             ]
         );
         assert_eq!(steps, ["a", "b", "c", "n"]);
+    })
+    .await;
+}
+
+// The same cut, Ann's own marks moving before the resend: her kept pointer is refused, the tree written alone.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_kept_admit_refuses_its_own_scope_moved_since_the_plan_read_it_and_its_replay_says_the_tree_may_stand()
+ {
+    with_postgres("edits_kept_moved", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let edits = edit_tree(
+            stores,
+            CutOnce {
+                calls: EngineCalls::new(&engine),
+                cut: AtomicBool::new(false),
+            },
+        );
+        let marks = edit_tree(stores, EngineCalls::new(&engine));
+        let sending = sent("create n").with_request(Some(RequestId::new("req-moved").unwrap()));
+        let node = create_opening("n", "t_0000000000000003");
+
+        let cut = edits.run(&ann(), &sending, &node, &LandedAt).await;
+        let marked = marks.run(&ann(), &sent("ann marks a"), &mark("a"), &LandedAt).await;
+        engine.wall().set(EpochMs::new(10_000 + 60_001).unwrap());
+
+        let resent = edits.run(&ann(), &sending, &node, &LandedAt).await;
+        let replayed = edits.run(&ann(), &sending, &node, &LandedAt).await;
+        let steps = standing_pointers(stores).await;
+
+        assert_eq!(
+            [cut, marked, resent, replayed].map(answered),
+            [
+                "failed: the engine was busy and the edit may have written its tree alone; its request finishes it",
+                "written at 2",
+                "failed: the engine wrote the edit's tree, then refused the caller's marks or pointers: stale",
+                "failed: an earlier send of the edit's request was refused (stale), and may have written the edit's \
+                 tree",
+            ]
+        );
+        assert_eq!(steps, ["a", "b", "c", "n"]);
+        assert_eq!(completed_by(stores, "A").await, ["a"]);
+    })
+    .await;
+}
+
+// Ann's rename lands whole and its answer is lost on the way back: the edit says it may have been written.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn an_edit_whose_one_admit_landed_before_its_answer_was_lost_says_it_may_have_been_written() {
+    with_postgres("edits_commit_lost", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let edits = edit_tree(
+            stores,
+            CommitLost {
+                calls: EngineCalls::new(&engine),
+            },
+        );
+
+        let renamed = edits
+            .run(
+                &ann(),
+                &sent("rename a"),
+                &rename("a", "Renamed task"),
+                &LandedAt,
+            )
+            .await;
+        let stood = Stood::read(stores).await;
+
+        assert_eq!(
+            answered(renamed),
+            "failed: the engine failed as it wrote the edit, which may have been written whole"
+        );
+        assert_eq!(stood, Stood::new(2, &["a", "b", "c"], &["e"], &["a -> b"]));
     })
     .await;
 }

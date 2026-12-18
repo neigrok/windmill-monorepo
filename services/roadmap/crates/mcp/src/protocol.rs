@@ -348,6 +348,9 @@ impl CallFailure {
             EditFailure::RefusedPartly { code } => {
                 Refusal::EngineRefusedPartly { code: code.into() }
             }
+            EditFailure::RefusedEarlier { code } => {
+                Refusal::EngineRefusedEarlier { code: code.into() }
+            }
             EditFailure::OpenedGone { tree } => Refusal::OpensGone { tree: tree.text() },
             EditFailure::Busy(resend) => Refusal::Busy(resend),
             EditFailure::Unanswered { .. }

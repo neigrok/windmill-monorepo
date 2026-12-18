@@ -29,13 +29,15 @@ impl EditedTree {
         self.tree
     }
 
-    // The scopes whose heads the edit's read takes for its call to pin: the tree, those it opens, the caller's overlay.
+    // The scopes whose heads the edit's read takes for its call to pin: its trees, and every own scope it can write.
     pub fn read_scopes(&self, codec: &RecordCodec, caller: &DomainAccount) -> Vec<ScopeKey> {
         let trees = self.pinned().into_iter().map(|tree| codec.tree_scope(tree));
-        let overlay =
-            codec.engine_account(caller).map(|caller| codec.overlay_scope(&caller, self.tree));
 
-        trees.chain(overlay).collect()
+        let caller = codec.engine_account(caller);
+        let account = caller.as_ref().map(|caller| codec.account_scope(caller));
+        let overlay = caller.as_ref().map(|caller| codec.overlay_scope(caller, self.tree));
+
+        trees.chain(account).chain(overlay).collect()
     }
 
     // The scope a call that writes nothing admits: the tree where its caller owns it, else his overlay of it.
@@ -55,7 +57,7 @@ impl EditedTree {
     }
 }
 
-// An edit of one tree as its call (§7.2): its writes' admits, the first pinning every tree it read at its head.
+// An edit of one tree as its call: its writes' admits, the first pinning every tree it read at its head.
 pub struct EditCall {
     tool: &'static str,
     args: Json,
@@ -120,5 +122,91 @@ impl PlannedCall for EditCall {
 
     fn plan(&self) -> &CallPlan {
         &self.plan
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::iter;
+
+    use domain::ids::StepId;
+    use domain::intent::{
+        AccountWrites, MarkRegister, MetaRegister, OverlayWrites, RoadmapWrites, TreeRegister,
+        Write,
+    };
+    use domain::records::{Mark, MarkStatus, Meta, Tree};
+    use domain::time::RecordStamp;
+    use sync_core::id::AccountId;
+
+    use crate::binding::RoadmapBinding;
+
+    use super::*;
+
+    #[test]
+    fn an_edits_read_takes_the_head_of_every_scope_its_admits_write() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = binding.codec();
+        let edited = TreeId::new("t_0000000000000001").unwrap();
+        let opened = TreeId::new("t_0000000000000002").unwrap();
+        let born = TreeId::new("t_0000000000000003").unwrap();
+
+        let mut account = AccountWrites::default();
+        account.add_tree(Write::new(Tree::new(born, None), &[TreeRegister::Life]));
+        let mut roadmap = RoadmapWrites::default();
+        roadmap.add_meta(Write::new(
+            Meta::new("Big task".to_owned()),
+            &[MetaRegister::Title],
+        ));
+        let mut overlay = OverlayWrites::default();
+        let step = StepId::new("Small task").unwrap();
+        overlay.add_mark(Write::new(
+            Mark::new(step, MarkStatus::Complete, RecordStamp::Unstamped),
+            &[MarkRegister::Mark],
+        ));
+        let writes = Writes::new(edited, roadmap, overlay).with_account(account);
+
+        let tree = EditedTree::new(edited, true, BTreeSet::from([opened]));
+        let read = tree.read_scopes(codec, &DomainAccount::new("u-john-doe"));
+        let heads = ReadHeads::default();
+        let call = EditCall::new(
+            codec,
+            "create_subtree",
+            "{}",
+            &tree,
+            heads,
+            &writes,
+            String::new(),
+        );
+
+        let (first, kept) = match call.plan() {
+            CallPlan::Admits { first, kept, .. } => (first, kept),
+            CallPlan::Declined { .. } => unreachable!("a plan that writes calls its admits"),
+        };
+        let john = AccountId::new("u-john-doe").unwrap();
+        let admitted: Vec<String> = iter::once(first)
+            .chain(kept)
+            .map(|admit| ScopeKey::new(admit.scope(), Some(&john)).unwrap().to_string())
+            .collect();
+        let named: Vec<&str> = first.trees().iter().map(ScopeTree::as_str).collect();
+        let read: Vec<String> = read.iter().map(ScopeKey::to_string).collect();
+
+        assert_eq!(
+            admitted,
+            [
+                "acct:u-john-doe/roadmap",
+                "tree:t_0000000000000001",
+                "acct:u-john-doe/overlay/t_0000000000000001"
+            ]
+        );
+        assert_eq!(named, ["t_0000000000000001", "t_0000000000000002"]);
+        assert_eq!(
+            read,
+            [
+                "tree:t_0000000000000001",
+                "tree:t_0000000000000002",
+                "acct:u-john-doe/roadmap",
+                "acct:u-john-doe/overlay/t_0000000000000001"
+            ]
+        );
     }
 }

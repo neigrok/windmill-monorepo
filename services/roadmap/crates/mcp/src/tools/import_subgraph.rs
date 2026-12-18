@@ -322,9 +322,11 @@ impl Replies<Grafted> for ImportSubgraph {
         if receipt.unchanged() {
             reply["unchanged"] = json!(true);
         }
+
         let introduced = IntroducedView::new(graph.diagnostics());
         reply["diagnosticsClean"] = json!(introduced.clean());
         reply["introducedDiagnostics"] = json!(introduced.named());
+
         if let Some(marks) = receipt.marks() {
             ProgressView::new(marks).answer_onto(&mut reply);
         }

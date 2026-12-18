@@ -16,7 +16,7 @@ use crate::calls::PlannedCalls;
 use crate::edits::{Edits, Landed, Replies, Sending, TreeEdit};
 use crate::errors::{CallFailure, EditFailure, Resend};
 
-// Edits one tree: read once, planned, called pinned to the heads it read, `ATTEMPTS` plans at most (§7.3).
+// Edits one tree: read once, planned, called pinned to the heads it read, `ATTEMPTS` plans at most.
 pub struct EditTree<S, C> {
     store: Arc<S>,
     calls: C,
@@ -57,11 +57,13 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
 
             let owned = stored.head().owner() == caller.account();
             let edited = EditedTree::new(tree, owned, opening.clone());
+
             let unread = Neighbourhood::new(stored.head().owner().clone(), tree, Reach::Tree);
             let unread = unread.with_opening(&opening);
             let found =
                 StoredNeighbourhood::find_waves(&self.codec, &mut read, stored.owner(), unread);
             let around = found.await?.into_account();
+
             let account = match owned {
                 true => around,
                 false => {
@@ -69,6 +71,7 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
                     around.with_marks(tree, own.await?.into_marks())
                 }
             };
+
             let pinned = edited.read_scopes(&self.codec, caller.account());
             let heads = ReadHeads::find(&mut read, &pinned).await?;
             drop(read);
@@ -126,10 +129,11 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
                 }
                 CallFailure::Caller(_) => return Err(EditFailure::Call(failure)),
                 CallFailure::Call(_) => {
-                    let resend = match (call.plan().may_land_partly(), sending.request()) {
-                        (false, _) => Resend::Same,
-                        (true, Some(_)) => Resend::Finish,
-                        (true, None) => Resend::AfterReading,
+                    let resend = match (call.plan().writing_admits(), sending.request()) {
+                        (0, _) => Resend::Same,
+                        (1, _) => Resend::Uncertain,
+                        (_, Some(_)) => Resend::Finish,
+                        (_, None) => Resend::AfterReading,
                     };
                     return Err(EditFailure::Busy(resend));
                 }

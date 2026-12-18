@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use binding::calls::planned::{CallPlan, PlannedRefusal};
+use binding::calls::planned::{CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal};
 use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
 use domain::errors::{ForkError, PlanError, RefreshError};
 use domain::ids::{AccountId, RequestId, TreeId, TreeSeq};
@@ -165,6 +165,15 @@ impl fmt::Display for CallFailure {
 
 impl Error for CallFailure {}
 
+impl From<PlannedFailure> for CallFailure {
+    fn from(failure: PlannedFailure) -> Self {
+        match failure {
+            PlannedFailure::Declined => CallFailure::Declined,
+            PlannedFailure::Call(error) => CallFailure::Call(error),
+        }
+    }
+}
+
 // Why a fork answered no copy: crowded out, refused before anything was written or by its stored answer, or failed.
 #[derive(Debug)]
 pub enum ForkFailure {
@@ -254,6 +263,7 @@ pub enum EditFailure {
     RequestConflict,
     Refused { code: Box<str> },
     RefusedPartly { code: Box<str> },
+    RefusedEarlier { code: Box<str> },
     OpenedGone { tree: TreeId },
     Busy(Resend),
     Unanswered { code: Option<Box<str>> },
@@ -268,6 +278,7 @@ pub enum Resend {
     Same,
     Finish,
     AfterReading,
+    Uncertain,
     Running,
 }
 
@@ -297,6 +308,10 @@ impl fmt::Display for EditFailure {
                 formatter,
                 "the engine wrote the edit's tree, then refused the caller's marks or pointers: {code}"
             ),
+            EditFailure::RefusedEarlier { code } => write!(
+                formatter,
+                "an earlier send of the edit's request was refused ({code}), and may have written the edit's tree"
+            ),
             EditFailure::OpenedGone { tree } => write!(
                 formatter,
                 "the edit wrote its tree, and {} its pointers open was gone before they were written",
@@ -310,6 +325,9 @@ impl fmt::Display for EditFailure {
             ),
             EditFailure::Busy(Resend::AfterReading) => formatter.write_str(
                 "the engine was busy and the edit, sent without a request, may have written its tree alone",
+            ),
+            EditFailure::Busy(Resend::Uncertain) => formatter.write_str(
+                "the engine failed as it wrote the edit, which may have been written whole",
             ),
             EditFailure::Busy(Resend::Running) => formatter.write_str(
                 "another send of the edit's request is still running, and may have written",
@@ -331,7 +349,7 @@ impl fmt::Display for EditFailure {
 impl Error for EditFailure {}
 
 impl EditFailure {
-    // The engine's refusal of an edit of `tree`; one after an admit landed says the tree was written alone.
+    // The engine's refusal of an edit of `tree`; only one before any admit landed says nothing was written.
     pub fn engine(tree: TreeId, refusal: CallRefusal<PlannedRefusal>) -> EditFailure {
         match refusal {
             CallRefusal::RequestConflict => EditFailure::RequestConflict,
@@ -341,12 +359,21 @@ impl EditFailure {
             },
             CallRefusal::Own(refused) => {
                 let stored = refused.stored();
+
                 let gone = stored.tree(CallPlan::GONE).filter(|_| stored.is(&RefusalCode::Stale));
-                match (refused.landed(), gone) {
-                    (0, _) => {}
-                    (_, Some(tree)) => return EditFailure::OpenedGone { tree },
-                    (_, None) => {
+                if let Some(tree) = gone {
+                    return EditFailure::OpenedGone { tree };
+                }
+
+                match refused.landed() {
+                    LandedAdmits::Counted(0) => {}
+                    LandedAdmits::Counted(_) => {
                         return EditFailure::RefusedPartly {
+                            code: stored.code().into(),
+                        };
+                    }
+                    LandedAdmits::Replayed => {
+                        return EditFailure::RefusedEarlier {
                             code: stored.code().into(),
                         };
                     }
@@ -391,8 +418,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_engine_refusal_after_the_tree_landed_says_the_tree_was_written_without_the_callers_own_rows()
-     {
+    fn an_engine_refusal_says_nothing_was_written_only_where_this_send_counted_no_admit_landed() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let too_large = StoredRefusal::new("too-large", None);
         let gone = Json::Object(Object::new(
@@ -405,9 +431,17 @@ mod tests {
         let stale = StoredRefusal::new("stale", Some(&gone));
 
         let refusals = [
-            CallRefusal::Own(PlannedRefusal::new(too_large.clone(), 0)),
-            CallRefusal::Own(PlannedRefusal::new(too_large, 1)),
-            CallRefusal::Own(PlannedRefusal::new(stale, 1)),
+            CallRefusal::Own(PlannedRefusal::new(
+                too_large.clone(),
+                LandedAdmits::Counted(0),
+            )),
+            CallRefusal::Own(PlannedRefusal::new(
+                too_large.clone(),
+                LandedAdmits::Counted(1),
+            )),
+            CallRefusal::Own(PlannedRefusal::new(too_large, LandedAdmits::Replayed)),
+            CallRefusal::Own(PlannedRefusal::new(stale.clone(), LandedAdmits::Counted(1))),
+            CallRefusal::Own(PlannedRefusal::new(stale, LandedAdmits::Replayed)),
             CallRefusal::RequestRunning,
         ];
         let failures: Vec<String> = refusals
@@ -420,6 +454,8 @@ mod tests {
             [
                 "the engine refused a write of the edit: too-large",
                 "the engine wrote the edit's tree, then refused the caller's marks or pointers: too-large",
+                "an earlier send of the edit's request was refused (too-large), and may have written the edit's tree",
+                "the edit wrote its tree, and t_0000000000000002 its pointers open was gone before they were written",
                 "the edit wrote its tree, and t_0000000000000002 its pointers open was gone before they were written",
                 "another send of the edit's request is still running, and may have written",
             ]

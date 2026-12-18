@@ -204,6 +204,7 @@ impl Tool {
         let limit = json!({"type": "integer", "default": NodePage::DEFAULT_LIMIT});
         let cursor =
             json!({"type": "string", "description": "The `nextCursor` of the page before."});
+
         let tree_id = json!({"type": "string"});
         let request_id = json!({
             "type": "string",
@@ -213,6 +214,7 @@ impl Tool {
             "type": "integer",
             "description": "The `seq` you last read; the call is refused when the tree has moved past it.",
         });
+
         let edge_list = json!({
             "type": "array",
             "items": {
@@ -222,7 +224,6 @@ impl Tool {
                 "additionalProperties": false,
             },
         });
-        let hues: Vec<&str> = Hue::palette().into_iter().map(Hue::name).collect();
         let link_list = json!({
             "type": "array",
             "items": {
@@ -232,12 +233,15 @@ impl Tool {
                 "additionalProperties": false,
             },
         });
+
+        let hues: Vec<&str> = Hue::palette().into_iter().map(Hue::name).collect();
         let icon =
             json!({"type": "string", "description": "An icon name or an emoji; \"\" for none."});
         let kind = json!({
             "type": "string",
             "description": "A legend kind's id, standing for the hue that kind wears.",
         });
+
         let opens = json!({
             "type": "string",
             "description": "The id of a roadmap of yours to open, top-level or a subtree; \"\" for none. A step that \
@@ -252,6 +256,7 @@ impl Tool {
             "type": "boolean",
             "description": "True to say this completion comes before the node's prerequisites on purpose.",
         });
+
         let prerequisites = json!({
             "type": "array",
             "description": "Ids of the nodes that must be complete before this one unlocks.",

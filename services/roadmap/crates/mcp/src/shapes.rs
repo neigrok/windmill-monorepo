@@ -574,7 +574,7 @@ impl<'a> NodeView<'a> {
     }
 }
 
-// What an edit introduced to its tree's graph, as a receipt names it: at most five, then how many more (§7.3).
+// What an edit introduced to its tree's graph, as a receipt names it: at most five, then how many more.
 pub struct IntroducedView<'a> {
     introduced: &'a Introduced,
 }

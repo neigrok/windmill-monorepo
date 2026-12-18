@@ -284,11 +284,7 @@ impl PlannedCalls for EngineCalls<'_, '_> {
         let request = request.map(RequestId::as_str);
 
         let called = self.engine.engine().call(&caller, request, call.tool(), call.args(), &admits);
-        match called.await {
-            Ok(admitted) => Ok(progress.answer(&admitted)),
-            Err(_) if progress.declined() => Err(CallFailure::Declined),
-            Err(error) => Err(CallFailure::Call(error)),
-        }
+        admits.answer(called.await).map_err(CallFailure::from)
     }
 }
 

@@ -8,7 +8,7 @@ use domain::plans::planned::{Caller, Planned};
 
 use crate::errors::EditFailure;
 
-// One edit of one tree as the domain plans it; every edit runs the same read, plan and call (roadmap-service.md §7.2).
+// One edit of one tree as the domain plans it; every edit runs the same read, plan and call.
 pub trait TreeEdit: Send + Sync {
     type Receipt: Send + Sync;
 

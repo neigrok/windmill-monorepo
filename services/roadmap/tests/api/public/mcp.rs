@@ -271,7 +271,7 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
                 "method": "tools/call",
                 "params": {"name": name, "arguments": arguments},
             });
-            let answered: Value = client
+            client
                 .post(&endpoint)
                 .bearer_auth("john-doe-key")
                 .header("mcp-session-id", &session)
@@ -282,9 +282,25 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
                 .unwrap()
                 .json()
                 .await
-                .unwrap();
-            let text = answered["result"]["content"][0]["text"].as_str().unwrap();
-            serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()))
+                .unwrap()
+        };
+        let answered = |id: u64, answer: Value| {
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "content": [{"type": "text", "text": answer.to_string()}],
+                    "structuredContent": answer,
+                    "isError": false,
+                },
+            })
+        };
+        let refused = |id: u64, sentence: &str| {
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"content": [{"type": "text", "text": sentence}], "isError": true},
+            })
         };
 
         let tree = "t_0000000000000001";
@@ -294,9 +310,11 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
             json!({"treeId": tree, "id": "small-task", "label": "Small task", "color": "sky"}),
         )
         .await;
+
         let link = json!({"treeId": tree, "add": [{"from": "big-task", "to": "small-task"}], "expectedSeq": 3});
         let linked = call(3, "roadmap_change_edges", link.clone()).await;
         let linked_again = call(4, "roadmap_change_edges", link).await;
+
         let last = json!({
             "treeId": tree,
             "id": "last-task",
@@ -307,6 +325,7 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
         });
         let created_last = call(5, "roadmap_create_node", last.clone()).await;
         let resent_last = call(6, "roadmap_create_node", last).await;
+
         let deleted = call(
             7,
             "roadmap_delete_node",
@@ -332,6 +351,7 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
             }),
         )
         .await;
+
         let read = call(
             10,
             "roadmap_get_tree",
@@ -341,48 +361,57 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
 
         let pushed: Vec<&Value> = pushed.iter().map(|result| &result["s"]).collect();
         assert_eq!(pushed, ["ok", "ok", "ok"]);
-        assert_eq!(
-            created,
-            json!({"applied": true, "diagnosticsClean": true, "id": "small-task", "introducedDiagnostics": [], "seq": 3})
-        );
+
+        let small_created =
+            json!({"applied": true, "diagnosticsClean": true, "id": "small-task", "introducedDiagnostics": [], "seq": 3});
+        assert_eq!(created, answered(2, small_created));
         assert_eq!(
             linked,
-            json!({
-                "addedEdges": [{"from": "big-task", "to": "small-task"}],
-                "applied": true,
-                "diagnosticsClean": true,
-                "dryRun": false,
-                "introducedDiagnostics": [],
-                "removedEdges": [],
-                "seq": 4,
-                "treeId": "t_0000000000000001",
-                "unchangedEdges": 0,
-            })
+            answered(
+                3,
+                json!({
+                    "addedEdges": [{"from": "big-task", "to": "small-task"}],
+                    "applied": true,
+                    "diagnosticsClean": true,
+                    "dryRun": false,
+                    "introducedDiagnostics": [],
+                    "removedEdges": [],
+                    "seq": 4,
+                    "treeId": "t_0000000000000001",
+                    "unchangedEdges": 0,
+                })
+            )
         );
         assert_eq!(
             linked_again,
-            json!(
+            refused(
+                4,
                 "roadmap_change_edges: expectedSeq conflict: requested 3, current seq is 4. Nothing changed; read \
                  get_nodes or get_tree and retry with the current seq."
             )
         );
+
         let last_created =
             json!({"applied": true, "diagnosticsClean": true, "id": "last-task", "introducedDiagnostics": [], "seq": 5});
-        assert_eq!([created_last, resent_last], [last_created.clone(), last_created]);
+        assert_eq!(
+            [created_last, resent_last],
+            [answered(5, last_created.clone()), answered(6, last_created)]
+        );
+
         assert_eq!(
             deleted,
-            json!({
+            answered(7, json!({
                 "applied": true,
                 "diagnosticsClean": true,
                 "ids": ["last-task"],
                 "introducedDiagnostics": [],
                 "pruned": {"edges": 1, "progress": 0},
                 "seq": 6,
-            })
+            }))
         );
         assert_eq!(
             renamed,
-            json!({
+            answered(8, json!({
                 "applied": true,
                 "changedNodeIds": ["small-task"],
                 "diagnosticsClean": true,
@@ -392,11 +421,12 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
                 "seq": 7,
                 "treeId": "t_0000000000000001",
                 "unchangedNodeIds": [],
-            })
+            }))
         );
+
         assert_eq!(
             imported,
-            json!({
+            answered(9, json!({
                 "diagnosticsClean": true,
                 "edges": 1,
                 "graphApplied": true,
@@ -414,11 +444,12 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
                 "progressApplied": true,
                 "seq": 8,
                 "tombstoned": {"edges": 0, "nodes": 0},
-            })
+            }))
         );
+
         assert_eq!(
             read,
-            json!({
+            answered(10, json!({
                 "count": 3,
                 "edges": [{"from": "big-task", "to": "small-task"}, {"from": "small-task", "to": "new-task"}],
                 "seq": 8,
@@ -457,7 +488,7 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
                     "title": "Big roadmap",
                     "url": "https://windmill.works/#/app/t_0000000000000001",
                 },
-            })
+            }))
         );
 
         served.stop().await.unwrap();
@@ -545,37 +576,45 @@ async fn an_import_under_the_description_cap_lands_and_one_past_it_is_refused_by
                 .unwrap();
             let status = answered.status().as_u16();
             let answer: Value = answered.json().await.unwrap();
-            let text = answer["result"]["content"][0]["text"].as_str().unwrap();
-            let shown = serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()));
-            (status, shown)
+            (status, answer)
         };
 
         let landed = import(2, &"x".repeat(15_000)).await;
         let past_the_cap = import(3, &"é".repeat(16_000)).await;
 
         assert_eq!(pushed, ["ok", "ok", "ok"]);
+
+        let imported = json!({
+            "diagnosticsClean": true,
+            "edges": 0,
+            "graphApplied": true,
+            "imported": true,
+            "introducedDiagnostics": [],
+            "keptEdgeCount": 0,
+            "keptEdges": [],
+            "kindCollisions": [],
+            "kinds": 0,
+            "newKinds": 0,
+            "newNodes": 200,
+            "nodeCollisions": [],
+            "nodes": 200,
+            "prerequisiteMode": "merge",
+            "progressApplied": true,
+            "seq": 3,
+            "tombstoned": {"edges": 0, "nodes": 0},
+        });
         assert_eq!(
             landed,
             (
                 200,
                 json!({
-                    "diagnosticsClean": true,
-                    "edges": 0,
-                    "graphApplied": true,
-                    "imported": true,
-                    "introducedDiagnostics": [],
-                    "keptEdgeCount": 0,
-                    "keptEdges": [],
-                    "kindCollisions": [],
-                    "kinds": 0,
-                    "newKinds": 0,
-                    "newNodes": 200,
-                    "nodeCollisions": [],
-                    "nodes": 200,
-                    "prerequisiteMode": "merge",
-                    "progressApplied": true,
-                    "seq": 3,
-                    "tombstoned": {"edges": 0, "nodes": 0},
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "result": {
+                        "content": [{"type": "text", "text": imported.to_string()}],
+                        "structuredContent": imported,
+                        "isError": false,
+                    },
                 })
             )
         );
@@ -583,10 +622,18 @@ async fn an_import_under_the_description_cap_lands_and_one_past_it_is_refused_by
             past_the_cap,
             (
                 200,
-                json!(
-                    "roadmap_import_subgraph: nodes carries 6400000 bytes of description text, 108544 over the \
-                     6291456-byte cap one call may carry — split the import"
-                )
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "result": {
+                        "content": [{
+                            "type": "text",
+                            "text": "roadmap_import_subgraph: nodes carries 6400000 bytes of description text, 108544 \
+                                     over the 6291456-byte cap one call may carry — split the import",
+                        }],
+                        "isError": true,
+                    },
+                })
             )
         );
     })
