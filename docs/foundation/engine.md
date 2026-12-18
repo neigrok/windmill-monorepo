@@ -1271,9 +1271,10 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    guards, and an `inverse` has no replay rule (§6.4). Otherwise each guard (D-19) must
    hold, else `stale` with detail `{t, id, field, current}`. A guard also holds when the stored
    register already carries the stamp this intent writes to it (a replay, for example after
-   re-identify). A replay is answered at step 8 as a first call runs, reading what a run may: the scopes its
-   call's discovery declares, such as the tree of a step it revives, under that step's locks, and a tree the
-   intent names beside its head. So a replay is never refused for a guard its first call passed, a target
+   re-identify). A replay is answered at step 8 as a first call runs, reading what a run may: the targets
+   step 8 settles its call's declaration into, such as the tree of a step it revives, under their locks, and
+   a tree the intent names beside its head. A tree declared only where it stands is among them only where its
+   caller reads it. So a replay is never refused for a guard its first call passed, a target
    refuses it as it refuses a first call, and a call that is no replay meets its guards first.
 8. **Effect discovery and command.** Union the scopes declared by the incoming deltas' rules and command
    discovery, a replay's as a first call's, with those an `inverse`'s evidence names (§6.4). One read that waits for nothing finds the
@@ -1513,7 +1514,7 @@ MCP tools, REST writes and server-internal commands call
   locks held; a scope it reads beside its head that moves under it makes the admission again (§6.1 step 8).
 - It resolves its own replays (Appendix A), comparing the raw arguments, or their digest, stored with
   its receipt: it finds one in the intent's own scope alone before the guards are checked (§6.1 step 7),
-  and answers it as a first call runs, under the locks of every scope its discovery declares (step 8).
+  and answers it as a first call runs, under the locks of the targets its declaration settles into (step 8).
 - A command not in the registry is refused `invalid`.
 - A command MAY replace a text head: its internal text write is `{text, replace: true,
   archiveNonempty: boolean, archive: metadata}`. This is a handler output, never an intent's wire

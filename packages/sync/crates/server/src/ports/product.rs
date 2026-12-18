@@ -213,8 +213,8 @@ pub trait Discovery<T>: Locked<T> {
 #[doc = include_str!("discovery_bounds.md")]
 pub struct DiscoveryBounds;
 
-// A replay rule is handed the intent's own scope alone: one that asks step 7 for a `Locked`, a tree or a declared
-// scope does not compile.
+// A replay rule is handed the intent's own scope alone: one that asks step 7 for a `Locked`, a tree, a declared scope
+// or id states does not compile.
 #[cfg(doctest)]
 #[doc = include_str!("own_scope_bounds.md")]
 pub struct OwnScopeBounds;

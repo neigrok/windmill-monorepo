@@ -207,8 +207,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     or in every overlay he keeps of a tree of his own (`find_own_rows`, one statement), and his trees' heads
     (`find_own_trees`). A check, a replay found or answered, a run and an undo are bound by `OwnScope` or `Locked`: an
     impl of one that asks for a `Discovery` does not compile, as five `compile_fail` doctests beside the trait pin
-    (`discovery_bounds.md`), and a replay rule that asks step 7 for a `Locked`, a tree or a declared scope does not
-    either (`own_scope_bounds.md`).
+    (`discovery_bounds.md`), and a replay rule that asks step 7 for a `Locked`, a tree, a declared scope or id
+    states does not either, as four pin (`own_scope_bounds.md`).
     `storage()` reaches no engine row: a product written for a store's product storage finds no repository there,
     and one that bounds its storage by the store's `WriteTransaction` compiles alone but binds into no engine, as four
     `compile_fail` doctests beside `Projection` pin with a compiling twin (`product_storage_bounds.md`). Product

@@ -871,12 +871,12 @@ pub trait Projection<T>: Send + Sync {
     overlay outlives its tree; every overlay in one statement. A tree type's rows are no discovery's: asking
     for them is a technical contract failure (§6.6).
   - `find_own_trees(trees)` answers the heads, alive or dead, of those of the trees he owns; another's tree,
-    or an absent one, answers none, so discovery learns nothing of another's. The product declares those
-    that stand.
-  - A tree `find_own_trees` cannot answer, another's that an inverse's input may name, is declared only where
-    it stands (`Declared::with_standing_trees`), as roadmap's Undo and Redo of a subtree declare the trees their
-    input names. Step 8's `Declarations` hold each declared scope with its `Reach`: a target, or a tree only where
-    it stands. Such a tree is read with the targets, before any of step 8's locks, and where it is absent its
+    or an absent one, answers none, so discovery learns nothing of another's.
+  - A tree a product declares only while it stands is declared by one rule: one of the caller's own where the
+    head `find_own_trees` answers is alive, as `probe.sprout` declares its step's tree, and one it cannot answer,
+    another's that an inverse's input may name, through `Declared::with_standing_trees`, as roadmap's Undo and
+    Redo of a subtree declare the trees their input names. Step 8's `Declarations` hold each declared scope
+    with its `Reach`: a target, or a tree only where it stands. Such a tree is read with the targets, before any of step 8's locks, and where it is absent its
     governing id is locked and it is read again. Only a tree its caller reads is a target: it is judged as one
     on that unlocked read, so another's open tree is `forbidden` there, then locked and judged again with the
     others. One he does not read is no target: its scope is never locked, nothing is refused for it and no
@@ -921,13 +921,15 @@ pub trait Projection<T>: Send + Sync {
   is an exhaustive match, and no port meets a command of the other's.
   - **A replay is found before the guards and answered under the locks.** Step 7 asks `find_replay`, handed an
     `OwnScope`: the intent's own scope, which 3.5 locked, and the product's storage. It finds the product's
-    `Replay`, what its rule found there, judged once. It has no `readable` and no `declared`, so it names no
-    other scope's rows: it decides and never refuses, as the reference's `isReplay` answers yes or no. It has
-    `storage()` because a replay is found by its receipt, which the product keeps in its own tables (engine.md
-    §6.4: the arguments, or their digest, "stored with its receipt"); those tables carry no scope key, so what a rule reads there is
-    held to the own scope by the product, not by the type. A rule that asks step 7 for a `Locked`, a tree or a
-    declared scope does not compile, as three `compile_fail` doctests beside `OwnScope` pin with a compiling
-    twin (`own_scope_bounds.md`). A replay skips the intent's guards and nothing else. Its call's
+    `Replay`, what its rule found there, judged once. It has no `readable`, no `declared` and no
+    `find_id_states`, so it reads no scope but its own and locks no global id: it decides and never refuses, as
+    the reference's `isReplay` answers yes or no. It has `storage()` because a replay is found by its receipt,
+    which the product keeps in its own tables (engine.md §6.4: the arguments, or their digest, "stored with its
+    receipt"). The library names no product table: `storage()` hands the product its own type, whose reads take
+    whatever key the product names, a plain `ScopeKey` and no `ReadScope`, so the product holds those reads to
+    the own scope, not the type. A rule that asks step 7 for a `Locked`, a tree, a declared scope or id states
+    does not compile, as four `compile_fail` doctests beside `OwnScope` pin with a compiling twin
+    (`own_scope_bounds.md`). A replay skips the intent's guards and nothing else. Its call's
     `declare` is asked at step 8 as a first call's is, so the scopes its answer reads are cleared and locked in
     the one pass, and `replay` answers with the `Replay` under those locks, handed a `Locked` as `run` is, since
     a replay may read and write beyond its own scope: `roadmap.createSubtree` revives a dead step in its tree

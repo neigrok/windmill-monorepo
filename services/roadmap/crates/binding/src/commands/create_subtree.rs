@@ -96,12 +96,12 @@ impl CreateSubtree {
 
         let rows = HeldRows::new().with_stored(scope.key(), trees.clone());
         let held = rows.stored(&self.codec)?;
-        let Some(owned) = planting.owned(held.trees()) else {
+        let Some(owned_tree) = planting.owned(held.trees()) else {
             return Ok(None);
         };
 
-        let owned = RecordId::named(&owned.text());
-        let Some(owned) = trees.into_iter().find(|row| row.id() == &owned) else {
+        let owned_id = RecordId::named(&owned_tree.text());
+        let Some(owned) = trees.into_iter().find(|row| row.id() == &owned_id) else {
             unreachable!("the owned subtree is one of the trees the scope holds");
         };
         Ok(Some(owned))
@@ -138,11 +138,7 @@ impl CreateSubtree {
         let planting = self.planting(call.args())?;
         let owner = call.intent().caller();
 
-        let own = locked.own_scope();
-        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
-        let trees = locked.find_rows(&own, tree_type).await?;
-        let rows = HeldRows::new().with_stored(own.key(), trees.clone());
-        let rows = self.find_holder(&planting, rows, locked).await?;
+        let rows = self.find_holder(&planting, HeldRows::new(), locked).await?;
 
         let step = RecordId::named(planting.step().as_str());
         let overlay = locked.declared(&self.codec.overlay_scope(owner, planting.tree()))?;
