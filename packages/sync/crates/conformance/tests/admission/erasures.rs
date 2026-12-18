@@ -23,7 +23,7 @@ use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::actions::push::{Push, PushLimits};
 use sync_server::actions::sweep::Sweep;
 use sync_server::envelope::Received;
-use sync_server::errors::{StoreFault, TransientCause};
+use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::Origin;
@@ -37,6 +37,7 @@ use crate::ProbeEngine;
 use crate::calls::lock_waiters;
 use crate::cycles::{described, four_owners_state, ok, settle, state};
 use crate::database::with_database;
+use crate::pushes::told_answer;
 use crate::watched::{Cut, Watch};
 
 type PgProbeEngine = ProbeEngine<
@@ -112,18 +113,29 @@ impl Process {
         engine.store().maintain().await.unwrap().commit(batch).await.unwrap();
     }
 
+    // The platform's erasure of the account, called again while a lock held past its timeout makes it transient.
     fn erases(&self, owner: &str) -> JoinHandle<String> {
         let engine = Arc::clone(&self.engine);
         let owner = AccountId::new(owner).unwrap();
         tokio::spawn(async move {
-            match engine.engine().erase_account(&owner).await {
+            let mut erased = engine.engine().erase_account(&owner).await;
+            for _ in 0..10 {
+                let Err(StoreFault::Transient(_)) = erased else {
+                    break;
+                };
+                erased = engine.engine().erase_account(&owner).await;
+            }
+
+            match erased {
                 Ok(_) => "erased".to_string(),
                 Err(fault) => format!("failed: {fault}"),
             }
         })
     }
 
-    // A push of the account's, signed in on a session of its own, as `<status> <first result or error>`.
+    // A push of the account's, signed in on a session of its own, sent again a second later, as a phone sends it,
+    // while a lock held past its timeout answers it to come back. Its last answer as `<status> <code>` of its one
+    // result, the seq of an `ok` left out as it says only whether the account's call came first, or else told whole.
     fn pushes(&self, account: &str, body: String) -> JoinHandle<String> {
         let engine = Arc::clone(&self.engine);
         let account = AccountId::new(account).unwrap();
@@ -140,17 +152,24 @@ impl Process {
             let version = engine.binding().registry().version().to_string();
             let received = Received::new(Some(&version), &headers, body.as_bytes());
             let push = Push::new(engine, &credentials, &session_replicas, PushLimits::new());
-            let answer = push.run(&received, server_now).await.unwrap();
 
-            let status = answer.status().get();
+            let waited_out = ["503 unavailable", "200 lastN 0: ; retry 1 in 1000"];
+            let mut answer = push.run(&received, server_now).await.unwrap();
+            for _ in 0..10 {
+                if !waited_out.contains(&told_answer(&answer).as_str()) {
+                    break;
+                }
+                sleep(Duration::from_secs(1)).await;
+                answer = push.run(&received, server_now).await.unwrap();
+            }
+
             let body = Json::parse(answer.body().as_str().as_bytes()).unwrap();
-            let Some(results) = body.get("results") else {
-                return format!("{status} {}", body.get("error").unwrap().as_str().unwrap());
+            let results = body.get("results").and_then(Json::as_array).unwrap_or_default();
+            let [result] = results else {
+                return told_answer(&answer);
             };
-            let first = &results.as_array().unwrap()[0];
-            let answer = first.get("result").unwrap_or(first);
-            let code = answer.get("code").and_then(Json::as_str).unwrap_or("ok");
-            format!("{status} {code}")
+            let code = result.get("code").and_then(Json::as_str).unwrap_or("ok");
+            format!("{} {code}", answer.status().get())
         })
     }
 
@@ -187,7 +206,8 @@ impl Process {
     }
 
     // The account's call under a request that scores a day twice, one admit each, then its answer resumed: each
-    // answer's status and code, as the seq it ends at says only whether the account's push came first.
+    // answer's status and code, as the seq it ends at says only whether the account's push came first, and a call
+    // stopped by a lock held past its timeout as `transient lock timeout`, whoever held it.
     fn calls(&self, owner: &str, round: u64) -> JoinHandle<[String; 2]> {
         let engine = Arc::clone(&self.engine);
         let owner = AccountId::new(owner).unwrap();
@@ -211,15 +231,18 @@ impl Process {
                             None => status.to_string(),
                         }
                     }
+                    Err(CallError::Transient(StoreFault::Transient(
+                        TransientCause::LockTimeout(_),
+                    ))) => "transient lock timeout".to_string(),
                     Err(error) => error.to_string(),
                 };
                 answers.push(answer);
             }
-            [answers[0].clone(), answers[1].clone()]
+            answers.try_into().unwrap()
         })
     }
 
-    // The account's pull of its tree from its start: the page's kind.
+    // The account's pull of its tree from its start: its one page's kind, or the whole answer that holds none.
     fn pulls(&self, owner: &str, round: u64) -> JoinHandle<String> {
         let engine = Arc::clone(&self.engine);
         let owner = AccountId::new(owner).unwrap();
@@ -238,8 +261,11 @@ impl Process {
             let pull = Pull::new(engine.store(), &credentials, engine, PullLimits::new());
             let answer = pull.run(&received, server_now).await.unwrap();
 
-            let answer = Json::parse(answer.body().as_str().as_bytes()).unwrap();
-            let page = &answer.get("pages").unwrap().as_array().unwrap()[0];
+            let body = Json::parse(answer.body().as_str().as_bytes()).unwrap();
+            let pages = body.get("pages").and_then(Json::as_array).unwrap_or_default();
+            let [page] = pages else {
+                return format!("{} {}", answer.status().get(), answer.body().as_str());
+            };
             page.get("kind").unwrap().as_str().unwrap().to_string()
         })
     }
@@ -254,6 +280,97 @@ impl Process {
             }
             "swept".to_string()
         })
+    }
+}
+
+// The race's two processes over one database: one erases the account, and the other erases it too and does
+// everything else.
+struct Race {
+    eraser: Process,
+    others: Process,
+    pool: PgPool,
+}
+
+impl Race {
+    async fn new(options: &PgConnectOptions, pool: PgPool) -> Self {
+        let eraser = Process::new(options).await;
+        let others = Process::beside(options).await;
+        Self {
+            eraser,
+            others,
+            pool,
+        }
+    }
+
+    // Both erasures at once, each answered.
+    async fn erasures(&self, owner: &str) -> [String; 2] {
+        let erased = self.eraser.erases(owner);
+        let again = self.others.erases(owner);
+        [erased.await.unwrap(), again.await.unwrap()]
+    }
+
+    // Every other act of the round, one after another: push, call, resumption, pull, mark, claim and sweep.
+    async fn acts(&self, owner: &str, round: u64) -> [String; 7] {
+        let pushed = self.others.pushes_first(owner, round).await.unwrap();
+        let [called, resumed] = self.others.calls(owner, round).await.unwrap();
+        let pulled = self.others.pulls(owner, round).await.unwrap();
+        let marked = self.others.marks(round).await.unwrap();
+        let claimed = self.others.claims(round).await.unwrap();
+        let swept = self.others.sweeps().await.unwrap();
+        [pushed, called, resumed, pulled, marked, claimed, swept]
+    }
+
+    // The erasures and every other act all at once, the erasures first in even rounds and the rest first in odd ones,
+    // after a pause that doubles from 1 ms to 256 ms and again: the erasures' answers, then the acts'.
+    async fn raced(&self, owner: &str, round: u64) -> [String; 9] {
+        let pause = Duration::from_millis(1 << (round % 9));
+        let erasing = async {
+            if !round.is_multiple_of(2) {
+                sleep(pause).await;
+            }
+            (self.eraser.erases(owner), self.others.erases(owner))
+        };
+        let racing = async {
+            if round.is_multiple_of(2) {
+                sleep(pause).await;
+            }
+            (
+                self.others.pushes_first(owner, round),
+                self.others.calls(owner, round),
+                self.others.pulls(owner, round),
+                self.others.marks(round),
+                self.others.claims(round),
+                self.others.sweeps(),
+            )
+        };
+        let ((erased, again), (pushed, called, pulled, marked, claimed, swept)) =
+            tokio::join!(erasing, racing);
+
+        let [called, resumed] = called.await.unwrap();
+        [
+            erased.await.unwrap(),
+            again.await.unwrap(),
+            pushed.await.unwrap(),
+            called,
+            resumed,
+            pulled.await.unwrap(),
+            marked.await.unwrap(),
+            claimed.await.unwrap(),
+            swept.await.unwrap(),
+        ]
+    }
+
+    // Nothing names the account but its mark, and no overlay of its tree is left.
+    async fn assert_left_nothing(&self, owner: &str, round: u64) {
+        let overlays = format!("select count(*) from sync.scopes where tree = 'b_{round:08x}'");
+        let overlays: i64 =
+            sqlx::query_scalar(AssertSqlSafe(overlays)).fetch_one(&self.pool).await.unwrap();
+        assert_eq!(
+            naming(&self.pool, owner).await,
+            ["sync.erased_accounts"],
+            "round {round}"
+        );
+        assert_eq!(overlays, 0, "round {round}");
     }
 }
 
@@ -280,94 +397,99 @@ pub(crate) async fn naming(pool: &PgPool, text: &str) -> Vec<String> {
     naming
 }
 
-// Two erasures in two processes against each thing the account, or another by it, does in one of them, all at
-// once: the erasures first in even rounds and the rest first in odd ones, after a pause that doubles from 1 ms
-// to 256 ms and again, so the race meets each act however fast the store answers. Whatever ran, nothing names the account after but its mark, no overlay of its tree is left, and each
-// ends in one of two states, as it came before the erasure's act or after it: a push is admitted or refused
-// `401`, a call and its resumption answer or are refused `internal`, Jane's mark is admitted or finds no tree,
-// and the card's id is taken or free. A pull reads the tree alive, dead between the two acts, or gone.
+// Two erasures in two processes against each thing the account, or another by it, does in one of them. First the
+// two ends of every act, each whatever the load: the acts alone and answered, then the erasures; the erasures, then
+// the acts. A push is admitted or refused `401`, a call and its resumption answer or are refused `internal`, a pull
+// reads the tree alive or not found, Jane's mark is admitted or finds no tree, and the card's id is taken or free.
+// Then 48 rounds of them all at once, each answer one the law allows. Whatever ran, nothing names the account after
+// but its mark, and no overlay of its tree is left.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_erasure_against_everything_the_account_or_another_does_by_it_leaves_nothing_of_it() {
     with_database("erasure_races", async |options, pool| {
-        let eraser = Process::new(&options).await;
-        let others = Process::beside(&options).await;
+        let race = Race::new(&options, pool).await;
 
-        let mut ends: [BTreeSet<String>; 8] = Default::default();
-        let mut pulls = BTreeSet::new();
-        for round in 1..=48_u64 {
-            let owner = format!("Owner {round}");
-            eraser.seed(&owner, round).await;
-            let pause = Duration::from_millis(1 << (round % 9));
-
-            let erasing = async {
-                if round % 2 == 1 {
-                    sleep(pause).await;
-                }
-                (eraser.erases(&owner), others.erases(&owner))
-            };
-            let racing = async {
-                if round % 2 == 0 {
-                    sleep(pause).await;
-                }
-                (
-                    others.pushes_first(&owner, round),
-                    others.calls(&owner, round),
-                    others.pulls(&owner, round),
-                    others.marks(round),
-                    others.claims(round),
-                    others.sweeps(),
-                )
-            };
-            let ((erased, again), (pushed, called, pulled, marked, claimed, swept)) =
-                tokio::join!(erasing, racing);
-            let [called, resumed] = called.await.unwrap();
-            let answers = [
-                erased.await.unwrap(),
-                again.await.unwrap(),
-                pushed.await.unwrap(),
-                called,
-                resumed,
-                marked.await.unwrap(),
-                claimed.await.unwrap(),
-                swept.await.unwrap(),
-            ];
-            for (end, answer) in ends.iter_mut().zip(answers) {
-                end.insert(answer);
-            }
-            pulls.insert(pulled.await.unwrap());
-
-            let overlays = format!("select count(*) from sync.scopes where tree = 'b_{round:08x}'");
-            let overlays: i64 =
-                sqlx::query_scalar(AssertSqlSafe(overlays)).fetch_one(&pool).await.unwrap();
-            assert_eq!(
-                naming(&pool, &owner).await,
-                ["sync.erased_accounts"],
-                "round {round}"
-            );
-            assert_eq!(overlays, 0, "round {round}");
-        }
-
-        let ends: Vec<Vec<String>> = ends.map(|end| end.into_iter().collect()).into();
+        race.eraser.seed("Owner 1", 1).await;
+        let acts = race.acts("Owner 1", 1).await;
+        let erasures = race.erasures("Owner 1").await;
+        race.assert_left_nothing("Owner 1", 1).await;
         assert_eq!(
-            ends,
+            [erasures.as_slice(), acts.as_slice()].concat(),
             [
-                vec!["erased"],
-                vec!["erased"],
-                vec!["200 ok", "401 unauthenticated"],
-                vec!["ok", "refused internal"],
-                vec!["ok", "refused internal"],
-                vec!["200 not-found", "200 ok"],
-                vec!["200 id-taken", "200 ok"],
-                vec!["swept"],
+                "erased",
+                "erased",
+                "200 ok",
+                "ok",
+                "ok",
+                "rows",
+                "200 ok",
+                "200 id-taken",
+                "swept"
             ]
         );
-        let read = BTreeSet::from([
-            "gone".to_string(),
-            "not-found".to_string(),
-            "rows".to_string(),
-        ]);
-        assert!(pulls.is_subset(&read), "{pulls:?}");
+
+        race.eraser.seed("Owner 2", 2).await;
+        let erasures = race.erasures("Owner 2").await;
+        let acts = race.acts("Owner 2", 2).await;
+        race.assert_left_nothing("Owner 2", 2).await;
+        assert_eq!(
+            [erasures.as_slice(), acts.as_slice()].concat(),
+            [
+                "erased",
+                "erased",
+                "401 unauthenticated",
+                "refused internal",
+                "refused internal",
+                "not-found",
+                "200 not-found",
+                "200 ok",
+                "swept"
+            ]
+        );
+
+        // Each act's answers at once with the erasures: its two ends, and what else the law allows. A push held past
+        // the lock timeout is told to come back and is sent again, and a transient erasure is made again, as the
+        // platform does, so neither is among them.
+        let lawful: [(&str, Vec<&str>); 9] = [
+            ("erasure", vec!["erased"]),
+            ("erasure again", vec!["erased"]),
+            ("push", vec!["200 ok", "401 unauthenticated"]),
+            // A call: its owner gate or its account's key held past the lock timeout is transient, and made again.
+            (
+                "call",
+                vec!["ok", "refused internal", "transient lock timeout"],
+            ),
+            // Its resumption: transient alike; and after a call stopped past its first admit, its request is running
+            // under a lease the test's fixed clock never ends.
+            (
+                "resumption",
+                vec![
+                    "ok",
+                    "refused internal",
+                    "refused request-running",
+                    "transient lock timeout",
+                ],
+            ),
+            // A pull: the tree alive, dead to its owner between the erasure's second act and its third, or purged.
+            ("pull", vec!["rows", "gone", "not-found"]),
+            ("mark", vec!["200 ok", "200 not-found"]),
+            ("claim", vec!["200 id-taken", "200 ok"]),
+            ("sweep", vec!["swept"]),
+        ];
+        let mut unlawful = Vec::new();
+        for round in 3..=50_u64 {
+            let owner = format!("Owner {round}");
+            race.eraser.seed(&owner, round).await;
+            let answers = race.raced(&owner, round).await;
+            race.assert_left_nothing(&owner, round).await;
+
+            for ((act, allowed), answer) in lawful.iter().zip(answers) {
+                if !allowed.contains(&answer.as_str()) {
+                    unlawful.push(format!("round {round}, {act}: {answer}"));
+                }
+            }
+        }
+        assert_eq!(unlawful, Vec::<String>::new());
     })
     .await;
 }

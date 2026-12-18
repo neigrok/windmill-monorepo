@@ -87,6 +87,20 @@ impl Server {
         })
     }
 
+    // `admits`, made again while it waited past the lock timeout for an id another claim held, as its caller makes it
+    // again: the law answers that wait transient and records nothing.
+    async fn claims(&self, account: &str, intent: &str) -> String {
+        let waited_out = r#"Server(Transient(Transient(LockTimeout(AdapterReport { adapter: "postgres", detail: "55P03 canceling statement due to lock timeout" }))))"#;
+        let mut answer = self.admits(account, intent).await.unwrap();
+        for _ in 0..10 {
+            if answer != waited_out {
+                break;
+            }
+            answer = self.admits(account, intent).await.unwrap();
+        }
+        answer
+    }
+
     // The advisory locks an intent holds whole at its commit besides its account's, on a server with no other work.
     async fn locks_at_commit(&self, account: &str, intent: &str, pool: &PgPool) -> i64 {
         let valve = Arc::new(tokio::sync::Mutex::new(()));
@@ -460,6 +474,9 @@ async fn an_intent_locks_the_ids_it_claims_and_none_its_scope_holds() {
     .await;
 }
 
+// Eight accounts on two servers each claim four of the same six ids, creating or deleting them, in either order, forty
+// times. Each id goes to one, no claim deadlocks, and one that waited past the lock timeout behind the claims ahead of
+// it is transient by law and made again.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn many_scopes_claiming_the_same_few_ids_at_once_leave_each_to_one_and_never_deadlock() {
@@ -498,10 +515,11 @@ async fn many_scopes_claiming_the_same_few_ids_at_once_leave_each_to_one_and_nev
                 });
                 let laps: Vec<String> = laps.collect();
                 let intent = format!(r#"{{"scope": "self/probe", "d": [{}]}}"#, laps.join(", "));
-                servers[worker % 2].admits(name, &intent)
+                let server = &servers[worker % 2];
+                async move { server.claims(name, &intent).await }
             });
-            let claims: Vec<JoinHandle<String>> = claims.collect();
-            answers.extend(join_all(claims).await.into_iter().map(Result::unwrap));
+            let claims: Vec<_> = claims.collect();
+            answers.extend(join_all(claims).await);
         }
 
         let expected = ["id-taken", "ok"].map(str::to_string);
