@@ -117,9 +117,9 @@ inline void registerVectors(const std::string& file, const std::filesystem::path
 
 // A second binary's reading of part of the corpus over another backend: the vectors of the named files (a
 // key ending in '/' names every file of that directory without a key of its own), each skipped while
-// `skipReason` answers one. Coverage stays the domain binary's registerCorpus; a named file the corpus lacks
-// still fails.
-inline void registerFiles(const std::filesystem::path& directory, const std::map<std::string, std::variant<Runner, Transcript>>& files,
+// `skipReason` answers one, and one skipped case for a file named pending. Coverage stays the domain binary's
+// registerCorpus; a named file the corpus lacks still fails.
+inline void registerFiles(const std::filesystem::path& directory, const std::map<std::string, std::variant<Runner, Transcript, Pending>>& files,
                           const std::function<const char*()>& skipReason) {
   if (!std::filesystem::is_directory(directory)) {
     registerFailure("sync_corpus", "corpus missing at " + directory.string());
@@ -137,8 +137,14 @@ inline void registerFiles(const std::filesystem::path& directory, const std::map
     }
     if (matched.empty()) registerFailure("sync_corpus/" + claimed, "is claimed, but the corpus has no such file");
     for (const std::string& file : matched) {
-      if (const Transcript* transcript = std::get_if<Transcript>(&run)) registerTranscript(file, directory / file, *transcript, skipReason);
-      else registerVectors(file, directory / file, std::get<Runner>(run), skipReason);
+      if (const Pending* pending = std::get_if<Pending>(&run)) {
+        const std::string reason = "pending: " + pending->reason;
+        ::testing::Register{"sync_corpus/" + file, [reason] { SKIP(reason); }};
+      } else if (const Transcript* transcript = std::get_if<Transcript>(&run)) {
+        registerTranscript(file, directory / file, *transcript, skipReason);
+      } else {
+        registerVectors(file, directory / file, std::get<Runner>(run), skipReason);
+      }
     }
   }
 }

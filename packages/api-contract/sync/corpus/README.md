@@ -48,6 +48,11 @@ for the `gym/` files, `../journal.registry.json` for the `journal/` files and `.
 | server | `identity/table.json`, `admit/`, `text/`, `envelope/`, `push/serve.json`, `push/response-bound.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json`, `gym/admit.json`, `journal/admit.json`, `journal/revisions.json`, `roadmap/admit.json` |
 | client | `hlc/offset.json`, `hlc/jump.json`, `fracindex/`, `view/`, `commit/`, `hold/`, `refusal/`, `write/`, `refs/`, `lineage/`, `pull/pages.json`, `push/conform.json`, `machine/intent.json`, `machine/replica.json`, `journal/client.json`, `journal/content-clock.json`, `journal/claim-edit.json`, `roadmap/client.json`, `undo/` |
 
+A runner claims every file of its role, and runs each one it claims but those it names pending with a reason. A
+server-internal admission rule added after 2026-12-17 is claimed by the Rust library and the JS reference; the C++
+server and the apps' model servers, the server's test doubles for client tests, keep its file pending with a reason,
+as they keep `admit/replays.json`.
+
 ## The probe product
 
 `probe` is a test-only product. Its registry is `../probe.registry.json`; every server and client runner

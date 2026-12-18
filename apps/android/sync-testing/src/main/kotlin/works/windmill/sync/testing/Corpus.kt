@@ -31,16 +31,22 @@ class Corpus(val root: File) {
             Vector(path, name, it.member("input"), it.member("expect"))
         }
     }
-    fun unclaimed(handlers: Map<String, Handler>, paths: List<String>): List<String> = paths.filter { it !in handlers }
-    fun requireCoverage(handlers: Map<String, Handler>, paths: List<String>) {
-        val missing = unclaimed(handlers, paths)
+    // `pending` names a file this runner claims and does not run yet, with the reason: claimed, never run.
+    fun unclaimed(handlers: Map<String, Handler>, paths: List<String>, pending: Map<String, String> = emptyMap()): List<String> =
+        paths.filter { it !in handlers && it !in pending }
+    fun requireCoverage(handlers: Map<String, Handler>, paths: List<String>, pending: Map<String, String> = emptyMap()) {
+        val missing = unclaimed(handlers, paths, pending)
         check(missing.isEmpty()) { "unclaimed corpus files (${missing.size}): ${missing.joinToString()}" }
+        val stale = pending.keys.filter { it !in paths }
+        check(stale.isEmpty()) { "pending, but the corpus has no such file: ${stale.joinToString()}" }
+        val twice = pending.keys.filter { it in handlers }
+        check(twice.isEmpty()) { "pending and run at once: ${twice.joinToString()}" }
     }
-    fun run(handlers: Map<String, Handler>, paths: List<String>): Int {
-        requireCoverage(handlers, paths)
+    fun run(handlers: Map<String, Handler>, paths: List<String>, pending: Map<String, String> = emptyMap()): Int {
+        requireCoverage(handlers, paths, pending)
         var count = 0
         val failures = mutableListOf<String>()
-        for (path in paths) for (vector in vectors(path)) {
+        for (path in paths.filter { it !in pending }) for (vector in vectors(path)) {
             count++
             try { assertVector(vector, handlers.getValue(path)) }
             catch (failure: AssertionError) { failures.add(failure.message ?: "$path assertion") }

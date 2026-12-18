@@ -38,7 +38,14 @@ struct CorpusTests {
   }
 
   @Test func everyCorpusFileHasAHandler() throws {
-    #expect(try Corpus.files().filter { Handlers.table[$0.path] == nil }.map(\.path) == [])
+    #expect(try Corpus.files().filter { Handlers.table[$0.path] == nil && ServerHandlers.pending[$0.path] == nil }.map(\.path) == [])
+  }
+
+  // A pending file is claimed and not run: it is a corpus file, and no handler runs it.
+  @Test func everyPendingFileIsACorpusFileNoHandlerRuns() throws {
+    let paths = try Corpus.paths()
+    #expect(ServerHandlers.pending.keys.filter { !paths.contains($0) } == [])
+    #expect(ServerHandlers.pending.keys.filter { Handlers.table[$0] != nil } == [])
   }
 
   // The transcript runner is no easier than the transcript: a line or an ending the engines do not meet is reported,
