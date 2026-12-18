@@ -38,8 +38,17 @@ Object.assign(undone.state.scopes[`tree:${subtree}`], { state: 'dead', deadAt: 2
 const replayed = based('createSubtree on a step that owns a subtree answers that subtree');
 replayed.intent.guard = [{ t: 'tree', id: 't_0000000000000001', field: 'folder', stamp: '1:0:r_aaaaaaaaaaaa' }];
 
+// The intent that kills the root also moves thread0004, about a roadmap that stays, onto the root; it holds a message.
+const moved = based("a root's death kills the conversations about it and about every subtree under it, with their messages, write fates and proposals, and its proposals in a conversation about all roadmaps");
+moved.intent.d.push({ t: 'coachThread', id: 'thread0004', born: '2600:0:r_aaaaaaaaaaaa', f: { treeId: ['t_0000000000000001', '5000:0:r_aaaaaaaaaaaa'] } });
+moved.state.rows['acct:A/roadmap'].push({
+  t: 'coachMessage', id: 'message0004', life: ['alive', '2650:0:r_aaaaaaaaaaaa'], born: '2650:0:r_aaaaaaaaaaaa', seq: 1, rc: 100, ru: 100,
+  f: { at: [2650, '2650:0:r_aaaaaaaaaaaa'], role: ['person', '2650:0:r_aaaaaaaaaaaa'], text: ['Reading plan', '2650:0:r_aaaaaaaaaaaa'], threadId: ['thread0004', '2650:0:r_aaaaaaaaaaaa'] },
+});
+
 const cases = [
   { name: 'undoCreateSubtree of a subtree dead since its creation', input: undone },
   { name: 'createSubtree on a step that owns a subtree, past a guard that no longer holds', input: replayed },
+  { name: 'a thread the dying root\'s intent moves onto it ends with its messages', input: moved },
 ];
 process.stdout.write(JSON.stringify(cases.map((variant) => ({ ...variant, expect: expected(variant.input) }))));

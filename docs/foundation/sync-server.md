@@ -2197,7 +2197,11 @@ stress test pins that it loses no update and never shows a torn commit.
 at; for a push, what it sends once and for each intent; and for each file the stores serve, its total.
 The harness counts statements at the connection, through a relay between the store and the server. A
 statement is a query the store sends, simple or prepared: the first use's preparing and a connection's
-return to the pool are trips and not statements, so a count does not depend on what ran before it.
+return to the pool are trips and not statements, so a count does not depend on what ran before it. The
+relay counts rows too: one for each DataRow the server answers, counted before the relay forwards it. That
+includes the rows of a statement that later fails, and those the relay swallows once it falls silent. A
+product's tests pin by them that a read does not grow with what else a scope holds (roadmap-service.md
+§6.2).
 Latency budgets are the design's targets, held on the reference machine, an Apple M-series Mac like the one they
 were read on:
 - decision stages on the memory store, per intent of 16 deltas: p99 ≤ 100 µs;

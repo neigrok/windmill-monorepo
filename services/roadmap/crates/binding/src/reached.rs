@@ -10,7 +10,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{Discovery, Locked};
 use sync_server::ports::store::{ScopeHead, ScopeState};
 
-use crate::codec::{RecordCodec, RoadmapType};
+use crate::codec::{RecordCodec, RoadmapLink, RoadmapType};
 use crate::held::HeldRows;
 
 // The scopes roadmap's consequences reach: declared from discovery's reads, read again under the locks.
@@ -86,7 +86,7 @@ impl ReachedScopes {
         Ok(overlays.into_iter().chain(trees).collect())
     }
 
-    // The declared overlays' pointers and the steps their alive pointers to a lost roadmap sit on, under the locks.
+    // The declared overlays' alive pointers to a lost roadmap and the steps they sit on, under the locks.
     pub async fn find_opener_rows<T, L: Locked<T>>(
         &self,
         locked: &mut L,
@@ -95,8 +95,13 @@ impl ReachedScopes {
         lost: &BTreeSet<TreeId>,
         rows: HeldRows,
     ) -> Result<HeldRows, RuleError> {
-        let pointer_type = self.codec.type_decl(RoadmapType::Pointer).id();
+        if lost.is_empty() {
+            return Ok(rows);
+        }
+
+        let opens = self.codec.ref_field(RoadmapLink::PointerOpens);
         let node_type = self.codec.type_decl(RoadmapType::Node).id();
+        let lost_ids = self.codec.tree_record_ids(lost);
 
         let mut rows = rows;
         let mut opened = Vec::new();
@@ -109,7 +114,7 @@ impl ReachedScopes {
             }
 
             let overlay = locked.declared(&overlay)?;
-            let pointers = locked.find_rows(&overlay, pointer_type).await?;
+            let pointers = locked.find_by_ref(&overlay, opens, &lost_ids).await?;
             rows = rows.with_stored(overlay.key(), pointers);
             opened.push(locked.declared(&scope)?);
         }

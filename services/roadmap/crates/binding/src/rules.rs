@@ -11,13 +11,14 @@ use domain::records::{Parent, Touched, Tree};
 use domain::rules::consequences::{Consequences, Joined, Seat, Written};
 use domain::rules::reach::Reach;
 use domain::rules::roadmap_death::RoadmapDeath;
-use sync_core::id::{RecordId, RecordKey, ScopePlace};
+use sync_core::id::{RecordId, ScopePlace};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     Change, Declared, Discovery, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
 };
 
 use crate::codec::{RecordCodec, RoadmapType};
+use crate::conversations::EndedConversations;
 use crate::errors::{CodecError, WireRefusals};
 use crate::held::HeldRows;
 use crate::reached::ReachedScopes;
@@ -26,6 +27,7 @@ use crate::reached::ReachedScopes;
 pub struct RoadmapRules {
     codec: Arc<RecordCodec>,
     reached: Arc<ReachedScopes>,
+    conversations: EndedConversations,
     refusals: Arc<WireRefusals>,
 }
 
@@ -33,11 +35,13 @@ impl RoadmapRules {
     pub fn new(
         codec: Arc<RecordCodec>,
         reached: Arc<ReachedScopes>,
+        conversations: EndedConversations,
         refusals: Arc<WireRefusals>,
     ) -> Self {
         Self {
             codec,
             reached,
+            conversations,
             refusals,
         }
     }
@@ -176,6 +180,46 @@ impl RoadmapRules {
         Ok(self.codec.encode(&changes, &self.codec.account_scope(owner), rows.stamps()))
     }
 
+    // What the account check reads: his trees where a death or a subtree's refusal needs them, the rest by ref.
+    pub async fn find_account_rows<T, L: Locked<T>>(
+        &self,
+        intent: &IntentView<'_>,
+        joined: &[Change],
+        rows: HeldRows,
+        locked: &mut L,
+    ) -> Result<HeldRows, RuleError> {
+        let mut joined_trees = Vec::new();
+        for change in joined {
+            let after = change.after();
+            let roadmap_type = self.codec.roadmap_type(after.record().type_decl());
+            if roadmap_type == RoadmapType::Tree {
+                let address = self.codec.address(change.scope(), roadmap_type, after.id());
+                joined_trees.push(self.codec.tree(&address, after.record())?);
+            }
+        }
+
+        let account_writes = self.account_writes(intent)?;
+        let dying = RoadmapDeath::dying(&account_writes, &joined_trees);
+        let written = account_writes.trees();
+        let writes_subtree = joined_trees
+            .iter()
+            .any(|tree| tree.parent().is_some() && written.get(&tree.id()).is_some());
+        if dying.is_empty() && !writes_subtree {
+            return self.conversations.find_rows(locked, joined, &BTreeSet::new(), rows).await;
+        }
+
+        let own = locked.own_scope();
+        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let trees = locked.find_rows(&own, tree_type).await?;
+        let rows = rows.with_stored(own.key(), trees);
+        let branches = rows.stored(&self.codec)?.branches();
+
+        let owner = intent.caller();
+        let lost = RoadmapDeath::new(&branches, Vec::new()).lost(&dying);
+        let rows = self.reached.find_opener_rows(locked, owner, &branches, &lost, rows).await?;
+        self.conversations.find_rows(locked, joined, &lost, rows).await
+    }
+
     // Each scope's meta, and the step each of these trees hangs from where its holder is among them.
     pub async fn find_reached<T, L: Locked<T>>(
         &self,
@@ -263,10 +307,6 @@ impl<T: Send> Rules<T> for RoadmapRules {
         let account = self.codec.account_scope(owner);
         let joined_type =
             |change: &Change| self.codec.roadmap_type(change.after().record().type_decl());
-        let died = |change: &&Change| {
-            let before = change.before().is_some_and(|row| row.record().is_alive());
-            before && !change.after().record().is_alive()
-        };
 
         let mut rows = HeldRows::new();
         let changed_trees = joined.iter().map(Change::scope).filter(|scope| match scope.place() {
@@ -283,53 +323,7 @@ impl<T: Send> Rules<T> for RoadmapRules {
 
         let seat = match intent.scope().place() {
             ScopePlace::Product { .. } => {
-                let own = locked.own_scope();
-                let trees_change =
-                    joined.iter().any(|change| joined_type(change) == RoadmapType::Tree);
-                let threads_end = joined
-                    .iter()
-                    .filter(died)
-                    .any(|change| joined_type(change) == RoadmapType::CoachThread);
-                if trees_change || threads_end {
-                    rows = rows.with_stored(&account, locked.find_alive_rows(&own).await?);
-                }
-
-                let message = self.codec.type_decl(RoadmapType::CoachMessage).id();
-                let ended_messages: Vec<_> = joined
-                    .iter()
-                    .filter(died)
-                    .filter(|change| joined_type(change) == RoadmapType::CoachMessage)
-                    .map(|change| {
-                        let key = RecordKey::new(message, change.after().id().clone());
-                        (locked.own_scope(), key)
-                    })
-                    .collect();
-                if !ended_messages.is_empty() {
-                    let write_fate = self.codec.type_decl(RoadmapType::CoachWriteFate).id();
-                    let fates = locked.find_children(&ended_messages, write_fate).await?;
-                    rows = rows.with_stored(&account, fates.into_values().collect());
-                }
-
-                let mut joined_trees = Vec::new();
-                for change in
-                    joined.iter().filter(|change| joined_type(change) == RoadmapType::Tree)
-                {
-                    let after = change.after();
-                    let address = self.codec.address(change.scope(), RoadmapType::Tree, after.id());
-                    joined_trees.push(self.codec.tree(&address, after.record())?);
-                }
-                let dying = RoadmapDeath::dying(&self.account_writes(intent)?, &joined_trees);
-                if !dying.is_empty() {
-                    let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
-                    let trees = locked.find_rows(&own, tree_type).await?;
-                    let stored = HeldRows::new().with_stored(&account, trees);
-                    let branches = stored.stored(&self.codec)?.branches();
-                    let lost = RoadmapDeath::new(&branches, Vec::new()).lost(&dying);
-
-                    let openers =
-                        self.reached.find_opener_rows(locked, owner, &branches, &lost, rows);
-                    rows = openers.await?;
-                }
+                rows = self.find_account_rows(intent, joined, rows, locked).await?;
                 Seat::Account
             }
             ScopePlace::Tree(tree) => {
@@ -392,7 +386,7 @@ impl<T: Send> Rules<T> for RoadmapRules {
 mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::delta::Delta;
-    use sync_core::id::{AccountId, ReplicaId, ScopeKey};
+    use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey};
     use sync_core::jcs::Canonical;
     use sync_core::json::Json;
     use sync_core::row::Row;
@@ -408,8 +402,9 @@ mod tests {
     fn rules(binding: &RoadmapBinding) -> RoadmapRules {
         let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
         let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
+        let conversations = EndedConversations::new(Arc::clone(&codec));
         let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
-        RoadmapRules::new(codec, reached, refusals)
+        RoadmapRules::new(codec, reached, conversations, refusals)
     }
 
     fn row(binding: &RoadmapBinding, row: &str) -> Row {

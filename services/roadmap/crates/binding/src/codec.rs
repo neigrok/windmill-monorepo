@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use domain::changes::{Change, Changes};
@@ -184,6 +184,120 @@ impl RoadmapType {
     }
 }
 
+// How the store finds the records a link names: by a ref through its index, or as children under their parent.
+#[derive(Clone, Copy, Debug)]
+pub enum LinkRead {
+    ByRef,
+    Children,
+}
+
+// The links roadmap reads records by, each one the store finds rows through, so no read walks a scope.
+#[derive(Clone, Copy, Debug)]
+pub enum RoadmapLink {
+    PointerOpens,
+    ThreadTree,
+    ProposalTree,
+    ProposalThread,
+    MessageThread,
+    WriteFateMessage,
+}
+
+impl RoadmapLink {
+    pub const ALL: [RoadmapLink; 6] = [
+        RoadmapLink::PointerOpens,
+        RoadmapLink::ThreadTree,
+        RoadmapLink::ProposalTree,
+        RoadmapLink::ProposalThread,
+        RoadmapLink::MessageThread,
+        RoadmapLink::WriteFateMessage,
+    ];
+
+    pub fn roadmap_type(self) -> RoadmapType {
+        match self {
+            RoadmapLink::PointerOpens => RoadmapType::Pointer,
+            RoadmapLink::ThreadTree => RoadmapType::CoachThread,
+            RoadmapLink::ProposalTree | RoadmapLink::ProposalThread => RoadmapType::CoachProposal,
+            RoadmapLink::MessageThread => RoadmapType::CoachMessage,
+            RoadmapLink::WriteFateMessage => RoadmapType::CoachWriteFate,
+        }
+    }
+
+    pub fn field(self) -> &'static str {
+        match self {
+            RoadmapLink::PointerOpens => "opens",
+            RoadmapLink::ThreadTree | RoadmapLink::ProposalTree => "treeId",
+            RoadmapLink::ProposalThread | RoadmapLink::MessageThread => "threadId",
+            RoadmapLink::WriteFateMessage => "messageId",
+        }
+    }
+
+    pub fn target(self) -> RoadmapType {
+        match self {
+            RoadmapLink::PointerOpens | RoadmapLink::ThreadTree | RoadmapLink::ProposalTree => {
+                RoadmapType::Tree
+            }
+            RoadmapLink::ProposalThread | RoadmapLink::MessageThread => RoadmapType::CoachThread,
+            RoadmapLink::WriteFateMessage => RoadmapType::CoachMessage,
+        }
+    }
+
+    pub fn read(self) -> LinkRead {
+        match self {
+            RoadmapLink::PointerOpens
+            | RoadmapLink::ThreadTree
+            | RoadmapLink::ProposalTree
+            | RoadmapLink::ProposalThread => LinkRead::ByRef,
+            RoadmapLink::MessageThread | RoadmapLink::WriteFateMessage => LinkRead::Children,
+        }
+    }
+
+    // The store finds records by a ref off its type's parent and children only under it, each by its target's id.
+    pub fn check(self, field: &FieldDecl, target: Option<RoadmapType>) -> Result<(), BindError> {
+        let type_name = self.roadmap_type().name();
+        match (self.read(), field.parent()) {
+            (LinkRead::ByRef, true) => {
+                return Err(BindError::RefParent {
+                    type_name,
+                    field: self.field(),
+                });
+            }
+            (LinkRead::Children, false) => {
+                return Err(BindError::NotParent {
+                    type_name,
+                    field: self.field(),
+                });
+            }
+            (LinkRead::ByRef, false) | (LinkRead::Children, true) => {}
+        }
+
+        let Some(target) = target else {
+            return Err(BindError::RefUndeclared {
+                type_name,
+                field: self.field(),
+            });
+        };
+
+        if !field.kind().holds_ids() {
+            return Err(BindError::RefKind {
+                type_name,
+                field: self.field(),
+                kind: field.kind().name(),
+            });
+        }
+
+        if target != self.target() {
+            return Err(BindError::RefTarget {
+                type_name,
+                field: self.field(),
+                expected: self.target().name(),
+                named: target.name(),
+            });
+        }
+
+        Ok(())
+    }
+}
+
 // What a record holds or a delta writes, read alike: a stored row's record, a replica's delta or the server's.
 pub trait Registers {
     fn value(&self, field: &FieldDecl) -> Option<&Json>;
@@ -352,11 +466,19 @@ impl RecordCodec {
         let Ok(product) = ProductName::new("roadmap") else {
             unreachable!("roadmap is a product name");
         };
-        Ok(Self {
+        let codec = Self {
             types,
             by_id,
             product,
-        })
+        };
+
+        for link in RoadmapLink::ALL {
+            let field = codec.field(link.roadmap_type(), link.field());
+            let target = field.target().map(|target| codec.roadmap_type_id(target));
+            link.check(field, target)?;
+        }
+
+        Ok(codec)
     }
 
     pub fn type_decl(&self, roadmap_type: RoadmapType) -> &Arc<TypeDecl> {
@@ -371,6 +493,21 @@ impl RecordCodec {
             unreachable!("every field the codec names was resolved when it was built");
         };
         field
+    }
+
+    // A field roadmap reads its type's records by, which the store finds through its index.
+    pub fn ref_field(&self, link: RoadmapLink) -> &FieldDecl {
+        self.field(link.roadmap_type(), link.field())
+    }
+
+    // The type of the children found under a parent of its target type.
+    pub fn child_type(&self, link: RoadmapLink) -> TypeId {
+        self.type_decl(link.roadmap_type()).id()
+    }
+
+    // The record ids refs to these trees hold.
+    pub fn tree_record_ids(&self, trees: &BTreeSet<TreeId>) -> Vec<RecordId> {
+        trees.iter().map(|tree| RecordId::named(&tree.text())).collect()
     }
 
     pub fn roadmap_type(&self, type_decl: &TypeDecl) -> RoadmapType {
@@ -2404,6 +2541,61 @@ mod tests {
             refused(&with_field),
             Some(
                 r#"the registry's "stepNote" declares a field "mood", which roadmap does not decode"#
+                    .to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn the_codec_refuses_a_registry_whose_links_it_reads_records_by_are_not_what_it_reads_them_as()
+    {
+        let registry = String::from_utf8(RoadmapBinding::REGISTRY.to_vec()).unwrap();
+        let refused = |registry: &str| {
+            let registry = Registry::load(&Json::parse(registry.as_bytes()).unwrap()).unwrap();
+            RecordCodec::new(&registry).err().map(|error| error.to_string())
+        };
+
+        let opens = r#""opens": { "kind": "lww", "writer": "client", "ref": "tree" }"#;
+        let unref =
+            r#""opens": { "kind": "lww", "writer": "client", "domain": { "type": "string" } }"#;
+        let opens_by_no_ref = registry.replacen(opens, unref, 1);
+
+        let proposal_thread =
+            r#""threadId": { "kind": "const", "writer": "client", "ref": "coachThread" }"#;
+        let parent = r#""threadId": { "kind": "const", "writer": "client", "ref": "coachThread", "parent": true }"#;
+        let proposals_under_threads = registry.replacen(proposal_thread, parent, 1);
+
+        let messages_beside_threads = registry.replacen(parent, proposal_thread, 1);
+
+        let naming_messages =
+            r#""threadId": { "kind": "const", "writer": "client", "ref": "coachMessage" }"#;
+        let proposals_by_messages = registry.replacen(proposal_thread, naming_messages, 1);
+
+        assert_eq!(
+            refused(&opens_by_no_ref),
+            Some(
+                r#"the registry's "pointer" field "opens" declares no ref, and roadmap reads records by it as one"#
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            refused(&proposals_under_threads),
+            Some(
+                r#"the registry's "coachProposal" field "threadId" is its type's parent, which the store finds children by, and roadmap reads records by it as a ref"#
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            refused(&messages_beside_threads),
+            Some(
+                r#"the registry's "coachMessage" field "threadId" is not its type's parent, and roadmap reads its records as children under it"#
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            refused(&proposals_by_messages),
+            Some(
+                r#"the registry's "coachProposal" field "threadId" names "coachMessage", and roadmap reads it as naming "coachThread""#
                     .to_owned()
             )
         );
