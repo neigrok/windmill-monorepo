@@ -55,10 +55,13 @@ AuthService::Completion AuthService::completeLink(const std::string& linkSecret,
                                          link ? link->expiresAt : 0, now);
   if (verdict != LinkVerdict::valid) return {verdict, std::nullopt, ""};
 
+  const Met met = unlessFinal(repo_.findUserByEmail(link->email), now);
+  if (met.erasing) return {verdict, std::nullopt, "", true};
+
   // Spend it atomically before minting anything: losing the race is an already-used link.
   if (!repo_.consumeLink(digest, now)) return {LinkVerdict::alreadyUsed, std::nullopt, ""};
 
-  return {verdict, mintSessionFor(link->email, nameFromEmail(link->email), ctx, now), link->forkSource};
+  return {verdict, mintSessionFor(met.user, link->email, nameFromEmail(link->email), ctx, now), link->forkSource};
 }
 
 AuthService::CodeCompletion AuthService::completeCode(const std::string& rawEmail,
@@ -84,11 +87,14 @@ AuthService::CodeCompletion AuthService::completeCode(const std::string& rawEmai
   }
   if (verdict != CodeVerdict::valid) return {verdict, std::nullopt, ""};
 
+  const Met met = unlessFinal(repo_.findUserByEmail(*email), now);
+  if (met.erasing && appleTicket) return {verdict, std::nullopt, "", AppleTicketOutcome::accountErasing};
+  if (met.erasing) return {verdict, std::nullopt, "", AppleTicketOutcome::completed, false, true};
+
   // Either credential burns the one row.
   if (appleTicket) {
-    const auto target = unlessFinal(repo_.findUserByEmail(*email), now);
     const auto session = tokens_.mint();
-    const auto result = repo_.redeemAppleTicket(ticketDigest, now, target ? std::optional<UserId>{target->id} : std::nullopt,
+    const auto result = repo_.redeemAppleTicket(ticketDigest, now, met.user ? std::optional<UserId>{met.user->id} : std::nullopt,
                                                "", session.digest, sessionExpiry(now), ctx.userAgent, stored->linkDigest);
     if (result.outcome == AppleTicketOutcome::codeRefused)
       return {CodeVerdict::noLiveCode, std::nullopt, ""};
@@ -97,43 +103,47 @@ AuthService::CodeCompletion AuthService::completeCode(const std::string& rawEmai
     return {verdict, SignedIn{*result.user, session.secret}, stored->forkSource, result.outcome, true};
   }
   if (!repo_.consumeLink(stored->linkDigest, now)) return {CodeVerdict::noLiveCode, std::nullopt, ""};
-  return {verdict, mintSessionFor(*email, nameFromEmail(*email), ctx, now), stored->forkSource};
+  return {verdict, mintSessionFor(met.user, *email, nameFromEmail(*email), ctx, now), stored->forkSource};
 }
 
-std::optional<AuthService::ProviderSignIn> AuthService::completeProvider(const ProviderIdentity& identity,
-                                                                        const SessionContext& ctx) {
+AuthService::ProviderCompletion AuthService::completeProvider(const ProviderIdentity& identity,
+                                                             const SessionContext& ctx) {
   const AddressTrust trust = trustOf(identity);
   const bool subjectOnlyApple = identity.provider == Provider::apple && identity.email.value.empty();
-  if (identity.subject.empty() || (trust == AddressTrust::unusable && !subjectOnlyApple)) return std::nullopt;
+  if (identity.subject.empty() || (trust == AddressTrust::unusable && !subjectOnlyApple)) return {};
 
   const UnixMs now = clock_.nowMs();
   const bool privateEmail = trust == AddressTrust::appOnly;
 
   // The subject is the identity, not the address: a bound door opens the account it was bound to.
   if (const std::optional<UserId> bound = repo_.findIdentity(identity.provider, identity.subject)) {
-    if (const std::optional<User> user = standing(repo_.findUserById(*bound), now)) {
+    const Met met = unlessFinal(repo_.findUserById(*bound), now);
+    if (met.erasing) return {std::nullopt, true};
+    if (const std::optional<User> user = standing(met.user, now)) {
       LOG_INFO << "auth: provider sign-in by bound door provider=" << toString(identity.provider)
                << " user=" << user->id.str();
-      return ProviderSignIn{mintSession(*user, ctx, now), false,
-                            subjectOnlyApple ? isPrivateRelay(user->email) : privateEmail};
+      return {ProviderSignIn{mintSession(*user, ctx, now), false,
+                             subjectOnlyApple ? isPrivateRelay(user->email) : privateEmail}};
     }
   }
 
-  if (trust == AddressTrust::unusable) return std::nullopt;
+  if (trust == AddressTrust::unusable) return {};
 
   // No door bound: the verified address finds an account as a magic link would, and the door is
   // bound here. A provider's name is unvetted text and only seeds a NEW account, through the gate
   // the settings rename uses.
-  const bool created = !repo_.findUserByEmail(identity.email).has_value();
+  const Met met = unlessFinal(repo_.findUserByEmail(identity.email), now);
+  if (met.erasing) return {std::nullopt, true};
+  const bool created = !met.user.has_value();
   const std::optional<std::string> offered = parseName(identity.name);
   const SignedIn signedIn =
-      mintSessionFor(identity.email, offered ? *offered : nameFromEmail(identity.email), ctx, now);
+      mintSessionFor(met.user, identity.email, offered ? *offered : nameFromEmail(identity.email), ctx, now);
   repo_.bindIdentity(identity.provider, identity.subject, signedIn.user.id, identity.email.value);
   // Never log the subject.
   LOG_INFO << "auth: provider sign-in bound a door provider=" << toString(identity.provider)
            << " user=" << signedIn.user.id.str() << " created=" << (created ? "yes" : "no")
            << " relay=" << (privateEmail ? "yes" : "no");
-  return ProviderSignIn{signedIn, created, privateEmail};
+  return {ProviderSignIn{signedIn, created, privateEmail}};
 }
 
 AuthService::AppleStart AuthService::beginApple(const ProviderIdentity& identity, const SessionContext& ctx) {
@@ -142,10 +152,13 @@ AuthService::AppleStart AuthService::beginApple(const ProviderIdentity& identity
   const AddressTrust trust = trustOf(identity);
   if (trust == AddressTrust::unusable && !subjectOnly) return {};
   const UnixMs now = clock_.nowMs();
-  auto account = repo_.findIdentity(Provider::apple, identity.subject);
-  auto user = account ? unlessFinal(repo_.findUserById(*account), now) : std::nullopt;
-  if (!user && trust != AddressTrust::unusable) user = unlessFinal(repo_.findUserByEmail(identity.email), now);
-  if (user) {
+  const std::optional<UserId> account = repo_.findIdentity(Provider::apple, identity.subject);
+  Met met = account ? unlessFinal(repo_.findUserById(*account), now) : Met{};
+  if (!met.user && !met.erasing && trust != AddressTrust::unusable)
+    met = unlessFinal(repo_.findUserByEmail(identity.email), now);
+  if (met.erasing) return {.erasing = true};
+
+  if (const std::optional<User>& user = met.user) {
     const auto session = tokens_.mint();
     const auto signedIn = repo_.signInApple(identity, user->id, session.digest, sessionExpiry(now), ctx.userAgent, now);
     if (!signedIn) return {};
@@ -167,7 +180,9 @@ AuthService::AppleCreation AuthService::createApple(const std::string& ticket, c
   const std::string digest = tokens_.digestOf(ticket);
   const auto stored = repo_.findAppleTicket(digest, now);
   if (!stored) return {AppleTicketOutcome::expired, std::nullopt};
-  unlessFinal(repo_.findUserByEmail(stored->identity.email), now);  // frees the address for the account made here
+  // Frees the address for the account made here.
+  if (unlessFinal(repo_.findUserByEmail(stored->identity.email), now).erasing)
+    return {AppleTicketOutcome::accountErasing, std::nullopt};
   const auto session = tokens_.mint();
   const auto result = repo_.redeemAppleTicket(digest, now, std::nullopt,
       stored->identity.name.empty() ? nameFromEmail(stored->identity.email) : stored->identity.name,
@@ -229,46 +244,51 @@ AuthService::LinkResult AuthService::linkAccount(const UserId& caller, const std
   const std::optional<User> target = repo_.findUserByEmail(link->email);
   const bool linkingToSelf = target && target->id == caller;
 
-  // The caller's row must hold nothing. Checked before the link is spent, since it is a permanent
-  // refusal.
+  // The caller's row must hold nothing. Asked before the link is spent, since it is a permanent refusal; the fold asks
+  // again under its locks, so data written since refuses it as well.
   if (!linkingToSelf && footprint_.anyData(caller)) return {LinkOutcome::notEmpty, std::nullopt};
+  const Met met = unlessFinal(target, now);
+  if (met.erasing) return {LinkOutcome::erasing, std::nullopt};
 
   if (!repo_.consumeLink(digest, now)) return {LinkOutcome::badLink, std::nullopt};
   if (linkingToSelf) return {LinkOutcome::sameAccount, std::nullopt};
 
-  const std::optional<User> standingTarget = standing(target, now);
+  const std::optional<User> standingTarget = standing(met.user, now);
   const User surviving = standingTarget ? *standingTarget : repo_.createUser(link->email, nameFromEmail(link->email));
-  repo_.moveIdentities(caller, surviving.id);
-  revocations_.revoked(repo_.revokeAllSessions(caller));  // the caller's own current one too, told before anything can throw
-  revocations_.revoked(repo_.deleteUser(caller));          // empty by proof; a session minted since goes with the row
+  const std::optional<std::vector<std::string>> revoked = repo_.foldAccount(caller, surviving.id);
+  if (!revoked) return {LinkOutcome::notEmpty, std::nullopt};
+  revocations_.revoked(*revoked);
   LOG_INFO << "auth: empty account folded into another folded=" << caller.str()
            << " surviving=" << surviving.id.str();
   return {LinkOutcome::linked, mintSession(surviving, ctx, now)};
 }
 
-AuthService::SignedIn AuthService::mintSessionFor(const Email& email, const std::string& name,
-                                                  const SessionContext& ctx, UnixMs now) {
-  if (const std::optional<User> existing = standing(repo_.findUserByEmail(email), now))
-    return mintSession(*existing, ctx, now);
+AuthService::SignedIn AuthService::mintSessionFor(const std::optional<User>& met, const Email& email,
+                                                  const std::string& name, const SessionContext& ctx, UnixMs now) {
+  if (const std::optional<User> existing = standing(met, now)) return mintSession(*existing, ctx, now);
   return mintSession(repo_.createUser(email, name), ctx, now);
 }
 
-std::optional<User> AuthService::standing(std::optional<User> found, UnixMs now) {
-  found = unlessFinal(std::move(found), now);
-  if (!found || !found->deletedAt) return found;
+std::optional<User> AuthService::standing(std::optional<User> met, UnixMs now) {
+  if (!met || !met->deletedAt) return met;
   // Refused only when the sweep erased it between the read and here.
-  if (!repo_.reviveUser(found->id, now)) return std::nullopt;
-  found->deletedAt = std::nullopt;
-  found->closesAt = std::nullopt;
-  return found;
+  if (!repo_.reviveUser(met->id, now)) return std::nullopt;
+  met->deletedAt = std::nullopt;
+  met->closesAt = std::nullopt;
+  return met;
 }
 
-std::optional<User> AuthService::unlessFinal(std::optional<User> found, UnixMs now) {
-  if (!found || !closeIsFinal(*found, now)) return found;
-  if (erase(found->id, now, "server-origin") == AuthRepository::AccountEnd::owed)
-    throw std::runtime_error("a closed account's erasure is owed to the roadmap service; its address stays held until the "
-                             "service erased it");
-  return std::nullopt;
+AuthService::Met AuthService::unlessFinal(std::optional<User> found, UnixMs now) {
+  if (!found || !closeIsFinal(*found, now)) return {std::move(found)};
+
+  switch (erase(found->id, now, "server-origin")) {
+    case AuthRepository::AccountEnd::owed:
+      return {std::nullopt, true};
+    case AuthRepository::AccountEnd::erased:
+    case AuthRepository::AccountEnd::notFinal:
+      return {};
+  }
+  return {};
 }
 
 AuthRepository::AccountEnd AuthService::erase(const UserId& userId, UnixMs now, const std::string& door) {

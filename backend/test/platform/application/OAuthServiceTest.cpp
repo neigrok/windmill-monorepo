@@ -343,7 +343,7 @@ TEST(oauth_refuses_token_and_grant_when_account_generation_is_no_longer_live) {
   CHECK_EQ(denied.error, OAuthService::GrantError::invalidGrant);
   CHECK_FALSE(denied.tokens.has_value());
   CHECK(repo.access.empty());
-  CHECK(repo.refresh.empty());
+  CHECK(repo.refreshes.empty());
   CHECK(repo.grants.empty());
   repo.rejectToken = false;
   repo.rejectCode = false;
@@ -355,5 +355,5 @@ TEST(oauth_refuses_token_and_grant_when_account_generation_is_no_longer_live) {
   const auto refusedRefresh = service.refresh(fresh.tokens->refreshToken, client->clientId);
   CHECK_EQ(refusedRefresh.error, OAuthService::GrantError::invalidGrant);
   CHECK_FALSE(refusedRefresh.tokens.has_value());
-  CHECK(repo.access.empty());
+  CHECK_EQ(repo.access.size(), std::size_t{1});
 }

@@ -20,6 +20,14 @@ std::optional<CallKind> kindFrom(std::string_view name) {
   return std::nullopt;
 }
 
+std::vector<CallKind> kindsOf(Lane lane) {
+  switch (lane) {
+    case Lane::prompt: return {CallKind::putAccount, CallKind::revokeCredential};
+    case Lane::erasures: return {CallKind::eraseAccount};
+  }
+  return {};
+}
+
 std::string DoorAnswer::word() const {
   if (status) return std::to_string(*status);
   return fault;

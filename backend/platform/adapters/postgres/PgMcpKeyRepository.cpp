@@ -6,10 +6,8 @@
 
 namespace wm {
 
-using roadmap_service::PgCredentialEnds;
-
-PgMcpKeyRepository::PgMcpKeyRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgCredentialEnds> ends)
-    : pool_(std::move(pool)), ends_(ends ? std::move(ends) : std::make_shared<PgCredentialEnds>(pool_, false)) {}
+PgMcpKeyRepository::PgMcpKeyRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<RoadmapOwing> owing)
+    : pool_(std::move(pool)), owing_(owing ? std::move(owing) : std::make_shared<OwingNothing>()) {}
 
 std::optional<std::string> PgMcpKeyRepository::insert(const std::string& tokenDigest, const UserId& user,
     const std::string& name, long long createdMs, const std::string& sessionDigest) {
@@ -58,7 +56,7 @@ bool PgMcpKeyRepository::revoke(const UserId& user, const std::string& id) {
       id, user.str());
   if (rows.empty()) return false;
 
-  ends_->end(txn, PgCredentialEnds::Kind::mcpKey, rows);
+  owing_->endCredentials(txn, RoadmapOwing::Credential::mcpKey, rows);
   txn.commit();
   return true;
 }
@@ -66,7 +64,7 @@ bool PgMcpKeyRepository::revoke(const UserId& user, const std::string& id) {
 std::size_t PgMcpKeyRepository::revokeAll(pqxx::work& txn, const UserId& user) {
   const pqxx::result rows = txn.exec_params(
       "SELECT id::text FROM mcp_keys WHERE user_id = $1::uuid AND revoked_ms IS NULL ORDER BY id FOR UPDATE", user.str());
-  ends_->end(txn, PgCredentialEnds::Kind::mcpKey, rows);
+  owing_->endCredentials(txn, RoadmapOwing::Credential::mcpKey, rows);
   return rows.size();
 }
 

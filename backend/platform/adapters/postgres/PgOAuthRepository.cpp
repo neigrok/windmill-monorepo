@@ -47,10 +47,8 @@ std::vector<std::string> parseArrayLiteral(const std::string& literal) {
 }
 }
 
-using roadmap_service::PgCredentialEnds;
-
-PgOAuthRepository::PgOAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgCredentialEnds> ends)
-    : pool_(std::move(pool)), ends_(ends ? std::move(ends) : std::make_shared<PgCredentialEnds>(pool_, false)) {}
+PgOAuthRepository::PgOAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<RoadmapOwing> owing)
+    : pool_(std::move(pool)), owing_(owing ? std::move(owing) : std::make_shared<OwingNothing>()) {}
 
 void PgOAuthRepository::registerClient(const OAuthClient& client) {
   PgLease conn{*pool_};
@@ -125,7 +123,7 @@ std::optional<StoredCode> PgOAuthRepository::takeCode(const std::string& codeDig
 }
 
 bool PgOAuthRepository::insertToken(const std::string& accessDigest, const std::string& refreshDigest,
-                                    const StoredToken& token, UnixMs refreshExpiresAt, std::optional<UnixMs> grantAt) {
+                                    const StoredToken& token, UnixMs refreshExpiresAt, UnixMs grantAt) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const auto account = txn.exec_params(
@@ -133,26 +131,28 @@ bool PgOAuthRepository::insertToken(const std::string& accessDigest, const std::
       token.user.str(), token.accountGeneration);
   if (account.empty()) return false;
 
-  // A refresh's pair is refused once its grant is revoked: the grant's row is held, so a revocation either comes first
-  // and is read here, or comes after and takes this pair with the grant's other tokens.
-  const auto revoked = txn.exec_params(
-      "SELECT 1 FROM oauth_grants WHERE user_id = $1::uuid AND client_id = $2 AND revoked_ms IS NOT NULL FOR UPDATE",
+  // The grant's row is held whatever it reads, as a revocation and a refresh hold it, so a revocation commits wholly
+  // before or after this. A consent revoked and not yet forgotten is given anew: the tokens it kept, refused since the
+  // revocation, go now.
+  const pqxx::result grant = txn.exec_params(
+      "SELECT revoked_ms IS NULL AS live FROM oauth_grants WHERE user_id = $1::uuid AND client_id = $2 FOR UPDATE",
       token.user.str(), token.clientId);
-  if (!grantAt && !revoked.empty()) return false;
+  if (!grant.empty() && !grant[0]["live"].as<bool>())
+    txn.exec_params("DELETE FROM oauth_tokens WHERE user_id = $1::uuid AND client_id = $2", token.user.str(), token.clientId);
 
   txn.exec_params(
       "INSERT INTO oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, scope, "
       "expires_ms, refresh_expires_ms, account_generation) VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9)",
       accessDigest, refreshDigest, token.clientId, token.user.str(), token.resource, token.scope,
       static_cast<long long>(token.expiresAt), static_cast<long long>(refreshExpiresAt), token.accountGeneration);
-  if (grantAt) txn.exec_params(
+  txn.exec_params(
       "INSERT INTO oauth_grants (user_id, client_id, granted_ms, last_used_ms, scope) "
       "VALUES ($1::uuid, $2, $3, $3, $4) ON CONFLICT (user_id, client_id) DO UPDATE SET "
       "id = CASE WHEN oauth_grants.revoked_ms IS NULL THEN oauth_grants.id ELSE gen_random_uuid() END, "
       "granted_ms = CASE WHEN oauth_grants.revoked_ms IS NULL THEN least(oauth_grants.granted_ms, excluded.granted_ms) "
       "ELSE excluded.granted_ms END, "
       "last_used_ms = excluded.last_used_ms, scope = excluded.scope, revoked_ms = NULL",
-      token.user.str(), token.clientId, *grantAt, token.scope);
+      token.user.str(), token.clientId, grantAt, token.scope);
   txn.commit();
   return true;
 }
@@ -176,11 +176,26 @@ std::optional<AccessToken> PgOAuthRepository::findAccessToken(const std::string&
                      row["grant_id"].is_null() ? std::nullopt : std::optional(row["grant_id"].as<std::string>())};
 }
 
-RefreshRotation PgOAuthRepository::rotateRefreshToken(const std::string& refreshDigest, UnixMs now) {
-  // The row is SPENT, not deleted: one UPDATE stamps rotated_ms and expires the access token that
-  // shared the row, leaving a tombstone that makes a second presentation recognisable as reuse.
+RefreshRotation PgOAuthRepository::refresh(const std::string& refreshDigest, const std::string& clientId,
+                                           const RefreshedPair& pair, UnixMs now) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
+
+  // The account's row, then the token's grant, held before the token is spent: the order a close and a revocation take
+  // them in. A token no consent row stands behind, issued before they were kept, has no grant to hold.
+  const pqxx::result presented =
+      txn.exec_params("SELECT user_id::text, client_id FROM oauth_tokens WHERE refresh_hash = $1", refreshDigest);
+  if (presented.empty()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
+  const std::string user = presented[0]["user_id"].as<std::string>();
+  const std::string client = presented[0]["client_id"].as<std::string>();
+  txn.exec_params("SELECT 1 FROM users WHERE id = $1::uuid FOR UPDATE", user);
+  const pqxx::result grant = txn.exec_params(
+      "SELECT revoked_ms IS NULL AS live FROM oauth_grants WHERE user_id = $1::uuid AND client_id = $2 FOR UPDATE", user,
+      client);
+  if (!grant.empty() && !grant[0]["live"].as<bool>()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
+
+  // The row is SPENT, not deleted: one UPDATE stamps rotated_ms and expires the access token that
+  // shared the row, leaving a tombstone that makes a second presentation recognisable as reuse.
   pqxx::result rotated = txn.exec_params(
       "UPDATE oauth_tokens SET rotated_ms = $2, expires_ms = 0 "
       "WHERE refresh_hash = $1 AND rotated_ms IS NULL AND refresh_expires_ms > $2 "
@@ -188,34 +203,44 @@ RefreshRotation PgOAuthRepository::rotateRefreshToken(const std::string& refresh
       "AND u.deleted_at IS NULL AND u.oauth_generation = oauth_tokens.account_generation) "
       "RETURNING client_id, user_id::text, resource, scope, account_generation",
       refreshDigest, static_cast<long long>(now));
-  if (!rotated.empty()) {
+  if (rotated.empty()) {
+    // Nothing to rotate: either this was never a refresh token here, or it was one and is spent —
+    // and only the second is a breach signal, which the tombstone is what tells the two apart.
+    pqxx::result spent = txn.exec_params(
+        "SELECT t.client_id, t.user_id::text, t.resource, t.scope, t.rotated_ms, t.account_generation "
+        "FROM oauth_tokens t JOIN users u ON u.id = t.user_id WHERE t.refresh_hash = $1 "
+        "AND t.rotated_ms IS NOT NULL AND u.deleted_at IS NULL AND u.oauth_generation = t.account_generation",
+        refreshDigest);
     txn.commit();
-    // Expiry is not among the columns: this row is freshly spent.
-    const auto& row = rotated[0];
-    return RefreshRotation{RefreshOutcome::rotated,
-                           StoredToken{row["client_id"].as<std::string>(),
-                                       UserId{row["user_id"].as<std::string>()},
-                                       row["resource"].as<std::string>(),
-                                       row["scope"].as<std::string>(), 0, row["account_generation"].as<std::uint64_t>()}};
+    if (spent.empty()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
+    const auto& row = spent[0];
+    // The stamp rides along: whether a second presentation is a thief or a retry is a question about
+    // HOW LONG AGO the first one landed, and only the caller holds the policy.
+    return RefreshRotation{RefreshOutcome::reused,
+                           StoredToken{row["client_id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
+                                       row["resource"].as<std::string>(), row["scope"].as<std::string>(), 0,
+                                       row["account_generation"].as<std::uint64_t>()},
+                           static_cast<UnixMs>(row["rotated_ms"].as<long long>())};
   }
-  // Nothing to rotate: either this was never a refresh token here, or it was one and is spent —
-  // and only the second is a breach signal, which the tombstone is what tells the two apart.
-  pqxx::result spent = txn.exec_params(
-      "SELECT t.client_id, t.user_id::text, t.resource, t.scope, t.rotated_ms, t.account_generation "
-      "FROM oauth_tokens t JOIN users u ON u.id = t.user_id WHERE t.refresh_hash = $1 "
-      "AND t.rotated_ms IS NOT NULL AND u.deleted_at IS NULL AND u.oauth_generation = t.account_generation",
-      refreshDigest);
+
+  const auto& row = rotated[0];
+  // Expiry is not among the columns: this row is freshly spent.
+  const StoredToken spent{row["client_id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
+                          row["resource"].as<std::string>(), row["scope"].as<std::string>(), 0,
+                          row["account_generation"].as<std::uint64_t>()};
+  if (spent.clientId != clientId) {
+    txn.commit();
+    return RefreshRotation{RefreshOutcome::foreignClient, spent, now};
+  }
+
+  txn.exec_params(
+      "INSERT INTO oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, scope, "
+      "expires_ms, refresh_expires_ms, account_generation) VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9)",
+      pair.accessDigest, pair.refreshDigest, spent.clientId, spent.user.str(), spent.resource, spent.scope,
+      static_cast<long long>(pair.accessExpiresAt), static_cast<long long>(pair.refreshExpiresAt),
+      spent.accountGeneration);
   txn.commit();
-  if (spent.empty()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
-  const auto& row = spent[0];
-  // The stamp rides along: whether a second presentation is a thief or a retry is a question about
-  // HOW LONG AGO the first one landed, and only the caller holds the policy.
-  return RefreshRotation{RefreshOutcome::reused,
-                         StoredToken{row["client_id"].as<std::string>(),
-                                     UserId{row["user_id"].as<std::string>()},
-                                     row["resource"].as<std::string>(),
-                                     row["scope"].as<std::string>(), 0, row["account_generation"].as<std::uint64_t>()},
-                         static_cast<UnixMs>(row["rotated_ms"].as<long long>())};
+  return RefreshRotation{RefreshOutcome::rotated, spent, now};
 }
 
 void PgOAuthRepository::touchGrantUsed(const UserId& user, const std::string& clientId, UnixMs now,
@@ -252,26 +277,34 @@ std::vector<GrantView> PgOAuthRepository::listGrants(const UserId& user) {
 void PgOAuthRepository::revokeGrant(const UserId& user, const std::string& clientId) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  txn.exec_params("DELETE FROM oauth_tokens WHERE user_id = $1::uuid AND client_id = $2",
-                  user.str(), clientId);
-  txn.exec_params("DELETE FROM oauth_codes WHERE user_id = $1::uuid AND client_id = $2",
-                  user.str(), clientId);
-
+  // The grant's row is held before anything of it goes, as a refresh holds it before it spends a token.
   const pqxx::result grants = txn.exec_params(
-      "SELECT id::text FROM oauth_grants WHERE user_id = $1::uuid AND client_id = $2 AND revoked_ms IS NULL FOR UPDATE",
+      "SELECT id::text, revoked_ms IS NULL AS live FROM oauth_grants WHERE user_id = $1::uuid AND client_id = $2 "
+      "FOR UPDATE",
       user.str(), clientId);
-  ends_->end(txn, PgCredentialEnds::Kind::oauthGrant, grants);
+  txn.exec_params("DELETE FROM oauth_codes WHERE user_id = $1::uuid AND client_id = $2", user.str(), clientId);
+
+  if (grants.empty()) {
+    // Tokens from before grants were kept have no grant to end with.
+    txn.exec_params("DELETE FROM oauth_tokens WHERE user_id = $1::uuid AND client_id = $2", user.str(), clientId);
+    txn.commit();
+    return;
+  }
+
+  if (grants[0]["live"].as<bool>()) owing_->endCredentials(txn, RoadmapOwing::Credential::oauthGrant, grants);
   txn.commit();
 }
 
 void PgOAuthRepository::revokeAllGrants(pqxx::work& txn, const UserId& user) {
-  txn.exec_params("DELETE FROM oauth_tokens WHERE user_id = $1::uuid", user.str());
-  txn.exec_params("DELETE FROM oauth_codes WHERE user_id = $1::uuid", user.str());
-
   const pqxx::result grants = txn.exec_params(
       "SELECT id::text FROM oauth_grants WHERE user_id = $1::uuid AND revoked_ms IS NULL ORDER BY client_id FOR UPDATE",
       user.str());
-  ends_->end(txn, PgCredentialEnds::Kind::oauthGrant, grants);
+  txn.exec_params("DELETE FROM oauth_codes WHERE user_id = $1::uuid", user.str());
+  // Tokens from before grants were kept have no grant to end with.
+  txn.exec_params("DELETE FROM oauth_tokens t WHERE t.user_id = $1::uuid AND NOT EXISTS (SELECT 1 FROM oauth_grants g "
+                  "WHERE g.user_id = t.user_id AND g.client_id = t.client_id)",
+                  user.str());
+  owing_->endCredentials(txn, RoadmapOwing::Credential::oauthGrant, grants);
 }
 
 }

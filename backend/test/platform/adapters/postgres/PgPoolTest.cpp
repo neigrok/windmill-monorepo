@@ -397,9 +397,10 @@ TEST(pg_oauth_rotation_spends_the_row_and_leaves_a_tombstone_reuse_is_recognised
   repo.insertToken("w2-platform-access", "w2-platform-refresh",
                    StoredToken{"w2-platform-client", UserId{kRetentionUser}, "https://mcp.example/mcp",
                                "roadmap:write", now + 3'600'000},
-                   now + 86'400'000);
+                   now + 86'400'000, now);
+  const RefreshedPair pair{"w2-platform-access-2", "w2-platform-refresh-2", now + 3'600'000, now + 86'400'000};
 
-  const RefreshRotation first = repo.rotateRefreshToken("w2-platform-refresh", now);
+  const RefreshRotation first = repo.refresh("w2-platform-refresh", "w2-platform-client", pair, now);
   CHECK(first.outcome == RefreshOutcome::rotated);
   REQUIRE(first.grant.has_value());
   CHECK_EQ(first.grant->clientId, std::string("w2-platform-client"));
@@ -407,13 +408,19 @@ TEST(pg_oauth_rotation_spends_the_row_and_leaves_a_tombstone_reuse_is_recognised
   CHECK_EQ(first.grant->scope, std::string("roadmap:write"));
   CHECK_FALSE(repo.findAccessToken("w2-platform-access")->token.expiresAt > now);
 
-  const RefreshRotation replay = repo.rotateRefreshToken("w2-platform-refresh", now + 1000);
+  CHECK_EQ(repo.findAccessToken("w2-platform-access-2")->token.expiresAt, now + 3'600'000);
+
+  const RefreshRotation replay = repo.refresh("w2-platform-refresh", "w2-platform-client",
+                                              RefreshedPair{"w2-platform-access-3", "w2-platform-refresh-3", 0, 0},
+                                              now + 1000);
   CHECK(replay.outcome == RefreshOutcome::reused);
   REQUIRE(replay.grant.has_value());
   CHECK_EQ(replay.grant->clientId, std::string("w2-platform-client"));
   CHECK_EQ(replay.spentMs, now);
 
-  const RefreshRotation stranger = repo.rotateRefreshToken("w2-platform-never-issued", now);
+  CHECK_FALSE(repo.findAccessToken("w2-platform-access-3").has_value());
+
+  const RefreshRotation stranger = repo.refresh("w2-platform-never-issued", "w2-platform-client", pair, now);
   CHECK(stranger.outcome == RefreshOutcome::unknown);
   CHECK_FALSE(stranger.grant.has_value());
 

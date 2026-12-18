@@ -719,9 +719,17 @@ service's.
 - **What the platform does with them.**
   - A `PUT` and a `DELETE` are owed: recorded durably in the transaction that makes them, and called again across
     restarts, from 1 s doubling to at most 5 min, until a `PUT` answers `204` or `410` and a `DELETE` answers `204`.
-    A `400` stops the retries and is reported.
-  - An account has at most one owed `PUT`: a later name replaces one not yet acknowledged, so two renames never land
-    in reverse order and the name kept is the latest.
+    A `400` stops the retries and is reported. A `DELETE` is called in a lane of its own, so no `PUT` and no
+    revocation waits behind an erasure's 30 s.
+  - An account has at most one owed `PUT`: a later name replaces one not yet acknowledged, and a claimed call keeps
+    the later name off the wire until the earlier call's deadline plus 10 s. An account's owed `DELETE` replaces its
+    owed `PUT`, so no row keeps the name of an erased account.
+  - Owed by `footprint-fence`: the name the service keeps is the latest. The platform never has two names of one
+    account on the wire at once, but the service runs a `PUT` to its end whatever its caller does, so an old name
+    still queued there past the platform's deadline plus 10 s lands after the new one. That node adds an ordering
+    stamp to the body (the field the service ignores today), and the service keeps a name only over an older one.
+  - A sign-in that meets an account whose `DELETE` is owed is refused `503` with `Retry-After: 1` and spends nothing
+    it came with: the account holds its address until the service erased it (backend/AUTH.md).
   - A footprint is asked inside the link door's request and never owed. Anything but a `200` fails the link:
     a footprint that did not answer is never read as `{"holds": false}`.
   - The platform owes nothing while `ROADMAP_INTERNAL_URL` and `ROADMAP_INTERNAL_SECRET` are unset: credentials go
@@ -731,15 +739,31 @@ service's.
   account's roadmap data, the read and the delete are two services' acts. A push the service admits between them
   lands in an account the link then erases: the device saw it acknowledged, its sign-out resolves acknowledged
   entries (engine.md §7.10), and the creation is gone everywhere, against "sync never drops a person's own
-  creation". Ruled, the footprint fences: `POST /internal/accounts/{id}/fence` answers as `GET …/footprint` does and,
-  when the account holds nothing, fences it under its account turn, so every later admission, hello and socket of
-  the account is refused as one being closed is (a push answers `401` and applies nothing). The device keeps the
-  creation unsent with its sender paused (engine.md §7.4) and offers it at sign-out (Keep). A link that commits owes
-  the account's `DELETE`, which ends the fence with the account; one refused after the fence owes
-  `DELETE /internal/accounts/{id}/fence`, which lifts it, and the device's next authentication resumes the push. Two
-  links of one account never interleave: the platform asks with both accounts' rows locked. Until the service has
-  the fence door, the platform asks `GET …/footprint` so, and a push admitted between that answer and the link's
-  commit is the one window the fence closes.
+  creation".
+  - Both doors that drop an account, the email link (`POST /v1/auth/link`) and the Apple takeover, decide in one
+    transaction holding both accounts' rows, the dropped one `FOR UPDATE` and the surviving one `FOR NO KEY UPDATE`:
+    they ask the footprint there, and a `{"holds": true}` refuses the link `409`, while a commit moves the doors, ends
+    the dropped account's credentials, owes its `DELETE` and drops its row. Two links of one account never
+    interleave. Before that, each door may ask `GET …/footprint` unlocked, so a plain refusal keeps the link unspent;
+    that pre-check is always a `GET`.
+  - Ruled, the footprint fences: `POST /internal/accounts/{id}/fence` answers as `GET …/footprint` does and, when the
+    account holds nothing, fences it under its account turn, so every later admission, hello and socket of the
+    account is refused as one being closed is (a push answers `401` and applies nothing). The device keeps the
+    creation unsent with its sender paused (engine.md §7.4) and offers it at sign-out (Keep).
+  - The fence is asked once per link: the locked ask, never the unlocked pre-check, which would fence an account the
+    link then refuses.
+  - The release is owed before the fence is asked. A fence the deadline cut off may still have fenced, and a crash may
+    fall between the fence and the link's commit, so a link owes `DELETE /internal/accounts/{id}/fence`, due after
+    the link's own deadline, in a transaction committed before it asks. The link's commit replaces that owed release
+    with the account's `DELETE` in its own transaction: an erasure owed beside a release reopens the race when the
+    release lands last. Every other end, a refusal, a fence that gave no answer, a failure, makes the release due at
+    once, and the device's next authentication resumes the push. A release that reaches the service after the erasure
+    is harmless.
+  - Until the service has the fence door, the platform asks `GET …/footprint` under the locks, and a push admitted
+    after that answer is the one window the fence closes. It lasts until the service erases the account or revokes
+    its sessions, not until the link commits: the commit marks the sessions, but the service admits over their open
+    sockets until the owed revocation or `DELETE` lands, about a second while it is reachable, and the whole backoff
+    while devices reach it and the platform does not.
 - **Deadline.** 2 s for a `PUT` or a footprint, each one row. 30 s for a `DELETE`, whose three acts take a
   transaction a tree. The service runs one erasure of an account at a time: a call the deadline cut off runs to its
   end, and the next call waits for it outside the engine's threads, then finds the account erased and answers `204`

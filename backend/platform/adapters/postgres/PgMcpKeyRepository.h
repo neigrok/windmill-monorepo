@@ -2,7 +2,7 @@
 
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/ports/McpKeyRepository.h"
-#include "platform/roadmap_service/PgCredentialEnds.h"
+#include "platform/adapters/postgres/RoadmapOwing.h"
 
 #include <cstddef>
 #include <memory>
@@ -11,12 +11,12 @@
 namespace wm {
 
 // Postgres-backed personal MCP API keys. Times the domain owns are stored as epoch-millisecond
-// bigints and passed through untouched; the token digest is the row's primary key. A revoked key ends by `ends`: gone at
+// bigints and passed through untouched; the token digest is the row's primary key. A revoked key ends by `owing`: gone at
 // once, or marked and gone to every reader here until the roadmap service acknowledged its revocation.
 class PgMcpKeyRepository : public McpKeyRepository {
 public:
   explicit PgMcpKeyRepository(std::shared_ptr<PgPool> pool,
-                              std::shared_ptr<roadmap_service::PgCredentialEnds> ends = nullptr);
+                              std::shared_ptr<RoadmapOwing> owing = nullptr);
 
   std::optional<std::string> insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
                                     long long createdMs, const std::string& sessionDigest) override;
@@ -30,7 +30,7 @@ public:
 
 private:
   std::shared_ptr<PgPool> pool_;
-  std::shared_ptr<roadmap_service::PgCredentialEnds> ends_;
+  std::shared_ptr<RoadmapOwing> owing_;
 };
 
 }

@@ -57,6 +57,7 @@ Omitting this opt-in leaves the web response unchanged, including every cookie l
 |---|---|---|
 | Valid | `200` | `{ "user": { "id", "email", "name" } }` + `Set-Cookie: wm_session=…` |
 | Expired / used / unknown | `410` | `{ "error": "That link has expired", "detail": "Links work once and last 15 minutes.", "code": "expired" }` |
+| The address's account still being erased | `503` | `{ "error": …, "code": "account-erasing" }` + `Retry-After: 1`; the link stays unspent |
 
 The account is created here on first sign-in. Expired, already-used and unknown collapse to one
 screen, so nothing leaks. A successful verify may also carry `"forkedTree": "<tree id>"` when the
@@ -236,8 +237,10 @@ is final.
 With a roadmap service configured, an account whose close turned final first owes the service its erasure
 (`DELETE /internal/accounts/{id}`), in a transaction that read the close final under the account's lock, and its rows
 here, its address and doors included, go only once the service answered `204`. A sign-in that meets that account
-meanwhile is refused, since the address is still held; the call is made within a second and retried from 1 s doubling
-to 5 min.
+meanwhile, by link, code, Apple or the link door, answers `503 { "code": "account-erasing" }` with `Retry-After: 1`
+before it spends the link, code or Apple ticket it came with, so the same request signs in once the erasure is done;
+Google's callback, whose code Google has spent already, bounces to `/#/?signin=account-erasing`. The call is made
+within a second and retried from 1 s doubling to 5 min.
 
 Rows that a foreign key to `users` does not cascade from are named in
 `PgAuthRepository::eraseAccount` (the sync engine, telemetry, billing, org membership, and feedback:
@@ -408,8 +411,11 @@ Request `{ "token": "<the secret from an emailed URL>" }`, sent **while holding 
 | The caller's account holds data | `409` | `{ "error": …, "code": "account-not-empty" }` |
 | Expired / used / unknown link | `410` | `{ "error": "That link has expired", "code": "expired" }` |
 | No caller | `401` | `{ "error": "sign in to link this account" }` |
+| The link's account still being erased | `503` | `{ "error": …, "code": "account-erasing" }` + `Retry-After: 1`; the link stays unspent |
 
-The caller's row is deleted on success, and its session with it — which is why a fresh one comes
+Whether the caller's account holds data is asked twice: before the link is spent, so a plain refusal keeps it, and
+again in the one transaction that folds the account, holding both accounts' rows, so data written in between refuses
+the fold `409` too, its link then spent. The caller's row is deleted on success, and its session with it — which is why a fresh one comes
 back in the reply. Its AI services answers go with the row; the device that held them gives them to the account it
 joined at sign-in, where that account is unasked ([AI services](#ai-services-get-v1meai-services-put-v1meai-servicesfeature)).
 

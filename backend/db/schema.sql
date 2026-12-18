@@ -524,10 +524,13 @@ alter table oauth_tokens add column if not exists rotated_ms bigint;
 -- and a later name replaces a PUT not yet acknowledged. A call is due once `next_at_ms` has come, owed at 0 so at once;
 -- a call that stopped (a 400) has none and waits for an operator. `attempts` counts the answers that left it owed, `last_outcome` is the last
 -- one's word (`503`, `timeout`, …), and `version` moves with every write, so a sweep that claimed a call finishes it only
--- while no other has claimed it since. No row keeps a name past its acknowledgement.
+-- while no other has claimed it since. No row keeps a name past its acknowledgement or its account's erasure, owed in
+-- its place. The kind check is named, so a later image that owes another kind replaces it by name; this one leaves a
+-- kind it does not call alone.
 create table if not exists owed_roadmap_calls (
   id           bigint generated always as identity primary key,
-  kind         text not null check (kind in ('put-account', 'erase-account', 'revoke-credential')),
+  kind         text not null
+               constraint owed_roadmap_calls_kind_check check (kind in ('put-account', 'erase-account', 'revoke-credential')),
   target       text not null,
   body         text not null default '',
   attempts     integer not null default 0 check (attempts >= 0),

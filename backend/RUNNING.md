@@ -172,14 +172,28 @@ value. With both set:
   (`POST /internal/credentials/{id}/revoke`);
 - an ended credential is marked `revoked_ms` in its row, which every reader takes for gone and no refresh revives, and the
   row goes once the service answered `204`; an account whose close turned final keeps its rows, its address included,
-  until the service answered its erasure `204`, so a sign-in at that address meanwhile is refused;
-- a link asks the service's footprint, and one that gives no `200` with an answer fails the link;
-- one worker, `RoadmapCallSweep`, makes every due call each second from start, a restart's owed ones included: it
-  claims a call by a versioned write, calls with the door's deadline (2 s, 30 s for an erasure), and finishes it with
-  the version it claimed. An answer that ends a call deletes it once its follow-up ran; one that leaves it owed moves it
-  by a wait from 1 s doubling to 5 min; a `400` parks it, reported, for an operator. One line an attempt,
+  until the service answered its erasure `204`, so a sign-in at that address meanwhile answers
+  `503 account-erasing` with `Retry-After: 1` and keeps the link or code it came with ([AUTH.md](AUTH.md));
+- both link doors ask the service's footprint with both accounts' rows locked, and one that gives no `200` with an
+  answer fails the link;
+- `RoadmapCallSweep` makes every due call each second from start, a restart's owed ones included, in two lanes on
+  threads of their own: `roadmap-calls` for the `PUT`s and revocations, `roadmap-erasures` for the `DELETE`s, so a
+  sign-out's revocation never waits behind an erasure's 30 s. It claims a call by a versioned write, calls with the
+  door's deadline (2 s, 30 s for an erasure), and finishes it with the version it claimed. An answer that ends a call
+  deletes it once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling to 5 min; a `400`
+  parks it, reported, for an operator. One line an attempt,
   `roadmap call=<kind> answer=<status or fault> outcome=<done|owed|stopped> attempt=<n> <ms>ms`, names no id, name or
-  secret.
+  secret;
+- a row of a kind this image does not call, one a later image owes and a rollback left, is left alone: each pass of
+  `roadmap-calls` reports how many are due, once, and makes every other call.
+
+A parked call (`next_at_ms` null, `last_outcome` `400`) waits for an operator: mend what the service refused, then make
+it due again, and the next pass calls it:
+
+```sh
+psql "$DATABASE_URL" -c "select id, kind, attempts, last_outcome from owed_roadmap_calls where next_at_ms is null"
+psql "$DATABASE_URL" -c "update owed_roadmap_calls set next_at_ms = 0 where id = <id>"
+```
 
 With neither set, nothing is owed and every credential goes at once, as before the service. A call owed while they were
 set waits, with every row it marked, until they are set again.
@@ -192,6 +206,10 @@ The switch turned on mid-life, at the cut-over, covers what is changed from that
 it was deleted then and owes nothing; an account made or renamed before it owes no `PUT`, so the copy
 (`copy-workflow`) carries every account's name; an account erased before it is gone here and was never at the service.
 Turned off again, it leaves its marked rows unusable and its owed calls waiting.
+
+An image older than the one that brought these calls reads no `revoked_ms`: deployed after the switch went on, every
+marked session, key and grant would authenticate again. So `cutover`, which sets the two variables, moves `IMAGE_FLOOR`
+in `.github/workflows/deploy.yml` to that commit in the same change, and no rollback reaches below it.
 
 ```sh
 DATABASE_URL="postgresql:///windmill?host=/tmp" PORT=8088 \

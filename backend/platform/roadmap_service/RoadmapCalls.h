@@ -17,6 +17,12 @@ enum class CallKind { putAccount, eraseAccount, revokeCredential };
 std::string_view kindName(CallKind kind);
 std::optional<CallKind> kindFrom(std::string_view name);
 
+// The sweep's two lanes, each on a thread of its own, so a call of 2 s never waits behind an erasure's 30 s.
+enum class Lane { prompt, erasures };
+
+// The kinds a lane calls, which together are every kind this backend calls.
+std::vector<CallKind> kindsOf(Lane lane);
+
 // What a door answered: its status once a whole answer came within the deadline, or else the fault that ended the call,
 // a bounded word (`timeout`, `unreachable`, `cut`, `network`). Never a body.
 struct DoorAnswer {
@@ -40,7 +46,8 @@ struct OwedRoadmapCall {
   static constexpr std::int64_t kFirstWaitMs = 1'000;
   static constexpr std::int64_t kLongestWaitMs = 300'000;
   // A claim holds the call past its deadline by this much, so a sweep that died mid-call leaves it due again once the
-  // lease ends, and one that lives finishes it first.
+  // lease ends. The lease bounds the call, not the follow-up after it: one that outlasts the slack lets another sweep call
+  // the door again, which every door takes as the same call.
   static constexpr std::int64_t kLeaseSlackMs = 10'000;
 
   std::int64_t id = 0;
@@ -69,13 +76,14 @@ struct OwedRoadmapCall {
   bool operator==(const OwedRoadmapCall&) const = default;
 };
 
-// owed_roadmap_calls: each call written by the repository whose change owes it, in that change's transaction; the sweep
-// reads, claims and finishes them here. A write lands only over the version the call was read at, so two sweeps never
-// finish one call twice.
+// owed_roadmap_calls: each call owed in the transaction of the change that owes it; the sweep reads, claims and finishes
+// them here. A write lands only over the version the call was read at, so two sweeps never finish one call twice.
 struct OwedRoadmapCalls {
   virtual ~OwedRoadmapCalls() = default;
-  // At most `limit` calls due at `nowMs`, the earliest due first.
-  virtual std::vector<OwedRoadmapCall> due(std::int64_t nowMs, int limit) = 0;
+  // At most `limit` calls of `lane`'s kinds due at `nowMs`, the earliest due first.
+  virtual std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) = 0;
+  // How many calls due at `nowMs` are of a kind this backend does not call: owed by a later backend, left for it.
+  virtual std::int64_t otherKindsDue(std::int64_t nowMs) = 0;
   // `call` written over the row it was read from, at the next version; nullopt, with nothing written, where the row moved
   // past `call.version` or is gone.
   virtual std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) = 0;
@@ -88,24 +96,6 @@ struct OwedRoadmapCalls {
 struct RoadmapDoors {
   virtual ~RoadmapDoors() = default;
   virtual DoorAnswer call(const OwedRoadmapCall& owed) = 0;
-};
-
-// The footprint door (§8.5), asked inside a link's request and never owed: whether the service holds anything of the
-// account. It throws where the door gave no `200` with an answer, which fails the link: a footprint that did not answer
-// is never read as holding nothing.
-struct RoadmapFootprints {
-  virtual ~RoadmapFootprints() = default;
-  virtual bool holds(const UserId& account) = 0;
-};
-
-// What the platform finishes once the service acknowledged a call that ends something of the platform's own. Each is
-// idempotent: a call answered twice finishes twice.
-struct Acknowledgements {
-  virtual ~Acknowledgements() = default;
-  // The service erased the account: the platform's own rows of it go, while its close is final at `nowMs`.
-  virtual void accountErased(const UserId& account, UnixMs nowMs) = 0;
-  // The service dropped the credential: its revoked row goes, of whichever kind its id names.
-  virtual void credentialRevoked(const std::string& id) = 0;
 };
 
 }

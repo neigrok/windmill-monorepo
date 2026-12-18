@@ -2,7 +2,7 @@
 
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/ports/OAuthRepository.h"
-#include "platform/roadmap_service/PgCredentialEnds.h"
+#include "platform/adapters/postgres/RoadmapOwing.h"
 
 #include <memory>
 #include <string>
@@ -11,13 +11,13 @@ namespace wm {
 
 // OAuth clients, authorization codes, and tokens in Postgres. A code is redeemed with
 // DELETE ... RETURNING and a refresh token with UPDATE ... RETURNING, so either way exactly one
-// caller spends a row; the refresh row stays behind as a tombstone so its reuse is recognisable. A revoked grant ends by
-// `ends`, its codes and tokens with it: gone at once, or marked, serving no token, until the roadmap service acknowledged
-// its revocation; a grant approved again is a new row.
+// caller spends a row; the refresh row stays behind as a tombstone so its reuse is recognisable. A revoked grant's codes
+// go at once, and the grant ends by `owing` with its tokens: gone at once, or marked, serving and refreshing no token,
+// until the roadmap service acknowledged its revocation. A grant approved again is a new one. Every writer of a grant's
+// tokens holds the grant's row, after the account's, so a refresh and a revocation never interleave.
 class PgOAuthRepository : public OAuthRepository {
 public:
-  explicit PgOAuthRepository(std::shared_ptr<PgPool> pool,
-                             std::shared_ptr<roadmap_service::PgCredentialEnds> ends = nullptr);
+  explicit PgOAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<RoadmapOwing> owing = nullptr);
 
   void registerClient(const OAuthClient& client) override;
   std::optional<OAuthClient> findClient(const std::string& clientId) override;
@@ -26,10 +26,10 @@ public:
                   const std::string& sessionDigest, UnixMs now) override;
   std::optional<StoredCode> takeCode(const std::string& codeDigest, UnixMs now) override;
   bool insertToken(const std::string& accessDigest, const std::string& refreshDigest,
-                   const StoredToken& token, UnixMs refreshExpiresAt,
-                   std::optional<UnixMs> grantAt = std::nullopt) override;
+                   const StoredToken& token, UnixMs refreshExpiresAt, UnixMs grantAt) override;
   std::optional<AccessToken> findAccessToken(const std::string& accessDigest) override;
-  RefreshRotation rotateRefreshToken(const std::string& refreshDigest, UnixMs now) override;
+  RefreshRotation refresh(const std::string& refreshDigest, const std::string& clientId, const RefreshedPair& pair,
+                          UnixMs now) override;
 
   void touchGrantUsed(const UserId& user, const std::string& clientId, UnixMs now,
                       UnixMs minIntervalMs) override;
@@ -40,7 +40,7 @@ public:
 
 private:
   std::shared_ptr<PgPool> pool_;
-  std::shared_ptr<roadmap_service::PgCredentialEnds> ends_;
+  std::shared_ptr<RoadmapOwing> owing_;
 };
 
 }

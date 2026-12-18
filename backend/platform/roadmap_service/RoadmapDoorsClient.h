@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/ports/AccountFootprint.h"
 #include "platform/roadmap_service/RoadmapCalls.h"
 
 #include <atomic>
@@ -22,13 +23,15 @@ struct RoadmapServiceAddress {
 };
 
 // The backend's client of the roadmap service's doors, each exchange bounded whole by its deadline (§8.5): 2 s, 30 s for
-// an erasure. No line, answer or fault word carries a body, an id or the secret.
-class RoadmapDoorsClient final : public RoadmapDoors, public RoadmapFootprints {
+// an erasure. No line, answer or fault word carries a body, an id or the secret. Its footprint door answers for roadmap
+// in an account's footprint, asked inside a link's request and never owed: it throws where the door gave no `200` with an
+// answer, which fails the link, so a footprint that did not answer is never read as holding nothing.
+class RoadmapDoorsClient final : public RoadmapDoors, public AccountFootprint {
 public:
   explicit RoadmapDoorsClient(const RoadmapServiceAddress& address);
 
   DoorAnswer call(const OwedRoadmapCall& owed) override;
-  bool holds(const UserId& account) override;
+  bool anyData(const UserId& account) override;
 
   // Ends the call in flight at once and answers every later one `stopping`.
   void stop() { stopping_ = true; }

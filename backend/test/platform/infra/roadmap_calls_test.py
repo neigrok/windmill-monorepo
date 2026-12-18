@@ -1,6 +1,7 @@
 import hashlib
 import http.client
 import http.server
+import json
 import os
 import re
 import socket
@@ -68,7 +69,8 @@ class PlayedRoadmapService:
 @unittest.skipUnless(os.environ.get("WM_PG_TEST"), "SKIP: set WM_PG_TEST and DATABASE_URL for Postgres cases")
 class RoadmapCallsTest(unittest.TestCase):
     # The real server with a roadmap service configured: a sign-out owes the service its session's revocation, called
-    # with the service's secret until the service acknowledges it, across a restart.
+    # with the service's secret until the service acknowledges it, across a restart; and a sign-in at the address of an
+    # account whose erasure is owed waits for the service with its link unspent.
 
     def sql(self, statement):
         result = subprocess.run(["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement],
@@ -172,6 +174,49 @@ class RoadmapCallsTest(unittest.TestCase):
                          [("revoke-credential", "503", "owed")])
         self.assertIn("roadmap call=revoke-credential answer=204 outcome=done", logged)
         self.assertEqual([marker for marker in (self.session, self.secret, self.session_id) if marker in logged], [])
+        self.passed = True
+
+    def test_a_sign_in_that_meets_an_owed_erasure_answers_503_and_signs_in_with_the_same_link_once_it_is_erased(self):
+        closed = str(uuid.uuid4())
+        email = f"roadmap-calls-closed-{closed[:12]}@example.test"
+        self.addCleanup(self.sql, f"delete from users where email = '{email}'")
+        self.sql(f"insert into users (id, email, name, deleted_at, closes_at) values ('{closed}', '{email}', 'Closed', "
+                 "now() - interval '31 days', now() - interval '1 hour')")
+        link = "roadmap-calls-link-" + uuid.uuid4().hex
+        digest = hashlib.sha256(link.encode()).hexdigest()
+        self.sql(f"insert into magic_links (token_hash, email, created_ms, expires_ms) values ('{digest}', '{email}', "
+                 "(extract(epoch from now()) * 1000)::bigint, (extract(epoch from now()) * 1000)::bigint + 900000)")
+        port = self.start()
+
+        def verify():
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+            connection.request("POST", "/v1/auth/verify", body=json.dumps({"token": link}),
+                               headers={"Content-Type": "application/json", "Origin": ORIGIN})
+            answer = connection.getresponse()
+            body = answer.read().decode(errors="replace")
+            connection.close()
+            return answer.status, answer.getheader("Retry-After"), json.loads(body)
+
+        refused = verify()
+        self.assertEqual((refused[0], refused[1], refused[2].get("code")), (503, "1", "account-erasing"))
+        self.assertEqual(self.sql(f"select (consumed_ms is null)::text from magic_links where token_hash = '{digest}'"),
+                         "true")
+        self.assertEqual(self.sql(f"select kind from owed_roadmap_calls where target = '{closed}'"), "erase-account")
+
+        self.service.answer = 204
+        self.wait_for(lambda: self.sql(f"select count(*) from users where id = '{closed}'") == "0",
+                      "the account was erased once the service answered 204")
+        signed_in = verify()
+        self.stop()
+
+        self.assertEqual(signed_in[0], 200)
+        self.assertNotEqual(signed_in[2]["user"]["id"], closed)
+        self.assertEqual(signed_in[2]["user"]["email"], email)
+        logged = ""
+        for log in self.logs:
+            with open(log.name, errors="replace") as text:
+                logged += text.read()
+        self.assertEqual([marker for marker in (link, digest, self.secret) if marker in logged], [])
         self.passed = True
 
 

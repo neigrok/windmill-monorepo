@@ -53,7 +53,8 @@ struct StoredAppleTicket {
   UnixMs expiresAt = 0;
 };
 
-enum class AppleTicketOutcome { completed, expired, identityTaken, noAccount, codeRefused };
+// `accountErasing` is the service's own: the address's account waits on its erasure, and the ticket was left unspent.
+enum class AppleTicketOutcome { completed, expired, identityTaken, noAccount, codeRefused, accountErasing };
 struct AppleTicketResult {
   AppleTicketOutcome outcome;
   std::optional<User> user;
@@ -102,9 +103,6 @@ struct AuthRepository : SessionReplicas {
   virtual ClosureReceipt closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) = 0;
   // Clears a close that is not final at `now`, and only such a close; true when it did.
   virtual bool reviveUser(const UserId& userId, UnixMs now) = 0;
-  // Hard delete; only for the link merge, whose precondition is an account proven empty. Returns the digests of the
-  // sessions the account still held, which go with it.
-  virtual std::vector<std::string> deleteUser(const UserId& userId) = 0;
 
   // Accounts whose close is final at `now`, the earliest final first, at most `limit`.
   virtual std::vector<UserId> finalClosedAccounts(UnixMs now, int limit) = 0;
@@ -139,8 +137,11 @@ struct AuthRepository : SessionReplicas {
   virtual AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") = 0;
-  // Every door of `from` opens `to` afterwards. Only once `from` is provably empty.
-  virtual void moveIdentities(const UserId& from, const UserId& to) = 0;
+  // The link's fold, in one transaction that holds both accounts: `from` is found holding nothing under its lock, every
+  // door of it opens `to` afterwards, its credentials end, its end is told the roadmap service, and its row goes. The
+  // digests of the sessions `from` held, which went with it; nullopt, with nothing changed, where `from` holds data by
+  // then. Either account gone by then throws.
+  virtual std::optional<std::vector<std::string>> foldAccount(const UserId& from, const UserId& to) = 0;
 
   // One row carries both credentials: the link digest (the key) and its 6-digit code twin's.
   // Either burns the row through the same consumed_ms flip.

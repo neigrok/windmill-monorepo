@@ -176,6 +176,8 @@ struct FakeAuthRepository : AuthRepository {
   bool failClosure = false;
   std::vector<std::string> erased;                  // ids, in the order eraseAccount took them
   bool refuseTakeOver = false;
+  bool refuseFold = false;
+  bool erasureOwed = false;
   int nextUserId = 0;
   int nextSessionId = 0;
   // The keys a close revokes with the account's sessions; none without it. The fake models no connected tool.
@@ -241,7 +243,7 @@ struct FakeAuthRepository : AuthRepository {
     setDeleted(userId, std::nullopt);
     return true;
   }
-  std::vector<std::string> deleteUser(const UserId& userId) override {
+  std::vector<std::string> deleteUser(const UserId& userId) {
     auto it = usersById.find(userId.str());
     if (it == usersById.end()) return {};
     usersByEmail.erase(it->second.email.value);
@@ -273,7 +275,10 @@ struct FakeAuthRepository : AuthRepository {
     erased.push_back(userId.str());
     return true;
   }
+  // `erasureOwed` plays a roadmap service yet to erase: the final account stays, holding its address.
   AccountEnd endAccount(const UserId& userId, UnixMs now) override {
+    const auto it = usersById.find(userId.str());
+    if (erasureOwed && it != usersById.end() && closeIsFinal(it->second, now)) return AccountEnd::owed;
     return eraseAccount(userId, now) ? AccountEnd::erased : AccountEnd::notFinal;
   }
 
@@ -377,9 +382,12 @@ struct FakeAuthRepository : AuthRepository {
       if (stored.identity.subject == ticket->identity.subject) spentAppleTickets.insert(key);
     return {AppleTicketOutcome::completed, user, created};
   }
-  void moveIdentities(const UserId& from, const UserId& to) override {
+  // `refuseFold` plays data written to `from` after the service asked its footprint.
+  std::optional<std::vector<std::string>> foldAccount(const UserId& from, const UserId& to) override {
+    if (refuseFold) return std::nullopt;
     for (auto& [key, owner] : identities)
       if (owner == from) owner = to;
+    return deleteUser(from);
   }
 
   void insertLink(const std::string& digest, const std::string& codeDigest, const Email& email,
@@ -527,7 +535,7 @@ struct FakeOAuthRepository : OAuthRepository {
   std::map<std::string, StoredCode> codes;
   std::map<std::string, StoredToken> access;
   struct Refresh { StoredToken grant; UnixMs expiresAt; std::string accessDigest; UnixMs spentMs = 0; bool spent = false; };
-  std::map<std::string, Refresh> refresh;
+  std::map<std::string, Refresh> refreshes;
   struct GrantRow { UnixMs grantedMs = 0; UnixMs lastUsedMs = 0; std::string scope; std::string id; };
   std::map<std::pair<std::string, std::string>, GrantRow> grants;  // (userId, clientId) -> row
   int nextGrantId = 0;
@@ -571,12 +579,11 @@ struct FakeOAuthRepository : OAuthRepository {
   }
   bool rejectToken = false;
   bool insertToken(const std::string& accessDigest, const std::string& refreshDigest,
-                   const StoredToken& token, UnixMs refreshExpiresAt,
-                   std::optional<UnixMs> grantAt = std::nullopt) override {
+                   const StoredToken& token, UnixMs refreshExpiresAt, UnixMs grantAt) override {
     if (rejectToken) return false;
     access[accessDigest] = token;
-    refresh[refreshDigest] = Refresh{token, refreshExpiresAt, accessDigest, 0, false};
-    if (grantAt) recordGrant(token.user, token.clientId, *grantAt, token.scope);
+    refreshes[refreshDigest] = Refresh{token, refreshExpiresAt, accessDigest, 0, false};
+    recordGrant(token.user, token.clientId, grantAt, token.scope);
     return true;
   }
   // The account's close and OAuth generation are the Postgres store's to fence (PgOAuthRepositoryTest).
@@ -587,16 +594,27 @@ struct FakeOAuthRepository : OAuthRepository {
     if (grant == grants.end()) return AccessToken{token->second, std::nullopt};
     return AccessToken{token->second, grant->second.id};
   }
-  RefreshRotation rotateRefreshToken(const std::string& digest, UnixMs now) override {
-    auto it = refresh.find(digest);
-    if (it == refresh.end()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
+  // `rejectToken` plays an account whose generation moved on: nothing rotates. Whether the token's grant is revoked is
+  // the Postgres store's to hold against a refresh (PgRoadmapCallsTest).
+  RefreshRotation refresh(const std::string& digest, const std::string& clientId, const RefreshedPair& pair,
+                          UnixMs now) override {
+    if (rejectToken) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
+    auto it = refreshes.find(digest);
+    if (it == refreshes.end()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
     if (it->second.spent)
       return RefreshRotation{RefreshOutcome::reused, it->second.grant, it->second.spentMs};
     if (it->second.expiresAt <= now) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
     it->second.spent = true;
     it->second.spentMs = now;
     access.erase(it->second.accessDigest);  // the pair dies together, as the row does
-    return RefreshRotation{RefreshOutcome::rotated, it->second.grant, now};
+    const StoredToken spent = it->second.grant;
+    if (spent.clientId != clientId) return RefreshRotation{RefreshOutcome::foreignClient, spent, now};
+
+    StoredToken minted = spent;
+    minted.expiresAt = pair.accessExpiresAt;
+    access[pair.accessDigest] = minted;
+    refreshes[pair.refreshDigest] = Refresh{minted, pair.refreshExpiresAt, pair.accessDigest, 0, false};
+    return RefreshRotation{RefreshOutcome::rotated, spent, now};
   }
 
   void recordGrant(const UserId& user, const std::string& clientId, UnixMs now,
@@ -639,8 +657,8 @@ struct FakeOAuthRepository : OAuthRepository {
       if (match(it->second)) it = access.erase(it);
       else ++it;
     }
-    for (auto it = refresh.begin(); it != refresh.end();) {
-      if (match(it->second.grant)) it = refresh.erase(it);
+    for (auto it = refreshes.begin(); it != refreshes.end();) {
+      if (match(it->second.grant)) it = refreshes.erase(it);
       else ++it;
     }
   }

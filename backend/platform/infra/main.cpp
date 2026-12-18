@@ -93,8 +93,8 @@
 #include "platform/infra/AppOrigin.h"
 #include "platform/infra/SyncProducts.h"
 #include "products/gym/routes.h"
-#include "platform/roadmap_service/PgCredentialEnds.h"
 #include "platform/roadmap_service/PgRoadmapCalls.h"
+#include "platform/roadmap_service/PgRoadmapOwing.h"
 #include "platform/roadmap_service/RoadmapCallSweep.h"
 #include "platform/roadmap_service/RoadmapDoorsClient.h"
 #include "platform/subscriptions/FeedFollower.h"
@@ -261,8 +261,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   // The roadmap service's internal doors (roadmap-service.md §8.5). With ROADMAP_INTERNAL_URL and ROADMAP_INTERNAL_SECRET
   // set, every session, key and grant that ends is marked and its revocation owed to the service, each new account's
-  // name, rename and final erasure are owed to it, and a link asks it for the account's footprint. Off while neither is
-  // set: nothing is owed and every credential goes at once. One without the other refuses to start.
+  // name, rename and end are owed to it, and a link asks it for the account's footprint. Off while neither is set:
+  // nothing is owed and every credential goes at once. One without the other refuses to start. Which one of the two
+  // `owing` is, is decided here once.
   std::shared_ptr<roadmap_service::RoadmapDoorsClient> roadmapDoors;
   try {
     if (const auto address = roadmap_service::RoadmapServiceAddress::from(std::getenv("ROADMAP_INTERNAL_URL"),
@@ -272,15 +273,20 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     std::fprintf(stderr, "refusing to start: %s\n", missing.what());
     return 1;
   }
-  auto credentialEnds = std::make_shared<roadmap_service::PgCredentialEnds>(pool, roadmapDoors != nullptr);
+  std::shared_ptr<roadmap_service::PgRoadmapCalls> roadmapCalls;
+  std::shared_ptr<RoadmapOwing> owing = std::make_shared<OwingNothing>();
+  if (roadmapDoors) {
+    roadmapCalls = std::make_shared<roadmap_service::PgRoadmapCalls>(pool);
+    owing = std::make_shared<roadmap_service::PgRoadmapOwing>(pool, roadmapCalls);
+  }
 
   // Built before PgAuthRepository, which revokes an account's tools and keys through them when it closes.
   const char* apiUrlEnv = std::getenv("WINDMILL_API_URL");
   std::string apiBaseUrl = apiUrlEnv ? apiUrlEnv : "http://localhost:8088";
-  auto oauthRepo = std::make_shared<PgOAuthRepository>(pool, credentialEnds);
+  auto oauthRepo = std::make_shared<PgOAuthRepository>(pool, owing);
   auto oauthService = std::make_shared<OAuthService>(*oauthRepo, *tokens, *systemClock);
 
-  auto mcpKeyRepo = std::make_shared<PgMcpKeyRepository>(pool, credentialEnds);
+  auto mcpKeyRepo = std::make_shared<PgMcpKeyRepository>(pool, owing);
   auto mcpKeyService = std::make_shared<McpKeyService>(*mcpKeyRepo, *tokens, *systemClock);
 
   // Does this account hold anything. EVERY product must appear: one missing reports an account
@@ -337,7 +343,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                 {"sync_replicas", "account"},         // the sync engine
                 {"sync_requests", "account"},         // the sync engine
             },
-      roadmapDoors.get());
+      roadmapDoors);
   // The subscription service's internal doors (docs/foundation/subscriptions.md §5.2), which the feed follower below and
   // an erasure's unbind call. Off while neither variable is set; one without the other refuses to start.
   std::shared_ptr<subscriptions::SubscriptionServiceClient> subscriptionService;
@@ -429,12 +435,11 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   });
   auto authRepo = std::make_shared<PgAuthRepository>(
       pool, accountFootprint, std::vector<AccountErasure>{roadmapErasure, subscriptionErasure, appleErasure}, oauthRepo,
-      mcpKeyRepo, credentialEnds);
+      mcpKeyRepo, owing);
   // Every call owed to the roadmap service, made from start until its answer ends it, a restart's included. Its doors stop
   // before the sweep does, so a call in flight at the stop ends at once and stays owed.
   std::shared_ptr<roadmap_service::RoadmapCallSweep> roadmapCallSweep;
   if (roadmapDoors) {
-    auto roadmapCalls = std::make_shared<roadmap_service::PgRoadmapCalls>(pool);
     roadmapCallSweep =
         std::make_shared<roadmap_service::RoadmapCallSweep>(*roadmapCalls, *roadmapDoors, *authRepo, *systemClock);
     lifetime.watch(roadmapCallSweep, roadmapCalls, roadmapDoors, authRepo, systemClock);

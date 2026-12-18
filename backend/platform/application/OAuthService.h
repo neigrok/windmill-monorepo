@@ -76,9 +76,6 @@ public:
   void disconnect(const UserId& user, const std::string& clientId);
 
 private:
-  // Shared by exchangeCode and refresh: mint and persist a fresh access/refresh pair.
-  TokenResult mintPair(StoredToken grant, UnixMs now, std::optional<UnixMs> grantAt = std::nullopt);
-
   OAuthRepository& repo_;
   TokenGenerator& tokens_;
   Clock& clock_;

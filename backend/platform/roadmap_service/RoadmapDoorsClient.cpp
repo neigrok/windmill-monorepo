@@ -82,7 +82,7 @@ DoorAnswer RoadmapDoorsClient::call(const OwedRoadmapCall& owed) {
   return DoorAnswer::unanswered("network");
 }
 
-bool RoadmapDoorsClient::holds(const UserId& account) {
+bool RoadmapDoorsClient::anyData(const UserId& account) {
   const Exchange exchange =
       send("GET", "/internal/accounts/" + segment(account.str()) + "/footprint", "", kFootprintDeadlineMs);
   if (exchange.answer.status != 200)

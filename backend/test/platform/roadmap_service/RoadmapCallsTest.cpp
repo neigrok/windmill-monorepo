@@ -5,6 +5,7 @@
 #include "test/PlayedDoor.h"
 #include "test/testing.h"
 
+#include <algorithm>
 #include <deque>
 #include <functional>
 #include <map>
@@ -40,12 +41,16 @@ struct FakeClock : Clock {
 struct FakeCalls : OwedRoadmapCalls {
   std::map<std::int64_t, OwedRoadmapCall> rows;
 
-  std::vector<OwedRoadmapCall> due(std::int64_t nowMs, int limit) override {
+  std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) override {
+    const std::vector<CallKind> kinds = kindsOf(lane);
     std::vector<OwedRoadmapCall> found;
     for (const auto& [id, call] : rows)
-      if (call.nextAtMs && *call.nextAtMs <= nowMs && static_cast<int>(found.size()) < limit) found.push_back(call);
+      if (call.nextAtMs && *call.nextAtMs <= nowMs && static_cast<int>(found.size()) < limit &&
+          std::find(kinds.begin(), kinds.end(), call.kind) != kinds.end())
+        found.push_back(call);
     return found;
   }
+  std::int64_t otherKindsDue(std::int64_t) override { return 0; }
   std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) override {
     const auto row = rows.find(call.id);
     if (row == rows.end() || row->second.version != call.version) return std::nullopt;
@@ -77,7 +82,7 @@ struct FakeDoors : RoadmapDoors {
   }
 };
 
-struct FakeAcknowledgements : Acknowledgements {
+struct FakeAcknowledgements : RoadmapAcknowledgements {
   std::vector<std::string> finished;
   void accountErased(const UserId& account, UnixMs) override { finished.push_back("erased " + account.str()); }
   void credentialRevoked(const std::string& id) override { finished.push_back("revoked " + id); }
@@ -174,12 +179,12 @@ TEST(roadmap_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
                    PlayedDoor::raw(200, "PRIVATE not json"), PlayedDoor::raw(200, R"({"holds":"no"})")}};
   RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
 
-  const bool first = client.holds(UserId{kAda});
-  const bool second = client.holds(UserId{kAda});
+  const bool first = client.anyData(UserId{kAda});
+  const bool second = client.anyData(UserId{kAda});
   std::vector<std::string> failures;
   for (int asked = 0; asked < 3; ++asked) {
     try {
-      client.holds(UserId{kAda});
+      client.anyData(UserId{kAda});
       failures.push_back("answered");
     } catch (const std::runtime_error& failure) {
       failures.push_back(failure.what());
@@ -227,7 +232,7 @@ TEST(roadmap_call_an_address_is_both_variables_or_neither_and_a_refusal_names_a_
                          "ROADMAP_INTERNAL_SECRET must hold no whitespace or control characters"}));
 }
 
-TEST(roadmap_call_the_sweep_finishes_what_an_answer_ended_and_moves_what_it_left_owed) {
+TEST(roadmap_call_the_sweep_finishes_what_an_answer_ended_and_moves_what_it_left_owed_erasures_in_their_own_lane) {
   FakeClock clock;
   const auto now = static_cast<std::int64_t>(clock.now);
   FakeCalls calls;
@@ -237,16 +242,17 @@ TEST(roadmap_call_the_sweep_finishes_what_an_answer_ended_and_moves_what_it_left
   calls.rows.emplace(4, owed(4, CallKind::putAccount, "4b1e0f9a-0000-4000-8000-000000000004", now));
   calls.rows.emplace(5, owed(5, CallKind::revokeCredential, "later", now + 1));
   FakeDoors doors;
-  doors.answers = {DoorAnswer::answered(204), DoorAnswer::answered(503), DoorAnswer::answered(400),
-                   DoorAnswer::unanswered("cut")};
+  doors.answers = {DoorAnswer::answered(204), DoorAnswer::answered(400), DoorAnswer::unanswered("cut"),
+                   DoorAnswer::answered(503)};
   FakeAcknowledgements acknowledgements;
   RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
 
-  sweep.pass();
+  sweep.pass(Lane::prompt);
+  sweep.pass(Lane::erasures);
 
-  CHECK_EQ(doors.asked, (std::vector<std::string>{"revoke-credential " + kSession, "erase-account " + kAda,
-                                                  "put-account " + kAda,
-                                                  "put-account 4b1e0f9a-0000-4000-8000-000000000004"}));
+  CHECK_EQ(doors.asked, (std::vector<std::string>{"revoke-credential " + kSession, "put-account " + kAda,
+                                                  "put-account 4b1e0f9a-0000-4000-8000-000000000004",
+                                                  "erase-account " + kAda}));
   CHECK_EQ(acknowledgements.finished, (std::vector<std::string>{"revoked " + kSession}));
   CHECK_EQ(rowsAsText(calls), (std::vector<std::string>{
                                   "erase-account " + kAda + " attempts=1 next=" + std::to_string(now + 1'000) + " last=503",
@@ -267,7 +273,7 @@ TEST(roadmap_call_a_call_another_backend_moved_meanwhile_is_neither_finished_nor
   FakeAcknowledgements acknowledgements;
   RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
 
-  sweep.pass();
+  sweep.pass(Lane::erasures);
 
   CHECK_EQ(acknowledgements.finished, (std::vector<std::string>{"erased " + kAda}));
   CHECK_EQ(calls.rows.size(), std::size_t{1});

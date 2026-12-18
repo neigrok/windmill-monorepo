@@ -10,9 +10,10 @@ namespace wm::roadmap_service {
 namespace {
 const char* kCallColumns = "id, kind, target, body, attempts, next_at_ms, last_outcome, version";
 
+// A row `due` read, whose kind its lane named, so one this backend calls.
 OwedRoadmapCall callFrom(const auto& row) {
   const std::optional<CallKind> kind = kindFrom(row["kind"].template as<std::string>());
-  if (!kind) throw std::runtime_error("owed_roadmap_calls holds a kind the backend does not call");
+  if (!kind) throw std::logic_error("owed_roadmap_calls answered a kind its lane did not name");
   return OwedRoadmapCall{row["id"].template as<std::int64_t>(),
                          *kind,
                          row["target"].template as<std::string>(),
@@ -27,7 +28,7 @@ OwedRoadmapCall callFrom(const auto& row) {
 
 PgRoadmapCalls::PgRoadmapCalls(std::shared_ptr<PgPool> pool) : pool_(std::move(pool)) {}
 
-void PgRoadmapCalls::owePut(pqxx::transaction_base& txn, const UserId& account, const std::string& name) {
+void PgRoadmapCalls::owePut(pqxx::work& txn, const UserId& account, const std::string& name) {
   Json::Value body(Json::objectValue);
   body["name"] = name;
 
@@ -38,28 +39,52 @@ void PgRoadmapCalls::owePut(pqxx::transaction_base& txn, const UserId& account, 
            pqxx::params{account.str(), dump(body)});
 }
 
-void PgRoadmapCalls::oweErasure(pqxx::transaction_base& txn, const UserId& account) {
+void PgRoadmapCalls::oweErasure(pqxx::work& txn, const UserId& account) {
+  txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'put-account' AND target = $1", pqxx::params{account.str()});
   txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('erase-account', $1, 0) "
            "ON CONFLICT (kind, target) DO NOTHING",
            pqxx::params{account.str()});
 }
 
-void PgRoadmapCalls::oweRevoke(pqxx::transaction_base& txn, const std::string& credentialId) {
-  txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('revoke-credential', $1, 0) "
+void PgRoadmapCalls::oweRevokes(pqxx::work& txn, const std::vector<std::string>& credentialIds) {
+  if (credentialIds.empty()) return;
+  Json::Value ids(Json::arrayValue);
+  for (const std::string& id : credentialIds) ids.append(id);
+
+  txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) "
+           "SELECT 'revoke-credential', id, 0 FROM jsonb_array_elements_text($1::jsonb) AS id "
            "ON CONFLICT (kind, target) DO NOTHING",
-           pqxx::params{credentialId});
+           pqxx::params{dump(ids)});
 }
 
-std::vector<OwedRoadmapCall> PgRoadmapCalls::due(std::int64_t nowMs, int limit) {
+std::vector<OwedRoadmapCall> PgRoadmapCalls::due(Lane lane, std::int64_t nowMs, int limit) {
+  Json::Value kinds(Json::arrayValue);
+  for (const CallKind kind : kindsOf(lane)) kinds.append(std::string(kindName(kind)));
+
   PgLease lease{*pool_};
   pqxx::read_transaction txn{*lease};
   const pqxx::result rows = txn.exec("SELECT " + std::string(kCallColumns) +
-                                         " FROM owed_roadmap_calls WHERE next_at_ms <= $1 ORDER BY next_at_ms, id LIMIT $2",
-                                     pqxx::params{nowMs, limit});
+                                         " FROM owed_roadmap_calls WHERE next_at_ms <= $1 "
+                                         "AND kind IN (SELECT jsonb_array_elements_text($3::jsonb)) "
+                                         "ORDER BY next_at_ms, id LIMIT $2",
+                                     pqxx::params{nowMs, limit, dump(kinds)});
 
   std::vector<OwedRoadmapCall> calls;
   for (const auto& row : rows) calls.push_back(callFrom(row));
   return calls;
+}
+
+std::int64_t PgRoadmapCalls::otherKindsDue(std::int64_t nowMs) {
+  Json::Value kinds(Json::arrayValue);
+  for (const Lane lane : {Lane::prompt, Lane::erasures})
+    for (const CallKind kind : kindsOf(lane)) kinds.append(std::string(kindName(kind)));
+
+  PgLease lease{*pool_};
+  pqxx::read_transaction txn{*lease};
+  const pqxx::result rows = txn.exec("SELECT count(*) FROM owed_roadmap_calls WHERE next_at_ms <= $1 "
+                                     "AND kind NOT IN (SELECT jsonb_array_elements_text($2::jsonb))",
+                                     pqxx::params{nowMs, dump(kinds)});
+  return rows[0][0].as<std::int64_t>();
 }
 
 std::optional<OwedRoadmapCall> PgRoadmapCalls::update(const OwedRoadmapCall& call) {

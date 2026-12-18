@@ -66,8 +66,8 @@ add_library(windmill_platform
   platform/ai_installations/AiInstallations.cpp
   platform/ai_installations/PgAiInstallations.cpp
   platform/ai_installations/AiInstallationApi.cpp
-  platform/roadmap_service/PgCredentialEnds.cpp
   platform/roadmap_service/PgRoadmapCalls.cpp
+  platform/roadmap_service/PgRoadmapOwing.cpp
   platform/roadmap_service/RoadmapCalls.cpp
   platform/roadmap_service/RoadmapCallSweep.cpp
   platform/roadmap_service/RoadmapDoorsClient.cpp
@@ -396,6 +396,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/postgres/PgAccountFootprint.cpp
   platform/adapters/postgres/PgOAuthRepository.cpp
   platform/adapters/postgres/PgMcpKeyRepository.cpp
+  platform/adapters/postgres/RoadmapOwing.cpp
   platform/adapters/postgres/PgEventRepository.cpp
   platform/adapters/postgres/PgFeedbackRepository.cpp
   platform/adapters/postgres/PgServerErrorRepository.cpp

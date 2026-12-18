@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <exception>
+#include <optional>
 #include <string>
 
 namespace wm::roadmap_service {
@@ -19,23 +20,34 @@ std::string attemptLine(CallKind kind, const std::string& answer, const char* ou
 }
 }
 
-RoadmapCallSweep::RoadmapCallSweep(OwedRoadmapCalls& calls, RoadmapDoors& doors, Acknowledgements& acknowledgements,
-                                   Clock& clock)
+RoadmapCallSweep::RoadmapCallSweep(OwedRoadmapCalls& calls, RoadmapDoors& doors,
+                                   RoadmapAcknowledgements& acknowledgements, Clock& clock)
     : calls_(calls), doors_(doors), acknowledgements_(acknowledgements), clock_(clock) {}
 
 void RoadmapCallSweep::start() {
-  LOG_INFO << "roadmap service: each call owed to it is made until its answer ends it, every " << kPeriodSeconds << " s";
-  heartbeat_.start(kPeriodSeconds, kPeriodSeconds, [this] { pass(); });
+  LOG_INFO << "roadmap service: each call owed to it is made until its answer ends it, every " << kPeriodSeconds
+           << " s, erasures on a lane of their own";
+  prompt_.start(kPeriodSeconds, kPeriodSeconds, [this] { pass(Lane::prompt); });
+  erasures_.start(kPeriodSeconds, kPeriodSeconds, [this] { pass(Lane::erasures); });
 }
 
 void RoadmapCallSweep::stop() {
   stopping_ = true;
-  heartbeat_.stop();
+  prompt_.stop();
+  erasures_.stop();
 }
 
-void RoadmapCallSweep::pass() {
+void RoadmapCallSweep::pass(Lane lane) {
   const std::int64_t now = static_cast<std::int64_t>(clock_.nowMs());
-  for (const OwedRoadmapCall& due : calls_.due(now, kPerPass))
+
+  if (lane == Lane::prompt) {
+    const std::int64_t others = calls_.otherKindsDue(now);
+    if (others != 0)
+      LOG_WARN << "roadmap service: " << others << " owed call(s) of a kind this backend does not call, left for the "
+               << "backend that owes them";
+  }
+
+  for (const OwedRoadmapCall& due : calls_.due(lane, now, kPerPass))
     if (stopping_ || !attempt(due)) return;
 }
 
@@ -45,11 +57,13 @@ bool RoadmapCallSweep::attempt(const OwedRoadmapCall& due) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
   };
 
+  std::optional<DoorAnswer> answered;
   try {
     const std::optional<OwedRoadmapCall> claimed = calls_.update(due.claimed(static_cast<std::int64_t>(clock_.nowMs())));
     if (!claimed) return true;
 
-    const DoorAnswer answer = doors_.call(*claimed);
+    answered = doors_.call(*claimed);
+    const DoorAnswer& answer = *answered;
     const int attempt = claimed->attempts + 1;
     const std::int64_t answeredAt = static_cast<std::int64_t>(clock_.nowMs());
 
@@ -78,7 +92,7 @@ bool RoadmapCallSweep::attempt(const OwedRoadmapCall& due) {
     }
     return true;
   } catch (const std::exception&) {
-    LOG_ERROR << attemptLine(due.kind, "-", "failed", due.attempts + 1, tookMs());
+    LOG_ERROR << attemptLine(due.kind, answered ? answered->word() : "-", "failed", due.attempts + 1, tookMs());
     return false;
   }
 }
