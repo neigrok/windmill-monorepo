@@ -15,7 +15,7 @@ use sync_core::limits::{ADMISSION_READS, ENGINE_QUEUE};
 use sync_core::seq::{IntentNumber, Seq};
 
 use crate::admission::lifecycle::{ScopeEvent, ScopeLife};
-use crate::ports::store::RowAddress;
+use crate::ports::store::{Epoch, RowAddress};
 use crate::refusal::Refusal;
 
 // A store's failure in the engine's classes: transient, which the caller retries, or a fault.
@@ -36,6 +36,8 @@ pub enum TransientCause {
     Shutdown(AdapterReport),
     Contended { contended: Vec<AccountId> },
     Moved { scopes: Vec<ScopeKey> },
+    // A write of an engine whose epoch the store no longer holds: it was rotated or imported since.
+    EpochChanged { held: Epoch, stored: Epoch },
 }
 
 #[derive(Debug, PartialEq)]
@@ -225,6 +227,12 @@ impl fmt::Display for StoreFault {
                     scopes.join(", ")
                 )
             }
+            Self::Transient(TransientCause::EpochChanged { held, stored }) => write!(
+                formatter,
+                "transient epoch change (the engine serves under epoch {}, the store holds {})",
+                held.as_str(),
+                stored.as_str()
+            ),
             Self::Fault(FaultCause::StatementTimeout(report)) => {
                 write!(formatter, "fault: statement timeout ({report})")
             }

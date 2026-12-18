@@ -109,7 +109,8 @@ where
     async fn finish(&self, request: &CallRequest, tool: &str, result: &Admitted) {
         let server_now = self.clock().server_now();
         let finished = async {
-            let mut transaction = match self.store().write(request.key().account()).await {
+            let epoch = self.epoch().await?;
+            let mut transaction = match self.store().write(request.key().account(), epoch).await {
                 Ok(transaction) => transaction,
                 Err(OpenError::Erased) => {
                     tracing::info!(

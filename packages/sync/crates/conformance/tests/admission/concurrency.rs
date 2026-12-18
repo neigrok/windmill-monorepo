@@ -408,7 +408,6 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
         "write",
         "scopes.lock",
         "rows.lock",
-        "meta.find_epoch",
         "scopes.lock",
         "scopes.lock_governed",
     ];

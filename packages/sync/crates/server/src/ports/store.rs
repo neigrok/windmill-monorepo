@@ -38,10 +38,12 @@ pub trait Store: Send + Sync + 'static {
     fn registry(&self) -> &Arc<Registry>;
 
     // A write of the account's, sharing it with every other until an erasure takes it whole, and refused
-    // once one has: however long it waited, it began before the erasure committed or it finds the mark.
+    // once one has: however long it waited, it began before the erasure committed or it finds the mark. It
+    // proves its engine's epoch, which stays until it ends, refused transient where the store holds another.
     fn write(
         &self,
         account: &AccountId,
+        epoch: &Epoch,
     ) -> impl Future<Output = Result<Self::Write, OpenError>> + Send;
 
     // A write of no account's, the sweeps' and an erasure's, each statement bounded by `SWEEP_TIMEOUT`.
@@ -52,9 +54,6 @@ pub trait Store: Send + Sync + 'static {
 
 // One repository per engine table, each taking every key at once; product storage is the product's.
 pub trait WriteTransaction: Send {
-    type Meta<'t>: MetaRepository
-    where
-        Self: 't;
     type Accounts<'t>: AccountRepository
     where
         Self: 't;
@@ -77,7 +76,6 @@ pub trait WriteTransaction: Send {
     where
         Self: 't;
 
-    fn meta(&mut self) -> Self::Meta<'_>;
     fn accounts(&mut self) -> Self::Accounts<'_>;
     fn scopes(&mut self) -> Self::Scopes<'_>;
     fn rows(&mut self) -> Self::Rows<'_>;
@@ -109,10 +107,6 @@ pub trait WriteTransaction: Send {
 
     // Undoes the transaction, every lock it took free once this returns: every stopped attempt's end.
     fn rollback(self) -> impl Future<Output = Result<(), StoreFault>> + Send;
-}
-
-pub trait MetaRepository: Send {
-    fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send;
 }
 
 pub trait AccountRepository: Send {

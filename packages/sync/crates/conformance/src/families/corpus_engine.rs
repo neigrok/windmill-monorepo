@@ -87,6 +87,7 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
     ) -> Result<Self, StateError> {
         let seeded = ServerState::seeded(state, Arc::clone(binding.registry()))?;
         let clock = *seeded.clock();
+        let epoch = seeded.store().snapshot()?.meta().epoch().clone();
         let store = stores.seed(seeded).await?;
 
         let wall = Arc::new(MemoryClock::new(now));
@@ -106,7 +107,7 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
 
         Ok(Self {
             stores,
-            engine,
+            engine: engine.with_epoch(epoch),
             wall,
             publisher,
         })

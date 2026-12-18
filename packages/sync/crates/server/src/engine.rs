@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::errors::StampError;
@@ -7,15 +7,16 @@ use sync_core::stamp::ServerStamp;
 use crate::admission::bounds::Bounds;
 use crate::admission::gates::Gates;
 use crate::admission::join::Observed;
-use crate::errors::BindingError;
+use crate::errors::{BindingError, StoreFault};
 use crate::ports::clock::{Clock, Entropy};
 use crate::ports::product::Binding;
 use crate::ports::publisher::Publisher;
-use crate::ports::store::Store;
+use crate::ports::store::{Epoch, ReadTransaction, Store};
 
-// The engine of one process: its store, bound product, one clock, entropy, gates and blocking runtime.
+// The engine of one process: its store and held epoch, bound product, one clock, entropy, gates and runtime.
 pub struct Engine<S, R, C, I, E, P, Rt> {
     store: S,
+    epoch: OnceLock<Epoch>,
     binding: Binding<R, C, I, E, P>,
     publisher: Arc<dyn Publisher>,
     runtime: Rt,
@@ -45,6 +46,7 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
 
         Ok(Self {
             store,
+            epoch: OnceLock::new(),
             binding,
             publisher,
             runtime,
@@ -60,8 +62,26 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
         Self { bounds, ..self }
     }
 
+    // The epoch its service read as it started, held from the start; each write proves it as any other.
+    pub fn with_epoch(self, epoch: Epoch) -> Self {
+        Self {
+            epoch: OnceLock::from(epoch),
+            ..self
+        }
+    }
+
     pub fn store(&self) -> &S {
         &self.store
+    }
+
+    // The store's epoch as first read, held for the engine's life: each write proves the store still holds it.
+    pub async fn epoch(&self) -> Result<&Epoch, StoreFault> {
+        if let Some(epoch) = self.epoch.get() {
+            return Ok(epoch);
+        }
+
+        let stored = self.store.read().await?.find_epoch().await?;
+        Ok(self.epoch.get_or_init(|| stored))
     }
 
     pub fn binding(&self) -> &Binding<R, C, I, E, P> {

@@ -18,8 +18,8 @@ use sync_server::ports::store::{
 };
 
 use crate::tables::{
-    AccountTable, EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes, MetaTable, RequestTable,
-    ResultTable, RevisionTable, Tables,
+    AccountTable, EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes, RequestTable, ResultTable,
+    RevisionTable, Tables,
 };
 
 // A memory future's output: every future over the memory store and its credentials is ready when
@@ -59,13 +59,21 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
         &self.registry
     }
 
-    // Refused on a snapshot that holds the account's mark; one begun before it loses at its commit.
+    // Refused on a snapshot holding another epoch or the account's mark; one begun before the mark loses at commit.
     fn write(
         &self,
         account: &AccountId,
+        epoch: &Epoch,
     ) -> impl Future<Output = Result<Self::Write, OpenError>> + Send {
         let committed = Arc::clone(&self.committed);
         let began = match self.snapshot() {
+            Ok(tables) if tables.meta().epoch() != epoch => {
+                let changed = TransientCause::EpochChanged {
+                    held: epoch.clone(),
+                    stored: tables.meta().epoch().clone(),
+                };
+                Err(OpenError::Store(StoreFault::Transient(changed)))
+            }
             Ok(tables) if tables.erased_accounts().is_erased(account) => Err(OpenError::Erased),
             Ok(tables) => Ok(MemoryWrite::new(committed, tables)),
             Err(fault) => Err(OpenError::Store(fault)),
@@ -183,10 +191,6 @@ impl<P: Clone + Send + Sync + 'static> MemoryWrite<P> {
 }
 
 impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
-    type Meta<'t>
-        = &'t MetaTable
-    where
-        Self: 't;
     type Accounts<'t>
         = &'t AccountTable
     where
@@ -215,10 +219,6 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         = &'t RequestTable
     where
         Self: 't;
-
-    fn meta(&mut self) -> Self::Meta<'_> {
-        self.tables.meta()
-    }
 
     fn accounts(&mut self) -> Self::Accounts<'_> {
         self.tables.accounts()
@@ -502,6 +502,25 @@ mod tests {
         );
         assert_eq!(before_sees, []);
         assert_eq!(after_seqs, [1]);
+    }
+
+    #[test]
+    fn a_write_opened_under_another_epoch_than_the_store_holds_is_refused_naming_both() {
+        let store = empty_store();
+        let john = AccountId::new("John Doe").unwrap();
+
+        let refused = finished(store.write(&john, &Epoch::new("ep-0"))).map(|_| "opens");
+        let opened = finished(store.write(&john, &Epoch::new("ep-1"))).map(|_| "opens");
+
+        let changed = TransientCause::EpochChanged {
+            held: Epoch::new("ep-0"),
+            stored: Epoch::new("ep-1"),
+        };
+        assert_eq!(
+            refused,
+            Err(OpenError::Store(StoreFault::Transient(changed)))
+        );
+        assert_eq!(opened, Ok("opens"));
     }
 
     #[test]

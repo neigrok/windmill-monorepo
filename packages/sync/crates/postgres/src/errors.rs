@@ -4,6 +4,7 @@ use std::io;
 use std::process::ExitCode;
 use std::str::Utf8Error;
 
+use sqlx::postgres::PgDatabaseError;
 use sync_core::digest::{Digest, RowHash};
 use sync_core::errors::{
     AccountNameError, CanonicalError, CompositionError, DigestError, IdError, JsonError,
@@ -83,13 +84,23 @@ pub fn lock_fault(error: sqlx::Error) -> StoreFault {
     }
 }
 
-// A write's BEGIN that failed: refused by the account's mark, or the store's failure as `store_fault` has it.
-pub fn open_error(error: sqlx::Error) -> OpenError {
+// A write's BEGIN that failed: refused by an epoch other than `held`, by the account's mark, or the store's fault.
+pub fn open_error(error: sqlx::Error, held: &Epoch) -> OpenError {
     let sqlx::Error::Database(database) = &error else {
         return OpenError::Store(store_fault(error));
     };
-    if database.code().as_deref() == Some("SYE01") {
-        return OpenError::Erased;
+    match database.code().as_deref() {
+        Some("SYE01") => return OpenError::Erased,
+        Some("SYE02") => {
+            let stored =
+                database.try_downcast_ref::<PgDatabaseError>().and_then(PgDatabaseError::detail);
+            let changed = TransientCause::EpochChanged {
+                held: held.clone(),
+                stored: Epoch::new(stored.unwrap_or_default()),
+            };
+            return OpenError::Store(StoreFault::Transient(changed));
+        }
+        Some(_) | None => {}
     }
 
     OpenError::Store(store_fault(error))

@@ -12,7 +12,7 @@ use sync_memory::store::{MemoryStore, finished};
 use sync_probe::memory::MemoryProbeTables;
 use sync_server::errors::{CredentialsFault, OpenError, StoreFault};
 use sync_server::ports::principal::{Credentials, Session, SessionId, SessionToken};
-use sync_server::ports::store::{Batch, ScopeHead, Store, WriteTransaction};
+use sync_server::ports::store::{Batch, Epoch, ScopeHead, Store, WriteTransaction};
 
 // Stops whoever awaits it once, for the test to act in between, until it is polled again.
 pub(crate) async fn pause() {
@@ -82,8 +82,8 @@ impl Store for PausedStore {
         self.store.registry()
     }
 
-    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
-        self.store.write(account).await
+    async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<Self::Write, OpenError> {
+        self.store.write(account, epoch).await
     }
 
     async fn maintain(&self) -> Result<Self::Write, StoreFault> {

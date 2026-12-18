@@ -492,8 +492,8 @@ pub trait Store: Send + Sync + 'static {
   `sync_probe` pins this with an admission's port calls over the memory store, run in a future that
   must be `Send`.
 
-- **Write transaction.** It exposes one repository per table: meta, scopes, rows, revisions,
-  replicas, results and requests. Each repository reads and locks only its own table, every call
+- **Write transaction.** It exposes one repository per table: scopes, rows, revisions, replicas,
+  results and requests. It has none for `sync.meta`: the engine holds its epoch (§9.2). Each repository reads and locks only its own table, every call
   takes every key at once, as `= any($1)` or `unnest`, and every query is a verb: `find`,
   `find_children`, `find_holders`, `find_max_serials`, `lock`. Accounts are the platform's (§9.4): a
   batch carries `put_account`, and `erase_account`, which deletes the account's row and keeps its erasure
@@ -1403,6 +1403,16 @@ The claim then reads that row's rules (§9.7). `sync-epoch rotate --expect <epoc
 changes it (engine.md §7.5), and only an import (§9.6) changes it besides. It is a binary in `sync_postgres`,
 and it refuses unless the stored epoch equals `--expect`, changing nothing. The database draws the new one,
 122 random bits, so a tool needs no source of randomness of its own. It reads no registry.
+
+**What a service holds.** An engine holds one epoch for its life (engine.md §6.2 step 2): the one its
+service read as it started, once its claim was taken (§10), or else the one it reads when it first needs it.
+Every write the engine opens proves it in its `BEGIN`'s query, after the store's shared lock, by
+`sync.refuse_other_epoch`, which costs no round trip; one that finds another is refused transient, naming
+both. The claim alone would not do: a claim lost while
+its service runs lets a tool rotate the epoch before the service learns it, and the writes in flight go on
+once the tool has ended. A rotation or an import therefore needs every service started again, as its claim
+does already. A read takes no shared lock, so it proves nothing: `hello` and a pull read the epoch in their
+own snapshot.
 
 **Who has the store.** `claims::ServiceClaim::new(&store)` takes a service's share of the store, on a
 connection of its own, before the service serves; `release()` gives it up once the service has stopped, and

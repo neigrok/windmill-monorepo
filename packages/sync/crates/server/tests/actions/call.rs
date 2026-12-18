@@ -142,6 +142,9 @@ fn a_call_its_request_answers_is_logged_with_that_answer_and_whether_it_was_stor
     assert_eq!(
         johns.probe.log().events(),
         [
+            "open",
+            "find_epoch",
+            "close",
             "write",
             "write",
             "INFO a call is answered by its request tool=add_card k=1 code=request-running stored=false",
@@ -172,6 +175,9 @@ fn a_call_its_own_fault_ends_is_logged_with_the_fault_and_only_its_repeat_with_t
     assert_eq!(
         johns.probe.log().events(),
         [
+            "open",
+            "find_epoch",
+            "close",
             "write",
             "ERROR an admit of a server-origin call faulted fault=fault: probe: a column is missing",
             "write",
@@ -192,6 +198,9 @@ fn a_call_whose_builder_panics_before_it_opens_a_scope_ends_as_one_whose_read_fa
         johns.probe.log().events(),
         [
             "ERROR an admit of a server-origin call faulted fault=fault: a panic: a board is past the end of the plan",
+            "open",
+            "find_epoch",
+            "close",
             "write",
         ]
     );
@@ -219,6 +228,9 @@ fn a_call_whose_publisher_or_last_transaction_fails_is_logged_and_answers_the_wr
     assert_eq!(
         silent.probe.log().events(),
         [
+            "open",
+            "find_epoch",
+            "close",
             "write",
             "ERROR an admission stands, its frames not all published panic=a panic: 1 frames have no subscriber",
             "write",
@@ -227,6 +239,9 @@ fn a_call_whose_publisher_or_last_transaction_fails_is_logged_and_answers_the_wr
     assert_eq!(
         lost.probe.log().events(),
         [
+            "open",
+            "find_epoch",
+            "close",
             "write",
             "write",
             "ERROR a call's last transaction failed; its result stands tool=add_card code=ok fault=transient connection failure (recorded: the connection is gone)",
@@ -235,6 +250,9 @@ fn a_call_whose_publisher_or_last_transaction_fails_is_logged_and_answers_the_wr
     assert_eq!(
         panicked.probe.log().events(),
         [
+            "open",
+            "find_epoch",
+            "close",
             "write",
             "write",
             "ERROR a call's last transaction failed; its result stands tool=add_card code=ok fault=fault: a panic: write 2 is past the end of the pool",

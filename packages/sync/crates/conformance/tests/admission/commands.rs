@@ -759,7 +759,6 @@ async fn two_accounts_copying_onto_one_fresh_board_on_two_servers_at_once_make_i
                 "replicas.bind",
                 "scopes.find",
                 "scopes.lock",
-                "meta.find_epoch",
                 "product.find_copy",
                 "rows.lock",
                 "rows.lock_ids",

@@ -41,9 +41,8 @@ use crate::ports::product::{Commands, Declared, Elsewhere, Origin, Projection, R
 use crate::ports::publisher::Frame;
 use crate::ports::runtime::{Compute, Runtime};
 use crate::ports::store::{
-    Batch, MetaRepository, ReplicaRepository, RequestRepository, ResultRepository,
-    RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeRepository, Store,
-    WriteTransaction,
+    Batch, ReplicaRepository, RequestRepository, ResultRepository, RevisionRepository, RowAddress,
+    RowRepository, ScopeHead, ScopeRepository, Store, WriteTransaction,
 };
 use crate::refusal::{Refusal, RefusalCode};
 
@@ -228,7 +227,8 @@ where
         held: &mut Held<'_>,
     ) -> Result<IntentResult, Stop> {
         let working = Working::new(admission.caller(), intent, admission.server_now());
-        let mut transaction = self.store().write(admission.caller()).await?;
+        let epoch = self.epoch().await?;
+        let mut transaction = self.store().write(admission.caller(), epoch).await?;
         let mut moment = Moment::new();
         let decided = self
             .decide(
@@ -358,9 +358,9 @@ where
         let identified = identity::apply(&working)?;
         let working = working.with_identified(identified);
 
-        let epoch = transaction.meta().find_epoch().await?;
+        let epoch = self.epoch().await?;
         let (replay, declared) = {
-            let view = working.view(origin, &epoch);
+            let view = working.view(origin, epoch);
             let call = IntentCall::new(&working, view);
             let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
 
@@ -387,13 +387,13 @@ where
         let evidence = working.intent().evidence().map(Evidence::addresses).unwrap_or_default();
         let working = self.hold_rows(transaction, moment, working, &evidence).await?;
 
-        let call = IntentCall::new(&working, working.view(origin, &epoch));
+        let call = IntentCall::new(&working, working.view(origin, epoch));
         let outcome = match (replay, call) {
             (Some(replay), _) => Some(replay.into_outcome()),
             (None, Some(call)) => {
                 let mut locked =
                     LockedView::new(transaction, elsewhere, &working, &targets, moment);
-                let ran = call.run(commands, inverses, &working, &epoch, &mut locked);
+                let ran = call.run(commands, inverses, &working, epoch, &mut locked);
                 Some(ran.await?)
             }
             (None, None) => None,
@@ -411,7 +411,7 @@ where
 
         let changes = working.staged_changes();
         let checked = {
-            let view = working.view(origin, &epoch);
+            let view = working.view(origin, epoch);
             let mut locked = LockedView::new(transaction, elsewhere, &working, &targets, moment);
             self.binding().rules().check(&view, &changes, &mut locked).await?
         };
@@ -445,7 +445,7 @@ where
         targets.refuse_absent(&working)?;
 
         let revisions_kept = self.binding().revisions_kept();
-        let applied = Applied::new(&working, &counts, registry, revisions_kept, &epoch);
+        let applied = Applied::new(&working, &counts, registry, revisions_kept, epoch);
 
         let deaths = Deaths::new(&working)?;
         let applied = if deaths.is_empty() {
@@ -767,7 +767,8 @@ where
         }
 
         let stored = async {
-            let mut transaction = self.store().write(admission.caller()).await?;
+            let epoch = self.epoch().await?;
+            let mut transaction = self.store().write(admission.caller(), epoch).await?;
             let bound = self.bind(&mut transaction, admission).await;
             let receipt = match bound {
                 Ok(Some(receipt)) => receipt,
@@ -819,7 +820,8 @@ where
         }
 
         let counted = async {
-            let mut transaction = self.store().write(admission.caller()).await?;
+            let epoch = self.epoch().await?;
+            let mut transaction = self.store().write(admission.caller(), epoch).await?;
             let prior = async {
                 let Some(receipt) = self.bind(&mut transaction, admission).await? else {
                     unreachable!("a sender whose answer is kept binds where");

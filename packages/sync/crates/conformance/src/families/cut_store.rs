@@ -15,7 +15,7 @@ use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::Clock;
 use sync_server::ports::store::{
-    Batch, Removals, RequestPart, RequestState, Store, TableWrite, WriteTransaction,
+    Batch, Epoch, Removals, RequestPart, RequestState, Store, TableWrite, WriteTransaction,
 };
 
 // What becomes of a commit: a crash right after it, a failure in its place, or the whole work of a push.
@@ -125,9 +125,9 @@ impl<S: Store> Store for CutStore<S> {
         self.store.registry()
     }
 
-    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
+    async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<Self::Write, OpenError> {
         Ok(CutWrite {
-            transaction: self.store.write(account).await?,
+            transaction: self.store.write(account, epoch).await?,
             cuts: Arc::clone(&self.cuts),
             crashed: Arc::clone(&self.crashed),
             wall: Arc::clone(&self.wall),
@@ -156,10 +156,6 @@ pub struct CutWrite<W> {
 }
 
 impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
-    type Meta<'t>
-        = W::Meta<'t>
-    where
-        Self: 't;
     type Accounts<'t>
         = W::Accounts<'t>
     where
@@ -188,10 +184,6 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
         = W::Requests<'t>
     where
         Self: 't;
-
-    fn meta(&mut self) -> Self::Meta<'_> {
-        self.transaction.meta()
-    }
 
     fn accounts(&mut self) -> Self::Accounts<'_> {
         self.transaction.accounts()

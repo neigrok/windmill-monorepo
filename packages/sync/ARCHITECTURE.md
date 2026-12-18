@@ -131,10 +131,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     40 bytes of JCS, past that by its kind. Only a stored scope key that does not read back prints whole.
 - **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, the live hub,
   and the actions built so far; the other doors' actions come with their nodes.
-  - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction` or
-    a `ReadTransaction`, each over one snapshot
+  - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction`, which
+    proves the epoch its engine holds, or a `ReadTransaction`, each over one snapshot
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
-    engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (meta, scopes, rows, revisions, replicas,
+    engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
     its queries are verbs (`find`, `find_children`, `find_alive`, `find_holders`, `find_max_serials`,
     `lock`, `lock_ids`, `lock_governed`). Rows read without a lock are `FoundRows`, with the heads of the
@@ -290,6 +290,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     the durable `last_n` and the `Retry` the replica goes on from, or the `409` the push ends in.
   - `engine`: `Engine` joins a store, a binding and the runtime parts, and refuses a store and a binding
     over two loads of a registry (`BindingError::ForeignRegistry`), whose records would join nothing.
+    `Engine::with_epoch` holds the epoch its service read as it started, else `Engine::epoch` reads it once;
+    every write the engine opens proves it.
   - `admission`: sync-server.md §7's stages, one file each. `sender` holds who sends an intent, a
     replica under its `n` or a call's part, and both go through one path, `Engine::admit_built`.
     `requests` holds engine.md §6.3's decisions, pure: `CallRequest::look_up` over a request's locked
@@ -311,8 +313,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull` reads the epoch in a snapshot of its own, checks the
     envelope, then per scope reads access in one snapshot, runs `beforePull` with none open, logging a
     refused or failed run, and reads the head and the page in a fresh one; `hello` reads one snapshot. Each loads through the read
-    ports and hands what it read to `pages` or the store's tallies. `push` binds the replica, hands each
-    turn of its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads the row a turn it left
+    ports and hands what it read to `pages` or the store's tallies. `push` answers in the epoch its engine
+    holds, binds the replica, hands each turn of its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads the row a turn it left
     is measured against, and once that answers `200` prunes and records the session's replica; its
     `PushLimits` are the only bounds it reads. `open_live` registers a live socket between two proofs of
     its credentials, and answers its three parts or a refusal (`Upgrade`). `before_pull`
@@ -429,8 +431,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `0008_erased_accounts.sql` adds `sync.erased_accounts`, the mark each erased account keeps, which
   `PgErasedAccounts` writes and reads, an import's checks among its readers,
   `sync.refuse_erased`, which a write's BEGIN calls last, and the indexes an erasure finds an account's
-  scopes and replicas by. `PgStore::write(account)` and `maintain()` write the one BEGIN query, so its bounds
-  live in one place. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's
+  scopes and replicas by. `0009_held_epoch.sql` adds `sync.refuse_other_epoch`, which a write's BEGIN calls
+  once it shares the store, refusing a write whose engine holds another epoch than the store
+  (sync-server.md §9.2). `PgStore::write(account, epoch)` and `maintain()` write the one BEGIN query, so its
+  bounds live in one place. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's
   timeouts. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
 
   The store's tools stand beside the store and reach its tables through the same repositories:

@@ -137,9 +137,9 @@ impl<S: Store> Store for RecordedStore<S> {
         self.store.registry()
     }
 
-    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
+    async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<Self::Write, OpenError> {
         self.open_write()?;
-        self.store.write(account).await
+        self.store.write(account, epoch).await
     }
 
     async fn maintain(&self) -> Result<Self::Write, StoreFault> {

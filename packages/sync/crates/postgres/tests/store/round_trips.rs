@@ -12,11 +12,10 @@ use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_postgres::store::PgStore;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, FeedMark, LockMode, MetaRepository, ReadTransaction,
-    Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
-    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
-    RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredResult, TextField,
-    WriteTransaction,
+    Account, Batch, BootPosition, Epoch, FeedMark, LockMode, ReadTransaction, Replica,
+    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
+    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite, ScopeHead,
+    ScopeLocks, ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, row_write, with_store, writable};
@@ -164,9 +163,6 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             write.requests().lock(&request_key).await.unwrap();
             counted.push(format!("lock a request: {}", relay.take().trips()));
 
-            write.meta().find_epoch().await.unwrap();
-            counted.push(format!("find the epoch: {}", relay.take().trips()));
-
             let done = Request::new(request_key.clone(), digest, started_at).done(Json::Null);
             let mut batch = Batch::new();
             batch.put_scope(product.clone().with_seq(Seq::new(2).unwrap()));
@@ -282,7 +278,6 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "lock a replica: 2",
                     "find results: 2",
                     "lock a request: 2",
-                    "find the epoch: 2",
                     "commit six tables with serials and prunes: 13",
                     "return the connection: 1",
                     "begin and commit nothing: 2",
@@ -296,7 +291,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "lock requests: 2",
                     "find a dead scope: 2",
                     "begin a read: 1",
-                    "read the epoch: 1",
+                    "read the epoch: 2",
                     "read accounts: 2",
                     "read scopes: 1",
                     "read the clock floor: 2",
@@ -325,7 +320,6 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "lock a replica: 1",
                     "find results: 1",
                     "lock a request: 1",
-                    "find the epoch: 1",
                     "commit six tables with serials and prunes: 7",
                     "return the connection: 1",
                     "begin and commit nothing: 2",

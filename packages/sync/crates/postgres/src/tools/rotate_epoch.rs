@@ -1,5 +1,5 @@
 use sqlx::PgPool;
-use sync_server::ports::store::{Epoch, MetaRepository};
+use sync_server::ports::store::Epoch;
 
 use crate::claims::PgClaims;
 use crate::errors::{ToolError, store_fault};
