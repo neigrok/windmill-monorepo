@@ -924,7 +924,7 @@ pub trait Projection<T>: Send + Sync {
   - **Two readings of the arguments.** `CommandCall::args` are engine.md §6.1 step 2's, a time past the
     clock's bound clamped to it, and are what a command writes. `sent_args` are the ones sent, for a product
     whose replay rule compares a call with the one its receipt keeps: a clamped time differs at every send.
-- **Projections.** `project` is pure and turns `Committed`, the admission's origin, gesture, server
+- **Projections.** `project` is pure and turns `Committed`, the admission's caller, origin, gesture, server
   time, changes and created scopes, into the product's writes. `write` puts them through the
   product's storage in the admitting transaction, so the statement budget counts them. `scopes_purged`
   deletes what the product keeps of scopes whose rows are purged, in the purging transaction (§9.3), and

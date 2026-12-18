@@ -6,9 +6,10 @@ Roadmap's backend, rewritten in Rust from the C++ `backend/products/roadmap`. Sp
 
 ## What exists
 
-The workspace and two crates: `domain`, and `server`, the composition root, which serves no roadmap route yet.
-`domain` holds no I/O and no async; outside its tests it depends only on `sha2`, a pure hash with no I/O, the
-one crate `check-dependencies.sh` allows it.
+The workspace and its crates: `domain`, `binding`, `storage`, `actions`, and `server`, the composition root, which
+serves no roadmap route yet. `domain` holds no I/O and runs no future: its repository ports return the standard
+library's futures, which `storage` implements. Outside its tests it depends only on `sha2`, a pure hash with no
+I/O, the one crate `check-dependencies.sh` allows it.
 
 - **Records** (`records.rs`, `ids.rs`, `time.rs`): `Tree` (with its place and folder), `Meta`, `Step`, `Edge`,
   `Kind`, `Mark` and `Pointer`, each with private fields and getters. `Life` is the one trait of a record with a
@@ -62,6 +63,8 @@ one crate `check-dependencies.sh` allows it.
 
   Ways back up are read on demand, and so are a tree's openers up the chain (`opened_by`): every roadmap whose
   counts its completion moves, since an opening, a subtree's or a pointer's, counts toward its holder.
+  `roots_counting` is the listing worker's wider read: the root of every standing roadmap with an opening, in any
+  state, of a tree or of one under it, and so on up the chain.
   `with_writes` answers the account after a gesture's `Writes`, a tree a write plants holding an empty roadmap.
   Its stages are built again only when the writes bring in a tree record, give a tree its first meta, or write a
   register `touches_openings` names; a filing or a rewritten meta moves none of them. A mark stays among them,
@@ -119,8 +122,8 @@ one crate `check-dependencies.sh` allows it.
 - **Deeds** (`deeds.rs`): the typed `Deed`s one commit tells, declared in feed order and derived from the
   records it touched, and the `ActivityRow` a later intent of the same gesture folds into.
 - **Gallery** (`gallery.rs`): activity and forks are projected in the admitting transaction, and listings are
-  marked stale there and refreshed by a worker. Once it refreshes a tree, the worker marks stale the root of every
-  roadmap that opens it (`Account::opened_by`).
+  marked stale there and refreshed by a worker. Once it refreshes a tree whose counts moved, the worker marks stale
+  every root those counts reach (`Account::roots_counting`).
   - `ForkChange` is what a commit says of a fork: it came with a meta born with `forkedFrom`, or went with its
     tree record's death.
   - `Exhibit::new(&Account, root, forks, OwnScopeEditedAt)` is the worker's call. The `Exhibit` is either the
@@ -133,6 +136,23 @@ one crate `check-dependencies.sh` allows it.
     id; the store's index follows it.
   - `Source` names a fork's source only while that source is an alive public root with a title.
   - `Gallery` is one page of listings with the store's count and sources. It adds what depends on the `Asker`.
+- **Commit** (`commit.rs`): `Commit`, one admission as the read models read it, built whole: its actor, gesture
+  and time, the tree records it touched, each `TouchedRoadmap` (meta, steps, kinds and edges, at the latest seq it
+  left) and the trees of the overlays it wrote. It derives the activity rows, the `ForkChange`s and, given the gesture's
+  stored rows and the forks it ends, the `Batch` it writes: a gesture's row folded, forks put or deleted, and
+  every tree it touched marked stale.
+- **Refresh** (`refresh.rs`): `ListingRefresh`, the listing worker's unit of work, versioned by the store and
+  `Stale`, `Claimed` for a lease or `Fresh`. `claim` takes it for a worker; `refresh` writes the `Exhibit` and,
+  for a change its openers count (`Staleness::Counted`), marks `Shown` every root `roots_counting` reads, so a
+  passed-up refresh passes nothing further and a loop of openings ends; `unlist` deletes the listing of an
+  erased account or an absent tree.
+- **Batch** (`batch.rs`): `Batch`, every blind write of the read models' tables keyed as each table is, so a later
+  key stands: rows put and deleted, stale marks, purges, and an erasure with the forks it takes, whose sources it
+  marks. `VersionedBatch` adds the refreshes a worker saves, each at the version it was loaded at.
+- **Repositories** (`repositories.rs`): the read models' ports, one per table, each generic over the handle it
+  reads through (the admitting transaction's storage or a snapshot), and `BatchWriter`: `write` takes a `Batch`
+  and fails only by a fault, `save` takes a `VersionedBatch` and refuses it whole with an `OptimisticLockingError`
+  when a refresh moved since it was loaded.
 - **Reachability** (`reachability.rs`): the bit sets, strongly connected components and reachability the
   graph and the account's loops read through.
 - **Errors** (`errors.rs`): every refusal of the crate (`IdError`, `RoadmapError`, `AccountError`,
@@ -165,11 +185,40 @@ alone.
 - **Commands** (`commands/`): one file per command, `create_subtree.rs`, `recolour_kind.rs`,
   `undo_create_roadmap.rs`, `undo_create_subtree.rs` and `redo_create_subtree.rs`, and `dispatch.rs`, which
   binds each registry name to its command exhaustively.
-- **Binding** (`binding.rs`): `RoadmapBinding::new()` loads the registry and composes the library's `Binding`,
-  keeping the latest revision of each record.
+- **Binding** (`binding.rs`): `RoadmapBinding::new()` loads the registry; `into_binding` composes the library's
+  `Binding` over the projection it is given, keeping the latest revision of each record. `RoadmapProjection::new`
+  takes the codec and the read models' tables, built at the composition root. It decodes each commit into the
+  domain's `Commit` (`project`, pure), then reads the gesture's activity rows and the ended forks, and writes the
+  commit's `Batch` in the admitting transaction; a purge writes its own, and an erasure reads the account's forks
+  and writes its own.
+- **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's account as one read of the store holds it
+  for the listing worker, with each tree's `OwnScopeEditedAt` and the `ru` of each mark as its `recorded_at`.
 
 `tests/rails` claims the rails corpus `admit.json` through `sync_conformance` on the memory store, and on
 PostgreSQL beside `ROADMAP_TEST_DATABASE_URL`.
+
+### `storage`
+
+The read models' tables in the `roadmap` schema (`migrations/0001_roadmap.sql`, migrated by `schema::MIGRATOR`
+after the engine's own), one repository per table, each on its own table alone: `PgActivity`, `PgForks`,
+`PgListings` (the gallery's page in `Listing::rank` order) and `PgRefreshes`, whose every write draws a version
+from one sequence, a stale row keeping the version it turned stale at (`stale_since`) for the claim's order.
+`PgBatchWriter` writes a `Batch` or saves a `VersionedBatch` through them, every refresh row of one transaction,
+saved or marked, in tree order, so two transactions never wait on each other's refresh rows in a circle. `PgHandle`
+is what they run on: the engine's `PgProductStorage`, a `PgRead` snapshot or a connection. A repository given no
+keys runs no statement. `tests/postgres` pins the gallery's order and the projection moving and rolling back with
+its admission, a refused one included: a gesture's row folding to the later seq, and a fork's birth and death
+through the server's door and a replica.
+
+### `actions`
+
+The listing worker's two actions, each retried whole on an `OptimisticLockingError`:
+`ClaimListingRefresh` (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and
+`RefreshListing` (`refresh_listing.rs`) refreshes one from one snapshot of its owner's account and commits it once:
+under `Store::write(owner)`, or unlisted under a maintenance write where the tree is gone or the owner erased, so
+none is written once the owner's erasure has closed the account. `tests/postgres` pins a pass-up, the claim's
+order, a fork counted while it lives, a root's death, two racing workers, a refresh refused and read again after a
+write moved it, a refresh on either side of an erasure's close and racing one, and an erased forker's forks.
 
 ### `server`
 
@@ -224,6 +273,9 @@ reads one concern; the composition root hands each part only its piece of the co
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
   crates, errors to Sentry where a DSN is set, and a panic one `ERROR` line by its location alone, which is
   its one Sentry report.
+- **Listing worker** (`listing_worker.rs`): `ListingWorker` claims and refreshes listings one after another while
+  the service serves, and rests while none is stale. A pass that fails or panics is logged and the worker goes on
+  until the service stops it.
 - **Errors** (`errors.rs`): `ConfigError`, `StartError`, `RunError`, `ServiceError`, `PlatformError` (mapped to
   the port's `CredentialsFault` once) and `Refusal`, what the layer answers itself.
 
@@ -236,8 +288,8 @@ back through the doors. The functional tests in
 
 ## What is to come
 
-In the order of the design: the crates `storage`, `actions` and `mcp`, the `roadmap` schema's migrations, the internal doors, the
-REST routes and pages, and the copy from the C++ database (`tools/copy`).
+In the order of the design: the crate `mcp`, the internal doors, the REST routes and pages, and the copy from the
+C++ database (`tools/copy`).
 
 ## Dependency rule
 
@@ -256,9 +308,9 @@ REST routes and pages, and the copy from the C++ database (`tools/copy`).
 - `domain` has a normal or build dependency other than the pure crates `DOMAIN_ALLOWED_CRATES` names (`sha2`).
 
 It also runs the library's product rules, `packages/sync/check-product-source.pl`, over each crate in
-`PRODUCT_SOURCES`: today `crates/binding/src`, whose code runs on the storage the engine lends. It fails at the file
-and line that names a `sync.*` table, an advisory lock or an engine module of `sync_postgres` (sync-server.md §5.3).
-`storage` joins the list when it lands with the product's SQL.
+`PRODUCT_SOURCES`: `crates/binding/src` and `crates/storage/src`, whose code runs on the storage the engine lends.
+It fails at the file and line that names a `sync.*` table, an advisory lock or an engine module of `sync_postgres`
+(sync-server.md §5.3).
 
 Dev-dependencies build tests only and are not counted. Every crate inherits `[workspace.lints]`, which
 forbids `unsafe` code.

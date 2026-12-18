@@ -6,3 +6,4 @@ pub mod errors;
 pub mod held;
 pub mod reached;
 pub mod rules;
+pub mod stored_account;

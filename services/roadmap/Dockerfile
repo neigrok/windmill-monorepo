@@ -22,6 +22,7 @@ COPY --from=contract roadmap/sync/roadmap.registry.json /src/packages/api-contra
 WORKDIR /src/services/roadmap
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY migrations ./migrations
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/services/roadmap/target \
     cargo build --release --locked --bin windmill-roadmap \

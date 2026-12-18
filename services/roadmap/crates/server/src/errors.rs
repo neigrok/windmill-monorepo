@@ -77,6 +77,7 @@ pub enum StartError {
     Engine(BindingError),
     Doors(BindingError),
     Migrate(MigrateError),
+    MigrateRoadmap(MigrateError),
     Create(StoreFault),
     ReadOpen(StoreFault),
     ReadEpoch(StoreFault),
@@ -126,6 +127,9 @@ impl fmt::Display for StartError {
                 )
             }
             Self::Migrate(error) => write!(formatter, "the sync schema was not migrated: {error}"),
+            Self::MigrateRoadmap(error) => {
+                write!(formatter, "the roadmap schema was not migrated: {error}")
+            }
             Self::Create(fault) => write!(formatter, "the store was not created: {fault}"),
             Self::Claim(error) => write!(formatter, "the store was not claimed: {error}"),
             Self::Platform(error) => {

@@ -457,6 +457,25 @@ impl Account {
         openers
     }
 
+    // Every root a change to the tree's counts can move: roots naming it or a tree under it in any state, up the chain.
+    pub fn roots_counting(&self, tree: TreeId) -> BTreeSet<TreeId> {
+        let mut roots = BTreeSet::new();
+        let mut changed = vec![tree];
+        while let Some(below) = changed.pop() {
+            let held = [below].into_iter().chain(self.branches.under(below));
+            for named in held {
+                for &opener in self.opened.naming(named) {
+                    let root = self.branches.root(opener);
+                    if roots.insert(root) {
+                        changed.push(root);
+                    }
+                }
+            }
+        }
+
+        roots
+    }
+
     pub fn ways_back(&self, target: TreeId) -> BTreeMap<TreeId, WayBack> {
         let mut ways = BTreeMap::new();
         if !self.standing(target).stands() {
@@ -540,6 +559,7 @@ impl Standings {
 struct Opened {
     roadmaps: BTreeMap<TreeId, OpenedRoadmap>,
     openers: BTreeMap<TreeId, Vec<TreeId>>,
+    naming: BTreeMap<TreeId, Vec<TreeId>>,
 }
 
 impl Opened {
@@ -558,13 +578,13 @@ impl Opened {
             .collect();
 
         let mut openers: BTreeMap<TreeId, Vec<TreeId>> = BTreeMap::new();
+        let mut naming: BTreeMap<TreeId, Vec<TreeId>> = BTreeMap::new();
         for (&tree, opened_roadmap) in &opened {
-            let standing_openings = opened_roadmap
-                .openings()
-                .values()
-                .filter(|opening| OpeningStatus::standing().contains(&opening.status()));
-            for opening in standing_openings {
-                openers.entry(opening.tree()).or_default().push(tree);
+            for opening in opened_roadmap.openings().values() {
+                naming.entry(opening.tree()).or_default().push(tree);
+                if OpeningStatus::standing().contains(&opening.status()) {
+                    openers.entry(opening.tree()).or_default().push(tree);
+                }
             }
         }
 
@@ -590,6 +610,7 @@ impl Opened {
         Opened {
             roadmaps: opened,
             openers,
+            naming,
         }
     }
 
@@ -621,6 +642,11 @@ impl Opened {
 
     fn openers(&self, tree: TreeId) -> &[TreeId] {
         self.openers.get(&tree).map_or(&[], Vec::as_slice)
+    }
+
+    // The standing roadmaps with an opening of the tree in any state, a dangling one included.
+    fn naming(&self, tree: TreeId) -> &[TreeId] {
+        self.naming.get(&tree).map_or(&[], Vec::as_slice)
     }
 }
 

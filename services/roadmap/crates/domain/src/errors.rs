@@ -10,6 +10,8 @@ use crate::ids::{
 use crate::intent::{MessageRegister, OverlayRecord};
 use crate::plans::planned::Grant;
 use crate::records::{Hue, Kind, Parent};
+use crate::refresh::Version;
+use crate::time::EpochMillis;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdError {
@@ -318,6 +320,85 @@ impl fmt::Display for ActivityError {
 }
 
 impl Error for ActivityError {}
+
+// A versioned write that met another version, so the action that loaded the entity runs again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptimisticLockingError {
+    tree: TreeId,
+    loaded: Version,
+}
+
+impl OptimisticLockingError {
+    pub fn new(tree: TreeId, loaded: Version) -> OptimisticLockingError {
+        OptimisticLockingError { tree, loaded }
+    }
+
+    pub fn tree(&self) -> TreeId {
+        self.tree
+    }
+
+    pub fn loaded(&self) -> Version {
+        self.loaded
+    }
+}
+
+impl fmt::Display for OptimisticLockingError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the refresh of {} was loaded at version {}, and another write has moved it since",
+            self.tree.text(),
+            self.loaded.value()
+        )
+    }
+}
+
+impl Error for OptimisticLockingError {}
+
+// Why a batch was not written: a versioned entity moved since it was loaded, or the store failed.
+#[derive(Debug, PartialEq)]
+pub enum BatchError<F> {
+    Conflict(OptimisticLockingError),
+    Fault(F),
+}
+
+impl<F: fmt::Display> fmt::Display for BatchError<F> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BatchError::Conflict(conflict) => write!(formatter, "{conflict}"),
+            BatchError::Fault(fault) => write!(formatter, "{fault}"),
+        }
+    }
+}
+
+impl<F: fmt::Debug + fmt::Display> Error for BatchError<F> {}
+
+// Why a listing's refresh cannot be claimed: it is fresh, or another worker holds it until its claim lapses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefreshError {
+    Fresh { tree: TreeId },
+    Held { tree: TreeId, until: EpochMillis },
+}
+
+impl fmt::Display for RefreshError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RefreshError::Fresh { tree } => write!(
+                formatter,
+                "the listing of {} is fresh, so there is nothing to claim",
+                tree.text()
+            ),
+            RefreshError::Held { tree, until } => write!(
+                formatter,
+                "the listing of {} is claimed until {} ms",
+                tree.text(),
+                until.millis()
+            ),
+        }
+    }
+}
+
+impl Error for RefreshError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootWrite {

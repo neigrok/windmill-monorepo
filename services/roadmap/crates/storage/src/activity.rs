@@ -1,0 +1,313 @@
+use domain::deeds::{ActivityRow, Deed, Deeds};
+use domain::ids::{AccountId, GestureId, KindId, StepId, TreeId, TreeSeq};
+use domain::records::Hue;
+use domain::repositories::ActivityRepository;
+use domain::time::EpochMillis;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Row};
+use sync_postgres::errors::store_fault;
+use sync_server::errors::StoreFault;
+
+use crate::errors::UnreadColumn;
+use crate::schema::PgHandle;
+
+// `roadmap.activity`: one row per tree and seq, its deeds as JSON.
+#[derive(Default)]
+pub struct PgActivity;
+
+impl PgActivity {
+    pub fn new() -> PgActivity {
+        PgActivity
+    }
+
+    // Each deed as an object named by its `deed`, in the order told.
+    pub fn deeds_json(deeds: &Deeds) -> String {
+        let told: Vec<Value> = deeds
+            .deeds()
+            .iter()
+            .map(|deed| match deed {
+                Deed::StepAdded { step, label } => {
+                    json!({"deed": "stepAdded", "step": step.as_str(), "label": label})
+                }
+                Deed::StepRemoved { step } => json!({"deed": "stepRemoved", "step": step.as_str()}),
+                Deed::KindAdded { kind, hue } => {
+                    json!({"deed": "kindAdded", "kind": kind.as_str(), "hue": hue.name()})
+                }
+                Deed::KindRemoved { kind } => json!({"deed": "kindRemoved", "kind": kind.as_str()}),
+                Deed::KindRecolored { kind, hue } => {
+                    json!({"deed": "kindRecolored", "kind": kind.as_str(), "hue": hue.name()})
+                }
+                Deed::KindRenamed { kind, label } => {
+                    json!({"deed": "kindRenamed", "kind": kind.as_str(), "label": label})
+                }
+                Deed::KindDescribed { kind } => {
+                    json!({"deed": "kindDescribed", "kind": kind.as_str()})
+                }
+                Deed::StepRenamed { step, label } => {
+                    json!({"deed": "stepRenamed", "step": step.as_str(), "label": label})
+                }
+                Deed::StepRecolored { step, hue } => {
+                    json!({"deed": "stepRecolored", "step": step.as_str(), "hue": hue.name()})
+                }
+                Deed::Linked { from, to } => {
+                    json!({"deed": "linked", "from": from.as_str(), "to": to.as_str()})
+                }
+                Deed::Unlinked { from, to } => {
+                    json!({"deed": "unlinked", "from": from.as_str(), "to": to.as_str()})
+                }
+            })
+            .collect();
+
+        Value::Array(told).to_string()
+    }
+
+    pub fn stored_deeds(text: &str) -> Result<Deeds, UnreadColumn> {
+        let unread = || UnreadColumn::new("roadmap.activity.deeds", text);
+        let Ok(Value::Array(told)) = serde_json::from_str::<Value>(text) else {
+            return Err(unread());
+        };
+
+        let mut deeds = Vec::new();
+        for deed in &told {
+            let text = |name: &str| deed.get(name).and_then(Value::as_str);
+            let label = || text("label").map(str::to_owned);
+            let step = |name: &str| text(name).and_then(|id| StepId::new(id).ok());
+            let kind = || text("kind").and_then(|id| KindId::new(id).ok());
+            let hue = || {
+                let name = text("hue")?;
+                Hue::palette().into_iter().find(|hue| hue.name() == name)
+            };
+
+            let read = match text("deed") {
+                Some("stepAdded") => {
+                    step("step").zip(label()).map(|(step, label)| Deed::StepAdded { step, label })
+                }
+                Some("stepRemoved") => step("step").map(|step| Deed::StepRemoved { step }),
+                Some("kindAdded") => {
+                    kind().zip(hue()).map(|(kind, hue)| Deed::KindAdded { kind, hue })
+                }
+                Some("kindRemoved") => kind().map(|kind| Deed::KindRemoved { kind }),
+                Some("kindRecolored") => {
+                    kind().zip(hue()).map(|(kind, hue)| Deed::KindRecolored { kind, hue })
+                }
+                Some("kindRenamed") => {
+                    kind().zip(label()).map(|(kind, label)| Deed::KindRenamed { kind, label })
+                }
+                Some("kindDescribed") => kind().map(|kind| Deed::KindDescribed { kind }),
+                Some("stepRenamed") => {
+                    step("step").zip(label()).map(|(step, label)| Deed::StepRenamed { step, label })
+                }
+                Some("stepRecolored") => {
+                    step("step").zip(hue()).map(|(step, hue)| Deed::StepRecolored { step, hue })
+                }
+                Some("linked") => {
+                    step("from").zip(step("to")).map(|(from, to)| Deed::Linked { from, to })
+                }
+                Some("unlinked") => {
+                    step("from").zip(step("to")).map(|(from, to)| Deed::Unlinked { from, to })
+                }
+                Some(_) | None => None,
+            };
+            deeds.push(read.ok_or_else(unread)?);
+        }
+
+        Ok(Deeds::new(deeds))
+    }
+
+    // Each row whole; of two rows at one key the later stands.
+    pub async fn put(
+        &self,
+        connection: &mut PgConnection,
+        rows: &[&ActivityRow],
+    ) -> Result<(), StoreFault> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+
+        let trees: Vec<String> = rows.iter().map(|row| row.tree().text()).collect();
+        let seqs: Vec<i64> = rows.iter().map(|row| row.seq().value().cast_signed()).collect();
+        let gestures: Vec<Option<&str>> =
+            rows.iter().map(|row| row.gesture().map(GestureId::as_str)).collect();
+        let actors: Vec<&str> = rows.iter().map(|row| row.actor().as_str()).collect();
+        let deeds: Vec<String> =
+            rows.iter().map(|row| PgActivity::deeds_json(row.deeds())).collect();
+        let ats: Vec<i64> = rows.iter().map(|row| row.at().millis().cast_signed()).collect();
+
+        sqlx::query(
+            "insert into roadmap.activity (tree, seq, gesture, actor, deeds, at)
+             select tree, seq, gesture, actor, deeds::jsonb, at
+             from unnest($1::text[], $2::bigint[], $3::text[], $4::text[], $5::text[], $6::bigint[])
+               as row (tree, seq, gesture, actor, deeds, at)
+             order by tree, seq
+             on conflict (tree, seq) do update set
+               gesture = excluded.gesture, actor = excluded.actor, deeds = excluded.deeds, at = excluded.at",
+        )
+        .bind(trees)
+        .bind(seqs)
+        .bind(gestures)
+        .bind(actors)
+        .bind(deeds)
+        .bind(ats)
+        .execute(connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(())
+    }
+
+    pub async fn remove(
+        &self,
+        connection: &mut PgConnection,
+        keys: &[(TreeId, TreeSeq)],
+    ) -> Result<(), StoreFault> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+
+        let trees: Vec<String> = keys.iter().map(|(tree, _)| tree.text()).collect();
+        let seqs: Vec<i64> = keys.iter().map(|(_, seq)| seq.value().cast_signed()).collect();
+
+        sqlx::query(
+            "delete from roadmap.activity activity
+             using unnest($1::text[], $2::bigint[]) as removed (tree, seq)
+             where activity.tree = removed.tree and activity.seq = removed.seq",
+        )
+        .bind(trees)
+        .bind(seqs)
+        .execute(connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(())
+    }
+
+    pub async fn purge(
+        &self,
+        connection: &mut PgConnection,
+        trees: &[TreeId],
+    ) -> Result<(), StoreFault> {
+        let trees: Vec<String> = trees.iter().map(|tree| tree.text()).collect();
+
+        sqlx::query("delete from roadmap.activity where tree = any($1::text[])")
+            .bind(trees)
+            .execute(connection)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(())
+    }
+}
+
+impl<H: PgHandle> ActivityRepository<H> for PgActivity {
+    type Fault = StoreFault;
+
+    async fn find_by_gesture(
+        &self,
+        handle: &mut H,
+        gesture: &GestureId,
+        trees: &[TreeId],
+    ) -> Result<Vec<ActivityRow>, StoreFault> {
+        if trees.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let tree_texts: Vec<String> = trees.iter().map(|tree| tree.text()).collect();
+
+        let found = sqlx::query(
+            "select tree, seq, gesture, actor, deeds::text as deeds, at from roadmap.activity
+             where gesture = $1 and tree = any($2::text[])
+             order by tree",
+        )
+        .bind(gesture.as_str())
+        .bind(tree_texts)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        let mut rows = Vec::new();
+        for row in &found {
+            let tree: String = row.try_get("tree").map_err(store_fault)?;
+            let seq: i64 = row.try_get("seq").map_err(store_fault)?;
+            let gesture: Option<String> = row.try_get("gesture").map_err(store_fault)?;
+            let actor: String = row.try_get("actor").map_err(store_fault)?;
+            let deeds: String = row.try_get("deeds").map_err(store_fault)?;
+            let at: i64 = row.try_get("at").map_err(store_fault)?;
+
+            let tree = TreeId::new(&tree)
+                .map_err(|_| UnreadColumn::new("roadmap.activity.tree", &tree))?;
+            rows.push(ActivityRow::new(
+                tree,
+                TreeSeq::new(seq.cast_unsigned()),
+                gesture.as_deref().map(GestureId::new),
+                AccountId::new(&actor),
+                PgActivity::stored_deeds(&deeds)?,
+                EpochMillis::new(at.cast_unsigned()),
+            ));
+        }
+
+        Ok(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_deed_reads_back_as_it_was_stored_and_an_unknown_one_is_named_with_its_column() {
+        let step = |id: &str| StepId::new(id).unwrap();
+        let kind = |id: &str| KindId::new(id).unwrap();
+        let deeds = Deeds::new(vec![
+            Deed::StepAdded {
+                step: step("big-task"),
+                label: "Big task".to_owned(),
+            },
+            Deed::StepRemoved {
+                step: step("old-task"),
+            },
+            Deed::KindAdded {
+                kind: kind("learn"),
+                hue: Hue::Brick,
+            },
+            Deed::KindRemoved {
+                kind: kind("milestone"),
+            },
+            Deed::KindRecolored {
+                kind: kind("build"),
+                hue: Hue::Gold,
+            },
+            Deed::KindRenamed {
+                kind: kind("build"),
+                label: "Make".to_owned(),
+            },
+            Deed::KindDescribed {
+                kind: kind("build"),
+            },
+            Deed::StepRenamed {
+                step: step("big-task"),
+                label: "Bigger task".to_owned(),
+            },
+            Deed::StepRecolored {
+                step: step("big-task"),
+                hue: Hue::Sky,
+            },
+            Deed::Linked {
+                from: step("big-task"),
+                to: step("small-task"),
+            },
+            Deed::Unlinked {
+                from: step("small-task"),
+                to: step("old-task"),
+            },
+        ]);
+
+        let stored = PgActivity::deeds_json(&deeds);
+        let unknown = PgActivity::stored_deeds(r#"[{"deed":"tidied"}]"#);
+
+        assert_eq!(PgActivity::stored_deeds(&stored), Ok(deeds));
+        assert_eq!(
+            unknown.map_err(|error| error.to_string()),
+            Err(r#"roadmap.activity.deeds holds "[{\"deed\":\"tidied\"}]", which roadmap does not read"#.to_owned())
+        );
+    }
+}
