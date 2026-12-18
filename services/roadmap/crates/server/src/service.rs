@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use actions::calls::CallCeiling;
 use actions::describe_fork::DescribeFork;
+use actions::edit_tree::EditTree;
 use actions::fork_tree::ForkTree;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
@@ -287,8 +288,12 @@ impl Service {
 
         // The apps' REST routes read the store as the doors do and fork through the engine as the sign-up plant does.
         let app_store = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
-        let app_calls =
-            EngineCalls::new(Arc::clone(&engine), composed, Arc::clone(&codec), allowance);
+        let app_calls = EngineCalls::new(
+            Arc::clone(&engine),
+            Arc::clone(&composed),
+            Arc::clone(&codec),
+            Arc::clone(&allowance),
+        );
         let app = AppRoutes::new(
             AppAdmission::new(Arc::clone(&credentials)),
             ForkTree::new(
@@ -312,11 +317,12 @@ impl Service {
         );
 
         let mcp_config = config.mcp();
-        let reads = StoreReads::new(
-            Arc::new(door_store.with_registry(Arc::clone(door_store.registry()))),
-            codec,
-        );
-        let endpoint = Endpoint::new(reads, AppOrigin::new(mcp_config.app_url()));
+        let mcp_store = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
+        let reads = StoreReads::new(Arc::clone(&mcp_store), Arc::clone(&codec));
+        let edit_calls =
+            EngineCalls::new(Arc::clone(&engine), composed, Arc::clone(&codec), allowance);
+        let edits = EditTree::new(mcp_store, edit_calls, codec);
+        let endpoint = Endpoint::new(reads, edits, AppOrigin::new(mcp_config.app_url()));
         let protected_resource = ProtectedResource::new(mcp_config.api_url());
         let admission =
             McpAdmission::new(Arc::clone(&credentials), &protected_resource.metadata_url());

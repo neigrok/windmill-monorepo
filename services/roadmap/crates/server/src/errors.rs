@@ -586,7 +586,8 @@ impl ForkCode {
             ForkFailure::Crowded { .. }
             | ForkFailure::Refused(CallRefusal::RequestRunning)
             | ForkFailure::Call(
-                CallFailure::Unserved(_)
+                CallFailure::Declined
+                | CallFailure::Unserved(_)
                 | CallFailure::Exchanges { .. }
                 | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))),
             )

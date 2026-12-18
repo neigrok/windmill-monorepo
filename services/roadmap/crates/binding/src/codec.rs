@@ -1506,11 +1506,11 @@ impl RecordCodec {
             }
         }
         let delta = self.registered(delta, RoadmapType::Folder, registers);
+        let delta = delta.with_born(self.write_stamp(folder.born()));
 
         if !write.writes(FolderRegister::Life) {
             return delta;
         }
-        let delta = delta.with_born(self.write_stamp(folder.born()));
         self.lived(delta, folder.present())
     }
 
@@ -1548,6 +1548,7 @@ impl RecordCodec {
         self.registered(delta, RoadmapType::Meta, registers)
     }
 
+    // A born type's every delta names its record's born, an update the one its row holds (identity.rs, `Op::new`).
     pub fn step_write_delta(&self, write: &Write<Step>) -> ServerDelta {
         let step = write.record();
         let delta = self.new_delta(RoadmapType::Node, RecordId::named(step.id().as_str()));
@@ -1590,11 +1591,11 @@ impl RecordCodec {
             registers.push((name, value, WriteStamp::Minted));
         }
         let delta = self.registered(delta, RoadmapType::Node, registers);
+        let delta = delta.with_born(self.write_stamp(step.born()));
 
         if !write.writes(StepRegister::Life) {
             return delta;
         }
-        let delta = delta.with_born(self.write_stamp(step.born()));
         self.lived(delta, step.present())
     }
 
@@ -1623,11 +1624,11 @@ impl RecordCodec {
             registers.push((name, value, WriteStamp::Minted));
         }
         let delta = self.registered(delta, RoadmapType::Kind, registers);
+        let delta = delta.with_born(self.write_stamp(kind.born()));
 
         if !write.writes(KindRegister::Life) {
             return delta;
         }
-        let delta = delta.with_born(self.write_stamp(kind.born()));
         self.lived(delta, kind.present())
     }
 
@@ -2644,6 +2645,53 @@ mod tests {
         assert_eq!(
             codec.step_note(&step_note_address, &step_note_delta).unwrap(),
             decoded_step_note
+        );
+    }
+
+    #[test]
+    fn a_plain_update_of_each_born_type_carries_the_born_its_row_holds() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let tree_scope = codec.tree_scope(TreeId::new("t_0000000000000001").unwrap());
+        let account_scope = codec.account_scope(&AccountId::new("A").unwrap());
+
+        let step = stored(
+            &binding,
+            r#"{"t":"node","id":"basics","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa",
+                "f":{"label":["Big task","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let step_address = codec.address(&tree_scope, RoadmapType::Node, step.id());
+        let step = codec.step(&step_address, step.record()).unwrap();
+
+        let kind = stored(
+            &binding,
+            r#"{"t":"kind","id":"skill","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1100:0:r_aaaaaaaaaaaa",
+                "f":{"label":["Skill","1100:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let kind_address = codec.address(&tree_scope, RoadmapType::Kind, kind.id());
+        let kind = codec.kind(&kind_address, kind.record()).unwrap();
+
+        let folder = stored(
+            &binding,
+            r#"{"t":"folder","id":"f_0000000000000001","life":["alive","1200:0:r_aaaaaaaaaaaa"],"born":"1200:0:r_aaaaaaaaaaaa",
+                "f":{"name":["Big goals","1200:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+        let folder_address = codec.address(&account_scope, RoadmapType::Folder, folder.id());
+        let folder = codec.folder(&folder_address, folder.record()).unwrap();
+
+        let deltas = [
+            codec.step_write_delta(&Write::new(step, &[StepRegister::Label])),
+            codec.kind_write_delta(&Write::new(kind, &[KindRegister::Label])),
+            codec.folder_write_delta(&Write::new(folder, &[FolderRegister::Name])),
+        ];
+
+        assert_eq!(
+            deltas.each_ref().map(canonical),
+            [
+                r#"{"born":"1000:0:r_aaaaaaaaaaaa","f":{"label":["Big task",null]},"id":"basics","t":"node"}"#,
+                r#"{"born":"1100:0:r_aaaaaaaaaaaa","f":{"label":["Skill",null]},"id":"skill","t":"kind"}"#,
+                r#"{"born":"1200:0:r_aaaaaaaaaaaa","f":{"name":["Big goals",null]},"id":"f_0000000000000001","t":"folder"}"#,
+            ]
         );
     }
 

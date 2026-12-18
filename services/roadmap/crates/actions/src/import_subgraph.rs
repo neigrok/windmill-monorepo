@@ -1,0 +1,45 @@
+use std::collections::BTreeSet;
+
+use domain::account::Account;
+use domain::errors::PlanError;
+use domain::ids::TreeId;
+use domain::plans::import_subgraph::{self, Graft, GraftNode, Grafted};
+use domain::plans::planned::{Caller, Planned};
+use domain::plans::pointers::Opens;
+
+use crate::edits::TreeEdit;
+
+// Grafts many steps, their edges and legend kinds onto a tree by id, with its owner's marks and pointers on them.
+pub struct ImportSubgraph {
+    tree: TreeId,
+    graft: Graft,
+}
+
+impl ImportSubgraph {
+    pub fn new(tree: TreeId, graft: Graft) -> Self {
+        Self { tree, graft }
+    }
+
+    pub fn graft(&self) -> &Graft {
+        &self.graft
+    }
+}
+
+impl TreeEdit for ImportSubgraph {
+    type Receipt = Grafted;
+
+    const CALL: &'static str = "import_subgraph";
+
+    fn tree(&self) -> TreeId {
+        self.tree
+    }
+
+    fn opening(&self) -> BTreeSet<TreeId> {
+        let opened = self.graft.nodes().iter().filter_map(GraftNode::opens);
+        opened.filter_map(Opens::tree).collect()
+    }
+
+    fn plan(&self, account: Account, caller: &Caller) -> Result<Planned<Grafted>, PlanError> {
+        import_subgraph::plan(account, caller, self.tree, &self.graft)
+    }
+}

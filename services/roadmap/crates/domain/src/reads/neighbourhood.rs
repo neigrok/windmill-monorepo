@@ -34,6 +34,7 @@ pub enum Wave {
 pub struct Neighbourhood {
     owner: AccountId,
     tree: TreeId,
+    opening: BTreeSet<TreeId>,
     reach: Reach,
     records_asked: Records,
     roadmaps_asked: BTreeSet<TreeId>,
@@ -48,6 +49,7 @@ impl Neighbourhood {
         Neighbourhood {
             owner,
             tree,
+            opening: BTreeSet::new(),
             reach,
             records_asked: Records::Of(BTreeSet::new()),
             roadmaps_asked: BTreeSet::new(),
@@ -58,6 +60,18 @@ impl Neighbourhood {
         }
     }
 
+    // The same neighbourhood around the trees an edit of its tree would open as well, read as the tree is.
+    pub fn with_opening(self, opening: &BTreeSet<TreeId>) -> Neighbourhood {
+        Neighbourhood {
+            opening: opening.clone(),
+            ..self
+        }
+    }
+
+    pub fn tree(&self) -> TreeId {
+        self.tree
+    }
+
     // The tree, what it opens in turn and every tree above; counting roots, each root its counts may reach as well.
     pub fn wave(&self) -> Wave {
         if self.reach == Reach::CountingRoots && self.records_asked != Records::Every {
@@ -66,8 +80,8 @@ impl Neighbourhood {
 
         let branches = Branches::new(self.trees.values().collect());
 
-        let mut wanted = BTreeSet::from([self.tree]);
-        let mut opening = vec![self.tree];
+        let mut wanted = &BTreeSet::from([self.tree]) | &self.opening;
+        let mut opening: Vec<TreeId> = wanted.iter().copied().collect();
         while let Some(tree) = opening.pop() {
             let opened = self.roadmaps.get(&tree).map(Roadmap::opened_trees).unwrap_or_default();
             for next in opened {
@@ -339,6 +353,51 @@ mod tests {
                 "t_0000000000000001",
                 "t_0000000000000002",
                 "t_0000000000000003"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_edits_neighbourhood_reads_the_trees_it_would_open_as_it_reads_its_own() {
+        let trees = [
+            tree(1, None),
+            tree(2, Some(1)),
+            tree(3, Some(5)),
+            tree(4, None),
+            tree(5, None),
+        ];
+        let roadmaps = [
+            PlantedRoadmap::new(1, &[2], &[]),
+            PlantedRoadmap::new(2, &[], &[]),
+            PlantedRoadmap::new(3, &[], &[4]),
+            PlantedRoadmap::new(4, &[], &[]),
+            PlantedRoadmap::new(5, &[3], &[]),
+        ];
+
+        let opening = BTreeSet::from([TreeId::derived(3)]);
+        let from_tree = Neighbourhood::new(AccountId::new("A"), TreeId::derived(2), Reach::Tree);
+        let waves = waves(from_tree.with_opening(&opening), &trees, &roadmaps);
+
+        let read: Vec<String> =
+            waves.account.roadmaps().iter().map(|roadmap| roadmap.tree().text()).collect();
+        assert_eq!(
+            waves.lines,
+            [
+                "Records of 2 3",
+                "Records of 1 5",
+                "Roadmaps 1 2 3 5",
+                "Records of 4",
+                "Roadmaps 4"
+            ]
+        );
+        assert_eq!(
+            read,
+            [
+                "t_0000000000000001",
+                "t_0000000000000002",
+                "t_0000000000000003",
+                "t_0000000000000004",
+                "t_0000000000000005"
             ]
         );
     }

@@ -170,6 +170,14 @@ impl Roadmap {
         }
     }
 
+    // The roadmap as a reader of it plans on it: his own marks in place of its owner's, its structure the owner's.
+    pub fn with_marks(self, marks: Vec<Mark>) -> Roadmap {
+        Roadmap {
+            marks: marks.into_iter().map(|mark| (mark.step().clone(), mark)).collect(),
+            ..self
+        }
+    }
+
     pub fn with_writes(self, writes: &Writes) -> Roadmap {
         let roadmap_writes = writes.roadmap(self.tree);
         let overlay_writes = writes.overlay(self.tree);

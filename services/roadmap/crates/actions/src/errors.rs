@@ -1,10 +1,12 @@
 use std::error::Error;
 use std::fmt;
 
-use binding::errors::{CallRefusal, StoredAccountError};
-use domain::errors::{ForkError, RefreshError};
-use domain::ids::{AccountId, RequestId, TreeId};
+use binding::calls::planned::{CallPlan, PlannedRefusal};
+use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
+use domain::errors::{ForkError, PlanError, RefreshError};
+use domain::ids::{AccountId, RequestId, TreeId, TreeSeq};
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
+use sync_server::refusal::RefusalCode;
 
 // Why a listing worker's action did not finish.
 #[derive(Debug)]
@@ -130,6 +132,7 @@ impl From<StoredAccountError> for GalleryFailure {
 // Why a server-origin call has no answer: an admit failed, no turn was free for it, or the caller is no account.
 #[derive(Debug)]
 pub enum CallFailure {
+    Declined,
     Call(CallError),
     Unserved(EngineRefusal),
     Exchanges { most: usize },
@@ -139,6 +142,8 @@ pub enum CallFailure {
 impl fmt::Display for CallFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            CallFailure::Declined => formatter
+                .write_str("the call's first admit declined: a head its plan read had moved"),
             CallFailure::Call(error) => write!(formatter, "{error}"),
             CallFailure::Unserved(refusal) => {
                 write!(formatter, "the engine took no call: {refusal}")
@@ -236,5 +241,188 @@ impl From<StoreFault> for ForkFailure {
 impl From<StoredAccountError> for ForkFailure {
     fn from(error: StoredAccountError) -> Self {
         ForkFailure::Account(error)
+    }
+}
+
+// Why an edit answered no reply: its read or plan refused, the engine refused, the engine was busy, or a failure.
+#[derive(Debug)]
+pub enum EditFailure {
+    NoSuchTree(TreeId),
+    NotYours(TreeId),
+    SeqConflict { expected: TreeSeq, current: TreeSeq },
+    Plan(PlanError),
+    RequestConflict,
+    Refused { code: Box<str> },
+    RefusedPartly { code: Box<str> },
+    OpenedGone { tree: TreeId },
+    Busy(Resend),
+    Unanswered { code: Option<Box<str>> },
+    Call(CallFailure),
+    Store(StoreFault),
+    Account(StoredAccountError),
+}
+
+// What a busy edit's caller sends next, by what may have been written and whether a request can finish it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resend {
+    Same,
+    Finish,
+    AfterReading,
+    Running,
+}
+
+impl fmt::Display for EditFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EditFailure::NoSuchTree(tree) => {
+                write!(formatter, "no tree {} the caller may read", tree.text())
+            }
+            EditFailure::SeqConflict { expected, current } => write!(
+                formatter,
+                "the edit expected seq {} and the tree stands at {}",
+                expected.value(),
+                current.value()
+            ),
+            EditFailure::NotYours(tree) => {
+                write!(formatter, "the engine refused the caller a write of {}", tree.text())
+            }
+            EditFailure::Plan(error) => write!(formatter, "{error}"),
+            EditFailure::RequestConflict => {
+                write!(formatter, "{}", CallRefusal::<StoredRefusal>::RequestConflict)
+            }
+            EditFailure::Refused { code } => {
+                write!(formatter, "the engine refused a write of the edit: {code}")
+            }
+            EditFailure::RefusedPartly { code } => write!(
+                formatter,
+                "the engine wrote the edit's tree, then refused the caller's marks or pointers: {code}"
+            ),
+            EditFailure::OpenedGone { tree } => write!(
+                formatter,
+                "the edit wrote its tree, and {} its pointers open was gone before they were written",
+                tree.text()
+            ),
+            EditFailure::Busy(Resend::Same) => {
+                formatter.write_str("the engine was busy before the edit wrote anything")
+            }
+            EditFailure::Busy(Resend::Finish) => formatter.write_str(
+                "the engine was busy and the edit may have written its tree alone; its request finishes it",
+            ),
+            EditFailure::Busy(Resend::AfterReading) => formatter.write_str(
+                "the engine was busy and the edit, sent without a request, may have written its tree alone",
+            ),
+            EditFailure::Busy(Resend::Running) => formatter.write_str(
+                "another send of the edit's request is still running, and may have written",
+            ),
+            EditFailure::Unanswered { code: Some(code) } => write!(
+                formatter,
+                "the edit's request holds a refusal no edit makes, `{code}`"
+            ),
+            EditFailure::Unanswered { code: None } => {
+                formatter.write_str("the edit's request holds an answer with no reply")
+            }
+            EditFailure::Call(failure) => write!(formatter, "{failure}"),
+            EditFailure::Store(fault) => write!(formatter, "{fault}"),
+            EditFailure::Account(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl Error for EditFailure {}
+
+impl EditFailure {
+    // The engine's refusal of an edit of `tree`; one after an admit landed says the tree was written alone.
+    pub fn engine(tree: TreeId, refusal: CallRefusal<PlannedRefusal>) -> EditFailure {
+        match refusal {
+            CallRefusal::RequestConflict => EditFailure::RequestConflict,
+            CallRefusal::RequestRunning => EditFailure::Busy(Resend::Running),
+            CallRefusal::TooLarge => EditFailure::Refused {
+                code: RefusalCode::TooLarge.name().into(),
+            },
+            CallRefusal::Own(refused) => {
+                let stored = refused.stored();
+                let gone = stored.tree(CallPlan::GONE).filter(|_| stored.is(&RefusalCode::Stale));
+                match (refused.landed(), gone) {
+                    (0, _) => {}
+                    (_, Some(tree)) => return EditFailure::OpenedGone { tree },
+                    (_, None) => {
+                        return EditFailure::RefusedPartly {
+                            code: stored.code().into(),
+                        };
+                    }
+                }
+
+                if stored.is(&RefusalCode::NotFound) || stored.is(&RefusalCode::ScopeDead) {
+                    return EditFailure::NoSuchTree(tree);
+                }
+                if stored.is(&RefusalCode::Forbidden) {
+                    return EditFailure::NotYours(tree);
+                }
+                EditFailure::Refused {
+                    code: stored.code().into(),
+                }
+            }
+        }
+    }
+}
+
+impl From<StoreFault> for EditFailure {
+    fn from(fault: StoreFault) -> Self {
+        EditFailure::Store(fault)
+    }
+}
+
+impl From<StoredAccountError> for EditFailure {
+    fn from(error: StoredAccountError) -> Self {
+        EditFailure::Account(error)
+    }
+}
+
+impl From<PlanError> for EditFailure {
+    fn from(error: PlanError) -> Self {
+        EditFailure::Plan(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::json::{Json, Object};
+
+    use super::*;
+
+    #[test]
+    fn an_engine_refusal_after_the_tree_landed_says_the_tree_was_written_without_the_callers_own_rows()
+     {
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let too_large = StoredRefusal::new("too-large", None);
+        let gone = Json::Object(Object::new(
+            [(
+                Box::from(CallPlan::GONE),
+                Json::String("t_0000000000000002".into()),
+            )]
+            .into(),
+        ));
+        let stale = StoredRefusal::new("stale", Some(&gone));
+
+        let refusals = [
+            CallRefusal::Own(PlannedRefusal::new(too_large.clone(), 0)),
+            CallRefusal::Own(PlannedRefusal::new(too_large, 1)),
+            CallRefusal::Own(PlannedRefusal::new(stale, 1)),
+            CallRefusal::RequestRunning,
+        ];
+        let failures: Vec<String> = refusals
+            .into_iter()
+            .map(|refusal| EditFailure::engine(tree, refusal).to_string())
+            .collect();
+
+        assert_eq!(
+            failures,
+            [
+                "the engine refused a write of the edit: too-large",
+                "the engine wrote the edit's tree, then refused the caller's marks or pointers: too-large",
+                "the edit wrote its tree, and t_0000000000000002 its pointers open was gone before they were written",
+                "another send of the edit's request is still running, and may have written",
+            ]
+        );
     }
 }

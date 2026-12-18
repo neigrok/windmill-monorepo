@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use binding::calls::built::{BuiltCall, CallAnswer};
+use binding::calls::planned::{PlannedCall, PlannedRefusal};
 use domain::ids::{AccountId, RequestId};
 
 use crate::errors::CallFailure;
@@ -16,6 +17,16 @@ pub trait ServerCalls: Send + Sync {
         call: Arc<C>,
         place: Arc<CallPlace>,
     ) -> impl Future<Output = Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure>> + Send;
+}
+
+// The engine's server-origin calls whose admits one plan fixed; a first admit that declined fails `Declined`.
+pub trait PlannedCalls: Send + Sync {
+    fn call<C: PlannedCall + 'static>(
+        &self,
+        caller: &AccountId,
+        request: Option<&RequestId>,
+        call: Arc<C>,
+    ) -> impl Future<Output = Result<CallAnswer<String, PlannedRefusal>, CallFailure>> + Send;
 }
 
 // How many long engine calls of one kind run at once: a quarter of the engine's workers and never less than one.

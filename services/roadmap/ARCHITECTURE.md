@@ -7,7 +7,7 @@ Roadmap's backend, rewritten in Rust from the C++ `backend/products/roadmap`. Sp
 ## What exists
 
 The workspace and its crates: `domain`, `binding`, `storage`, `actions`, `mcp`, and `server`, the composition
-root, which serves the sync doors and MCP's reads. `domain` holds no I/O and runs no future: its repository ports return the standard
+root, which serves the sync doors and MCP. `domain` holds no I/O and runs no future: its repository ports return the standard
 library's futures, which `storage` implements. Outside its tests it depends only on `sha2`, a pure hash with no
 I/O, the one crate `check-dependencies.sh` allows it.
 
@@ -233,6 +233,14 @@ alone.
   holds in any state (`id-taken`, naming it); its stages write the plan's deltas, the copies' deaths, and the
   stored `stale` refusal (`{"source": tree}`) a moved source ends a resume with, decoded as `SourceMoved`; a stage
   whose copy the caller deleted is refused `scope-dead` before it builds, decoded as `CopyGone`.
+  `planned.rs` holds the calls whose admits one plan fixed before the call, as MCP's edits are: `PlannedCall`
+  and its `CallPlan`, the plan's `Writes` mapped whole to `PlannedAdmit`s in landing order (the account, each
+  tree, each overlay naming the trees its pointers open), so no write can miss its admit. The first admit pins
+  the heads its plan read (`ReadHeads`) and the trees it names, and declines, transient and unstored, where one
+  moved or turned unreadable; it keeps the rest with the reply, and each kept admit refuses `stale`
+  (`{"tree": id}`), stored, where a tree it opens no longer stands. `CallProgress` tells the action a decline from
+  the engine's own transient failure and counts the admits that landed before a refusal. `edit.rs` makes one
+  tree's edit such a call (`EditCall`), the tree and the trees it would open pinned as `EditedTree` names them.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's whole account as one read of the store
   holds it, with each tree's `OwnScopeEditedAt` for the copy's exhibits, each tree record's dates for
   `list_trees`, and the `ru` of each mark as its `recorded_at`. It reads his trees and every alive tree's rows and
@@ -313,6 +321,17 @@ stored answer that is no fork outcome comes back as `ForkFailure::Stored`, named
 port and `ForkTree::run` take a `&RequestId`, never an `Option`: a call of several admits resumes only through its
 stored parts, so the next tools' calls take the same shape, and the copies' ids come from the request alone.
 
+MCP's edits behind the `Edits` port (`edits.rs`): `EditTree` (`edit_tree.rs`) runs any `TreeEdit`, one file each
+(`update_nodes.rs`, `change_edges.rs`, `create_node.rs`, `delete_node.rs`, `import_subgraph.rs`). From one snapshot
+it reads the tree's head, the roadmaps around the tree and around every tree the edit would open
+(`StoredNeighbourhood::find_waves`, `Neighbourhood::with_opening`), a reader's own marks, and the heads of the
+scopes it read; plans in the domain; and makes the `EditCall` through the `PlannedCalls` port (`calls.rs`),
+planning again where its first admit declines, at most `ATTEMPTS` times (roadmap-service.md §7.3). An edit takes
+no `CallPlace`: it is one plan's few admits, as short as a push, so its caller's share of the turns bounds it. Its
+request is optional, and a send without one that may have landed its tree alone says so. `tests/postgres/edit_tree.rs`
+pins each tool's landing, a resend's one write, races on one tree, a dying target, a reader's own marks, a call
+cut between its admits and finished by its resend, a kept pointer whose tree died since, and the three-plan bound.
+
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`
 (`refresh_listing.rs`) refreshes one from one snapshot of its tree's neighbourhood (`StoredNeighbourhood`,
@@ -334,15 +353,15 @@ holding no fork outcome failing for good, and a fork at the legal maximum.
 
 ### `mcp`
 
-The MCP protocol over the `Reads` port, with no HTTP in it (§7): `protocol.rs`'s `Endpoint` answers a JSON-RPC
-message, or a batch of up to `MAX_BATCH` under `2025-03-26`, by its method, each request's `Answered` its result
+The MCP protocol over the `Reads` and `Edits` ports, with no HTTP in it (§7): `protocol.rs`'s `Endpoint` answers a
+JSON-RPC message, or a batch of up to `MAX_BATCH` under `2025-03-26`, by its method, each request's `Answered` its result
 and the tool call it made, after `TransportHeaders` reads the headers' bytes and holds a session to the version
 it agreed; it holds
 the `Sessions` (`sessions.rs`), each bound to the credential that opened it and to its `ProtocolVersion`
 (`protocol_version.rs`), capped per credential and in all, each eviction through idle-ordered indexes;
 `catalogue.rs` declares the tools and their schemas, `gate.rs` checks a tool's grant before its arguments,
 `arguments.rs` reads them and words each refusal from what was sent, `shapes.rs` shapes the domain's answers, and
-`tools/` holds one file per read tool. `resources.rs` serves `quickstart.md`, which the crate embeds. Its tests
+`tools/` holds one file per tool. `resources.rs` serves `quickstart.md`, which the crate embeds. Its tests
 replay the C++ transcript's read steps byte for byte.
 
 ### `rest`
@@ -486,7 +505,7 @@ the token resolved again after it.
 
 ## What is to come
 
-In the order of the design: MCP's writes, the sign-up fork doors, the pages, and the copy from the C++ database
+In the order of the design: the sign-up fork doors, the pages, and the copy from the C++ database
 (`tools/copy`).
 
 ## Dependency rule

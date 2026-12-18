@@ -1,0 +1,98 @@
+use std::collections::BTreeSet;
+use std::future::Future;
+
+use domain::account::Account;
+use domain::errors::PlanError;
+use domain::ids::{RequestId, TreeId, TreeSeq};
+use domain::plans::planned::{Caller, Planned};
+
+use crate::errors::EditFailure;
+
+// One edit of one tree as the domain plans it; every edit runs the same read, plan and call (roadmap-service.md §7.2).
+pub trait TreeEdit: Send + Sync {
+    type Receipt: Send + Sync;
+
+    // The engine's name for the edit's call, which with its arguments tells a resend from another call.
+    const CALL: &'static str;
+
+    fn tree(&self) -> TreeId;
+
+    // The trees the edit would open, read with its tree's neighbourhood so the plan can tell the caller's own.
+    fn opening(&self) -> BTreeSet<TreeId>;
+
+    fn plan(&self, account: Account, caller: &Caller) -> Result<Planned<Self::Receipt>, PlanError>;
+}
+
+// The answer an edit gives its caller, rendered from its plan before the call, so the call keeps it for a resend.
+pub trait Replies<R>: Send + Sync {
+    fn reply(&self, receipt: &R, landed: Landed) -> String;
+}
+
+// Where the edited tree stands for the reply: as read, by a dry run, or as the edit's call lands it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Landed {
+    DryRun(TreeSeq),
+    Written(TreeSeq),
+}
+
+// How an edit was sent: its arguments but the request, then the request, the seq its caller read, and a dry run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sending {
+    args: String,
+    request: Option<RequestId>,
+    expected_seq: Option<TreeSeq>,
+    dry_run: bool,
+}
+
+impl Sending {
+    pub fn new(args: String) -> Self {
+        Self {
+            args,
+            request: None,
+            expected_seq: None,
+            dry_run: false,
+        }
+    }
+
+    pub fn with_request(self, request: Option<RequestId>) -> Self {
+        Self { request, ..self }
+    }
+
+    pub fn with_expected_seq(self, expected_seq: Option<TreeSeq>) -> Self {
+        Self {
+            expected_seq,
+            ..self
+        }
+    }
+
+    pub fn with_dry_run(self, dry_run: bool) -> Self {
+        Self { dry_run, ..self }
+    }
+
+    pub fn args(&self) -> &str {
+        &self.args
+    }
+
+    pub fn request(&self) -> Option<&RequestId> {
+        self.request.as_ref()
+    }
+
+    pub fn expected_seq(&self) -> Option<TreeSeq> {
+        self.expected_seq
+    }
+
+    pub fn dry_run(&self) -> bool {
+        self.dry_run
+    }
+}
+
+// What the doors edit through, whatever store and engine run the edit: the port a door holds it by.
+pub trait Edits: Send + Sync {
+    fn edit<E: TreeEdit, P: Replies<E::Receipt>>(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        edit: &E,
+        replies: &P,
+    ) -> impl Future<Output = Result<String, EditFailure>> + Send;
+}

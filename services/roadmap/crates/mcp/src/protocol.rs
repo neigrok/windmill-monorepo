@@ -1,6 +1,7 @@
 use std::time::Instant;
 
-use actions::errors::ReadFailure;
+use actions::edits::{Edits, Replies, Sending, TreeEdit};
+use actions::errors::{EditFailure, ReadFailure};
 use actions::reads::Reads;
 use domain::plans::planned::Caller;
 use domain::reads::head::Around;
@@ -13,12 +14,17 @@ use crate::protocol_version::ProtocolVersion;
 use crate::resources::Resource;
 use crate::sessions::{Holder, SessionId, Sessions};
 use crate::shapes::AppOrigin;
+use crate::tools::change_edges::ChangeEdges;
+use crate::tools::create_node::CreateNode;
+use crate::tools::delete_node::DeleteNode;
 use crate::tools::find_nodes::FindNodes;
 use crate::tools::get_diagnostics::GetDiagnostics;
 use crate::tools::get_nodes::GetNodes;
 use crate::tools::get_progress::GetProgress;
 use crate::tools::get_tree::GetTree;
+use crate::tools::import_subgraph::ImportSubgraph;
 use crate::tools::list_trees::ListTrees;
+use crate::tools::update_nodes::UpdateNodes;
 use crate::wire::WireText;
 
 // A JSON-RPC error: its code, and the sentence its client reads.
@@ -327,6 +333,35 @@ impl CallFailure {
     pub fn detail(&self) -> Option<&str> {
         self.detail.as_deref()
     }
+
+    // An edit's failure as its caller reads it, a plan's in its tool's words; the server's keeps its detail for the log.
+    pub fn edit(tool: Tool, failure: EditFailure) -> CallFailure {
+        let refusal = match failure {
+            EditFailure::NoSuchTree(tree) => Refusal::NoSuchTree { tree: tree.text() },
+            EditFailure::Plan(error) => Refusal::Plan { tool, error },
+            EditFailure::NotYours(_) => Refusal::NotYours,
+            EditFailure::SeqConflict { expected, current } => {
+                Refusal::SeqConflict { expected, current }
+            }
+            EditFailure::RequestConflict => Refusal::RequestConflict,
+            EditFailure::Refused { code } => Refusal::EngineRefused { code: code.into() },
+            EditFailure::RefusedPartly { code } => {
+                Refusal::EngineRefusedPartly { code: code.into() }
+            }
+            EditFailure::OpenedGone { tree } => Refusal::OpensGone { tree: tree.text() },
+            EditFailure::Busy(resend) => Refusal::Busy(resend),
+            EditFailure::Unanswered { .. }
+            | EditFailure::Call(_)
+            | EditFailure::Store(_)
+            | EditFailure::Account(_) => {
+                return CallFailure {
+                    refusal: Refusal::Failed,
+                    detail: Some(failure.to_string()),
+                };
+            }
+        };
+        CallFailure::from(refusal)
+    }
 }
 
 impl From<Refusal> for CallFailure {
@@ -354,13 +389,14 @@ impl From<ReadFailure> for CallFailure {
 }
 
 // `/roadmap/mcp` without its transport: streamable HTTP's messages, in and out, for one resolved caller.
-pub struct Endpoint<R> {
+pub struct Endpoint<R, W> {
     reads: R,
+    edits: W,
     sessions: Sessions,
     origin: AppOrigin,
 }
 
-impl<R: Reads> Endpoint<R> {
+impl<R: Reads, W: Edits> Endpoint<R, W> {
     pub const INSTRUCTIONS: &str = "Roadmap is a graph of skills and milestones. Cover the relevant aspects of the \
         user's goals in a balanced way, with genuine prerequisites and no filler. Give each node a short title and a \
         concise, friendly description explaining its activity and purpose on its own. Check the whole graph for \
@@ -370,9 +406,10 @@ impl<R: Reads> Endpoint<R> {
 
     pub const MAX_BATCH: usize = 16;
 
-    pub fn new(reads: R, origin: AppOrigin) -> Endpoint<R> {
+    pub fn new(reads: R, edits: W, origin: AppOrigin) -> Endpoint<R, W> {
         Endpoint {
             reads,
+            edits,
             sessions: Sessions::new(),
             origin,
         }
@@ -546,7 +583,7 @@ impl<R: Reads> Endpoint<R> {
                 "resources": {"subscribe": false, "listChanged": false},
             },
             "serverInfo": {"name": "windmill-roadmap", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": Endpoint::<R>::INSTRUCTIONS,
+            "instructions": Self::INSTRUCTIONS,
         });
         let envelope = json!({"jsonrpc": "2.0", "id": id, "result": result});
         Ok(Posted::Answered {
@@ -663,11 +700,16 @@ impl<R: Reads> Endpoint<R> {
 
         let budget = match tool {
             Tool::GetNodes => Some(GetNodes::BYTE_BUDGET),
-            Tool::ListTrees
+            Tool::UpdateNodes
+            | Tool::ChangeEdges
+            | Tool::ListTrees
             | Tool::GetTree
             | Tool::GetDiagnostics
             | Tool::GetProgress
-            | Tool::FindNodes => None,
+            | Tool::FindNodes
+            | Tool::CreateNode
+            | Tool::DeleteNode
+            | Tool::ImportSubgraph => None,
         };
         let answered = self.answer_tool(tool, arguments, caller).await.and_then(|answer| {
             let text = WireText::new(&answer).into_string();
@@ -750,7 +792,45 @@ impl<R: Reads> Endpoint<R> {
                 let read = self.reads.read_tree(caller, call.tree(), Around::Tree).await?;
                 Ok(call.answer(&read, &self.origin)?)
             }
+            Tool::UpdateNodes => {
+                let call = UpdateNodes::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::ChangeEdges => {
+                let call = ChangeEdges::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::CreateNode => {
+                let call = CreateNode::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::DeleteNode => {
+                let call = DeleteNode::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::ImportSubgraph => {
+                let call = ImportSubgraph::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
         }
+    }
+
+    // An edit's reply, fresh or the one its request stored, as the JSON it was rendered from.
+    pub async fn answer_edit<E: TreeEdit, P: Replies<E::Receipt>>(
+        &self,
+        tool: Tool,
+        caller: &Caller,
+        sending: &Sending,
+        edit: &E,
+        replies: &P,
+    ) -> Result<Value, CallFailure> {
+        let edited = Box::pin(self.edits.edit(caller, sending, edit, replies)).await;
+        let reply = edited.map_err(|failure| CallFailure::edit(tool, failure))?;
+
+        serde_json::from_str(&reply).map_err(|error| CallFailure {
+            refusal: Refusal::Failed,
+            detail: Some(format!("the edit's reply is no JSON: {error}")),
+        })
     }
 }
 
@@ -766,6 +846,8 @@ mod tests {
     use domain::records::{Edge, Hue, Kind, Link, Mark, MarkStatus, Meta, Pointer, Step, Tree};
     use domain::roadmap::Roadmap;
     use domain::time::RecordStamp;
+
+    use actions::edits::Landed;
 
     use super::*;
     use crate::sessions::CredentialKey;
@@ -895,6 +977,14 @@ mod tests {
             .unwrap()
         }
 
+        fn seq(&self) -> TreeSeq {
+            match self {
+                Seeded::BeforeTheFirstStep => TreeSeq::new(4),
+                Seeded::AfterStep17 => TreeSeq::new(13),
+                Seeded::BigTask => TreeSeq::new(1),
+            }
+        }
+
         // Ann's marks after step 17: the root and sync complete.
         fn own_marks(&self) -> Vec<Mark> {
             let complete = |id: &str| {
@@ -918,12 +1008,7 @@ mod tests {
             tree: TreeId,
             _: Around,
         ) -> Result<TreeRead, ReadFailure> {
-            let seq = match self {
-                Seeded::BeforeTheFirstStep => TreeSeq::new(4),
-                Seeded::AfterStep17 => TreeSeq::new(13),
-                Seeded::BigTask => TreeSeq::new(1),
-            };
-            let read = TreeRead::new(self.account(), caller, tree, seq)
+            let read = TreeRead::new(self.account(), caller, tree, self.seq())
                 .ok_or(ReadFailure::NoSuchTree(tree))?;
             Ok(read.with_own_marks(self.own_marks()))
         }
@@ -933,9 +1018,35 @@ mod tests {
         }
     }
 
+    // An edit planned on the seed's account and answered as landing where it would, never stored.
+    impl Edits for Seeded {
+        async fn edit<E: TreeEdit, P: Replies<E::Receipt>>(
+            &self,
+            caller: &Caller,
+            sending: &Sending,
+            edit: &E,
+            replies: &P,
+        ) -> Result<String, EditFailure> {
+            let read_at = self.seq();
+            if TreeRead::new(self.account(), caller, edit.tree(), read_at).is_none() {
+                return Err(EditFailure::NoSuchTree(edit.tree()));
+            }
+
+            let planned = edit.plan(self.account(), caller)?;
+            let tree_writes = planned.writes().roadmap(edit.tree());
+            let moves_the_tree = tree_writes.is_some_and(|roadmap| !roadmap.is_empty());
+            let landed = match (sending.dry_run(), moves_the_tree) {
+                (true, _) => Landed::DryRun(read_at),
+                (false, true) => Landed::Written(TreeSeq::new(read_at.value() + 1)),
+                (false, false) => Landed::Written(read_at),
+            };
+            Ok(replies.reply(planned.receipt(), landed))
+        }
+    }
+
     // A session the holder opens in the version asked, which most tests post through.
     async fn opened(
-        endpoint: &Endpoint<Seeded>,
+        endpoint: &Endpoint<Seeded, Seeded>,
         holder: &Holder,
         caller: &Caller,
         version: &str,
@@ -963,7 +1074,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_read_a_seed_reaches_answers_the_transcripts_text_byte_for_byte() {
+    async fn every_read_and_refused_write_a_seed_reaches_answers_the_transcripts_text() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../packages/api-contract/roadmap/mcp/transcript.jsonl"
@@ -973,21 +1084,36 @@ mod tests {
             transcript.lines().skip(1).map(|line| serde_json::from_str(line).unwrap()).collect();
         let before_the_first_step = Endpoint::new(
             Seeded::BeforeTheFirstStep,
+            Seeded::BeforeTheFirstStep,
             AppOrigin::new("https://app.example"),
         );
-        let after_step_17 =
-            Endpoint::new(Seeded::AfterStep17, AppOrigin::new("https://app.example"));
+        let after_step_17 = Endpoint::new(
+            Seeded::AfterStep17,
+            Seeded::AfterStep17,
+            AppOrigin::new("https://app.example"),
+        );
 
-        // These read state the authoring session's later writes leave, which `mcp-writes` plays through the endpoint.
-        let needs_writes = [29, 136, 141, 156, 168, 172, 194, 195];
+        // These meet state the authoring session's later writes leave, which `mcp-writes` plays through the endpoint.
+        let needs_writes = [29, 136, 141, 151, 156, 168, 172, 194, 195];
+        // A dry run, and marks alone, land where the tree stands, so these receipts read the same on their state's seed.
+        let written_on_a_seed = [15, 23];
 
         let mut replayed = Vec::new();
         let mut mismatches = Vec::new();
         for step in &steps {
             let number = step["step"].as_u64().unwrap();
             let name = step["params"]["name"].as_str().unwrap_or("");
-            let reads = Tool::named(name).is_some_and(|tool| tool.grant() == Grant::Read);
-            if step["method"] != "tools/call" || !reads || needs_writes.contains(&number) {
+            let Some(tool) = Tool::named(name) else {
+                continue;
+            };
+            let theirs: Value = serde_json::from_str(step["answer"].as_str().unwrap()).unwrap();
+            let replays = match tool.grant() {
+                Grant::Read => true,
+                Grant::Write | Grant::Delete => {
+                    theirs["isError"] == true || written_on_a_seed.contains(&number)
+                }
+            };
+            if step["method"] != "tools/call" || !replays || needs_writes.contains(&number) {
                 continue;
             }
 
@@ -1006,7 +1132,7 @@ mod tests {
             let caller = Caller::new(AccountId::new(account), &grants);
             let holder = Holder::new(AccountId::new(account), CredentialKey::new(account));
             let endpoint = match number {
-                18..=22 => &after_step_17,
+                15 | 18..=23 | 33 | 34 | 113 => &after_step_17,
                 _ => &before_the_first_step,
             };
 
@@ -1027,12 +1153,16 @@ mod tests {
             };
 
             let ours: Value = serde_json::from_str(body.as_str()).unwrap();
-            let theirs: Value = serde_json::from_str(step["answer"].as_str().unwrap()).unwrap();
             let ours_text = ours["result"]["content"][0]["text"].as_str().unwrap().to_owned();
             let theirs_text = theirs["content"][0]["text"].as_str().unwrap();
-            // The replay's one designed difference: `maskedWork` is burned from get_diagnostics (§7.3).
+            // The replay's designed differences: get_diagnostics burns `maskedWork`; refusals name the public tool.
+            let local_prefix = format!("{}: ", tool.name());
+            let public_prefix = format!("{}: ", tool.public_name());
             let theirs_text = match number {
                 21 => theirs_text.replacen("\"maskedWork\":[],", "", 1),
+                _ if theirs_text.starts_with(&local_prefix) => {
+                    theirs_text.replacen(&local_prefix, &public_prefix, 1)
+                }
                 _ => theirs_text.to_owned(),
             };
             let ours = (ours_text, &ours["result"]["isError"]);
@@ -1047,13 +1177,19 @@ mod tests {
         assert_eq!(
             replayed,
             [
-                4, 18, 19, 20, 21, 22, 35, 36, 37, 38, 94, 99, 107, 109, 110, 111, 115, 116
+                4, 15, 18, 19, 20, 21, 22, 23, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
+                44, 45, 46, 47, 48, 49, 50, 51, 52, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70,
+                79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
+                100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 113, 114, 115, 116,
+                118, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 137,
+                138, 142, 143, 144, 146, 147, 148, 149, 174, 175, 176, 177, 178, 179, 180, 181,
+                188, 189
             ]
         );
     }
 
     #[test]
-    fn a_read_tool_is_declared_as_the_transcript_lists_it_but_for_its_designed_output_schema() {
+    fn every_tool_is_declared_as_the_transcript_lists_it_but_for_its_designed_output_schema() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../packages/api-contract/roadmap/mcp/transcript.jsonl"
@@ -1064,7 +1200,8 @@ mod tests {
             .skip(1)
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .find(|step| {
-                step["method"] == "tools/list" && step["caller"]["scope"] == "roadmap:read"
+                step["method"] == "tools/list"
+                    && step["caller"]["scope"] == "roadmap:read roadmap:write roadmap:delete"
             })
             .unwrap();
         let listed: Value = serde_json::from_str(listing["answer"].as_str().unwrap()).unwrap();
@@ -1094,11 +1231,16 @@ mod tests {
             compared,
             [
                 "roadmap_get_nodes",
+                "roadmap_update_nodes",
+                "roadmap_change_edges",
                 "roadmap_list_trees",
                 "roadmap_get_tree",
                 "roadmap_get_diagnostics",
                 "roadmap_get_progress",
-                "roadmap_find_nodes"
+                "roadmap_find_nodes",
+                "roadmap_create_node",
+                "roadmap_delete_node",
+                "roadmap_import_subgraph"
             ]
         );
     }
@@ -1106,6 +1248,7 @@ mod tests {
     #[tokio::test]
     async fn initialize_opens_a_session_in_the_version_agreed_and_refuses_what_it_cannot_read() {
         let endpoint = Endpoint::new(
+            Seeded::BeforeTheFirstStep,
             Seeded::BeforeTheFirstStep,
             AppOrigin::new("https://app.example"),
         );
@@ -1160,7 +1303,7 @@ mod tests {
                         "resources": {"subscribe": false, "listChanged": false},
                     },
                     "serverInfo": {"name": "windmill-roadmap", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": Endpoint::<Seeded>::INSTRUCTIONS,
+                    "instructions": Endpoint::<Seeded, Seeded>::INSTRUCTIONS,
                 },
             })
         );
@@ -1183,6 +1326,7 @@ mod tests {
     async fn a_message_is_answered_taken_in_silence_or_refused_by_what_it_is_and_whose_session_it_names()
      {
         let endpoint = Endpoint::new(
+            Seeded::BeforeTheFirstStep,
             Seeded::BeforeTheFirstStep,
             AppOrigin::new("https://app.example"),
         );
@@ -1254,6 +1398,7 @@ mod tests {
     #[tokio::test]
     async fn a_batch_is_answered_in_one_array_on_a_session_that_speaks_2025_03_26_alone() {
         let endpoint = Endpoint::new(
+            Seeded::BeforeTheFirstStep,
             Seeded::BeforeTheFirstStep,
             AppOrigin::new("https://app.example"),
         );
@@ -1410,6 +1555,7 @@ mod tests {
     async fn a_holder_ends_its_own_session_once_and_no_one_elses() {
         let endpoint = Endpoint::new(
             Seeded::BeforeTheFirstStep,
+            Seeded::BeforeTheFirstStep,
             AppOrigin::new("https://app.example"),
         );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
@@ -1438,7 +1584,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_batch_past_its_cap_is_refused_whole_before_any_of_its_messages_runs() {
-        let endpoint = Endpoint::new(Seeded::BigTask, AppOrigin::new("https://app.example"));
+        let endpoint = Endpoint::new(
+            Seeded::BigTask,
+            Seeded::BigTask,
+            AppOrigin::new("https://app.example"),
+        );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
         let holder = Holder::new(AccountId::new("A"), CredentialKey::new("k-ann"));
         let in_march = opened(&endpoint, &holder, &caller, "2025-03-26").await;
@@ -1471,6 +1621,7 @@ mod tests {
     #[tokio::test]
     async fn a_session_is_spoken_to_in_the_version_it_agreed_or_none_named() {
         let endpoint = Endpoint::new(
+            Seeded::BeforeTheFirstStep,
             Seeded::BeforeTheFirstStep,
             AppOrigin::new("https://app.example"),
         );
@@ -1513,7 +1664,11 @@ mod tests {
 
     #[tokio::test]
     async fn an_answer_past_its_tools_budget_is_refused_whole_as_sent() {
-        let endpoint = Endpoint::new(Seeded::BigTask, AppOrigin::new("https://app.example"));
+        let endpoint = Endpoint::new(
+            Seeded::BigTask,
+            Seeded::BigTask,
+            AppOrigin::new("https://app.example"),
+        );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
         let arguments = json!({"treeId": "t_0000000000000001", "nodeIds": ["big-task"], "fields": ["id", "label"]});
         let past_budget = json!({"treeId": "t_0000000000000001", "nodeIds": ["big-task"], "fields": ["description"]});
@@ -1532,7 +1687,7 @@ mod tests {
                 Ok(json!({
                     "content": [{
                         "type": "text",
-                        "text": "get_nodes: response exceeds the 262144-byte limit; retry with fewer nodeIds or fewer \
+                        "text": "roadmap_get_nodes: response exceeds the 262144-byte limit; retry with fewer nodeIds or fewer \
                                  fields (summary instead of description). No nodes were omitted silently.",
                     }],
                     "isError": true,

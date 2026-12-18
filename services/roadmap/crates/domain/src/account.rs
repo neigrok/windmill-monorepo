@@ -266,6 +266,26 @@ impl Account {
         Account { folders, ..self }
     }
 
+    // The account as a reader plans on it: his own marks of `tree` in place of its owner's (C++ README).
+    pub fn with_marks(self, tree: TreeId, marks: Vec<Mark>) -> Account {
+        let mut roadmaps = self.roadmaps;
+        if let Some(roadmap) = roadmaps.remove(&tree) {
+            roadmaps.insert(tree, roadmap.with_marks(marks));
+        }
+
+        let standings = Standings::new(&self.branches, &roadmaps);
+        let opened = Opened::new(&self.branches, &roadmaps, &standings);
+        let loops = Loops::new(&opened);
+
+        Account {
+            roadmaps,
+            standings,
+            opened,
+            loops,
+            ..self
+        }
+    }
+
     pub fn with_writes(self, writes: &Writes) -> Account {
         let trees_born = writes
             .account()

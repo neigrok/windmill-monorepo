@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use actions::edits::Edits;
 use actions::reads::Reads;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -15,18 +16,20 @@ use crate::credentials::credential::CredentialSource;
 use crate::public::cors::McpExposure;
 
 // `/roadmap/mcp` over streamable HTTP: an admitted MCP credential's calls, in sessions bound to it (§7.1, §8.2).
-pub struct McpRoute<R, S> {
-    endpoint: Endpoint<R>,
+pub struct McpRoute<R, W, S> {
+    endpoint: Endpoint<R, W>,
     admission: McpAdmission<S>,
     origins: McpOrigins,
 }
 
-impl<R: Reads + 'static, S: CredentialSource + 'static> McpRoute<R, S> {
+impl<R: Reads + 'static, W: Edits + 'static, S: CredentialSource + 'static> McpRoute<R, W, S> {
     pub const PATH: &str = "/roadmap/mcp";
     pub const SESSION: &str = "mcp-session-id";
     pub const VERSION: &str = "mcp-protocol-version";
+    // C++'s body limit, which an import's description cap sits under, so its refusal is answered by name.
+    pub const BODY_BYTES: usize = 8 * 1024 * 1024;
 
-    pub fn new(endpoint: Endpoint<R>, admission: McpAdmission<S>, origins: McpOrigins) -> Self {
+    pub fn new(endpoint: Endpoint<R, W>, admission: McpAdmission<S>, origins: McpOrigins) -> Self {
         Self {
             endpoint,
             admission,
@@ -34,7 +37,7 @@ impl<R: Reads + 'static, S: CredentialSource + 'static> McpRoute<R, S> {
         }
     }
 
-    pub fn endpoint(&self) -> &Endpoint<R> {
+    pub fn endpoint(&self) -> &Endpoint<R, W> {
         &self.endpoint
     }
 
@@ -177,7 +180,8 @@ impl IntoResponse for Refused {
 mod tests {
     use std::collections::BTreeMap;
 
-    use actions::errors::ReadFailure;
+    use actions::edits::{Replies, Sending, TreeEdit};
+    use actions::errors::{EditFailure, ReadFailure};
     use axum::body::to_bytes;
     use binding::binding::RoadmapBinding;
     use binding::codec::RoadmapType;
@@ -223,6 +227,21 @@ mod tests {
                 vec![Grant::Read],
             );
             Ok(Some(Credential::Mcp(key)))
+        }
+    }
+
+    // No tree to edit: every edit answers as one of a tree the store does not hold.
+    struct NoTrees;
+
+    impl Edits for NoTrees {
+        async fn edit<E: TreeEdit, P: Replies<E::Receipt>>(
+            &self,
+            _caller: &Caller,
+            _sending: &Sending,
+            edit: &E,
+            _replies: &P,
+        ) -> Result<String, EditFailure> {
+            Err(EditFailure::NoSuchTree(edit.tree()))
         }
     }
 
@@ -283,7 +302,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_tool_s_line_names_its_tool_outcome_and_duration_but_no_text_of_the_roadmap() {
-        let endpoint = Endpoint::new(SecretReads, AppOrigin::new("https://windmill.works"));
+        let endpoint = Endpoint::new(
+            SecretReads,
+            NoTrees,
+            AppOrigin::new("https://windmill.works"),
+        );
         let admission = McpAdmission::new(Arc::new(ReadKey), "https://api.windmill.works/metadata");
         let route = Arc::new(McpRoute::new(
             endpoint,
@@ -307,7 +330,7 @@ mod tests {
         )
         .await;
         headers.insert(
-            McpRoute::<SecretReads, ReadKey>::SESSION,
+            McpRoute::<SecretReads, NoTrees, ReadKey>::SESSION,
             opened.headers()["mcp-session-id"].clone(),
         );
 
@@ -355,7 +378,11 @@ mod tests {
     #[tokio::test]
     async fn every_method_refuses_its_transport_in_a_status_and_a_sentence_of_its_own() {
         let _installed = CapturedLines::new().install();
-        let endpoint = Endpoint::new(SecretReads, AppOrigin::new("https://windmill.works"));
+        let endpoint = Endpoint::new(
+            SecretReads,
+            NoTrees,
+            AppOrigin::new("https://windmill.works"),
+        );
         let admission = McpAdmission::new(Arc::new(ReadKey), "https://api.windmill.works/metadata");
         let origins = McpOrigins::Listed(vec![HeaderValue::from_static("https://claude.ai")]);
         let route = Arc::new(McpRoute::new(endpoint, admission, origins));

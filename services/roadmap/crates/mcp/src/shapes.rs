@@ -1,6 +1,10 @@
 use std::collections::BTreeSet;
 
+use actions::edits::Landed;
+use domain::errors::PlanRefusal;
 use domain::ids::{StepId, TreeId};
+use domain::plans::marks::{MarkAnswer, MarksAnswered};
+use domain::plans::planned::Introduced;
 use domain::reads::graph::{FollowGraph, StepState};
 use domain::reads::legend::Legend;
 use domain::reads::reading::TreeRead;
@@ -570,6 +574,185 @@ impl<'a> NodeView<'a> {
     }
 }
 
+// What an edit introduced to its tree's graph, as a receipt names it: at most five, then how many more (§7.3).
+pub struct IntroducedView<'a> {
+    introduced: &'a Introduced,
+}
+
+impl<'a> IntroducedView<'a> {
+    pub const MOST_NAMED: usize = 5;
+
+    pub fn new(introduced: &'a Introduced) -> IntroducedView<'a> {
+        IntroducedView { introduced }
+    }
+
+    // Cycles, dangling edges, self-edges, then the loops of trees an edit's pointers closed, each in one sentence.
+    pub fn named(&self) -> Vec<String> {
+        let quoted = |step: &StepId| format!("\"{}\"", step.as_str());
+        let problems = self.introduced.problems();
+        let loops = self.introduced.tree_loops();
+
+        let mut named = Vec::new();
+        for cycle in problems.cycles() {
+            let members: Vec<String> = cycle.iter().map(quoted).collect();
+            named.push(format!("cycle among {}", members.join(", ")));
+        }
+        for edge in problems.missing_edges() {
+            named.push(format!(
+                "dangling edge {} -> {}",
+                quoted(edge.from()),
+                quoted(edge.to())
+            ));
+        }
+        for edge in problems.self_edges() {
+            named.push(format!("self-edge on {}", quoted(edge.from())));
+        }
+        for tree_loop in loops.entries() {
+            let path: Vec<String> =
+                tree_loop.path().iter().map(|tree| format!("\"{}\"", tree.text())).collect();
+            let omitted = match tree_loop.path_omitted() {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            named.push(format!(
+                "loop of trees from {} through {}{omitted}",
+                quoted(tree_loop.step()),
+                path.join(" -> ")
+            ));
+        }
+
+        let all = named.len() + loops.omitted();
+        named.truncate(Self::MOST_NAMED);
+        if all > Self::MOST_NAMED {
+            named.push(format!(
+                "and {} more — get_diagnostics lists the first of each kind and counts the rest",
+                all - Self::MOST_NAMED
+            ));
+        }
+        named
+    }
+
+    pub fn clean(&self) -> bool {
+        self.introduced.clean()
+    }
+}
+
+// The steps asked to open a roadmap that own a subtree, so kept what they open; a dry run's sentence says none applied.
+pub struct OpensRefused<'a> {
+    steps: &'a [StepId],
+    landed: Landed,
+}
+
+impl<'a> OpensRefused<'a> {
+    pub const APPLIED: &str = "Some steps own a subtree, which each opens whatever its opens holds: their opens was \
+        left as it was and the rest of the call applied — those ids are listed in opensRefused. To open another \
+        roadmap from this tree, set opens on a step that owns no subtree.";
+    pub const PREVIEWED: &str = "Some steps own a subtree, which each opens whatever its opens holds: their opens \
+        would be left as it is — those ids are listed in opensRefused. This dry run applied nothing. To open another \
+        roadmap from this tree, set opens on a step that owns no subtree.";
+
+    pub fn new(steps: &'a [StepId], landed: Landed) -> OpensRefused<'a> {
+        OpensRefused { steps, landed }
+    }
+
+    pub fn answer_onto(&self, reply: &mut Value) {
+        if self.steps.is_empty() {
+            return;
+        }
+
+        let refused: Vec<&str> = self.steps.iter().map(StepId::as_str).collect();
+        reply["opensRefused"] = json!(refused);
+        reply["opensError"] = match self.landed {
+            Landed::DryRun(_) => json!(OpensRefused::PREVIEWED),
+            Landed::Written(_) => json!(OpensRefused::APPLIED),
+        };
+    }
+}
+
+// An edit's marks as its receipt answers them: a row each, the ids skipped or refused, each shortfall in progressError.
+pub struct ProgressView<'a> {
+    marks: &'a MarksAnswered,
+}
+
+impl<'a> ProgressView<'a> {
+    pub const SKIPPED: &str = "Some requested progress names nodes absent after the graft; those ids are listed in progressSkipped.";
+    pub const REFUSED: &str = "Some requested progress marks nodes that open a tree, which take no mark of their own \
+        — each is complete when the tree it opens is; those ids are listed in progressRefused.";
+
+    pub fn new(marks: &'a MarksAnswered) -> ProgressView<'a> {
+        ProgressView { marks }
+    }
+
+    pub fn answer_onto(&self, reply: &mut Value) {
+        let rows: Vec<Value> = self.marks.rows().iter().map(ProgressView::row).collect();
+        reply["progress"] = Value::Array(rows);
+
+        let skipped: Vec<&str> = self.marks.skipped().iter().map(StepId::as_str).collect();
+        let refused: Vec<&str> = self.marks.refused().into_iter().map(StepId::as_str).collect();
+        let mut shortfalls = Vec::new();
+        if !skipped.is_empty() {
+            reply["progressSkipped"] = json!(skipped);
+            shortfalls.push(ProgressView::SKIPPED);
+        }
+        if !refused.is_empty() {
+            reply["progressRefused"] = json!(refused);
+            shortfalls.push(ProgressView::REFUSED);
+        }
+        if !shortfalls.is_empty() {
+            reply["progressApplied"] = json!(false);
+            reply["progressError"] = json!(shortfalls.join(" "));
+        }
+    }
+
+    pub fn row(answer: &MarkAnswer) -> Value {
+        match answer {
+            MarkAnswer::Marked {
+                step,
+                status,
+                prerequisites_met,
+                acknowledged,
+                unchanged,
+            } => {
+                let status = match status {
+                    MarkStatus::Complete => "complete",
+                    MarkStatus::Unmarked => "none",
+                };
+                let mut row = json!({
+                    "nodeId": step.as_str(),
+                    "status": status,
+                    "prerequisitesMet": prerequisites_met,
+                });
+                if *acknowledged {
+                    row["acknowledged"] = json!(true);
+                }
+                if *unchanged {
+                    row["unchanged"] = json!(true);
+                }
+                row
+            }
+            MarkAnswer::Refused { step, refusal } => {
+                let refused = match refusal {
+                    PlanRefusal::OpensATree { .. } => format!(
+                        "\"{}\" opens a tree: it is complete when that tree is and takes no mark of its own — mark \
+                         the steps of the tree it opens",
+                        step.as_str()
+                    ),
+                    PlanRefusal::ShowsOwnersProgress { .. } => format!(
+                        "\"{}\" owns a subtree: it shows its owner's progress on that subtree and takes no mark of \
+                         its own",
+                        step.as_str()
+                    ),
+                    PlanRefusal::Rule(_)
+                    | PlanRefusal::StepGone { .. }
+                    | PlanRefusal::BranchUnconfirmed { .. }
+                    | PlanRefusal::OwnsASubtree { .. } => refusal.to_string(),
+                };
+                json!({"nodeId": step.as_str(), "refused": refused})
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use domain::account::Account;
@@ -735,5 +918,39 @@ mod tests {
                 "https://app.example/t/t_0000000000000001#?step=Big%20(task)%2F1%3F%C3%A9~",
             ]
         );
+    }
+
+    #[test]
+    fn a_refused_opens_says_the_rest_applied_when_written_and_nothing_applied_on_a_dry_run() {
+        let steps = [StepId::new("big-task").unwrap()];
+
+        let mut written = json!({"seq": 2});
+        OpensRefused::new(&steps, Landed::Written(TreeSeq::new(2))).answer_onto(&mut written);
+        let mut previewed = json!({"dryRun": true});
+        OpensRefused::new(&steps, Landed::DryRun(TreeSeq::new(1))).answer_onto(&mut previewed);
+        let mut untouched = json!({"seq": 2});
+        OpensRefused::new(&[], Landed::Written(TreeSeq::new(2))).answer_onto(&mut untouched);
+
+        assert_eq!(
+            written,
+            json!({
+                "opensError": "Some steps own a subtree, which each opens whatever its opens holds: their opens was \
+                    left as it was and the rest of the call applied — those ids are listed in opensRefused. To open \
+                    another roadmap from this tree, set opens on a step that owns no subtree.",
+                "opensRefused": ["big-task"],
+                "seq": 2,
+            })
+        );
+        assert_eq!(
+            previewed,
+            json!({
+                "dryRun": true,
+                "opensError": "Some steps own a subtree, which each opens whatever its opens holds: their opens \
+                    would be left as it is — those ids are listed in opensRefused. This dry run applied nothing. To \
+                    open another roadmap from this tree, set opens on a step that owns no subtree.",
+                "opensRefused": ["big-task"],
+            })
+        );
+        assert_eq!(untouched, json!({"seq": 2}));
     }
 }
