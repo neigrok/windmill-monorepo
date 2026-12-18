@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use domain::commands::inverses::Undone;
@@ -18,7 +19,6 @@ use crate::reached::ReachedScopes;
 // `roadmap.redoCreateSubtree`: loads the holder as `roadmap.createSubtree` does, and plants what the domain answers.
 pub struct RedoCreateSubtree {
     codec: Arc<RecordCodec>,
-    reached: Arc<ReachedScopes>,
     planter: CreateSubtree,
     refusals: Arc<WireRefusals>,
 }
@@ -30,13 +30,8 @@ impl RedoCreateSubtree {
         refusals: Arc<WireRefusals>,
     ) -> Self {
         Self {
-            planter: CreateSubtree::new(
-                Arc::clone(&codec),
-                Arc::clone(&reached),
-                Arc::clone(&refusals),
-            ),
+            planter: CreateSubtree::new(Arc::clone(&codec), reached, Arc::clone(&refusals)),
             codec,
-            reached,
             refusals,
         }
     }
@@ -56,9 +51,9 @@ impl RedoCreateSubtree {
         let replanting = self.replanting(call.args())?;
         let planting = replanting.planting();
 
-        let mut scopes = self.planter.find_reached(planting, discovery).await?;
-        scopes.extend(self.reached.find_tree_targets(discovery, &[planting.tree()]).await?);
-        Ok(Declared::new(scopes))
+        let scopes = self.planter.find_reached(planting, discovery).await?;
+        let holder = BTreeSet::from([self.codec.scope_tree(planting.tree())]);
+        Ok(Declared::new(scopes).with_standing_trees(holder))
     }
 
     pub fn proves(&self, call: &InverseCall<'_>) -> bool {

@@ -867,6 +867,17 @@ pub trait Projection<T>: Send + Sync {
   - `find_own_trees(trees)` answers the heads, alive or dead, of those of the trees he owns; another's tree,
     or an absent one, answers none, so discovery learns nothing of another's. The product declares those
     that stand.
+  - A tree `find_own_trees` cannot answer, another's that an inverse's input may name, is declared only where
+    it stands (`Declared::with_standing_trees`), as roadmap's Undo and Redo of a subtree declare the trees their
+    input names. Step 8's `Declarations` hold each declared scope with its `Reach`: a target, or a tree only where
+    it stands. Such a tree is read with the targets, before any of step 8's locks, and where it is absent its
+    governing id is locked and it is read again. Only a tree its caller reads is a target: it is judged as one
+    on that unlocked read, so another's open tree is `forbidden` there, then locked and judged again with the
+    others. One he does not read is no target: its scope is never locked, nothing is refused for it and no
+    receipt names it. Hidden from him at its read, it stays so to the admission's end, as `KnownScopes` keeps
+    it; dead, nothing recreates it; absent under its governing id, no create of it lands before the commit.
+    Once the lock pass is over, `Declarations::settled` makes them the `Targets` the rest of the admission
+    takes, which hold no reach, and the product never learns which it was.
   - "His own" is the intent's account, never a key or a prefix the product passes: the library builds the
     product scope's key from the caller and the type, and the store finds overlays and trees by owner.
   - What discovery reads stands until the commit. Until his erasure closes the account, every write of his
@@ -967,7 +978,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | in the one order (§7.2), the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`; no argument tree; what the builder reads under them |
 | 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
 | 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
-| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | what each `declare` reads of the caller's own scopes through `Discovery`, unlocked; the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
+| 8 | `Declarations` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them and settled into `Targets`, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | what each `declare` reads of the caller's own scopes through `Discovery`, unlocked; the heads of their trees, unlocked; the governing ids of the declared trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |
@@ -1052,8 +1063,9 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    - step 3.5's: the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`;
    - the rows;
    - the global ids the scope does not hold, ascending;
-   - the governing ids of step 8's absent target trees, then every tree it locks first, ascending, each in its
-     one mode: a target overlay's tree `FOR KEY SHARE`, a target `FOR NO KEY UPDATE`, a tree of an inverse's
+   - the governing ids of step 8's absent target trees and absent trees declared where they stand, then every
+     tree it locks first, ascending, each in its one mode: a target overlay's tree `FOR KEY SHARE`, a target or
+     a tree declared where it stands that its caller reads `FOR NO KEY UPDATE`, a tree of an inverse's
      evidence that its caller may write `FOR SHARE` and one it may kill `FOR UPDATE`, the strongest where a
      tree has several uses; then its other scopes, ascending, in the same modes;
    - lifecycle scopes, tree first.

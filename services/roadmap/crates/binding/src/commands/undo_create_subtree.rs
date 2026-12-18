@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::slice;
 use std::sync::Arc;
 
@@ -59,13 +60,15 @@ impl UndoCreateSubtree {
         let planted = self.planted(call.args())?;
         let owner = call.intent().caller();
 
-        let planted_trees = [planted.tree(), planted.subtree()];
-        let mut scopes = self.reached.find_tree_targets(discovery, &planted_trees).await?;
-
         let trees = self.reached.find_trees(discovery).await?;
         let dying = [planted.subtree()];
-        scopes.extend(self.reached.find_opener_scopes(discovery, owner, &trees, &dying).await?);
-        Ok(Declared::new(scopes))
+        let scopes = self.reached.find_opener_scopes(discovery, owner, &trees, &dying).await?;
+
+        let planted_trees = BTreeSet::from([
+            self.codec.scope_tree(planted.tree()),
+            self.codec.scope_tree(planted.subtree()),
+        ]);
+        Ok(Declared::new(scopes).with_standing_trees(planted_trees))
     }
 
     pub fn proves(&self, call: &InverseCall<'_>) -> bool {

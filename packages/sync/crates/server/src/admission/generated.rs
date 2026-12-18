@@ -134,7 +134,11 @@ impl Shaped {
 mod tests {
     use std::collections::BTreeSet;
 
+    use sync_core::id::AccountId;
+
     use super::*;
+    use crate::admission::effects::Declarations;
+    use crate::admission::scopes::KnownScopes;
     use crate::ports::product::{Declared, ServerDelta};
 
     fn probe() -> Registry {
@@ -154,7 +158,8 @@ mod tests {
         let tree = ScopeKey::parse("tree:b_00000001").unwrap();
         let overlay = ScopeKey::parse("acct:John Doe/overlay/b_00000001").unwrap();
         let declared = Declared::new(BTreeSet::from([tree.clone(), overlay.clone()]));
-        let targets = Targets::new(&product, &[declared], None);
+        let johns_scopes = KnownScopes::new(&AccountId::new("John Doe").unwrap());
+        let targets = Declarations::new(&product, &[declared], None).settled(&johns_scopes);
         let bound = ByteCount::new(1_000);
         let shape = EffectShape::new(&registry, &product, &targets, bound);
 
@@ -189,7 +194,8 @@ mod tests {
         let second_tree = ScopeKey::parse("tree:b_00000002").unwrap();
         let undeclared_tree = ScopeKey::parse("tree:b_00000003").unwrap();
         let declared = Declared::new(BTreeSet::from([first_tree.clone(), second_tree.clone()]));
-        let targets = Targets::new(&product, &[declared], None);
+        let johns_scopes = KnownScopes::new(&AccountId::new("John Doe").unwrap());
+        let targets = Declarations::new(&product, &[declared], None).settled(&johns_scopes);
         let titled = |scopes: &[&ScopeKey]| {
             let title = r#"{"t": "meta", "id": "meta", "f": {"title": ["Plan", null]}}"#;
             let effects =

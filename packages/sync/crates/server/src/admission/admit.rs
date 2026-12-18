@@ -13,7 +13,7 @@ use crate::admission::apply::Applied;
 use crate::admission::caps::Counts;
 use crate::admission::check::Parents;
 use crate::admission::command::IntentCall;
-use crate::admission::effects::Targets;
+use crate::admission::effects::{Declarations, Targets};
 use crate::admission::gates::{Attempts, Contention, Held};
 use crate::admission::generated::EffectShape;
 use crate::admission::guards;
@@ -394,8 +394,9 @@ where
             (replay, [by_rules, by_command])
         };
         let intent = working.intent();
-        let targets = Targets::new(intent.scope(), &declared, intent.evidence());
-        let working = self.hold_targets(transaction, working, &targets).await?;
+        let declarations = Declarations::new(intent.scope(), &declared, intent.evidence());
+        let working = self.hold_targets(transaction, working, &declarations).await?;
+        let targets = declarations.settled(working.scopes());
 
         let evidence = working.intent().evidence().map(Evidence::addresses).unwrap_or_default();
         let working = self.hold_rows(transaction, moment, working, &evidence).await?;
@@ -659,28 +660,28 @@ where
     }
 
     // Step 8's targets and an inverse's evidence, judged and judged again as step 3 judges the intent's scope. A
-    // target tree no scope has is read once more under its governing id, so it is seen or stays absent.
+    // declared tree no scope has is read once more under its governing id, so it is seen or stays absent.
     async fn hold_targets(
         &self,
         transaction: &mut S::Write,
         working: Working,
-        targets: &Targets,
+        declarations: &Declarations,
     ) -> Result<Working, Stop> {
-        let trees = targets.trees_to_read(working.scopes());
+        let trees = declarations.trees_to_read(working.scopes());
         let working = self.see(transaction, working, &trees).await?;
 
-        let governing = targets.governing_ids(self.binding().registry(), working.scopes());
+        let governing = declarations.governing_ids(self.binding().registry(), working.scopes());
         let working = if governing.is_empty() {
             working
         } else {
-            let absent = targets.absent_trees(working.scopes());
+            let absent = declarations.absent_trees(working.scopes());
             transaction.rows().lock_ids(&governing).await?;
             self.see(transaction, working, &absent).await?
         };
 
-        let cleared = targets.clear(&working)?;
+        let cleared = declarations.clear(&working)?;
         let working = self.hold(transaction, working, &cleared).await?;
-        targets.clear(&working)?;
+        declarations.clear(&working)?;
 
         Ok(working)
     }

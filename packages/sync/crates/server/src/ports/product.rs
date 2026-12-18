@@ -577,19 +577,35 @@ impl IdState {
     }
 }
 
-// Every scope an intent's consequences may touch, declared before admission locks them.
+// Every scope an intent's consequences may touch, declared before admission locks them: its targets, and the trees
+// it reaches only where they stand, which step 8 makes targets under their locks where the caller reads them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Declared {
     scopes: BTreeSet<ScopeKey>,
+    standing_trees: BTreeSet<TreeId>,
 }
 
 impl Declared {
     pub fn new(scopes: BTreeSet<ScopeKey>) -> Self {
-        Self { scopes }
+        Self {
+            scopes,
+            standing_trees: BTreeSet::new(),
+        }
+    }
+
+    pub fn with_standing_trees(self, standing_trees: BTreeSet<TreeId>) -> Self {
+        Self {
+            standing_trees,
+            ..self
+        }
     }
 
     pub fn scopes(&self) -> &BTreeSet<ScopeKey> {
         &self.scopes
+    }
+
+    pub fn standing_trees(&self) -> &BTreeSet<TreeId> {
+        &self.standing_trees
     }
 }
 
