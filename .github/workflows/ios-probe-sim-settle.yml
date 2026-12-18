@@ -1,0 +1,120 @@
+# Probe, never merged: does a freshly booted simulator settle on the xcode-27 image, and with which runtime?
+# Since image 20261216.0451.1 the App test lanes' first-boot load stays at 500-800 for the whole job.
+name: iOS probe · simulator settle
+
+on:
+  push:
+    branches: [ios-probe-sim-settle]
+
+jobs:
+  settle:
+    name: ${{ matrix.xcode }} · ${{ matrix.runtime }} · ${{ matrix.run }}
+    runs-on: xcode-27
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        xcode: [Xcode_27.1, Xcode_27.2]
+        run: [1, 2]
+        include:
+          - xcode: Xcode_27.1
+            runtime: iOS-27-0
+          - xcode: Xcode_27.2
+            runtime: iOS-27-2
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Record the runner
+        run: |
+          sudo xcode-select -s /Applications/${{ matrix.xcode }}.app
+          xcodebuild -version
+          sysctl -n hw.model hw.ncpu hw.memsize
+          df -h /System/Volumes/Data | tail -1
+          plutil -p /Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/Info.plist \
+            | grep -E 'CFBundleShortVersionString|CFBundleVersion'
+          xcrun simctl list runtimes
+
+      - name: Stop Spotlight indexing
+        run: sudo mdutil -a -i off || true
+
+      - name: Record the load every 15 s
+        run: |
+          cat > "$RUNNER_TEMP/load.sh" <<'SH'
+          while true; do
+            load=$(sysctl -n vm.loadavg | awk '{print $2}')
+            top=$(ps -Ao pid=,%cpu=,comm= -r | head -6 | awk '{
+              pid = $1; cpu = $2; $1 = ""; $2 = ""; sub(/^ +/, "")
+              side = ($0 ~ /RuntimeRoot|CoreSimulator/) ? "sim" : "host"
+              n = split($0, path, "/")
+              printf "%s:%s[%s] %s, ", side, path[n], pid, cpu
+            }')
+            echo "$(date -u +%H:%M:%S) load $load top $top"
+            sleep 15
+          done
+          SH
+          nohup bash "$RUNNER_TEMP/load.sh" > "$RUNNER_TEMP/load.log" 2>&1 &
+
+      - name: Create and prepare the simulator
+        timeout-minutes: 30
+        run: |
+          sed -i '' 's/SimRuntime.iOS-27-0/SimRuntime.${{ matrix.runtime }}/' Tools/prepare_simulator.py
+          grep -n '^RUNTIME' Tools/prepare_simulator.py
+          start=$SECONDS
+          device=$(python3 Tools/prepare_simulator.py "Probe ${{ matrix.run }}")
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          echo "PREPARED_MIN=$(( (SECONDS - start) / 60 ))" >> "$GITHUB_ENV"
+
+      # Settled: the 1-minute load under 100 for 4 minutes in a row. Peak and settle minute go to the summary.
+      - name: Wait for the first-boot work to settle
+        timeout-minutes: 33
+        run: |
+          start=$SECONDS; calm=0; settled=""; peak=0
+          while [ $((SECONDS - start)) -lt 1800 ]; do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            [ "$load" -gt "$peak" ] && peak=$load
+            if [ "$load" -lt 100 ]; then
+              calm=$((calm + 1))
+              [ -z "$settled" ] && settled=$(( (SECONDS - start) / 60 ))
+            else
+              calm=0; settled=""
+            fi
+            [ $calm -ge 4 ] && break
+            sleep 60
+          done
+          echo "SETTLED=${settled:-never in 30 min}" >> "$GITHUB_ENV"
+          echo "PEAK=$peak" >> "$GITHUB_ENV"
+
+      - name: Report
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/load.log"
+          {
+            echo "### ${{ matrix.xcode }} · ${{ matrix.runtime }} · run ${{ matrix.run }}"
+            echo "- prepared in ${PREPARED_MIN:-?} min; settled after ${SETTLED:-?} min; peak 1-min load ${PEAK:-?}"
+            echo "- busiest processes, by samples in the top 6:"
+            echo '```'
+            sed -E 's/.* top //' "$log" | tr ',' '\n' | sed -E 's/^ +//; s/\[[0-9]+\] [0-9.]+ *$//' | grep -v '^$' \
+              | sort | uniq -c | sort -rn | head -15
+            echo '```'
+            echo "- distinct pids seen (more than one means it restarted):"
+            echo '```'
+            for name in SpringBoard chronod apsd runningboardd backboardd ReportCrash ReportCrashService; do
+              n=$(grep -o "sim:$name\[[0-9]*\]" "$log" | sort -u | wc -l | tr -d ' ')
+              [ "$n" -gt 0 ] && echo "$name $n"
+            done
+            echo '```'
+            echo "- crash reports on the host, by process:"
+            echo '```'
+            ls ~/Library/Logs/DiagnosticReports 2>/dev/null | sed -E 's/[-_][0-9]{4}-[0-9]{2}-[0-9]{2}.*//' | sort | uniq -c | sort -rn | head -12
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::group::Load every 15 s"; cat "$log"; echo "::endgroup::"
+          if [ -n "$DEVICE" ]; then
+            echo "::group::chronod and SpringBoard errors, last 3 min"
+            perl -e 'alarm shift; exec @ARGV' 120 xcrun simctl spawn "$DEVICE" log show --last 3m --style compact \
+              --predicate '(process == "chronod" OR process == "SpringBoard") AND messageType == error' | tail -40 || true
+            echo "::endgroup::"
+          fi
