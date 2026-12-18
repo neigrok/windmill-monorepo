@@ -1282,6 +1282,7 @@ impl Change {
 // An admission as it commits: who and when, the records it changed, the scopes it made.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Committed {
+    caller: AccountId,
     origin: Origin,
     gesture: Option<GestureId>,
     server_now: EpochMs,
@@ -1291,6 +1292,7 @@ pub struct Committed {
 
 impl Committed {
     pub fn new(
+        caller: AccountId,
         origin: Origin,
         gesture: Option<GestureId>,
         server_now: EpochMs,
@@ -1298,12 +1300,18 @@ impl Committed {
         created: BTreeSet<ScopeKey>,
     ) -> Self {
         Self {
+            caller,
             origin,
             gesture,
             server_now,
             changes,
             created,
         }
+    }
+
+    // The account the admission wrote as: a replica's, or the call's.
+    pub fn caller(&self) -> &AccountId {
+        &self.caller
     }
 
     pub fn origin(&self) -> &Origin {

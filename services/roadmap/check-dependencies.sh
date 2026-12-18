@@ -46,7 +46,8 @@ DOMAIN_ALLOWED_CRATES='sha2'
 # The source of each crate whose code runs on the storage the engine lends the product, one per line, read by the
 # library's own product rules (sync-server.md §5.3): no `sync.*` table, no advisory lock, no engine module of
 # sync_postgres. A crate that comes to hold the product's SQL joins it.
-PRODUCT_SOURCES='crates/binding/src'
+PRODUCT_SOURCES='crates/binding/src
+crates/storage/src'
 PRODUCT_RULES='../../packages/sync/check-product-source.pl'
 
 # Run from the workspace so rustup picks the pinned toolchain and cargo finds the manifest.

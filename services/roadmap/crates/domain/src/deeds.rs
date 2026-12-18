@@ -44,7 +44,13 @@ pub struct Deeds {
 }
 
 impl Deeds {
-    pub fn new(
+    pub fn new(deeds: Vec<Deed>) -> Deeds {
+        Deeds { deeds }
+    }
+
+    // What one commit's records tell, in the feed's order: a new roadmap tells no genesis kind, and a step or an edge
+    // that comes with a step tells only the step.
+    pub fn derived(
         meta: Option<&Touched<Meta>>,
         steps: &[Touched<Step>],
         kinds: &[Touched<Kind>],
@@ -295,7 +301,7 @@ mod tests {
             Touched::new(Some(edge("Small task", "Old task")), None),
         ];
 
-        let deeds = Deeds::new(None, &steps, &kinds, &edges);
+        let deeds = Deeds::derived(None, &steps, &kinds, &edges);
 
         let step_id = |id: &str| StepId::new(id).unwrap();
         let kind_id = |id: &str| KindId::new(id).unwrap();
@@ -357,7 +363,7 @@ mod tests {
             Touched::new(None, Some(kind("milestone", Hue::Gold))),
         ];
 
-        let deeds = Deeds::new(Some(&meta), &steps, &kinds, &[]);
+        let deeds = Deeds::derived(Some(&meta), &steps, &kinds, &[]);
 
         assert_eq!(
             deeds.deeds(),
@@ -372,13 +378,13 @@ mod tests {
     fn a_later_intent_of_a_gesture_folds_into_its_row_which_moves_to_the_later_seq() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let gesture = GestureId::new("drag-1");
-        let added = Deeds::new(
+        let added = Deeds::derived(
             None,
             &[Touched::new(None, Some(step("Big task", Hue::Sky)))],
             &[],
             &[],
         );
-        let renamed = Deeds::new(
+        let renamed = Deeds::derived(
             None,
             &[Touched::new(
                 Some(step("Big task", Hue::Sky)),

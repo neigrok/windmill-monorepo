@@ -198,6 +198,7 @@ impl Applied {
     // What the commit takes: the batch, what the projection reads, and the frames to publish after.
     pub fn into_parts(self, origin: &Origin, working: &Working) -> (Batch, Committed, Vec<Frame>) {
         let committed = Committed::new(
+            working.caller().clone(),
             origin.clone(),
             working.intent().gesture().cloned(),
             working.server_now(),

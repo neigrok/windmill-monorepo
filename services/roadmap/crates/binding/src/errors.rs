@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use domain::errors::{CommandRefusal, Refusal as DomainRefusal};
+use domain::errors::{AccountError, CommandRefusal, Refusal as DomainRefusal, RoadmapError};
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::JsonError;
 use sync_core::errors::RegistryError;
@@ -224,6 +224,66 @@ impl WireRefusals {
             CommandRefusal::RootMismatch { .. }
             | CommandRefusal::UncreatedTree { .. }
             | CommandRefusal::SubtreeMisplaced { .. } => Refusal::new(RefusalCode::Invalid),
+        }
+    }
+}
+
+// Why an account was not read for its listings: the store failed, or what it holds does not make the domain's
+// account.
+#[derive(Debug)]
+pub enum StoredAccountError {
+    Store(StoreFault),
+    Codec(CodecError),
+    Roadmap(RoadmapError),
+    Account(AccountError),
+}
+
+impl fmt::Display for StoredAccountError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoredAccountError::Store(fault) => write!(formatter, "{fault}"),
+            StoredAccountError::Codec(error) => write!(formatter, "{error}"),
+            StoredAccountError::Roadmap(error) => write!(formatter, "a stored roadmap: {error}"),
+            StoredAccountError::Account(error) => write!(formatter, "a stored account: {error}"),
+        }
+    }
+}
+
+impl Error for StoredAccountError {}
+
+impl From<StoreFault> for StoredAccountError {
+    fn from(fault: StoreFault) -> Self {
+        StoredAccountError::Store(fault)
+    }
+}
+
+impl From<CodecError> for StoredAccountError {
+    fn from(error: CodecError) -> Self {
+        StoredAccountError::Codec(error)
+    }
+}
+
+impl From<RoadmapError> for StoredAccountError {
+    fn from(error: RoadmapError) -> Self {
+        StoredAccountError::Roadmap(error)
+    }
+}
+
+impl From<AccountError> for StoredAccountError {
+    fn from(error: AccountError) -> Self {
+        StoredAccountError::Account(error)
+    }
+}
+
+impl From<StoredAccountError> for StoreFault {
+    fn from(error: StoredAccountError) -> Self {
+        match error {
+            StoredAccountError::Store(fault) => fault,
+            StoredAccountError::Codec(error) => StoreFault::from(error),
+            StoredAccountError::Roadmap(_) | StoredAccountError::Account(_) => {
+                let report = AdapterReport::new("roadmap", &error.to_string());
+                StoreFault::Fault(FaultCause::Adapter(report))
+            }
         }
     }
 }

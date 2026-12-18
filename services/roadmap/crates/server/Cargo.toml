@@ -14,7 +14,10 @@ name = "api"
 path = "../../tests/api/main.rs"
 
 [dependencies]
+actions = { path = "../actions" }
 binding = { path = "../binding" }
+domain = { path = "../domain" }
+storage = { path = "../storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_http = { path = "../../../../packages/sync/crates/http" }
 sync_postgres = { path = "../../../../packages/sync/crates/postgres" }

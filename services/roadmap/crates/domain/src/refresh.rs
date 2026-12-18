@@ -1,0 +1,307 @@
+use crate::account::{Account, Standing};
+use crate::batch::Batch;
+use crate::errors::RefreshError;
+use crate::gallery::{Exhibit, OwnScopeEditedAt};
+use crate::ids::TreeId;
+use crate::time::EpochMillis;
+
+// The version a refresh was stored at: the store moves it at every write, and a write names the one it loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Version(u64);
+
+impl Version {
+    pub fn new(value: u64) -> Version {
+        Version(value)
+    }
+
+    pub fn value(self) -> u64 {
+        self.0
+    }
+}
+
+// What made a listing stale. `Counted` is a change the roadmaps that open the tree count, so its refresh marks
+// their roots stale; `Shown` only moves the tree's own listing, a fork count or what an opened tree passed up.
+// Marks join to the greater.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Staleness {
+    Shown,
+    Counted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefreshState {
+    Stale(Staleness),
+    Claimed {
+        staleness: Staleness,
+        until: EpochMillis,
+    },
+    Fresh,
+}
+
+impl RefreshState {
+    pub fn staleness(self) -> Option<Staleness> {
+        match self {
+            RefreshState::Stale(staleness) | RefreshState::Claimed { staleness, .. } => {
+                Some(staleness)
+            }
+            RefreshState::Fresh => None,
+        }
+    }
+}
+
+// The worker's unit of work: one tree's listing, stale since a commit or an opened tree marked it, claimed by one
+// worker for a lease, or fresh. Every write of it moves its version, so a refresh that read an older one is
+// refused at its write and runs again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListingRefresh {
+    tree: TreeId,
+    state: RefreshState,
+    version: Version,
+}
+
+impl ListingRefresh {
+    pub const LEASE_MILLIS: u64 = 60_000;
+
+    pub fn new(tree: TreeId, state: RefreshState, version: Version) -> ListingRefresh {
+        ListingRefresh {
+            tree,
+            state,
+            version,
+        }
+    }
+
+    pub fn tree(&self) -> TreeId {
+        self.tree
+    }
+
+    pub fn state(&self) -> RefreshState {
+        self.state
+    }
+
+    pub fn version(&self) -> Version {
+        self.version
+    }
+
+    pub fn is_fresh(&self) -> bool {
+        self.state == RefreshState::Fresh
+    }
+
+    // Held for one worker until the lease ends; a claim whose lease has ended is taken over.
+    pub fn claim(self, now: EpochMillis) -> Result<ListingRefresh, RefreshError> {
+        let staleness = match self.state {
+            RefreshState::Stale(staleness) => staleness,
+            RefreshState::Claimed { staleness, until } if until <= now => staleness,
+            RefreshState::Claimed { until, .. } => {
+                return Err(RefreshError::Held {
+                    tree: self.tree,
+                    until,
+                });
+            }
+            RefreshState::Fresh => return Err(RefreshError::Fresh { tree: self.tree }),
+        };
+
+        let until = EpochMillis::new(now.millis() + ListingRefresh::LEASE_MILLIS);
+        let state = RefreshState::Claimed { staleness, until };
+
+        Ok(ListingRefresh { state, ..self })
+    }
+
+    // The tree's listing written whole or deleted, as the account shows it now, and the refresh fresh. A change its
+    // openers count marks the root of every roadmap that opens the tree stale, up the chain at once, so a refresh
+    // those marks start passes nothing further up and a loop of openings ends.
+    pub fn refresh(self, account: &Account, forks: usize, edited_at: OwnScopeEditedAt) -> Batch {
+        let mut batch = Batch::new();
+
+        match Exhibit::new(account, self.tree, forks, edited_at) {
+            Exhibit::Listed(listing) => batch.put_listing(listing),
+            Exhibit::Unlisted(_) => batch.remove_listing(self.tree),
+        }
+
+        if self.state.staleness() == Some(Staleness::Counted) {
+            for opener in account.opened_by(self.tree) {
+                let Standing::Stands { root, .. } = account.standing(opener) else {
+                    continue;
+                };
+                if root != self.tree {
+                    batch.mark_stale(root, Staleness::Shown);
+                }
+            }
+        }
+
+        let fresh = ListingRefresh {
+            state: RefreshState::Fresh,
+            ..self
+        };
+        batch.save_refresh(fresh);
+
+        batch
+    }
+
+    // The tree's listing deleted and the refresh fresh: its owner's erasure closed the account, or the store holds
+    // no scope of the tree.
+    pub fn unlist(self) -> Batch {
+        let mut batch = Batch::new();
+        batch.remove_listing(self.tree);
+
+        let fresh = ListingRefresh {
+            state: RefreshState::Fresh,
+            ..self
+        };
+        batch.save_refresh(fresh);
+
+        batch
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::account::Counts;
+    use crate::gallery::{Cover, Listing, Ranking};
+    use crate::ids::{AccountId, FracKey, StepId};
+    use crate::records::{Branch, Hue, Meta, Parent, Pointer, Step, Tree, Visibility};
+    use crate::roadmap::Roadmap;
+    use crate::time::RecordStamp;
+
+    use super::*;
+
+    fn id(number: u64) -> TreeId {
+        TreeId::new(&format!("t_{number:016x}")).unwrap()
+    }
+
+    fn step(id: &str) -> Step {
+        Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new(id))
+            .with_color(Hue::Sky)
+    }
+
+    fn roadmap(tree: TreeId, title: &str, steps: Vec<Step>, pointers: Vec<Pointer>) -> Roadmap {
+        let meta = Meta::new(title.to_owned()).with_reach(Visibility::Public);
+        Roadmap::new(tree, Some(meta), steps, vec![], vec![], vec![], pointers).unwrap()
+    }
+
+    #[test]
+    fn a_claim_holds_a_stale_refresh_for_its_lease_and_takes_over_one_whose_lease_ended() {
+        let stale = ListingRefresh::new(
+            id(1),
+            RefreshState::Stale(Staleness::Counted),
+            Version::new(7),
+        );
+
+        let claimed = stale.claim(EpochMillis::new(1000)).unwrap();
+        let held = claimed.claim(EpochMillis::new(60_999));
+        let taken_over = claimed.claim(EpochMillis::new(61_000));
+        let fresh = ListingRefresh::new(id(1), RefreshState::Fresh, Version::new(8))
+            .claim(EpochMillis::new(1000));
+
+        let claimed_until = |until: u64| RefreshState::Claimed {
+            staleness: Staleness::Counted,
+            until: EpochMillis::new(until),
+        };
+        assert_eq!(
+            claimed,
+            ListingRefresh::new(id(1), claimed_until(61_000), Version::new(7))
+        );
+        assert_eq!(
+            held,
+            Err(RefreshError::Held {
+                tree: id(1),
+                until: EpochMillis::new(61_000),
+            })
+        );
+        assert_eq!(
+            taken_over,
+            Ok(ListingRefresh::new(
+                id(1),
+                claimed_until(121_000),
+                Version::new(7)
+            ))
+        );
+        assert_eq!(fresh, Err(RefreshError::Fresh { tree: id(1) }));
+    }
+
+    #[test]
+    fn a_counted_refresh_marks_the_root_of_every_roadmap_that_opens_it_and_a_shown_one_marks_none()
+    {
+        let holder = id(1);
+        let subtree = id(2);
+        let pointing = id(3);
+        let unrelated = id(4);
+
+        let trees = vec![
+            Tree::new(holder, None),
+            Tree::new(
+                subtree,
+                Some(Parent::new(holder, StepId::new("Alpha").unwrap())),
+            ),
+            Tree::new(pointing, None),
+            Tree::new(unrelated, None),
+        ];
+        let branch = Branch::new(subtree, RecordStamp::Unstamped);
+        let holder_steps = vec![
+            step("Alpha").with_branch(Some(branch)),
+            step("Bravo"),
+            step("Charlie"),
+        ];
+        let opens_holder = Pointer::new(
+            StepId::new("Delta").unwrap(),
+            holder,
+            RecordStamp::Unstamped,
+        );
+        let roadmaps = vec![
+            roadmap(holder, "Big plan", holder_steps, vec![]),
+            roadmap(subtree, "", vec![step("Small task")], vec![]),
+            roadmap(
+                pointing,
+                "Other plan",
+                vec![step("Delta")],
+                vec![opens_holder],
+            ),
+            roadmap(unrelated, "Lone plan", vec![step("Echo")], vec![]),
+        ];
+        let account = Account::new(AccountId::new("John Doe"), trees, roadmaps).unwrap();
+        let edited_at = OwnScopeEditedAt::new(EpochMillis::new(1000));
+
+        let counted = ListingRefresh::new(
+            subtree,
+            RefreshState::Claimed {
+                staleness: Staleness::Counted,
+                until: EpochMillis::new(61_000),
+            },
+            Version::new(3),
+        )
+        .refresh(&account, 0, edited_at);
+        let shown = ListingRefresh::new(
+            holder,
+            RefreshState::Stale(Staleness::Shown),
+            Version::new(4),
+        )
+        .refresh(&account, 2, edited_at);
+
+        let mut subtree_batch = Batch::new();
+        subtree_batch.remove_listing(subtree);
+        subtree_batch.mark_stale(holder, Staleness::Shown);
+        subtree_batch.mark_stale(pointing, Staleness::Shown);
+        subtree_batch.save_refresh(ListingRefresh::new(
+            subtree,
+            RefreshState::Fresh,
+            Version::new(3),
+        ));
+        assert_eq!(counted, subtree_batch);
+
+        let mut holder_batch = Batch::new();
+        holder_batch.put_listing(Listing::new(
+            holder,
+            AccountId::new("John Doe"),
+            Cover::new("Big plan".to_owned(), Counts::new(0, 3), Some(Hue::Sky)),
+            Ranking::new(2, EpochMillis::new(1000)),
+            None,
+            Visibility::Public,
+        ));
+        holder_batch.save_refresh(ListingRefresh::new(
+            holder,
+            RefreshState::Fresh,
+            Version::new(4),
+        ));
+        assert_eq!(shown, holder_batch);
+    }
+}

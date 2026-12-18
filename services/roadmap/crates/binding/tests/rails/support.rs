@@ -3,6 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
+use domain::batch::Batch;
+use domain::deeds::ActivityRow;
+use domain::errors::BatchError;
+use domain::gallery::Fork;
+use domain::ids::{GestureId, TreeId};
+use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
 use sync_conformance::corpus::{CorpusFile, Vector};
 use sync_conformance::families::admit::{AdmitProduct, AdmitVector, admitted};
 use sync_conformance::stores::CorpusStore;
@@ -10,6 +16,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::{KeptSection, ServerState};
+use sync_server::errors::StoreFault;
 use sync_server::ports::product::Binding;
 
 // Roadmap as the admit family admits a vector: bound afresh, its state without the product section it keeps none of.
@@ -21,7 +28,7 @@ impl
         RoadmapCommands,
         RoadmapInverses,
         RoadmapElsewhere,
-        RoadmapProjection,
+        RoadmapProjection<NoTables, NoTables, NoTables>,
     > for RailsAdmission
 {
     type Section = KeptSection;
@@ -34,14 +41,14 @@ impl
             RoadmapCommands,
             RoadmapInverses,
             RoadmapElsewhere,
-            RoadmapProjection,
+            RoadmapProjection<NoTables, NoTables, NoTables>,
         >,
         StateError,
     > {
         let binding = RoadmapBinding::new().map_err(|error| {
             StateError::new("registry", StateFault::Product(error.to_string().into()))
         })?;
-        Ok(binding.into_binding())
+        Ok(binding.into_binding(NoTables, NoTables, NoTables))
     }
 
     fn state_left(&self, after: &ServerState<KeptSection>) -> Result<Json, StateError> {
@@ -51,6 +58,42 @@ impl
         };
         let held = sections.members().iter().filter(|(name, _)| &**name != "product").cloned();
         Ok(Json::Object(Object::new(held.collect())))
+    }
+}
+
+// Roadmap's read models, which no vector reads: their tables hold nothing and take every write.
+pub struct NoTables;
+
+impl<H: Send> ActivityRepository<H> for NoTables {
+    type Fault = StoreFault;
+
+    async fn find_by_gesture(
+        &self,
+        _handle: &mut H,
+        _gesture: &GestureId,
+        _trees: &[TreeId],
+    ) -> Result<Vec<ActivityRow>, StoreFault> {
+        Ok(Vec::new())
+    }
+}
+
+impl<H: Send> ForkRepository<H> for NoTables {
+    type Fault = StoreFault;
+
+    async fn find(&self, _handle: &mut H, _forks: &[TreeId]) -> Result<Vec<Fork>, StoreFault> {
+        Ok(Vec::new())
+    }
+
+    async fn count_by_source(&self, _handle: &mut H, _source: TreeId) -> Result<usize, StoreFault> {
+        Ok(0)
+    }
+}
+
+impl<H: Send> BatchWriter<H> for NoTables {
+    type Fault = StoreFault;
+
+    async fn apply(&self, _handle: &mut H, _batch: &Batch) -> Result<(), BatchError<StoreFault>> {
+        Ok(())
     }
 }
 

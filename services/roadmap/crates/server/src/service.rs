@@ -7,6 +7,10 @@ use axum::Router;
 use axum::http::HeaderName;
 use binding::binding::RoadmapBinding;
 use futures_util::FutureExt;
+use storage::activity::PgActivity;
+use storage::batch::PgBatchWriter;
+use storage::forks::PgForks;
+use storage::schema::MIGRATOR;
 use sync_core::limits::ByteCount;
 use sync_http::actions::EngineActions;
 use sync_http::connections::Connections;
@@ -36,6 +40,7 @@ use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
 use crate::errors::{RunError, ServiceError, StartError};
 use crate::internal;
+use crate::listing_worker::ListingWorker;
 use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
 use crate::public::rate_limit::RateLimit;
@@ -74,6 +79,7 @@ pub struct Service {
     credentials: Arc<CredentialCache<PlatformCredentials>>,
     hub: Arc<LiveHub>,
     claim: ServiceClaim,
+    listings: ListingWorker,
     sync: Router,
     public: TcpListener,
     internal: TcpListener,
@@ -129,7 +135,10 @@ impl Service {
 
     pub async fn start(config: &Config) -> Result<Self, StartError> {
         let database = config.database();
-        let binding = RoadmapBinding::new().map_err(StartError::Binding)?.into_binding();
+        let binding = RoadmapBinding::new().map_err(StartError::Binding)?;
+        let codec = Arc::clone(binding.codec());
+        let binding =
+            binding.into_binding(PgActivity::new(), PgForks::new(), PgBatchWriter::tables());
         let registry = Arc::clone(binding.registry());
 
         let platform = PlatformCredentials::new(config.platform()).map_err(StartError::Platform)?;
@@ -146,6 +155,7 @@ impl Service {
         );
 
         migrate(door_store.pool()).await?;
+        MIGRATOR.run(door_store.pool()).await.map_err(StartError::MigrateRoadmap)?;
 
         let created = door_store.create().await.map_err(StartError::Create)?;
         if created {
@@ -153,6 +163,10 @@ impl Service {
         }
 
         let claim = ServiceClaim::new(&door_store).await?;
+        let listings = ListingWorker::new(
+            door_store.with_registry(Arc::clone(door_store.registry())),
+            codec,
+        );
 
         let mut read = door_store.read().await.map_err(StartError::ReadOpen)?;
         let epoch = read.find_epoch().await.map_err(StartError::ReadEpoch)?;
@@ -229,6 +243,7 @@ impl Service {
             credentials,
             hub,
             claim,
+            listings,
             sync,
             public,
             internal,
@@ -260,6 +275,7 @@ impl Service {
             credentials: _,
             hub: _,
             mut claim,
+            listings,
             sync,
             public,
             internal,
@@ -285,6 +301,9 @@ impl Service {
             }
         };
         listeners.spawn(Listener::Internal.serve(internal_serving));
+
+        let worker_stop = listeners_stop.clone();
+        let worker = tokio::spawn(listings.run(worker_stop));
         tracing::info!("the service serves");
 
         let mut confirm = tokio::time::interval(Self::CLAIM_CONFIRM);
@@ -310,6 +329,9 @@ impl Service {
 
         listeners_stop.cancel();
         while listeners.join_next().await.is_some() {}
+        if let Err(error) = worker.await {
+            tracing::error!(%error, "the listing worker panicked");
+        }
 
         if let Err(fault) = claim.release().await {
             tracing::warn!(%fault, "the store's claim was not given up: it ends with its session");
