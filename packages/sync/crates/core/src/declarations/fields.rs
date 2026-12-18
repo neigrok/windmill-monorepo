@@ -172,6 +172,12 @@ impl FieldDecl {
         self.parent
     }
 
+    // Whether a read by ref finds its type's records by it: every declared ref but the parent, which children are
+    // read by.
+    pub fn is_findable(&self) -> bool {
+        self.target.is_some() && !self.parent
+    }
+
     pub fn bounds(&self) -> Option<Bounds> {
         self.bounds
     }

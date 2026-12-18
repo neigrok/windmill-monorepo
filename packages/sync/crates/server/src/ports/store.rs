@@ -211,6 +211,14 @@ pub trait RowRepository: Send {
         scope: &ScopeKey,
     ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
 
+    // The scope's alive rows of the field's type whose field, a findable ref, names one of the ids.
+    fn find_by_ref(
+        &mut self,
+        scope: &ScopeKey,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
     // Every row of one type in one scope, present, dead or spent.
     fn find_by_type(
         &mut self,
@@ -1731,13 +1739,14 @@ impl ResultWrite {
 }
 
 // A row as a batch writes it: its stored form, and what its record holds for the store's indexes,
-// the serials it holds as a peer, whether it is visible and the parent it names.
+// the serials it holds as a peer, whether it is visible, the parent it names and the ids its refs name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowWrite {
     stored_row: StoredRow,
     peer_serials: Vec<PeerSerial>,
     visible: bool,
     parent: Option<RecordId>,
+    refs: BTreeMap<FieldId, RecordId>,
 }
 
 impl RowWrite {
@@ -1755,6 +1764,7 @@ impl RowWrite {
             peer_serials: row.record().peer_serials(),
             visible: row.record().is_visible(),
             parent,
+            refs: row.record().refs(),
             stored_row,
         }
     }
@@ -1792,6 +1802,7 @@ impl RowWrite {
             peer_serials: Vec::new(),
             visible: false,
             parent: None,
+            refs: BTreeMap::new(),
         }
     }
 
@@ -1807,8 +1818,8 @@ impl RowWrite {
         }
     }
 
-    // A row read back, written again whole: its record decoded once for its serials, visibility and
-    // parent.
+    // A row read back, written again whole: its record decoded once for its serials, visibility, parent
+    // and refs.
     pub fn decoded(stored_row: StoredRow) -> Result<Self, StoreFault> {
         let Some(row) = stored_row.row()? else {
             return Ok(Self {
@@ -1816,6 +1827,7 @@ impl RowWrite {
                 peer_serials: Vec::new(),
                 visible: false,
                 parent: None,
+                refs: BTreeMap::new(),
             });
         };
 
@@ -1823,6 +1835,7 @@ impl RowWrite {
             peer_serials: row.record().peer_serials(),
             visible: row.record().is_visible(),
             parent: row.record().parent(),
+            refs: row.record().refs(),
             stored_row,
         })
     }
@@ -1841,6 +1854,11 @@ impl RowWrite {
 
     pub fn parent(&self) -> Option<&RecordId> {
         self.parent.as_ref()
+    }
+
+    // The id each findable ref of an alive row names, by field; a dead or spent row names none.
+    pub fn refs(&self) -> &BTreeMap<FieldId, RecordId> {
+        &self.refs
     }
 }
 

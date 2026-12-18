@@ -52,6 +52,46 @@ async fn a_store_already_holding_rows_refuses_the_children_migration_and_stays_b
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_store_already_holding_alive_rows_refuses_the_refs_migration_and_stays_before_it() {
+    with_store("refuses_refs", async |store, pool| {
+        let registry = probe_registry();
+        let head = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+        let big_task = r#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+            "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
+        let task = row_write(&registry, head.key(), big_task);
+
+        let mut batch = Batch::new();
+        batch.put_scope(head);
+        batch.put_row(task);
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+        sqlx::raw_sql(
+            "drop index sync.rows_refs;
+             alter table sync.rows drop column refs;
+             delete from sync.migrations where version >= 10",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let refused = migrate(&pool).await.unwrap_err().to_string();
+        let applied: Vec<i64> =
+            sqlx::query_scalar("select version from sync.migrations order by version")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(
+            refused,
+            "fault: postgres: P0001 sync.rows holds alive rows: 0010 derives each alive row's refs from its record, which SQL cannot; cut over into a fresh store"
+        );
+        assert_eq!(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn texts_already_stored_are_hashed_as_the_store_hashes_them_and_a_damaged_row_stays_findable()
 {
     with_store("hashes_stored_texts", async |store, pool| {
@@ -83,7 +123,9 @@ async fn texts_already_stored_are_hashed_as_the_store_hashes_them_and_a_damaged_
             .await
             .unwrap();
 
-        let stored = "select r::text from sync.rows r order by r.seq";
+        let stored = "select (r.scope_id, r.type, r.id, r.seq, r.state, r.wire, r.body, r.hash, r.body_hash, r.rc,
+                              r.ru, r.boot, r.visible, r.parent, r.refs)::text
+                      from sync.rows r order by r.seq";
         let written: Vec<String> = sqlx::query_scalar(stored).fetch_all(&pool).await.unwrap();
 
         sqlx::raw_sql(

@@ -3,6 +3,7 @@ use std::slice;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TreeId, TypeId};
 use sync_core::jcs::Canonical;
@@ -645,7 +646,7 @@ async fn hello_reads_follow_the_memory_store_as_rows_are_written_killed_spent_an
                 john.key().clone(),
                 Arc::clone(card),
                 RecordId::new(&Json::String("card0002".into())).unwrap(),
-                Seq::new(2).unwrap(),
+                Seq::new(1).unwrap(),
                 Canonical::new(&Json::parse(spent_card.as_bytes()).unwrap()),
             ));
 
@@ -1243,6 +1244,103 @@ async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built
         };
         assert_eq!(thin_state, [&dead]);
         assert_eq!(children, [r#""lap00002""#]);
+    })
+    .await;
+}
+
+// The rows by ref of one scope after each batch committed on its own.
+async fn by_ref_after_each<S: Store>(
+    store: &S,
+    batches: Vec<Batch>,
+    scope: &ScopeKey,
+    field: &FieldDecl,
+    ids: &[RecordId],
+) -> Vec<FoundRows> {
+    let mut found = Vec::new();
+    for batch in batches {
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+        let mut write = store.maintain().await.unwrap();
+        found.push(write.rows().find_by_ref(scope, field, ids).await.unwrap());
+        write.rollback().await.unwrap();
+    }
+    found
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_by_ref_follows_memory_as_refs_move_clear_and_die_and_reads_no_other_scope() {
+    let document = include_str!("../../../../../api-contract/sync/probe.registry.json");
+    let title = r#""title": { "kind": "lww", "writer": "client", "unit": "chars", "min": 1, "max": 12, "domain": { "type": "string" } },"#;
+    let board_id = r#""boardId": { "kind": "lww", "writer": "client", "ref": "board", "domain": { "type": "string", "nullable": true } },"#;
+    let document = document.replacen(title, &format!("{title}\n{board_id}"), 1);
+    let registry = Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap());
+
+    with_registry_store("parity_by_ref", Arc::clone(&registry), async |store, _pool| {
+        let memory = MemoryStore::new(
+            Arc::clone(store.registry()),
+            Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()),
+        );
+        let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+        let jane = probe_scope("Jane Doe").with_seq(Seq::new(1).unwrap());
+        let card = |scope: &ScopeHead, id: &str, board: &str| {
+            let row = format!(
+                r#"{{"t": "card", "id": "{id}", "life": ["alive", "1200:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                    "f": {{"boardId": [{board}, "1200:0:r_aaaaaaaaaaaa"], "title": ["Big task", "1200:0:r_aaaaaaaaaaaa"]}},
+                    "seq": 1, "rc": 1200, "ru": 1200}}"#
+            );
+            row_write(&registry, scope.key(), &row)
+        };
+        let spent_card = r#"{"born":"1200:0:r_aaaaaaaaaaaa","id":"card0003","life":["dead","1300:0:r_aaaaaaaaaaaa"],"seq":1,"t":"card"}"#;
+
+        let batches = || {
+            let mut written = Batch::new();
+            written.put_scope(john.clone());
+            written.put_scope(jane.clone());
+            written.put_row(card(&john, "card0001", r#""b_00000001""#));
+            written.put_row(card(&john, "card0002", r#""b_00000001""#));
+            written.put_row(card(&john, "card0003", r#""b_00000002""#));
+            written.put_row(card(&john, "card0004", r#""b_00000003""#));
+            written.put_row(card(&jane, "card0005", r#""b_00000001""#));
+
+            let mut moved = Batch::new();
+            moved.put_row(card(&john, "card0001", r#""b_00000002""#));
+            moved.put_row(card(&john, "card0002", "null"));
+
+            let mut killed = Batch::new();
+            killed.put_row(RowWrite::spent(
+                john.key().clone(),
+                Arc::clone(registry.type_decl("card").unwrap()),
+                RecordId::new(&Json::String("card0003".into())).unwrap(),
+                Seq::new(1).unwrap(),
+                Canonical::new(&Json::parse(spent_card.as_bytes()).unwrap()),
+            ));
+            vec![written, moved, killed]
+        };
+        let board_id = registry.type_decl("card").unwrap().field("boardId").unwrap();
+        let boards = ["b_00000001", "b_00000002"].map(|board| RecordId::new(&Json::String(board.into())).unwrap());
+
+        let in_memory = by_ref_after_each(&memory, batches(), john.key(), board_id, &boards).await;
+        let in_postgres = by_ref_after_each(&store, batches(), john.key(), board_id, &boards).await;
+
+        assert_eq!(in_memory, in_postgres);
+
+        let found: Vec<Vec<String>> = in_postgres
+            .into_iter()
+            .map(|found| {
+                let rows = found.read_by(Reader::new(Some(john.owner())));
+                let ids = rows.iter().map(|row| row.address().key().id().canonical().as_str());
+                ids.map(str::to_string).collect()
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                vec![r#""card0001""#, r#""card0002""#, r#""card0003""#],
+                vec![r#""card0001""#, r#""card0003""#],
+                vec![r#""card0001""#],
+            ]
+        );
     })
     .await;
 }

@@ -82,7 +82,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     from. `Record::holds_fields` says whether a dead record still keeps any value, and
     `Record::opens` whether it opens its tree through the registry's opener. `Record::peer_serials`
     is the one rule of a serial peer: an alive record's set serials, each a `PeerSerial` with its
-    group's `serial_next`; `TypeDecl::serial_fields` names the fields step 11 numbers.
+    group's `serial_next`; `TypeDecl::serial_fields` names the fields step 11 numbers. `Record::refs` is the
+    one rule of a read by ref: the id each findable ref (`FieldDecl::is_findable`, every declared ref but a
+    parent) of an alive record names, by field; null names nothing, and a dead record names none.
     `LifeState::new` is the one alive rule: a record without a life is alive. `Record::is_visible` follows its
     type's `Visibility` (`TypeDecl::visibility`: always, while alive, while one of some fields is set, while it
     holds any register or text, declared or not), and `Record::undeclared_fields` names what it keeps of fields
@@ -137,7 +139,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
     engine's bounds name `S::ProductStorage` with no higher-ranked lifetime. A write transaction hands out one repository per table (scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
-    its queries are verbs (`find`, `find_children`, `find_alive`, `find_by_type`, `find_in_overlays`,
+    its queries are verbs (`find`, `find_children`, `find_alive`, `find_by_ref`, `find_by_type`, `find_in_overlays`,
     `find_holders`, `find_max_serials`, `lock`, `lock_ids`, `lock_governed`). It lends the product its
     `ProductStorage` (`product_storage()`), a type apart from the transaction that reaches none of those
     repositories, which `Store::ProductStorage` names for the engine's bounds. Rows read without a lock are `FoundRows`, with the heads of the
@@ -174,7 +176,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     with nothing decoded; it decodes back to a `Row` through its own declaration, so no registry
     meets a stored row), `RowWrite` (a row as a `Batch` writes it: the `StoredRow` of the `Row` its
     writer holds with what that record holds for the store's indexes, its `peer_serials`, whether
-    it is `visible` (engine.md §7.6) and the `parent` its parent field names where what it stores
+    it is `visible` (engine.md §7.6), the ids its `refs` name while it is alive, and the `parent` its
+    parent field names where what it stores
     holds fields (present, or dead with a body), so a thin dead row names none, as a store rebuilt
     from its dump reads it; or a spent id's thin form holding none, not visible and naming no
     parent, so a
@@ -192,7 +195,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     crate can make, for one view alone, that its caller was let into the scope: `own_scope`, a target step 8
     cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and an
     absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
-    `find_rows` answers one type's rows of such a scope, dead ones included. `Discovery<T>`, a `Locked<T>` with the
+    `find_rows` answers one type's rows of such a scope, dead ones included, and `find_by_ref` its alive rows of a
+    field's type whose field, any declared ref but a parent, names one of some ids; asking by any other field is a
+    fault (`RefFieldParent`, `RefFieldUndeclared`, `RefFieldForeign`), never an empty answer. `Discovery<T>`, a `Locked<T>` with the
     caller's own scopes read unlocked, is what a `declare` alone is handed: a type's rows in his scope of its product
     or in every overlay he keeps of a tree of his own (`find_own_rows`, one statement), and his trees' heads
     (`find_own_trees`). A check, a replay, a run and an undo are bound by `Locked`: an impl of one that asks for a
@@ -366,7 +371,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `Arc`, with the ordered maps and indexes its reads need: rows by scope, type and id, each kept as
   its `RowWrite` with the peer serials `find_max_serials` reads, each scope's live feed by seq, type
   and id, its boot feed of the rows a boot keeps, its visible rows per type with their `ru`, its
-  child ids per type and the parent their writes named, its alive rows, where each id is held, each tree's overlays,
+  child ids per type and the parent their writes named, its alive ids per type, field and the id their refs
+  named, its alive rows, where each id is held, each tree's overlays,
   the clock floor, and the order a sweep finds its keys in: replicas by when they were seen, requests by when
   they started, and dead scopes by their death. A read walks only the rows it answers
   with, so dead and spent rows cost a boot and a hello nothing. The
@@ -411,7 +417,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `serialNext` JCS, in a data-modifying CTE, so `find_max_serials` is one probe of
   `row_serials_groups` per group, and writes each row's `parent` (the `RowWrite`'s), which
   `rows_children` holds per scope, type and parent so `find_children` is one probe per parent, and
-  `rows_alive` holds a scope's present rows, which `find_alive` walks; it also writes
+  `rows_alive` holds a scope's present rows, which `find_alive` walks; it writes each alive row's `refs`
+  (`RefColumns`: the JCS of `[scope key, type, field, id]` for each id the `RowWrite`'s refs name, each row
+  a slice of one bound array, so the commit sends no statement more), which the GIN index `rows_refs`
+  holds so `find_by_ref` asks it alone and reads the rows that name its ids, whatever its scope holds,
+  and the audit finds a `refs` its record would not write; it also writes
   its `boot` (`Feed::Boot.keeps`) and `visible` (the `RowWrite`'s) flags, which the partial indexes
   `rows_boot` and `rows_visible` hold: a boot's
   page and `count_boot_rows` walk `rows_boot`, `holds_visible` probes `rows_visible` once per type
@@ -457,7 +467,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `sync.refuse_erased`, which a write's BEGIN calls last, and the indexes an erasure finds an account's
   scopes and replicas by. `0009_held_epoch.sql` adds `sync.refuse_other_epoch`, which a write's BEGIN calls
   once it shares the store, refusing a write whose engine holds another epoch than the store
-  (sync-server.md §9.2). `PgStore::write(account, epoch)` and `maintain()` write the one BEGIN query, so its
+  (sync-server.md §9.2). `0010_refs.sql` adds `refs` and `rows_refs`, and refuses a store holding alive rows,
+  whose refs SQL cannot read out of a record. `PgStore::write(account, epoch)` and `maintain()` write the one BEGIN query, so its
   bounds live in one place; a write's then takes its account's key whole (`AccountMark::lock_key`), as its
   erasure's first statement does, so an account's writes take turns in the database as its admissions do at
   its gate. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's timeouts.
