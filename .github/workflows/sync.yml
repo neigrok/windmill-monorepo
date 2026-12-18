@@ -1,4 +1,5 @@
 name: Sync CI
+# An experiment: times the three-sided latency job on CI. Never merged.
 
 # The Rust sync server library (packages/sync): the crates' dependency rule, formatting, Clippy with
 # warnings denied and the tests, which run every vector of the golden corpus
