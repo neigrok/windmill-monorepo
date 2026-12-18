@@ -15,8 +15,8 @@ use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
     Account, AccountRepository, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage,
-    FeedPageBuilder, FoundRows, HeldScope, MetaRepository, Removals, Replica, ReplicaRepository,
-    Request, RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
+    FeedPageBuilder, FoundRows, HeldScope, Removals, Replica, ReplicaRepository, Request,
+    RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
     RevisionRepository, RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks,
     ScopeRepository, ScopeState, SerialGroup, StoredResult, StoredRow, TableWrite, Tally,
     TextField,
@@ -218,12 +218,6 @@ impl MetaTable {
 
     pub fn epoch(&self) -> &Epoch {
         &self.epoch
-    }
-}
-
-impl MetaRepository for &MetaTable {
-    fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send {
-        ready(Ok(self.epoch.clone()))
     }
 }
 

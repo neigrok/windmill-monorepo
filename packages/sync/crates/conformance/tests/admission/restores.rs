@@ -387,8 +387,7 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
                     "unchangedCreatedRecords": [], "unchangedCreatedScopes": []}}}}}}}}"#
         ));
         let admitted = finished(engine.admit(&john, &replica('a', 1), &unbranch)).unwrap();
-        let calls = watch.calls().into_iter().skip_while(|call| *call != "meta.find_epoch");
-        (outcomes(&admitted), calls.collect::<Vec<&str>>())
+        (outcomes(&admitted), watch.calls())
     };
 
     let johns_own = "b_00000004";
@@ -399,7 +398,11 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
             (
                 "applied".to_string(),
                 vec![
-                    "meta.find_epoch",
+                    "write",
+                    "replicas.bind",
+                    "scopes.find",
+                    "scopes.lock",
+                    "scopes.lock",
                     "scopes.find",
                     "rows.lock_ids",
                     "scopes.find",
@@ -412,7 +415,11 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
             (
                 "applied".to_string(),
                 vec![
-                    "meta.find_epoch",
+                    "write",
+                    "replicas.bind",
+                    "scopes.find",
+                    "scopes.lock",
+                    "scopes.lock",
                     "scopes.find",
                     "rows.lock_ids",
                     "scopes.find",
@@ -462,7 +469,6 @@ fn a_restore_reads_its_records_in_the_one_call_of_step_5_and_an_inverse_its_scop
             "replicas.bind",
             "scopes.lock",
             "rows.lock",
-            "meta.find_epoch",
             "product.write",
             "commit",
         ]
@@ -473,7 +479,6 @@ fn a_restore_reads_its_records_in_the_one_call_of_step_5_and_an_inverse_its_scop
             "write",
             "replicas.bind",
             "scopes.lock",
-            "meta.find_epoch",
             "scopes.find",
             "scopes.lock",
             "scopes.lock",
@@ -928,7 +933,6 @@ async fn a_strangers_branch_naming_the_trees_an_unbranch_holds_is_answered_witho
             "write",
             "replicas.bind",
             "scopes.lock",
-            "meta.find_epoch",
             "scopes.find",
             "scopes.lock",
             "scopes.lock",

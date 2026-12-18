@@ -7,13 +7,35 @@ use sync_core::json::Json;
 use sync_core::seq::Seq;
 use sync_postgres::errors::store_fault;
 use sync_postgres::store::PgStore;
-use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
+use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    Batch, LockMode, RowAddress, RowRepository, ScopeLocks, ScopeRepository, Store,
+    Batch, Epoch, LockMode, RowAddress, RowRepository, ScopeLocks, ScopeRepository, Store,
     WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, wait_for_lock_waiters, with_store, writable};
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_write_to_a_store_that_holds_no_epoch_is_refused_saying_so() {
+    with_store("no_epoch", async |store, _pool| {
+        let john = AccountId::new("John Doe").unwrap();
+
+        let refused = store.write(&john, &Epoch::new("ep-1")).await.map(|_| "opens");
+
+        let report = AdapterReport::new(
+            "postgres",
+            "sync.meta holds no row, so the store holds no epoch",
+        );
+        assert_eq!(
+            refused,
+            Err(OpenError::Store(StoreFault::Fault(FaultCause::Adapter(
+                report
+            ))))
+        );
+    })
+    .await;
+}
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -41,12 +63,13 @@ async fn a_lock_held_past_the_lock_timeout_is_transient() {
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn every_transaction_bounds_its_statements_itself_and_a_maintenance_has_longer() {
     with_store("bounds", async |store, pool| {
+        sqlx::query("insert into sync.meta (epoch) values ('ep-1')").execute(&pool).await.unwrap();
         let bounds = async |connection: &mut PgConnection| {
             let bounds = "select current_setting('lock_timeout') || ' for a lock, ' || current_setting('statement_timeout') || ' for a statement'";
             sqlx::query_scalar::<_, String>(bounds).fetch_one(connection).await.unwrap()
         };
 
-        let mut write = store.write(&AccountId::new("John Doe").unwrap()).await.unwrap();
+        let mut write = store.write(&AccountId::new("John Doe").unwrap(), &Epoch::new("ep-1")).await.unwrap();
         let of_a_write = bounds(write.connection()).await;
         write.rollback().await.unwrap();
 

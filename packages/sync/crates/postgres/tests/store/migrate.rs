@@ -7,7 +7,7 @@ use sync_core::seq::Seq;
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::meta::PgMeta;
 use sync_postgres::migrate::{Migration, Migrator, migrate};
-use sync_server::ports::store::{Batch, MetaRepository, RowWrite, Store, WriteTransaction};
+use sync_server::ports::store::{Batch, RowWrite, Store, WriteTransaction};
 
 use crate::database::{probe_registry, probe_scope, row_write, with_store};
 

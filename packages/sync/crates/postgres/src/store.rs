@@ -12,8 +12,8 @@ use sync_core::seq::Seq;
 use sync_server::errors::{OpenError, StoreFault};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, MetaRepository, ReadTransaction,
-    Removals, ScopeHead, ScopeRepository, Store, Tally, WriteTransaction,
+    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, ReadTransaction, Removals,
+    ScopeHead, ScopeRepository, Store, Tally, WriteTransaction,
 };
 
 use crate::accounts::PgAccounts;
@@ -64,26 +64,29 @@ impl Store for PgStore {
     }
 
     // A write locks under read committed. It waits for one holder at most LOCK_TIMEOUT, and for one after
-    // another at most STATEMENT_TIMEOUT, shares the store with the services, then shares its account, and
-    // is refused if the account is erased: all in its BEGIN's query. The refusal is a statement of its own,
-    // whose snapshot is taken once the account's lock is held: within the lock's statement, a snapshot taken
-    // before its wait would miss the mark of the erasure it waited for. The mark is decoded from hex, which
-    // reads the same whatever `standard_conforming_strings` says.
-    async fn write(&self, account: &AccountId) -> Result<PgWrite, OpenError> {
+    // another at most STATEMENT_TIMEOUT, shares the store with the services, proves the epoch, then shares its
+    // account, and is refused if the account is erased: all in its BEGIN's query. Each refusal is a statement
+    // of its own, whose snapshot is taken once the lock before it is held: within the lock's statement, a
+    // snapshot taken before its wait would miss what the tool or the erasure it waited for committed. The
+    // epoch and the mark are sent as hex, which reads the same whatever `standard_conforming_strings` says.
+    async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<PgWrite, OpenError> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
         let statement_timeout = STATEMENT_TIMEOUT.as_millis();
         let share = PgClaims::SHARE_FOR_WRITE;
+        let held_epoch = epoch.hex();
         let mark = AccountMark::new(account);
         let account_key = mark.lock_key();
         let account_mark = mark.to_string();
         let begin = format!(
             "begin isolation level read committed; set local lock_timeout = {lock_timeout};
              set local statement_timeout = {statement_timeout}; {share};
+             select sync.refuse_other_epoch(convert_from(decode('{held_epoch}', 'hex'), 'UTF8'));
              select pg_advisory_xact_lock_shared({account_key});
              select sync.refuse_erased(decode('{account_mark}', 'hex'))"
         );
 
-        let transaction = self.pool.begin_with(AssertSqlSafe(begin)).await.map_err(open_error)?;
+        let began = self.pool.begin_with(AssertSqlSafe(begin)).await;
+        let transaction = began.map_err(|error| open_error(error, epoch))?;
         Ok(PgWrite::new(transaction, Arc::clone(&self.registry)))
     }
 
@@ -134,6 +137,11 @@ impl PgWrite {
         &self.registry
     }
 
+    // The store's one meta row, which only a tool or an import writes: an engine holds the epoch it read.
+    pub fn meta(&mut self) -> PgMeta<'_> {
+        PgMeta::new(&mut self.transaction)
+    }
+
     // The transaction's connection, on which a product's storage writes its own tables.
     pub fn connection(&mut self) -> &mut PgConnection {
         &mut self.transaction
@@ -145,7 +153,6 @@ impl PgWrite {
 }
 
 impl WriteTransaction for PgWrite {
-    type Meta<'t> = PgMeta<'t>;
     type Accounts<'t> = PgAccounts<'t>;
     type Scopes<'t> = PgScopes<'t>;
     type Rows<'t> = PgRows<'t>;
@@ -153,10 +160,6 @@ impl WriteTransaction for PgWrite {
     type Replicas<'t> = PgReplicas<'t>;
     type Results<'t> = PgResults<'t>;
     type Requests<'t> = PgRequests<'t>;
-
-    fn meta(&mut self) -> PgMeta<'_> {
-        PgMeta::new(&mut self.transaction)
-    }
 
     fn accounts(&mut self) -> PgAccounts<'_> {
         PgAccounts::new(&mut self.transaction)

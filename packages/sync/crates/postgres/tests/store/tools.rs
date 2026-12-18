@@ -8,14 +8,16 @@ use sync_core::id::{AccountId, TreeId};
 use sync_core::json::Json;
 use sync_core::seq::Seq;
 use sync_core::stamp::{ServerStamp, Stamp};
-use sync_postgres::claims::ServiceClaim;
+use sync_postgres::claims::{PgClaims, ServiceClaim};
+use sync_postgres::meta::PgMeta;
 use sync_postgres::rows::{PgRows, RowMark};
 use sync_postgres::scopes::PgScopes;
 use sync_postgres::store::PgStore;
 use sync_postgres::tools::audit_digests::DigestAudit;
-use sync_server::ports::store::{Batch, RowWrite, ScopeHead, Store, WriteTransaction};
+use sync_server::errors::OpenError;
+use sync_server::ports::store::{Batch, Epoch, RowWrite, ScopeHead, Store, WriteTransaction};
 
-use crate::database::{probe_scope, row_write, with_store};
+use crate::database::{probe_scope, row_write, wait_for_lock_waiters, with_store};
 use crate::measured::IndexReads;
 
 // The probe as the one product of a composition, in a directory of its own.
@@ -180,6 +182,47 @@ async fn sync_epoch_rotates_the_epoch_it_is_told_and_no_other() {
             ]
         );
         assert_eq!(rotated.len(), 32);
+    })
+    .await;
+}
+
+// The proof reads a snapshot taken once the store's lock is held, so it meets the epoch the rotation drew.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_write_that_waited_for_a_rotation_is_refused_by_the_epoch_it_drew() {
+    with_store("rotated_waiter", async |store, pool| {
+        pool.execute("insert into sync.meta (epoch) values ('ep-1')").await.unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let held = Epoch::new("ep-1");
+
+        let mut rotation = pool.begin().await.unwrap();
+        assert!(PgClaims::new(&mut rotation).take_for_transaction().await.unwrap());
+
+        let waiting = store.write(&john, &held);
+        let rotating = async {
+            wait_for_lock_waiters(&pool, 1).await;
+            let rotated = PgMeta::new(&mut rotation).rotate(&held).await.unwrap().unwrap();
+            rotation.commit().await.unwrap();
+            rotated
+        };
+        let (waited, rotated) = tokio::join!(waiting, rotating);
+
+        let refused = match waited {
+            Ok(_) => "opens".to_string(),
+            Err(OpenError::Erased) => "refused as erased".to_string(),
+            Err(OpenError::Store(fault)) => fault.to_string(),
+        };
+
+        let opened = store.write(&john, &rotated).await.unwrap();
+        opened.rollback().await.unwrap();
+
+        assert_eq!(
+            refused,
+            format!(
+                "transient epoch change (the engine serves under epoch ep-1, the store holds {})",
+                rotated.as_str()
+            )
+        );
     })
     .await;
 }

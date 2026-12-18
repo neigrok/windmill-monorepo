@@ -3,11 +3,13 @@ use std::sync::Arc;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sync_core::clock::EpochMs;
 use sync_postgres::store::PgStore;
+use sync_postgres::tools::rotate_epoch::RotateEpoch;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
+use sync_server::ports::store::{Epoch, ReadTransaction, Store};
 use sync_server::runtimes::TokioRuntime;
 use tokio::sync::OwnedMutexGuard;
 use tokio::task::JoinHandle;
@@ -15,7 +17,7 @@ use tokio::task::JoinHandle;
 use crate::ProbeEngine;
 use crate::calls::lock_waiters;
 use crate::database::with_database;
-use crate::pushes::{PhonePush, bookkeeping, push, scored_day};
+use crate::pushes::{PhonePush, added_card, answered, bookkeeping, push, scored_day};
 use crate::watched::{Cut, Injected, Watch};
 
 // One process that serves John's pushes, beside others over the same database.
@@ -453,6 +455,53 @@ async fn a_push_cancelled_while_its_commit_is_in_flight_leaves_the_one_sent_agai
                 "3 2001-01-03",
             ]
         );
+    })
+    .await;
+}
+
+// The law's push across a rotation: what it admitted before the rotation lands in the epoch its answer names,
+// its first intent after it is refused, and its engine, still holding the old epoch, writes nothing more.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_push_across_a_rotation_stops_at_its_first_intent_after_and_its_engine_writes_no_more() {
+    with_database("rotation_crossed", async |options, pool| {
+        let door = Door::new(&options).await;
+
+        let before_the_second = door.held(2, "write").await;
+        let engine = Arc::clone(&door.engine);
+        let three_cards = PhonePush::new(1, 1..=3, added_card).body();
+        let crossing = tokio::spawn(async move { answered(&engine, &three_cards).await });
+        door.watch.reach_pause().await;
+
+        let rotated = RotateEpoch::new(&pool).run(&Epoch::new("ep-1")).await.unwrap();
+        drop(before_the_second);
+        let crossing = crossing.await.unwrap();
+
+        let resent = PhonePush::new(1, 2..=3, added_card).acknowledging(1).body();
+        let resent = answered(&door.engine, &resent).await;
+        let another_replica =
+            answered(&door.engine, &PhonePush::new(2, 1..=1, added_card).body()).await;
+
+        let janes = PhonePush::new(1, 2..=3, added_card).body();
+        let janes = janes.replace(r#""account": "John Doe""#, r#""account": "Jane Doe""#);
+        let janes = answered(&door.engine, &janes).await;
+
+        let answers = [crossing, resent, another_replica, janes]
+            .map(|answer| format!("{} {}", answer.status().get(), answer.body().as_str()));
+        assert_eq!(
+            answers,
+            [
+                r#"200 {"as":"John Doe","epoch":"ep-1","lastN":1,"results":[{"n":1,"s":"ok","seq":1}],"retry":{"n":2,"retryAfterMs":1000},"serverTime":1000000}"#,
+                r#"503 {"as":"John Doe","epoch":"ep-1","error":"unavailable","retryAfterMs":1000,"serverTime":1000000}"#,
+                r#"503 {"as":"John Doe","epoch":"ep-1","error":"unavailable","retryAfterMs":1000,"serverTime":1000000}"#,
+                r#"409 {"as":"John Doe","epoch":"ep-1","error":"account-mismatch","serverTime":1000000}"#,
+            ]
+        );
+        assert_eq!(door.stored().await, ["1 lastN 1: 1 ok 1", "1 card0101"]);
+
+        let stored_epoch =
+            door.engine.engine().store().read().await.unwrap().find_epoch().await.unwrap();
+        assert_eq!(stored_epoch, rotated);
     })
     .await;
 }

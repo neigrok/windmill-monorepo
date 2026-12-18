@@ -45,6 +45,11 @@ pub const SYNC: Migrator = Migrator::new(
             "erased_accounts",
             include_str!("../migrations/0008_erased_accounts.sql"),
         ),
+        Migration::new(
+            9,
+            "held_epoch",
+            include_str!("../migrations/0009_held_epoch.sql"),
+        ),
     ],
 );
 

@@ -2,20 +2,21 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::errors::StampError;
+use sync_core::id::AccountId;
 use sync_core::stamp::ServerStamp;
 
 use crate::admission::bounds::Bounds;
 use crate::admission::gates::Gates;
 use crate::admission::join::Observed;
-use crate::errors::BindingError;
+use crate::errors::{BindingError, OpenError};
 use crate::ports::clock::{Clock, Entropy};
 use crate::ports::product::Binding;
 use crate::ports::publisher::Publisher;
-use crate::ports::store::Store;
+use crate::ports::store::{Epoch, Store};
 
-// The engine of one process: its store, bound product, one clock, entropy, gates and blocking runtime.
+// The engine of one process: its store and held epoch, bound product, one clock, entropy, gates and runtime.
 pub struct Engine<S, R, C, I, E, P, Rt> {
-    store: S,
+    store: ServedStore<S>,
     binding: Binding<R, C, I, E, P>,
     publisher: Arc<dyn Publisher>,
     runtime: Rt,
@@ -28,7 +29,7 @@ pub struct Engine<S, R, C, I, E, P, Rt> {
 impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
     // The store and the binding hold one load of the registry, which names the types of both.
     pub fn new(
-        store: S,
+        store: ServedStore<S>,
         binding: Binding<R, C, I, E, P>,
         clock: EngineClock,
         gates: Gates,
@@ -36,9 +37,10 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
         publisher: Arc<dyn Publisher>,
         runtime: Rt,
     ) -> Result<Self, BindingError> {
-        if !Arc::ptr_eq(store.registry(), binding.registry()) {
+        let registry = store.store().registry();
+        if !Arc::ptr_eq(registry, binding.registry()) {
             return Err(BindingError::ForeignRegistry {
-                store: store.registry().name().into(),
+                store: registry.name().into(),
                 binding: binding.registry().name().into(),
             });
         }
@@ -61,7 +63,16 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
     }
 
     pub fn store(&self) -> &S {
-        &self.store
+        self.store.store()
+    }
+
+    pub fn epoch(&self) -> &Epoch {
+        self.store.epoch()
+    }
+
+    // A write of the account's under the epoch the engine holds, refused where the store holds another.
+    pub async fn write(&self, account: &AccountId) -> Result<S::Write, OpenError> {
+        self.store().write(account, self.epoch()).await
     }
 
     pub fn binding(&self) -> &Binding<R, C, I, E, P> {
@@ -90,6 +101,26 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
 
     pub fn bounds(&self) -> Bounds {
         self.bounds
+    }
+}
+
+// The store an engine serves, with the epoch its composition read once it had the store's claim.
+pub struct ServedStore<S> {
+    store: S,
+    epoch: Epoch,
+}
+
+impl<S> ServedStore<S> {
+    pub fn new(store: S, epoch: Epoch) -> Self {
+        Self { store, epoch }
+    }
+
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    pub fn epoch(&self) -> &Epoch {
+        &self.epoch
     }
 }
 

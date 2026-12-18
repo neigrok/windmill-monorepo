@@ -43,7 +43,7 @@ use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_probe::tables::ProbeTables;
 use sync_server::admission::gates::Gates;
-use sync_server::engine::{Engine, EngineClock};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::live::hub::LiveHub;
 use sync_server::ports::store::{Epoch, Store};
 use sync_server::runtimes::TokioRuntime;
@@ -80,7 +80,7 @@ fn probe_engine<S: Store<Write: ProbeTables>>(
 ) -> Arc<ProbeEngine<S>> {
     let clock = EngineClock::new(*state(&binding).clock(), Arc::new(MemoryClock::new(now)));
     let engine = Engine::new(
-        store,
+        ServedStore::new(store, Epoch::new("Epoch one")),
         binding.into_binding(),
         clock,
         Gates::new(Arc::new(MemoryKeyHash::new())),

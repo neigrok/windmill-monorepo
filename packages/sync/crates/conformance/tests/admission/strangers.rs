@@ -590,10 +590,10 @@ async fn a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it
             "an undo that read it as Jane makes it: ok record-changed from write 1, ok version-changed from rows.lock_ids 1",
             "a push as he deletes his own: scope-dead from write 1, ok from rows.lock 1",
             "a push to his overlay as he deletes his own: scope-dead from write 1, ok from scopes.lock 2",
-            "a copy as he deletes his own: not-found from write 1, ok from meta.find_epoch 1",
-            "a branch as he deletes his own: scope-dead from write 1, ok from meta.find_epoch 1",
-            "an undo into it as he deletes his own: scope-dead from write 1, ok record-changed from meta.find_epoch 1",
-            "an undo that read it as he deletes his own: ok version-changed from write 1, ok record-changed from meta.find_epoch 1",
+            "a copy as he deletes his own: not-found from write 1, ok from product.find_copy 1",
+            "a branch as he deletes his own: scope-dead from write 1, ok from product.find_branch 1",
+            "an undo into it as he deletes his own: scope-dead from write 1, ok record-changed from scopes.find 1",
+            "an undo that read it as he deletes his own: ok version-changed from write 1, ok record-changed from scopes.find 1",
         ]);
     })
     .await;

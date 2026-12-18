@@ -737,7 +737,6 @@ async fn over_postgres_an_erasure_meeting_a_held_owner_frees_the_tree_row_before
                 "scopes.lock",
                 "scopes.lock",
                 "rows.lock",
-                "meta.find_epoch",
                 "product.write",
                 "commit",
                 "maintain",

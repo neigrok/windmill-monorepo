@@ -1381,7 +1381,12 @@ The owner gates are held until step R's transaction, or a fault path's (§6.6), 
    `replica` not of D-3's form, an `account` that is not a string, an `ackThrough` that is not a
    safe integer ≥ 0, or an intent without a safe integer `n ≥ 1` → `400 malformed`; more than
    `PUSH_MAX_INTENTS` intents → `413`.
-2. **Epoch.** The response carries the current epoch.
+2. **Epoch.** The response carries the epoch the server holds. A server may hold the epoch it read once for
+   as long as every write an answer reports proves that the store still holds it, under a lock that keeps
+   the epoch from changing until that write ends; a write that answers no client, a sweep's or an
+   erasure's, names no epoch and proves none. A write that finds another epoch is refused as transient. So
+   no write lands in an epoch other than the one its answer names, and a push whose intents cross a change
+   stops at the first one after it.
 3. **Bind.** A push names the account its replica is bound to, or is binding to. One whose `account`
    is not the account it is served as → `409 account-mismatch`, before the binding is read: nothing
    is bound or admitted. Otherwise a replica bound to another account → `409 replica-foreign`. An

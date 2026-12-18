@@ -15,8 +15,8 @@ use crate::ports::principal::{Credentials, Session, SessionReplicas};
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
 use crate::ports::store::{
-    Batch, Bound, Epoch, ReadTransaction, Replica, ReplicaRepository, ResultKey, ResultRepository,
-    Store, WriteTransaction,
+    Batch, Bound, Epoch, Replica, ReplicaRepository, ResultKey, ResultRepository, Store,
+    WriteTransaction,
 };
 use crate::push::{PushAnswer, PushIntent, PushRequest, Retry};
 
@@ -111,14 +111,14 @@ where
     ) -> Result<Answer, ActionFault> {
         let registry = self.engine.store().registry();
         let envelope = received.envelope(registry, self.credentials).await?;
-        let epoch = self.engine.store().read().await?.find_epoch().await?;
+        let epoch = self.engine.epoch();
 
         let sessions = match envelope.sessions() {
             Ok(sessions) => sessions,
-            Err(code) => return Ok(Answer::refused(code, &epoch, server_now)),
+            Err(code) => return Ok(Answer::refused(code, epoch, server_now)),
         };
         let served = sessions.account();
-        let refused = |code| Ok(Answer::error(code, Some(served), &epoch, server_now));
+        let refused = |code| Ok(Answer::error(code, Some(served), epoch, server_now));
 
         if received.body().len() > self.limits.max_bytes().get() {
             return refused(ErrorCode::RequestTooLarge);
@@ -139,7 +139,7 @@ where
             tracing::info!("a push is refused: its account is erased");
             Ok(Answer::refused(
                 ErrorCode::Unauthenticated,
-                &epoch,
+                epoch,
                 server_now,
             ))
         };
@@ -160,7 +160,7 @@ where
             return refused(ErrorCode::ReplicaForeign);
         }
 
-        let answer = match self.take(&request, bound.replica(), &epoch, server_now).await {
+        let answer = match self.take(&request, bound.replica(), epoch, server_now).await {
             Ok(answer) => answer,
             Err(ErrorCode::Unauthenticated) => return erased(),
             Err(conflict) => {
@@ -240,7 +240,7 @@ where
         replica: &ReplicaId,
         server_now: EpochMs,
     ) -> Result<Bound, OpenError> {
-        let mut transaction = self.engine.store().write(account).await?;
+        let mut transaction = self.engine.write(account).await?;
         let bound = transaction.replicas().bind(replica, account, server_now).await?;
         transaction.commit(Batch::new()).await?;
         Ok(bound)
@@ -249,7 +249,7 @@ where
     // The replica as its lock reads it by now. One whose binding is gone stands as it did before a push
     // bound it: the next admission binds it to this account again.
     async fn lock(&self, bound: &Replica) -> Result<Replica, OpenError> {
-        let mut transaction = self.engine.store().write(bound.account()).await?;
+        let mut transaction = self.engine.write(bound.account()).await?;
         let locked = transaction.replicas().lock(bound.id()).await?;
         transaction.rollback().await?;
 
@@ -260,7 +260,7 @@ where
     // counted under it. One that stays by a failure serves its account's next push.
     async fn unbind(&self, bound: &Replica) {
         let unbound = async {
-            let mut transaction = match self.engine.store().write(bound.account()).await {
+            let mut transaction = match self.engine.write(bound.account()).await {
                 Ok(transaction) => transaction,
                 Err(OpenError::Erased) => return Ok(()),
                 Err(OpenError::Store(fault)) => return Err(fault),
@@ -296,7 +296,7 @@ where
         }
 
         let pruned = async {
-            let transaction = match self.engine.store().write(replica.account()).await {
+            let transaction = match self.engine.write(replica.account()).await {
                 Ok(transaction) => transaction,
                 Err(OpenError::Erased) => return Ok(()),
                 Err(OpenError::Store(fault)) => return Err(fault),

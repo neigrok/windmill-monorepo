@@ -120,11 +120,8 @@ fn a_push_checks_its_envelope_in_order_and_writes_nothing_until_it_names_the_acc
             r#"409 {"as":"John Doe","epoch":"Epoch one","error":"account-mismatch","serverTime":1000000}"#,
         ]
     );
-    let reads = ["open", "find_epoch", "close"];
-    let mut events = probe.log().events();
-    events.retain(|event| !reads.contains(&event.as_str()));
     assert_eq!(
-        events,
+        probe.log().events(),
         [
             "INFO a push body is refused error=intents[1] is not an object whose n is a safe integer from 1 on",
             "INFO a push body is refused error=the push sends 2 intents, more than 1",
@@ -148,18 +145,7 @@ fn a_push_binds_admits_each_intent_prunes_what_is_acknowledged_and_keeps_its_ses
         session_replicas.replica(&SessionId::new("s_john")),
         Some(ReplicaId::new("rp_0000000000000000000000000000000a").unwrap())
     );
-    assert_eq!(
-        probe.log().events(),
-        [
-            "open",
-            "find_epoch",
-            "close",
-            "write",
-            "write",
-            "write",
-            "write"
-        ]
-    );
+    assert_eq!(probe.log().events(), ["write", "write", "write", "write"]);
 }
 
 #[test]
@@ -177,9 +163,6 @@ fn a_prune_and_a_session_that_fail_or_panic_after_the_intents_are_logged_and_cha
     assert_eq!(
         lost.log().events(),
         [
-            "open",
-            "find_epoch",
-            "close",
             "write",
             "write",
             "write",
@@ -191,9 +174,6 @@ fn a_prune_and_a_session_that_fail_or_panic_after_the_intents_are_logged_and_cha
     assert_eq!(
         panicked.log().events(),
         [
-            "open",
-            "find_epoch",
-            "close",
             "write",
             "write",
             "write",
@@ -220,9 +200,6 @@ fn a_push_that_cannot_bind_its_replica_is_unavailable_whether_the_failure_may_pa
     assert_eq!(
         lost.log().events(),
         [
-            "open",
-            "find_epoch",
-            "close",
             "write",
             "WARN a push took no intent: binding its replica failed fault=transient connection failure (recorded: the connection is gone)",
         ]
@@ -230,9 +207,6 @@ fn a_push_that_cannot_bind_its_replica_is_unavailable_whether_the_failure_may_pa
     assert_eq!(
         faulted.log().events(),
         [
-            "open",
-            "find_epoch",
-            "close",
             "write",
             "ERROR a push took no intent: binding its replica failed fault=fault: recorded: the disk is full",
         ]
@@ -257,9 +231,6 @@ fn a_conflict_whose_binding_cannot_be_taken_back_is_still_answered() {
     assert_eq!(
         lost.log().events(),
         [
-            "open",
-            "find_epoch",
-            "close",
             "write",
             "write",
             "WARN a push stopped at an intent n=2 error=the replica rp_0000000000000000000000000000000a sent intent 2 after its last admitted intent 0",
@@ -289,9 +260,6 @@ fn an_intent_that_faults_or_panics_is_logged_with_its_cause_and_is_sent_again_at
     assert_eq!(
         faulted.log().events(),
         [
-            "open",
-            "find_epoch",
-            "close",
             "write",
             "write",
             "ERROR an admission of a replica's intent faulted fault=fault: recorded: the disk is full",
@@ -302,9 +270,6 @@ fn an_intent_that_faults_or_panics_is_logged_with_its_cause_and_is_sent_again_at
     assert_eq!(
         panicked.log().events(),
         [
-            "open",
-            "find_epoch",
-            "close",
             "write",
             "write",
             "ERROR an admission of a replica's intent faulted fault=fault: a panic: write 2 is past the end of the pool",
@@ -353,9 +318,6 @@ fn a_push_that_cannot_read_whether_the_intent_it_leaves_is_next_answers_its_resu
     assert_eq!(
         probe.log().events(),
         [
-            "open",
-            "find_epoch",
-            "close",
             "write",
             "write",
             "write",

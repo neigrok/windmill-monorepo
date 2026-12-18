@@ -12,11 +12,10 @@ use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::access::Writable;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    AccountRepository, Batch, Bound, Dated, Epoch, FoundRows, HeldScope, MetaRepository, Removals,
-    Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
-    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
-    ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredResult, StoredRow,
-    WriteTransaction,
+    AccountRepository, Batch, Bound, Dated, Epoch, FoundRows, HeldScope, Removals, Replica,
+    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
+    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks,
+    ScopeRepository, SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
 };
 use tokio::sync::Notify;
 
@@ -210,9 +209,9 @@ impl<S: Store> Store for WatchedStore<S> {
         self.store.registry()
     }
 
-    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
+    async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<Self::Write, OpenError> {
         self.watch.enter("write").await?;
-        let transaction = self.watch.leave(self.store.write(account).await).await?;
+        let transaction = self.watch.leave(self.store.write(account, epoch).await).await?;
         Ok(WatchedWrite {
             transaction,
             watch: Arc::clone(&self.watch),
@@ -245,10 +244,6 @@ pub struct Watched<'t, R> {
 }
 
 impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
-    type Meta<'t>
-        = Watched<'t, W::Meta<'t>>
-    where
-        Self: 't;
     type Accounts<'t>
         = Watched<'t, W::Accounts<'t>>
     where
@@ -277,13 +272,6 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
         = Watched<'t, W::Requests<'t>>
     where
         Self: 't;
-
-    fn meta(&mut self) -> Self::Meta<'_> {
-        Watched {
-            repository: self.transaction.meta(),
-            watch: &self.watch,
-        }
-    }
 
     fn scopes(&mut self) -> Self::Scopes<'_> {
         Watched {
@@ -361,13 +349,6 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
         self.watch.leave(self.transaction.rollback().await).await?;
         self.watch.pass("rolled back").await;
         Ok(())
-    }
-}
-
-impl<R: MetaRepository> MetaRepository for Watched<'_, R> {
-    async fn find_epoch(&mut self) -> Result<Epoch, StoreFault> {
-        self.watch.enter("meta.find_epoch").await?;
-        self.watch.leave(self.repository.find_epoch().await).await
     }
 }
 
