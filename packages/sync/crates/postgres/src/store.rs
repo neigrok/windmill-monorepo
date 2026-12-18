@@ -1,9 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::DerefMut;
 use std::sync::Arc;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::AccountMark;
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, TypeId};
@@ -13,8 +14,9 @@ use sync_core::seq::Seq;
 use sync_server::errors::{OpenError, StoreFault};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, ReadTransaction,
-    Removals, ScopeHead, ScopeRepository, Store, Tally, WriteTransaction,
+    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, OwnerWideRef,
+    ReadTransaction, Removals, RowAddress, ScopeHead, ScopeRepository, Store, Tally,
+    WriteTransaction,
 };
 
 use crate::accounts::PgAccounts;
@@ -479,6 +481,30 @@ impl<C: DerefMut<Target = PgConnection> + Send> ReadTransaction for PgRead<C> {
 
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
         rows.find_in_scopes(&scope_ids, types).await
+    }
+
+    async fn find_rows_in_scopes(
+        &mut self,
+        scopes: &[ScopeKey],
+        types: &[TypeId],
+    ) -> Result<OwnedRows, StoreFault> {
+        let mut heads = PgScopes::new(&mut self.transaction, &self.registry);
+        let scope_ids = heads.find_alive_ids(scopes).await?;
+
+        let mut rows = PgRows::new(&mut self.transaction, &self.registry);
+        rows.find_in_scopes(&scope_ids, types).await
+    }
+
+    async fn find_owned_by_ref(
+        &mut self,
+        owner: &AccountId,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<BTreeMap<RowAddress, Row>, StoreFault> {
+        let owner_wide = OwnerWideRef::new(&self.registry, field)?;
+
+        let mut rows = PgRows::new(&mut self.transaction, &self.registry);
+        rows.find_owned_by_ref(owner, &owner_wide, ids).await
     }
 }
 

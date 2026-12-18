@@ -17,8 +17,8 @@ use sync_core::row::Row as SyncRow;
 use sync_core::seq::{Seq, Serial};
 use sync_server::errors::{FaultCause, StoreFault};
 use sync_server::ports::store::{
-    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows, OwnedRows, RowAddress,
-    RowRepository, RowState, RowWrite, SerialGroup, StoredRow, Tally,
+    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows, OwnedRows, OwnerWideRef,
+    RowAddress, RowRepository, RowState, RowWrite, SerialGroup, StoredRow, Tally,
 };
 
 use crate::columns::Column;
@@ -248,6 +248,56 @@ impl<'t> PgRows<'t> {
         Ok(owned)
     }
 
+    // Each owner-wide entry probed alone, then each overlay found and its tree by key: no plan walks his scopes.
+    pub async fn find_owned_by_ref(
+        &mut self,
+        owner: &AccountId,
+        owner_wide: &OwnerWideRef<'_>,
+        ids: &[RecordId],
+    ) -> Result<BTreeMap<RowAddress, SyncRow>, StoreFault> {
+        let type_decl = owner_wide.type_decl();
+        let field = owner_wide.field();
+        let wanted: BTreeSet<&RecordId> = ids.iter().collect();
+        let owned_entries: Vec<Canonical> = wanted
+            .into_iter()
+            .map(|named| RefColumns::owned_entry(owner, type_decl, field, named))
+            .collect();
+        let entries: Vec<&[u8]> =
+            owned_entries.iter().map(|entry| entry.as_str().as_bytes()).collect();
+
+        let lines = sqlx::query(
+            "with found as materialized (
+               select r.* from unnest($2::bytea[]) as e(entry)
+               cross join lateral (select * from sync.rows r where r.refs && array[e.entry] offset 0) as r
+             ),
+             overlays as materialized (
+               select o.id, o.key from (select distinct f.scope_id from found f) as f
+               cross join lateral (select * from sync.scopes s where s.id = f.scope_id offset 0) as o
+               where o.state = 'alive'
+                 and (select t.owner from sync.scopes t where t.key = 'tree:' || o.tree) = $1
+             )
+             select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    r.hash, r.body_hash, r.rc, r.ru
+             from found r
+             join overlays o on o.id = r.scope_id",
+        )
+        .bind(owner.as_str())
+        .bind(entries)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut found = BTreeMap::new();
+        for line in &lines {
+            let stored = RowColumns::decode(self.registry, line)?;
+            if let Some(row) = stored.row()? {
+                found.insert(stored.address().clone(), row);
+            }
+        }
+
+        Ok(found)
+    }
+
     // Every row, by scope, type and id, as a server state writes them: each decoded for its peers.
     pub async fn find_all(&mut self) -> Result<Vec<RowWrite>, StoreFault> {
         let rows = sqlx::query(
@@ -279,7 +329,7 @@ impl<'t> PgRows<'t> {
 
         let mut columns = RowColumns::new();
         let mut serials = SerialColumns::new();
-        let mut refs = RefColumns::new();
+        let mut refs = RefColumns::new(self.registry);
         for write in batch.rows().values() {
             columns.push(write);
             serials.push(write);
@@ -988,7 +1038,7 @@ impl<'r> SlicedRow<'r> {
             return Some("parent");
         }
 
-        let refs = RefColumns::entries(written);
+        let refs = RefColumns::entries(self.registry, written);
         let refs = refs.iter().map(|entry| entry.as_str().as_bytes());
         let stored = self.refs.iter().flatten().map(Vec::as_slice);
         (!stored.eq(refs)).then_some("refs")
@@ -1217,16 +1267,21 @@ impl<'r> RowColumns<'r> {
 
 // Row writes' refs as one array of the entries `rows_refs` finds alive rows by, and each row's first and last place in
 // it: none for a row that names none, whose `refs` stays null and out of the index.
-#[derive(Default)]
-pub struct RefColumns {
+pub struct RefColumns<'r> {
+    registry: &'r Registry,
     entries: Vec<Vec<u8>>,
     firsts: Vec<Option<i32>>,
     lasts: Vec<Option<i32>>,
 }
 
-impl RefColumns {
-    pub fn new() -> Self {
-        Self::default()
+impl<'r> RefColumns<'r> {
+    pub fn new(registry: &'r Registry) -> Self {
+        Self {
+            registry,
+            entries: Vec::new(),
+            firsts: Vec::new(),
+            lasts: Vec::new(),
+        }
     }
 
     // What a scope's row of the type is found by where the field names the id: the JCS of `[scope, type, field, id]`.
@@ -1245,23 +1300,49 @@ impl RefColumns {
         Canonical::new(&Json::Array(Box::new(entry)))
     }
 
-    // A row write's entries, in the order of its fields.
-    pub fn entries(write: &RowWrite) -> Vec<Canonical> {
+    // A row found in any overlay of the owner's where the field names the id: `[owner, "overlays", type, field, id]`.
+    pub fn owned_entry(
+        owner: &AccountId,
+        type_decl: &TypeDecl,
+        field: &FieldDecl,
+        named: &RecordId,
+    ) -> Canonical {
+        let entry = [
+            Json::String(owner.as_str().into()),
+            Json::String("overlays".into()),
+            Json::String(type_decl.name().into()),
+            Json::String(field.name().into()),
+            named.to_json(),
+        ];
+        Canonical::new(&Json::Array(Box::new(entry)))
+    }
+
+    // A row write's entries, in the order of its fields: each by its scope, and by its owner's where read owner-wide.
+    pub fn entries(registry: &Registry, write: &RowWrite) -> Vec<Canonical> {
         let row = write.stored_row();
         let type_decl = row.type_decl();
+        let scope = row.address().scope();
 
         let mut entries = Vec::new();
         for (field, named) in write.refs() {
             let Some(field) = type_decl.field_by_id(*field) else {
                 unreachable!("a row's refs are fields of its type");
             };
-            entries.push(Self::entry(row.address().scope(), type_decl, field, named));
+            entries.push(Self::entry(scope, type_decl, field, named));
+
+            let owner_wide = OwnerWideRef::new(registry, field).is_ok();
+            match scope.place() {
+                ScopePlace::Overlay { account, .. } if owner_wide => {
+                    entries.push(Self::owned_entry(&account, type_decl, field, named));
+                }
+                ScopePlace::Overlay { .. } | ScopePlace::Product { .. } | ScopePlace::Tree(_) => {}
+            }
         }
         entries
     }
 
     pub fn push(&mut self, write: &RowWrite) {
-        let entries = Self::entries(write);
+        let entries = Self::entries(self.registry, write);
         if entries.is_empty() {
             self.firsts.push(None);
             self.lasts.push(None);

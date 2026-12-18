@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, CommandId, RecordId, ScopeKey, ScopeRef, TypeId};
 use sync_core::limits::ByteCount;
@@ -28,8 +30,8 @@ use sync_server::ports::before_pull::BeforePull;
 use sync_server::ports::clock::{Clock, ClockFloor};
 use sync_server::ports::publisher::Publisher;
 use sync_server::ports::store::{
-    Account, BootPosition, Epoch, FeedMark, FeedPage, OwnedRows, ReadTransaction, ScopeHead, Store,
-    Tally,
+    Account, BootPosition, Epoch, FeedMark, FeedPage, OwnedRows, ReadTransaction, RowAddress,
+    ScopeHead, Store, Tally,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::InlineRuntime;
@@ -353,6 +355,25 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     ) -> Result<OwnedRows, StoreFault> {
         self.log.record("find_owned_rows");
         self.read.find_owned_rows(owner, types).await
+    }
+
+    async fn find_rows_in_scopes(
+        &mut self,
+        scopes: &[ScopeKey],
+        types: &[TypeId],
+    ) -> Result<OwnedRows, StoreFault> {
+        self.log.record("find_rows_in_scopes");
+        self.read.find_rows_in_scopes(scopes, types).await
+    }
+
+    async fn find_owned_by_ref(
+        &mut self,
+        owner: &AccountId,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<BTreeMap<RowAddress, Row>, StoreFault> {
+        self.log.record("find_owned_by_ref");
+        self.read.find_owned_by_ref(owner, field, ids).await
     }
 }
 

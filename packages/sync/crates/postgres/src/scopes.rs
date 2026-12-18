@@ -162,6 +162,19 @@ impl<'t> PgScopes<'t> {
             .map_err(store_fault)
     }
 
+    // The interned ids of these keys' alive scopes, in key order.
+    pub async fn find_alive_ids(&mut self, keys: &[ScopeKey]) -> Result<Vec<i64>, StoreFault> {
+        let keys: Vec<&str> = keys.iter().map(ScopeKey::as_str).collect();
+
+        sqlx::query_scalar(
+            "select id from sync.scopes where key = any($1::text[]) and state = 'alive' order by key",
+        )
+        .bind(keys)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)
+    }
+
     // The interned ids of the owner's alive scopes, in key order: one range of `scopes_owned`.
     pub async fn find_alive_owned_ids(
         &mut self,

@@ -19,7 +19,6 @@ use sync_conformance::names::CorpusPath;
 use sync_conformance::postgres::InPostgres;
 use sync_core::id::{AccountId as EngineAccount, ReplicaId};
 use sync_core::json::Json;
-use sync_core::limits::OWNED_SLICE_SCOPES;
 use sync_core::seq::IntentNumber;
 use sync_postgres::store::PgStore;
 use sync_server::actions::erase_account::EraseAccount;
@@ -28,8 +27,8 @@ use sync_server::ports::store::{ReadTransaction, Store, WriteTransaction};
 
 use crate::support::{ProjectedAdmission, Worker, admit_corpus, with_postgres};
 
-// Ann's roadmaps 1 to `count`, each titled, of three steps and a dead one, the first marked complete in her overlay.
-fn roadmaps(count: u64) -> String {
+// Ann's titled roadmaps 1 to `count`: the first of three steps, every other of `steps`, `openers` of them opening it.
+fn roadmaps(count: u64, steps: usize, openers: u64) -> String {
     let stamp = "1000:0:r_aaaaaaaaaaaa";
     let zeros = "0000000000000000000000000000000000000000000000000000000000000000";
     let alive = format!(
@@ -42,10 +41,29 @@ fn roadmaps(count: u64) -> String {
     )];
     let mut rows = Vec::new();
     let mut trees = Vec::new();
-    for tree in (1..=count).map(|tree| format!("t_{tree:016x}")) {
+    for number in 1..=count {
+        let tree = format!("t_{number:016x}");
+        let step_count = match number {
+            1 => 3,
+            _ => steps,
+        };
+        let more_steps: String = (3..step_count)
+            .map(|step| {
+                format!(
+                    r#", {{"t": "node", "id": "n{step}", {alive}, "f": {{"label": ["Task {step}", "{stamp}"], "ord": ["b{step:04}", "{stamp}"]}}}}"#
+                )
+            })
+            .collect();
+        let pointer = match (2..=openers + 1).contains(&number) {
+            true => format!(
+                r#", {{"t": "pointer", "id": "b", "life": ["alive", "{stamp}"], "seq": 1, "rc": 100, "ru": 100,
+                  "f": {{"opens": ["t_0000000000000001", "{stamp}"]}}}}"#
+            ),
+            false => String::new(),
+        };
         trees.push(format!(r#"{{"t": "tree", "id": "{tree}", {alive}}}"#));
         scopes.push(format!(
-            r#""tree:{tree}": {{"kind": "tree", "owner": "A", "state": "alive", "seq": 1, "counters": {{"node": 3}},
+            r#""tree:{tree}": {{"kind": "tree", "owner": "A", "state": "alive", "seq": 1, "counters": {{"node": {step_count}}},
                 "digest": "{zeros}", "governedBy": "acct:A/roadmap#tree#{tree}"}},
               "acct:A/overlay/{tree}": {{"kind": "overlay", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
                 "digest": "{zeros}", "governedBy": "tree:{tree}"}}"#
@@ -57,10 +75,10 @@ fn roadmaps(count: u64) -> String {
                 {{"t": "node", "id": "b", {alive}, "f": {{"label": ["Small task", "{stamp}"], "ord": ["a1", "{stamp}"]}}}},
                 {{"t": "node", "id": "c", {alive}, "f": {{"label": ["Last task", "{stamp}"], "ord": ["a2", "{stamp}"]}}}},
                 {{"t": "node", "id": "d", "life": ["dead", "{stamp}"], "born": "{stamp}", "seq": 1, "rc": 100, "ru": 100,
-                  "f": {{"label": ["Gone task", "{stamp}"], "ord": ["a3", "{stamp}"]}}}}],
+                  "f": {{"label": ["Gone task", "{stamp}"], "ord": ["a3", "{stamp}"]}}}}{more_steps}],
               "acct:A/overlay/{tree}": [
                 {{"t": "progress", "id": "a", "f": {{"mark": [{{"status": "complete", "outOfOrder": false}}, "{stamp}"]}},
-                  "seq": 1, "rc": 100, "ru": 100}}]"#
+                  "seq": 1, "rc": 100, "ru": 100}}{pointer}]"#
         ));
     }
     rows.push(format!(r#""acct:A/roadmap": [{}]"#, trees.join(", ")));
@@ -78,10 +96,16 @@ fn roadmaps(count: u64) -> String {
     )
 }
 
-// Ann's `count` roadmaps admitted, then her last one refreshed: the statements that refresh alone sent, and its listing.
-async fn refreshed_counted(stores: &InPostgres, tables: &PgPool, count: u64) -> String {
+// Ann's `count` roadmaps admitted, then her first one refreshed: what that refresh alone sent, and its listing.
+async fn refreshed_counted(
+    stores: &InPostgres,
+    tables: &PgPool,
+    count: u64,
+    steps: usize,
+    openers: u64,
+) -> String {
     let path = CorpusPath::new("listings.json");
-    let vectors = roadmaps(count);
+    let vectors = roadmaps(count, steps, openers);
     let file = CorpusFile::new(
         path.clone(),
         Document::new(&path, vectors.as_bytes()).unwrap(),
@@ -104,11 +128,11 @@ async fn refreshed_counted(stores: &InPostgres, tables: &PgPool, count: u64) -> 
         PgForks::new(),
         PgBatchWriter::tables(),
     );
-    mark_stale(tables, &[(count, Staleness::Counted)]).await;
+    mark_stale(tables, &[(1, Staleness::Counted)]).await;
 
     stores.relay().take();
-    refresh.run(TreeId::derived(count)).await.unwrap();
-    let statements = stores.relay().take_once_idle(store.pool()).await.unwrap().statements();
+    refresh.run(TreeId::derived(1)).await.unwrap();
+    let sent = stores.relay().take_once_idle(store.pool()).await.unwrap();
 
     let listed: Vec<String> = listings(tables)
         .await
@@ -118,7 +142,9 @@ async fn refreshed_counted(stores: &InPostgres, tables: &PgPool, count: u64) -> 
         })
         .collect();
     format!(
-        "{count} roadmaps: {statements} statements, {}",
+        "{count} roadmaps, {openers} open it: {} statements, {} rows, {}",
+        sent.statements(),
+        sent.rows(),
         listed.join(", ")
     )
 }
@@ -198,18 +224,16 @@ async fn a_subtree_s_mark_passes_up_to_every_root_that_opens_it_and_a_fork_count
     .await;
 }
 
-// One roadmap is 3 scopes and a hundred are 201, one slice of them; 128 are 257 scopes, two slices.
+// A refresh reads a row for each other tree and its waves in fixed statements; each root it marks is a write more.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_refresh_reads_an_account_in_one_statement_more_per_slice_of_its_scopes_not_per_roadmap()
-{
-    let past_a_slice = u64::try_from(OWNED_SLICE_SCOPES).unwrap() / 2;
-
+async fn a_refresh_reads_a_row_for_each_other_tree_and_waves_of_fixed_statements_however_many_open_it()
+ {
     let mut refreshed = Vec::new();
-    for count in [1, 100, past_a_slice] {
-        let test_name = format!("refresh_{count}_roadmaps");
+    for (count, openers) in [(1, 0), (101, 0), (101, 100)] {
+        let test_name = format!("refresh_{count}_roadmaps_{openers}_openers");
         let counted = with_postgres(&test_name, async |stores, tables, _options| {
-            refreshed_counted(stores, tables, count).await
+            refreshed_counted(stores, tables, count, 50, openers).await
         })
         .await;
         refreshed.push(counted);
@@ -218,9 +242,9 @@ async fn a_refresh_reads_an_account_in_one_statement_more_per_slice_of_its_scope
     assert_eq!(
         refreshed,
         [
-            "1 roadmaps: 12 statements, t_0000000000000001 of A, Reading 1/3",
-            "100 roadmaps: 12 statements, t_0000000000000064 of A, Reading 1/3",
-            "128 roadmaps: 13 statements, t_0000000000000080 of A, Reading 1/3",
+            "1 roadmaps, 0 open it: 14 statements, 17 rows, t_0000000000000001 of A, Reading 1/3",
+            "101 roadmaps, 0 open it: 14 statements, 117 rows, t_0000000000000001 of A, Reading 1/3",
+            "101 roadmaps, 100 open it: 117 statements, 5817 rows, t_0000000000000001 of A, Reading 1/3",
         ]
     );
 }

@@ -76,10 +76,14 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
   `Diagnostics`, and its pointers'). Their results, caps and orders are those of
   `backend/products/roadmap/domain/read`; each cap is a constant of the type whose rule it bounds. `head`'s
-  `TreeHead` is a tree as the reads keyed by its id find it, which decides whether a caller reads on, `Around`
-  what of the owner's account the read then loads, and `Neighbourhood` the waves that load the roadmaps around
-  it, down what each opens and then up every parent (`WavePhase`), no tree asked twice; `reading`'s `TreeRead` is one roadmap as its caller reads it,
-  what each step opens to him decided there; `summaries` lists an owner's top-level roadmaps from their dates.
+  `TreeHead` is a tree as the reads keyed by its id find it, which decides whether a caller reads on, and `Around`
+  what of the owner's account the read then loads; `neighbourhood`'s `Neighbourhood` is the one rule of the waves
+  that load the roadmaps around a tree, each `Wave` the tree records, the present trees' roadmaps or the openers
+  it asks next, none asked twice: by its `Reach`, the tree, what it opens in turn and every tree above, for a read
+  of the tree and a `Shown` refresh, and for a `Counted` refresh besides every tree record and each root its
+  counts may reach, with the trees under each by `parent` and those whose pointers open one; `reading`'s
+  `TreeRead` is one roadmap as its caller reads it, what each step opens to him decided there; `summaries` lists
+  an owner's top-level roadmaps from their dates.
 - **Branches** (`branches.rs`): the owner's tree records, held and read as branches: where a subtree hangs, its
   root, the alive subtrees under a roadmap and under a step (each seat mapped to its live trees), and how deep a
   subtree sits; `with_writes` lands a gesture's tree writes and indexes them again. The account holds one, and the
@@ -217,19 +221,27 @@ alone.
   stored `stale` refusal (`{"source": tree}`) a moved source ends a resume with, decoded as `SourceMoved`; a stage
   whose copy the caller deleted is refused `scope-dead` before it builds, decoded as `CopyGone`.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's whole account as one read of the store
-  holds it, with each tree's `OwnScopeEditedAt` for the listing worker, each tree record's dates for
+  holds it, with each tree's `OwnScopeEditedAt` for the copy's exhibits, each tree record's dates for
   `list_trees`, and the `ru` of each mark as its `recorded_at`. It reads his trees and every alive tree's rows and
   marks in one read (`find_owned_rows`), a statement for his scopes and one for each slice of them, however many
   trees he holds, and his folders only where its caller's `AccountRead` takes them: `list_trees` and the owner's
-  guided `get_tree` do, the listing worker never decodes one.
+  guided `get_tree` do, the fork and the copy never decode one.
+- **Stored neighbourhood** (`stored_neighbourhood.rs`): `StoredNeighbourhood`, the owner's trees around one tree,
+  read wave by wave as the domain's `Neighbourhood` asks, each wave in a fixed number of statements: tree records
+  by id or every one he keeps, the present trees' roadmaps together (`StoredRoadmap::find_many`), and the trees
+  whose pointers open some by `opens` in all his overlays (`find_owned_by_ref`); with the tree's
+  `OwnScopeEditedAt`. `ReadTree` and the listing worker read through it.
 - **What MCP reads** (`stored_*.rs`): `StoredRoadmap`, one roadmap decoded from its `RoadmapRows`, with the newest
-  `ru` of its scope and of its owner's marks on it, the rows taken from `find_owned_rows` or read by its keys in six
-  statements; `StoredTree`, a tree read by its keys, its living head and its meta in two statements whatever the
-  store holds, then `around` it, fetching each wave the domain's `Neighbourhood` names, a statement for its
-  records and six for each roadmap; `StoredMarks`, a caller's own marks on a roadmap.
+  `ru` of its scope and of its owner's marks on it, the rows taken from `find_owned_rows`, or with other trees' by
+  their scopes (`find_many`, `find_rows_in_scopes`) in a statement for those scopes and one for each 128 trees;
+  `StoredTree`, a tree read by its keys, its living head and its meta in two statements whatever the store holds;
+  `StoredMarks`, a caller's own marks on a roadmap.
 
 `tests/rails` claims the rails corpus `admit.json` through `sync_conformance` on the memory store, and on
-PostgreSQL beside `ROADMAP_TEST_DATABASE_URL`.
+PostgreSQL beside `ROADMAP_TEST_DATABASE_URL`; `neighbourhood.rs` refreshes every tree of one store, `Shown` and
+`Counted`, from its neighbourhood and from the whole account, and finds the two `edited_at` and batches the same,
+for eighteen planted trees (a seat without its branch, two trees at one seat and a branch naming a tree seated
+elsewhere among them) and for proptest's accounts under `TestRunner::deterministic()`.
 
 ### `storage`
 
@@ -250,11 +262,11 @@ the second waits for them, with no deadlock.
 
 MCP's two read actions, each from one snapshot behind the `Reads` port (`reads.rs`): `ReadTree` reads a tree's
 head and meta, refuses a tree closed to its caller at the cost of one that is not, then loads the roadmaps around
-it, or the owner's whole account where he asks for his guides, and the caller's own marks; `ListTrees` reads the
-caller's whole account. `tests/postgres` pins a closed tree's refusal, a read around each tree answering as the
-whole account does, a read's statements the same over 1 roadmap and 100 with a refusal's the same whether the
-tree is closed or absent, the owner's guided read and the list the same over 1 and 100 too, and the list's order,
-dates and folders.
+it (`StoredNeighbourhood`), or the owner's whole account where he asks for his guides, and the caller's own marks;
+`ListTrees` reads the caller's whole account. `tests/postgres` pins a closed tree's refusal, a read around each
+tree answering as the whole account does, a read's statements the same over 1 roadmap and 100 with a refusal's the
+same whether the tree is closed or absent, the owner's guided read and the list the same over 1 and 100 too, and
+the list's order, dates and folders.
 
 The fork's two actions: `DescribeFork` (`describe_fork.rs`), the source's title and present steps for the
 sign-up mail, from one snapshot; and `ForkTree` (`fork_tree.rs`), which checks the write grant, reads the source's
@@ -266,22 +278,24 @@ stored answer that is no fork outcome comes back as `ForkFailure::Stored`, named
 port and `ForkTree::run` take a `&RequestId`, never an `Option`: a call of several admits resumes only through its
 stored parts, so the next tools' calls take the same shape.
 
-The listing worker's two actions, each retried whole on an `OptimisticLockingError`:
-`ClaimListingRefresh` (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and
-`RefreshListing` (`refresh_listing.rs`) refreshes one from one snapshot of its owner's account and commits it once:
-under `Store::write(owner)`, or under a maintenance write unlisted where the owner is erased and forgotten where the
-tree is gone, so none is written once the owner's erasure has closed the account. `tests/postgres` pins a pass-up, the claim's
-order, a fork counted while it lives, a root's death, two racing workers, a refresh refused and read again after a
-write moved it, a headless tree's refresh forgotten alone and one born between its read and its write refreshed, a
-refresh on either side of an erasure's close and racing one, and an erased forker's forks. Its fork tests pin a
-branch copied stage by stage in C++'s order under ids from its key, its receipt answered again even once the copy
-and its source died, every refusal made before a copy is written (a held copy id alive or dead among them), a
-subtree's death, a rename and a root turned private between the read and the lock, a call cut short answering busy
-until its lease lapses, refusing a grantless resend and then finished from its stored parts around a step its new
-owner deleted, a resume whose source moved since (a kind swapped, a hidden subtree revived, a finished copy's source
-killed, the owner's pointer retargeted) killing every copy and answering `source-moved` again, a sleeper waking after
-a resend stored those deaths answering the same, a copy deleted before the fork landed answering `copy-gone`, a
-request holding no fork outcome failing for good, and a fork at the legal maximum.
+The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
+(`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`
+(`refresh_listing.rs`) refreshes one from one snapshot of its tree's neighbourhood (`StoredNeighbourhood`,
+`Reach::CountingRoots` where it is `Counted`), never the owner's whole roadmaps, and commits it once: under
+`Store::write(owner)`, or under a maintenance write unlisted where the owner is erased and forgotten where the
+tree is gone, so none is written once the owner's erasure has closed the account. `tests/postgres` pins a pass-up,
+the claim's order, a fork counted while it lives, a root's death, two racing workers, a refresh refused and read
+again after a write moved it, a headless tree's refresh forgotten alone and one born between its read and its
+write refreshed, a refresh on either side of an erasure's close and racing one, an erased forker's forks, and a
+refresh's statements and rows beside 1 roadmap, 100 more and 100 that open it. Its fork tests pin a branch copied
+stage by stage in C++'s order under ids from its key, its receipt answered again even once the copy and its source
+died, every refusal made before a copy is written (a held copy id alive or dead among them), a subtree's death, a
+rename and a root turned private between the read and the lock, a call cut short answering busy until its lease
+lapses, refusing a grantless resend and then finished from its stored parts around a step its new owner deleted, a
+resume whose source moved since (a kind swapped, a hidden subtree revived, a finished copy's source killed, the
+owner's pointer retargeted) killing every copy and answering `source-moved` again, a sleeper waking after a resend
+stored those deaths answering the same, a copy deleted before the fork landed answering `copy-gone`, a request
+holding no fork outcome failing for good, and a fork at the legal maximum.
 
 ### `mcp`
 

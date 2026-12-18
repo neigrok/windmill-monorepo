@@ -3,10 +3,12 @@ use std::sync::Arc;
 use binding::codec::RecordCodec;
 use binding::stored_account::{AccountRead, StoredAccount};
 use binding::stored_marks::StoredMarks;
+use binding::stored_neighbourhood::StoredNeighbourhood;
 use binding::stored_tree::StoredTree;
 use domain::ids::TreeId;
 use domain::plans::planned::Caller;
 use domain::reads::head::Around;
+use domain::reads::neighbourhood::Reach;
 use domain::reads::reading::TreeRead;
 use sync_server::ports::store::{ReadTransaction, Store};
 
@@ -53,7 +55,12 @@ impl<S: Store> ReadTree<S> {
         }
 
         let account = match head.around(caller, asked) {
-            Around::Tree => stored.around(&self.codec, read).await?,
+            Around::Tree => {
+                let owner = stored.owner();
+                let neighbourhood =
+                    StoredNeighbourhood::find(&self.codec, read, owner, tree, Reach::Tree).await?;
+                neighbourhood.into_account()
+            }
             Around::Account => {
                 let taken = AccountRead::RoadmapsAndFolders;
                 let whole = StoredAccount::find(&self.codec, read, stored.owner(), taken).await?;

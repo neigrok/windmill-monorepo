@@ -428,6 +428,7 @@ impl Registry {
 pub struct FindableRef<'r> {
     type_decl: &'r TypeDecl,
     field: &'r FieldDecl,
+    target: &'r TypeDecl,
 }
 
 impl<'r> FindableRef<'r> {
@@ -443,12 +444,12 @@ impl<'r> FindableRef<'r> {
                 field: field.name().into(),
             });
         }
-        if field.target().is_none() {
+        let Some(target) = field.target() else {
             return Err(RefFieldError::Undeclared {
                 type_name: type_decl.name().into(),
                 field: field.name().into(),
             });
-        }
+        };
         if !field.kind().holds_ids() {
             return Err(RefFieldError::Kind {
                 type_name: type_decl.name().into(),
@@ -457,7 +458,11 @@ impl<'r> FindableRef<'r> {
             });
         }
 
-        Ok(Self { type_decl, field })
+        Ok(Self {
+            type_decl,
+            field,
+            target: registry.type_decl_by_id(target),
+        })
     }
 
     pub fn type_decl(&self) -> &'r TypeDecl {
@@ -466,6 +471,11 @@ impl<'r> FindableRef<'r> {
 
     pub fn field(&self) -> &'r FieldDecl {
         self.field
+    }
+
+    // The type whose ids the field holds.
+    pub fn target(&self) -> &'r TypeDecl {
+        self.target
     }
 }
 

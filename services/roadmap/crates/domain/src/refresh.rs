@@ -3,6 +3,7 @@ use crate::batch::{Batch, VersionedBatch};
 use crate::errors::RefreshError;
 use crate::gallery::{Exhibit, OwnScopeEditedAt};
 use crate::ids::TreeId;
+use crate::reads::neighbourhood::Reach;
 use crate::time::EpochMillis;
 
 // The version a refresh was stored at: the store moves it at every write, and a write names the one it loaded.
@@ -82,6 +83,14 @@ impl ListingRefresh {
         self.state == RefreshState::Fresh
     }
 
+    // How far around its tree it reads: a `Counted` one marks the roots its counts reach, a `Shown` one only its tree.
+    pub fn reach(&self) -> Reach {
+        match self.state.staleness() {
+            Some(Staleness::Counted) => Reach::CountingRoots,
+            Some(Staleness::Shown) | None => Reach::Tree,
+        }
+    }
+
     // Held for one worker until the lease ends; a claim whose lease has ended is taken over.
     pub fn claim(self, now: EpochMillis) -> Result<ListingRefresh, RefreshError> {
         let staleness = match self.state {
@@ -116,11 +125,14 @@ impl ListingRefresh {
             Exhibit::Unlisted(_) => batch.remove_listing(self.tree),
         }
 
-        if self.state.staleness() == Some(Staleness::Counted) {
-            let other_roots =
-                account.roots_counting(self.tree).into_iter().filter(|root| *root != self.tree);
-            for root in other_roots {
-                batch.mark_stale(root, Staleness::Shown);
+        match self.reach() {
+            Reach::Tree => {}
+            Reach::CountingRoots => {
+                let other_roots =
+                    account.roots_counting(self.tree).into_iter().filter(|root| *root != self.tree);
+                for root in other_roots {
+                    batch.mark_stale(root, Staleness::Shown);
+                }
             }
         }
 

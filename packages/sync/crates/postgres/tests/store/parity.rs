@@ -1590,3 +1590,144 @@ async fn a_read_by_ref_follows_memory_through_writes_moves_nulls_kept_deaths_rev
     })
     .await;
 }
+
+// An owner's marks opening the boards asked, as either store answers, keys and ids holding quotes and past ASCII.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_by_ref_in_an_owners_overlays_answers_as_the_memory_store_does_whatever_its_keys_hold()
+ {
+    with_store("owned_by_ref_parity", async |store, _pool| {
+        let registry = Arc::clone(store.registry());
+        let opens = registry.type_decl("mark").unwrap().field("opens").unwrap();
+        let john = AccountId::new("Jöhn Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let text = |value: &str| Canonical::new(&Json::String(value.into())).into_string();
+        let mark = |overlay: &ScopeHead, id: &str, opened: &str| {
+            let row = format!(
+                r#"{{"t": "mark", "id": {}, "f": {{"opens": [{}, "1000:0:r_aaaaaaaaaaaa"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#,
+                text(id),
+                text(opened)
+            );
+            row_write(&registry, overlay.key(), &row)
+        };
+        let overlay = |owner: &AccountId, tree: &str| {
+            ScopeHead::overlay(owner.clone(), TreeId::new(tree).unwrap())
+        };
+
+        let quoted = overlay(&john, "b_\"quoted\"");
+        let backslashed = overlay(&john, "b_\\back");
+        let belled = overlay(&john, "b_\u{7}bell");
+        let lettered = overlay(&john, "b_ünï");
+        let dead = overlay(&john, "b_dead").killed(EpochMs::new(1500).unwrap());
+        let of_janes_tree = overlay(&john, "b_janes");
+        let janes = overlay(&jane, "b_\"quoted\"");
+        let seeded = || {
+            let mut batch = Batch::new();
+            for tree in ["b_\"quoted\"", "b_\\back", "b_\u{7}bell", "b_ünï", "b_dead"] {
+                batch.put_scope(probe_tree("Jöhn Doe", tree));
+            }
+            batch.put_scope(probe_tree("Jane Doe", "b_janes"));
+            for scope in [&quoted, &backslashed, &belled, &lettered, &dead, &of_janes_tree, &janes] {
+                batch.put_scope(scope.clone());
+            }
+
+            batch.put_row(mark(&quoted, "oak", "b_\"8\""));
+            batch.put_row(mark(&backslashed, "elm", "b_\\9"));
+            batch.put_row(mark(&belled, "ash", "b_\u{1}ctl"));
+            batch.put_row(mark(&lettered, "fir", "b_ünï"));
+            batch.put_row(mark(&lettered, "yew", "b_other"));
+            batch.put_row(mark(&dead, "box", "b_\"8\""));
+            batch.put_row(mark(&of_janes_tree, "fig", "b_\"8\""));
+            batch.put_row(mark(&janes, "elder", "b_\"8\""));
+            batch
+        };
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
+        memory.maintain().await.unwrap().commit(seeded()).await.unwrap();
+        store.maintain().await.unwrap().commit(seeded()).await.unwrap();
+
+        let asked: Vec<RecordId> = ["b_\"8\"", "b_\\9", "b_\u{1}ctl", "b_ünï", "b_missing"]
+            .map(|id| RecordId::new(&Json::String(id.into())).unwrap())
+            .to_vec();
+        let in_memory = memory.read().await.unwrap().find_owned_by_ref(&john, opens, &asked).await.unwrap();
+        let in_postgres = store.read().await.unwrap().find_owned_by_ref(&john, opens, &asked).await.unwrap();
+        let found = |rows: &BTreeMap<RowAddress, Row>| -> Vec<String> {
+            rows.iter()
+                .map(|(address, row)| {
+                    let scope = address.scope().as_str();
+                    let id = address.key().id().canonical().as_str();
+                    format!("{scope} {id} {}", row.record().is_alive())
+                })
+                .collect()
+        };
+
+        assert_eq!(found(&in_postgres), found(&in_memory));
+        assert_eq!(
+            found(&in_postgres),
+            [
+                "acct:Jöhn Doe/overlay/b_\u{7}bell \"ash\" true",
+                "acct:Jöhn Doe/overlay/b_\"quoted\" \"oak\" true",
+                "acct:Jöhn Doe/overlay/b_\\back \"elm\" true",
+                "acct:Jöhn Doe/overlay/b_ünï \"fir\" true",
+            ]
+        );
+    })
+    .await;
+}
+
+// A field no read across an owner's overlays finds by is a fault in either store before it reads, even for no ids.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_across_an_owners_overlays_by_a_field_it_cannot_find_by_is_a_fault_in_either_store()
+{
+    let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
+    let opens = r#""opens": { "kind": "lww", "writer": "client", "ref": "board" }"#;
+    let title = r#""title": { "kind": "lww", "writer": "client", "unit": "chars", "min": 1, "max": 12, "domain": { "type": "string" } }"#;
+    let bent = probe
+        .replacen(
+            opens,
+            &format!(r#"{opens}, "tagged": {{ "kind": "lww", "writer": "client", "ref": "tag" }}"#),
+            1,
+        )
+        .replacen(
+            title,
+            &format!(
+                r#"{title}, "pinned": {{ "kind": "lww", "writer": "client", "ref": "board" }}"#
+            ),
+            1,
+        );
+    let registry = Arc::new(Registry::load(&Json::parse(bent.as_bytes()).unwrap()).unwrap());
+    let other_registry = serial_registry();
+
+    with_registry_store("owned_by_ref_refused", Arc::clone(&registry), async |store, _pool| {
+        let john = AccountId::new("John Doe").unwrap();
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
+        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let refused = [
+            registry.type_decl("lap").unwrap().field("runId").unwrap(),
+            registry.type_decl("mark").unwrap().field("done").unwrap(),
+            other_registry.type_decl("lap").unwrap().field("slot").unwrap(),
+            registry.type_decl("card").unwrap().field("pinned").unwrap(),
+            registry.type_decl("mark").unwrap().field("tagged").unwrap(),
+        ];
+
+        let mut faults = Vec::new();
+        for field in refused {
+            let in_memory = memory.read().await.unwrap().find_owned_by_ref(&john, field, &[]).await;
+            let in_postgres = store.read().await.unwrap().find_owned_by_ref(&john, field, &[]).await;
+            assert_eq!(in_postgres, in_memory);
+            faults.push(in_postgres.unwrap_err().to_string());
+        }
+
+        assert_eq!(
+            faults,
+            [
+                "fault: the product asked for lap rows by their runId, their parent, which a read of children answers",
+                "fault: the product asked for mark rows by their done, which declares no `ref`",
+                "fault: the product asked for rows by their slot, a field of another registry than the engine's",
+                "fault: a read across an owner's overlays asked for card rows by their pinned, a type no overlay holds",
+                "fault: a read across an owner's overlays asked for mark rows by their tagged, whose tag ids name a record within one scope only",
+            ]
+        );
+    })
+    .await;
+}

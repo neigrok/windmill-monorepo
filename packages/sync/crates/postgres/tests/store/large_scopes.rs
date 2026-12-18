@@ -192,6 +192,40 @@ async fn a_read_by_ref_walks_only_the_rows_naming_its_ids_beside_ten_thousand_of
     assert_eq!(beside_thousands_small, only_its_answer);
 }
 
+// The read probes one owner-wide entry for each id and reads no row naming none, however many overlays he keeps.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_by_ref_in_all_an_owners_overlays_walks_only_the_rows_naming_its_ids_beside_two_thousand_overlays()
+ {
+    let mut beside_few_large = Vec::new();
+    with_store("owned_by_ref_few_large", async |store, pool| {
+        beside_few_large = owned_by_ref_reads_beside(&store, &pool, 4, 1000).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = Vec::new();
+    with_store("owned_by_ref_thousands_small", async |store, pool| {
+        beside_thousands_small = owned_by_ref_reads_beside(&store, &pool, 2000, 5).await;
+    })
+    .await;
+
+    let opened: Vec<String> = (1..=10_000)
+        .filter(|n| n % 1000 == 8 || n % 1000 == 9)
+        .map(|n| format!(r#"b_ffff0001/"tag{n:05}""#))
+        .collect();
+    let opened = opened.join(" ");
+    assert_eq!(
+        beside_few_large,
+        [
+            format!("force_custom_plan, before analyze: 20 marks, rows 20, scopes 2: {opened}"),
+            format!("force_generic_plan, before analyze: 20 marks, rows 20, scopes 2: {opened}"),
+            format!("force_custom_plan: 20 marks, rows 20, scopes 2: {opened}"),
+            format!("force_generic_plan: 20 marks, rows 20, scopes 2: {opened}"),
+        ]
+    );
+    assert_eq!(beside_thousands_small, beside_few_large);
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn hello_boot_and_alive_reads_walk_only_the_rows_they_answer_beside_few_large_scopes_or_thousands_of_small_ones()
@@ -1111,5 +1145,118 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     let read = after.since(&before);
     reads.push(format!("revisions write of one put and its prune: {read}"));
 
+    reads
+}
+
+// John's marks opening boards 8, 9 or 6,000 none opens, among 2,001 overlays of his and others', under either plan.
+async fn owned_by_ref_reads_beside(
+    store: &PgStore,
+    pool: &PgPool,
+    others: u64,
+    each: u64,
+) -> Vec<String> {
+    let registry = Arc::clone(store.registry());
+    let john = AccountId::new("John Doe").unwrap();
+    let mark = |overlay: &ScopeHead, n: u64| {
+        row_write(
+            &registry,
+            overlay.key(),
+            &format!(
+                r#"{{"t": "mark", "id": "tag{n:05}", "f": {{"opens": ["b_{:08x}", "1000:0:r_aaaaaaaaaaaa"]}},
+                    "seq": 1, "rc": 1000, "ru": 1000}}"#,
+                n % 1000
+            ),
+        )
+    };
+
+    let johns = ScopeHead::overlay(john.clone(), TreeId::new("b_ffff0001").unwrap());
+    let mut batch = Batch::new();
+    batch.put_scope(probe_tree("John Doe", "b_ffff0001"));
+    batch.put_scope(johns.clone());
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let marks: Vec<u64> = (1..=10_000).collect();
+    for thousand in marks.chunks(1000) {
+        let mut batch = Batch::new();
+        for n in thousand {
+            batch.put_row(mark(&johns, *n));
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let more_trees: Vec<u64> = (1..=2000).collect();
+    for hundreds in more_trees.chunks(500) {
+        let mut batch = Batch::new();
+        for n in hundreds {
+            let tree = format!("b_fffe{n:04x}");
+            let overlay = ScopeHead::overlay(john.clone(), TreeId::new(&tree).unwrap());
+            batch.put_row(mark(&overlay, 7));
+            batch.put_scope(probe_tree("John Doe", &tree));
+            batch.put_scope(overlay);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let tree = format!("b_{user:08x}");
+            let overlay = ScopeHead::overlay(
+                AccountId::new(&format!("Jane Doe {user:04}")).unwrap(),
+                TreeId::new(&tree).unwrap(),
+            );
+            for n in 1..=each {
+                batch.put_row(mark(&overlay, n));
+            }
+            batch.put_scope(probe_tree("John Doe", &tree));
+            batch.put_scope(overlay);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let opens = registry.type_decl("mark").unwrap().field("opens").unwrap();
+    let asked: Vec<RecordId> = [8, 9]
+        .map(|n| format!("b_{n:08x}"))
+        .into_iter()
+        .chain((1..=6000).map(|n| format!("b_fffd{n:04x}")))
+        .map(|board| RecordId::new(&Json::String(board.into())).unwrap())
+        .collect();
+
+    let mut reads = Vec::new();
+    for analyzed in [false, true] {
+        if analyzed {
+            sqlx::query("analyze").execute(pool).await.unwrap();
+        }
+
+        for plan in ["force_custom_plan", "force_generic_plan"] {
+            let mut read = store.read().await.unwrap();
+            let set_plan = format!("set local plan_cache_mode = {plan}");
+            sqlx::query(AssertSqlSafe(set_plan)).execute(read.connection()).await.unwrap();
+
+            let before = IndexReads::new(read.connection(), "sync", &["rows", "scopes"]).await;
+            let found = read.find_owned_by_ref(&john, opens, &asked).await.unwrap();
+            let after = IndexReads::new(read.connection(), "sync", &["rows", "scopes"]).await;
+            let measured = after.since(&before);
+
+            let places: Vec<String> = found
+                .keys()
+                .map(|address| {
+                    let tree = address.scope().place().tree().cloned().unwrap();
+                    let id = address.key().id().canonical().as_str();
+                    format!("{}/{id}", tree.as_str())
+                })
+                .collect();
+            let phase = match analyzed {
+                false => ", before analyze",
+                true => "",
+            };
+            reads.push(format!(
+                "{plan}{phase}: {} marks, {measured}: {}",
+                found.len(),
+                places.join(" ")
+            ));
+        }
+    }
     reads
 }

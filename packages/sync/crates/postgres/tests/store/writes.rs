@@ -2,6 +2,7 @@ use std::slice;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::declarations::registry::Registry;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId, RequestId, TreeId};
 use sync_core::jcs::Canonical;
@@ -16,7 +17,9 @@ use sync_server::ports::store::{
     RowWrite, ScopeHead, Store, StoredResult, TextField, WriteTransaction,
 };
 
-use crate::database::{probe_registry, probe_scope, row_write, with_store};
+use crate::database::{
+    probe_registry, probe_scope, probe_tree, row_write, with_registry_store, with_store,
+};
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -353,6 +356,54 @@ async fn a_rewritten_head_stands_whole_with_its_new_clock_counters_owner_and_gov
         let stored = read.find_scopes(&keys).await.unwrap();
 
         assert_eq!(stored, [rewritten, rewritten_tree]);
+    })
+    .await;
+}
+
+// An overlay row's ref is entered for its owner's overlays where it names ids of global space, else for its scope only.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_overlay_rows_ref_is_entered_for_its_owners_overlays_only_where_it_names_ids_of_global_space()
+ {
+    let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
+    let opens = r#""opens": { "kind": "lww", "writer": "client", "ref": "board" }"#;
+    let tagged = r#""tagged": { "kind": "lww", "writer": "client", "ref": "tag" }"#;
+    let bent = probe.replacen(opens, &format!("{opens}, {tagged}"), 1);
+    let registry = Arc::new(Registry::load(&Json::parse(bent.as_bytes()).unwrap()).unwrap());
+
+    with_registry_store("owned_entries", Arc::clone(&registry), async |store, pool| {
+        let john = AccountId::new("John Doe").unwrap();
+        let overlay = ScopeHead::overlay(john, TreeId::new("b_00000001").unwrap());
+        let mark = |id: &str, field: &str, named: &str| {
+            let row = format!(
+                r#"{{"t": "mark", "id": "{id}", "f": {{"{field}": ["{named}", "1000:0:r_aaaaaaaaaaaa"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#
+            );
+            row_write(&registry, overlay.key(), &row)
+        };
+
+        let mut batch = Batch::new();
+        batch.put_scope(probe_tree("John Doe", "b_00000001"));
+        batch.put_scope(overlay.clone());
+        batch.put_row(mark("big-task", "opens", "b_00000008"));
+        batch.put_row(mark("small-task", "tagged", "small-task"));
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+        let entries: Vec<String> = sqlx::query_scalar(
+            "select convert_from(r.id, 'UTF8') || ': ' || string_agg(convert_from(e.entry, 'UTF8'), ' ' order by e.n)
+             from sync.rows r cross join unnest(r.refs) with ordinality as e(entry, n)
+             group by r.id order by r.id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            entries,
+            [
+                r#""big-task": ["acct:John Doe/overlay/b_00000001","mark","opens","b_00000008"] ["John Doe","overlays","mark","opens","b_00000008"]"#,
+                r#""small-task": ["acct:John Doe/overlay/b_00000001","mark","tagged","small-task"]"#,
+            ]
+        );
     })
     .await;
 }

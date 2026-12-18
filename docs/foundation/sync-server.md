@@ -128,7 +128,8 @@ packages/sync/
                      bin/         sync-epoch.rs sync-digest.rs sync-visibility.rs
                      (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql
                       0005_proven_texts.sql 0006_retention.sql 0007_proven_texts_and_visibility.sql
-                      0008_erased_accounts.sql 0009_held_epoch.sql 0010_refs.sql)
+                      0008_erased_accounts.sql 0009_held_epoch.sql 0010_refs.sql
+                      0011_owned_refs.sql)
     http/src/        doors.rs actions.rs head.rs exchange.rs allowance.rs answer.rs line.rs
                      connections.rs deadline.rs written.rs errors.rs
                      routes/      hello.rs push.rs pull.rs live.rs
@@ -383,18 +384,21 @@ create index requests_started on sync.requests (started_at, account, request_id)
   command that copies a tree (`find_alive`, §6.1). Its predicate is the row's own `state`, so migration
   `0004` is the index and needs no fresh store.
 - **`refs`** holds one entry for each id an alive row's findable refs name (§5.3), as `Record::refs`
-  reads them: the JCS of `[scope key, type, field, id]`. A dead or spent row, and an alive one whose
-  refs all hold null, store none, so `rows_refs` holds alive rows alone; `rows_refs_present` holds the
-  table to it, as `rows_visible_present` does a flag, so no write can put a dead row in the index. The
-  commit's rows statement
-  writes it from one array of entries that each row takes its slice of, so a write costs no statement
-  more. `find_by_ref` asks `rows_refs` for the entries of its scope, type, field and ids, and nothing
-  else, and `find_by_ref_in_overlays` each overlay it finds for that overlay's own: an entry names its
-  scope and type, so no plan reaches a scope's rows by `(scope_id, type)`,
-  which the planner costs for the average scope and reads whole for a large one, and the read costs the
-  rows that name the ids whatever the scope and the type hold. SQL cannot read refs out of a record,
-  so migration `0010` adds the column and its index, and a store that already holds alive rows refuses
-  it.
+  reads them: the JCS of `[scope key, type, field, id]`, and an overlay's row, where the ref names ids
+  of global space (`OwnerWideRef`, §6.1), besides the JCS of `[owner, "overlays", type, field, id]`, by
+  which `find_owned_by_ref` finds it among all its owner's overlays; a scope's ids name nothing in
+  another scope, so a ref to them is entered for its own scope alone. A dead or spent row, and an alive
+  one whose refs all hold null, store none, so `rows_refs` holds alive rows alone; `rows_refs_present`
+  holds the table to it, as `rows_visible_present` does a flag, so no write can put a dead row in the
+  index. The commit's rows statement writes it from one array of entries that each row takes its slice
+  of, so a write costs no statement more. `find_by_ref` asks `rows_refs` for the entries of its scope,
+  type, field and ids, and nothing else, and `find_by_ref_in_overlays` each overlay it finds for that
+  overlay's own: an entry names its scope and type, so no plan reaches a scope's rows by `(scope_id,
+  type)`, which the planner costs for the average scope and reads whole for a large one, and the read
+  costs the rows that name the ids whatever the scope and the type hold. SQL cannot read refs out of a
+  record, so migration `0010` adds the column and its index, and a store that already holds alive rows
+  refuses it; `0011` adds no column but the owners' entries, and refuses a store whose overlays already
+  hold rows with entries.
 - **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
   = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
   `scope_id` alone and read a whole scope for one key.
@@ -641,7 +645,16 @@ pub trait Store: Send + Sync + 'static {
     so neither plan prices the index above a walk of `sync.rows`, as it does an ask of every tree's entries at
     once past some forty of them. So it reads the rows that name the ids, never the owner's other rows nor
     another account's, and sends the heads of those overlays alone. Only discovery's `find_own_by_ref` (§6.4)
-    reaches it.
+    reaches it. A read transaction's `find_owned_by_ref(owner, field, ids)` asks every alive overlay the account
+    keeps of a tree it owns, naming none. Its field is proven first, for no ids too, by `OwnerWideRef::new`: a
+    findable ref (`FindableRef`, so a parent, a field without `ref`, one of a kind that holds no ids or of another
+    registry is the fault `RefField`), of an overlay type (else `OverlaylessTypeOwnerWide`), naming ids of global
+    space (else `ScopedRefOwnerWide`, since a scope's id names nothing across the owner's other overlays). The
+    writes enter such a field's rows by their owner's entry, the JCS of `[owner, "overlays", type, field, id]`
+    (five long, so never a scope's entry), and only such a field's, so the registry's own declarations decide
+    which refs cost the second entry. The read probes one entry for each id, however many overlays he keeps, and
+    keeps each row it finds where its overlay stands and he owns its tree. It answers the rows that name the ids,
+    beside no head, so a product's projection worker finds what opens a tree without reading the owner's trees.
   - **A type's rows.** `rows.find_by_type(scope, type) -> FoundRows` finds every row of one type in one scope,
     present, dead or spent, over a range of the primary key: a product's `find_rows`, and discovery's of the
     caller's product scope (§6.4). `rows.find_in_overlays(owner, type) -> FoundRows` finds the type's rows in
@@ -743,7 +756,8 @@ pub trait Store: Send + Sync + 'static {
   For products there are the typed range reads `find_rows(scope, type)` and
   `find_rows_by_ids(scope, type, ids)`, which return decoded `Row`s, and an account read whole,
   `find_owned_rows(owner, types) -> OwnedRows`: the types' rows of every alive scope he owns, by scope and type, in a
-  statement for his scopes and one for each slice of them (§5.3).
+  statement for his scopes and one for each slice of them (§5.3), and `find_rows_in_scopes(scopes, types) ->
+  OwnedRows`, the same for the alive scopes asked, a statement for their ids and one for each slice of them.
 - **Faults.** `StoreFault` names §7.3's classes, each with the adapter's `AdapterReport`: transient
   `Deadlock`, `Serialization`, `LockTimeout`, `Connection`, `Pool` and `Shutdown`, and the engine's
   own `Contended { contended }`, the owner each attempt met in order (§7.2); fault

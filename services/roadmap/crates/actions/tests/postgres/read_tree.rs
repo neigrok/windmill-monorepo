@@ -175,11 +175,11 @@ async fn a_tree_s_read_costs_the_same_whatever_else_its_owner_holds_and_a_closed
     assert_eq!(
         counted,
         [
-            "1 roadmaps: \"Reading\" in 12 statements, \
+            "1 roadmaps: \"Reading\" in 8 statements, \
              no tree t_0000000000000fff the caller may read in 4 statements, \
              no tree t_000000000000ffff the caller may read in 4 statements, \
              \"Reading\" in 7 statements",
-            "100 roadmaps: \"Reading\" in 12 statements, \
+            "100 roadmaps: \"Reading\" in 8 statements, \
              no tree t_0000000000000fff the caller may read in 4 statements, \
              no tree t_000000000000ffff the caller may read in 4 statements, \
              \"Reading\" in 7 statements",

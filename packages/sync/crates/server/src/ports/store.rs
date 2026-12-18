@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
-use sync_core::declarations::identity::IdentityKind;
-use sync_core::declarations::registry::Registry;
-use sync_core::declarations::types::{DeadRows, TypeDecl};
+use sync_core::declarations::identity::{IdSpace, IdentityKind};
+use sync_core::declarations::registry::{FindableRef, Registry};
+use sync_core::declarations::types::{DeadRows, ScopeKind, TypeDecl};
 use sync_core::digest::{Digest, PayloadDigest, RowHash};
 use sync_core::errors::IdError;
 use sync_core::id::{
@@ -327,6 +327,47 @@ pub trait RequestRepository: Send {
     ) -> impl Future<Output = Result<Vec<RequestKey>, StoreFault>> + Send;
 }
 
+// A field a read across an owner's overlays finds by: a findable ref of an overlay type, naming ids of global space.
+pub struct OwnerWideRef<'r> {
+    findable: FindableRef<'r>,
+}
+
+impl<'r> OwnerWideRef<'r> {
+    pub fn new(registry: &'r Registry, field: &'r FieldDecl) -> Result<Self, StoreFault> {
+        let findable = FindableRef::new(registry, field)
+            .map_err(|error| StoreFault::Fault(FaultCause::RefField(error)))?;
+
+        let type_decl = findable.type_decl();
+        match type_decl.scope() {
+            ScopeKind::Overlay => {}
+            ScopeKind::Product(_) | ScopeKind::Tree => {
+                return Err(StoreFault::Fault(FaultCause::OverlaylessTypeOwnerWide {
+                    type_name: type_decl.name().into(),
+                    field: field.name().into(),
+                }));
+            }
+        }
+
+        let named = findable.target();
+        match named.identity().space() {
+            IdSpace::Global => Ok(Self { findable }),
+            IdSpace::Scope => Err(StoreFault::Fault(FaultCause::ScopedRefOwnerWide {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+                named: named.name().into(),
+            })),
+        }
+    }
+
+    pub fn type_decl(&self) -> &'r TypeDecl {
+        self.findable.type_decl()
+    }
+
+    pub fn field(&self) -> &'r FieldDecl {
+        self.findable.field()
+    }
+}
+
 // One snapshot: the heads, the pages and totals a pull reads, and the typed reads products make.
 pub trait ReadTransaction: Send {
     fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send;
@@ -413,6 +454,21 @@ pub trait ReadTransaction: Send {
         owner: &AccountId,
         types: &[TypeId],
     ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send;
+
+    // The types' present and dead rows of each alive scope asked, each type in the scopes of its kind.
+    fn find_rows_in_scopes(
+        &mut self,
+        scopes: &[ScopeKey],
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send;
+
+    // The field's alive rows naming an id in each alive overlay he keeps of a tree he owns; `OwnerWideRef` proves it.
+    fn find_owned_by_ref(
+        &mut self,
+        owner: &AccountId,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send;
 }
 
 // The store's epoch: every cursor names it, and a reset follows its change. D-18 keeps it within a hello's widest.
