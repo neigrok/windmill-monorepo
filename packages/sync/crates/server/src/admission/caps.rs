@@ -47,7 +47,8 @@ impl Counts {
                 .is_some_and(|row| row.record().is_alive());
             *before.entry(type_decl.id()).or_default() += u64::from(was_alive);
             let after = alive_after.entry(scope.clone()).or_default();
-            *after.entry(type_decl.id()).or_default() += u64::from(record.after().is_alive());
+            *after.entry(type_decl.id()).or_default() +=
+                u64::from(record.after().record().is_alive());
         }
 
         let mut scopes: BTreeMap<ScopeKey, BTreeMap<TypeId, u64>> = BTreeMap::new();

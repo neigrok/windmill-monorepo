@@ -116,8 +116,22 @@ impl Object {
         Self(members.into_boxed_slice())
     }
 
+    // By UTF-16 code units: as UTF-8 bytes order, but a character past U+FFFF precedes one from U+E000 to U+FFFF.
     pub fn compare_keys(a: &str, b: &str) -> Ordering {
-        a.encode_utf16().cmp(b.encode_utf16())
+        let differing = a.bytes().zip(b.bytes()).find(|(a_byte, b_byte)| a_byte != b_byte);
+        let Some((a_byte, b_byte)) = differing else {
+            return a.len().cmp(&b.len());
+        };
+
+        let past_ffff = |byte: u8| byte >= 0xF0;
+        let from_e000 = |byte: u8| byte == 0xEE || byte == 0xEF;
+        let surrogates_meet_e000 =
+            (past_ffff(a_byte) && from_e000(b_byte)) || (from_e000(a_byte) && past_ffff(b_byte));
+        if surrogates_meet_e000 {
+            return b_byte.cmp(&a_byte);
+        }
+
+        a_byte.cmp(&b_byte)
     }
 
     pub fn members(&self) -> &[(Box<str>, Json)] {
@@ -354,21 +368,19 @@ impl<'a> Reader<'a> {
         Ok(key)
     }
 
+    // A string without an escape is its one plain run, taken whole.
     fn string(&mut self) -> Result<Box<str>, JsonError> {
         let opened = self.at;
         self.at += 1;
-        let mut decoded = String::new();
 
+        let plain = self.plain_run();
+        if self.peek() == Some(b'"') {
+            self.at += 1;
+            return Ok(Box::from(plain));
+        }
+
+        let mut decoded = String::from(plain);
         loop {
-            let run_start = self.at;
-            let rest = self.text.as_bytes().get(run_start..).unwrap_or_default();
-            let plain_length = rest
-                .iter()
-                .take_while(|&&byte| byte != b'"' && byte != b'\\' && byte >= 0x20)
-                .count();
-            self.at += plain_length;
-            decoded.push_str(&self.text[run_start..self.at]);
-
             match self.peek() {
                 Some(b'"') => {
                     self.at += 1;
@@ -381,7 +393,19 @@ impl<'a> Reader<'a> {
                 Some(_) => return Err(JsonError::UnescapedControl { at: self.at }),
                 None => return Err(JsonError::UnterminatedString { at: opened }),
             }
+            decoded.push_str(self.plain_run());
         }
+    }
+
+    // The characters from here up to a quote, a backslash or a control character, which read as written.
+    fn plain_run(&mut self) -> &'a str {
+        let run_start = self.at;
+        let rest = self.text.as_bytes().get(run_start..).unwrap_or_default();
+        let plain_length =
+            rest.iter().take_while(|&&byte| byte != b'"' && byte != b'\\' && byte >= 0x20).count();
+        self.at += plain_length;
+
+        &self.text[run_start..self.at]
     }
 
     fn escape(&mut self, opened: usize) -> Result<char, JsonError> {
@@ -475,6 +499,32 @@ mod tests {
 
         assert_eq!(utf16, Ordering::Less);
         assert_eq!(utf8, Ordering::Greater);
+    }
+
+    #[test]
+    fn keys_compare_as_their_utf16_code_units_whatever_characters_they_hold() {
+        let characters = [
+            "a",
+            "é",
+            "\u{d7ff}",
+            "\u{e000}",
+            "\u{ffff}",
+            "\u{10000}",
+            "\u{1f600}",
+            "\u{10ffff}",
+        ];
+        let pairs = characters
+            .iter()
+            .flat_map(|first| characters.iter().map(move |second| format!("{first}{second}")));
+        let keys: Vec<String> = characters.iter().map(|key| key.to_string()).chain(pairs).collect();
+
+        let disagreeing: Vec<(&str, &str)> = keys
+            .iter()
+            .flat_map(|a| keys.iter().map(move |b| (a.as_str(), b.as_str())))
+            .filter(|(a, b)| Object::compare_keys(a, b) != a.encode_utf16().cmp(b.encode_utf16()))
+            .collect();
+
+        assert_eq!(disagreeing, []);
     }
 
     #[test]

@@ -3,9 +3,10 @@ use std::mem;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
-use sync_core::declarations::types::DeadRows;
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::delta::{TextBase, TextWrite};
 use sync_core::digest::RowHash;
+use sync_core::errors::RecordError;
 use sync_core::id::{AccountId, FieldId, RecordKey, ScopeKey};
 use sync_core::json::Json;
 use sync_core::limits::ByteCount;
@@ -324,38 +325,13 @@ impl Working {
         }
     }
 
-    // A joined record as step 13 stores it: at its scope's next seq, `rc` kept, `ru` now.
-    pub fn staged_row(&self, record: &JoinedRecord) -> Row {
-        let held = self.rows.get(record.address()).and_then(HeldRow::row);
-        let rc = held.map_or(self.server_now, Row::rc);
-        let seq = self.next_seq(record.address().scope());
-        let id = record.address().key().id().clone();
-        Row::new(id, record.after().clone(), seq, rc, self.server_now)
-    }
-
-    // A joined record as step 13 writes it: its row, or under `deadRows: spent` its thin form.
-    pub fn row_write(&self, record: &JoinedRecord, after: &Row) -> RowWrite {
-        let type_decl = after.type_decl();
-        let spent = !after.record().is_alive()
-            && !type_decl.revivable()
-            && type_decl.dead_rows() == Some(DeadRows::Spent);
-        let scope = record.address().scope().clone();
-        if !spent {
-            return RowWrite::new(scope, after);
-        }
-
-        let thin = after.page_form().canonical().clone();
-        let id = record.address().key().id().clone();
-        RowWrite::spent(scope, Arc::clone(type_decl), id, after.seq(), thin)
-    }
-
     // Every record joined so far, as step 10's check reads them.
     pub fn staged_changes(&self) -> Vec<Change> {
         let staged = self.records.in_order().map(|record| {
             let before = self.rows.get(record.address()).and_then(HeldRow::row).cloned();
             let scope = record.address().scope().clone();
             let created_by = record.created_by().clone();
-            Change::new(scope, before, self.staged_row(record), created_by)
+            Change::new(scope, before, record.after().clone(), created_by)
         });
         staged.collect()
     }
@@ -606,11 +582,11 @@ pub enum HeadWrite<'w> {
     Replace(&'w TextReplacement),
 }
 
-// The records an admission joined, in the order it first joined each.
+// The records an admission joined, in the order it first joined each, and where each address's record stands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Records {
-    joined: BTreeMap<RowAddress, JoinedRecord>,
-    order: Vec<RowAddress>,
+    joined: Vec<JoinedRecord>,
+    positions: BTreeMap<RowAddress, usize>,
 }
 
 impl Records {
@@ -619,48 +595,54 @@ impl Records {
     }
 
     pub fn get(&self, address: &RowAddress) -> Option<&JoinedRecord> {
-        self.joined.get(address)
+        let position = self.positions.get(address)?;
+        self.joined.get(*position)
     }
 
+    // A record joined again takes the place it was first joined in.
     pub fn with_record(mut self, record: JoinedRecord) -> Self {
-        let address = record.address().clone();
-        if !self.joined.contains_key(&address) {
-            self.order.push(address.clone());
-        }
-        self.joined.insert(address, record);
+        let position = self.positions.get(record.address()).copied();
+        let Some(joined) = position.and_then(|position| self.joined.get_mut(position)) else {
+            self.positions.insert(record.address().clone(), self.joined.len());
+            self.joined.push(record);
+            return self;
+        };
+
+        *joined = record;
         self
     }
 
     pub fn with_serial(mut self, numbered: &Numbered) -> Self {
-        let Some(record) = self.joined.remove(numbered.address()) else {
+        let position = self.positions.get(numbered.address()).copied();
+        let Some(joined) = position.and_then(|position| self.joined.get_mut(position)) else {
             unreachable!("step 11 numbers only records the admission joined");
         };
 
-        let type_decl = Arc::clone(record.after().type_decl());
+        let type_decl = Arc::clone(joined.after().type_decl());
         let field = type_decl.field_by_id(numbered.field());
-        let after = record.after().clone();
-        let after = field.and_then(|field| after.with_serial(field, numbered.serial()).ok());
-        let Some(after) = after else {
+        let record =
+            field.and_then(|field| joined.clone().with_serial(field, numbered.serial()).ok());
+        let Some(record) = record else {
             unreachable!("step 11 numbers only the serial fields of the record's own type");
         };
 
-        self.joined.insert(numbered.address().clone(), record.with_after(after));
+        *joined = record;
         self
     }
 
     // Each record in the order the admission first joined it.
     pub fn in_order(&self) -> impl Iterator<Item = &JoinedRecord> {
-        self.order.iter().filter_map(|address| self.joined.get(address))
+        self.joined.iter()
     }
 }
 
-// A record after every join of this admission so far, what wrote it, and what apply owes it.
+// A record after every join of this admission so far, as step 13 stores it, what wrote it, and what apply owes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct JoinedRecord {
     address: RowAddress,
-    after: Record,
+    after: Row,
     is_new: bool,
-    changed: bool,
+    row_write: Option<RowWrite>,
     archived: Vec<Revision>,
     ops: BTreeSet<Op>,
     created_by: BTreeSet<Source>,
@@ -671,15 +653,17 @@ impl JoinedRecord {
     // A record step 11 numbers: new to its scope, alive, and of a type that bears a serial field.
     pub fn is_numbered(&self) -> bool {
         let bears_serial = self.after.type_decl().serial_fields().next().is_some();
-        self.is_new && self.after.is_alive() && bears_serial
+        self.is_new && self.after.record().is_alive() && bears_serial
     }
 
-    pub fn new(address: RowAddress, after: Record, is_new: bool, changed: bool) -> Self {
+    // Its row at its scope's next seq, written by step 13 once the joins changed it from the stored one.
+    pub fn new(address: RowAddress, after: Row, is_new: bool, changed: bool) -> Self {
+        let row_write = changed.then(|| RowWrite::joined(address.scope().clone(), &after));
         Self {
             address,
             after,
             is_new,
-            changed,
+            row_write,
             archived: Vec::new(),
             ops: BTreeSet::new(),
             created_by: BTreeSet::new(),
@@ -687,8 +671,16 @@ impl JoinedRecord {
         }
     }
 
-    pub fn with_after(self, after: Record) -> Self {
-        Self { after, ..self }
+    // Step 11's serial, in its row and in the write of it.
+    pub fn with_serial(self, field: &FieldDecl, serial: Serial) -> Result<Self, RecordError> {
+        let after = self.after.with_serial(field, serial)?;
+        let row_write =
+            self.row_write.as_ref().map(|_| RowWrite::joined(self.address.scope().clone(), &after));
+        Ok(Self {
+            after,
+            row_write,
+            ..self
+        })
     }
 
     // What the earlier joins of this record archived and which ops wrote it, kept by a later one.
@@ -726,7 +718,7 @@ impl JoinedRecord {
         &self.address
     }
 
-    pub fn after(&self) -> &Record {
+    pub fn after(&self) -> &Row {
         &self.after
     }
 
@@ -737,7 +729,22 @@ impl JoinedRecord {
 
     // Whether the joined record differs from the stored one, so apply writes it.
     pub fn changed(&self) -> bool {
-        self.changed
+        self.row_write.is_some()
+    }
+
+    // What step 13 writes for it, none while it is unchanged.
+    pub fn row_write(&self) -> Option<&RowWrite> {
+        self.row_write.as_ref()
+    }
+
+    // The length of its full form, which step 9 bounds; none while it is unchanged, as no bound measures it then.
+    pub fn measured_length(&self) -> Option<usize> {
+        let row_write = self.row_write.as_ref()?;
+        let measured_length = match row_write.stored_row().full_form() {
+            Some(full_form) => full_form.as_str().len(),
+            None => self.after.full_form().as_str().len(),
+        };
+        Some(measured_length)
     }
 
     pub fn archived(&self) -> &[Revision] {

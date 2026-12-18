@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::clock::EpochMs;
+use crate::declarations::fields::FieldDecl;
 use crate::declarations::registry::Registry;
 use crate::declarations::types::TypeDecl;
 use crate::digest::RowHash;
@@ -9,7 +10,7 @@ use crate::id::RecordId;
 use crate::jcs::{Canonical, ObjectWriter};
 use crate::json::Json;
 use crate::record::{ObjectMembers, Part, Record};
-use crate::seq::Seq;
+use crate::seq::{Seq, Serial};
 
 // What a page carries for a row: an alive row whole, counted in the scope digest, a dead one thin.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,21 +34,24 @@ impl PageForm {
     }
 }
 
-// A record in its place: its id, the seq that last wrote it, and when it was created and updated.
+// A record in its place, which every copy of the row shares: id, the seq that last wrote it, when created and updated.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     id: RecordId,
-    record: Record,
+    record: Arc<Record>,
     seq: Seq,
     rc: EpochMs,
     ru: EpochMs,
 }
 
 impl Row {
+    // Room for the full form of a row of a few fields, which writing it then seldom outgrows.
+    const FULL_FORM_CAPACITY: usize = 256;
+
     pub fn new(id: RecordId, record: Record, seq: Seq, rc: EpochMs, ru: EpochMs) -> Self {
         Self {
             id,
-            record,
+            record: Arc::new(record),
             seq,
             rc,
             ru,
@@ -90,6 +94,15 @@ impl Row {
         Ok(Self::new(id, record, seq, rc, ru))
     }
 
+    // A serial of one of its record's own serial fields, in place of the one it held.
+    pub fn with_serial(self, field: &FieldDecl, serial: Serial) -> Result<Self, RecordError> {
+        let record = Arc::unwrap_or_clone(self.record).with_serial(field, serial)?;
+        Ok(Self {
+            record: Arc::new(record),
+            ..self
+        })
+    }
+
     pub fn type_decl(&self) -> &Arc<TypeDecl> {
         self.record.type_decl()
     }
@@ -116,7 +129,7 @@ impl Row {
 
     // `{born?, f?, id, life?, rc, ru, seq, t, v?, x?}`: the whole row, as an alive row's page carries it.
     pub fn full_form(&self) -> Canonical {
-        let mut row = ObjectWriter::new();
+        let mut row = ObjectWriter::with_capacity(Self::FULL_FORM_CAPACITY);
         self.record.write_born(&mut row);
         self.record.write_part(Part::Registers, &mut row);
         row.canonical("id", self.id.canonical());

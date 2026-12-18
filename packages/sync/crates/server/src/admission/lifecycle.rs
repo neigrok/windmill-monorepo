@@ -94,7 +94,7 @@ impl Deaths {
     pub fn new(working: &Working) -> Result<Self, StoreFault> {
         let mut trees = BTreeSet::new();
         for record in working.records().in_order() {
-            if !record.after().type_decl().governs() || record.after().is_alive() {
+            if !record.after().type_decl().governs() || record.after().record().is_alive() {
                 continue;
             }
             let held = working.row(record.address()).and_then(HeldRow::row);

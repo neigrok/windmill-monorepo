@@ -172,7 +172,7 @@ impl<'j> JoinedSoFar<'j> {
         let joined_before = self.records.get(&address);
         let empty;
         let before = match (joined_before, held) {
-            (Some(joined), _) => joined.after(),
+            (Some(joined), _) => joined.after().record(),
             (None, Some(held)) => held.record(),
             (None, None) => {
                 empty = Record::new(Lattices::new(delta.type_decl()));
@@ -243,27 +243,22 @@ impl<'j> JoinedSoFar<'j> {
         let original = held.map(HeldRow::record);
         let changed = original.is_none_or(|original| !original.same_values(&after));
 
-        // The bound holds the row as step 13 stores it, before step 11 numbers a new record.
-        if changed {
-            let server_now = self.working.server_now();
-            let rc = held.and_then(HeldRow::row).map_or(server_now, Row::rc);
-            let stored = Row::new(
-                address.key().id().clone(),
-                after.clone(),
-                seq,
-                rc,
-                server_now,
-            );
-            if stored.full_form().as_str().len() > self.record_bound.get() {
-                return Err(Refusal::new(RefusalCode::TooLarge));
-            }
-        }
-
+        let server_now = self.working.server_now();
+        let rc = held.and_then(HeldRow::row).map_or(server_now, Row::rc);
+        let after = Row::new(address.key().id().clone(), after, seq, rc, server_now);
         let is_new = match joined_before {
             Some(joined) => joined.is_new(),
             None => identified.is_new(),
         };
-        let record = JoinedRecord::new(address, after, is_new, changed)
+        let record = JoinedRecord::new(address, after, is_new, changed);
+
+        // The bound holds the row as step 13 stores it, before step 11 numbers a new record.
+        let measured_length = record.measured_length();
+        if measured_length.is_some_and(|length| length > self.record_bound.get()) {
+            return Err(Refusal::new(RefusalCode::TooLarge));
+        }
+
+        let record = record
             .with_earlier(joined_before)
             .with_archived(archived)
             .with_write(identified.op(), pending.source())
@@ -438,7 +433,7 @@ mod tests {
             let Some(record) = working.records().in_order().next() else {
                 unreachable!("the pass joined the mark");
             };
-            let text = record.after().text(memo).unwrap().clone();
+            let text = record.after().record().text(memo).unwrap().clone();
             let archived: Vec<String> =
                 record.archived().iter().map(|revision| revision.text().to_string()).collect();
             (record.changed(), text, archived)
@@ -563,7 +558,7 @@ mod tests {
             let Some(record) = working.records().in_order().next() else {
                 unreachable!("the pass joined the mark");
             };
-            let head = record.after().text(memo).cloned();
+            let head = record.after().record().text(memo).cloned();
             let archived: Vec<u64> =
                 record.archived().iter().map(|revision| revision.key().rev().get()).collect();
             (head, archived)
