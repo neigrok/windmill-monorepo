@@ -81,6 +81,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let run_id = RecordId::new(&Json::String("run00001".into())).unwrap();
         let first_run = RecordKey::new(registry.type_id("run").unwrap(), run_id);
         let first_run = RowAddress::new(scope.clone(), first_run);
+        let oak_tag = RecordKey::new(registry.type_id("tag").unwrap(), RecordId::named("oak"));
+        let card_and_tag = [address.clone(), RowAddress::new(tree_key.clone(), oak_tag)];
 
         let result_key = ResultKey::new(replica, IntentNumber::new(1).unwrap());
         let request_key = RequestKey::new(john.clone(), RequestId::new("Big request").unwrap());
@@ -148,6 +150,9 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
 
             write.rows().lock(slice::from_ref(&address)).await.unwrap();
             counted.push(format!("lock rows: {}", relay.take().trips()));
+
+            write.rows().find(&card_and_tag).await.unwrap();
+            counted.push(format!("find rows of two scopes by id: {}", relay.take().trips()));
 
             write.rows().find_children(slice::from_ref(&first_run), lap_type).await.unwrap();
             counted.push(format!("find a run's laps: {}", relay.take().trips()));
@@ -288,6 +293,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find three ids' holders: 2",
                     "find two groups' greatest serials: 2",
                     "lock rows: 2",
+                    "find rows of two scopes by id: 2",
                     "find a run's laps: 2",
                     "find a scope's alive rows: 2",
                     "find the marks that open a board: 2",
@@ -333,6 +339,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find three ids' holders: 1",
                     "find two groups' greatest serials: 1",
                     "lock rows: 1",
+                    "find rows of two scopes by id: 1",
                     "find a run's laps: 1",
                     "find a scope's alive rows: 1",
                     "find the marks that open a board: 1",

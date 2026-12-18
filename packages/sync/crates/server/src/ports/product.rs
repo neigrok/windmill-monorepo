@@ -194,10 +194,18 @@ pub trait Locked<T>: OwnScope<T> {
 // them is judged again under its lock. Only a `declare` is handed one: a check, a run and an undo get a `Locked`.
 pub trait Discovery<T>: Locked<T> {
     // A type's rows, dead ones included, where it lives in the caller's own scopes: his scope of its product, or each
-    // alive overlay he keeps of a tree of his own, all in one read. A tree type's rows are no discovery's to read.
+    // alive overlay he keeps of a tree of his own, all in one read. A tree type's rows it reads only by id.
     fn find_own_rows(
         &mut self,
         type_decl: &TypeDecl,
+    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+
+    // A tree type's rows at these ids, dead ones included, in those of the trees the caller owns that stand alive, all
+    // in one read; another's tree, a dead one or an absent one answers none. A type no tree holds is a fault.
+    fn find_own_tree_rows(
+        &mut self,
+        type_decl: &TypeDecl,
+        records: &[(TreeId, RecordId)],
     ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
 
     // The heads of those of these trees the caller owns, alive or dead; another's or an absent one answers none.

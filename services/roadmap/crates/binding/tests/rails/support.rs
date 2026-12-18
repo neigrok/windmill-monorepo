@@ -1,4 +1,3 @@
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
@@ -117,11 +116,10 @@ impl<H: Send> BatchWriter<H> for NoTables {
     }
 }
 
-// The vectors whose whole answer, less exactly the receipt entries listed for them, is not the one they expect.
+// The vectors whose whole answer is not the one they expect.
 pub async fn claim<C: CorpusStore<KeptSection>>(
     file: &CorpusFile,
     vectors: &[&Vector],
-    listed: &BTreeMap<String, Vec<Json>>,
     stores: &C,
 ) -> Vec<String> {
     let mut differing = Vec::new();
@@ -129,36 +127,16 @@ pub async fn claim<C: CorpusStore<KeptSection>>(
         let admission = AdmitVector::new(file, vector).unwrap();
         let answered = admitted(&RailsAdmission, &admission, vector, stores).await;
 
-        let claimed = match listed.get(vector.name().as_str()) {
-            Some(entries) => without_receipts(&answered, entries),
-            None => Some(answered),
-        };
         let expected = Canonical::new(vector.expect());
-        if claimed.is_none_or(|claimed| Canonical::new(&claimed).as_str() != expected.as_str()) {
+        if Canonical::new(&answered).as_str() != expected.as_str() {
             differing.push(vector.name().as_str().to_owned());
         }
     }
-
-    let met: BTreeSet<&str> = vectors.iter().map(|vector| vector.name().as_str()).collect();
-    let unmet = listed.keys().filter(|name| !met.contains(name.as_str()));
-    differing.extend(unmet.map(|name| format!("{name}: listed, but no such vector")));
     differing
 }
 
-// The answer with these entries taken out of its receipt, or none where its receipt lacks one of them.
-fn without_receipts(answered: &Json, entries: &[Json]) -> Option<Json> {
-    let path = ["result", "detail", "windmillKit", "effects"];
-    let effects = path.iter().try_fold(answered, |json, name| json.get(name))?.as_array()?;
-
-    let kept: Vec<Json> =
-        effects.iter().filter(|effect| !entries.contains(effect)).cloned().collect();
-    if kept.len() + entries.len() != effects.len() {
-        return None;
-    }
-    Some(replaced(answered, &path, Json::Array(kept.into())))
-}
-
 // The JSON with the member at `path` replaced.
+#[cfg(postgres_tests)]
 pub fn replaced(json: &Json, path: &[&str], value: Json) -> Json {
     let (Some((name, rest)), Some(object)) = (path.split_first(), json.as_object()) else {
         return value;

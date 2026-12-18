@@ -40,6 +40,7 @@ async fn keyed_statements_read_only_their_keys_beside_few_large_scopes_or_thousa
 
     let only_their_keys = [
         "rows.lock of two laps: rows 2",
+        "rows.find of two laps: rows 2",
         "find_rows of two laps: rows 2",
         "find_children of a run's two laps: rows 2",
         "find_by_type of two cards: rows 2",
@@ -845,6 +846,12 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let read = after.since(&before);
     reads.push(format!("rows.lock of two laps: {read}"));
+
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    write.rows().find(&[lap_address("lap01000"), lap_address("lap01999")]).await.unwrap();
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
+    reads.push(format!("rows.find of two laps: {read}"));
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let ids = [id("lap01000"), id("lap01999")];

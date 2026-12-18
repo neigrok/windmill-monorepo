@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::process::Command;
 
 use sync_conformance::corpus::{CorpusFile, Document};
@@ -30,7 +29,7 @@ async fn an_undo_of_a_subtree_dead_since_its_creation_skips_it_as_the_reference_
     let vectors = file.vectors().unwrap();
     let undo = &vectors[0];
 
-    let differing = claim(&file, &[undo], &BTreeMap::new(), &InMemory).await;
+    let differing = claim(&file, &[undo], &InMemory).await;
 
     assert_eq!(
         undo.expect().get("result").map(|result| Canonical::new(result).as_str().to_owned()),
@@ -46,7 +45,7 @@ async fn a_replay_past_a_guard_that_no_longer_holds_answers_the_subtree_as_the_r
     let vectors = file.vectors().unwrap();
     let replay = &vectors[1];
 
-    let differing = claim(&file, &[replay], &BTreeMap::new(), &InMemory).await;
+    let differing = claim(&file, &[replay], &InMemory).await;
 
     assert_eq!(
         replay.expect().get("result").map(|result| Canonical::new(result).as_str().to_owned()),
@@ -68,7 +67,7 @@ async fn a_thread_moved_onto_a_root_its_intent_kills_ends_with_its_messages() {
         })
         .unwrap();
 
-    let differing = claim(&file, &[moved], &BTreeMap::new(), &InMemory).await;
+    let differing = claim(&file, &[moved], &InMemory).await;
 
     let spent = moved.expect().get("state").and_then(|state| state.get("spent"));
     let account = spent.and_then(|spent| spent.get("acct:A/roadmap")).and_then(Json::as_array);

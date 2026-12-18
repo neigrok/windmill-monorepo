@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::process::Command;
 
 use sync_conformance::corpus::{CorpusFile, Document};
@@ -37,7 +36,7 @@ async fn differ<C: CorpusStore<KeptSection>>(stores: &C, seed: u64, count: usize
 
     let (thrown, admitted): (Vec<_>, Vec<_>) =
         vectors.iter().partition(|vector| vector.expect().get("thrown").is_some());
-    let differing = claim(&file, &admitted, &BTreeMap::new(), stores).await;
+    let differing = claim(&file, &admitted, stores).await;
 
     Differed {
         admitted: admitted.len(),

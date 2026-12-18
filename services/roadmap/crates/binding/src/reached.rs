@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use domain::branches::Branches;
 use domain::ids::TreeId;
-use domain::records::{Life, Tree};
+use domain::records::{Life, Parent, Tree};
 use domain::rules::roadmap_death::RoadmapDeath;
-use sync_core::id::{AccountId, RecordId, ScopeKey};
+use sync_core::id::{AccountId, RecordId, ScopeKey, TreeId as ScopeTree};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{Discovery, Locked};
 use sync_server::ports::store::{ScopeHead, ScopeState};
@@ -56,13 +56,15 @@ impl ReachedScopes {
         Ok(targets.collect())
     }
 
-    // A death's scopes: every overlay of his with an alive pointer to a lost roadmap, its tree and that step's branch.
+    // A death's scopes: every overlay of his whose alive pointer opens a lost roadmap from an alive step that owns no
+    // subtree, or from the one an undo uproots, with its tree and that step's branch.
     pub async fn find_opener_scopes<T, D: Discovery<T>>(
         &self,
         discovery: &mut D,
         owner: &AccountId,
         trees: &[Tree],
         dying: &[TreeId],
+        uprooted: Option<&Parent>,
     ) -> Result<BTreeSet<ScopeKey>, RuleError> {
         let branches = Branches::new(trees.iter().collect());
         let lost = RoadmapDeath::new(&branches, Vec::new()).lost(dying);
@@ -71,13 +73,27 @@ impl ReachedScopes {
         }
 
         let pointers = discovery.find_own_rows(self.codec.type_decl(RoadmapType::Pointer)).await?;
-        let held = HeldRows::new().with_addressed(pointers).stored(&self.codec)?;
+        let rows = HeldRows::new().with_addressed(pointers);
+        let pointed = rows.stored(&self.codec)?;
         let pointing =
-            RoadmapDeath::new(&branches, held.roadmaps().iter().collect()).pointing(&lost);
+            RoadmapDeath::new(&branches, pointed.roadmaps().iter().collect()).pointing(&lost);
 
-        let overlays = pointing.iter().map(|place| self.codec.overlay_scope(owner, place.tree()));
+        let places: Vec<(ScopeTree, RecordId)> = pointing
+            .iter()
+            .map(|place| {
+                let step = RecordId::named(place.step().as_str());
+                (self.codec.scope_tree(place.tree()), step)
+            })
+            .collect();
+        let node_type = self.codec.type_decl(RoadmapType::Node);
+        let steps = discovery.find_own_tree_rows(node_type, &places).await?;
+        let stepped = rows.with_addressed(steps).stored(&self.codec)?;
+        let openers = RoadmapDeath::new(&branches, stepped.roadmaps().iter().collect())
+            .openers(&lost, uprooted);
+
+        let overlays = openers.iter().map(|place| self.codec.overlay_scope(owner, place.tree()));
         let overlays: BTreeSet<ScopeKey> = overlays.collect();
-        let opened: BTreeSet<TreeId> = pointing
+        let opened: BTreeSet<TreeId> = openers
             .iter()
             .flat_map(|place| [place.tree()].into_iter().chain(branches.hanging_from(place)))
             .collect();

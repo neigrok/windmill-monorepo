@@ -53,7 +53,7 @@ impl UndoCreateRoadmap {
 
         let trees = self.reached.find_trees(discovery).await?;
         let dying = [created.tree()];
-        let scopes = self.reached.find_opener_scopes(discovery, owner, &trees, &dying);
+        let scopes = self.reached.find_opener_scopes(discovery, owner, &trees, &dying, None);
         Ok(Declared::new(scopes.await?))
     }
 

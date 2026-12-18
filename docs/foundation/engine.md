@@ -366,10 +366,11 @@ adapter never reads a `sync_*` table. `maxSerial` serves §6.1 step 11.
 
 Rules return `Effects {byScope: Map<ScopeKey, Delta[]>}` with an explicit origin key; the local
 `check` adapter wraps its deltas at that key. `discoverEffectScopes(ctx)` is a pure, default-empty
-hook over the raw intent and stable owner reads. It declares the complete consequence scope
-closure before commands or joined checks run. Command discovery includes the closure of checks
-triggered by its generated deltas. The engine invokes each touched rules object once on the complete
-joined changes; it neither reruns discovery nor computes a recursive fixed point.
+hook over the raw intent and stable owner reads: the caller's own scopes, which only his writes change, each
+under his account's lock (§6.1 step 3.2), which his admission holds from before its discovery to its commit. It
+declares the complete consequence scope closure before commands or joined checks run. Command discovery includes
+the closure of checks triggered by its generated deltas. The engine invokes each touched rules object once on the
+complete joined changes; it neither reruns discovery nor computes a recursive fixed point.
 The default local adapter derives its relevant scopes from changes to types bound to that rules
 object, including incoming no-op touches. A sole relevant scope rebinds the adapter's context and
 reader there while preserving the full changes, original intent and caller. More than one relevant
@@ -3992,8 +3993,9 @@ every alive step of the owner's roadmaps that stay alive, standing or not, whose
 overlay `opens` one of the roadmaps that die and whose `branch` is null: a step that owns a subtree stays, its
 pointer not being read. A step inside the dying branch dies with it. Discovery, for every roadmap the intent would
 kill (a delete, a server door's, `undoCreateRoadmap`, `undoCreateSubtree`) and the subtrees under it, reads the
-owner's overlays and declares those that hold such a step, with their trees, and the subtrees the steps own; an
-Undo of a creation reads them to skip while any stands, so only a delete and a server door's kill such steps.
+owner's overlays and the steps their pointers sit on, and declares those that hold such a step, with their trees,
+and the subtrees the steps own; an Undo of a creation reads them to skip while any stands, so only a delete and a
+server door's kill such steps.
 
 **Commands.** None names a stamp; each writes at the server stamp.
 

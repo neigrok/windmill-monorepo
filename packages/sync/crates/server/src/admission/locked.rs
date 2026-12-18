@@ -338,6 +338,39 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductS
         Ok(rows)
     }
 
+    async fn find_own_tree_rows(
+        &mut self,
+        type_decl: &TypeDecl,
+        records: &[(TreeId, RecordId)],
+    ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
+        if !matches!(type_decl.scope(), ScopeKind::Tree) {
+            let type_name = type_decl.name().into();
+            let fault = StoreFault::Fault(FaultCause::TreelessTypeDiscovered { type_name });
+            return Err(fault.into());
+        }
+        if records.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+
+        let addresses: Vec<RowAddress> = records
+            .iter()
+            .map(|(tree, id)| {
+                let key = RecordKey::new(type_decl.id(), id.clone());
+                RowAddress::new(ScopeKey::tree(tree), key)
+            })
+            .collect();
+        let found = self.transaction.rows().find(&addresses).await?;
+        let stored = found.owned_by(Reader::new(Some(self.working.caller())));
+
+        let mut rows = BTreeMap::new();
+        for row in &stored {
+            if let Some(found) = row.row()? {
+                rows.insert(row.address().clone(), found);
+            }
+        }
+        Ok(rows)
+    }
+
     async fn find_own_trees(&mut self, trees: &[TreeId]) -> Result<Vec<ScopeHead>, RuleError> {
         if trees.is_empty() {
             return Ok(Vec::new());
