@@ -16,7 +16,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, Origin, ReadScope, RevisionsKept, Rules, ServerDelta,
+    IntentView, Locked, Origin, OwnScope, ReadScope, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::runtimes::InlineRuntime;
 
@@ -52,24 +52,14 @@ struct Asking {
 }
 
 impl<T: Send> Commands<T> for Asking {
-    type Replay = CommandOutcome;
+    type Replay = ();
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        locked: &mut L,
-    ) -> Result<Option<CommandOutcome>, RuleError> {
-        if self.at != AskedAt::Replay {
-            return Ok(None);
-        }
-
-        let tree = locked.readable(&self.tree)?;
-        let read = read(&tree, locked).await?;
-        Ok(Some(CommandOutcome::new(
-            Effects::new(),
-            Vec::new(),
-            Some(read),
-        )))
+        _own: &mut O,
+    ) -> Result<Option<()>, RuleError> {
+        Ok((self.at == AskedAt::Replay).then_some(()))
     }
 
     async fn declare<D: Discovery<T>>(
@@ -102,10 +92,12 @@ impl<T: Send> Commands<T> for Asking {
     async fn replay<L: Locked<T>>(
         &self,
         _call: &CommandCall<'_>,
-        replay: CommandOutcome,
-        _locked: &mut L,
+        _replay: (),
+        locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        Ok(replay)
+        let tree = locked.readable(&self.tree)?;
+        let read = read(&tree, locked).await?;
+        Ok(CommandOutcome::new(Effects::new(), Vec::new(), Some(read)))
     }
 
     async fn run<L: Locked<T>>(
@@ -132,7 +124,7 @@ impl<T: Send> Commands<T> for Asking {
         }
 
         let tree = match self.at {
-            AskedAt::Replay => unreachable!("a replay holds its outcome"),
+            AskedAt::Replay => unreachable!("a replay is answered, never run"),
             AskedAt::DeclaresRun => unreachable!("what is declared is its whole answer"),
             AskedAt::Declare | AskedAt::DeclaredCheck => locked.own_scope(),
             AskedAt::Run | AskedAt::OverlaysRun => locked.readable(&self.tree)?,

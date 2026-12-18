@@ -20,7 +20,7 @@ use sync_server::ports::call::{
 };
 use sync_server::ports::product::{
     Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Discovery, Effects,
-    IdState, Locked, Projection,
+    IdState, Locked, OwnScope, Projection,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -162,10 +162,10 @@ struct SilentCommands;
 impl<T: Send> Commands<T> for SilentCommands {
     type Replay = Infallible;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _own: &mut O,
     ) -> Result<Option<Infallible>, RuleError> {
         Ok(None)
     }

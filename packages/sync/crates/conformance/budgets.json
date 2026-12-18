@@ -36,7 +36,7 @@
     {"file": "admit/lifecycle.json", "statements": 95},
     {"file": "admit/record-bound.json", "statements": 94},
     {"file": "admit/references.json", "statements": 180},
-    {"file": "admit/replays.json", "statements": 151},
+    {"file": "admit/replays.json", "statements": 197},
     {"file": "admit/requests.json", "statements": 394},
     {"file": "admit/restore.json", "statements": 629},
     {"file": "admit/scoped-receipts.json", "statements": 223},

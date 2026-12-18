@@ -17,7 +17,7 @@ use sync_server::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFa
 use sync_server::ports::inverse::Inverses;
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    Elsewhere, IntentView, Locked, Origin, Projection, RevisionsKept, Rules, ServerDelta,
+    Elsewhere, IntentView, Locked, Origin, OwnScope, Projection, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
@@ -88,10 +88,10 @@ impl<T: Send> Rules<T> for Discovering {
 impl<T: Send> Commands<T> for Discovering {
     type Replay = Infallible;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _own: &mut O,
     ) -> Result<Option<Infallible>, RuleError> {
         Ok(None)
     }

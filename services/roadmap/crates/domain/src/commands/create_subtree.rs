@@ -23,27 +23,6 @@ pub struct Planting {
     subtree: TreeId,
 }
 
-// The replay rule's answer: the subtree the step already owns, and the step's revival where it is dead.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Replayed {
-    owned: TreeId,
-    changes: Changes,
-}
-
-impl Replayed {
-    pub fn new(owned: TreeId, changes: Changes) -> Replayed {
-        Replayed { owned, changes }
-    }
-
-    pub fn owned(&self) -> TreeId {
-        self.owned
-    }
-
-    pub fn changes(&self) -> &Changes {
-        &self.changes
-    }
-}
-
 impl Planting {
     pub fn new(tree: TreeId, root: TreeId, step: StepId, subtree: TreeId) -> Planting {
         Planting {
@@ -74,25 +53,26 @@ impl Planting {
         Parent::new(self.tree, self.step.clone())
     }
 
-    // Step 1, the replay rule: an alive tree placed at the step, the least id when several, answers, the step revived
-    // where it is dead.
-    pub fn replay(&self, trees: &[Tree], step: Option<&Step>) -> Option<Replayed> {
+    // Step 1, the replay rule: the subtree the step owns, the least id of the alive trees placed at it.
+    pub fn owned(&self, trees: &[Tree]) -> Option<TreeId> {
         let place = self.place();
-        let owned = trees
+        trees
             .iter()
             .filter(|tree| tree.present() && tree.parent() == Some(&place))
             .map(Tree::id)
-            .min()?;
+            .min()
+    }
 
-        let mut changes = Changes::default();
+    // Step 1's answer, the subtree the step owns standing for the call: the step revived where it is dead.
+    pub fn replay(&self, step: Option<&Step>) -> Changes {
         if step.is_some_and(|step| !step.present()) {
-            changes.add(Change::StepRevived {
+            return Changes::new(vec![Change::StepRevived {
                 tree: self.tree,
                 step: self.step.clone(),
-            });
+            }]);
         }
 
-        Some(Replayed::new(owned, changes))
+        Changes::default()
     }
 
     // Steps 2 to 6 on the holder's meta, its step and the owner's pointer on the step.
@@ -231,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn the_least_alive_subtree_at_the_step_answers_and_a_dead_step_revives() {
+    fn the_least_alive_subtree_placed_at_the_step_is_the_one_it_owns() {
         let place = planting().place();
         let trees = [
             Tree::new(tree(5), Some(place.clone())),
@@ -240,13 +220,7 @@ mod tests {
             Tree::new(tree(4), None),
         ];
 
-        let replayed = planting().replay(&trees, Some(&step("Big task").with_present(false)));
-
-        let revived = Changes::new(vec![Change::StepRevived {
-            tree: tree(1),
-            step: StepId::new("Big task").unwrap(),
-        }]);
-        assert_eq!(replayed, Some(Replayed::new(tree(3), revived)));
+        assert_eq!(planting().owned(&trees), Some(tree(3)));
     }
 
     #[test]
@@ -254,7 +228,22 @@ mod tests {
         let place = planting().place();
         let trees = [Tree::new(tree(2), Some(place)).with_present(false)];
 
-        assert_eq!(planting().replay(&trees, Some(&step("Big task"))), None);
+        assert_eq!(planting().owned(&trees), None);
+    }
+
+    #[test]
+    fn a_replay_revives_its_step_where_it_is_dead_and_changes_nothing_else() {
+        let dead = planting().replay(Some(&step("Big task").with_present(false)));
+        let alive = planting().replay(Some(&step("Big task")));
+        let absent = planting().replay(None);
+
+        let revived = Changes::new(vec![Change::StepRevived {
+            tree: tree(1),
+            step: StepId::new("Big task").unwrap(),
+        }]);
+        assert_eq!(dead, revived);
+        assert_eq!(alive, Changes::default());
+        assert_eq!(absent, Changes::default());
     }
 
     #[test]

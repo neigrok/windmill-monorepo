@@ -1265,15 +1265,16 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    for that call.
 6. **Identity.** Apply §4.3 to each delta, and §4.4's const and time rule against the locked
    row.
-7. **Guards.** A command's replay is determined first, by its replay rule (Appendix A) from the
-   locked rows of the intent's own scope and its stored arguments; a replay skips the guards, and an
-   `inverse` has no replay rule (§6.4). Otherwise each guard (D-19) must
+7. **Guards.** A command's replay is determined first, by its replay rule (Appendix A), from the
+   intent's own scope alone: its locked rows, and its stored arguments where the product keeps its
+   receipts. No other scope is read here, so the rule decides and never refuses. A replay skips the
+   guards, and an `inverse` has no replay rule (§6.4). Otherwise each guard (D-19) must
    hold, else `stale` with detail `{t, id, field, current}`. A guard also holds when the stored
    register already carries the stamp this intent writes to it (a replay, for example after
-   re-identify). A replay is answered at step 8, as a first call runs: what its answer reads beyond the
-   intent's own scope, such as a step it revives, is a scope its call's discovery declares, read only under
-   that step's locks. So a replay is never refused for a guard its first call passed, and a target is
-   refused to it as to a first call, while a call that is no replay meets its guards first.
+   re-identify). A replay is answered at step 8 as a first call runs, reading what a run may: the scopes its
+   call's discovery declares, such as the tree of a step it revives, under that step's locks, and a tree the
+   intent names beside its head. So a replay is never refused for a guard its first call passed, a target
+   refuses it as it refuses a first call, and a call that is no replay meets its guards first.
 8. **Effect discovery and command.** Union the scopes declared by the incoming deltas' rules and command
    discovery, a replay's as a first call's, with those an `inverse`'s evidence names (§6.4). One read that waits for nothing finds the
    heads of their trees that 3.4 did not. The governing id of a target tree that does not exist is
@@ -1511,8 +1512,8 @@ MCP tools, REST writes and server-internal commands call
   both the command and its consequences. The handler runs once in its transaction, with all declared scope
   locks held; a scope it reads beside its head that moves under it makes the admission again (§6.1 step 8).
 - It resolves its own replays (Appendix A), comparing the raw arguments, or their digest, stored with
-  its receipt: it finds one in the intent's own scope before the guards are checked (§6.1 step 7), and
-  answers it under the locks of every scope its discovery declares (step 8).
+  its receipt: it finds one in the intent's own scope alone before the guards are checked (§6.1 step 7),
+  and answers it as a first call runs, under the locks of every scope its discovery declares (step 8).
 - A command not in the registry is refused `invalid`.
 - A command MAY replace a text head: its internal text write is `{text, replace: true,
   archiveNonempty: boolean, archive: metadata}`. This is a handler output, never an intent's wire

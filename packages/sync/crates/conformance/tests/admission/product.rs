@@ -27,8 +27,8 @@ use sync_server::errors::{
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed, Declared,
-    Discovery, Effects, Elsewhere, IntentView, Locked, Origin, Projection, RevisionsKept, Rules,
-    ServerDelta, WriteEntry, WriteStamp,
+    Discovery, Effects, Elsewhere, IntentView, Locked, Origin, OwnScope, Projection, RevisionsKept,
+    Rules, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Epoch;
@@ -509,10 +509,10 @@ struct CarriedEdit {
 impl<T: Send> Commands<T> for CarriedEdit {
     type Replay = Infallible;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _own: &mut O,
     ) -> Result<Option<Infallible>, RuleError> {
         Ok(None)
     }
@@ -913,10 +913,10 @@ struct RunOnce {
 impl<T: Send> Commands<T> for RunOnce {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        _locked: &mut L,
+        _own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         let ran = self.ran.lock().unwrap_or_else(PoisonError::into_inner);
         let replays = ran.as_ref() == Some(call.sent_args());
@@ -1032,10 +1032,10 @@ impl Retitling {
 impl<T: Send> Commands<T> for Retitling {
     type Replay = ();
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _own: &mut O,
     ) -> Result<Option<()>, RuleError> {
         Ok(Some(()))
     }

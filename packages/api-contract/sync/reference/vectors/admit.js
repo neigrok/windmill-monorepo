@@ -669,6 +669,23 @@ function replays() {
   const revived = admitted('a probe.sprout of a dead step creates its board and revives the step', { state: moved, intent: sprout('elm', 'b_00000003') });
   assert.deepEqual(revived.expect.state.rows[TREE].find((tag) => tag.id === 'elm').life[0], 'alive');
 
+  const felled = admit({ state: new ServerState(moved), registry, product, origin: A, intent: probe([{ t: 'board', id: BOARD, born: s(2000), life: ['dead', s(6000)] }]), serverNow: NOW }).state.toJSON();
+  assert.equal(felled.scopes[TREE].state, 'dead');
+  const replayedIntoDead = admitted('a guarded probe.sprout resent after its step\'s tree died answers its first call and revives nothing', {
+    state: felled, intent: first.input.intent,
+  });
+  assert.deepEqual(replayedIntoDead.expect.result.write, [{ t: 'board', id: 'b_00000002', born }]);
+  assert.deepEqual(replayedIntoDead.expect.state.rows[TREE], felled.rows[TREE]);
+  const sproutedIntoDead = admitted('a probe.sprout of a step in a dead tree creates its board and declares no tree', { state: felled, intent: sprout('ash', 'b_00000003') });
+  assert.equal(sproutedIntoDead.expect.result.s, 'ok');
+  assert.deepEqual(sproutedIntoDead.expect.state.rows[TREE], felled.rows[TREE]);
+  const planned = admitted('a planned command answers its plan when it is replayed, as when it is first called', {
+    state: moved, intent: first.input.intent,
+    effectPlan: { declared: [`tree:${BOARD}`], command: { [`tree:${BOARD}`]: [{ t: 'meta', id: 'meta', f: { title: ['Planned', null] } }] }, detail: { planned: true } },
+  });
+  assert.deepEqual(planned.expect.result.detail, { planned: true });
+  assert.equal(planned.expect.state.rows[TREE].find((meta) => meta.id === 'meta').f.title[0], 'Planned');
+
   const board = (id, seq) => row({ t: 'board', id, life: ['alive', s(2000)], born: s(2000), seq });
   const branched = serverState({
     clock: { ms: 3000, counter: 0 },
@@ -714,7 +731,7 @@ function replays() {
     return [replayed, called];
   });
 
-  return [first, replay, elsewhere, revived, ...precedence];
+  return [first, replay, elsewhere, revived, replayedIntoDead, sproutedIntoDead, planned, ...precedence];
 }
 
 // A's board b_00000001 (its tree: title, two tags, a link, a dead tag, then `ownRows`) and A's spent

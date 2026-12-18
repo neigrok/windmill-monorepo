@@ -8,6 +8,7 @@ use crate::errors::RuleError;
 use crate::ports::inverse::{InverseCall, Inverses, Undo};
 use crate::ports::product::{
     CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects, IntentView, Locked,
+    OwnScope,
 };
 use crate::ports::store::Epoch;
 use crate::refusal::{Refusal, RefusalCode};
@@ -41,17 +42,17 @@ impl<'w> IntentCall<'w> {
 
     // Step 7: the replay a call makes of one already answered, which skips the intent's guards. Only a command
     // of the product's has a replay rule.
-    pub async fn find_replay<T, C, L>(
+    pub async fn find_replay<T, C, O>(
         &self,
         commands: &C,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<C::Replay>, RuleError>
     where
         C: Commands<T>,
-        L: Locked<T>,
+        O: OwnScope<T>,
     {
         match self {
-            Self::Product(call) => commands.find_replay(call, locked).await,
+            Self::Product(call) => commands.find_replay(call, own).await,
             Self::Capture | Self::Restore(_) | Self::Inverse(_) => Ok(None),
         }
     }

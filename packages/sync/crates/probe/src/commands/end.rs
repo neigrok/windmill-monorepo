@@ -8,7 +8,7 @@ use sync_core::number::Number;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
-    ServerDelta, WriteEntry, WriteStamp,
+    OwnScope, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 
@@ -35,10 +35,10 @@ impl EndRun {
 impl<T: ProbeTables> Commands<T> for EndRun {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         Ok(None)
     }

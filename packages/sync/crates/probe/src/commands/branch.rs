@@ -10,7 +10,7 @@ use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
-    ServerDelta, WriteEntry, WriteStamp,
+    OwnScope, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -54,21 +54,21 @@ impl BranchBoard {
 impl<T: ProbeTables> Commands<T> for BranchBoard {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         let args = Arguments::new(call.args());
         let called = Branch::new(args.text("parent")?, args.text("title")?);
-        let scope = locked.own_scope();
+        let scope = own.own_scope();
 
-        let branched = locked.storage().find_branch(scope.key(), args.text("child")?).await?;
+        let branched = own.storage().find_branch(scope.key(), args.text("child")?).await?;
         if branched != Some(called) {
             return Ok(None);
         }
         let child = args.id("child")?;
-        let stored = locked.find_stored(&scope, self.board.id(), slice::from_ref(&child)).await?;
+        let stored = own.find_stored(&scope, self.board.id(), slice::from_ref(&child)).await?;
 
         let board = stored.iter().find_map(Stored::alive_row);
         let write = board.map(|board| WriteEntry::resolved(board, &child));

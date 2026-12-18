@@ -1,4 +1,4 @@
-A product reaches its own tables through `Locked::storage()` and the `storage` each `Projection` method is handed: the
+A product reaches its own tables through `OwnScope::storage()` and the `storage` each `Projection` method is handed: the
 store's `ProductStorage`, a type apart from its write transaction, which reaches no engine repository. Each product
 below reads the rows of another's overlay through it, so none compiles.
 

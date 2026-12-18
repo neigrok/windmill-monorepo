@@ -2,7 +2,7 @@ use sync_core::declarations::registry::Registry;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked,
+    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked, OwnScope,
     ProductCommand,
 };
 
@@ -112,19 +112,19 @@ impl<T: ProbeTables> Commands<T> for ProbeCommands {
     // A replay's answer as the intent's own scope gives it, which `probe.sprout` completes in its step's tree.
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         match self.command(call) {
-            ProbeCommand::Start => self.start.find_replay(call, locked).await,
-            ProbeCommand::End => self.end.find_replay(call, locked).await,
-            ProbeCommand::Tick => self.tick.find_replay(call, locked).await,
-            ProbeCommand::Copy => self.copy.find_replay(call, locked).await,
-            ProbeCommand::Branch => self.branch.find_replay(call, locked).await,
-            ProbeCommand::Sprout => self.sprout.find_replay(call, locked).await,
-            ProbeCommand::Adopt => self.adopt.find_replay(call, locked).await,
+            ProbeCommand::Start => self.start.find_replay(call, own).await,
+            ProbeCommand::End => self.end.find_replay(call, own).await,
+            ProbeCommand::Tick => self.tick.find_replay(call, own).await,
+            ProbeCommand::Copy => self.copy.find_replay(call, own).await,
+            ProbeCommand::Branch => self.branch.find_replay(call, own).await,
+            ProbeCommand::Sprout => self.sprout.find_replay(call, own).await,
+            ProbeCommand::Adopt => self.adopt.find_replay(call, own).await,
         }
     }
 

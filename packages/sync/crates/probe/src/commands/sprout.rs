@@ -11,7 +11,7 @@ use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, IdState,
-    Locked, ServerDelta, WriteEntry, WriteStamp,
+    Locked, OwnScope, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -85,20 +85,20 @@ impl SproutBoard {
 impl<T: ProbeTables> Commands<T> for SproutBoard {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         let args = Arguments::new(call.args());
         let step = Canonical::new(&Self::step(&args)?);
-        let scope = locked.own_scope();
+        let scope = own.own_scope();
 
-        let Some(owned) = locked.storage().find_by_value(scope.key(), "board", &step).await? else {
+        let Some(owned) = own.storage().find_by_value(scope.key(), "board", &step).await? else {
             return Ok(None);
         };
         let board_type = self.owner.type_decl().id();
-        let stored = locked.find_stored(&scope, board_type, slice::from_ref(&owned)).await?;
+        let stored = own.find_stored(&scope, board_type, slice::from_ref(&owned)).await?;
 
         let child = args.id("child")?;
         let board = stored.iter().find_map(Stored::alive_row);
@@ -128,12 +128,7 @@ impl<T: ProbeTables> Commands<T> for SproutBoard {
     ) -> Result<CommandOutcome, RuleError> {
         let args = Arguments::new(call.args());
         let effects = self.revive_step(&args, replay.effects().clone(), locked).await?;
-
-        Ok(CommandOutcome::new(
-            effects,
-            replay.write().to_vec(),
-            replay.detail().cloned(),
-        ))
+        Ok(replay.with_effects(effects))
     }
 
     async fn run<L: Locked<T>>(

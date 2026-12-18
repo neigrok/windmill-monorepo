@@ -13,7 +13,7 @@ use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Change, CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, Rules, ServerDelta, TextReplacement, WriteStamp,
+    IntentView, Locked, OwnScope, Rules, ServerDelta, TextReplacement, WriteStamp,
 };
 
 // An admit vector's `effectPlan` (reference/vectors/effect-plan.js): what a fixture's product adds to
@@ -173,12 +173,12 @@ impl PlannedCommands {
 impl<T: ProbeTables> Commands<T> for PlannedCommands {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
-        self.commands.find_replay(call, locked).await
+        self.commands.find_replay(call, own).await
     }
 
     async fn declare<D: Discovery<T>>(

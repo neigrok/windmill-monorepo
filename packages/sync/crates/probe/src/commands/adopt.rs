@@ -8,7 +8,7 @@ use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, IdState,
-    Locked, ServerDelta, WriteEntry, WriteStamp,
+    Locked, OwnScope, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -35,21 +35,21 @@ impl AdoptTag {
 impl<T: ProbeTables> Commands<T> for AdoptTag {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         let args = Arguments::new(call.args());
         let label = Canonical::new(&Json::String(args.text("label")?.into()));
-        let scope = locked.own_scope();
+        let scope = own.own_scope();
 
-        let labelled = locked.storage().find_by_value(scope.key(), "tag", &label).await?;
+        let labelled = own.storage().find_by_value(scope.key(), "tag", &label).await?;
         let Some(labelled) = labelled else {
             return Ok(None);
         };
         let tag_type = self.label.type_decl().id();
-        let stored = locked.find_stored(&scope, tag_type, slice::from_ref(&labelled)).await?;
+        let stored = own.find_stored(&scope, tag_type, slice::from_ref(&labelled)).await?;
 
         let called = args.id("tag")?;
         let tag = stored.iter().find_map(Stored::alive_row);

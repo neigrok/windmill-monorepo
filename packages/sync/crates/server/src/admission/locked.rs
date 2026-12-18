@@ -13,7 +13,7 @@ use crate::admission::moment::Moment;
 use crate::admission::rows::KnownRows;
 use crate::admission::working::Working;
 use crate::errors::{FaultCause, RuleError, StoreFault};
-use crate::ports::product::{Discovery, Elsewhere, IdState, Locked, ReadScope};
+use crate::ports::product::{Discovery, Elsewhere, IdState, Locked, OwnScope, ReadScope};
 use crate::ports::store::{
     RowAddress, RowRepository, ScopeHead, ScopeRepository, Stored, StoredRow, WriteTransaction,
 };
@@ -50,7 +50,7 @@ impl<'a, W: WriteTransaction, E: Elsewhere<W::ProductStorage>> LockedView<'a, W,
     }
 }
 
-impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStorage>
+impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductStorage>
     for LockedView<'_, W, E>
 {
     fn storage(&mut self) -> &mut W::ProductStorage {
@@ -59,38 +59,6 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
 
     fn own_scope(&self) -> ReadScope<Self> {
         ReadScope::new(self.working.intent().scope().clone())
-    }
-
-    fn declares(&self, scope: &ScopeKey) -> bool {
-        scope == self.working.intent().scope() || self.targets.declares(scope)
-    }
-
-    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault> {
-        if self.declares(scope) {
-            return Ok(ReadScope::new(scope.clone()));
-        }
-
-        let scope = Box::new(scope.clone());
-        Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
-    }
-
-    // Step 3 or 8 judged each tree the intent names; one found absent stands while the closing read finds it absent.
-    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
-        let intent = self.working.intent();
-        let named = intent.tree() == Some(tree)
-            || intent.argument_trees().contains(tree)
-            || self.targets.names(tree);
-        if !named {
-            let scope = Box::new(ScopeKey::tree(tree));
-            return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }).into());
-        }
-
-        let scopes = self.working.scopes();
-        let Some(readable) = scopes.readable(tree) else {
-            self.moment.stand_absent(&ScopeKey::tree(tree), scopes);
-            return Err(Refusal::new(RefusalCode::NotFound).into());
-        };
-        Ok(ReadScope::new(readable.tree().clone()))
     }
 
     fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead> {
@@ -161,57 +129,6 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
             }
         }
         Ok(stored)
-    }
-
-    async fn find_id_states(
-        &mut self,
-        scope: &ReadScope<Self>,
-        type_decl: &TypeDecl,
-        ids: &[RecordId],
-    ) -> Result<BTreeMap<RecordId, IdState>, RuleError> {
-        let mut states = BTreeMap::new();
-        for stored in self.find_stored(scope, type_decl.id(), ids).await? {
-            states.insert(stored.id().clone(), IdState::new(&stored));
-        }
-
-        let fresh: BTreeSet<&RecordId> = ids.iter().filter(|id| !states.contains_key(id)).collect();
-        let fresh: Vec<RecordKey> =
-            fresh.into_iter().map(|id| RecordKey::new(type_decl.id(), id.clone())).collect();
-        if fresh.is_empty() {
-            return Ok(states);
-        }
-
-        let (holders, held_elsewhere) = match type_decl.identity().space() {
-            IdSpace::Global => {
-                self.transaction.rows().lock_ids(&fresh).await?;
-                let holders = self.transaction.rows().find_holders(&fresh).await?;
-                let elsewhere = self.elsewhere;
-                (holders, elsewhere.held(&fresh, self).await?)
-            }
-            IdSpace::Scope => (Vec::new(), Vec::new()),
-        };
-        let governed: Vec<ScopeKey> = if type_decl.governs() {
-            fresh.iter().filter_map(RecordKey::governed_tree).collect()
-        } else {
-            Vec::new()
-        };
-        let trees = if governed.is_empty() {
-            Vec::new()
-        } else {
-            self.transaction.scopes().find(&governed).await?
-        };
-
-        for key in fresh {
-            let in_another_scope =
-                holders.iter().any(|holder| *holder.key() == key && holder.scope() != scope.key());
-            let tree = key.governed_tree();
-            let governed = trees.iter().find(|head| Some(head.key()) == tree.as_ref());
-            let held_elsewhere = in_another_scope || held_elsewhere.contains(&key);
-            let address = RowAddress::new(scope.key().clone(), key);
-            let state = IdState::fresh(&address, held_elsewhere, governed);
-            states.insert(address.key().id().clone(), state);
-        }
-        Ok(states)
     }
 
     async fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> Result<Vec<Row>, RuleError> {
@@ -291,6 +208,93 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
             rows.extend(row.row()?);
         }
         Ok(rows)
+    }
+}
+
+impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStorage>
+    for LockedView<'_, W, E>
+{
+    fn declares(&self, scope: &ScopeKey) -> bool {
+        scope == self.working.intent().scope() || self.targets.declares(scope)
+    }
+
+    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault> {
+        if self.declares(scope) {
+            return Ok(ReadScope::new(scope.clone()));
+        }
+
+        let scope = Box::new(scope.clone());
+        Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
+    }
+
+    // Step 3 or 8 judged each tree the intent names; one found absent stands while the closing read finds it absent.
+    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
+        let intent = self.working.intent();
+        let named = intent.tree() == Some(tree)
+            || intent.argument_trees().contains(tree)
+            || self.targets.names(tree);
+        if !named {
+            let scope = Box::new(ScopeKey::tree(tree));
+            return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }).into());
+        }
+
+        let scopes = self.working.scopes();
+        let Some(readable) = scopes.readable(tree) else {
+            self.moment.stand_absent(&ScopeKey::tree(tree), scopes);
+            return Err(Refusal::new(RefusalCode::NotFound).into());
+        };
+        Ok(ReadScope::new(readable.tree().clone()))
+    }
+
+    async fn find_id_states(
+        &mut self,
+        scope: &ReadScope<Self>,
+        type_decl: &TypeDecl,
+        ids: &[RecordId],
+    ) -> Result<BTreeMap<RecordId, IdState>, RuleError> {
+        let mut states = BTreeMap::new();
+        for stored in self.find_stored(scope, type_decl.id(), ids).await? {
+            states.insert(stored.id().clone(), IdState::new(&stored));
+        }
+
+        let fresh: BTreeSet<&RecordId> = ids.iter().filter(|id| !states.contains_key(id)).collect();
+        let fresh: Vec<RecordKey> =
+            fresh.into_iter().map(|id| RecordKey::new(type_decl.id(), id.clone())).collect();
+        if fresh.is_empty() {
+            return Ok(states);
+        }
+
+        let (holders, held_elsewhere) = match type_decl.identity().space() {
+            IdSpace::Global => {
+                self.transaction.rows().lock_ids(&fresh).await?;
+                let holders = self.transaction.rows().find_holders(&fresh).await?;
+                let elsewhere = self.elsewhere;
+                (holders, elsewhere.held(&fresh, self).await?)
+            }
+            IdSpace::Scope => (Vec::new(), Vec::new()),
+        };
+        let governed: Vec<ScopeKey> = if type_decl.governs() {
+            fresh.iter().filter_map(RecordKey::governed_tree).collect()
+        } else {
+            Vec::new()
+        };
+        let trees = if governed.is_empty() {
+            Vec::new()
+        } else {
+            self.transaction.scopes().find(&governed).await?
+        };
+
+        for key in fresh {
+            let in_another_scope =
+                holders.iter().any(|holder| *holder.key() == key && holder.scope() != scope.key());
+            let tree = key.governed_tree();
+            let governed = trees.iter().find(|head| Some(head.key()) == tree.as_ref());
+            let held_elsewhere = in_another_scope || held_elsewhere.contains(&key);
+            let address = RowAddress::new(scope.key().clone(), key);
+            let state = IdState::fresh(&address, held_elsewhere, governed);
+            states.insert(address.key().id().clone(), state);
+        }
+        Ok(states)
     }
 }
 

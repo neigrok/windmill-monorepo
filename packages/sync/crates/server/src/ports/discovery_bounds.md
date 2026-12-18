@@ -1,5 +1,6 @@
-A `declare` is handed a `Discovery`; a check, a replay found or answered, a run and an undo are handed a `Locked`. Each
-of those five below asks for a `Discovery`, more than its trait gives, which an impl may not, so none compiles.
+A `declare` is handed a `Discovery`; a replay found at step 7 is handed an `OwnScope`; a check, a replay answered, a
+run and an undo are handed a `Locked`. Each of those five below asks for a `Discovery`, more than its trait gives,
+which an impl may not, so none compiles.
 
 A check:
 
@@ -46,7 +47,7 @@ use std::sync::Arc;
 use sync_core::declarations::types::TypeDecl;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
+    CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects, Locked, OwnScope,
 };
 
 struct Pointers {
@@ -105,7 +106,7 @@ use std::sync::Arc;
 use sync_core::declarations::types::TypeDecl;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
+    CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects, Locked, OwnScope,
 };
 
 struct Pointers {
@@ -115,13 +116,13 @@ struct Pointers {
 impl<T: Send> Commands<T> for Pointers {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
-        let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        let scope = own.own_scope();
+        own.find_rows(&scope, self.pointer.id()).await?;
         Ok(None)
     }
 
@@ -164,7 +165,7 @@ use std::sync::Arc;
 use sync_core::declarations::types::TypeDecl;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
+    CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects, Locked, OwnScope,
 };
 
 struct Pointers {
@@ -174,13 +175,13 @@ struct Pointers {
 impl<T: Send> Commands<T> for Pointers {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
-        let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        let scope = own.own_scope();
+        own.find_rows(&scope, self.pointer.id()).await?;
         Ok(None)
     }
 
@@ -267,7 +268,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects, IntentView,
-    Locked, Rules, ServerDelta,
+    Locked, OwnScope, Rules, ServerDelta,
 };
 
 struct Pointers {
@@ -299,13 +300,13 @@ impl<T: Send> Rules<T> for Pointers {
 impl<T: Send> Commands<T> for Pointers {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
-        let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        let scope = own.own_scope();
+        own.find_rows(&scope, self.pointer.id()).await?;
         Ok(None)
     }
 

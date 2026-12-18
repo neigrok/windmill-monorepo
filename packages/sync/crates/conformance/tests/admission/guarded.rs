@@ -19,7 +19,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, Origin, RevisionsKept, Rules, ServerDelta,
+    IntentView, Locked, Origin, OwnScope, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::ports::store::Stored;
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -158,10 +158,10 @@ impl<T> IntentBuilder<T> for Reading {
 impl<T: Send> Commands<T> for Reading {
     type Replay = Infallible;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _own: &mut O,
     ) -> Result<Option<Infallible>, RuleError> {
         Ok(None)
     }

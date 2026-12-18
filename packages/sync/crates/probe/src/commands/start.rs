@@ -9,7 +9,7 @@ use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
-    ServerDelta, WriteEntry, WriteStamp,
+    OwnScope, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 
@@ -37,20 +37,20 @@ impl StartRun {
 impl<T: ProbeTables> Commands<T> for StartRun {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         let called = Arguments::new(call.args()).text("id")?;
-        let scope = locked.own_scope();
+        let scope = own.own_scope();
 
-        let Some(resolved) = locked.storage().find_receipt(scope.key(), called).await? else {
+        let Some(resolved) = own.storage().find_receipt(scope.key(), called).await? else {
             return Ok(None);
         };
         let run_type = self.started_at.type_decl().id();
         let resolved = RecordId::named(&resolved);
-        let stored = locked.find_stored(&scope, run_type, slice::from_ref(&resolved)).await?;
+        let stored = own.find_stored(&scope, run_type, slice::from_ref(&resolved)).await?;
 
         let run = stored.iter().find_map(Stored::alive_row);
         let write = run.map(|run| WriteEntry::resolved(run, &RecordId::named(called)));

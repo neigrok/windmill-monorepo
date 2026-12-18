@@ -10,7 +10,7 @@ use sync_core::row::Row;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, IdState,
-    Locked, ServerDelta, WriteEntry, WriteStamp,
+    Locked, OwnScope, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -72,21 +72,21 @@ impl CopyBoard {
 impl<T: ProbeTables> Commands<T> for CopyBoard {
     type Replay = CommandOutcome;
 
-    async fn find_replay<L: Locked<T>>(
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         let args = Arguments::new(call.args());
         let src = args.text("src")?;
-        let scope = locked.own_scope();
+        let scope = own.own_scope();
 
-        let copied = locked.storage().find_copy(scope.key(), args.text("dst")?).await?;
+        let copied = own.storage().find_copy(scope.key(), args.text("dst")?).await?;
         if copied.as_deref() != Some(src) {
             return Ok(None);
         }
         let dst = args.id("dst")?;
-        let stored = locked.find_stored(&scope, self.board.id(), slice::from_ref(&dst)).await?;
+        let stored = own.find_stored(&scope, self.board.id(), slice::from_ref(&dst)).await?;
 
         let board = stored.iter().find_map(Stored::alive_row);
         let write = board.map(|board| WriteEntry::resolved(board, &dst));
