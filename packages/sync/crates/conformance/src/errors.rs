@@ -13,6 +13,7 @@ use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
 use sync_server::errors::{ActionFault, BindingError, StoreFault};
 
+use crate::latency::rounds::Role;
 use crate::names::{CorpusPath, EntryName};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -381,8 +382,10 @@ pub enum LatencyError {
         limit: Duration,
         budget: Duration,
     },
-    PastBase {
+    PastRival {
         scenario: &'static str,
+        rival: Role,
+        commit: String,
         median_ratio: f64,
         limit: f64,
         rounds: usize,
@@ -417,7 +420,7 @@ impl fmt::Display for LatencyError {
             }
             Self::Usage(arguments) => write!(
                 formatter,
-                "latencies takes `--base <a build of latencies>`, `--worker <scenario>` or nothing, not `{arguments}`"
+                "latencies takes `--reference`; `--base <commit> <latencies>` and `--anchor <commit> <latencies>`, either or both or neither; or `--worker <scenario>`; not `{arguments}`"
             ),
             Self::Unasked(line) => {
                 write!(formatter, "a worker is asked for a `round`, not `{line}`")
@@ -450,14 +453,17 @@ impl fmt::Display for LatencyError {
                 formatter,
                 "{scenario} takes {p99:.1?} at p99, past {limit:.1?} for its budget of {budget:.1?}"
             ),
-            Self::PastBase {
+            Self::PastRival {
                 scenario,
+                rival,
+                commit,
                 median_ratio,
                 limit,
                 rounds,
             } => write!(
                 formatter,
-                "{scenario} takes {median_ratio:.2} times its base's p99 in the median of {rounds} paired rounds, past {limit}"
+                "{scenario} takes {median_ratio:.2} times the {} {commit}'s p99 in the median of {rounds} paired rounds, past {limit}",
+                rival.name()
             ),
         }
     }

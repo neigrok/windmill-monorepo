@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -6,8 +7,8 @@ use tokio::io::{self, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, L
 use tokio::process::{Child, ChildStdout, Command};
 
 use crate::errors::LatencyError;
-use crate::latency::comparison::{Absence, Comparison};
 use crate::latency::contender::{Contender, Local};
+use crate::latency::rounds::{Absence, Entry, Rival, Role, Rounds};
 use crate::latency::scenario::Scenario;
 
 // A build of `latencies` running one scenario in a process of its own, a round each time it is asked.
@@ -18,12 +19,6 @@ pub struct Worker {
     answered: Lines<BufReader<ChildStdout>>,
 }
 
-// What a build answers when asked to run a scenario: a worker ready for its rounds, or why there is none.
-pub enum Started {
-    Ready(Box<Worker>),
-    Absent(Absence),
-}
-
 impl Worker {
     const READY: &str = "ready";
     const PROTOCOL: &str = "v1";
@@ -31,7 +26,7 @@ impl Worker {
     const ROUND: &str = "round";
 
     // Started once its scenario is seeded, in a process group of its own: a Ctrl-C reaches only its driver.
-    pub async fn start(binary: &Path, scenario: &'static str) -> Result<Started, LatencyError> {
+    pub async fn start(binary: &Path, scenario: &'static str) -> Result<Entry<Self>, LatencyError> {
         let mut child = Command::new(binary)
             .args(["--worker", scenario])
             .process_group(0)
@@ -47,24 +42,24 @@ impl Worker {
             unreachable!("a worker's stdout is piped");
         };
 
-        let mut worker = Box::new(Self {
+        let mut worker = Self {
             binary: binary.to_path_buf(),
             scenario,
             child,
             answered: BufReader::new(answered).lines(),
-        });
+        };
 
         let ready = format!("{} {} {scenario}", Self::READY, Self::PROTOCOL);
         let unknown = format!("{} {scenario}", Self::UNKNOWN);
         match worker.answered.next_line().await? {
-            Some(said) if said == ready => Ok(Started::Ready(worker)),
+            Some(said) if said == ready => Ok(Entry::Running(worker)),
             Some(said) if said == unknown => {
                 worker.close().await?;
-                Ok(Started::Absent(Absence::NoScenario))
+                Ok(Entry::Absent(Absence::NoScenario))
             }
             Some(said) if said.split(' ').next() == Some(Self::READY) => {
                 worker.close().await?;
-                Ok(Started::Absent(Absence::OtherProtocol { said }))
+                Ok(Entry::Absent(Absence::OtherProtocol { said }))
             }
             said => Err(worker.failure(said).await),
         }
@@ -133,45 +128,62 @@ impl Contender for Worker {
     }
 }
 
-// This build and, where one is named, the base it is compared against, each running its scenarios as workers.
+// This build and the builds named beside it, by their role, each running a scenario's rounds as a worker.
 pub struct Builds {
     head: PathBuf,
-    base: Option<PathBuf>,
+    rivals: BTreeMap<Role, Build>,
+}
+
+// A build of `latencies` named beside the head: the commit it was built from, and its binary.
+pub struct Build {
+    commit: String,
+    binary: PathBuf,
+}
+
+impl Build {
+    pub fn new(commit: String, binary: PathBuf) -> Self {
+        Self { commit, binary }
+    }
+
+    pub fn commit(&self) -> &str {
+        &self.commit
+    }
+
+    pub fn binary(&self) -> &Path {
+        &self.binary
+    }
 }
 
 impl Builds {
-    pub fn new(head: PathBuf, base: Option<PathBuf>) -> Self {
-        Self { head, base }
+    pub fn new(head: PathBuf, rivals: BTreeMap<Role, Build>) -> Self {
+        Self { head, rivals }
     }
 
-    pub fn base(&self) -> Option<&Path> {
-        self.base.as_deref()
+    pub fn rivals(&self) -> &BTreeMap<Role, Build> {
+        &self.rivals
     }
 
-    // One scenario's rounds on both builds, or on the head alone where there is no base to run it.
-    pub async fn compare<S: Scenario>(&self) -> Result<Comparison, LatencyError> {
-        let Started::Ready(mut head) = Worker::start(&self.head, S::KEY).await? else {
+    // One scenario's rounds on the head and on every build named beside it that runs the scenario.
+    pub async fn compare<S: Scenario>(&self) -> Result<Rounds, LatencyError> {
+        let Entry::Running(mut head) = Worker::start(&self.head, S::KEY).await? else {
             return Err(LatencyError::UnknownScenario(S::KEY));
         };
-        let base = match &self.base {
-            Some(base) => Worker::start(base, S::KEY).await?,
-            None => Started::Absent(Absence::Unnamed),
-        };
+        let mut rivals = BTreeMap::new();
+        for (role, build) in &self.rivals {
+            let entry = Worker::start(build.binary(), S::KEY).await?;
+            rivals.insert(*role, Rival::new(build.commit().to_string(), entry));
+        }
 
-        let comparison = match base {
-            Started::Ready(mut base) => {
-                let comparison =
-                    Comparison::new(S::NAME, S::BUDGET, head.as_mut(), base.as_mut()).await?;
-                base.close().await?;
-                comparison
+        let rounds = Rounds::new(S::NAME, S::BUDGET, &mut head, &mut rivals).await?;
+
+        for rival in rivals.into_values() {
+            if let Entry::Running(worker) = rival.into_entry() {
+                worker.close().await?;
             }
-            Started::Absent(absence) => {
-                Comparison::alone(S::NAME, S::BUDGET, head.as_mut(), absence).await?
-            }
-        };
+        }
         head.close().await?;
 
-        Ok(comparison)
+        Ok(rounds)
     }
 }
 

@@ -6,9 +6,10 @@ name: Sync CI
 # that fits its role in the corpus README. The PostgreSQL store's tests each create and drop a database
 # of their own beside the one SYNC_TEST_DATABASE_URL names. The differential run drives the JS reference
 # server (packages/api-contract/sync/reference/server/oracle.js) under Node, step by step beside the Rust
-# server, over a fixed list of seeds on both stores. The latency load test then holds each latency budget
-# of docs/foundation/sync-server.md §12.5 to twice the budget, and to 1.5 times the p99 of the tree this one
-# merges into in the median of paired rounds, built and run beside it on the same runner.
+# server, over a fixed list of seeds on both stores. The latency load test then compares each scenario of
+# docs/foundation/sync-server.md §12.5 with the tree this one merges into and with the anchor commit
+# crates/conformance/latency-anchor names, each built and run beside it on the same runner; runners differ too
+# much for an absolute time to hold here, so the budgets themselves are held on the reference machine.
 
 on:
   push:
@@ -49,7 +50,7 @@ defaults:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -96,7 +97,7 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
           if [ ! -f "$RUNNER_TEMP/base/packages/sync/crates/conformance/src/bin/latencies.rs" ]; then
-            echo "The base $(git rev-parse --short HEAD^1) has no latencies binary: only twice each budget is checked."
+            echo "The base $(git rev-parse --short HEAD^1) has no latencies binary: the head is not compared with it."
             exit 0
           fi
           # A target of its own: cargo names a workspace crate's build by its path in the workspace, not by the tree.
@@ -104,11 +105,33 @@ jobs:
             --manifest-path "$RUNNER_TEMP/base/packages/sync/Cargo.toml" --target-dir "$RUNNER_TEMP/base-target"
           cp "$RUNNER_TEMP/base-target/release/latencies" "$RUNNER_TEMP/latencies-base"
 
-      - name: Latency budgets
+      # The anchor is fetched by the full SHA the file's first line holds, and built apart as the base is.
+      - name: Latency anchor
+        run: |
+          if [ ! -f crates/conformance/latency-anchor ]; then
+            echo "No latency anchor is named yet: the head is not compared with one."
+            exit 0
+          fi
+          anchor=$(sed -n 1p crates/conformance/latency-anchor)
+          git fetch --depth 1 origin "$anchor"
+          git worktree add --detach "$RUNNER_TEMP/anchor" "$anchor"
+          if [ ! -f "$RUNNER_TEMP/anchor/packages/sync/crates/conformance/src/bin/latencies.rs" ]; then
+            echo "The anchor $anchor has no latencies binary: the head is not compared with it."
+            exit 0
+          fi
+          cargo build --release --locked -p sync_conformance --bin latencies \
+            --manifest-path "$RUNNER_TEMP/anchor/packages/sync/Cargo.toml" --target-dir "$RUNNER_TEMP/anchor-target"
+          cp "$RUNNER_TEMP/anchor-target/release/latencies" "$RUNNER_TEMP/latencies-anchor"
+
+      # Same-runner only: past 1.5 times the base fails one step's cost, past 1.5 times the anchor many steps' drift.
+      - name: Latency comparisons
         run: |
           cargo build --release --locked -p sync_conformance --bin latencies
+          rivals=()
           if [ -x "$RUNNER_TEMP/latencies-base" ]; then
-            target/release/latencies --base "$RUNNER_TEMP/latencies-base"
-          else
-            target/release/latencies
+            rivals+=(--base "$(git rev-parse --short HEAD^1)" "$RUNNER_TEMP/latencies-base")
           fi
+          if [ -x "$RUNNER_TEMP/latencies-anchor" ]; then
+            rivals+=(--anchor "$(sed -n 1p crates/conformance/latency-anchor | cut -c 1-9)" "$RUNNER_TEMP/latencies-anchor")
+          fi
+          target/release/latencies "${rivals[@]}"

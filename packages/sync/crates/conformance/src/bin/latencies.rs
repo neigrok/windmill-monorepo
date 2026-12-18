@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::path::PathBuf;
@@ -5,12 +6,18 @@ use std::process::ExitCode;
 
 use sync_conformance::errors::LatencyError;
 use sync_conformance::latency::boot_page::BootPage;
-use sync_conformance::latency::comparison::{Absence, Base};
 use sync_conformance::latency::decision_stages::DecisionStages;
 use sync_conformance::latency::fan_out::FanOut;
 use sync_conformance::latency::postgres_push::PostgresPush;
+use sync_conformance::latency::rounds::{Absence, Outcome, Role};
 use sync_conformance::latency::scenario::Scenario;
-use sync_conformance::latency::worker::{Builds, decline, serve};
+use sync_conformance::latency::worker::{Build, Builds, decline, serve};
+
+// What a run holds each scenario to: twice its budget on the reference machine, or the builds beside it on one runner.
+enum Held {
+    Budgets,
+    Rivals,
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<ExitCode, Box<dyn Error>> {
@@ -19,19 +26,51 @@ async fn main() -> Result<ExitCode, Box<dyn Error>> {
 
     match arguments.as_slice() {
         ["--worker", scenario] => Ok(work(scenario).await),
-        ["--base", base] => {
-            let base = PathBuf::from(base);
-            let builds = Builds::new(env::current_exe()?, Some(base));
-            Ok(drive(&builds).await)
+        ["--reference"] => {
+            let builds = Builds::new(env::current_exe()?, BTreeMap::new());
+            Ok(drive(&builds, Held::Budgets).await)
         }
-        [] => {
-            let builds = Builds::new(env::current_exe()?, None);
-            Ok(drive(&builds).await)
-        }
-        unexpected => {
-            eprintln!("{}", LatencyError::Usage(unexpected.join(" ")));
-            Ok(ExitCode::FAILURE)
-        }
+        named => match rivals(named) {
+            Ok(rivals) => {
+                let builds = Builds::new(env::current_exe()?, rivals);
+                Ok(drive(&builds, Held::Rivals).await)
+            }
+            Err(usage) => {
+                eprintln!("{usage}");
+                Ok(ExitCode::FAILURE)
+            }
+        },
+    }
+}
+
+// The builds named beside the head: a base, an anchor, both in either order, or neither.
+fn rivals(named: &[&str]) -> Result<BTreeMap<Role, Build>, LatencyError> {
+    let build = |commit: &str, binary: &str| Build::new(commit.to_string(), PathBuf::from(binary));
+
+    match named {
+        [] => Ok(BTreeMap::new()),
+        ["--base", commit, binary] => Ok(BTreeMap::from([(Role::Base, build(commit, binary))])),
+        ["--anchor", commit, binary] => Ok(BTreeMap::from([(Role::Anchor, build(commit, binary))])),
+        [
+            "--base",
+            base_commit,
+            base,
+            "--anchor",
+            anchor_commit,
+            anchor,
+        ]
+        | [
+            "--anchor",
+            anchor_commit,
+            anchor,
+            "--base",
+            base_commit,
+            base,
+        ] => Ok(BTreeMap::from([
+            (Role::Base, build(base_commit, base)),
+            (Role::Anchor, build(anchor_commit, anchor)),
+        ])),
+        unexpected => Err(LatencyError::Usage(unexpected.join(" "))),
     }
 }
 
@@ -56,47 +95,69 @@ async fn work(scenario: &str) -> ExitCode {
     }
 }
 
-// The driver: each scenario compared on its builds' workers, what was measured printed, then every failure.
-async fn drive(builds: &Builds) -> ExitCode {
-    let mut comparisons = Vec::new();
-    let measured = async {
-        comparisons.push(builds.compare::<DecisionStages>().await?);
-        comparisons.push(builds.compare::<FanOut>().await?);
-        comparisons.push(builds.compare::<PostgresPush>().await?);
-        comparisons.push(builds.compare::<BootPage>().await?);
+// The driver: each scenario's rounds on its builds' workers, what was measured printed, then every failure.
+async fn drive(builds: &Builds, held: Held) -> ExitCode {
+    let mut measured = Vec::new();
+    let finished = async {
+        measured.push(builds.compare::<DecisionStages>().await?);
+        measured.push(builds.compare::<FanOut>().await?);
+        measured.push(builds.compare::<PostgresPush>().await?);
+        measured.push(builds.compare::<BootPage>().await?);
         Ok::<_, LatencyError>(())
     };
-    let measured = measured.await;
+    let finished = finished.await;
 
-    match builds.base() {
-        Some(base) => println!("against {}", base.display()),
-        None => println!("against no base: only twice each budget is checked"),
+    match held {
+        Held::Budgets => {
+            println!("the reference check: each scenario's least p99 within twice its budget")
+        }
+        Held::Rivals => {
+            for role in [Role::Base, Role::Anchor] {
+                match builds.rivals().get(&role) {
+                    Some(build) => println!(
+                        "against the {} {}: {}",
+                        role.name(),
+                        build.commit(),
+                        build.binary().display()
+                    ),
+                    None => println!("against no {}", role.name()),
+                }
+            }
+        }
     }
-    for comparison in &comparisons {
-        let base = match comparison.base() {
-            Base::Measured { p99, median_ratio } => {
-                format!("base {p99:>9.2?}  median ratio {median_ratio:.2}")
-            }
-            Base::Absent(Absence::Unnamed) => "base none".to_string(),
-            Base::Absent(Absence::NoScenario) => {
-                "base none: it has no such scenario, so only twice its budget is checked"
-                    .to_string()
-            }
-            Base::Absent(Absence::OtherProtocol { said }) => format!(
-                "base none: it speaks another worker protocol, saying {said:?}, so only twice its budget is checked"
-            ),
-        };
+    for rounds in &measured {
         println!(
-            "{:<66} p99 {:>9.2?}  {base}  in {} rounds",
-            comparison.scenario(),
-            comparison.head_p99(),
-            comparison.rounds()
+            "{:<66} p99 {:>9.2?}  in {} rounds",
+            rounds.scenario(),
+            rounds.head_p99(),
+            rounds.rounds()
         );
+        for comparison in rounds.comparisons() {
+            let against = format!("{} {}", comparison.role().name(), comparison.commit());
+            match comparison.outcome() {
+                Outcome::Measured { p99, median_ratio } => {
+                    println!("  {against:<64} p99 {p99:>9.2?}  median ratio {median_ratio:.2}")
+                }
+                Outcome::Absent(Absence::NoScenario) => {
+                    println!("  {against:<64} none: it has no such scenario")
+                }
+                Outcome::Absent(Absence::OtherProtocol { said }) => {
+                    println!(
+                        "  {against:<64} none: it speaks another worker protocol, saying {said:?}"
+                    )
+                }
+            }
+        }
     }
 
-    let mut failures: Vec<LatencyError> =
-        comparisons.iter().filter_map(|comparison| comparison.check().err()).collect();
-    failures.extend(measured.err());
+    let mut failures: Vec<LatencyError> = measured
+        .iter()
+        .filter_map(|rounds| match held {
+            Held::Budgets => rounds.check_budget().err(),
+            Held::Rivals => rounds.check_rivals().err(),
+        })
+        .collect();
+    failures.extend(finished.err());
     for failure in &failures {
         eprintln!("{failure}");
     }

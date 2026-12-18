@@ -600,15 +600,17 @@ links it yet: the C++ server in `backend/platform` serves every product.
   the scenario closes. A `Contender` answers one round's p99: `Local` runs a scenario in this process, a `Worker`
   asks a build of `latencies` running it in another, started in a process group of its own so a Ctrl-C reaches
   only the driver, and closing its scenario when its stdin closes. The worker protocol is a contract with the
-  base's build: a worker's first line is `ready <protocol> <scenario>`, or `unknown <scenario>` where its build
-  has no such scenario; a change to what the driver and its workers say changes `Worker::PROTOCOL`, and a base
-  that says another protocol is not compared against, with a line saying so. A `Comparison` runs nine rounds,
-  the head's and the base's back to back in each, alternating which goes first, and keeps the head's least p99,
-  the base's and the median of the rounds' ratios of the head's p99 to the base's; run `alone`, it keeps the
-  head's and the `Absence` that left it alone. `check` holds the least p99 to twice its budget and the median
-  ratio to 1.5. `Builds` runs each scenario as workers of this build and of the base, where the base runs the
-  scenario. The binary `latencies` is CI's load test, and `benches/latencies.rs` runs the same scenarios under
-  `criterion`.
+  builds of other commits: a worker's first line is `ready <protocol> <scenario>`, or `unknown <scenario>` where
+  its build has no such scenario; a change to what the driver and its workers say changes `Worker::PROTOCOL`,
+  and a build that says another protocol is not compared against, with a line saying so. A `Rival` is a build
+  named beside the head, the base or the anchor (`Role`), with its commit and its `Entry`: a contender running
+  the scenario, or the `Absence` that keeps it out. `Rounds` runs nine rounds, the head and every running rival
+  back to back in each, each first in turn, and keeps the head's least p99 and a `Comparison` with each rival:
+  its least p99 and the median of the rounds' ratios of the head's p99 to its own, or its absence.
+  `check_rivals` fails the first comparison past 1.5, and `check_budget`, the reference check, the head's least
+  p99 past twice its budget. `Builds` runs each scenario as workers of this build and of each `Build` named
+  beside it. The binary `latencies` is the load test of CI and of the reference machine, and
+  `benches/latencies.rs` runs the same scenarios under `criterion`.
 
 ## Crates
 
@@ -667,7 +669,8 @@ From `packages/sync`, as `.github/workflows/sync.yml` runs them:
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
-cargo run --release --locked -p sync_conformance --bin latencies
+cargo run --release --locked -p sync_conformance --bin latencies -- \
+  --base <commit> <its latencies> --anchor <commit> <its latencies>
 ```
 
 The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus, budgets, statement faults,
@@ -690,23 +693,41 @@ SYNC_WRITE_BUDGETS=1 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
 
 The differential run needs `node` on the path, the version `.github/workflows/sync.yml` sets up.
 
-The latency load test needs `SYNC_TEST_DATABASE_URL` as well; it prints each scenario's least p99, its base's and
-the median of their paired ratios, and fails naming the scenario, the limit it passed and what passed it. With no
-argument it holds each scenario to twice its budget alone; `--base` names a build of `latencies` from another
-commit, as CI builds the one its tree merges into, and holds the median ratio to that build's p99 to 1.5 as well:
+The latency load test needs `SYNC_TEST_DATABASE_URL` as well. It holds each scenario in one of two ways, and
+fails naming the scenario, the limit it passed, and what passed it:
+- **Against builds of other commits,** as CI runs it. `--base <commit> <latencies>` names the build of the tree
+  this one merges into, and `--anchor <commit> <latencies>` the build of the commit
+  `crates/conformance/latency-anchor` names; either, both or neither may be given. Each is run on the same machine
+  in the same rounds, and the median ratio to its p99 is held to 1.5. No absolute time is held: CI's runners
+  differ too much.
+- **Against the budgets,** with `--reference` on the reference machine, an Apple M-series Mac read quiet. The head
+  runs alone, and each scenario's least p99 is held to twice its budget in sync-server.md §12.5.
+
+CI builds the base and the anchor each in a target of its own, as here:
 
 ```sh
 git worktree add --detach /tmp/sync-base main
 cargo build --release --locked -p sync_conformance --bin latencies \
   --manifest-path /tmp/sync-base/packages/sync/Cargo.toml --target-dir /tmp/sync-base-target
 cp /tmp/sync-base-target/release/latencies /tmp/latencies-base
+anchor=$(sed -n 1p crates/conformance/latency-anchor)
+git worktree add --detach /tmp/sync-anchor "$anchor"
+cargo build --release --locked -p sync_conformance --bin latencies \
+  --manifest-path /tmp/sync-anchor/packages/sync/Cargo.toml --target-dir /tmp/sync-anchor-target
+cp /tmp/sync-anchor-target/release/latencies /tmp/latencies-anchor
 cargo build --release --locked -p sync_conformance --bin latencies
-SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
-  target/release/latencies --base /tmp/latencies-base
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' target/release/latencies \
+  --base "$(git rev-parse --short main)" /tmp/latencies-base --anchor "${anchor:0:9}" /tmp/latencies-anchor
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' target/release/latencies --reference
 ```
 
-A change meant to cost more than 1.5 times its base fails that check in its own pull request: say why in the
-pull request and move the scenario's budget in sync-server.md §12.5 by review. No flag skips it.
+`crates/conformance/latency-anchor` holds the anchor's full SHA on its first line, and what that commit is on its
+second. Until it exists, CI compares with the base alone and says so. Moving the anchor is a reviewed change to
+that file. Its pull request's body carries two runs: a `--reference` run of the new anchor within twice every
+budget, and CI's paired run of the new anchor against the old. The anchor moves forward after an improvement, or
+to accept a deliberate cost. A change meant to cost more than 1.5 times its base fails in its own pull request:
+say why there, land it by review, and move the anchor to its merge right after, with any budget in sync-server.md
+§12.5 that its reference run passes twice. No flag skips either check.
 
 To read one scenario closely under `criterion`, or compare it between trees:
 

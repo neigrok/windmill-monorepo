@@ -2095,47 +2095,59 @@ at; for a push, what it sends once and for each intent; and for each file the st
 The harness counts statements at the connection, through a relay between the store and the server. A
 statement is a query the store sends, simple or prepared: the first use's preparing and a connection's
 return to the pool are trips and not statements, so a count does not depend on what ran before it.
-Latency budgets are measured by a `criterion` suite and a load test in CI:
+Latency budgets are the design's targets, held on the reference machine, an Apple M-series Mac like the one they
+were read on:
 - decision stages on the memory store, per intent of 16 deltas: p99 ≤ 100 µs;
 - push of one intent on a local PostgreSQL: p99 ≤ 10 ms;
 - a 1 MiB boot page from a 10 000-row scope: p99 ≤ 20 ms;
 - one frame to 1 000 subscribers: ≤ 2 ms.
 
-CI fails at twice a budget, which catches a regression of shape rather than noise, and past 1.5 times the tree
-it merges into in the median of paired rounds. Statement counts are exact.
+Statement counts are exact. Latencies are held by three checks of one load test, `sync_conformance`'s
+`latencies`, each catching a regression of shape rather than noise:
+- **Against the base, in CI.** The tree this one merges into is built and run on the same runner. A scenario fails
+  past 1.5 times its p99 in the median of paired rounds: one step's cost.
+- **Against the anchor, in CI.** The commit `crates/conformance/latency-anchor` names is built and run on the same
+  runner in the same rounds, and a scenario fails past 1.5 times its p99 likewise. This bounds drift: steps each
+  within 1.5 times their base cannot add up past 1.5 times the anchor.
+- **The reference, on the reference machine.** `latencies --reference` runs the head alone, and a scenario fails past
+  twice its budget. CI holds no absolute time: one shared runner reads twice what another does for the same tree.
 
-The load test (`sync_conformance`'s `latencies`) times each budget's scenario in nine rounds of at least 300
-runs, after a warm-up of a tenth of a round, so a round's p99 is a quantile of real runs. A scenario fails
-past twice its budget on whatever machine runs it, read from the least of its rounds' p99s, since noise only
-adds time. CI also builds `latencies` from the tree this one merges into and runs both on the same runner:
-each round runs the head's scenario and the base's back to back, alternating which goes first, so the two see
-the same load, and gives one ratio, the head's p99 over the base's. A scenario fails when the median of its
-nine ratios passes 1.5: a doubled cost fails even where it stays within twice its budget, the runner's speed
-cancels out, and a base slowed in a few rounds does not hide a slower head. The count is odd, so the median is
-one round's ratio, and fixed, so every run is judged by one rule. The boot page's tree is vacuumed once
-seeded, as autovacuum leaves a store; otherwise an autovacuum reaches one build's database and not yet the
-other's, and the two read the tree by different plans. Where the base has no `latencies`, or not that
-scenario, or speaks another protocol to its workers, only twice its budget holds, and the test says so.
-Locally, `latencies --base` compares the tree with a build from any commit (packages/sync/ARCHITECTURE.md,
-Checks).
+The load test times each scenario in nine rounds of at least 300 runs, after a warm-up of a tenth of a round, so a
+round's p99 is a quantile of real runs, and a build's p99 is the least of its rounds', since noise only adds time.
+In each round the head and every build beside it run the scenario back to back, each first in turn, so all see the
+same load and none always opens a round warm; a round gives one ratio for each build beside the head, the head's
+p99 over that build's. A scenario fails when the median of its nine ratios to a build passes 1.5: a doubled cost
+fails, the runner's speed cancels out, and a build slowed in a few rounds does not hide a slower head. The count is
+odd, so the median is one round's ratio, and fixed, so every run is judged by one rule. The boot page's tree is
+vacuumed once seeded, as autovacuum leaves a store; otherwise an autovacuum reaches one build's database and not yet
+another's, and the two read the tree by different plans. Where a build has no `latencies`, or not that scenario, or
+speaks another protocol to its workers, the head is not compared with it, and the test says so. Locally,
+`latencies --base` and `--anchor` compare the tree with builds of any commits (packages/sync/ARCHITECTURE.md,
+Checks), and the same scenarios run under `criterion` to read one closely.
 
-A change meant to cost more, past 1.5 times its base, fails the paired check in its own pull request and only
-there: its author says why in the pull request and moves the scenario's budget here by review, and the next
-change is compared against it. No flag skips the check.
+The anchor file holds the anchor's full SHA on its first line, and on its second what that commit is. Moving the
+anchor is a reviewed change to that file, in a pull request whose body carries a `latencies --reference` run of the
+new anchor within twice every budget, and CI's paired run of the new anchor against the old. It moves forward after
+an improvement, to tighten the bound, or to accept a deliberate cost. A change meant to cost more, past 1.5 times
+its base, fails in its own pull request, where its author says why; it lands by review, and the anchor moves to its
+merge right after, with any budget its reference run passes twice, so the anchor check holds the next change to the
+new cost. No flag skips either check. The first anchor is the merge that brought the anchor check in, which cannot
+name itself: until the file exists, the anchor check is skipped with a line saying so, as a base without `latencies`
+is.
 
 The load test runs the scenarios in this order, each round of a scenario timing the runs below:
 
-| Scenario | Budget | Fails past | Runs a round |
+| Scenario | Budget | The reference fails past | Runs a round |
 |---|---|---|---|
 | decision stages on the memory store, intent of 16 deltas | 100 µs | 200 µs | 1 000 |
 | one frame to 1 000 followers | 2 ms | 4 ms | 1 000 |
 | push of one intent over PostgreSQL | 10 ms | 20 ms | 300 |
 | boot page of 1 MiB from 10 000 rows over PostgreSQL | 20 ms | 40 ms | 300 |
 
-A run's log holds what it measured: each scenario's least p99, its base's and the median of their ratios.
-Measured values move with every landing and every machine, so they are read there and in the pull request that
-moves them, never kept here. A machine busy with other work can pass twice a budget that CI's runner holds;
-such a local run is the machine's reading, and CI's is the check.
+A run's log holds what it measured: each scenario's least p99, each build's beside it and the median of their
+ratios. Measured values move with every landing and every machine, so they are read there and in the pull request
+that moves them, never kept here. The reference run is read on a quiet machine: one busy with other work can pass
+twice a budget the code holds.
 
 Two reads grow with a scope's rows: every boot page's `total` (engine.md §6.7 step 3) counts the boot's rows,
 and hello's `holdings` (engine.md §9.2) counts the headline type's visible rows. Measured on an Apple M3 Pro
