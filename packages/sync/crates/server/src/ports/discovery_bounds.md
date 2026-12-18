@@ -1,5 +1,5 @@
-A `declare` is handed a `Discovery`, and every other method of a product's ports a `Locked`. Each method below asks for
-more than its trait gives, which an impl may not, so none compiles.
+A `declare` is handed a `Discovery`; a check, a replay, a run and an undo are handed a `Locked`. Each of those four
+below asks for a `Discovery`, more than its trait gives, which an impl may not, so none compiles.
 
 A check:
 

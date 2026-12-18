@@ -467,17 +467,18 @@ pub trait Store: Send + Sync + 'static {
 }
 ```
 
-- **Every write is an account's, or maintenance.** `write(account)` opens the transaction of a push, a
+- **Every write is an account's, or maintenance.** `write(account, epoch)` opens the transaction of a push, a
   call, a `beforePull` command or a rename, as `account`; it answers `OpenError::Erased` once the account
   is erased, and nothing else of it is written (§9.4). `maintain()` opens one of no account's: a sweep, an
   erasure, an import, a test's seed. In PostgreSQL both BEGIN in one query, written in one place
-  (`postgres/src/store.rs`): read committed, `lock_timeout`, `statement_timeout`, the shared claim (§9.2),
-  then for a write the account's key whole, `pg_advisory_xact_lock(k)`, `k` the mark's first eight bytes
-  (§7.2), and last `select sync.refuse_erased(mark)`. `k` lives in PostgreSQL's one-key space, apart from the
-  two-key one of the claim and the migrations; the other one-key locks there, an id's and a request's, are
+  (`postgres/src/store.rs`): read committed, `lock_timeout`, `statement_timeout` and the store's share
+  (§9.2), then for a write, in this order, the epoch's proof `sync.refuse_other_epoch(epoch)` (§9.2), the
+  account's key whole `pg_advisory_xact_lock(k)`, `k` the mark's first eight bytes (§7.2), and the erased
+  check `select sync.refuse_erased(mark)`. `k` lives in PostgreSQL's one-key space, apart from the two-key
+  one of the claim and the migrations; the other one-key locks there, an id's and a request's, are
   `hashtextextended` of text that starts `id ` or `request `, so `k` meets one only by a coincidence of two
-  64-bit hashes, which would cost a wait and never an answer. The mark is read by a statement of its own: a read
-  committed statement takes its snapshot as it starts, so one that waited for the erasure's key within
+  64-bit hashes, which would cost a wait and never an answer. The mark is read by a statement of its own: a
+  read committed statement takes its snapshot as it starts, so one that waited for the erasure's key within
   the lock's statement would not see the mark the erasure committed meanwhile. A maintenance's statements,
   and each silence between two, may take `SWEEP_TIMEOUT`. sqlx counts a transaction as begun once its
   BEGIN is sent and queues a ROLLBACK when the query fails, so a refused write's connection goes back to the
@@ -947,9 +948,12 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    in the process: no scope has one of its own.
 2. **The account's lock.** The write's BEGIN takes its account's key whole, `pg_advisory_xact_lock(k)`, `k`
    the first eight bytes of the account's mark (§5), and holds it to the transaction's end: after only its
-   share of the store, before any lock of a row, a scope or an id. An erasure's first act takes the same key
-   the same way, first. So across processes an account's writes take turns as its admissions take turns at
-   its gate within one, and each waits for it before it holds any lock another write waits for.
+   share of the store and its epoch's proof (§9.2), before any lock of a row, a scope or an id. An erasure's
+   first act takes the same key the same way, first. So across processes an account's writes take turns as
+   its admissions take turns at its gate within one, and each waits for it before it holds any lock another
+   write waits for. An account's pushes and admissions therefore take turns in the database too, its
+   binds, prunes and renames among them: the cost of one account's devices pushing at once, paid for an
+   order that no second process can break.
 3. **The sender's row:** the replica's, or the request's advisory lock.
 4. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
    ascending, each once in its one mode, then the other scopes, ascending. `ScopePasses { trees, scopes }`

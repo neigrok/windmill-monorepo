@@ -191,7 +191,7 @@ pub trait Discovery<T>: Locked<T> {
     ) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
 
-// A `declare` alone is handed a `Discovery`: each other method that asks for one does not compile.
+// A `declare` alone is handed a `Discovery`: a check, a replay, a run or an undo that asks for one does not compile.
 #[cfg(doctest)]
 #[doc = include_str!("discovery_bounds.md")]
 pub struct DiscoveryBounds;
