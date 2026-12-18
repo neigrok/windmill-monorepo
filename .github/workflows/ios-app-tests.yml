@@ -155,10 +155,10 @@ jobs:
           compression-level: 1
           overwrite: true
 
+  # A lane runs only over a build that succeeded: a build the runner never picked up is cancelled, not failed.
   lane:
     name: ${{ matrix.lane }}
     needs: [plan, build]
-    if: ${{ !failure() && !cancelled() }}
     runs-on: xcode-27
     timeout-minutes: ${{ inputs.run == 'nightly' && 135 || 75 }}
     strategy:
