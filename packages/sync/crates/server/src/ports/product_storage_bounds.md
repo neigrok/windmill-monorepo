@@ -2,7 +2,8 @@ A product reaches its own tables through `Locked::storage()` and the `storage` e
 store's `ProductStorage`, a type apart from its write transaction, which reaches no engine repository. Each product
 below reads the rows of another's overlay through it, so none compiles.
 
-A check written for the memory store's product storage finds no repository there:
+A check written for the memory store's product storage finds no repository there, the transaction's trait in scope or
+not:
 
 ```compile_fail,E0599
 use sync_core::id::{ScopeKey, TypeId};
@@ -11,7 +12,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     Change, Declared, Discovery, Effects, IntentView, Locked, Rules, ServerDelta,
 };
-use sync_server::ports::store::RowRepository;
+use sync_server::ports::store::{RowRepository, WriteTransaction};
 
 #[derive(Clone)]
 struct Cards;
@@ -49,7 +50,7 @@ use sync_core::id::{AccountId, ScopeKey, TypeId};
 use sync_memory::store::MemoryProductStorage;
 use sync_server::errors::StoreFault;
 use sync_server::ports::product::{Committed, Projection};
-use sync_server::ports::store::RowRepository;
+use sync_server::ports::store::{RowRepository, WriteTransaction};
 
 #[derive(Clone)]
 struct Cards;

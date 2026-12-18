@@ -1108,8 +1108,8 @@ mod tests {
     use sync_server::ports::store::Store;
 
     use super::*;
+    use crate::measured::IndexReads;
     use crate::scopes::PgScopes;
-    use crate::test_database::measured::IndexReads;
     use crate::test_database::with_store;
 
     // A slice of the tools' walks among 6,000 scopes and 60,000 rows, its rows without statistics too, as an

@@ -93,8 +93,9 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
 | `sync_conformance` | the corpus runner, the differential driver against the JS reference, the statement-budget harness and the latency load test (test-only) | every crate above, `sqlx`, `tokio` |
 
-`check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`, and on a product
-crate's source that names a `sync.*` table or imports an engine module of `sync_postgres` (§5.3). A
+`check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. It also reads the
+product crates it lists, today `sync_probe` alone, and fails where one names a `sync.*` table, an advisory lock or
+an engine module of `sync_postgres` (§5.3); a service's own product crate is read by that service's script. A
 product service's domain crate depends on none of these: only its binding crate does
 ([roadmap-service.md §4](roadmap-service.md)).
 
@@ -433,15 +434,31 @@ nothing cascades between them. Purging a scope is an explicit store operation wi
 
 In PostgreSQL the product's storage is `PgProductStorage`: the admitting transaction, whose connection the
 product's SQL runs on, so its tables commit with the admission. It lends that connection and nothing else: no
-repository of the engine's, no commit and no rollback. Nor can a product build one on that connection: every engine
-repository's constructor, and `PgWrite`'s and `PgRead`'s, is `sync_postgres`'s own (`pub(crate)`), so the engine's
-tables are reached only through the store's ports, and a product's rows reach it through `Locked` alone (§6.4). No
-type reads the SQL sent on the connection, so the law is the product's: what a product runs through its storage
-names only its own schema, never `sync.*`. `check-dependencies.sh` holds it: it fails, naming the file and the line,
-where a product crate's source names a `sync.*` table or imports one of `sync_postgres`'s engine modules (its
-tables' and its claims'). The product's migrations run on the pool before the service serves, outside any storage,
-and are not read: they may read `sync.*` to refuse a store they cannot cut over, as the probe's `0002_findings.sql`
-refuses one that holds rows.
+repository of the engine's and no method that commits or rolls back. Nor can a product build a repository on that
+connection: every engine repository's constructor, and `PgWrite`'s and `PgRead`'s, is `sync_postgres`'s own
+(`pub(crate)`), as two `compile_fail` doctests beside `PgProductStorage` pin (`constructor_bounds.md`). So the
+engine's tables are reached only through the store's ports, and the engine's rows reach a product through `Locked`
+alone (§6.4).
+
+No type reads what a product sends on the connection it is lent, so the law is the product's. Its SQL there:
+- names only its own schema, never `sync.*`;
+- never ends or reshapes the admitting transaction: no `COMMIT`, `ROLLBACK` or `SET`, which only the engine's write
+  sends;
+- takes no advisory lock: the store's claims and an account's gate are advisory locks, and one taken at session
+  level outlives the write in the pool;
+- and the product never swaps out the connection itself (`std::mem::replace` compiles), which would keep the
+  admitting session and hand the engine's writes another.
+
+`check-dependencies.sh` reads, whole and as text, the product crates in its `PRODUCT_SOURCES`, today `sync_probe`'s
+source, and fails, naming the file and the line, where one names a `sync.*` table in any case, an advisory lock
+(`pg_advisory…`), or one of `sync_postgres`'s engine modules (its tables' and its claims'), by a path or by a `use`
+across lines and braces. It fails too where it could not read a source whole. A service's product crate lives
+outside `packages/sync`, as roadmap's does, and brings its own line: its service's script runs the same rules over
+it. A transaction's end, its settings and the lent connection itself are the law's alone, since a comment names
+`commit` as freely as SQL does; a schema spelled apart (`"sync".rows`, `format!`) or an aliased crate escapes the
+text check as well. The product's migrations run on the pool before the service serves, outside any storage, and are
+not read: they may read `sync.*` to refuse a store they cannot cut over, as the probe's `0002_findings.sql` refuses
+one that holds rows.
 
 ### §5.4 Migrations
 
@@ -775,10 +792,11 @@ pub trait Projection<T>: Send + Sync {
     `T` by the library's `WriteTransaction` compiles alone but binds into no engine, whose parts are bound by
     `S::ProductStorage`: four `compile_fail` doctests beside `Projection` pin both, a check's and a
     projection's, with a compiling twin (`product_storage_bounds.md`). Nor does a product build an engine
-    repository on the connection a PostgreSQL storage lends: their constructors are the store's own. What no
-    type can stop is a product's own SQL naming `sync.*` on that connection, which is the admitting transaction
-    because the product's writes must commit with it; the law forbids it and `check-dependencies.sh` holds it
-    (§5.3).
+    repository on the connection a PostgreSQL storage lends: their constructors are the store's own, as
+    `constructor_bounds.md` pins. What no type can stop is what a product's own SQL does on that connection, which
+    is the admitting transaction because the product's writes must commit with it: name `sync.*`, end the
+    transaction, take an advisory lock. The law forbids each (§5.3); `check-dependencies.sh` reads the product
+    crates it lists for the first and the last.
   - **A refusal tells nothing apart.** `readable` applies the engine's one access rule and answers
     `not-found` alike for a tree private to another, dead or absent, so a product neither repeats the rule
     nor learns which of the three it met.

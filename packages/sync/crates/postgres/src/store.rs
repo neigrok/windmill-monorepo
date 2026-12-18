@@ -274,7 +274,8 @@ impl WriteTransaction for PgWrite {
 }
 
 // A product's storage in a write: the admitting transaction, whose connection the product's SQL runs on, so its
-// tables commit with the admission. It lends no repository of the engine's, and only the engine's write ends it.
+// tables commit with the admission. It lends no repository of the engine's and no method that commits or rolls back:
+// the engine's write does both.
 pub struct PgProductStorage {
     transaction: Transaction<'static, Postgres>,
 }
@@ -296,6 +297,12 @@ impl PgProductStorage {
         self.transaction.rollback().await.map_err(store_fault)
     }
 }
+
+// The engine's repositories and its write are the store's own: a product builds none on the connection its storage
+// lends, nor the engine's write on a transaction of its own, which two `compile_fail` doctests pin.
+#[cfg(doctest)]
+#[doc = include_str!("constructor_bounds.md")]
+pub struct ConstructorBounds;
 
 // A read transaction over one snapshot: it reads through the repositories and lends none.
 pub struct PgRead {

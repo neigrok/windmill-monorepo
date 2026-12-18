@@ -9,25 +9,26 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection, PgPool};
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
+use sync_postgres::migrate::migrate;
+use sync_postgres::store::PgStore;
 
-use crate::migrate::migrate;
-use crate::store::PgStore;
-
-#[path = "../tests/support/measured.rs"]
-pub mod measured;
-
-// A migrated database beside SYNC_TEST_DATABASE_URL's for a test of what the crate keeps its own, the probe's
-// registry over it, dropped even if the test fails.
+// A migrated database beside SYNC_TEST_DATABASE_URL's for one test, dropped even if it fails.
 pub async fn with_store(test_name: &str, test: impl AsyncFnOnce(PgStore, PgPool)) {
+    with_registry_store(test_name, probe_registry(), test).await;
+}
+
+// As `with_store`, over a store that reads its rows by the registry given.
+pub async fn with_registry_store(
+    test_name: &str,
+    registry: Arc<Registry>,
+    test: impl AsyncFnOnce(PgStore, PgPool),
+) {
     let maintenance: PgConnectOptions = env::var("SYNC_TEST_DATABASE_URL")
         .expect("SYNC_TEST_DATABASE_URL names the database to create test databases beside")
         .parse()
         .unwrap();
     let name = format!("sync_pg_test_{test_name}_{}", process::id());
     let mut admin = PgConnection::connect_with(&maintenance).await.unwrap();
-
-    let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
-    let registry = Arc::new(Registry::load(&Json::parse(document).unwrap()).unwrap());
 
     let outcome = AssertUnwindSafe(async {
         admin.execute(AssertSqlSafe(format!("create database {name}"))).await.unwrap();
@@ -47,6 +48,12 @@ pub async fn with_store(test_name: &str, test: impl AsyncFnOnce(PgStore, PgPool)
     if let Err(panic) = outcome {
         resume_unwind(panic);
     }
+}
+
+pub fn probe_registry() -> Arc<Registry> {
+    let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+    let document = Json::parse(document).unwrap();
+    Arc::new(Registry::load(&document).unwrap())
 }
 
 // Waits until so many of the database's sessions wait on a lock: a racing statement has blocked.

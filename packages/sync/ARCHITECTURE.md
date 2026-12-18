@@ -397,8 +397,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   works on that connection too. Every repository's constructor, `PgWrite::new` and `PgRead::new` are `pub(crate)`,
   so no code outside the crate builds one on a connection it holds: it reaches the tables through the ports, a
   write's `meta()` and `erased_accounts()`, `PgStore::create()`, which draws a migrated store's epoch, or the
-  tools. `PgClaims` stays public: it holds the store's advisory claim, reads no table, and its tests drive it as
-  a tool would. `PgRead::connection()` lends a product its snapshot to read its own tables, and
+  tools, as two `compile_fail` doctests beside `PgProductStorage` pin (`constructor_bounds.md`). `PgClaims`
+  stays public: it holds the store's advisory claim and reads no table, and two users outside the crate take it as
+  a tool would, `tests/store/visibility.rs` and roadmap's `services/roadmap/tests/api/internal/health.rs`. `PgRead::connection()` lends a product its snapshot to read its own tables, and
   `PgWrite::connection()` the transaction to a tool, an import or a test. One module
   per table (`meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`)
   holds that table's repository and its columns type, which pushes values into one array per column
@@ -604,8 +605,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   revocation. `sync_postgres`'s `tests/support/measured.rs`
   counts a transaction's index entries for its own tests and these, and its tests count their round trips
   through the `Relay`. The checks that need an engine repository itself, which no code outside the crate can
-  build, run inside it over a database of `test_database` (`#[cfg(test)]`): the tools' slices in `rows`, and a
-  write that waited for a rotation in `store`.
+  build, run inside it: the tools' slices in `rows`, and a write that waited for a rotation in `store`. They share
+  its `tests/support/database.rs` (`with_store`, `wait_for_lock_waiters`) and `measured.rs` with the crate's
+  integration tests, path-included under `#[cfg(test)]`, where `extern crate self as sync_postgres` lets the
+  support name the crate as those tests do.
   `latency` holds sync-server.md §12.5's latency budgets, each a `Scenario`: one run of it timed alone, and
   what it made closed after. John Doe's `Phone` sends one intent of 16 deltas after another: `DecisionStages`
   admits them through the engine over the memory store, `PostgresPush` pushes them over PostgreSQL. `BootPage`
@@ -648,8 +651,11 @@ dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate
 `OUTSIDE_ALLOWED_EDGES` (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose
 binaries start a runtime, `tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on
 tokio for `sync_http`, `sqlx` and `tokio` for the test-only `sync_conformance`, whose relay stands between a
-store and its server). It reads each product crate's source in `PRODUCT_SOURCES` too, its migrations aside, and
-fails at the file and line that names a `sync.*` table or imports one of `sync_postgres`'s `ENGINE_MODULES`
+store and its server). It reads each product crate's source in `PRODUCT_SOURCES` too, today `crates/probe/src`
+alone and its migrations aside, whole, in one perl pass (`PRODUCT_RULES`), and fails at the file and line that
+names a `sync.*` table in any case, an advisory lock, or one of `sync_postgres`'s `ENGINE_MODULES` by a path or a
+`use`, across lines and nested braces, a glob included; and where a source cannot be read whole or holds no `.rs`
+file. A product crate outside the workspace, as roadmap's is, runs the same rules from its service's script
 (sync-server.md §5.3).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine

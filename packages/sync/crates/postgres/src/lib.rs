@@ -14,7 +14,17 @@ pub mod rows;
 pub mod scope_sums;
 pub mod scopes;
 pub mod store;
-#[cfg(test)]
-mod test_database;
 pub mod tools;
 pub mod visibility;
+
+// The crate's own database tests share tests/support with its integration tests, which name it `sync_postgres`.
+#[cfg(test)]
+extern crate self as sync_postgres;
+
+#[cfg(test)]
+#[path = "../tests/support/measured.rs"]
+mod measured;
+
+#[cfg(test)]
+#[path = "../tests/support/database.rs"]
+mod test_database;

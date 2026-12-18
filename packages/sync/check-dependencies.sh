@@ -58,12 +58,63 @@ CORE_ALLOWED_CRATES='ryu-js
 sha2
 base64'
 
-# Each product crate's source, one per line. A product keeps to its own tables through the storage its store lends
-# it (sync-server.md §5.3): its SQL names no `sync.*` table, and it imports none of the modules in which sync_postgres
+# Each product crate's source in this workspace, one per line; a product crate outside it runs these rules from its own
+# script. A product keeps to its own tables through the storage its store lends it (sync-server.md §5.3): its source
+# names no `sync.*` table, in any case, calls no advisory lock, and names none of the modules in which sync_postgres
 # keeps the engine's tables and claims. Its migrations, which run on the pool before a service serves, are not read.
 PRODUCT_SOURCES='crates/probe/src'
 
-ENGINE_MODULES='accounts|claims|erased_accounts|meta|replicas|requests|results|revisions|rows|scopes'
+ENGINE_MODULES='accounts claims erased_accounts meta replicas requests results revisions rows scopes'
+
+# Reads every .rs file under one product source, given with ENGINE_MODULES, whole, and prints a tab-separated
+# `file line kind what` for each thing it names that is the store's alone: a `table`, an advisory `lock`, or an engine
+# `module` of sync_postgres, whether a path names it or a `use` does, across lines and nested braces, a glob included.
+# It exits 2, saying why, when a directory or a file cannot be read or the source holds no .rs file.
+PRODUCT_RULES='
+use strict;
+use warnings;
+use File::Find;
+
+my ($source, $modules) = @ARGV;
+my %engine = map { $_ => 1 } split / /, $modules;
+
+my @files;
+my $unread = 0;
+find(sub {
+    if (-d $_ && !(-r $_ && -x $_)) { print STDERR "check-dependencies.sh: $File::Find::name cannot be read\n"; $unread = 1 }
+    push @files, $File::Find::name if -f $_ && /\.rs\z/;
+}, $source);
+exit 2 if $unread;
+if (!@files) { print STDERR "check-dependencies.sh: $source holds no .rs file\n"; exit 2 }
+
+for my $file (sort @files) {
+    open(my $in, "<", $file) or do { print STDERR "check-dependencies.sh: $file cannot be read: $!\n"; exit 2 };
+    my $text = do { local $/; <$in> };
+    my $line = sub { 1 + (substr($text, 0, $_[0]) =~ tr/\n//) };
+    my $found = sub { my ($at, $kind, $what) = @_; print join("\t", $file, $line->($at), $kind, $what), "\n" };
+
+    while ($text =~ /\bsync\.[a-z_]+/gi) { $found->($-[0], "table", $&) }
+    while ($text =~ /\bpg_advisory\w*/gi) { $found->($-[0], "lock", $&) }
+    while ($text =~ /\bsync_postgres\s*::\s*(\w+|\*)/g) {
+        $found->($-[1], "module", $1) if $engine{$1} || $1 eq "*";
+    }
+    while ($text =~ /\bsync_postgres\s*::\s*\{/g) {
+        my ($at, $depth, $start) = (pos($text), 1, undef);
+        while ($depth > 0 && $at < length $text) {
+            my $c = substr($text, $at, 1);
+            if ($depth == 1 && !defined $start && $c =~ /[\w*]/) { $start = $at }
+            $depth++ if $c eq "{";
+            $depth-- if $c eq "}";
+            if ($depth == 0 || ($depth == 1 && $c eq ",")) {
+                my ($name) = defined $start ? substr($text, $start) =~ /\A(\w+|\*)/ : ();
+                $found->($start, "module", $name) if defined $name && ($engine{$name} || $name eq "*");
+                $start = undef;
+            }
+            $at++;
+        }
+    }
+}
+'
 
 # Run from the workspace so rustup picks the pinned toolchain and cargo finds the manifest.
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -136,17 +187,22 @@ while IFS= read -r source; do
     continue
   fi
 
-  while IFS=: read -r file line table; do
-    [[ -n "$file" ]] || continue
-    echo "check-dependencies.sh: $file:$line names $table, but a product's SQL names only its own tables" >&2
+  status=0
+  found="$(perl -e "$PRODUCT_RULES" "$source" "$ENGINE_MODULES")" || status=$?
+  if (( status != 0 )); then
+    echo "check-dependencies.sh: $source is in PRODUCT_SOURCES but was not read whole (perl exit $status), so its rules are unchecked" >&2
     broken=1
-  done <<<"$(grep -rnoE '\bsync\.[a-z_]+' "$source" || true)"
+  fi
 
-  while IFS=: read -r file line path; do
+  while IFS=$'\t' read -r file line kind what; do
     [[ -n "$file" ]] || continue
-    echo "check-dependencies.sh: $file:$line imports sync_postgres::${path##*[^a-z_]}, but a product reaches no engine module of sync_postgres" >&2
+    case "$kind" in
+      table) echo "check-dependencies.sh: $file:$line names $what, but a product's SQL names only its own tables" >&2 ;;
+      lock) echo "check-dependencies.sh: $file:$line names $what, but a product's SQL takes no advisory lock" >&2 ;;
+      module) echo "check-dependencies.sh: $file:$line names sync_postgres::$what, but a product reaches no engine module of sync_postgres" >&2 ;;
+    esac
     broken=1
-  done <<<"$(grep -rnoE "sync_postgres::(\{[^}]*)?\b($ENGINE_MODULES)\b" "$source" || true)"
+  done <<<"$found"
 done <<<"$PRODUCT_SOURCES"
 
 if (( broken )); then

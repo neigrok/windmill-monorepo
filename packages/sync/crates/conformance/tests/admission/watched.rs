@@ -236,15 +236,22 @@ pub struct WatchedWrite<W> {
 impl<W> WatchedWrite<W> {
     pub fn new(transaction: W, watch: Arc<Watch>) -> Self {
         Self {
-            storage: WatchedProductStorage { transaction, watch },
+            storage: WatchedProductStorage::new(transaction, watch),
         }
     }
 }
 
 // A watched write's product storage: the watch sees each of the product's calls, then the write's own storage answers.
+// `WatchedWrite` reads its fields: a method lending the write would put engine repositories on a product storage.
 pub struct WatchedProductStorage<W> {
     transaction: W,
     watch: Arc<Watch>,
+}
+
+impl<W> WatchedProductStorage<W> {
+    pub fn new(transaction: W, watch: Arc<Watch>) -> Self {
+        Self { transaction, watch }
+    }
 }
 
 // One of a transaction's repositories, seen through the watch.
