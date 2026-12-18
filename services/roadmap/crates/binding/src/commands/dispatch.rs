@@ -4,7 +4,8 @@ use sync_core::declarations::registry::Registry;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Locked, ProductCommand, Replay,
+    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked,
+    ProductCommand, Replay,
 };
 
 use crate::codec::RecordCodec;
@@ -13,8 +14,8 @@ use crate::commands::recolour_kind::RecolourKind;
 use crate::commands::redo_create_subtree::RedoCreateSubtree;
 use crate::commands::undo_create_roadmap::UndoCreateRoadmap;
 use crate::commands::undo_create_subtree::UndoCreateSubtree;
-use crate::discovery::{Discovery, OwnerReads};
 use crate::errors::{BindError, WireRefusals};
+use crate::reached::ReachedScopes;
 
 // Roadmap's own commands; capture and restore are the engine's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,26 +61,22 @@ impl ProductCommand for RoadmapInverse {
     }
 }
 
-pub struct RoadmapCommands<O> {
+pub struct RoadmapCommands {
     table: CommandTable<RoadmapCommand>,
-    create_subtree: CreateSubtree<O>,
+    create_subtree: CreateSubtree,
     recolour_kind: RecolourKind,
 }
 
-impl<O> RoadmapCommands<O> {
+impl RoadmapCommands {
     pub fn new(
         registry: &Registry,
         codec: Arc<RecordCodec>,
-        discovery: Arc<Discovery<O>>,
+        reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Result<Self, BindError> {
         Ok(Self {
             table: CommandTable::new(registry)?,
-            create_subtree: CreateSubtree::new(
-                Arc::clone(&codec),
-                discovery,
-                Arc::clone(&refusals),
-            ),
+            create_subtree: CreateSubtree::new(Arc::clone(&codec), reached, Arc::clone(&refusals)),
             recolour_kind: RecolourKind::new(codec, refusals),
         })
     }
@@ -95,25 +92,25 @@ impl<O> RoadmapCommands<O> {
     }
 }
 
-impl<T: Send, O: OwnerReads<T>> Commands<T> for RoadmapCommands<O> {
+impl<T: Send> Commands<T> for RoadmapCommands {
+    // createSubtree answers its replay in `run`: the revival reads the holder's step, which step 7 may not read.
     async fn find_replay<L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        _locked: &mut L,
     ) -> Result<Option<Replay>, RuleError> {
         match self.command(call) {
-            RoadmapCommand::CreateSubtree => self.create_subtree.find_replay(call, locked).await,
-            RoadmapCommand::RecolourKind => Ok(None),
+            RoadmapCommand::CreateSubtree | RoadmapCommand::RecolourKind => Ok(None),
         }
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.command(call) {
-            RoadmapCommand::CreateSubtree => self.create_subtree.declare(call, locked).await,
+            RoadmapCommand::CreateSubtree => self.create_subtree.declare(call, discovery).await,
             RoadmapCommand::RecolourKind => Ok(Declared::default()),
         }
     }
@@ -130,33 +127,33 @@ impl<T: Send, O: OwnerReads<T>> Commands<T> for RoadmapCommands<O> {
     }
 }
 
-pub struct RoadmapInverses<O> {
+pub struct RoadmapInverses {
     table: CommandTable<RoadmapInverse>,
-    undo_create_roadmap: UndoCreateRoadmap<O>,
-    undo_create_subtree: UndoCreateSubtree<O>,
-    redo_create_subtree: RedoCreateSubtree<O>,
+    undo_create_roadmap: UndoCreateRoadmap,
+    undo_create_subtree: UndoCreateSubtree,
+    redo_create_subtree: RedoCreateSubtree,
 }
 
-impl<O> RoadmapInverses<O> {
+impl RoadmapInverses {
     pub fn new(
         registry: &Registry,
         codec: Arc<RecordCodec>,
-        discovery: Arc<Discovery<O>>,
+        reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Result<Self, BindError> {
         Ok(Self {
             table: CommandTable::new(registry)?,
             undo_create_roadmap: UndoCreateRoadmap::new(
                 Arc::clone(&codec),
-                Arc::clone(&discovery),
+                Arc::clone(&reached),
                 Arc::clone(&refusals),
             ),
             undo_create_subtree: UndoCreateSubtree::new(
                 Arc::clone(&codec),
-                Arc::clone(&discovery),
+                Arc::clone(&reached),
                 Arc::clone(&refusals),
             ),
-            redo_create_subtree: RedoCreateSubtree::new(codec, discovery, refusals),
+            redo_create_subtree: RedoCreateSubtree::new(codec, reached, refusals),
         })
     }
 
@@ -168,21 +165,21 @@ impl<O> RoadmapInverses<O> {
     }
 }
 
-impl<T: Send, O: OwnerReads<T>> Inverses<T> for RoadmapInverses<O> {
-    async fn declare<L: Locked<T>>(
+impl<T: Send> Inverses<T> for RoadmapInverses {
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.inverse(call) {
             RoadmapInverse::UndoCreateRoadmap => {
-                self.undo_create_roadmap.declare(call, locked).await
+                self.undo_create_roadmap.declare(call, discovery).await
             }
             RoadmapInverse::UndoCreateSubtree => {
-                self.undo_create_subtree.declare(call, locked).await
+                self.undo_create_subtree.declare(call, discovery).await
             }
             RoadmapInverse::RedoCreateSubtree => {
-                self.redo_create_subtree.declare(call, locked).await
+                self.redo_create_subtree.declare(call, discovery).await
             }
         }
     }

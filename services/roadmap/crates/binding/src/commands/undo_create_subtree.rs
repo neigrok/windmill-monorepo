@@ -1,39 +1,39 @@
 use std::slice;
 use std::sync::Arc;
 
-use domain::branches::Branches;
 use domain::commands::inverses::Undone;
 use domain::commands::undo_create_subtree::PlantedSubtree;
 use domain::ids::{StepId, TreeId, TreeSeq};
 use domain::records::Life;
+use domain::rules::roadmap_death::RoadmapDeath;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, SkipCode, Undo};
-use sync_server::ports::product::{Declared, Locked};
+use sync_server::ports::product::{Declared, Discovery, Locked};
 use sync_server::refusal::{Refusal, RefusalCode};
 
 use crate::codec::{RecordCodec, RoadmapType};
-use crate::discovery::{Discovery, OwnerReads};
 use crate::errors::WireRefusals;
 use crate::held::HeldRows;
+use crate::reached::ReachedScopes;
 
 // `roadmap.undoCreateSubtree`: loads what the domain's Undo reads, and writes what it answers.
-pub struct UndoCreateSubtree<O> {
+pub struct UndoCreateSubtree {
     codec: Arc<RecordCodec>,
-    discovery: Arc<Discovery<O>>,
+    reached: Arc<ReachedScopes>,
     refusals: Arc<WireRefusals>,
 }
 
-impl<O> UndoCreateSubtree<O> {
+impl UndoCreateSubtree {
     pub fn new(
         codec: Arc<RecordCodec>,
-        discovery: Arc<Discovery<O>>,
+        reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Self {
         Self {
             codec,
-            discovery,
+            reached,
             refusals,
         }
     }
@@ -50,28 +50,21 @@ impl<O> UndoCreateSubtree<O> {
         Ok(PlantedSubtree::new(tree, step, subtree))
     }
 
-    pub async fn declare<T, L: Locked<T>>(
+    // The holder and the subtree where they stand, and the overlays, trees and branches of the subtree's death.
+    pub async fn declare<T, D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        locked: &mut L,
-    ) -> Result<Declared, RuleError>
-    where
-        O: OwnerReads<T>,
-    {
+        discovery: &mut D,
+    ) -> Result<Declared, RuleError> {
         let planted = self.planted(call.args())?;
         let owner = call.intent().caller();
-        let trees = self.discovery.find_trees(locked.storage(), owner).await?;
 
         let planted_trees = [planted.tree(), planted.subtree()];
-        let standing = self.discovery.find_standing(locked.storage(), &planted_trees);
-        let mut scopes = standing.await?;
+        let mut scopes = self.reached.find_tree_targets(discovery, &planted_trees).await?;
 
-        let place = planted.place();
+        let trees = self.reached.find_trees(discovery).await?;
         let dying = [planted.subtree()];
-        let openers =
-            self.discovery.find_openers(locked.storage(), owner, &trees, &dying, Some(&place));
-        let openers = openers.await?;
-        scopes.extend(self.discovery.opener_scopes(owner, &trees, &openers));
+        scopes.extend(self.reached.find_opener_scopes(discovery, owner, &trees, &dying).await?);
         Ok(Declared::new(scopes))
     }
 
@@ -88,30 +81,21 @@ impl<O> UndoCreateSubtree<O> {
         &self,
         call: &InverseCall<'_>,
         locked: &mut L,
-    ) -> Result<Undo, RuleError>
-    where
-        O: OwnerReads<T>,
-    {
+    ) -> Result<Undo, RuleError> {
         let planted = self.planted(call.args())?;
         let owner = call.intent().caller();
 
         let own = locked.own_scope();
-        let subtree = RecordId::named(&planted.subtree().text());
         let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
-        let stored = locked.find_stored(&own, tree_type, slice::from_ref(&subtree)).await?;
-        let rows = HeldRows::new().with_found(own.key(), stored);
+        let rows = HeldRows::new().with_stored(own.key(), locked.find_rows(&own, tree_type).await?);
 
         let overlay = locked.declared(&self.codec.overlay_scope(owner, planted.subtree()))?;
         let written = locked.head(&overlay).map_or(0, |head| head.seq().get());
 
-        let trees = self.discovery.find_trees(locked.storage(), owner).await?;
-        let place = planted.place();
-        let dying = [planted.subtree()];
-        let openers =
-            self.discovery.find_openers(locked.storage(), owner, &trees, &dying, Some(&place));
-        let openers = openers.await?;
+        let branches = rows.stored(&self.codec)?.branches();
+        let lost = RoadmapDeath::new(&branches, Vec::new()).lost(&[planted.subtree()]);
+        let rows = self.reached.find_opener_rows(locked, owner, &branches, &lost, rows).await?;
 
-        let branches = Branches::new(trees.iter().collect());
         let rows = match branches.tree(planted.tree()).is_some_and(Life::present) {
             true => {
                 let holder = locked.declared(&self.codec.tree_scope(planted.tree()))?;
@@ -124,6 +108,9 @@ impl<O> UndoCreateSubtree<O> {
         };
 
         let held = rows.stored(&self.codec)?;
+        let place = planted.place();
+        let death = RoadmapDeath::new(&branches, held.roadmaps().iter().collect());
+        let openers = death.openers(&lost, Some(&place));
         let undone = planted
             .undo(
                 held.tree(planted.subtree()),
@@ -153,16 +140,15 @@ mod tests {
 
     use super::*;
     use crate::binding::RoadmapBinding;
-    use crate::discovery::StoredOwnerReads;
 
     #[test]
     fn the_undo_is_proven_by_evidence_that_the_step_s_branch_and_the_subtree_s_record_and_scope_are_unchanged()
      {
         let binding = RoadmapBinding::new().unwrap();
         let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
-        let discovery = Arc::new(Discovery::new(Arc::clone(&codec), StoredOwnerReads));
+        let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
-        let inverse = UndoCreateSubtree::new(Arc::clone(&codec), discovery, refusals);
+        let inverse = UndoCreateSubtree::new(Arc::clone(&codec), reached, refusals);
 
         let caller = AccountId::new("A").unwrap();
         let scope = codec.account_scope(&caller);

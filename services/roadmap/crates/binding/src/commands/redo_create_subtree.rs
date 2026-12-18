@@ -6,31 +6,37 @@ use domain::roadmap::Roadmap;
 use sync_core::json::Json;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, SkipCode, Undo};
-use sync_server::ports::product::{Declared, Locked};
+use sync_server::ports::product::{Declared, Discovery, Locked};
 use sync_server::refusal::{Refusal, RefusalCode};
 
 use crate::codec::RecordCodec;
 use crate::commands::create_subtree::CreateSubtree;
-use crate::discovery::{Discovery, OwnerReads};
 use crate::errors::WireRefusals;
 use crate::held::HeldRows;
+use crate::reached::ReachedScopes;
 
 // `roadmap.redoCreateSubtree`: loads the holder as `roadmap.createSubtree` does, and plants what the domain answers.
-pub struct RedoCreateSubtree<O> {
+pub struct RedoCreateSubtree {
     codec: Arc<RecordCodec>,
-    planter: CreateSubtree<O>,
+    reached: Arc<ReachedScopes>,
+    planter: CreateSubtree,
     refusals: Arc<WireRefusals>,
 }
 
-impl<O> RedoCreateSubtree<O> {
+impl RedoCreateSubtree {
     pub fn new(
         codec: Arc<RecordCodec>,
-        discovery: Arc<Discovery<O>>,
+        reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Self {
         Self {
-            planter: CreateSubtree::new(Arc::clone(&codec), discovery, Arc::clone(&refusals)),
+            planter: CreateSubtree::new(
+                Arc::clone(&codec),
+                Arc::clone(&reached),
+                Arc::clone(&refusals),
+            ),
             codec,
+            reached,
             refusals,
         }
     }
@@ -41,19 +47,18 @@ impl<O> RedoCreateSubtree<O> {
         Ok(Replanting::new(planting))
     }
 
-    pub async fn declare<T, L: Locked<T>>(
+    // The holder where it stands, the subtree, and the branch the step owns.
+    pub async fn declare<T, D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        locked: &mut L,
-    ) -> Result<Declared, RuleError>
-    where
-        O: OwnerReads<T>,
-    {
+        discovery: &mut D,
+    ) -> Result<Declared, RuleError> {
         let replanting = self.replanting(call.args())?;
-        let owner = call.intent().caller();
+        let planting = replanting.planting();
 
-        let reached = self.planter.reached(replanting.planting(), owner, locked.storage());
-        Ok(Declared::new(reached.await?))
+        let mut scopes = self.planter.find_reached(planting, discovery).await?;
+        scopes.extend(self.reached.find_tree_targets(discovery, &[planting.tree()]).await?);
+        Ok(Declared::new(scopes))
     }
 
     pub fn proves(&self, call: &InverseCall<'_>) -> bool {
@@ -73,8 +78,8 @@ impl<O> RedoCreateSubtree<O> {
         let replanting = self.replanting(call.args())?;
         let planting = replanting.planting();
 
-        let found = self.planter.find_holder(planting, HeldRows::new(), locked);
-        let (rows, proposed) = found.await?;
+        let rows = self.planter.find_holder(planting, HeldRows::new(), locked).await?;
+        let proposed = self.planter.find_proposed(planting, locked).await?;
         let held = rows.stored(&self.codec)?;
         let empty = Roadmap::empty(planting.tree());
         let holder = held.roadmap(planting.tree()).unwrap_or(&empty);
@@ -107,15 +112,14 @@ mod tests {
 
     use super::*;
     use crate::binding::RoadmapBinding;
-    use crate::discovery::StoredOwnerReads;
 
     #[test]
     fn the_redo_is_proven_by_evidence_that_the_step_s_branch_is_unchanged_since_the_undo() {
         let binding = RoadmapBinding::new().unwrap();
         let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
-        let discovery = Arc::new(Discovery::new(Arc::clone(&codec), StoredOwnerReads));
+        let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
-        let inverse = RedoCreateSubtree::new(Arc::clone(&codec), discovery, refusals);
+        let inverse = RedoCreateSubtree::new(Arc::clone(&codec), reached, refusals);
 
         let caller = AccountId::new("A").unwrap();
         let scope = codec.account_scope(&caller);

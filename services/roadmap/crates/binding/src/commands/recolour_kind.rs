@@ -39,7 +39,7 @@ impl RecolourKind {
         Ok(Recolouring::new(tree, kind, hue))
     }
 
-    // The steps read are the tree's alive ones: a dead wearer waits for a read of a type's rows, dead included.
+    // Every step of the tree wears a hue, so every one is read, dead ones included: a dead wearer is repainted too.
     pub async fn run<T, L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
@@ -52,10 +52,8 @@ impl RecolourKind {
         let kind_type = self.codec.type_decl(RoadmapType::Kind).id();
         let kinds = locked.find_stored(&own, kind_type, slice::from_ref(&kind)).await?;
         let node_type = self.codec.type_decl(RoadmapType::Node).id();
-        let alive = locked.find_alive_rows(&own).await?;
-        let steps = alive.into_iter().filter(|row| row.record().type_decl().id() == node_type);
-        let rows =
-            HeldRows::new().with_found(own.key(), kinds).with_stored(own.key(), steps.collect());
+        let steps = locked.find_rows(&own, node_type).await?;
+        let rows = HeldRows::new().with_found(own.key(), kinds).with_stored(own.key(), steps);
 
         let held = rows.stored(&self.codec)?;
         let tree = self.codec.held_tree(own.key());

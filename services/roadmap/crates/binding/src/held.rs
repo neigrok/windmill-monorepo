@@ -26,11 +26,18 @@ impl HeldRows {
         Self::default()
     }
 
-    pub fn with_stored(mut self, scope: &ScopeKey, rows: Vec<Row>) -> Self {
-        for row in rows {
+    pub fn with_stored(self, scope: &ScopeKey, rows: Vec<Row>) -> Self {
+        let addressed = rows.into_iter().map(|row| {
             let key = RecordKey::new(row.record().type_decl().id(), row.id().clone());
-            let address = RowAddress::new(scope.clone(), key);
-            self.stamps.keep(scope, &row);
+            (RowAddress::new(scope.clone(), key), row)
+        });
+        self.with_addressed(addressed.collect())
+    }
+
+    // Rows each read with its address, as discovery and a parent's children answer them.
+    pub fn with_addressed(mut self, rows: BTreeMap<RowAddress, Row>) -> Self {
+        for (address, row) in rows {
+            self.stamps.keep(address.scope(), &row);
             self.joined.entry(address.clone()).or_insert_with(|| row.clone());
             self.stored.entry(address).or_insert(row);
         }

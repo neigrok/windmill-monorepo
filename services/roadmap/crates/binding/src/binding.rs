@@ -11,21 +11,19 @@ use sync_server::ports::product::{
 
 use crate::codec::RecordCodec;
 use crate::commands::dispatch::{RoadmapCommands, RoadmapInverses};
-use crate::discovery::{Discovery, StoredOwnerReads};
 use crate::errors::{BindError, WireRefusals};
+use crate::reached::ReachedScopes;
 use crate::rules::RoadmapRules;
-
-pub type RoadmapEngineBinding = Binding<
-    RoadmapRules<StoredOwnerReads>,
-    RoadmapCommands<StoredOwnerReads>,
-    RoadmapInverses<StoredOwnerReads>,
-    RoadmapElsewhere,
-    RoadmapProjection,
->;
 
 // Roadmap bound to its rails registry: the rules, commands and inverses over one codec.
 pub struct RoadmapBinding {
-    binding: RoadmapEngineBinding,
+    binding: Binding<
+        RoadmapRules,
+        RoadmapCommands,
+        RoadmapInverses,
+        RoadmapElsewhere,
+        RoadmapProjection,
+    >,
 }
 
 impl RoadmapBinding {
@@ -40,24 +38,24 @@ impl RoadmapBinding {
         let registry = Arc::new(Registry::load(&document).map_err(BindError::Registry)?);
 
         let codec = Arc::new(RecordCodec::new(&registry)?);
-        let discovery = Arc::new(Discovery::new(Arc::clone(&codec), StoredOwnerReads));
+        let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let refusals = Arc::new(WireRefusals::new(&registry)?);
 
         let rules = RoadmapRules::new(
             Arc::clone(&codec),
-            Arc::clone(&discovery),
+            Arc::clone(&reached),
             Arc::clone(&refusals),
         );
         let commands = RoadmapCommands::new(
             &registry,
             Arc::clone(&codec),
-            Arc::clone(&discovery),
+            Arc::clone(&reached),
             Arc::clone(&refusals),
         )?;
         let inverses = RoadmapInverses::new(
             &registry,
             Arc::clone(&codec),
-            Arc::clone(&discovery),
+            Arc::clone(&reached),
             refusals,
         )?;
 
@@ -77,7 +75,10 @@ impl RoadmapBinding {
         self.binding.registry()
     }
 
-    pub fn into_binding(self) -> RoadmapEngineBinding {
+    pub fn into_binding(
+        self,
+    ) -> Binding<RoadmapRules, RoadmapCommands, RoadmapInverses, RoadmapElsewhere, RoadmapProjection>
+    {
         self.binding
     }
 }

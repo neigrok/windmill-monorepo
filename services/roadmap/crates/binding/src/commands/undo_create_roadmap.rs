@@ -1,38 +1,36 @@
-use std::slice;
 use std::sync::Arc;
 
-use domain::branches::Branches;
 use domain::commands::inverses::Undone;
 use domain::commands::undo_create_roadmap::CreatedRoadmap;
 use domain::ids::{TreeId, TreeSeq};
-use sync_core::id::RecordId;
+use domain::rules::roadmap_death::RoadmapDeath;
 use sync_core::json::Json;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, SkipCode, Undo};
-use sync_server::ports::product::{Declared, Locked};
+use sync_server::ports::product::{Declared, Discovery, Locked};
 use sync_server::refusal::{Refusal, RefusalCode};
 
 use crate::codec::{RecordCodec, RoadmapType};
-use crate::discovery::{Discovery, OwnerReads};
 use crate::errors::WireRefusals;
 use crate::held::HeldRows;
+use crate::reached::ReachedScopes;
 
 // `roadmap.undoCreateRoadmap`: loads what the domain's Undo reads, and writes what it answers.
-pub struct UndoCreateRoadmap<O> {
+pub struct UndoCreateRoadmap {
     codec: Arc<RecordCodec>,
-    discovery: Arc<Discovery<O>>,
+    reached: Arc<ReachedScopes>,
     refusals: Arc<WireRefusals>,
 }
 
-impl<O> UndoCreateRoadmap<O> {
+impl UndoCreateRoadmap {
     pub fn new(
         codec: Arc<RecordCodec>,
-        discovery: Arc<Discovery<O>>,
+        reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Self {
         Self {
             codec,
-            discovery,
+            reached,
             refusals,
         }
     }
@@ -44,24 +42,19 @@ impl<O> UndoCreateRoadmap<O> {
         Ok(CreatedRoadmap::new(tree))
     }
 
-    pub async fn declare<T, L: Locked<T>>(
+    // The roadmap's death: the overlays where his pointers open it or a subtree under it, their trees and branches.
+    pub async fn declare<T, D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        locked: &mut L,
-    ) -> Result<Declared, RuleError>
-    where
-        O: OwnerReads<T>,
-    {
+        discovery: &mut D,
+    ) -> Result<Declared, RuleError> {
         let created = self.created(call.args())?;
         let owner = call.intent().caller();
-        let trees = self.discovery.find_trees(locked.storage(), owner).await?;
 
+        let trees = self.reached.find_trees(discovery).await?;
         let dying = [created.tree()];
-        let openers = self.discovery.find_openers(locked.storage(), owner, &trees, &dying, None);
-        let openers = openers.await?;
-        Ok(Declared::new(
-            self.discovery.opener_scopes(owner, &trees, &openers),
-        ))
+        let scopes = self.reached.find_opener_scopes(discovery, owner, &trees, &dying);
+        Ok(Declared::new(scopes.await?))
     }
 
     pub fn proves(&self, call: &InverseCall<'_>) -> bool {
@@ -77,29 +70,24 @@ impl<O> UndoCreateRoadmap<O> {
         &self,
         call: &InverseCall<'_>,
         locked: &mut L,
-    ) -> Result<Undo, RuleError>
-    where
-        O: OwnerReads<T>,
-    {
+    ) -> Result<Undo, RuleError> {
         let created = self.created(call.args())?;
         let owner = call.intent().caller();
 
         let own = locked.own_scope();
-        let tree = RecordId::named(&created.tree().text());
         let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
-        let stored = locked.find_stored(&own, tree_type, slice::from_ref(&tree)).await?;
-        let rows = HeldRows::new().with_found(own.key(), stored);
+        let rows = HeldRows::new().with_stored(own.key(), locked.find_rows(&own, tree_type).await?);
 
         let overlay = locked.declared(&self.codec.overlay_scope(owner, created.tree()))?;
         let written = locked.head(&overlay).map_or(0, |head| head.seq().get());
 
-        let trees = self.discovery.find_trees(locked.storage(), owner).await?;
-        let dying = [created.tree()];
-        let openers = self.discovery.find_openers(locked.storage(), owner, &trees, &dying, None);
-        let openers = openers.await?;
+        let branches = rows.stored(&self.codec)?.branches();
+        let lost = RoadmapDeath::new(&branches, Vec::new()).lost(&[created.tree()]);
+        let rows = self.reached.find_opener_rows(locked, owner, &branches, &lost, rows).await?;
 
         let held = rows.stored(&self.codec)?;
-        let branches = Branches::new(trees.iter().collect());
+        let death = RoadmapDeath::new(&branches, held.roadmaps().iter().collect());
+        let openers = death.openers(&lost, None);
         let undone = created
             .undo(
                 &branches,
@@ -130,16 +118,15 @@ mod tests {
 
     use super::*;
     use crate::binding::RoadmapBinding;
-    use crate::discovery::StoredOwnerReads;
 
     #[test]
     fn the_undo_is_proven_by_evidence_that_its_roadmap_s_record_and_scope_are_unchanged_since_it_was_created()
      {
         let binding = RoadmapBinding::new().unwrap();
         let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
-        let discovery = Arc::new(Discovery::new(Arc::clone(&codec), StoredOwnerReads));
+        let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
-        let inverse = UndoCreateRoadmap::new(Arc::clone(&codec), discovery, refusals);
+        let inverse = UndoCreateRoadmap::new(Arc::clone(&codec), reached, refusals);
 
         let caller = AccountId::new("A").unwrap();
         let scope = codec.account_scope(&caller);

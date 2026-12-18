@@ -32,29 +32,50 @@ impl<'a> RoadmapDeath<'a> {
         dying.iter().flat_map(|&tree| [tree].into_iter().chain(self.branches.under(tree))).collect()
     }
 
-    pub fn openers(&self, ended: &BTreeSet<TreeId>, uprooted: Option<&Parent>) -> Vec<Parent> {
+    // The roadmaps that end with these where they stand: each alive one, and every alive subtree under it.
+    pub fn lost(&self, dying: &[TreeId]) -> BTreeSet<TreeId> {
+        let standing: Vec<TreeId> = dying
+            .iter()
+            .copied()
+            .filter(|&tree| self.branches.tree(tree).is_some_and(Tree::present))
+            .collect();
+
+        self.ended(&standing)
+    }
+
+    // The steps whose alive pointer, in a roadmap that stays, opens one that ends, whatever the steps hold.
+    pub fn pointing(&self, ended: &BTreeSet<TreeId>) -> BTreeSet<Parent> {
         self.roadmaps
             .values()
             .filter(|roadmap| !ended.contains(&roadmap.tree()))
             .filter(|roadmap| self.branches.tree(roadmap.tree()).is_some_and(Tree::present))
             .flat_map(|roadmap| {
                 roadmap
-                    .steps()
-                    .iter()
-                    .filter(|step| step.present())
-                    .filter(|step| {
-                        roadmap.pointer(step.id()).is_some_and(|pointer| {
-                            pointer.present() && ended.contains(&pointer.opens())
-                        })
-                    })
-                    .filter(|step| {
-                        let uprooted_here = uprooted.is_some_and(|place| {
-                            place.tree() == roadmap.tree() && place.step() == step.id()
-                        });
-                        step.branch().is_none() || uprooted_here
-                    })
-                    .map(|step| Parent::new(roadmap.tree(), step.id().clone()))
+                    .pointers()
+                    .into_iter()
+                    .filter(|pointer| pointer.present() && ended.contains(&pointer.opens()))
+                    .map(|pointer| Parent::new(roadmap.tree(), pointer.step().clone()))
             })
+            .collect()
+    }
+
+    // Of the steps `pointing` names, the alive ones that own no subtree, or whose subtree the undo uproots.
+    pub fn openers(&self, ended: &BTreeSet<TreeId>, uprooted: Option<&Parent>) -> Vec<Parent> {
+        let pointing = self.pointing(ended);
+
+        self.roadmaps
+            .values()
+            .flat_map(|roadmap| {
+                roadmap.steps().iter().filter(|step| step.present()).map(|step| {
+                    (
+                        Parent::new(roadmap.tree(), step.id().clone()),
+                        step.branch(),
+                    )
+                })
+            })
+            .filter(|(place, _)| pointing.contains(place))
+            .filter(|(place, branch)| branch.is_none() || uprooted == Some(place))
+            .map(|(place, _)| place)
             .collect()
     }
 
@@ -317,5 +338,57 @@ mod tests {
         assert_eq!(ended, BTreeSet::from([subtree]));
         assert_eq!(while_it_owns, []);
         assert_eq!(once_uprooted, [owning]);
+    }
+
+    #[test]
+    fn discovery_finds_every_alive_pointer_to_a_lost_roadmap_and_the_steps_read_later_keep_the_openers()
+     {
+        let plan = TreeId::new("t_0000000000000001").unwrap();
+        let goal = TreeId::new("t_0000000000000002").unwrap();
+        let goal_branch = TreeId::new("t_0000000000000003").unwrap();
+        let gone = TreeId::new("t_0000000000000004").unwrap();
+        let trees = [
+            Tree::new(plan, None),
+            Tree::new(goal, None),
+            Tree::new(
+                goal_branch,
+                Some(Parent::new(goal, StepId::new("Big task").unwrap())),
+            ),
+            Tree::new(gone, None).with_present(false),
+        ];
+        let branches = Branches::new(trees.iter().collect());
+
+        let opening = Parent::new(plan, StepId::new("Open goal").unwrap());
+        let deleted = Parent::new(plan, StepId::new("Deleted step").unwrap());
+        let owning = Parent::new(plan, StepId::new("Owning step").unwrap());
+        let unpointed = Parent::new(plan, StepId::new("Dropped pointer").unwrap());
+        let pointers = vec![
+            Pointer::new(opening.step().clone(), goal, RecordStamp::Unstamped),
+            Pointer::new(deleted.step().clone(), goal_branch, RecordStamp::Unstamped),
+            Pointer::new(owning.step().clone(), goal, RecordStamp::Unstamped),
+            Pointer::new(unpointed.step().clone(), goal, RecordStamp::Unstamped)
+                .with_present(false),
+        ];
+        let discovered =
+            [Roadmap::new(plan, None, vec![], vec![], vec![], vec![], pointers.clone()).unwrap()];
+
+        let steps = vec![
+            Step::new(opening.step().clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
+            Step::new(deleted.step().clone(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a1"))
+                .with_present(false),
+            Step::new(owning.step().clone(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a2"))
+                .with_branch(Some(Branch::new(goal_branch, RecordStamp::Unstamped))),
+        ];
+        let locked = [Roadmap::new(plan, None, steps, vec![], vec![], vec![], pointers).unwrap()];
+
+        let lost = RoadmapDeath::new(&branches, Vec::new()).lost(&[goal, gone]);
+        let pointing = RoadmapDeath::new(&branches, discovered.iter().collect()).pointing(&lost);
+        let openers = RoadmapDeath::new(&branches, locked.iter().collect()).openers(&lost, None);
+
+        assert_eq!(lost, BTreeSet::from([goal, goal_branch]));
+        assert_eq!(pointing, BTreeSet::from([opening.clone(), deleted, owning]));
+        assert_eq!(openers, [opening]);
     }
 }

@@ -14,30 +14,30 @@ use domain::rules::roadmap_death::RoadmapDeath;
 use sync_core::id::{RecordId, RecordKey, ScopePlace};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    Change, Declared, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
+    Change, Declared, Discovery, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
 };
 
 use crate::codec::{RecordCodec, RoadmapType};
-use crate::discovery::{Discovery, OwnerReads};
 use crate::errors::{CodecError, WireRefusals};
 use crate::held::HeldRows;
+use crate::reached::ReachedScopes;
 
 // Roadmap's rules: discovery names the scopes its consequences reach, and the check asks the domain for them.
-pub struct RoadmapRules<O> {
+pub struct RoadmapRules {
     codec: Arc<RecordCodec>,
-    discovery: Arc<Discovery<O>>,
+    reached: Arc<ReachedScopes>,
     refusals: Arc<WireRefusals>,
 }
 
-impl<O> RoadmapRules<O> {
+impl RoadmapRules {
     pub fn new(
         codec: Arc<RecordCodec>,
-        discovery: Arc<Discovery<O>>,
+        reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Self {
         Self {
             codec,
-            discovery,
+            reached,
             refusals,
         }
     }
@@ -190,7 +190,12 @@ impl<O> RoadmapRules<O> {
 
         let mut rows = rows;
         for &tree in reached {
-            let scope = locked.declared(&self.codec.tree_scope(tree))?;
+            let scope = self.codec.tree_scope(tree);
+            if !locked.declares(&scope) {
+                continue;
+            }
+
+            let scope = locked.declared(&scope)?;
             let metas = locked.find_stored(&scope, meta_type, slice::from_ref(&meta)).await?;
             rows = rows.with_found(scope.key(), metas);
 
@@ -207,11 +212,11 @@ impl<O> RoadmapRules<O> {
     }
 }
 
-impl<T: Send, O: OwnerReads<T>> Rules<T> for RoadmapRules<O> {
-    async fn declare<L: Locked<T>>(
+impl<T: Send> Rules<T> for RoadmapRules {
+    async fn declare<D: Discovery<T>>(
         &self,
         intent: &IntentView<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let owner = intent.caller();
         let account = self.codec.account_scope(owner);
@@ -224,12 +229,15 @@ impl<T: Send, O: OwnerReads<T>> Rules<T> for RoadmapRules<O> {
                     return Ok(Declared::default());
                 }
 
-                let trees = self.discovery.find_trees(locked.storage(), owner).await?;
+                let trees = self.reached.find_trees(discovery).await?;
                 let branches = Branches::new(trees.iter().collect());
                 let reached = Reach::read_trees(&branches, republished, &places);
-                let others = reached.into_iter().filter(|&reached| reached != tree);
-                let trees = others.map(|tree| self.codec.tree_scope(tree));
-                Ok(Declared::new(trees.chain([account]).collect()))
+                let others: Vec<TreeId> =
+                    reached.into_iter().filter(|&reached| reached != tree).collect();
+                let targets = self.reached.find_tree_targets(discovery, &others).await?;
+                Ok(Declared::new(
+                    targets.into_iter().chain([account]).collect(),
+                ))
             }
             ScopePlace::Product { .. } => {
                 let dying = self.account_writes(intent)?.dying_trees();
@@ -237,14 +245,9 @@ impl<T: Send, O: OwnerReads<T>> Rules<T> for RoadmapRules<O> {
                     return Ok(Declared::default());
                 }
 
-                let trees = self.discovery.find_trees(locked.storage(), owner).await?;
-                let openers = self
-                    .discovery
-                    .find_openers(locked.storage(), owner, &trees, &dying, None)
-                    .await?;
-                Ok(Declared::new(
-                    self.discovery.opener_scopes(owner, &trees, &openers),
-                ))
+                let trees = self.reached.find_trees(discovery).await?;
+                let scopes = self.reached.find_opener_scopes(discovery, owner, &trees, &dying);
+                Ok(Declared::new(scopes.await?))
             }
             ScopePlace::Overlay { .. } => Ok(Declared::default()),
         }
@@ -317,18 +320,15 @@ impl<T: Send, O: OwnerReads<T>> Rules<T> for RoadmapRules<O> {
                 }
                 let dying = RoadmapDeath::dying(&self.account_writes(intent)?, &joined_trees);
                 if !dying.is_empty() {
-                    let trees = self.discovery.find_trees(locked.storage(), owner).await?;
+                    let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+                    let trees = locked.find_rows(&own, tree_type).await?;
+                    let stored = HeldRows::new().with_stored(&account, trees);
+                    let branches = stored.stored(&self.codec)?.branches();
+                    let lost = RoadmapDeath::new(&branches, Vec::new()).lost(&dying);
+
                     let openers =
-                        self.discovery.find_openers(locked.storage(), owner, &trees, &dying, None);
-                    for opener in openers.await? {
-                        let overlay = self.codec.overlay_scope(owner, opener.tree());
-                        let tree = self.codec.tree_scope(opener.tree());
-                        for scope in [overlay, tree] {
-                            let declared = locked.declared(&scope)?;
-                            rows =
-                                rows.with_stored(&scope, locked.find_alive_rows(&declared).await?);
-                        }
-                    }
+                        self.reached.find_opener_rows(locked, owner, &branches, &lost, rows);
+                    rows = openers.await?;
                 }
                 Seat::Account
             }
@@ -371,10 +371,11 @@ impl<T: Send, O: OwnerReads<T>> Rules<T> for RoadmapRules<O> {
             republished = self.codec.writes_visibility(intent).then_some(tree);
         }
         if republished.is_some() || !places.is_empty() {
-            let tree_rows = self.discovery.find_tree_rows(locked.storage(), owner).await?;
-            let trees = self.discovery.find_trees(locked.storage(), owner).await?;
-            let branches = Branches::new(trees.iter().collect());
-            rows = rows.with_stored(&account, tree_rows);
+            let account = locked.declared(&account)?;
+            let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+            let trees = locked.find_rows(&account, tree_type).await?;
+            rows = rows.with_stored(account.key(), trees);
+            let branches = rows.stored(&self.codec)?.branches();
 
             let reached = Reach::read_trees(&branches, republished, &places);
             rows = self.find_reached(&branches, &reached, rows, locked).await?;
@@ -401,13 +402,12 @@ mod tests {
 
     use super::*;
     use crate::binding::RoadmapBinding;
-    use crate::discovery::StoredOwnerReads;
 
-    fn rules(binding: &RoadmapBinding) -> RoadmapRules<StoredOwnerReads> {
+    fn rules(binding: &RoadmapBinding) -> RoadmapRules {
         let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
-        let discovery = Arc::new(Discovery::new(Arc::clone(&codec), StoredOwnerReads));
+        let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
-        RoadmapRules::new(codec, discovery, refusals)
+        RoadmapRules::new(codec, reached, refusals)
     }
 
     fn row(binding: &RoadmapBinding, row: &str) -> Row {
@@ -425,7 +425,7 @@ mod tests {
     }
 
     fn settled(
-        rules: &RoadmapRules<StoredOwnerReads>,
+        rules: &RoadmapRules,
         scope: &ScopeKey,
         deltas: &[IntentDelta],
         joined: &[Change],

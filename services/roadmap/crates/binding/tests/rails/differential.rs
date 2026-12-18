@@ -55,7 +55,7 @@ async fn differ_seeds<C: CorpusStore<KeptSection>>(stores: &C) -> Vec<Differed> 
 }
 
 #[tokio::test]
-async fn the_engine_admits_what_the_reference_admits_but_for_the_listed_cases() {
+async fn the_engine_admits_what_the_reference_admits_but_for_the_listed_receipts() {
     let differed = differ_seeds(&InMemory).await;
 
     assert_eq!(
@@ -65,26 +65,28 @@ async fn the_engine_admits_what_the_reference_admits_but_for_the_listed_cases() 
                 admitted: 300,
                 thrown: vec![],
                 differing: vec![
-                    // recolourKind's dead wearers wait for the library's read of a type's rows, dead included.
-                    "1/27 «createSubtree under a subtree takes its root and the depth below it»: the intent of «recolourKind writes the kind's hue and the colour of every step wearing it, present or not, and revives none»".to_owned(),
-                    // recolourKind's dead wearers, as 1/27.
-                    "1/144 «recolourKind to the hue the kind wears writes nothing»: roadmap.recolourKind hue \"plum\"; at 1000000".to_owned(),
+                    // undoCreateSubtree declares an absent subtree by id; the receipt lists it with no seq.
+                    "1/255 «a step deleted under a private root changes no reach»: in tree/t_0000000000000001; the intent of «undoCreateSubtree while the step that owns the subtree points at it too skips scope-changed: its pointer would be read once its branch clears»".to_owned(),
                 ],
             },
             Differed {
                 admitted: 300,
                 thrown: vec![],
                 differing: vec![
-                    // recolourKind's dead wearers, as 1/27.
-                    "2/286 «recolourKind to the hue the kind wears writes nothing»: roadmap.recolourKind without hue; roadmap.recolourKind hue \"brick\"".to_owned(),
+                    // As 1/255.
+                    "2/16 «undoCreateRoadmap while a step of another roadmap points at it skips scope-changed and deletes no step»: the intent of «undoCreateSubtree while the connection and the subtree are unchanged kills the subtree and clears the step's branch together»; at 1; at 2500".to_owned(),
+                    // As 1/255.
+                    "2/114 «the server's door deleting a subtree kills the conversations about it and every subtree under it, and none about the root»: the intent of «undoCreateSubtree after a step was added in the subtree skips scope-changed»".to_owned(),
                 ],
             },
             Differed {
                 admitted: 300,
                 thrown: vec![],
                 differing: vec![
-                    // recolourKind's dead wearers, as 1/27.
-                    "3/79 «recolourKind writes the kind's hue and the colour of every step wearing it, present or not, and revives none»: from the owner".to_owned(),
+                    // As 1/255.
+                    "3/137 «an Undo restoring the earlier visibility writes the branch's reach back»: roadmap.restoreTree tree \"t_0000000000000001\"; the intent of «undoCreateSubtree while the connection and the subtree are unchanged kills the subtree and clears the step's branch together»; roadmap.undoCreateSubtree input.tree \"t_0000000000000001\"".to_owned(),
+                    // As 1/255.
+                    "3/255 «the server's door deleting a subtree kills the conversations about it and every subtree under it, and none about the root»: the intent of «undoCreateSubtree after the owner marked the subtree skips scope-changed»".to_owned(),
                 ],
             },
         ]

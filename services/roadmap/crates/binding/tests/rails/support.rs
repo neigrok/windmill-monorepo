@@ -1,6 +1,5 @@
-use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapEngineBinding, RoadmapProjection};
+use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
-use binding::discovery::StoredOwnerReads;
 use binding::rules::RoadmapRules;
 use sync_conformance::corpus::{CorpusFile, Vector};
 use sync_conformance::families::admit::{AdmitProduct, AdmitVector, admitted};
@@ -9,22 +8,34 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::{KeptSection, ServerState};
+use sync_server::ports::product::Binding;
 
 // Roadmap as the admit family admits a vector: bound afresh, its state without the product section it keeps none of.
 pub struct RailsAdmission;
 
 impl
     AdmitProduct<
-        RoadmapRules<StoredOwnerReads>,
-        RoadmapCommands<StoredOwnerReads>,
-        RoadmapInverses<StoredOwnerReads>,
+        RoadmapRules,
+        RoadmapCommands,
+        RoadmapInverses,
         RoadmapElsewhere,
         RoadmapProjection,
     > for RailsAdmission
 {
     type Section = KeptSection;
 
-    fn binding(&self) -> Result<RoadmapEngineBinding, StateError> {
+    fn binding(
+        &self,
+    ) -> Result<
+        Binding<
+            RoadmapRules,
+            RoadmapCommands,
+            RoadmapInverses,
+            RoadmapElsewhere,
+            RoadmapProjection,
+        >,
+        StateError,
+    > {
         let binding = RoadmapBinding::new().map_err(|error| {
             StateError::new("registry", StateFault::Product(error.to_string().into()))
         })?;

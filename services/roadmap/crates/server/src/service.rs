@@ -18,7 +18,7 @@ use sync_postgres::claims::ServiceClaim;
 use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
 use sync_server::admission::gates::{Gates, RandomKeyHash};
-use sync_server::engine::{Engine, EngineClock};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::live::hub::LiveHub;
 use sync_server::ports::store::{ReadTransaction, Store};
 use sync_server::runtimes::TokioRuntime;
@@ -164,11 +164,12 @@ impl Service {
         let engine_connect = database.connect().clone();
         let engine_pool = database.engine_pool();
         let engine_hub = Arc::clone(&hub);
+        let engine_epoch = epoch.clone();
         let composed = engine
             .run(async move {
                 let store = PgStore::new(engine_connect, engine_pool, registry);
                 Engine::new(
-                    store,
+                    ServedStore::new(store, engine_epoch),
                     binding,
                     EngineClock::new(clock, Arc::new(WallClock)),
                     Gates::new(Arc::new(RandomKeyHash::new())),
