@@ -24,7 +24,7 @@ use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::admission::gates::{Gates, RandomKeyHash};
-use sync_server::engine::{Engine, EngineClock};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::envelope::Received;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::principal::{Session, SessionId};
@@ -64,11 +64,8 @@ impl BootPage {
         let john = AccountId::new("John Doe")?;
         let mut accounts = AccountTable::default();
         accounts.insert(Account::new(john.clone(), AccountName::new("John Doe")?));
-        let mut tables = Tables::new(
-            Epoch::new("Epoch one"),
-            accounts,
-            MemoryProbeTables::default(),
-        );
+        let epoch = Epoch::new("Epoch one");
+        let mut tables = Tables::new(epoch.clone(), accounts, MemoryProbeTables::default());
         tables.apply(&Self::tree(&registry, &john, Self::ROWS)?);
 
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
@@ -89,7 +86,7 @@ impl BootPage {
             sqlx::query("vacuum analyze").execute(store.pool()).await?;
 
             let engine = Engine::new(
-                store,
+                ServedStore::new(store, epoch),
                 binding,
                 EngineClock::new(ServerClock::new(0, 0)?, Arc::clone(&wall) as Arc<dyn Clock>),
                 Gates::new(Arc::new(RandomKeyHash::new())),
