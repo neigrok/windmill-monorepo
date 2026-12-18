@@ -574,7 +574,7 @@ anonymous and reads what is open to readers.
 | `POST /v1/trees/{id}/fork` | web, iPhone | the fork plan through a server-origin call, sent as `Content-Type: application/json` (`415` `bad-content-type` otherwise; both apps send it); `Idempotency-Key` or `requestId`, one of them required and the two the same where both are sent, the copy's `id` and `title` bound to it (another under the same request is `409` `request-conflict`); answers `201 {"data": {"id"}}`, the copy's id being all either app reads of C++'s `TreeData` |
 | `GET /v1/trees/{id}/progress` | web, iPhone | owner's marks or what readers see, with subtree counts |
 | `GET /v1/trees/{id}/activity?since&limit` | web | one range read of `roadmap.activity`, `limit ≤ 500` |
-| `GET /v1/gallery?limit&cursor` | web | one page of `roadmap.listings` in `Listing::rank` order, `limit ≤ 60`, with the count and the sources' titles; `forkedSources` from `roadmap.forks` for a signed-in caller; `nextCursor` is the last entry's rank, `<forks>.<updatedAt>.<id>`, opaque to the web, and the next page seeks `listings_gallery` past it: a listing that moved or turned private since never serves twice nor stops the walk, and a cursor that is no such rank is `400` `bad-cursor`; the count reads `listings_public` alone |
+| `GET /v1/gallery?limit&cursor` | web | one page of `roadmap.listings` in `Listing::rank` order, `limit ≤ 60`, with the count and the sources' titles; `forkedSources` from `roadmap.forks` for a signed-in caller; `nextCursor` is the last entry's rank, `<forks>.<updatedAt>.<id>`, opaque to the web, and the next page seeks `listings_gallery` past it: a listing that moved up or turned private since never serves twice nor stops the walk, but one whose rank fell during a walk (a fork of it deleted) is served again on a later page, which ranking by a changing count makes inherent; a cursor that is no such rank, or holds a number past a signed 64-bit column, is `400` `bad-cursor`; the count reads `listings_public` alone |
 
 Every route takes the credentials the apps send today, the web's cookie and the iPhone's bearer,
 resolved as §8.2 says. A lone credential that names no one reads as anonymous, as C++ reads a lapsed session; the
@@ -590,14 +590,16 @@ route that holds every grant, so it is `500` `internal`.
 
 - **Turns.** A fork is the longest engine call there is: a large one runs many admits back to back on one turn of
   the engine's threads. Two rules bound it, both shared with the sign-up plant:
-  - At most `max(1, workers / 4)` forks run at once (`ForkCeiling`), the REST forks and the plants together. A fork
-    past the ceiling answers `503` `busy` before it takes a turn; both apps handle it.
+  - At most `max(1, workers / 4)` forks run at once (`CallCeiling`), the REST forks and the plants together. A fork
+    past the ceiling answers `503` `busy` before it takes a turn; both apps handle it. The place goes into the
+    call's work beside its turns and is given back only when that work ends, so a fork whose caller hung up still
+    counts while it runs on.
   - Every engine call takes a turn of its caller's share of the engine's threads, the share the sync doors give the
     account (`sync_http::Allowance`, `max(1, workers / 2)` turns and 16 exchanges), so one account holds at most half
     the turns across sync and REST together. MCP reads take no engine turn. An account past its 16 exchanges answers
     `503` `busy`.
   - The internal account doors (put, erase) take a turn of the threads but no account's share: the platform calls
-    them once per account event, never in a stream.
+    them once per account event, never in a stream. Erasures run under a ceiling of their own (§8.5).
   - A call still holds its turn from its first admit to its last; giving it back between admits is a library change
     still to come.
 
@@ -736,8 +738,8 @@ service's.
     (one holding U+0000, or longer than 320 bytes). The platform's to mend: a retry answers the same.
   - `410`: a `PUT` of an erased account, which is named no more. Nothing to retry.
   - `401`: the secret is missing or wrong.
-  - Transient: `503`, the store or the engine's threads busy or stopping, no connection, or no whole answer within
-    the deadline.
+  - Transient: `503`, the store or the engine's threads busy or stopping, as many erasures running as their
+    ceiling allows (below), no connection, or no whole answer within the deadline.
   - A fault: `500`, a store failure a retry may not mend, or any status not named here. It is reported on both
     sides.
 - **What the platform does with them.**
@@ -750,9 +752,14 @@ service's.
     a footprint that did not answer is never read as `{"holds": false}`.
 - **Deadline.** 2 s for a `PUT` or a footprint, each one row. 30 s for a `DELETE`, whose three acts take a
   transaction a tree. The service runs one erasure of an account at a time: a call the deadline cut off runs to its
-  end, and the next call waits for it outside the engine's threads, then finds the account erased and answers `204`
-  at once. No two calls ever hold two of the engine's threads for one account. Accounts share 64 such turns by a
+  end, and the next call, given a place under the erasure ceiling (below), waits for it outside the engine's
+  threads, then finds the account erased and answers `204` at once. No two calls ever hold two of the engine's threads for one account. Accounts share 64 such turns by a
   hash of their id, so a call may also wait out another account's erasure that shares its turn.
+- **Erasure ceiling.** At most `max(1, workers / 4)` erasures run at once, whatever accounts they erase
+  (`CallCeiling`, the type the forks' ceiling is). An erasure takes its place before it waits for its account's
+  turn, and past the ceiling answers `503` `busy` at once, which the platform retries. The place is held by the
+  erasure's work on the engine's threads, so an erasure the deadline cut off keeps it until it ends. With the
+  fork ceiling, no path of the service's own holds every thread, whatever its callers do.
 
 **The revoke door's wire.** `cpp-doors` builds the C++ side from this text, and
 `internal/routes/revoke_credential.rs` is the service's.
@@ -826,6 +833,8 @@ service's.
   - A missing grant is impossible, since the plant always holds the write grant: it is `500` `internal`, reported.
   - The plant answers each failure by the classification the REST fork answers it by (`ForkCode`, §8.3), and draws on
     the same fork ceiling and the new account's share of the engine's turns; past the ceiling it answers `503` `busy`.
+    The place and the turns are held by the call's work, not by the request, so a plant the deadline cut short
+    still counts against the ceiling until its call ends.
   - `503` `busy`: the engine took no more work; the source moved under each of `ForkTree::ATTEMPTS` reads; or
     the same plant is still running, one the platform's deadline cut short among them. A later admit that fails
     leaves its request running until the request's lease passes, 60 s (`REQUEST_LEASE_MS`, engine.md §6.3), as
@@ -843,7 +852,8 @@ service's.
   answer never waits past its own deadline: it answers as a plain sign-in, and the copy arrives by sync once the
   plant lands.
 - **Deadline.** The C++ backend waits 5 s. A plant the deadline cut short runs on to its end on the engine's
-  threads; the same plant sent again answers `503` `busy` while it runs, then what it stored.
+  threads, holding its place under the fork ceiling; the same plant sent again answers `503` `busy` while it runs,
+  then what it stored.
 
 ## §9 The copy
 

@@ -382,8 +382,11 @@ impl RankCursor {
             return Err(refused());
         };
 
-        let forks = forks.parse().map_err(|_| refused())?;
-        let updated_at = updated_at.parse().map_err(|_| refused())?;
+        // A page's rank comes from signed 64-bit columns, so a number past them names no page and is refused.
+        let forks: i64 = forks.parse().map_err(|_| refused())?;
+        let updated_at: i64 = updated_at.parse().map_err(|_| refused())?;
+        let forks = usize::try_from(forks).map_err(|_| refused())?;
+        let updated_at = u64::try_from(updated_at).map_err(|_| refused())?;
         let tree = TreeId::new(tree).map_err(|_| refused())?;
 
         Ok(RankCursor {
@@ -841,12 +844,16 @@ mod tests {
     #[test]
     fn a_gallery_asks_up_to_60_listings_past_a_cursor_that_carries_its_rank_back_whole() {
         let asked = GalleryAsk::new(Some("60"), Some("2.5000.t_000000000000000c")).unwrap();
+        let largest = "9223372036854775807.9223372036854775807.t_000000000000000c";
+        let at_the_columns_end = GalleryAsk::new(None, Some(largest)).unwrap();
         let refused = [
             GalleryAsk::new(Some("61"), None),
             GalleryAsk::new(None, Some("t_000000000000000c")),
             GalleryAsk::new(None, Some("2.5000")),
             GalleryAsk::new(None, Some("-2.5000.t_000000000000000c")),
             GalleryAsk::new(None, Some("2.5000.t_000000000000000c.9")),
+            GalleryAsk::new(None, Some("9223372036854775808.5000.t_000000000000000c")),
+            GalleryAsk::new(None, Some("2.9223372036854775808.t_000000000000000c")),
         ]
         .map(|ask| ask.map_err(|error| error.to_string()));
 
@@ -856,6 +863,10 @@ mod tests {
         assert_eq!(cursor.tree(), id(12));
         assert_eq!(cursor.text(), "2.5000.t_000000000000000c");
         assert_eq!(
+            at_the_columns_end.cursor().map(RankCursor::text),
+            Some(largest.to_owned())
+        );
+        assert_eq!(
             refused,
             [
                 Err("limit must be a number between 1 and 60; got 61".to_owned()),
@@ -863,6 +874,8 @@ mod tests {
                 Err("cursor must be a gallery page's nextCursor, sent back as it came; got 2.5000".to_owned()),
                 Err("cursor must be a gallery page's nextCursor, sent back as it came; got -2.5000.t_000000000000000c".to_owned()),
                 Err("cursor must be a gallery page's nextCursor, sent back as it came; got 2.5000.t_000000000000000c.9".to_owned()),
+                Err("cursor must be a gallery page's nextCursor, sent back as it came; got 9223372036854775808.5000.t_000000000000000c".to_owned()),
+                Err("cursor must be a gallery page's nextCursor, sent back as it came; got 2.9223372036854775808.t_000000000000000c".to_owned()),
             ]
         );
     }

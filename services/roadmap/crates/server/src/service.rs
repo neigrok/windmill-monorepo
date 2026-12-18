@@ -3,8 +3,9 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::calls::CallCeiling;
 use actions::describe_fork::DescribeFork;
-use actions::fork_tree::{ForkCeiling, ForkTree};
+use actions::fork_tree::ForkTree;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
@@ -255,11 +256,13 @@ impl Service {
         );
         let allowance = Arc::clone(doors.allowance());
 
-        // Both fork doors draw on one ceiling, so long forks never hold more than a quarter of the engine's threads.
-        let ceiling = Arc::new(ForkCeiling::new(workers.get()));
+        // Forks (both doors together) and erasures each run under a ceiling, so no long call holds every thread.
+        let fork_ceiling = Arc::new(CallCeiling::new(workers.get()));
+        let erasure_ceiling = Arc::new(CallCeiling::new(workers.get()));
 
         // The internal doors act on the engine as the sync doors do; a revocation clears what every door shares.
-        let accounts = EngineAccounts::new(Arc::clone(&engine), Arc::clone(&composed));
+        let accounts =
+            EngineAccounts::new(Arc::clone(&engine), Arc::clone(&composed), erasure_ceiling);
         let revocation = Revocation::new(Arc::clone(&credentials), Arc::clone(&hub));
         let fork_reads = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
         let calls = EngineCalls::new(
@@ -270,7 +273,12 @@ impl Service {
         );
         let forks = ActionForks::new(
             DescribeFork::new(Arc::clone(&fork_reads), Arc::clone(&codec)),
-            ForkTree::new(fork_reads, calls, Arc::clone(&codec), Arc::clone(&ceiling)),
+            ForkTree::new(
+                fork_reads,
+                calls,
+                Arc::clone(&codec),
+                Arc::clone(&fork_ceiling),
+            ),
         );
         let internal_doors = InternalDoors::new(accounts, forks, revocation);
         let internal_secret = config.internal_secret().clone();
@@ -287,7 +295,7 @@ impl Service {
                 Arc::clone(&app_store),
                 app_calls,
                 Arc::clone(&codec),
-                ceiling,
+                fork_ceiling,
             ),
             ReadProgress::new(Arc::clone(&app_store), Arc::clone(&codec)),
             ReadActivity::new(

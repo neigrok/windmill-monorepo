@@ -363,9 +363,10 @@ impl From<PutAccountError> for PutAccountFailure {
     }
 }
 
-// Why an erasure or a footprint did not answer: the engine's threads took no more work, or the store failed.
+// Why an erasure or a footprint did not answer: too many erasures ran, the threads took no more, or the store failed.
 #[derive(Debug)]
 pub enum EngineFailure {
+    Crowded { most: usize },
     Threads(EngineRefusal),
     Store(StoreFault),
 }
@@ -373,6 +374,10 @@ pub enum EngineFailure {
 impl fmt::Display for EngineFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Crowded { most } => write!(
+                formatter,
+                "{most} erasures are running already, as many as the engine runs at once: retry shortly"
+            ),
             Self::Threads(refusal) => write!(formatter, "{refusal}"),
             Self::Store(fault) => write!(formatter, "{fault}"),
         }
@@ -424,7 +429,9 @@ impl InternalError {
                 PutAccountFailure::Threads(_) | PutAccountFailure::Store(StoreFault::Transient(_)),
             )
             | Self::Engine(
-                EngineFailure::Threads(_) | EngineFailure::Store(StoreFault::Transient(_)),
+                EngineFailure::Crowded { .. }
+                | EngineFailure::Threads(_)
+                | EngineFailure::Store(StoreFault::Transient(_)),
             )
             | Self::Describe(
                 ReadFailure::Store(StoreFault::Transient(_))

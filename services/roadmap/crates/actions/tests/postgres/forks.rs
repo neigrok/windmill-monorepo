@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use actions::calls::ServerCalls;
+use actions::calls::{CallCeiling, CallPlace, ServerCalls};
 use actions::errors::{CallFailure, ForkFailure};
-use actions::fork_tree::{ForkCeiling, ForkTree};
+use actions::fork_tree::ForkTree;
 use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
 use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
 use binding::calls::fork::ForkCall;
@@ -64,6 +64,7 @@ impl ServerCalls for EngineCalls<'_, '_> {
         caller: &AccountId,
         request: &RequestId,
         call: Arc<C>,
+        _place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         let caller = EngineAccount::new(caller.as_str()).unwrap();
         let admits = BuiltAdmits::new(&self.codec, &*call);
@@ -89,6 +90,7 @@ impl ServerCalls for RacedCalls<'_, '_> {
         caller: &AccountId,
         request: &RequestId,
         call: Arc<C>,
+        place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         if !self.raced.swap(true, Ordering::SeqCst) {
             for intent in &self.race {
@@ -96,7 +98,7 @@ impl ServerCalls for RacedCalls<'_, '_> {
             }
         }
 
-        self.calls.call(caller, request, call).await
+        self.calls.call(caller, request, call, place).await
     }
 }
 
@@ -112,6 +114,7 @@ impl ServerCalls for CutCalls<'_, '_> {
         caller: &AccountId,
         request: &RequestId,
         call: Arc<C>,
+        _place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         let caller = EngineAccount::new(caller.as_str()).unwrap();
         let admits = CutAdmits {
@@ -188,12 +191,13 @@ impl ServerCalls for HeldCalls<'_, '_, '_> {
         caller: &AccountId,
         request: &RequestId,
         call: Arc<C>,
+        place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         let any: Arc<dyn Any + Send + Sync> = call.clone();
         let fork = any.downcast::<ForkCall>().unwrap();
         self.held.lock().unwrap().get_or_insert(fork);
 
-        self.calls.call(caller, request, call).await
+        self.calls.call(caller, request, call, place).await
     }
 }
 
@@ -444,7 +448,7 @@ fn fork_tree<C: ServerCalls>(stores: &InPostgres, calls: C) -> ForkTree<PgStore,
         store,
         calls,
         Arc::clone(binding.codec()),
-        Arc::new(ForkCeiling::new(8)),
+        Arc::new(CallCeiling::new(8)),
     )
 }
 
@@ -1151,7 +1155,8 @@ async fn a_sleeper_waking_after_a_resend_stored_the_deaths_of_its_copies_ends_so
         engine.wall().set(EpochMs::new(200_000).unwrap());
 
         let sleeper = held.lock().unwrap().take().unwrap();
-        let woke = calls(&engine).call(&bob, &request, sleeper).await.unwrap();
+        let place = Arc::new(CallCeiling::new(8)).take().unwrap();
+        let woke = calls(&engine).call(&bob, &request, sleeper, place).await.unwrap();
 
         let forks = fork_tree(stores, calls(&engine));
         let resent = forks.run(&bob, &[Grant::Write], &request, &fork).await;

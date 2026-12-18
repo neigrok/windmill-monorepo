@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use binding::calls::built::CallAnswer;
 use binding::calls::fork::ForkCall;
@@ -12,56 +11,15 @@ use domain::plans::planned::{Caller, Grant};
 use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::store::{ReadTransaction, Store};
 
-use crate::calls::ServerCalls;
+use crate::calls::{CallCeiling, ServerCalls};
 use crate::errors::{CallFailure, ForkFailure, StoredFailure};
-
-// How many forks run at once: a quarter of the engine's workers and never less than one, so long calls leave the rest.
-pub struct ForkCeiling {
-    most: usize,
-    running: AtomicUsize,
-}
-
-impl ForkCeiling {
-    pub fn new(workers: usize) -> ForkCeiling {
-        ForkCeiling {
-            most: (workers / 4).max(1),
-            running: AtomicUsize::new(0),
-        }
-    }
-
-    pub fn most(&self) -> usize {
-        self.most
-    }
-
-    // A place for one fork while fewer than `most` run, given back as it is dropped.
-    pub fn take(self: &Arc<Self>) -> Option<ForkPlace> {
-        let taken = self.running.try_update(Ordering::SeqCst, Ordering::SeqCst, |running| {
-            (running < self.most).then_some(running + 1)
-        });
-
-        taken.ok().map(|_| ForkPlace {
-            ceiling: Arc::clone(self),
-        })
-    }
-}
-
-// One running fork's place under the ceiling.
-pub struct ForkPlace {
-    ceiling: Arc<ForkCeiling>,
-}
-
-impl Drop for ForkPlace {
-    fn drop(&mut self) {
-        self.ceiling.running.fetch_sub(1, Ordering::SeqCst);
-    }
-}
 
 // Forks a readable root's branch into the caller's account: read, planned and called again while the source moves.
 pub struct ForkTree<S, C> {
     store: Arc<S>,
     calls: C,
     codec: Arc<RecordCodec>,
-    ceiling: Arc<ForkCeiling>,
+    ceiling: Arc<CallCeiling>,
 }
 
 impl<S: Store, C: ServerCalls> ForkTree<S, C> {
@@ -71,7 +29,7 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
         store: Arc<S>,
         calls: C,
         codec: Arc<RecordCodec>,
-        ceiling: Arc<ForkCeiling>,
+        ceiling: Arc<CallCeiling>,
     ) -> Self {
         Self {
             store,
@@ -92,7 +50,7 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
         let forker = Caller::new(caller.clone(), grants);
         fork::require_write(&forker)?;
 
-        let Some(_place) = self.ceiling.take() else {
+        let Some(place) = self.ceiling.take() else {
             return Err(ForkFailure::Crowded {
                 most: self.ceiling.most(),
             });
@@ -153,7 +111,8 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
             let refused = fork_read.planned().err().cloned();
             let call = ForkCall::new(&self.codec, asked.clone(), fork_read);
 
-            let failure = match self.calls.call(caller, request, Arc::new(call)).await {
+            let called = self.calls.call(caller, request, Arc::new(call), Arc::clone(&place));
+            let failure = match called.await {
                 Ok(CallAnswer::Done(forked)) => return Ok(forked),
                 Ok(CallAnswer::Refused(refusal)) => return Err(ForkFailure::Refused(refusal)),
                 Ok(CallAnswer::Undecoded { code }) => {
@@ -180,27 +139,5 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
             }
             attempt += 1;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_ceiling_holds_a_quarter_of_the_workers_and_one_at_least_and_frees_a_place_as_its_fork_ends()
-     {
-        let eight = Arc::new(ForkCeiling::new(8));
-        let three = Arc::new(ForkCeiling::new(3));
-
-        let taken_of_eight =
-            [eight.take(), eight.take(), eight.take()].map(|place| place.is_some());
-        let freed = eight.take().is_some();
-        let taken_of_three = [three.take(), three.take()].map(|place| place.is_some());
-
-        assert_eq!([eight.most(), three.most()], [2, 1]);
-        assert_eq!(taken_of_eight, [true, true, false]);
-        assert!(freed);
-        assert_eq!(taken_of_three, [true, false]);
     }
 }

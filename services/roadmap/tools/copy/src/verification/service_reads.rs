@@ -150,9 +150,11 @@ impl ServiceReads {
 
         let mut entries = Vec::new();
         let mut cursor = None;
+        let mut page = 1;
         loop {
             let asked = GalleryAsk::new(None, cursor.as_deref());
             let asked = asked.map_err(|error| refused(error.to_string()))?;
+            let limit = asked.limit().count();
             let gallery = self.gallery.run_in(read, &reader, asked).await;
             let gallery = gallery.map_err(|failure| refused(failure.to_string()))?;
 
@@ -162,7 +164,19 @@ impl ServiceReads {
                 let entries = entries.map_err(|error| refused(error.to_string()))?;
                 return Ok(json!({"count": gallery.count(), "entries": entries}));
             };
+
+            // The snapshot's count bounds the walk, so a cursor that does not advance fails here by name and never hangs.
+            let count = gallery.count();
+            let most = count / limit + 1;
+            if page >= most {
+                return Err(refused(format!(
+                    "page {page} names a next cursor {} past the {most} pages that {count} listings fill at {limit} a page",
+                    next.text()
+                )));
+            }
+
             cursor = Some(next.text());
+            page += 1;
         }
     }
 }

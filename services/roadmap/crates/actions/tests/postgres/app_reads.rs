@@ -339,7 +339,8 @@ async fn the_gallery_walks_by_cursor_in_rank_order_naming_sources_and_what_the_a
         let one = |cursor: Option<&str>| GalleryAsk::new(Some("1"), cursor).unwrap();
         let mut walked = Vec::new();
         let mut cursor: Option<String> = None;
-        loop {
+        // A page past the count of 3 at most, so a cursor that does not advance fails the walk and never hangs it.
+        for _ in 0..4 {
             stores.relay().take();
             let page = gallery.run(&bob, one(cursor.as_deref())).await.unwrap();
             let statements =

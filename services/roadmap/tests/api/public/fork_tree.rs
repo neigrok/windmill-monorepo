@@ -89,7 +89,8 @@ async fn a_fork_is_planted_once_its_resend_from_the_other_app_answers_the_same_c
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_long_fork_holds_the_one_fork_place_and_its_callers_turn_while_other_accounts_push_on() {
+async fn a_long_fork_holds_the_one_fork_place_and_its_callers_turn_until_its_call_ends_even_once_its_caller_hangs_up()
+ {
     with_database("rest_fork_turns", async |database_url| {
         let platform = Platform::serve(&BTreeMap::from([("s-ann", "A"), ("s-bob", "B"), ("s-carl", "C")])).await;
         let config = Served::config_on_engine(database_url, platform.url(), "2");
@@ -186,6 +187,37 @@ async fn a_long_fork_holds_the_one_fork_place_and_its_callers_turn_while_other_a
             keep_pushing(&ann, "t_0000000000000003", 12),
             keep_pushing(&bob, "t_0000000000000004", 2)
         );
+
+        // Bob forks again and hangs up once a push of his stalls, the fork's call then holding his turn; it runs on.
+        let bobs_next = 2 + bobs_pushes.len() as u64;
+        let hang_up = async {
+            let impatient = fork("s-bob", "fork-big-3");
+            let call_runs = async {
+                let mut n = bobs_next;
+                loop {
+                    let pushed = served.push(bob(small_task("t_0000000000000004", n)));
+                    if tokio::time::timeout(Duration::from_millis(500), pushed).await.is_err() {
+                        return;
+                    }
+                    n += 1;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            };
+            tokio::select! {
+                answered = impatient => Some(answered),
+                () = call_runs => None,
+            }
+        };
+        let answered_before_hanging_up = hang_up.await;
+        let carls_beside = fork("s-carl", "fork-big-4").await;
+
+        let resending = Instant::now();
+        let mut bobs_resend = fork("s-bob", "fork-big-3").await;
+        while bobs_resend.0 == 503 && resending.elapsed() < Duration::from_secs(60) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            bobs_resend = fork("s-bob", "fork-big-3").await;
+        }
+        let resent_after = resending.elapsed();
         served.stop().await.unwrap();
 
         let longest = |pushes: &[(Vec<Value>, Duration)]| pushes.iter().map(|(_, waited)| *waited).max().unwrap_or_default();
@@ -196,6 +228,10 @@ async fn a_long_fork_holds_the_one_fork_place_and_its_callers_turn_while_other_a
              Ann's longest of {} pushes {anns_longest:?}; Bob's longest of {} pushes {bobs_longest:?}",
             anns_pushes.len(),
             bobs_pushes.len()
+        );
+        println!(
+            "FORK HANG-UP: answered before hanging up {answered_before_hanging_up:?}; Carl's fork beside {carls_beside:?}; \
+             Bob's resend {bobs_resend:?} once the call ended, {resent_after:?} after the hang-up"
         );
 
         let outcomes: Vec<&str> = planted
@@ -209,6 +245,9 @@ async fn a_long_fork_holds_the_one_fork_place_and_its_callers_turn_while_other_a
         assert_eq!((carls_fork.0, carls_fork.1), (503, json!("busy")));
         assert!(anns_longest < bobs_fork.2 / 4, "Ann waited {anns_longest:?}");
         assert!(bobs_longest > bobs_fork.2 / 4, "Bob waited {bobs_longest:?}");
+        assert_eq!(answered_before_hanging_up, None);
+        assert_eq!((carls_beside.0, carls_beside.1), (503, json!("busy")));
+        assert_eq!((bobs_resend.0, bobs_resend.1), (201, Value::Null));
     })
     .await;
 }

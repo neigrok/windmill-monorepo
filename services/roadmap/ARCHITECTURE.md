@@ -302,10 +302,11 @@ turned private walking on past its rank.
 
 The fork's two actions: `DescribeFork` (`describe_fork.rs`), the source's title and present steps for the
 sign-up mail, from one snapshot; and `ForkTree` (`fork_tree.rs`), which checks the write grant, takes a place under
-the `ForkCeiling` it shares with every other fork (`max(1, workers / 4)` at once; past it, `ForkFailure::Crowded`
-before any read or turn), reads the source's
+the `CallCeiling` it shares with every other fork (`max(1, workers / 4)` at once; past it, `ForkFailure::Crowded`
+before any read or turn) and hands it to each call, reads the source's
 account and the heads of its branch and of its owner's overlays, reads the fork in the domain (`ForkRead`) and makes
-the `ForkCall` through the `ServerCalls` port (`calls.rs`) even where that read refuses, so a request whose opening
+the `ForkCall` through the `ServerCalls` port (`calls.rs`, beside `CallCeiling` and its `CallPlace`, an `Arc` the
+call's work holds to its end and gives back as the last holder drops it) even where that read refuses, so a request whose opening
 stood ends `source-moved`; a fresh request's opening then declines and the read's refusal is answered, nothing
 stored. It reads, plans and calls whole again while the source moves under the call, at most `ATTEMPTS` times. A
 stored answer that is no fork outcome comes back as `ForkFailure::Stored`, named by its request and code alone. The
@@ -425,14 +426,17 @@ reads one concern; the composition root hands each part only its piece of the co
   - `signup_forks.rs`: `SignupForks`, the port of the sign-up fork doors (`describe`, `plant`, keyed
     `signup-<source>`), and `ActionForks`, which runs `DescribeFork` and `ForkTree`, its calls on the engine's threads
     through `EngineCalls` (`engine_calls.rs`), each on a turn of its caller's share of them: the sync doors'
-    `Allowance`, so an account holds at most half the turns across every door. The doors' tests answer it with a fake.
+    `Allowance`, so an account holds at most half the turns across every door. The call's place, share and turn move
+    into the work the threads run, which runs on after a hung-up caller, so all three are held until it ends. The
+    doors' tests answer it with a fake.
   - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `holds_data`), and
     `EngineAccounts`, which runs each on the engine's threads: the library's `put_account`, its `erase_account`,
     whose acts write roadmap's own rows through the binding's projection in their own commits and close the
     account's sockets as the first commits, one at a time per account through `ErasureTurns` (`erasures.rs`: 64
     stripes picked by a per-process `RandomState`, each turn waited for off the engine's threads), and
     the store's `holds_account_data`, anything the engine holds of the account being roadmap data as the platform
-    counts it. The doors' tests answer it with a fake.
+    counts it. An erasure first takes a place under the erasures' own `CallCeiling` (`max(1, workers / 4)`; past it,
+    `EngineFailure::Crowded`, `503`), held by its work to its end. The doors' tests answer it with a fake.
   - `put_account.rs` (`PUT /internal/accounts/{id}`, `AccountIn`), `erase_account.rs` (`DELETE`),
     `account_footprint.rs` (`GET …/footprint`, `FootprintOut`) and `revoke_credential.rs`
     (`POST /internal/credentials/{id}/revoke`), `signup_forks_describe.rs` (`POST /internal/signup-forks/describe`)
@@ -467,13 +471,16 @@ back through the doors. The functional tests in
 another copy under the same request, progress as owner and as reader, the feed paged with `since`, and the gallery
 paged anonymous and signed in. Beside them, a long fork on an engine of two workers holds the one fork place, so a
 second account's fork is busy, and its caller's one turn, so his own pushes wait it out, while another account's
-pushes go on beside it, each in under a quarter of the fork's time.
+pushes go on beside it, each in under a quarter of the fork's time; then the same caller forks again and hangs up
+once the call holds his turn, and the place stays taken, a second account's fork busy, until the call ends and his
+resend is served.
 `tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put and a rename,
 the footprint from an account's first roadmap to its erasure and of an account holding a request alone, an erasure
 twice that closes the account's live socket and leaves every table the catalog lists in `sync` and `roadmap`, read
 by primary key, holding the other account's rows and the erasure's mark alone, then a fork's death that leaves no
-refresh of the erased source; a second erasure that waits its turn off the engine's two threads while the first,
-held at its mark, runs on without its caller; and a revocation that closes a live socket before its `204` and has
+refresh of the erased source; two erasures holding the ceiling's two places, the first held at its mark and running
+on without its caller, the second waiting its turn, so a third account's is busy while a footprint is answered;
+and a revocation that closes a live socket before its `204` and has
 the token resolved again after it.
 
 ## What is to come

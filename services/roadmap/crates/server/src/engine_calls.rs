@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use actions::calls::ServerCalls;
+use actions::calls::{CallPlace, ServerCalls};
 use actions::errors::CallFailure;
 use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
 use binding::codec::RecordCodec;
@@ -56,6 +56,7 @@ where
         caller: &AccountId,
         request: &RequestId,
         call: Arc<B>,
+        place: Arc<CallPlace>,
     ) -> Result<CallAnswer<B::Receipt, B::Refusal>, CallFailure> {
         let Ok(engine_caller) = EngineAccount::new(caller.as_str()) else {
             return Err(CallFailure::Caller(caller.clone()));
@@ -79,7 +80,9 @@ where
         let request = request.as_str().to_owned();
         let engine = Arc::clone(&self.engine);
         let codec = Arc::clone(&self.codec);
+        // The work keeps its place and turns to its end, as the threads run it on after its caller is gone.
         let called = self.threads.run(async move {
+            let _place = place;
             let _share = share;
             let _turn = turn;
             let admits = BuiltAdmits::new(&codec, &*call);

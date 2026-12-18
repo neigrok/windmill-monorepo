@@ -230,14 +230,12 @@ impl<H: PgHandle> ListingRepository<H> for PgListings {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let query = match after {
             None => sqlx::query(PgListings::FIRST_PUBLIC_PAGE).bind(limit),
-            // A rank past what a column holds saturates, which keeps its place in the order: past every stored one.
+            // A cursor's numbers fit these columns: `RankCursor::new` refuses any past them.
             Some(cursor) => {
                 let ranking = cursor.ranking();
-                let forks = i64::try_from(ranking.forks()).unwrap_or(i64::MAX);
-                let updated_at = i64::try_from(ranking.updated_at().millis()).unwrap_or(i64::MAX);
                 sqlx::query(PgListings::PUBLIC_PAGE_PAST)
-                    .bind(forks)
-                    .bind(updated_at)
+                    .bind(ranking.forks() as i64)
+                    .bind(ranking.updated_at().millis().cast_signed())
                     .bind(cursor.tree().text())
                     .bind(limit)
             }
