@@ -55,10 +55,10 @@ fn bench<S: Scenario>(
             total
         })
     });
-    runtime.block_on(scenario.close())?;
+    let closed = runtime.block_on(scenario.close());
 
     match failed {
         Some(error) => Err(error),
-        None => Ok(()),
+        None => closed,
     }
 }

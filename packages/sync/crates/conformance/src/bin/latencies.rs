@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use sync_conformance::errors::LatencyError;
 use sync_conformance::latency::boot_page::BootPage;
+use sync_conformance::latency::comparison::{Absence, Base};
 use sync_conformance::latency::decision_stages::DecisionStages;
 use sync_conformance::latency::fan_out::FanOut;
 use sync_conformance::latency::postgres_push::PostgresPush;
@@ -15,68 +16,75 @@ use sync_conformance::latency::worker::{Builds, decline, serve};
 async fn main() -> Result<ExitCode, Box<dyn Error>> {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let base = match arguments.as_slice() {
-        ["--worker", scenario] => {
-            let served = async {
-                match *scenario {
-                    DecisionStages::KEY => serve(DecisionStages::new()?).await,
-                    FanOut::KEY => serve(FanOut::new().await?).await,
-                    PostgresPush::KEY => serve(PostgresPush::new().await?).await,
-                    BootPage::KEY => serve(BootPage::new().await?).await,
-                    unknown => decline(unknown).await,
-                }
-            };
-            return match served.await {
-                Ok(()) => Ok(ExitCode::SUCCESS),
-                Err(error) => {
-                    eprintln!("{error}");
-                    Ok(ExitCode::FAILURE)
-                }
-            };
+
+    match arguments.as_slice() {
+        ["--worker", scenario] => Ok(work(scenario).await),
+        ["--base", base] => {
+            let base = PathBuf::from(base);
+            let builds = Builds::new(env::current_exe()?, Some(base));
+            Ok(drive(&builds).await)
         }
-        ["--base", base] => Some(PathBuf::from(base)),
-        [] => None,
+        [] => {
+            let builds = Builds::new(env::current_exe()?, None);
+            Ok(drive(&builds).await)
+        }
         unexpected => {
             eprintln!("{}", LatencyError::Usage(unexpected.join(" ")));
-            return Ok(ExitCode::FAILURE);
+            Ok(ExitCode::FAILURE)
+        }
+    }
+}
+
+// A worker: one scenario served to the driver that started it, or declined where this build has no such scenario.
+async fn work(scenario: &str) -> ExitCode {
+    let served = async {
+        match scenario {
+            DecisionStages::KEY => serve(DecisionStages::new()?).await,
+            FanOut::KEY => serve(FanOut::new().await?).await,
+            PostgresPush::KEY => serve(PostgresPush::new().await?).await,
+            BootPage::KEY => serve(BootPage::new().await?).await,
+            unknown => decline(unknown).await,
         }
     };
-    let builds = Builds::new(env::current_exe()?, base);
 
-    let compared = async {
-        Ok::<_, LatencyError>([
-            builds.compare::<DecisionStages>().await?,
-            builds.compare::<FanOut>().await?,
-            builds.compare::<PostgresPush>().await?,
-            builds.compare::<BootPage>().await?,
-        ])
-    };
-    let comparisons = match compared.await {
-        Ok(comparisons) => comparisons,
+    match served.await {
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
-            return Ok(ExitCode::FAILURE);
+            ExitCode::FAILURE
         }
+    }
+}
+
+// The driver: each scenario compared on its builds' workers, what was measured printed, then every failure.
+async fn drive(builds: &Builds) -> ExitCode {
+    let mut comparisons = Vec::new();
+    let measured = async {
+        comparisons.push(builds.compare::<DecisionStages>().await?);
+        comparisons.push(builds.compare::<FanOut>().await?);
+        comparisons.push(builds.compare::<PostgresPush>().await?);
+        comparisons.push(builds.compare::<BootPage>().await?);
+        Ok::<_, LatencyError>(())
     };
+    let measured = measured.await;
 
     match builds.base() {
         Some(base) => println!("against {}", base.display()),
         None => println!("against no base: only twice each budget is checked"),
     }
     for comparison in &comparisons {
-        let base = match (
-            builds.base(),
-            comparison.base_p99(),
-            comparison.median_ratio(),
-        ) {
-            (Some(_), Some(base_p99), Some(median_ratio)) => {
-                format!("base {base_p99:>9.2?}  median ratio {median_ratio:.2}")
+        let base = match comparison.base() {
+            Base::Measured { p99, median_ratio } => {
+                format!("base {p99:>9.2?}  median ratio {median_ratio:.2}")
             }
-            (Some(_), None, None) => "base none: only twice its budget is checked".to_string(),
-            (None, None, None) => "base none".to_string(),
-            (None, _, _) | (Some(_), Some(_), None) | (Some(_), None, Some(_)) => {
-                unreachable!("a base's p99 and the ratios to it come from a base")
+            Base::Absent(Absence::Unnamed) => "base none".to_string(),
+            Base::Absent(Absence::NoScenario) => {
+                "base none: it has no such scenario, so only twice its budget is checked"
+                    .to_string()
             }
+            Base::Absent(Absence::OtherProtocol { said }) => format!(
+                "base none: it speaks another worker protocol, saying {said:?}, so only twice its budget is checked"
+            ),
         };
         println!(
             "{:<66} p99 {:>9.2?}  {base}  in {} rounds",
@@ -86,14 +94,15 @@ async fn main() -> Result<ExitCode, Box<dyn Error>> {
         );
     }
 
-    let failures: Vec<LatencyError> =
+    let mut failures: Vec<LatencyError> =
         comparisons.iter().filter_map(|comparison| comparison.check().err()).collect();
+    failures.extend(measured.err());
     for failure in &failures {
         eprintln!("{failure}");
     }
 
     if failures.is_empty() {
-        return Ok(ExitCode::SUCCESS);
+        return ExitCode::SUCCESS;
     }
-    Ok(ExitCode::FAILURE)
+    ExitCode::FAILURE
 }

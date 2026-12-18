@@ -581,12 +581,18 @@ links it yet: the C++ server in `backend/platform` serves every product.
   pulls the first page of a vacuumed tree of 10 000 tags from no cursor, and `FanOut` publishes one change to a
   thousand `LiveDevice`s following a tree and takes it from every socket. The two over PostgreSQL each own a
   `ScratchDatabase`, a `sync_pg_test_*` database beside the one `SYNC_TEST_DATABASE_URL` names, dropped when
-  the scenario closes. A `Contender` answers one round's p99: `Local` runs a scenario in its own process, a
-  `Worker` asks a build of `latencies` running it in another. A `Comparison` runs nine rounds, the head's and
-  the base's back to back in each, keeps the head's least p99 and each round's ratio of the head's p99 to the
-  base's, and `check` holds the least p99 to twice its budget and the median ratio to 1.5. `Builds` runs each
-  scenario as workers of this build and of the base, where the base has the scenario. The binary `latencies` is
-  CI's load test, and `benches/latencies.rs` runs the same scenarios under `criterion`.
+  the scenario closes. A `Contender` answers one round's p99: `Local` runs a scenario in this process, a `Worker`
+  asks a build of `latencies` running it in another, started in a process group of its own so a Ctrl-C reaches
+  only the driver, and closing its scenario when its stdin closes. The worker protocol is a contract with the
+  base's build: a worker's first line is `ready <protocol> <scenario>`, or `unknown <scenario>` where its build
+  has no such scenario; a change to what the driver and its workers say changes `Worker::PROTOCOL`, and a base
+  that says another protocol is not compared against, with a line saying so. A `Comparison` runs nine rounds,
+  the head's and the base's back to back in each, alternating which goes first, and keeps the head's least p99,
+  the base's and the median of the rounds' ratios of the head's p99 to the base's; run `alone`, it keeps the
+  head's and the `Absence` that left it alone. `check` holds the least p99 to twice its budget and the median
+  ratio to 1.5. `Builds` runs each scenario as workers of this build and of the base, where the base runs the
+  scenario. The binary `latencies` is CI's load test, and `benches/latencies.rs` runs the same scenarios under
+  `criterion`.
 
 ## Crates
 
@@ -682,6 +688,9 @@ cargo build --release --locked -p sync_conformance --bin latencies
 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
   target/release/latencies --base /tmp/latencies-base
 ```
+
+A change meant to cost more than 1.5 times its base fails that check in its own pull request: say why in the
+pull request and move the scenario's budget in sync-server.md §12.5 by review. No flag skips it.
 
 To read one scenario closely under `criterion`, or compare it between trees:
 
