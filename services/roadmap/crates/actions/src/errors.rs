@@ -1,10 +1,10 @@
 use std::error::Error;
 use std::fmt;
 
-use binding::errors::StoredAccountError;
-use domain::errors::RefreshError;
-use domain::ids::TreeId;
-use sync_server::errors::StoreFault;
+use binding::errors::{CallRefusal, StoredAccountError};
+use domain::errors::{ForkError, RefreshError};
+use domain::ids::{AccountId, RequestId, TreeId};
+use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 
 // Why a listing worker's action did not finish.
 #[derive(Debug)]
@@ -94,5 +94,107 @@ impl From<StoreFault> for ReadFailure {
 impl From<StoredAccountError> for ReadFailure {
     fn from(error: StoredAccountError) -> Self {
         ReadFailure::Account(error)
+    }
+}
+
+// Why a server-origin call has no answer: an admit failed, the engine's threads were full, or the caller is no account.
+#[derive(Debug)]
+pub enum CallFailure {
+    Call(CallError),
+    Unserved(EngineRefusal),
+    Caller(AccountId),
+}
+
+impl fmt::Display for CallFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CallFailure::Call(error) => write!(formatter, "{error}"),
+            CallFailure::Unserved(refusal) => {
+                write!(formatter, "the engine took no call: {refusal}")
+            }
+            CallFailure::Caller(caller) => {
+                write!(
+                    formatter,
+                    "the account id {} is none the engine names",
+                    caller.as_str()
+                )
+            }
+        }
+    }
+}
+
+impl Error for CallFailure {}
+
+// Why a fork answered no copy: refused, before anything was written or by its stored answer, or failed.
+#[derive(Debug)]
+pub enum ForkFailure {
+    Refused(CallRefusal<ForkError>),
+    Stored(StoredFailure),
+    Call(CallFailure),
+    Store(StoreFault),
+    Account(StoredAccountError),
+}
+
+impl fmt::Display for ForkFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ForkFailure::Refused(refusal) => write!(formatter, "{refusal}"),
+            ForkFailure::Stored(failure) => write!(formatter, "{failure}"),
+            ForkFailure::Call(failure) => write!(formatter, "{failure}"),
+            ForkFailure::Store(fault) => write!(formatter, "{fault}"),
+            ForkFailure::Account(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+// A stored answer that is no fork outcome, final as stored: named by its request and code, never by its values.
+#[derive(Debug)]
+pub struct StoredFailure {
+    request: RequestId,
+    code: Option<Box<str>>,
+}
+
+impl StoredFailure {
+    pub fn new(request: RequestId, code: Option<&str>) -> Self {
+        Self {
+            request,
+            code: code.map(Box::from),
+        }
+    }
+}
+
+impl fmt::Display for StoredFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let request = self.request.as_str();
+        match &self.code {
+            Some(code) => write!(
+                formatter,
+                "the fork's request {request} holds a refusal no fork makes, `{code}`: the fork failed for good"
+            ),
+            None => write!(
+                formatter,
+                "the fork's request {request} holds an answer with no receipt: the fork failed for good"
+            ),
+        }
+    }
+}
+
+impl Error for ForkFailure {}
+
+impl From<ForkError> for ForkFailure {
+    fn from(refused: ForkError) -> Self {
+        ForkFailure::Refused(CallRefusal::Own(refused))
+    }
+}
+
+impl From<StoreFault> for ForkFailure {
+    fn from(fault: StoreFault) -> Self {
+        ForkFailure::Store(fault)
+    }
+}
+
+impl From<StoredAccountError> for ForkFailure {
+    fn from(error: StoredAccountError) -> Self {
+        ForkFailure::Account(error)
     }
 }

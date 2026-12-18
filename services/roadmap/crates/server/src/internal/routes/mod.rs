@@ -3,17 +3,19 @@ pub mod erase_account;
 pub mod health;
 pub mod put_account;
 pub mod revoke_credential;
+pub mod signup_forks;
+pub mod signup_forks_describe;
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
 use axum::http::header::AUTHORIZATION;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::Serialize;
 use sqlx::PgPool;
 
 use crate::config::Secret;
@@ -21,19 +23,33 @@ use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::revocation::Revocation;
 use crate::errors::{InternalError, InternalOutcome};
 use crate::internal::accounts::Accounts;
+use crate::internal::signup_forks::SignupForks;
 
 // The internal listener's doors, which only the services beside this one reach: `/health` open, the rest guarded.
-pub fn router<A: Accounts>(pool: PgPool, secret: Secret, doors: InternalDoors<A>) -> Router {
-    let account = put(put_account::put_account::<A>).delete(erase_account::erase_account::<A>);
+pub fn router<A: Accounts, F: SignupForks>(
+    pool: PgPool,
+    secret: Secret,
+    doors: InternalDoors<A, F>,
+) -> Router {
+    let account =
+        put(put_account::put_account::<A, F>).delete(erase_account::erase_account::<A, F>);
     let guarded = Router::new()
         .route("/internal/accounts/{id}", account)
         .route(
             "/internal/accounts/{id}/footprint",
-            get(account_footprint::account_footprint::<A>),
+            get(account_footprint::account_footprint::<A, F>),
         )
         .route(
             "/internal/credentials/{id}/revoke",
-            post(revoke_credential::revoke_credential::<A>),
+            post(revoke_credential::revoke_credential::<A, F>),
+        )
+        .route(
+            "/internal/signup-forks",
+            post(signup_forks::plant_signup_fork::<A, F>),
+        )
+        .route(
+            "/internal/signup-forks/describe",
+            post(signup_forks_describe::describe_signup_fork::<A, F>),
         )
         .route_layer(middleware::from_fn_with_state(
             Arc::new(secret),
@@ -44,7 +60,7 @@ pub fn router<A: Accounts>(pool: PgPool, secret: Secret, doors: InternalDoors<A>
     Router::new().route("/health", get(health::health)).with_state(pool).merge(guarded)
 }
 
-// A door's request names the internal secret as its bearer, or is answered 401 before the door sees it.
+// A door's request names the internal secret as its bearer, or is answered `401` before the door sees it.
 pub async fn require_secret(
     State(secret): State<Arc<Secret>>,
     request: Request,
@@ -66,25 +82,37 @@ pub async fn require_secret(
         path = request.uri().path(),
         "an internal door was asked without the internal secret"
     );
-    StatusCode::UNAUTHORIZED.into_response()
+
+    let refused = InternalError::Unauthorized;
+    (
+        refused.code().status(),
+        Json(InternalErrorOut::from(&refused)),
+    )
+        .into_response()
 }
 
-// What the doors behind the secret act through: the account operations and a credential's revocation.
-pub struct InternalDoors<A> {
+// What the doors behind the secret act through: the accounts, the sign-up forks and a credential's revocation.
+pub struct InternalDoors<A, F> {
     accounts: A,
+    forks: F,
     revocation: Revocation<PlatformCredentials>,
 }
 
-impl<A: Accounts> InternalDoors<A> {
-    pub fn new(accounts: A, revocation: Revocation<PlatformCredentials>) -> Self {
+impl<A: Accounts, F: SignupForks> InternalDoors<A, F> {
+    pub fn new(accounts: A, forks: F, revocation: Revocation<PlatformCredentials>) -> Self {
         Self {
             accounts,
+            forks,
             revocation,
         }
     }
 
     pub fn accounts(&self) -> &A {
         &self.accounts
+    }
+
+    pub fn forks(&self) -> &F {
+        &self.forks
     }
 
     pub fn revocation(&self) -> &Revocation<PlatformCredentials> {
@@ -99,6 +127,8 @@ pub enum InternalDoor {
     EraseAccount,
     AccountFootprint,
     RevokeCredential,
+    DescribeSignupFork,
+    PlantSignupFork,
 }
 
 impl InternalDoor {
@@ -108,10 +138,12 @@ impl InternalDoor {
             Self::EraseAccount => "roadmap.internal.erase_account",
             Self::AccountFootprint => "roadmap.internal.account_footprint",
             Self::RevokeCredential => "roadmap.internal.revoke_credential",
+            Self::DescribeSignupFork => "roadmap.internal.describe_signup_fork",
+            Self::PlantSignupFork => "roadmap.internal.plant_signup_fork",
         }
     }
 
-    // The door's answer, logged once with its outcome, its status and how long it took; a fault reaches Sentry.
+    // The door's answer, logged once with its outcome, status and time; a fault reaches Sentry, and no body says it.
     pub fn answer(self, began: Instant, answered: Result<Response, InternalError>) -> Response {
         let operation = self.operation();
         let micros = began.elapsed().as_micros();
@@ -123,8 +155,9 @@ impl InternalDoor {
                 response
             }
             Err(error) => {
-                let outcome = error.outcome();
-                let status = error.status();
+                let code = error.code();
+                let outcome = code.outcome();
+                let status = code.status();
                 match outcome {
                     InternalOutcome::Refused | InternalOutcome::Transient => tracing::warn!(
                         operation,
@@ -133,7 +166,7 @@ impl InternalDoor {
                         micros,
                         %error
                     ),
-                    InternalOutcome::Fault => tracing::error!(
+                    InternalOutcome::Failed | InternalOutcome::Fault => tracing::error!(
                         operation,
                         outcome = outcome.name(),
                         status = status.as_u16(),
@@ -141,8 +174,40 @@ impl InternalDoor {
                         %error
                     ),
                 }
-                status.into_response()
+                (status, Json(InternalErrorOut::from(&error))).into_response()
             }
+        }
+    }
+}
+
+// A failure as its body tells it (roadmap-service.md §8.5): its code, and a sentence that never says what failed.
+#[derive(Serialize)]
+pub struct InternalErrorOut {
+    code: &'static str,
+    error: String,
+}
+
+impl From<&InternalError> for InternalErrorOut {
+    fn from(error: &InternalError) -> Self {
+        let code = error.code();
+        let sentence = match code.outcome() {
+            InternalOutcome::Refused => error.to_string(),
+            InternalOutcome::Failed => {
+                "the roadmap service failed for good, and the failure is reported: sending it again answers the same"
+                    .to_owned()
+            }
+            InternalOutcome::Transient => {
+                "the roadmap service is busy for now: send the request again after a backoff"
+                    .to_owned()
+            }
+            InternalOutcome::Fault => {
+                "the roadmap service failed, and the failure is reported".to_owned()
+            }
+        };
+
+        Self {
+            code: code.name(),
+            error: sentence,
         }
     }
 }
@@ -152,8 +217,14 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
 
-    use axum::body::Body;
+    use actions::errors::{ForkFailure, ReadFailure, StoredFailure};
+    use axum::body::{Body, to_bytes};
     use axum::http::Method;
+    use binding::errors::CallRefusal;
+    use domain::errors::{CopyId, ForkError};
+    use domain::ids::{AccountId as DomainAccount, RequestId, TreeId, TreeSeq};
+    use domain::plans::fork::{ForkDescription, Forked, SourceHeads};
+    use serde_json::{Value, json};
     use sqlx::postgres::PgPoolOptions;
     use sync_core::clock::EpochMs;
     use sync_core::id::{AccountId, AccountName};
@@ -223,7 +294,77 @@ mod tests {
         }
     }
 
-    // The router as the service builds it, over the fake, a database nobody serves and a platform nobody asks.
+    // Records each call beside the accounts'; every `u-` account but `u-john` fails as its name says.
+    struct FakeForks {
+        calls: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl FakeForks {
+        fn new(calls: Arc<Mutex<Vec<String>>>) -> Self {
+            Self { calls }
+        }
+    }
+
+    impl SignupForks for FakeForks {
+        async fn describe(&self, source: TreeId) -> Result<Option<ForkDescription>, ReadFailure> {
+            self.calls.lock().unwrap().push(format!("describe {}", source.text()));
+            Ok(None)
+        }
+
+        async fn plant(
+            &self,
+            account: &DomainAccount,
+            source: TreeId,
+        ) -> Result<Forked, ForkFailure> {
+            self.calls.lock().unwrap().push(format!(
+                "plant {} {}",
+                account.as_str(),
+                source.text()
+            ));
+
+            let copy = TreeId::new("t_00000000000000aa").unwrap();
+            match account.as_str() {
+                "u-taken" => Err(ForkFailure::from(ForkError::TreeIdTaken {
+                    tree: copy,
+                    id: CopyId::Derived,
+                })),
+                "u-moved" => Err(ForkFailure::from(ForkError::SourceMoved { tree: source })),
+                "u-gone" => Err(ForkFailure::from(ForkError::CopyGone { tree: copy })),
+                "u-failed" => {
+                    let request = RequestId::new("signup-t_0000000000000001").unwrap();
+                    let failure = StoredFailure::new(request, Some("forbidden"));
+                    Err(ForkFailure::Stored(failure))
+                }
+                "u-running" => Err(ForkFailure::Refused(CallRefusal::RequestRunning)),
+                "u-large" => Err(ForkFailure::Refused(CallRefusal::TooLarge)),
+                "u-broken" => {
+                    let broken = FaultCause::Adapter(AdapterReport::new("postgres", "Big outage"));
+                    Err(ForkFailure::Store(StoreFault::Fault(broken)))
+                }
+                _ => {
+                    let copies = BTreeMap::from([(source, copy)]);
+                    let trees = BTreeMap::from([(source, TreeSeq::new(1))]);
+                    let heads = SourceHeads::new(trees, BTreeMap::new());
+                    Ok(Forked::new(copy, copies, heads))
+                }
+            }
+        }
+    }
+
+    // A door's answer: its status, and its JSON body, null where it has none.
+    #[derive(Debug, PartialEq)]
+    struct Answered {
+        status: u16,
+        body: Value,
+    }
+
+    impl Answered {
+        fn new(status: u16, body: Value) -> Self {
+            Self { status, body }
+        }
+    }
+
+    // The router as the service builds it, over the fakes, a database nobody serves and a platform nobody asks.
     struct ServedDoors {
         router: Router,
         calls: Arc<Mutex<Vec<String>>>,
@@ -244,8 +385,9 @@ mod tests {
 
             let calls = Arc::new(Mutex::new(Vec::new()));
             let accounts = FakeAccounts::new(Arc::clone(&calls));
+            let forks = FakeForks::new(Arc::clone(&calls));
             let pool = PgPoolOptions::new().connect_lazy("postgres://127.0.0.1:9/nobody").unwrap();
-            let doors = InternalDoors::new(accounts, revocation);
+            let doors = InternalDoors::new(accounts, forks, revocation);
 
             Self {
                 router: router(pool, Secret::new("Big internal secret"), doors),
@@ -253,7 +395,30 @@ mod tests {
             }
         }
 
-        // The status a request is answered, sent with the authorization given, if any.
+        // How the doors answer a request sent with the authorization given.
+        async fn answered(
+            &self,
+            method: Method,
+            path: &str,
+            authorization: Option<&str>,
+            body: &str,
+        ) -> Answered {
+            let mut request = Request::builder().method(method).uri(path);
+            if let Some(authorization) = authorization {
+                request = request.header(AUTHORIZATION, authorization);
+            }
+            let request = request.body(Body::from(body.to_owned())).unwrap();
+
+            let response = self.router.clone().oneshot(request).await.unwrap();
+            let status = response.status().as_u16();
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            if body.is_empty() {
+                return Answered::new(status, Value::Null);
+            }
+
+            Answered::new(status, serde_json::from_slice(&body).unwrap())
+        }
+
         async fn status(
             &self,
             method: Method,
@@ -261,13 +426,7 @@ mod tests {
             authorization: Option<&str>,
             body: &str,
         ) -> u16 {
-            let mut request = Request::builder().method(method).uri(path);
-            if let Some(authorization) = authorization {
-                request = request.header(AUTHORIZATION, authorization);
-            }
-            let request = request.body(Body::from(body.to_owned())).unwrap();
-
-            self.router.clone().oneshot(request).await.unwrap().status().as_u16()
+            self.answered(method, path, authorization, body).await.status
         }
 
         fn calls(&self) -> Vec<String> {
@@ -325,6 +484,22 @@ mod tests {
                     .await,
                 served
                     .status(
+                        Method::POST,
+                        "/internal/signup-forks/describe",
+                        authorization,
+                        r#"{"source": "t_0000000000000001"}"#,
+                    )
+                    .await,
+                served
+                    .status(
+                        Method::POST,
+                        "/internal/signup-forks",
+                        authorization,
+                        r#"{"source": "t_0000000000000001", "account": "u-john"}"#,
+                    )
+                    .await,
+                served
+                    .status(
                         Method::PATCH,
                         "/internal/accounts/u-john",
                         authorization,
@@ -338,37 +513,49 @@ mod tests {
         assert_eq!(
             answered,
             [
-                [401, 401, 401, 401, 401],
-                [401, 401, 401, 401, 401],
-                [401, 401, 401, 401, 401],
-                [401, 401, 401, 401, 401],
-                [204, 204, 200, 204, 405],
+                [401, 401, 401, 401, 401, 401, 401],
+                [401, 401, 401, 401, 401, 401, 401],
+                [401, 401, 401, 401, 401, 401, 401],
+                [401, 401, 401, 401, 401, 401, 401],
+                [204, 204, 200, 204, 404, 200, 405],
             ]
         );
         assert_eq!(
             served.calls(),
-            ["put u-john John Doe", "erase u-john", "holds_data u-john"]
+            [
+                "put u-john John Doe",
+                "erase u-john",
+                "holds_data u-john",
+                "describe t_0000000000000001",
+                "plant u-john t_0000000000000001",
+            ]
         );
         assert_eq!(health, 503);
     }
 
     #[tokio::test]
-    async fn each_failure_answers_the_status_class_the_platform_reads() {
+    async fn each_failure_answers_its_status_class_and_code_with_a_sentence_that_never_echoes_a_fault()
+     {
         let served = ServedDoors::new();
         let bearer = Some("Bearer Big internal secret");
         let named = r#"{"name": "John Doe", "since": 1}"#;
         let titled = r#"{"title": "John Doe"}"#;
+        let fork = "/internal/signup-forks";
+        let plant = |account: &str| {
+            format!(r#"{{"source": "t_0000000000000001", "account": "{account}"}}"#)
+        };
 
-        let answered = [
-            served.status(Method::PUT, "/internal/accounts/u-john", bearer, named).await,
-            served.status(Method::PUT, "/internal/accounts/u-john", bearer, titled).await,
-            served.status(Method::PUT, "/internal/accounts/u%22john", bearer, named).await,
-            served.status(Method::PUT, "/internal/accounts/u-nameless", bearer, named).await,
-            served.status(Method::PUT, "/internal/accounts/u-erased", bearer, named).await,
-            served.status(Method::DELETE, "/internal/accounts/u-busy", bearer, "").await,
-            served.status(Method::DELETE, "/internal/accounts/u-locked", bearer, "").await,
+        let accounts = [
+            served.answered(Method::PUT, "/internal/accounts/u-john", None, named).await,
+            served.answered(Method::PUT, "/internal/accounts/u-john", bearer, named).await,
+            served.answered(Method::PUT, "/internal/accounts/u-john", bearer, titled).await,
+            served.answered(Method::PUT, "/internal/accounts/u%22john", bearer, named).await,
+            served.answered(Method::PUT, "/internal/accounts/u-nameless", bearer, named).await,
+            served.answered(Method::PUT, "/internal/accounts/u-erased", bearer, named).await,
+            served.answered(Method::DELETE, "/internal/accounts/u-busy", bearer, "").await,
+            served.answered(Method::DELETE, "/internal/accounts/u-locked", bearer, "").await,
             served
-                .status(
+                .answered(
                     Method::GET,
                     "/internal/accounts/u-broken/footprint",
                     bearer,
@@ -377,6 +564,153 @@ mod tests {
                 .await,
         ];
 
-        assert_eq!(answered, [204, 400, 400, 400, 410, 503, 503, 500]);
+        let forks = [
+            served.answered(Method::POST, fork, bearer, &plant("u-john")).await,
+            served.answered(Method::POST, fork, bearer, "{").await,
+            served
+                .answered(
+                    Method::POST,
+                    "/internal/signup-forks/describe",
+                    bearer,
+                    r#"{"source": "t_1"}"#,
+                )
+                .await,
+            served.answered(Method::POST, fork, bearer, &plant("u-taken")).await,
+            served.answered(Method::POST, fork, bearer, &plant("u-moved")).await,
+            served.answered(Method::POST, fork, bearer, &plant("u-gone")).await,
+            served.answered(Method::POST, fork, bearer, &plant("u-failed")).await,
+            served.answered(Method::POST, fork, bearer, &plant("u-large")).await,
+            served.answered(Method::POST, fork, bearer, &plant("u-running")).await,
+            served.answered(Method::POST, fork, bearer, &plant("u-broken")).await,
+        ];
+
+        assert_eq!(
+            accounts,
+            [
+                Answered::new(
+                    401,
+                    json!({
+                        "code": "unauthorized",
+                        "error": "the request's bearer is not the internal secret: send ROADMAP_INTERNAL_SECRET",
+                    })
+                ),
+                Answered::new(204, Value::Null),
+                Answered::new(
+                    400,
+                    json!({
+                        "code": "invalid",
+                        "error": "the body is not the JSON object the door takes: missing field `name` at line 1 column 21",
+                    })
+                ),
+                Answered::new(
+                    400,
+                    json!({
+                        "code": "invalid",
+                        "error": "the request names no account: \"u\\\"john\" is no account id: 1 to 64 bytes with no control character, quote, backslash or slash",
+                    })
+                ),
+                Answered::new(
+                    400,
+                    json!({
+                        "code": "invalid",
+                        "error": "the account is not named: an account name of 400 bytes is longer than 320",
+                    })
+                ),
+                Answered::new(
+                    410,
+                    json!({"code": "erased", "error": "the account is erased: it is named no more"})
+                ),
+                Answered::new(
+                    503,
+                    json!({
+                        "code": "busy",
+                        "error": "the roadmap service is busy for now: send the request again after a backoff",
+                    })
+                ),
+                Answered::new(
+                    503,
+                    json!({
+                        "code": "busy",
+                        "error": "the roadmap service is busy for now: send the request again after a backoff",
+                    })
+                ),
+                Answered::new(
+                    500,
+                    json!({
+                        "code": "internal",
+                        "error": "the roadmap service failed, and the failure is reported",
+                    })
+                ),
+            ]
+        );
+        assert_eq!(
+            forks,
+            [
+                Answered::new(200, json!({"tree": "t_00000000000000aa"})),
+                Answered::new(
+                    400,
+                    json!({
+                        "code": "invalid",
+                        "error": "the body is not the JSON object the door takes: EOF while parsing an object at line 1 column 1",
+                    })
+                ),
+                Answered::new(
+                    400,
+                    json!({
+                        "code": "invalid",
+                        "error": "the source is no tree id: a tree id is t_ and 16 lowercase hex digits, and \"t_1\" is not",
+                    })
+                ),
+                Answered::new(
+                    409,
+                    json!({
+                        "code": "id-taken",
+                        "error": "the copy's tree id t_00000000000000aa is taken: send the fork under a new request id",
+                    })
+                ),
+                Answered::new(
+                    409,
+                    json!({
+                        "code": "source-moved",
+                        "error": "t_0000000000000001 changed while the fork was cut short, so its copies were removed: fork again under a new request id",
+                    })
+                ),
+                Answered::new(
+                    409,
+                    json!({
+                        "code": "copy-gone",
+                        "error": "the copy t_00000000000000aa, or one beneath it, was deleted before the fork landed: fork again under a new request id",
+                    })
+                ),
+                Answered::new(
+                    409,
+                    json!({
+                        "code": "fork-failed",
+                        "error": "the roadmap service failed for good, and the failure is reported: sending it again answers the same",
+                    })
+                ),
+                Answered::new(
+                    409,
+                    json!({
+                        "code": "too-large",
+                        "error": "an admit of the call outgrew what the engine admits: the call wrote what stands before it",
+                    })
+                ),
+                Answered::new(
+                    503,
+                    json!({
+                        "code": "busy",
+                        "error": "the roadmap service is busy for now: send the request again after a backoff",
+                    })
+                ),
+                Answered::new(
+                    500,
+                    json!({
+                        "code": "internal",
+                        "error": "the roadmap service failed, and the failure is reported",
+                    })
+                ),
+            ]
+        );
     }
 }

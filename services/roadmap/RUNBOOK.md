@@ -97,6 +97,10 @@ curl -fsS -X PUT -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content
 curl -fsS -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>/footprint
 curl -fsS -X DELETE -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>
 curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/credentials/<id>/revoke
+curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content-Type: application/json' \
+  -d '{"source": "<tree>"}' http://127.0.0.1:8087/internal/signup-forks/describe
+curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content-Type: application/json' \
+  -d '{"source": "<tree>", "account": "<account>"}' http://127.0.0.1:8087/internal/signup-forks
 ```
 
 - `PUT` keeps the name a tree page's header shows, `204`; `410` for an erased account.
@@ -108,11 +112,24 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127
   partway through; either way the next call goes on from what is left, and calling it again by hand is safe.
 - `POST …/revoke` drops every cached resolution naming the credential and closes the live sockets of a session of
   that id, then answers `204`, also for an id nothing names.
+- `POST /internal/signup-forks/describe` answers the source's `{"title", "meta"}`, `404` `no-source` where it is no
+  open root. `POST /internal/signup-forks` plants the fork keyed `signup-<source>` and answers `{"tree"}`, the same
+  copy each time. It answers `503` `busy` while the same plant still runs; after a later admit failed, or the
+  service stopped under a plant, it answers so until the request's lease passes (60 s), and the same plant then
+  resumes from what landed. A plant cut short leaves the copies' `tree` rows, which no list shows until it ends.
+  If the source changed before the plant was sent again, the resend kills those copies and answers `409`
+  `source-moved`, then the same each time: the account holds no copy, and nothing is left to mend. If the account
+  deleted its copy first, the resend answers `409` `copy-gone`, then the same each time.
+- A plant whose request stored an answer that is no plant outcome answers `409` `fork-failed` each time, and logs
+  once per send at `ERROR` with outcome `failed`, naming the request and the code it stored. It is a bug of ours:
+  the request's stored answer never changes, so report it rather than resending.
 
-Each answer leaves one `roadmap.internal.<door>` line (`put_account`, `erase_account`, `account_footprint`,
-`revoke_credential`) with its `outcome` (`ok`, `refused`, `transient` or `fault`, a fault at `ERROR`), its
-`status` and `micros`. A request without the secret, or with another, is answered `401` and leaves a
-`roadmap.internal.secret` line: on the `internal-doors` network that means the two services hold different secrets.
+Every failure answers `{"code", "error"}`, a `401` included; the sentence of a `503`, a `500` or a `fork-failed`
+never says what failed, which the log line does. Each answer leaves one `roadmap.internal.<door>` line (`put_account`, `erase_account`,
+`account_footprint`, `revoke_credential`, `describe_signup_fork`, `plant_signup_fork`) with its `outcome` (`ok`,
+`refused`, `failed`, `transient` or `fault`, a failure and a fault at `ERROR`), its `status` and `micros`. A request without the secret, or
+with another, is answered `401` and leaves a `roadmap.internal.secret` line: on the `internal-doors` network that
+means the two services hold different secrets.
 
 ## The public layer
 

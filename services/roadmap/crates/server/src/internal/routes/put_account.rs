@@ -11,6 +11,7 @@ use sync_core::id::AccountId;
 use crate::errors::InternalError;
 use crate::internal::accounts::Accounts;
 use crate::internal::routes::{InternalDoor, InternalDoors};
+use crate::internal::signup_forks::SignupForks;
 
 // The name the platform sends on sign-up and on each rename; a field it adds first is ignored.
 #[derive(Deserialize)]
@@ -19,8 +20,8 @@ pub struct AccountIn {
 }
 
 // `PUT /internal/accounts/{id}`: the account's name upserted (sync-server.md §9.4), `204` the same name again too.
-pub async fn put_account<A: Accounts>(
-    State(doors): State<Arc<InternalDoors<A>>>,
+pub async fn put_account<A: Accounts, F: SignupForks>(
+    State(doors): State<Arc<InternalDoors<A, F>>>,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {

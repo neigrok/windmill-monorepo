@@ -1,0 +1,72 @@
+use std::sync::Arc;
+
+use actions::calls::ServerCalls;
+use actions::errors::CallFailure;
+use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
+use binding::codec::RecordCodec;
+use domain::ids::{AccountId, RequestId};
+use sync_core::id::AccountId as EngineAccount;
+use sync_server::engine::Engine;
+use sync_server::ports::inverse::Inverses;
+use sync_server::ports::product::{Commands, Elsewhere, Projection, Rules};
+use sync_server::ports::runtime::Runtime;
+use sync_server::ports::store::Store;
+use sync_server::threads::EngineThreads;
+
+// The engine's server-origin calls as the service runs them: each on the engine's threads, refused when they are full.
+pub struct EngineCalls<S, R, C, I, E, P, Rt> {
+    threads: Arc<EngineThreads>,
+    engine: Arc<Engine<S, R, C, I, E, P, Rt>>,
+    codec: Arc<RecordCodec>,
+}
+
+impl<S, R, C, I, E, P, Rt> EngineCalls<S, R, C, I, E, P, Rt> {
+    pub fn new(
+        threads: Arc<EngineThreads>,
+        engine: Arc<Engine<S, R, C, I, E, P, Rt>>,
+        codec: Arc<RecordCodec>,
+    ) -> Self {
+        Self {
+            threads,
+            engine,
+            codec,
+        }
+    }
+}
+
+impl<S, R, C, I, E, P, Rt> ServerCalls for EngineCalls<S, R, C, I, E, P, Rt>
+where
+    S: Store + 'static,
+    R: Rules<S::ProductStorage> + 'static,
+    C: Commands<S::ProductStorage> + 'static,
+    I: Inverses<S::ProductStorage> + 'static,
+    E: Elsewhere<S::ProductStorage> + 'static,
+    P: Projection<S::ProductStorage> + 'static,
+    Rt: Runtime + 'static,
+{
+    async fn call<B: BuiltCall + 'static>(
+        &self,
+        caller: &AccountId,
+        request: &RequestId,
+        call: Arc<B>,
+    ) -> Result<CallAnswer<B::Receipt, B::Refusal>, CallFailure> {
+        let Ok(engine_caller) = EngineAccount::new(caller.as_str()) else {
+            return Err(CallFailure::Caller(caller.clone()));
+        };
+        let request = request.as_str().to_owned();
+        let engine = Arc::clone(&self.engine);
+        let codec = Arc::clone(&self.codec);
+
+        let called = self.threads.run(async move {
+            let admits = BuiltAdmits::new(&codec, &*call);
+            let args = call.args();
+            let tool = call.tool();
+            let admitted = engine.call(&engine_caller, Some(&request), tool, &args, &admits);
+            admitted.await.map(|admitted| admits.answer(&admitted))
+        });
+        match called.await {
+            Ok(answer) => answer.map_err(CallFailure::Call),
+            Err(refusal) => Err(CallFailure::Unserved(refusal)),
+        }
+    }
+}

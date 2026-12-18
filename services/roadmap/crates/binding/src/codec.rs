@@ -13,7 +13,8 @@ use domain::ids::{
     StepId, StepLinkId, SubtaskId, ThreadId, TreeId, WriteFateId,
 };
 use domain::intent::{
-    KindRegister, MessageRegister, MetaRegister, OverlayRecord, StepRegister, TreeRegister, Write,
+    AccountWrites, FolderRegister, KindRegister, MessageRegister, MetaRegister, OverlayRecord,
+    OverlayWrites, PointerRegister, RoadmapWrites, StepRegister, TreeRegister, Write,
 };
 use domain::records::{
     Branch, Edge, Hue, Kind, Life, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, StepLink,
@@ -30,7 +31,7 @@ use sync_core::id::{
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
-use sync_core::record::{LifeState, Record, Text};
+use sync_core::record::{Born, LifeState, Record, Text};
 use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_core::stamp::{Actor, Stamp};
@@ -1426,6 +1427,237 @@ impl RecordCodec {
         }
         let delta = self.registered(delta, RoadmapType::CoachWriteFate, registers);
         self.lived(delta, write_fate.present())
+    }
+
+    // A plan's writes of the owner's scope as a server intent's deltas: trees, then folders.
+    pub fn account_write_deltas(&self, writes: &AccountWrites) -> Vec<ServerDelta> {
+        let trees = writes.trees().writes().into_iter().map(|write| self.tree_write_delta(write));
+        let folders =
+            writes.folders().writes().into_iter().map(|write| self.folder_write_delta(write));
+        trees.chain(folders).collect()
+    }
+
+    // A plan's writes of a tree scope but its meta, as a server intent's deltas: kinds, steps, then edges.
+    pub fn roadmap_write_deltas(&self, writes: &RoadmapWrites) -> Vec<ServerDelta> {
+        let kinds = writes.kinds().writes().into_iter().map(|write| self.kind_write_delta(write));
+        let steps = writes.steps().writes().into_iter().map(|write| self.step_write_delta(write));
+        let edges = writes.edges().writes().into_iter().map(|write| self.edge_write_delta(write));
+        kinds.chain(steps).chain(edges).collect()
+    }
+
+    // A plan's writes of an overlay as a server intent's deltas: marks, then pointers.
+    pub fn overlay_write_deltas(&self, writes: &OverlayWrites) -> Vec<ServerDelta> {
+        let marks =
+            writes.marks().writes().into_iter().map(|write| self.mark_delta(write.record()));
+        let pointers =
+            writes.pointers().writes().into_iter().map(|write| self.pointer_write_delta(write));
+        marks.chain(pointers).collect()
+    }
+
+    // Each write below holds the registers it names alone, every stamp left to step 9. A tree is not revivable, so a
+    // write bringing one to life creates it, born at step 9.
+    pub fn tree_write_delta(&self, write: &Write<Tree>) -> ServerDelta {
+        let tree = write.record();
+        let delta = self.new_delta(RoadmapType::Tree, RecordId::named(&tree.id().text()));
+
+        let mut registers = Vec::new();
+        for register in write.registers() {
+            match register {
+                TreeRegister::Life => {}
+                TreeRegister::Parent => {
+                    let parent = tree.parent().map_or(Json::Null, |parent| self.place(parent));
+                    registers.push(("parent", parent, WriteStamp::Minted));
+                }
+                TreeRegister::Folder => {
+                    let folder = tree.folder().map(|folder| Json::String(folder.text().into()));
+                    registers.push(("folder", folder.unwrap_or(Json::Null), WriteStamp::Minted));
+                }
+            }
+        }
+        let delta = self.registered(delta, RoadmapType::Tree, registers);
+
+        if !write.writes(TreeRegister::Life) {
+            return delta;
+        }
+        if tree.present() {
+            return self.lived(delta.with_born(WriteStamp::Minted), true);
+        }
+        self.lived(delta, false)
+    }
+
+    // A tree record's death, named by the born its row holds.
+    pub fn tree_death_delta(&self, tree: TreeId, born: Born) -> ServerDelta {
+        let delta = self.new_delta(RoadmapType::Tree, RecordId::named(&tree.text()));
+        let delta = delta.with_born(WriteStamp::Carried(born.stamp()));
+        self.lived(delta, false)
+    }
+
+    pub fn folder_write_delta(&self, write: &Write<Folder>) -> ServerDelta {
+        let folder = write.record();
+        let delta = self.new_delta(RoadmapType::Folder, RecordId::named(&folder.id().text()));
+        let text = |value: &str| Json::String(value.into());
+
+        let mut registers = Vec::new();
+        for register in write.registers() {
+            match register {
+                FolderRegister::Life => {}
+                FolderRegister::Name => {
+                    registers.push(("name", text(folder.name().text()), WriteStamp::Minted));
+                }
+                FolderRegister::Guide => {
+                    registers.push(("guide", text(folder.guide()), WriteStamp::Minted));
+                }
+            }
+        }
+        let delta = self.registered(delta, RoadmapType::Folder, registers);
+
+        if !write.writes(FolderRegister::Life) {
+            return delta;
+        }
+        let delta = delta.with_born(self.write_stamp(folder.born()));
+        self.lived(delta, folder.present())
+    }
+
+    pub fn meta_write_delta(&self, write: &Write<Meta>) -> ServerDelta {
+        let meta = write.record();
+        let delta = self.new_delta(RoadmapType::Meta, self.meta_id());
+        let text = |value: &str| Json::String(value.into());
+
+        let mut registers = Vec::new();
+        for register in write.registers() {
+            let (name, value) = match register {
+                MetaRegister::Title => ("title", text(meta.title())),
+                MetaRegister::Guide => ("guide", text(meta.guide())),
+                MetaRegister::GuideInherited => {
+                    ("guideInherited", Json::Bool(meta.guide_inherited()))
+                }
+                MetaRegister::Visibility => ("visibility", text(meta.visibility().name())),
+                MetaRegister::Reach => ("reach", text(meta.reach().name())),
+                MetaRegister::Root => {
+                    let root = meta.root().map(|root| text(&root.text()));
+                    ("root", root.unwrap_or(Json::Null))
+                }
+                MetaRegister::Parent => {
+                    let parent = meta.parent().map(|parent| self.place(parent));
+                    ("parent", parent.unwrap_or(Json::Null))
+                }
+                MetaRegister::Depth => ("depth", Json::Number(Number::count(meta.depth() as u64))),
+                MetaRegister::ForkedFrom => {
+                    let source = meta.forked_from().map(|source| text(&source.text()));
+                    ("forkedFrom", source.unwrap_or(Json::Null))
+                }
+            };
+            registers.push((name, value, WriteStamp::Minted));
+        }
+        self.registered(delta, RoadmapType::Meta, registers)
+    }
+
+    pub fn step_write_delta(&self, write: &Write<Step>) -> ServerDelta {
+        let step = write.record();
+        let delta = self.new_delta(RoadmapType::Node, RecordId::named(step.id().as_str()));
+        let text = |value: &str| Json::String(value.into());
+
+        let mut registers = Vec::new();
+        for register in write.registers() {
+            let (name, value) = match register {
+                StepRegister::Life => continue,
+                StepRegister::Label => ("label", text(step.label())),
+                StepRegister::Icon => ("icon", text(step.icon())),
+                StepRegister::Color => ("color", text(step.color().name())),
+                StepRegister::Ord => {
+                    let ord = step.ord().map(|ord| text(ord.as_str()));
+                    ("ord", ord.unwrap_or(Json::Null))
+                }
+                StepRegister::Status => {
+                    let status = match step.status() {
+                        None => Json::Null,
+                        Some(MarkStatus::Unmarked) => text("none"),
+                        Some(MarkStatus::Complete) => text("complete"),
+                    };
+                    ("status", status)
+                }
+                StepRegister::Description => ("description", text(step.description())),
+                StepRegister::Links => {
+                    let links = step.links().iter().map(|link| {
+                        ObjectBuilder::new()
+                            .str("url", link.url())
+                            .str("label", link.label())
+                            .object()
+                    });
+                    ("links", Json::Array(links.collect()))
+                }
+                StepRegister::Branch => {
+                    let branch = step.branch().map(|branch| text(&branch.tree().text()));
+                    ("branch", branch.unwrap_or(Json::Null))
+                }
+            };
+            registers.push((name, value, WriteStamp::Minted));
+        }
+        let delta = self.registered(delta, RoadmapType::Node, registers);
+
+        if !write.writes(StepRegister::Life) {
+            return delta;
+        }
+        let delta = delta.with_born(self.write_stamp(step.born()));
+        self.lived(delta, step.present())
+    }
+
+    // An edge's one register is its life.
+    pub fn edge_write_delta(&self, write: &Write<Edge>) -> ServerDelta {
+        self.edge_delta(write.record())
+    }
+
+    pub fn kind_write_delta(&self, write: &Write<Kind>) -> ServerDelta {
+        let kind = write.record();
+        let delta = self.new_delta(RoadmapType::Kind, RecordId::named(kind.id().as_str()));
+        let text = |value: &str| Json::String(value.into());
+
+        let mut registers = Vec::new();
+        for register in write.registers() {
+            let (name, value) = match register {
+                KindRegister::Life => continue,
+                KindRegister::Hue => ("hue", text(kind.hue().name())),
+                KindRegister::Label => ("label", text(kind.label())),
+                KindRegister::Description => ("description", text(kind.description())),
+                KindRegister::Ord => {
+                    let ord = kind.ord().map(|ord| text(ord.as_str()));
+                    ("ord", ord.unwrap_or(Json::Null))
+                }
+            };
+            registers.push((name, value, WriteStamp::Minted));
+        }
+        let delta = self.registered(delta, RoadmapType::Kind, registers);
+
+        if !write.writes(KindRegister::Life) {
+            return delta;
+        }
+        let delta = delta.with_born(self.write_stamp(kind.born()));
+        self.lived(delta, kind.present())
+    }
+
+    pub fn pointer_write_delta(&self, write: &Write<Pointer>) -> ServerDelta {
+        let pointer = write.record();
+        let delta = self.new_delta(
+            RoadmapType::Pointer,
+            RecordId::named(pointer.step().as_str()),
+        );
+
+        let mut registers = Vec::new();
+        for register in write.registers() {
+            match register {
+                PointerRegister::Life => {}
+                PointerRegister::Opens => {
+                    let opens = Json::String(pointer.opens().text().into());
+                    registers.push(("opens", opens, WriteStamp::Minted));
+                }
+            }
+        }
+        let delta = self.registered(delta, RoadmapType::Pointer, registers);
+
+        if !write.writes(PointerRegister::Life) {
+            return delta;
+        }
+        self.lived(delta, pointer.present())
     }
 
     pub fn tree_registers(&self, delta: &IntentDelta) -> Vec<TreeRegister> {

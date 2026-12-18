@@ -3,6 +3,8 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::describe_fork::DescribeFork;
+use actions::fork_tree::ForkTree;
 use actions::reads::StoreReads;
 use axum::Router;
 use axum::http::HeaderName;
@@ -43,10 +45,12 @@ use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::revocation::Revocation;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
+use crate::engine_calls::EngineCalls;
 use crate::errors::{RunError, ServiceError, StartError};
 use crate::internal;
 use crate::internal::accounts::EngineAccounts;
 use crate::internal::routes::InternalDoors;
+use crate::internal::signup_forks::ActionForks;
 use crate::listing_worker::{ListingWorker, PgListingPass};
 use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
@@ -217,7 +221,17 @@ impl Service {
         // The internal doors act on the engine as the sync doors do; a revocation clears what every door shares.
         let accounts = EngineAccounts::new(Arc::clone(&engine), Arc::clone(&composed));
         let revocation = Revocation::new(Arc::clone(&credentials), Arc::clone(&hub));
-        let internal_doors = InternalDoors::new(accounts, revocation);
+        let fork_reads = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
+        let calls = EngineCalls::new(
+            Arc::clone(&engine),
+            Arc::clone(&composed),
+            Arc::clone(&codec),
+        );
+        let forks = ActionForks::new(
+            DescribeFork::new(Arc::clone(&fork_reads), Arc::clone(&codec)),
+            ForkTree::new(fork_reads, calls, Arc::clone(&codec)),
+        );
+        let internal_doors = InternalDoors::new(accounts, forks, revocation);
         let internal_secret = config.internal_secret().clone();
         let internal_routes =
             internal::routes::router(door_store.pool().clone(), internal_secret, internal_doors);
