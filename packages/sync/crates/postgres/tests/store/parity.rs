@@ -1295,7 +1295,7 @@ async fn a_read_by_ref_follows_memory_through_writes_moves_nulls_kept_deaths_rev
     with_registry_store("parity_by_ref", Arc::clone(&registry), async |store, _pool| {
         let memory = MemoryStore::new(
             Arc::clone(store.registry()),
-            Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()),
+            Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()),
         );
         let first = probe_tree("John Doe", "b_ffff0001");
         let second = probe_tree("John Doe", "b_ffff0002");
