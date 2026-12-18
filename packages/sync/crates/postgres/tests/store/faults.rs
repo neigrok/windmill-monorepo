@@ -7,13 +7,35 @@ use sync_core::json::Json;
 use sync_core::seq::Seq;
 use sync_postgres::errors::store_fault;
 use sync_postgres::store::PgStore;
-use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
+use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::store::{
     Batch, Epoch, LockMode, RowAddress, RowRepository, ScopeLocks, ScopeRepository, Store,
     WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, wait_for_lock_waiters, with_store, writable};
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_write_to_a_store_that_holds_no_epoch_is_refused_saying_so() {
+    with_store("no_epoch", async |store, _pool| {
+        let john = AccountId::new("John Doe").unwrap();
+
+        let refused = store.write(&john, &Epoch::new("ep-1")).await.map(|_| "opens");
+
+        let report = AdapterReport::new(
+            "postgres",
+            "sync.meta holds no row, so the store holds no epoch",
+        );
+        assert_eq!(
+            refused,
+            Err(OpenError::Store(StoreFault::Fault(FaultCause::Adapter(
+                report
+            ))))
+        );
+    })
+    .await;
+}
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]

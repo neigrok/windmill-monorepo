@@ -20,7 +20,7 @@ use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::gates::Gates;
 use sync_server::admission::result::{Admitted, IntentResult};
-use sync_server::engine::{Engine, EngineClock};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::errors::{
     AdapterReport, CallError, FaultCause, OpenError, StoreFault, TransientCause,
 };
@@ -192,7 +192,7 @@ impl RecordedProbe {
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1_000_000).unwrap()));
 
         let engine = Engine::new(
-            store,
+            ServedStore::new(store, Epoch::new("Epoch one")),
             binding,
             EngineClock::new(
                 ServerClock::new(0, 0).unwrap(),

@@ -52,7 +52,7 @@ use sync_probe::postgres::MIGRATOR;
 use sync_server::admission::bounds::Bounds;
 use sync_server::admission::gates::Gates;
 use sync_server::admission::result::Admitted;
-use sync_server::engine::{Engine, EngineClock};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::errors::BindingError;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::inverse::Inverses;
@@ -83,7 +83,7 @@ where
 {
     // Its wall clock stands at `now`, its server clock where the seeded state left it.
     pub(crate) fn over(
-        store: WatchedStore<S>,
+        store: ServedStore<WatchedStore<S>>,
         clock: ServerClock,
         now: EpochMs,
         binding: Binding<R, C, I, E, P>,
@@ -163,7 +163,9 @@ where
         let seeded =
             ServerState::<MemoryProbeTables>::seeded(&state, Arc::clone(binding.registry()))?;
         let clock = *seeded.clock();
-        let store = WatchedStore::new(seeded.into_store(), Arc::clone(watch));
+        let epoch = seeded.store().snapshot()?.meta().epoch().clone();
+        let watched = WatchedStore::new(seeded.into_store(), Arc::clone(watch));
+        let store = ServedStore::new(watched, epoch);
 
         Ok(Self::over(store, clock, now, binding, runtime)?)
     }
@@ -205,8 +207,10 @@ where
         let registry = Arc::clone(binding.registry());
         let seeded = ServerState::<MemoryProbeTables>::seeded(&state, registry)?;
         let clock = *seeded.clock();
-        InPostgres::fill(store.maintain().await?, &seeded.store().snapshot()?).await?;
-        let store = WatchedStore::new(store, Arc::clone(watch));
+        let tables = seeded.store().snapshot()?;
+        let epoch = tables.meta().epoch().clone();
+        InPostgres::fill(store.maintain().await?, &tables).await?;
+        let store = ServedStore::new(WatchedStore::new(store, Arc::clone(watch)), epoch);
 
         Ok(Self::over(store, clock, now, binding, runtime)?)
     }
@@ -223,8 +227,10 @@ where
     ) -> Result<Self, Box<dyn Error>> {
         let registry = Arc::clone(binding.registry());
         let store = PgStore::new(options, pool, registry);
-        let clock = store.read().await?.find_clock_floor().await?.clock()?;
-        let store = WatchedStore::new(store, Arc::clone(watch));
+        let mut started = store.read().await?;
+        let clock = started.find_clock_floor().await?.clock()?;
+        let epoch = started.find_epoch().await?;
+        let store = ServedStore::new(WatchedStore::new(store, Arc::clone(watch)), epoch);
 
         Ok(Self::over(store, clock, now, binding, runtime)?)
     }

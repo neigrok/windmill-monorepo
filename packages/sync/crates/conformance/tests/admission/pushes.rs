@@ -10,7 +10,7 @@ use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
 use sync_memory::session_replicas::MemorySessionReplicas;
 use sync_server::actions::push::{Push, PushLimits};
-use sync_server::envelope::Received;
+use sync_server::envelope::{Answer, Received};
 use sync_server::ports::inverse::Inverses;
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::{Commands, Elsewhere, Projection, Rules};
@@ -98,20 +98,7 @@ where
     P: Projection<WatchedWrite<S::Write>>,
     Rt: Runtime,
 {
-    let engine = engine.engine();
-    let server_now = engine.clock().server_now();
-    let john = AccountId::new("John Doe").unwrap();
-    let expires_at = EpochMs::new(server_now.get() + 1_000).unwrap();
-    let session = Session::new(SessionId::new("s_john"), john, expires_at);
-    let credentials = MemoryCredentials::new(Arc::new(MemoryClock::new(server_now)));
-    let credentials = credentials.with_session("john-phone", session);
-    let session_replicas = MemorySessionReplicas::new();
-
-    let headers = [("Authorization", b"Bearer john-phone".as_slice())];
-    let version = engine.binding().registry().version().to_string();
-    let received = Received::new(Some(&version), &headers, body.as_bytes());
-    let push = Push::new(engine, &credentials, &session_replicas, PushLimits::new());
-    let answer = push.run(&received, server_now).await.unwrap();
+    let answer = answered(engine, body).await;
 
     let status = answer.status().get();
     let body = Json::parse(answer.body().as_str().as_bytes()).unwrap();
@@ -125,6 +112,36 @@ where
         write!(told, "; retry {} in {}", n.as_str(), after.as_str()).unwrap();
     }
     told
+}
+
+// The whole answer to a push John Doe's phone sends, under a session that outlives it.
+pub(crate) async fn answered<S, R, C, I, E, P, Rt>(
+    engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
+    body: &str,
+) -> Answer
+where
+    S: Store,
+    R: Rules<WatchedWrite<S::Write>>,
+    C: Commands<WatchedWrite<S::Write>>,
+    I: Inverses<WatchedWrite<S::Write>>,
+    E: Elsewhere<WatchedWrite<S::Write>>,
+    P: Projection<WatchedWrite<S::Write>>,
+    Rt: Runtime,
+{
+    let engine = engine.engine();
+    let server_now = engine.clock().server_now();
+    let john = AccountId::new("John Doe").unwrap();
+    let expires_at = EpochMs::new(server_now.get() + 1_000).unwrap();
+    let session = Session::new(SessionId::new("s_john"), john, expires_at);
+    let credentials = MemoryCredentials::new(Arc::new(MemoryClock::new(server_now)));
+    let credentials = credentials.with_session("john-phone", session);
+    let session_replicas = MemorySessionReplicas::new();
+
+    let headers = [("Authorization", b"Bearer john-phone".as_slice())];
+    let version = engine.binding().registry().version().to_string();
+    let received = Received::new(Some(&version), &headers, body.as_bytes());
+    let push = Push::new(engine, &credentials, &session_replicas, PushLimits::new());
+    push.run(&received, server_now).await.unwrap()
 }
 
 // Results as `<n> ok <seq>`, `<n> <code>` or, for an intent only its faults are counted of, `<n> faults`.

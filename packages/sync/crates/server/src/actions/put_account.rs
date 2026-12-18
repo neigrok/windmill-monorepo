@@ -11,8 +11,7 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
     pub async fn put_account(&self, id: &AccountId, name: &str) -> Result<(), PutAccountError> {
         let name = AccountName::new(name)?;
 
-        let epoch = self.epoch().await?;
-        let transaction = self.store().write(id, epoch).await?;
+        let transaction = self.write(id).await?;
         let mut batch = Batch::new();
         batch.put_account(Account::new(id.clone(), name));
         transaction.commit(batch).await?;

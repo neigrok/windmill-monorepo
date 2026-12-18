@@ -14,6 +14,7 @@ use sync_probe::binding::ProbeBinding;
 use sync_probe::postgres::PgProbeTables;
 use sync_server::admission::bounds::Bounds;
 use sync_server::admission::result::Admitted;
+use sync_server::engine::ServedStore;
 use sync_server::ports::product::Origin;
 use sync_server::ports::store::Store;
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -640,8 +641,9 @@ async fn two_replicas_starting_a_run_on_two_servers_at_once_share_the_one_run() 
         let second_binding = binding();
         let registry = Arc::clone(second_binding.registry());
         let second_store = PgStore::new(options, PgPoolOptions::new(), registry);
+        let second_store = WatchedStore::new(second_store, Arc::clone(&second_watch));
         let second_server = ProbeEngine::over(
-            WatchedStore::new(second_store, Arc::clone(&second_watch)),
+            ServedStore::new(second_store, first_server.engine().epoch().clone()),
             first_server.engine().clock().current(),
             now,
             second_binding,
@@ -708,8 +710,9 @@ async fn two_accounts_copying_onto_one_fresh_board_on_two_servers_at_once_make_i
         let second_binding = binding();
         let registry = Arc::clone(second_binding.registry());
         let second_store = PgStore::new(options, PgPoolOptions::new(), registry);
+        let second_store = WatchedStore::new(second_store, Arc::clone(&second_watch));
         let second_server = ProbeEngine::over(
-            WatchedStore::new(second_store, Arc::clone(&second_watch)),
+            ServedStore::new(second_store, first_server.engine().epoch().clone()),
             first_server.engine().clock().current(),
             now,
             second_binding,

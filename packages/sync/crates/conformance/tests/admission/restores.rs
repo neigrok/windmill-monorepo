@@ -1345,7 +1345,6 @@ async fn a_restore_of_fifty_operations_and_an_inverse_owning_fifty_fields_send_t
 
         let john = AccountId::new("John Doe").unwrap();
         let calls = [restore(1..2), restore(4..54), undo(1..2), undo(1..51)];
-        engine.engine().epoch().await.unwrap();
         relay.take_once_idle(pool).await.unwrap();
 
         let mut answered = Vec::new();

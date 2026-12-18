@@ -492,15 +492,15 @@ pub trait Store: Send + Sync + 'static {
   `sync_probe` pins this with an admission's port calls over the memory store, run in a future that
   must be `Send`.
 
-- **Write transaction.** It exposes one repository per table: scopes, rows, revisions, replicas,
-  results and requests. It has none for `sync.meta`: the engine holds its epoch (§9.2). Each repository reads and locks only its own table, every call
-  takes every key at once, as `= any($1)` or `unnest`, and every query is a verb: `find`,
-  `find_children`, `find_holders`, `find_max_serials`, `lock`. Accounts are the platform's (§9.4): a
-  batch carries `put_account`, and `erase_account`, which deletes the account's row and keeps its erasure
-  (`Batch::erasures`), and the accounts repository only `lock(account)`, the account's key taken whole for
-  its erasure. A store keeps the erasures as marks in a table and a repository of their own
-  (`sync.erased_accounts`, `PgErasedAccounts`; `ErasedAccountTable` in memory). A read transaction reads
-  the accounts for a page's header, and `is_erased(account)` for an upgrade.
+- **Write transaction.** It exposes one repository per table: scopes, rows, revisions, replicas, results
+  and requests. It has none for `sync.meta`: the engine holds its epoch (§9.2). Each repository reads and
+  locks only its own table, every call takes every key at once, as `= any($1)` or `unnest`, and every
+  query is a verb: `find`, `find_children`, `find_holders`, `find_max_serials`, `lock`. Accounts are the
+  platform's (§9.4): a batch carries `put_account`, and `erase_account`, which deletes the account's row
+  and keeps its erasure (`Batch::erasures`), and the accounts repository only `lock(account)`, the
+  account's key taken whole for its erasure. A store keeps the erasures as marks in a table and a
+  repository of their own (`sync.erased_accounts`, `PgErasedAccounts`; `ErasedAccountTable` in memory). A
+  read transaction reads the accounts for a page's header, and `is_erased(account)` for an upgrade.
   - **An account's own.** `scopes.find_owned(owner)` finds every scope the account owns in key order;
     `replicas.lock_owned(account)` and `requests.lock_owned(account)` lock its replicas and its requests
     in the sweep's key order; `scopes.lock_with_overlays(scope)` locks one scope and, for a tree, then
@@ -1405,14 +1405,15 @@ and it refuses unless the stored epoch equals `--expect`, changing nothing. The 
 122 random bits, so a tool needs no source of randomness of its own. It reads no registry.
 
 **What a service holds.** An engine holds one epoch for its life (engine.md §6.2 step 2): the one its
-service read as it started, once its claim was taken (§10), or else the one it reads when it first needs it.
-Every write the engine opens proves it in its `BEGIN`'s query, after the store's shared lock, by
-`sync.refuse_other_epoch`, which costs no round trip; one that finds another is refused transient, naming
-both. The claim alone would not do: a claim lost while
-its service runs lets a tool rotate the epoch before the service learns it, and the writes in flight go on
-once the tool has ended. A rotation or an import therefore needs every service started again, as its claim
-does already. A read takes no shared lock, so it proves nothing: `hello` and a pull read the epoch in their
-own snapshot.
+service read as it started (§8.1), once its claim was taken (§9.2, "Who has the store"), which `Engine::new`
+takes with its store. Every write an answer reports, each opened by `Store::write`, proves it in its
+`BEGIN`'s query, after the store's shared lock, by `sync.refuse_other_epoch`, which costs no round trip; one
+that finds another is refused transient, naming both, and one that finds none is refused as a store with no
+epoch. A maintenance write (`Store::maintain`, a sweep's or an erasure's) answers no client an epoch, so it
+proves none. The claim alone would not do: a claim lost while its service runs lets a tool rotate the epoch
+before the service learns it, and the writes in flight go on once the tool has ended. A rotation or an
+import therefore needs every service started again, as its claim does already. A read takes no shared lock,
+so it proves nothing: `hello` and a pull read the epoch in their own snapshot.
 
 **Who has the store.** `claims::ServiceClaim::new(&store)` takes a service's share of the store, on a
 connection of its own, before the service serves; `release()` gives it up once the service has stopped, and

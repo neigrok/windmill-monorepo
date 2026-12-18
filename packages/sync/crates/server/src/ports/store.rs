@@ -37,9 +37,8 @@ pub trait Store: Send + Sync + 'static {
     // The one load of the registry its rows are read under: a type of another load is a foreign one.
     fn registry(&self) -> &Arc<Registry>;
 
-    // A write of the account's, sharing it with every other until an erasure takes it whole, and refused
-    // once one has: however long it waited, it began before the erasure committed or it finds the mark. It
-    // proves its engine's epoch, which stays until it ends, refused transient where the store holds another.
+    // An account's write under `epoch`, refused transient where the store holds another, and as erased once an
+    // erasure has taken the account: however long it waited, it began before that committed or finds the mark.
     fn write(
         &self,
         account: &AccountId,
@@ -379,6 +378,11 @@ impl Epoch {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    // Its bytes as lowercase hex, which a store sends inside a query whatever its quoting.
+    pub fn hex(&self) -> String {
+        self.0.bytes().map(|byte| format!("{byte:02x}")).collect()
     }
 }
 

@@ -73,7 +73,7 @@ impl Store for PgStore {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
         let statement_timeout = STATEMENT_TIMEOUT.as_millis();
         let share = PgClaims::SHARE_FOR_WRITE;
-        let held_epoch: String = epoch.as_str().bytes().map(|byte| format!("{byte:02x}")).collect();
+        let held_epoch = epoch.hex();
         let mark = AccountMark::new(account);
         let account_key = mark.lock_key();
         let account_mark = mark.to_string();

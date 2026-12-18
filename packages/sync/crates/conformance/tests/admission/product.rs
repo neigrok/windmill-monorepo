@@ -19,6 +19,7 @@ use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::bounds::Bounds;
 use sync_server::admission::result::{Admitted, IntentResult};
+use sync_server::engine::ServedStore;
 use sync_server::errors::{
     AdmitError, BindingError, FaultCause, FaultCount, RuleError, StoreFault,
 };
@@ -732,8 +733,9 @@ fn an_engine_whose_store_reads_under_another_load_of_the_registry_does_not_start
     );
     let store = MemoryStore::new(other_load, tables);
 
+    let store = WatchedStore::new(store, Arc::new(Watch::default()));
     let engine = ProbeEngine::over(
-        WatchedStore::new(store, Arc::new(Watch::default())),
+        ServedStore::new(store, Epoch::new("ep-1")),
         ServerClock::new(0, 0).unwrap(),
         EpochMs::new(1_000_000).unwrap(),
         ProbeBinding::new().unwrap().into_binding(),

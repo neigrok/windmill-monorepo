@@ -74,7 +74,7 @@ mod tests {
     use sync_memory::tables::{AccountTable, Tables};
     use sync_server::admission::gates::Gates;
     use sync_server::admission::result::{Admitted, IntentResult};
-    use sync_server::engine::{Engine, EngineClock};
+    use sync_server::engine::{Engine, EngineClock, ServedStore};
     use sync_server::ports::call::{FixedIntent, InOrder};
     use sync_server::ports::store::{Epoch, ReadTransaction, ScopeHead, Store};
     use sync_server::runtimes::InlineRuntime;
@@ -104,8 +104,9 @@ mod tests {
         );
         let binding = ProbeBinding::new().unwrap().into_binding();
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1000).unwrap()));
+        let store = MemoryStore::new(Arc::clone(binding.registry()), tables);
         let engine = Engine::new(
-            MemoryStore::new(Arc::clone(binding.registry()), tables),
+            ServedStore::new(store, Epoch::new("ep-1")),
             binding,
             EngineClock::new(ServerClock::new(1, 0).unwrap(), wall),
             Gates::new(Arc::new(MemoryKeyHash::new())),

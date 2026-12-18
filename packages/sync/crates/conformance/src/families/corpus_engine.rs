@@ -15,7 +15,7 @@ use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::bounds::Bounds;
 use sync_server::admission::gates::Gates;
-use sync_server::engine::{Engine, EngineClock};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::live::hub::LiveHub;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::product::Binding;
@@ -93,7 +93,7 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
         let wall = Arc::new(MemoryClock::new(now));
         let publisher = Arc::new(RecordedHub::new(Arc::clone(&wall) as Arc<dyn Clock>));
         let engine = Engine::new(
-            CutStore::new(store, Arc::clone(&wall)),
+            ServedStore::new(CutStore::new(store, Arc::clone(&wall)), epoch),
             binding,
             EngineClock::new(clock, Arc::clone(&wall) as Arc<dyn Clock>),
             Gates::new(Arc::new(MemoryKeyHash::new())),
@@ -107,7 +107,7 @@ impl<'c, C: CorpusStore<MemoryProbeTables>, R, Cm, I> CorpusEngine<'c, C, R, Cm,
 
         Ok(Self {
             stores,
-            engine: engine.with_epoch(epoch),
+            engine,
             wall,
             publisher,
         })

@@ -111,7 +111,7 @@ where
     ) -> Result<Answer, ActionFault> {
         let registry = self.engine.store().registry();
         let envelope = received.envelope(registry, self.credentials).await?;
-        let epoch = self.engine.epoch().await?;
+        let epoch = self.engine.epoch();
 
         let sessions = match envelope.sessions() {
             Ok(sessions) => sessions,
@@ -143,7 +143,7 @@ where
                 server_now,
             ))
         };
-        let bound = match self.bind(served, request.replica(), epoch, server_now).await {
+        let bound = match self.bind(served, request.replica(), server_now).await {
             Ok(bound) => bound,
             Err(OpenError::Erased) => return erased(),
             Err(OpenError::Store(fault @ StoreFault::Transient(_))) => {
@@ -165,13 +165,13 @@ where
             Err(ErrorCode::Unauthenticated) => return erased(),
             Err(conflict) => {
                 if bound.inserted() {
-                    self.unbind(bound.replica(), epoch).await;
+                    self.unbind(bound.replica()).await;
                 }
                 return refused(conflict);
             }
         };
 
-        self.prune(answer.replica(), request.ack_through(), epoch).await;
+        self.prune(answer.replica(), request.ack_through()).await;
         self.record(sessions.served(), request.replica()).await;
         Ok(Answer::ok(answer.body(server_now)))
     }
@@ -219,7 +219,7 @@ where
         let Some(n) = left else {
             return Ok(answer);
         };
-        let locked = match self.lock(bound, epoch).await {
+        let locked = match self.lock(bound).await {
             Ok(locked) => locked,
             Err(OpenError::Erased) => return answer.stopped(n, &AdmitError::Erased),
             Err(OpenError::Store(fault)) => {
@@ -238,10 +238,9 @@ where
         &self,
         account: &AccountId,
         replica: &ReplicaId,
-        epoch: &Epoch,
         server_now: EpochMs,
     ) -> Result<Bound, OpenError> {
-        let mut transaction = self.engine.store().write(account, epoch).await?;
+        let mut transaction = self.engine.write(account).await?;
         let bound = transaction.replicas().bind(replica, account, server_now).await?;
         transaction.commit(Batch::new()).await?;
         Ok(bound)
@@ -249,8 +248,8 @@ where
 
     // The replica as its lock reads it by now. One whose binding is gone stands as it did before a push
     // bound it: the next admission binds it to this account again.
-    async fn lock(&self, bound: &Replica, epoch: &Epoch) -> Result<Replica, OpenError> {
-        let mut transaction = self.engine.store().write(bound.account(), epoch).await?;
+    async fn lock(&self, bound: &Replica) -> Result<Replica, OpenError> {
+        let mut transaction = self.engine.write(bound.account()).await?;
         let locked = transaction.replicas().lock(bound.id()).await?;
         transaction.rollback().await?;
 
@@ -259,9 +258,9 @@ where
 
     // A binding this push inserted goes with its `409`, under its lock, while no intent was admitted or
     // counted under it. One that stays by a failure serves its account's next push.
-    async fn unbind(&self, bound: &Replica, epoch: &Epoch) {
+    async fn unbind(&self, bound: &Replica) {
         let unbound = async {
-            let mut transaction = match self.engine.store().write(bound.account(), epoch).await {
+            let mut transaction = match self.engine.write(bound.account()).await {
                 Ok(transaction) => transaction,
                 Err(OpenError::Erased) => return Ok(()),
                 Err(OpenError::Store(fault)) => return Err(fault),
@@ -290,14 +289,14 @@ where
     }
 
     // Step 6: the results the replica holds by now, in one statement however many there are.
-    async fn prune(&self, replica: &Replica, ack_through: IntentNumber, epoch: &Epoch) {
+    async fn prune(&self, replica: &Replica, ack_through: IntentNumber) {
         let acknowledged = ack_through.min(replica.last_n());
         if acknowledged == IntentNumber::ZERO {
             return;
         }
 
         let pruned = async {
-            let transaction = match self.engine.store().write(replica.account(), epoch).await {
+            let transaction = match self.engine.write(replica.account()).await {
                 Ok(transaction) => transaction,
                 Err(OpenError::Erased) => return Ok(()),
                 Err(OpenError::Store(fault)) => return Err(fault),

@@ -131,8 +131,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     40 bytes of JCS, past that by its kind. Only a stored scope key that does not read back prints whole.
 - **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, the live hub,
   and the actions built so far; the other doors' actions come with their nodes.
-  - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction`, which
-    proves the epoch its engine holds, or a `ReadTransaction`, each over one snapshot
+  - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction`, an
+    account's proving the epoch it is given and a maintenance one proving none, or a `ReadTransaction`, each
+    over one snapshot
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
     engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
@@ -290,8 +291,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     the durable `last_n` and the `Retry` the replica goes on from, or the `409` the push ends in.
   - `engine`: `Engine` joins a store, a binding and the runtime parts, and refuses a store and a binding
     over two loads of a registry (`BindingError::ForeignRegistry`), whose records would join nothing.
-    `Engine::with_epoch` holds the epoch its service read as it started, else `Engine::epoch` reads it once;
-    every write the engine opens proves it.
+    `Engine::new` takes a `ServedStore`, the store with the epoch its composition read once it had the
+    store's claim, and `Engine::write` opens every account's write under that epoch, which the store proves.
   - `admission`: sync-server.md §7's stages, one file each. `sender` holds who sends an intent, a
     replica under its `n` or a call's part, and both go through one path, `Engine::admit_built`.
     `requests` holds engine.md §6.3's decisions, pure: `CallRequest::look_up` over a request's locked

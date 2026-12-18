@@ -227,8 +227,7 @@ where
         held: &mut Held<'_>,
     ) -> Result<IntentResult, Stop> {
         let working = Working::new(admission.caller(), intent, admission.server_now());
-        let epoch = self.epoch().await?;
-        let mut transaction = self.store().write(admission.caller(), epoch).await?;
+        let mut transaction = self.write(admission.caller()).await?;
         let mut moment = Moment::new();
         let decided = self
             .decide(
@@ -358,7 +357,7 @@ where
         let identified = identity::apply(&working)?;
         let working = working.with_identified(identified);
 
-        let epoch = self.epoch().await?;
+        let epoch = self.epoch();
         let (replay, declared) = {
             let view = working.view(origin, epoch);
             let call = IntentCall::new(&working, view);
@@ -767,8 +766,7 @@ where
         }
 
         let stored = async {
-            let epoch = self.epoch().await?;
-            let mut transaction = self.store().write(admission.caller(), epoch).await?;
+            let mut transaction = self.write(admission.caller()).await?;
             let bound = self.bind(&mut transaction, admission).await;
             let receipt = match bound {
                 Ok(Some(receipt)) => receipt,
@@ -820,8 +818,7 @@ where
         }
 
         let counted = async {
-            let epoch = self.epoch().await?;
-            let mut transaction = self.store().write(admission.caller(), epoch).await?;
+            let mut transaction = self.write(admission.caller()).await?;
             let prior = async {
                 let Some(receipt) = self.bind(&mut transaction, admission).await? else {
                     unreachable!("a sender whose answer is kept binds where");

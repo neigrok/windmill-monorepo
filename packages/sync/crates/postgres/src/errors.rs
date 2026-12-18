@@ -84,7 +84,7 @@ pub fn lock_fault(error: sqlx::Error) -> StoreFault {
     }
 }
 
-// A write's BEGIN that failed: refused by an epoch other than `held`, by the account's mark, or the store's fault.
+// A write's BEGIN that failed: refused by an epoch other than `held` or none, by the account's mark, or faulted.
 pub fn open_error(error: sqlx::Error, held: &Epoch) -> OpenError {
     let sqlx::Error::Database(database) = &error else {
         return OpenError::Store(store_fault(error));
@@ -99,6 +99,13 @@ pub fn open_error(error: sqlx::Error, held: &Epoch) -> OpenError {
                 stored: Epoch::new(stored.unwrap_or_default()),
             };
             return OpenError::Store(StoreFault::Transient(changed));
+        }
+        Some("SYE03") => {
+            let report = AdapterReport::new(
+                ADAPTER,
+                "sync.meta holds no row, so the store holds no epoch",
+            );
+            return OpenError::Store(StoreFault::Fault(FaultCause::Adapter(report)));
         }
         Some(_) | None => {}
     }
