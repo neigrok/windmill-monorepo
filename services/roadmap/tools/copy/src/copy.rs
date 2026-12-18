@@ -81,19 +81,12 @@ impl CopyRoadmap {
         report.pass(Step::Map);
 
         let written = self.write(&rails, &import, &snapshot).await;
-        let (mut write, projections, accounts) =
-            written.map_err(|error| report.stop(Step::Write, error))?;
+        let (mut write, projections) = written.map_err(|error| report.stop(Step::Write, error))?;
         report.project(projections.counts().clone());
         report.pass(Step::Write);
 
         let reads = ServiceReads::new(&self.target, self.binding.codec(), self.origin.clone());
-        let verify = VerifyCopy::new(
-            self.binding.registry(),
-            &snapshot,
-            &answers,
-            &accounts,
-            &reads,
-        );
+        let verify = VerifyCopy::new(self.binding.registry(), &snapshot, &answers, &reads);
         verify.run(&mut write, report).await.map_err(|error| report.stop(Step::Verify, error))?;
         report.pass(Step::Verify);
 
@@ -129,7 +122,7 @@ impl CopyRoadmap {
         rails: &RailsMap,
         import: &RailsImport,
         snapshot: &SourceSnapshot,
-    ) -> Result<(PgWrite, Projections, Vec<StoredAccount>), CopyError> {
+    ) -> Result<(PgWrite, Projections), CopyError> {
         let import_text = import.text(rails.registry()).map_err(CopyError::ImportUnwritten)?;
         let write = self.target.maintain().await?;
         let (mut write, imported) =
@@ -181,6 +174,6 @@ impl CopyRoadmap {
         let projections = Projections::new(&accounts, snapshot.ops(), &trees)?;
         PgBatchWriter::tables().write_rows(write.connection(), projections.batch()).await?;
 
-        Ok((write, projections, accounts))
+        Ok((write, projections))
     }
 }

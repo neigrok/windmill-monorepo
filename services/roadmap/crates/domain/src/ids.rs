@@ -78,6 +78,7 @@ pub struct RequestId(Box<str>);
 impl RequestId {
     pub const MAX_CHARS: usize = 128;
     pub const PART_MARK: char = '#';
+    pub const NUL: char = '\0';
 
     pub fn new(value: &str) -> Result<RequestId, IdError> {
         if value.is_empty() {
@@ -94,6 +95,12 @@ impl RequestId {
 
         if value.contains(RequestId::PART_MARK) {
             return Err(IdError::RequestPartMark {
+                value: value.to_owned(),
+            });
+        }
+
+        if value.contains(RequestId::NUL) {
+            return Err(IdError::RequestNul {
                 value: value.to_owned(),
             });
         }
@@ -598,9 +605,9 @@ mod tests {
     }
 
     #[test]
-    fn a_request_id_holds_1_to_128_characters_and_never_names_a_part() {
+    fn a_request_id_holds_1_to_128_characters_and_never_names_a_part_or_a_nul() {
         let too_long = "é".repeat(129);
-        let refused = ["", too_long.as_str(), "req#1"]
+        let refused = ["", too_long.as_str(), "req#1", "req\u{0}1"]
             .map(|value| RequestId::new(value).map_err(|error| error.to_string()));
 
         assert_eq!(
@@ -614,6 +621,10 @@ mod tests {
                 Err("requestId is 129 characters, 1 over the 128 cap".to_owned()),
                 Err(
                     r##"requestId must not contain "#" — send any other id of your choosing"##
+                        .to_owned()
+                ),
+                Err(
+                    "requestId must not contain U+0000 — send any other id of your choosing"
                         .to_owned()
                 ),
             ]

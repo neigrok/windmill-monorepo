@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod diagnostics;
 pub mod graph;
 pub mod guides;

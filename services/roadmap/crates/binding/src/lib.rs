@@ -11,4 +11,5 @@ pub mod stored_account;
 pub mod stored_marks;
 pub mod stored_neighbourhood;
 pub mod stored_roadmap;
+pub mod stored_sources;
 pub mod stored_tree;

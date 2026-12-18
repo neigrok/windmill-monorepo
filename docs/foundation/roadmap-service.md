@@ -569,13 +569,15 @@ anonymous and reads what is open to readers.
 
 | Route | Caller today | Notes |
 |---|---|---|
-| `POST /v1/trees/{id}/fork` | web, iPhone | the fork plan through a server-origin call; `Idempotency-Key` or `requestId`; answers today's `201` shape |
+| `POST /v1/trees/{id}/fork` | web, iPhone | the fork plan through a server-origin call; `Idempotency-Key` or `requestId`, one of them required and the two the same where both are sent; answers `201 {"data": {"id"}}`, the copy's id being all either app reads of C++'s `TreeData` |
 | `GET /v1/trees/{id}/progress` | web, iPhone | owner's marks or what readers see, with subtree counts |
 | `GET /v1/trees/{id}/activity?since&limit` | web | one range read of `roadmap.activity`, `limit ≤ 500` |
 | `GET /v1/gallery?limit&cursor` | web | one page of `roadmap.listings` in `Listing::rank` order, `limit ≤ 60`, with the count and the sources' titles; `forkedSources` from `roadmap.forks` for a signed-in caller |
 
 Every route takes the credentials the apps send today, the web's cookie and the iPhone's bearer,
-resolved as §8.2 says.
+resolved as §8.2 says. A lone credential that names no one reads as anonymous, as C++ reads a lapsed session; the
+fork then answers `401`. Every refusal answers `{"error": "<a sentence>", "code": "…"}`, a fork's `not-a-root` with
+the root and the `parent` it hangs from, and a limit outside its range is refused (`bad-limit`), never clamped.
 
 ### §8.4 Pages
 
@@ -857,9 +859,10 @@ service's.
    - roadmap's own tables equal an expectation built apart: activity from `tree_ops` through a verb table, forks
      from the metas, listings from the C++ `list_trees` and the forks, each dominant kind by the tie rule;
    - the service's own reads equal the C++ answers: `get_tree` page by page and `list_trees` through the read
-     actions and the MCP tools, the gallery as the domain shows the public listings, and each tree's C++ activity
-     against the rows written, since the service has no activity read yet. The C++ feed still shows the verbs the
-     service burned (`rerouted`, `tidied`, `reordered-kinds`); those events alone have no row. Where a C++ answer
+     actions and the MCP tools, the gallery walked page by page through `ReadGallery`, and each tree's activity
+     through `ReadActivity` as its owner reads it. The C++ feed still shows the verbs the service burned
+     (`rerouted`, `tidied`, `reordered-kinds`) and the ` · cross-branch` suffix; those events are left out and the
+     suffix cut before the feeds are compared. Where a C++ answer
      breaks the C++ server's own rule (its `list_trees` breaks a dominant-kind tie without the links), the
      departure is accepted only where its other answers show it, and the report names it. Each read needs an
      answer for every key it holds and none other (each alive tree, each owner of one, the gallery for nobody and

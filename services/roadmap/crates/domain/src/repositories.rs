@@ -4,7 +4,7 @@ use crate::batch::{Batch, VersionedBatch};
 use crate::deeds::ActivityRow;
 use crate::errors::BatchError;
 use crate::gallery::{Fork, Listing};
-use crate::ids::{AccountId, GestureId, TreeId};
+use crate::ids::{AccountId, GestureId, TreeId, TreeSeq};
 use crate::refresh::ListingRefresh;
 use crate::time::EpochMillis;
 
@@ -19,6 +19,15 @@ pub trait ActivityRepository<H>: Send + Sync {
         handle: &mut H,
         gesture: &GestureId,
         trees: &[TreeId],
+    ) -> impl Future<Output = Result<Vec<ActivityRow>, Self::Fault>> + Send;
+
+    // The tree's latest rows after `since`, at most `limit` of them, oldest first.
+    fn find_latest_after(
+        &self,
+        handle: &mut H,
+        tree: TreeId,
+        since: TreeSeq,
+        limit: usize,
     ) -> impl Future<Output = Result<Vec<ActivityRow>, Self::Fault>> + Send;
 }
 
@@ -48,11 +57,23 @@ pub trait ForkRepository<H>: Send + Sync {
 pub trait ListingRepository<H>: Send + Sync {
     type Fault: Send;
 
-    // One page of the public listings in `Listing::rank` order.
-    fn find_public_page(
+    fn count_public(
         &self,
         handle: &mut H,
-        offset: usize,
+    ) -> impl Future<Output = Result<usize, Self::Fault>> + Send;
+
+    // The tree's listing while it is public.
+    fn find_public(
+        &self,
+        handle: &mut H,
+        tree: TreeId,
+    ) -> impl Future<Output = Result<Option<Listing>, Self::Fault>> + Send;
+
+    // Up to `limit` public listings in `Listing::rank` order, the first of them ranked after `after`.
+    fn find_public_after(
+        &self,
+        handle: &mut H,
+        after: Option<&Listing>,
         limit: usize,
     ) -> impl Future<Output = Result<Vec<Listing>, Self::Fault>> + Send;
 }

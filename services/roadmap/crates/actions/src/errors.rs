@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use binding::errors::{CallRefusal, StoredAccountError};
-use domain::errors::{ForkError, RefreshError};
+use domain::errors::{AskError, ForkError, RefreshError};
 use domain::ids::{AccountId, RequestId, TreeId};
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 
@@ -94,6 +94,38 @@ impl From<StoreFault> for ReadFailure {
 impl From<StoredAccountError> for ReadFailure {
     fn from(error: StoredAccountError) -> Self {
         ReadFailure::Account(error)
+    }
+}
+
+// Why a gallery page has no answer: its query asks for nothing it can answer, or the store failed.
+#[derive(Debug)]
+pub enum GalleryFailure {
+    Asked(AskError),
+    Store(StoreFault),
+    Account(StoredAccountError),
+}
+
+impl fmt::Display for GalleryFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GalleryFailure::Asked(error) => write!(formatter, "{error}"),
+            GalleryFailure::Store(fault) => write!(formatter, "{fault}"),
+            GalleryFailure::Account(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl Error for GalleryFailure {}
+
+impl From<StoreFault> for GalleryFailure {
+    fn from(fault: StoreFault) -> Self {
+        GalleryFailure::Store(fault)
+    }
+}
+
+impl From<StoredAccountError> for GalleryFailure {
+    fn from(error: StoredAccountError) -> Self {
+        GalleryFailure::Account(error)
     }
 }
 

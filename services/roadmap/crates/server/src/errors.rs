@@ -3,13 +3,14 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 
-use actions::errors::{CallFailure, ForkFailure, ReadFailure};
+use actions::errors::{CallFailure, ForkFailure, GalleryFailure, ReadFailure};
 use axum::http::StatusCode;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
 use binding::errors::{BindError, CallRefusal, StoredAccountError};
-use domain::errors::{ForkError, IdError as DomainIdError};
+use domain::errors::{AskError, ForkError, IdError as DomainIdError, TextError};
 use domain::ids::TreeId;
+use domain::records::Parent;
 use sync_core::errors::{AccountNameError, IdError, StampError};
 use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{
@@ -18,6 +19,7 @@ use sync_server::errors::{
 };
 use url::Url;
 
+use crate::credentials::admission::AppInadmissible;
 use crate::credentials::credential::McpKind;
 use crate::credentials::platform::PlatformCredentials;
 use crate::service::Listener;
@@ -642,6 +644,290 @@ impl InternalOutcome {
             Self::Failed => "failed",
             Self::Transient => "transient",
             Self::Fault => "fault",
+        }
+    }
+}
+
+// What a REST request sent that its route takes nothing from, worded from what was sent.
+#[derive(Debug)]
+pub enum SentError {
+    Tree(String),
+    Body(serde_json::Error),
+    CopyId(DomainIdError),
+    CopyTitle(TextError),
+    Request(DomainIdError),
+    KeyNotText,
+    RequestsDiffer { body: String, header: String },
+    NoRequest,
+    SignedOut,
+}
+
+impl fmt::Display for SentError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tree(sent) => write!(formatter, "no such tree: {sent} is no tree id"),
+            Self::Body(error) => {
+                write!(
+                    formatter,
+                    "the body is not the JSON object the route takes: {error}"
+                )
+            }
+            Self::CopyId(error) => write!(formatter, "the copy's id is refused: {error}"),
+            Self::CopyTitle(error) => write!(formatter, "the copy's title is refused: {error}"),
+            Self::Request(error) => write!(formatter, "{error}"),
+            Self::KeyNotText => write!(
+                formatter,
+                "the Idempotency-Key must be visible ASCII text: send the id as requestId in the body instead"
+            ),
+            Self::RequestsDiffer { body, header } => write!(
+                formatter,
+                "the body's requestId {body} and the Idempotency-Key {header} name two requests: send one, or the same id in both"
+            ),
+            Self::NoRequest => write!(
+                formatter,
+                "send a requestId in the body or an Idempotency-Key header: a fork is made once for each request id"
+            ),
+            Self::SignedOut => write!(formatter, "sign in to fork"),
+        }
+    }
+}
+
+impl Error for SentError {}
+
+// A REST route's refusal or failure as the apps parse it; a failure's sentence never says what failed.
+#[derive(Debug)]
+pub enum ApiError {
+    Refused {
+        status: StatusCode,
+        code: &'static str,
+        sentence: String,
+    },
+    NotARoot {
+        place: Parent,
+        root: TreeId,
+        sentence: String,
+    },
+    Busy {
+        cause: String,
+    },
+    Fault {
+        cause: String,
+    },
+}
+
+impl ApiError {
+    pub const BUSY: &str = "the roadmap service is busy for now: send the request again shortly";
+    pub const FAULT: &str = "the roadmap service failed, and the failure is reported";
+
+    pub fn refused(status: StatusCode, code: &'static str, refusal: &dyn fmt::Display) -> Self {
+        Self::Refused {
+            status,
+            code,
+            sentence: refusal.to_string(),
+        }
+    }
+
+    pub fn busy(cause: &dyn fmt::Display) -> Self {
+        Self::Busy {
+            cause: cause.to_string(),
+        }
+    }
+
+    pub fn fault(cause: &dyn fmt::Display) -> Self {
+        Self::Fault {
+            cause: cause.to_string(),
+        }
+    }
+
+    pub fn status(&self) -> StatusCode {
+        match self {
+            Self::Refused { status, .. } => *status,
+            Self::NotARoot { .. } => StatusCode::CONFLICT,
+            Self::Busy { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Fault { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Refused { code, .. } => code,
+            Self::NotARoot { .. } => "not-a-root",
+            Self::Busy { .. } => "busy",
+            Self::Fault { .. } => "internal",
+        }
+    }
+
+    pub fn sentence(&self) -> &str {
+        match self {
+            Self::Refused { sentence, .. } | Self::NotARoot { sentence, .. } => sentence,
+            Self::Busy { .. } => Self::BUSY,
+            Self::Fault { .. } => Self::FAULT,
+        }
+    }
+}
+
+impl fmt::Display for ApiError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused { sentence, .. } | Self::NotARoot { sentence, .. } => {
+                formatter.write_str(sentence)
+            }
+            Self::Busy { cause } | Self::Fault { cause } => formatter.write_str(cause),
+        }
+    }
+}
+
+impl Error for ApiError {}
+
+impl From<SentError> for ApiError {
+    fn from(error: SentError) -> Self {
+        match error {
+            SentError::Tree(_) => Self::refused(StatusCode::NOT_FOUND, "no-such-tree", &error),
+            SentError::Body(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-body", &error),
+            SentError::CopyId(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-id", &error),
+            SentError::CopyTitle(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-title", &error),
+            SentError::Request(_)
+            | SentError::KeyNotText
+            | SentError::RequestsDiffer { .. }
+            | SentError::NoRequest => {
+                Self::refused(StatusCode::BAD_REQUEST, "bad-request-id", &error)
+            }
+            SentError::SignedOut => {
+                Self::refused(StatusCode::UNAUTHORIZED, "unauthenticated", &error)
+            }
+        }
+    }
+}
+
+impl From<AppInadmissible> for ApiError {
+    fn from(inadmissible: AppInadmissible) -> Self {
+        match inadmissible {
+            AppInadmissible::Unnamed => {
+                Self::refused(StatusCode::UNAUTHORIZED, "unauthenticated", &inadmissible)
+            }
+            AppInadmissible::Unresolved(_) => Self::busy(&inadmissible),
+        }
+    }
+}
+
+impl From<AskError> for ApiError {
+    fn from(error: AskError) -> Self {
+        match error {
+            AskError::Limit { .. } => Self::refused(StatusCode::BAD_REQUEST, "bad-limit", &error),
+            AskError::Since { .. } => Self::refused(StatusCode::BAD_REQUEST, "bad-since", &error),
+            AskError::Cursor { .. } => {
+                Self::refused(StatusCode::BAD_REQUEST, "unknown-cursor", &error)
+            }
+        }
+    }
+}
+
+impl From<ReadFailure> for ApiError {
+    fn from(failure: ReadFailure) -> Self {
+        match failure {
+            ReadFailure::NoSuchTree(_) => {
+                Self::refused(StatusCode::NOT_FOUND, "no-such-tree", &failure)
+            }
+            ReadFailure::Store(StoreFault::Transient(_))
+            | ReadFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))) => {
+                Self::busy(&failure)
+            }
+            ReadFailure::Store(StoreFault::Fault(_))
+            | ReadFailure::Account(
+                StoredAccountError::Store(StoreFault::Fault(_))
+                | StoredAccountError::Codec(_)
+                | StoredAccountError::Roadmap(_)
+                | StoredAccountError::Account(_)
+                | StoredAccountError::Folders(_),
+            ) => Self::fault(&failure),
+        }
+    }
+}
+
+impl From<GalleryFailure> for ApiError {
+    fn from(failure: GalleryFailure) -> Self {
+        match failure {
+            GalleryFailure::Asked(error) => Self::from(error),
+            GalleryFailure::Store(StoreFault::Transient(_))
+            | GalleryFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))) => {
+                Self::busy(&failure)
+            }
+            GalleryFailure::Store(StoreFault::Fault(_))
+            | GalleryFailure::Account(
+                StoredAccountError::Store(StoreFault::Fault(_))
+                | StoredAccountError::Codec(_)
+                | StoredAccountError::Roadmap(_)
+                | StoredAccountError::Account(_)
+                | StoredAccountError::Folders(_),
+            ) => Self::fault(&failure),
+        }
+    }
+}
+
+impl From<ForkFailure> for ApiError {
+    fn from(failure: ForkFailure) -> Self {
+        match failure {
+            ForkFailure::Refused(CallRefusal::Own(ForkError::NotARoot { tree, place, root })) => {
+                let sentence = ForkError::NotARoot {
+                    tree,
+                    place: place.clone(),
+                    root,
+                }
+                .to_string();
+                Self::NotARoot {
+                    place,
+                    root,
+                    sentence,
+                }
+            }
+            ForkFailure::Refused(CallRefusal::Own(ForkError::NotGranted)) => {
+                Self::refused(StatusCode::FORBIDDEN, "not-granted", &failure)
+            }
+            ForkFailure::Refused(CallRefusal::Own(ForkError::NoSuchTree { .. })) => {
+                Self::refused(StatusCode::NOT_FOUND, "no-such-tree", &failure)
+            }
+            ForkFailure::Refused(CallRefusal::Own(ForkError::TreeIdTaken { .. })) => {
+                Self::refused(StatusCode::CONFLICT, "id-taken", &failure)
+            }
+            ForkFailure::Refused(CallRefusal::Own(ForkError::OverCapacity { .. })) => {
+                Self::refused(StatusCode::CONFLICT, "cap", &failure)
+            }
+            ForkFailure::Refused(CallRefusal::Own(ForkError::SourceMoved { .. })) => {
+                Self::refused(StatusCode::CONFLICT, "source-moved", &failure)
+            }
+            ForkFailure::Refused(CallRefusal::Own(ForkError::CopyGone { .. })) => {
+                Self::refused(StatusCode::CONFLICT, "copy-gone", &failure)
+            }
+            ForkFailure::Refused(CallRefusal::RequestConflict) => {
+                Self::refused(StatusCode::CONFLICT, "request-conflict", &failure)
+            }
+            ForkFailure::Refused(CallRefusal::TooLarge) => {
+                Self::refused(StatusCode::CONFLICT, "too-large", &failure)
+            }
+            ForkFailure::Stored(_) => Self::refused(StatusCode::CONFLICT, "fork-failed", &failure),
+            ForkFailure::Refused(CallRefusal::RequestRunning)
+            | ForkFailure::Call(
+                CallFailure::Unserved(_)
+                | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))),
+            )
+            | ForkFailure::Store(StoreFault::Transient(_))
+            | ForkFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))) => {
+                Self::busy(&failure)
+            }
+            ForkFailure::Call(
+                CallFailure::Caller(_)
+                | CallFailure::Call(
+                    CallError::Transient(StoreFault::Fault(_)) | CallError::Unrecorded { .. },
+                ),
+            )
+            | ForkFailure::Store(StoreFault::Fault(_))
+            | ForkFailure::Account(
+                StoredAccountError::Store(StoreFault::Fault(_))
+                | StoredAccountError::Codec(_)
+                | StoredAccountError::Roadmap(_)
+                | StoredAccountError::Account(_)
+                | StoredAccountError::Folders(_),
+            ) => Self::fault(&failure),
         }
     }
 }

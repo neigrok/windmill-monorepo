@@ -109,6 +109,15 @@ pub enum MarkStatus {
     Complete,
 }
 
+impl MarkStatus {
+    pub fn name(self) -> &'static str {
+        match self {
+            MarkStatus::Unmarked => "none",
+            MarkStatus::Complete => "complete",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Parent {
     tree: TreeId,

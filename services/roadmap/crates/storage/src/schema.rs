@@ -1,3 +1,5 @@
+use std::ops::DerefMut;
+
 use sqlx::PgConnection;
 use sync_postgres::migrate::{Migration, Migrator};
 use sync_postgres::store::{PgProductStorage, PgRead};
@@ -23,7 +25,7 @@ impl PgHandle for PgProductStorage {
     }
 }
 
-impl PgHandle for PgRead {
+impl<C: DerefMut<Target = PgConnection> + Send> PgHandle for PgRead<C> {
     fn connection(&mut self) -> &mut PgConnection {
         PgRead::connection(self)
     }

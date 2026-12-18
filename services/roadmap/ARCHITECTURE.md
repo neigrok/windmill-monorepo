@@ -72,12 +72,17 @@ I/O, the one crate `check-dependencies.sh` allows it.
   A step owns the live tree seated at it, the first by id (`owned_subtree`, a lookup in `Branches`), whatever the
   step's branch names, as the C++ `Roadmaps::ownedBy` reads it.
 - **Reads** (`reads/`): `graph` (D-5: what a step follows through absent steps, its state and what it unlocks;
-  `Debt` is what it owes), `progress`, `guides`, `legend` (with the hue a roadmap wears most), `search` and
+  `Debt` is what it owes), `progress` (with `ShownProgress`, the marks a `Reader` is shown: the owner his own, anyone
+  else the marks of steps opening no followed roadmap and a complete mark on each step whose roadmap is complete,
+  as C++ `EngineReadModels` derives them, beside each loaded subtree's counts), `activity` (`ActivityAsk`, the
+  feed's `since` and `limit`, and `ActivityEvent`, a row told by the roadmap as it stands now: a one-deed row in its
+  own sentence, a row of several summed by verb, C++ `ActivityFeed`'s words), `guides`, `legend` (with the hue a roadmap wears most), `search` and
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
   `Diagnostics`, and its pointers'). Their results, caps and orders are those of
   `backend/products/roadmap/domain/read`; each cap is a constant of the type whose rule it bounds. `head`'s
-  `TreeHead` is a tree as the reads keyed by its id find it, which decides whether a caller reads on, and `Around`
-  what of the owner's account the read then loads; `neighbourhood`'s `Neighbourhood` is the one rule of the waves
+  `TreeHead` is a tree as the reads keyed by its id find it, which decides whether a `Reader` reads on (a signed-in
+  `Caller` or no one, `plans/planned.rs`), and `Around` what of the owner's account the read then loads;
+  `neighbourhood`'s `Neighbourhood` is the one rule of the waves
   that load the roadmaps around a tree, each `Wave` the tree records, the present trees' roadmaps or the openers
   it asks next, none asked twice: by its `Reach`, the tree, what it opens in turn and every tree above, for a read
   of the tree and a `Shown` refresh, and for a `Counted` refresh besides every tree record and each root its
@@ -148,7 +153,11 @@ I/O, the one crate `check-dependencies.sh` allows it.
   - `Listing::rank` is the gallery's order, the `Ranking`'s (forks, then `updated_at` newest first) and then the
     id; the store's index follows it.
   - `Source` names a fork's source only while that source is an alive public root with a title.
-  - `Gallery` is one page of listings with the store's count and sources. It adds what depends on the `Asker`.
+  - `GalleryAsk` is a page asked, its limit 1 to 60 and the tree its cursor names. `Gallery` is one page of the
+    listings read past the cursor, one more than the page where more remain (`next_cursor`), with the store's count
+    and the sources its forks name (`forked_from`, then `with_sources`). It adds what depends on the `Asker`.
+  - `PageLimit` (`values.rs`) is a page's size: its read's default unasked, else 1 up to its read's most, refused
+    outside it (`AskError`), as the gallery and the activity feed ask it.
 - **Commit** (`commit.rs`): `Commit`, one admission as the read models read it, built whole: its actor, gesture
   and time, the tree records it touched, each `TouchedRoadmap` (meta, steps, kinds and edges, at the latest seq it
   left) and the trees of the overlays it wrote. It derives the activity rows, the `ForkChange`s and, given the gesture's
@@ -200,6 +209,8 @@ alone.
 - **Commands** (`commands/`): one file per command, `create_subtree.rs`, `recolour_kind.rs`,
   `undo_create_roadmap.rs`, `undo_create_subtree.rs` and `redo_create_subtree.rs`, and `dispatch.rs`, which
   binds each registry name to its command exhaustively.
+- **Sources** (`stored_sources.rs`): `StoredSources::find`, the roadmaps a gallery page's forks were copied from,
+  each a tree record and meta read from one snapshot by its tree's head, the dead ones left out.
 - **Binding** (`binding.rs`): `RoadmapBinding::new()` loads the registry; `into_binding` composes the library's
   `Binding` over the projection it is given, keeping the latest revision of each record. `RoadmapProjection::new`
   takes the codec and the read models' tables, built at the composition root. It decodes each commit into the
@@ -230,7 +241,8 @@ alone.
   read wave by wave as the domain's `Neighbourhood` asks, each wave in a fixed number of statements: tree records
   by id or every one he keeps, the present trees' roadmaps together (`StoredRoadmap::find_many`), and the trees
   whose pointers open some by `opens` in all his overlays (`find_owned_by_ref`); with the tree's
-  `OwnScopeEditedAt`. `ReadTree` and the listing worker read through it.
+  `OwnScopeEditedAt`. `ReadTree`, the apps' `ReadProgress` and `ReadActivity`, and the listing worker read through
+  it.
 - **What MCP reads** (`stored_*.rs`): `StoredRoadmap`, one roadmap decoded from its `RoadmapRows`, with the newest
   `ru` of its scope and of its owner's marks on it, the rows taken from `find_owned_rows`, or with other trees' by
   their scopes (`find_many`, `find_rows_in_scopes`) in a statement for those scopes and one for each 128 trees;
@@ -246,8 +258,9 @@ elsewhere among them) and for proptest's accounts under `TestRunner::determinist
 ### `storage`
 
 The read models' tables in the `roadmap` schema (`migrations/0001_roadmap.sql`, migrated by `schema::MIGRATOR`
-after the engine's own), one repository per table, each on its own table alone: `PgActivity`, `PgForks`,
-`PgListings` (the gallery's page in `Listing::rank` order) and `PgRefreshes`, whose every write draws a version
+after the engine's own), one repository per table, each on its own table alone: `PgActivity` (a tree's latest rows after a seq, read newest first and answered oldest first), `PgForks`,
+`PgListings` (the gallery's page in `Listing::rank` order, sought past the cursor's listing by its rank, so a page
+is one index range whatever its depth) and `PgRefreshes`, whose every write draws a version
 from one sequence, a stale row keeping the version it turned stale at (`stale_since`) for the claim's order.
 `PgBatchWriter` writes a `Batch` or saves a `VersionedBatch` through them, every refresh row of one transaction,
 saved, deleted, marked or purged, in tree order, so two transactions never wait on each other's refresh rows in a
@@ -267,6 +280,17 @@ it (`StoredNeighbourhood`), or the owner's whole account where he asks for his g
 tree answering as the whole account does, a read's statements the same over 1 roadmap and 100 with a refusal's the
 same whether the tree is closed or absent, the owner's guided read and the list the same over 1 and 100 too, and
 the list's order, dates and folders.
+
+The apps' three reads, each from one snapshot for a `Reader`, signed in or not, refusing a tree closed to it as one
+that is absent: `ReadProgress` (`read_progress.rs`) loads the roadmaps around the tree (`StoredNeighbourhood`,
+`Reach::Tree`) and the owner's marks and
+answers the domain's `ShownProgress`; `ReadActivity` (`read_activity.rs`) reads the tree's latest rows past `since`
+from `roadmap.activity` and tells each by the roadmap as it stands; `ReadGallery` (`read_gallery.rs`) reads the
+count, the cursor's listing, one page past it, the signed-in asker's forks and the page's sources. The copy's
+verification calls `ReadActivity` and `ReadGallery` inside its own read (`run_in`). `tests/postgres/app_reads.rs`
+pins progress as owner and as reader with a subtree, a closed tree's refusal in as many statements as an absent
+one's, the feed paged by `since` and `limit` and told by the roadmap now, and the gallery walked page by page by its
+cursor, signed in and anonymous, with an unknown cursor refused.
 
 The fork's two actions: `DescribeFork` (`describe_fork.rs`), the source's title and present steps for the
 sign-up mail, from one snapshot; and `ForkTree` (`fork_tree.rs`), which checks the write grant, reads the source's
@@ -361,6 +385,16 @@ reads one concern; the composition root hands each part only its piece of the co
   `revoke` drops the cache's answers, then sweeps the `LiveHub`, the order sync-server.md §8.4 requires.
   `PlatformSessionReplicas` (`session_replicas.rs`) reports the replica a session pushed as to
   `PUT /internal/sessions/{sid}/replicas/roadmap` within its `DEADLINE`; a failure is a fault the push reports.
+- **The apps' routes** (`public/routes/`): the REST routes the web and the iPhone call (roadmap-service.md §8.3),
+  one file per route: `fork_tree.rs` (`POST /v1/trees/{id}/fork`, `ForkTreeIn`: its request id from the body's
+  `requestId` or the `Idempotency-Key`, refused when the two differ or neither is sent, answering `201`
+  `{"data": {"id"}}`), `tree_progress.rs` (`GET /v1/trees/{id}/progress`), `tree_activity.rs`
+  (`GET /v1/trees/{id}/activity?since&limit`) and `gallery.rs` (`GET /v1/gallery?limit&cursor`). `AppAdmission`
+  (`credentials/admission.rs`) admits the web's cookie or the iPhone's bearer through the `CredentialCache`: a lone
+  credential naming no one reads as anonymous, as C++ reads a lapsed session; two that disagree are refused. A
+  route maps each failure to `ApiError` once (`errors.rs`) and `AppRoute` logs its answer once, as
+  `roadmap.rest.<route>`, every refusal answering `{error, code}` as C++ did. The public layer's CORS and rate
+  limit hold for them as for every public route.
 - **The internal listener** (`internal/`): the doors the C++ backend calls (roadmap-service.md §8.5), one file per
   route under `routes/`, and `GET /health`, `{"status":"ready"}` while the database answers within
   `Health::WAIT`, else `503 {"status":"unavailable"}`, each with a `roadmap.internal.health` line.
@@ -408,6 +442,9 @@ against a fake C++ resolve door (`tests/api/public/sync.rs`), beside a roadmap a
 back through the doors. The functional tests in
 `tests/api`, laid out as the routes are, start the service as its binary does on a scratch database beside
 `ROADMAP_TEST_DATABASE_URL`'s (`roadmap_pg_test_*`, dropped even when a test fails), and are ignored without it.
+`tests/api/public` drives each REST route's happy path whole against what the apps parse: a fork from the web and
+its resend from the iPhone, progress as owner and as reader, the feed paged with `since`, and the gallery paged
+anonymous and signed in.
 `tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put and a rename,
 the footprint from an account's first roadmap to its erasure and of an account holding a request alone, an erasure
 twice that closes the account's live socket and leaves every table the catalog lists in `sync` and `roadmap`, read
@@ -418,8 +455,8 @@ the token resolved again after it.
 
 ## What is to come
 
-In the order of the design: MCP's writes, the sign-up fork doors, the REST routes and pages, and the copy from
-the C++ database (`tools/copy`).
+In the order of the design: MCP's writes, the sign-up fork doors, the pages, and the copy from the C++ database
+(`tools/copy`).
 
 ## Dependency rule
 

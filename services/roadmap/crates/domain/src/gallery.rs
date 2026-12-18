@@ -2,12 +2,14 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::account::{Account, Counts};
+use crate::errors::AskError;
 use crate::ids::{AccountId, TreeId};
 use crate::reads::graph::FollowGraph;
 use crate::reads::legend::Legend;
 use crate::reads::progress::Progress;
 use crate::records::{Hue, Life, LifeChange, Mark, Meta, Touched, Tree, Visibility};
 use crate::time::EpochMillis;
+use crate::values::PageLimit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct OwnScopeEditedAt(EpochMillis);
@@ -361,18 +363,75 @@ impl<'a> GalleryEntry<'a> {
     }
 }
 
+// What a gallery page asks: how many listings, after the listing its cursor names; an empty value asks nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GalleryAsk {
+    limit: PageLimit,
+    cursor: Option<TreeId>,
+}
+
+impl GalleryAsk {
+    pub const MOST: usize = 60;
+
+    pub fn new(limit: Option<&str>, cursor: Option<&str>) -> Result<GalleryAsk, AskError> {
+        let limit = PageLimit::new(limit, GalleryAsk::MOST, GalleryAsk::MOST)?;
+        let cursor = match cursor.filter(|asked| !asked.is_empty()) {
+            None => None,
+            Some(asked) => Some(TreeId::new(asked).map_err(|_| AskError::Cursor {
+                got: asked.to_owned(),
+            })?),
+        };
+
+        Ok(GalleryAsk { limit, cursor })
+    }
+
+    pub fn limit(self) -> PageLimit {
+        self.limit
+    }
+
+    pub fn cursor(self) -> Option<TreeId> {
+        self.cursor
+    }
+
+    // How many listings a page reads: one past its limit, so the page knows whether more remain.
+    pub fn listed(self) -> usize {
+        self.limit.count() + 1
+    }
+}
+
+// One page of the public listings in rank order as its asker sees it, with the count of them all and its sources.
 pub struct Gallery {
     page: Vec<Listing>,
+    more: bool,
     count: usize,
     sources: BTreeMap<TreeId, Source>,
+    asker: Asker,
 }
 
 impl Gallery {
-    pub fn new(page: Vec<Listing>, count: usize, sources: Vec<Source>) -> Gallery {
+    // `listed` follows the cursor in rank order and holds one listing past the page where more remain.
+    pub fn new(mut listed: Vec<Listing>, limit: PageLimit, count: usize, asker: Asker) -> Gallery {
+        let more = listed.len() > limit.count();
+        listed.truncate(limit.count());
+
         Gallery {
-            page,
+            page: listed,
+            more,
             count,
+            sources: BTreeMap::new(),
+            asker,
+        }
+    }
+
+    // The roadmaps the page's forks were copied from, whose titles it may name.
+    pub fn forked_from(&self) -> BTreeSet<TreeId> {
+        self.page.iter().filter_map(Listing::source).collect()
+    }
+
+    pub fn with_sources(self, sources: Vec<Source>) -> Gallery {
+        Gallery {
             sources: sources.into_iter().map(|source| (source.id(), source)).collect(),
+            ..self
         }
     }
 
@@ -380,7 +439,16 @@ impl Gallery {
         self.count
     }
 
-    pub fn entries(&self, asker: &Asker) -> Vec<GalleryEntry<'_>> {
+    // The page's last listing, which the next page asks after, while more remain.
+    pub fn next_cursor(&self) -> Option<TreeId> {
+        if !self.more {
+            return None;
+        }
+
+        self.page.last().map(Listing::tree)
+    }
+
+    pub fn entries(&self) -> Vec<GalleryEntry<'_>> {
         self.page
             .iter()
             .map(|listing| {
@@ -390,8 +458,8 @@ impl Gallery {
                     .and_then(Source::named_title);
                 GalleryEntry::new(
                     listing,
-                    asker.owns(listing),
-                    asker.forked(listing),
+                    self.asker.owns(listing),
+                    self.asker.forked(listing),
                     source_title,
                 )
             })
@@ -646,16 +714,18 @@ mod tests {
     }
 
     #[test]
-    fn a_page_adds_what_depends_on_the_asker_and_names_a_source_only_while_it_is_an_alive_public_titled_root()
+    fn a_page_keeps_its_limit_adds_what_depends_on_the_asker_and_names_only_alive_public_titled_roots()
      {
-        let page = vec![
+        let listed = vec![
             listing(7, "Jane Roe", ranking(5, 3000), None),
             listing(5, "John Doe", ranking(1, 2000), Some(1)),
             listing(8, "John Doe", ranking(0, 1000), Some(4)),
             listing(9, "John Doe", ranking(0, 1000), Some(6)),
             listing(10, "John Doe", ranking(0, 1000), Some(3)),
             listing(11, "John Doe", ranking(0, 1000), Some(12)),
+            listing(13, "John Doe", ranking(0, 500), None),
         ];
+        let six = PageLimit::new(Some("6"), 60, 60).unwrap();
         let public = |title: &str| Meta::new(title.to_owned()).with_reach(Visibility::Public);
         let under_house_plan = Some(Parent::new(id(1), StepId::new("Alpha").unwrap()));
         let sources = vec![
@@ -668,11 +738,15 @@ mod tests {
             Source::new(Tree::new(id(3), under_house_plan), public("Sub plan")),
             Source::new(Tree::new(id(12), None), public("")),
         ];
-        let gallery = Gallery::new(page, 6, sources);
-        let asker = Asker::new(Some(AccountId::new("John Doe")), BTreeSet::from([id(7)]));
+        let johns_eyes = || Asker::new(Some(AccountId::new("John Doe")), BTreeSet::from([id(7)]));
+        let gallery = Gallery::new(listed, six, 7, johns_eyes());
+        let forked_from = gallery.forked_from();
+        let gallery = gallery.with_sources(sources);
+        let last_listing = vec![listing(13, "John Doe", ranking(0, 500), None)];
+        let last_page = Gallery::new(last_listing, six, 7, johns_eyes());
 
         let entries: Vec<(TreeId, bool, bool, Option<&str>)> = gallery
-            .entries(&asker)
+            .entries()
             .into_iter()
             .map(|entry| {
                 (
@@ -684,7 +758,13 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(gallery.count(), 6);
+        assert_eq!(
+            forked_from,
+            BTreeSet::from([id(1), id(3), id(4), id(6), id(12)])
+        );
+        assert_eq!(gallery.count(), 7);
+        assert_eq!(gallery.next_cursor(), Some(id(11)));
+        assert_eq!(last_page.next_cursor(), None);
         assert_eq!(
             entries,
             [

@@ -5,6 +5,9 @@ use std::time::Duration;
 
 use actions::describe_fork::DescribeFork;
 use actions::fork_tree::ForkTree;
+use actions::read_activity::ReadActivity;
+use actions::read_gallery::ReadGallery;
+use actions::read_progress::ReadProgress;
 use actions::reads::StoreReads;
 use axum::Router;
 use axum::http::HeaderName;
@@ -15,6 +18,7 @@ use mcp::shapes::AppOrigin;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
 use storage::forks::PgForks;
+use storage::listings::PgListings;
 use storage::schema::MIGRATOR;
 use sync_core::limits::ByteCount;
 use sync_http::actions::EngineActions;
@@ -40,7 +44,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::clock::{OsEntropy, WallClock};
 use crate::config::Config;
-use crate::credentials::admission::McpAdmission;
+use crate::credentials::admission::{AppAdmission, McpAdmission};
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::revocation::Revocation;
@@ -56,6 +60,7 @@ use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
 use crate::public::rate_limit::RateLimit;
 use crate::public::routes;
+use crate::public::routes::AppRoutes;
 use crate::public::routes::mcp::McpRoute;
 use crate::public::routes::protected_resource::ProtectedResource;
 
@@ -236,6 +241,30 @@ impl Service {
         let internal_routes =
             internal::routes::router(door_store.pool().clone(), internal_secret, internal_doors);
 
+        // The apps' REST routes read the store as the doors do and fork through the engine as the sign-up plant does.
+        let app_store = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
+        let app_calls = EngineCalls::new(
+            Arc::clone(&engine),
+            Arc::clone(&composed),
+            Arc::clone(&codec),
+        );
+        let app = AppRoutes::new(
+            AppAdmission::new(Arc::clone(&credentials)),
+            ForkTree::new(Arc::clone(&app_store), app_calls, Arc::clone(&codec)),
+            ReadProgress::new(Arc::clone(&app_store), Arc::clone(&codec)),
+            ReadActivity::new(
+                Arc::clone(&app_store),
+                Arc::clone(&codec),
+                PgActivity::new(),
+            ),
+            ReadGallery::new(
+                app_store,
+                Arc::clone(&codec),
+                PgListings::new(),
+                PgForks::new(),
+            ),
+        );
+
         let (replica_reports, _reporting) = ReplicaReporter::new(platform_replicas).start();
         // `with_registry` copies the door store, which is not Clone: the doors' reads share its pool.
         let door_reads = door_store.with_registry(Arc::clone(door_store.registry()));
@@ -268,9 +297,11 @@ impl Service {
         let admission =
             McpAdmission::new(Arc::clone(&credentials), &protected_resource.metadata_url());
         let mcp = McpRoute::new(endpoint, admission, mcp_config.origins().clone());
-        let sync = Router::new()
-            .nest(Self::SYNC_BASE, router(doors))
-            .merge(routes::router(Arc::new(mcp), Arc::new(protected_resource)));
+        let sync = Router::new().nest(Self::SYNC_BASE, router(doors)).merge(routes::router(
+            Arc::new(mcp),
+            Arc::new(protected_resource),
+            Arc::new(app),
+        ));
 
         let public =
             TcpListener::bind(config.public_address()).await.map_err(|error| StartError::Bind {

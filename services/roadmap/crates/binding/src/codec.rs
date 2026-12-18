@@ -1221,12 +1221,8 @@ impl RecordCodec {
 
     pub fn mark_delta(&self, mark: &Mark) -> ServerDelta {
         let delta = self.new_delta(RoadmapType::Progress, RecordId::named(mark.step().as_str()));
-        let status = match mark.status() {
-            MarkStatus::Unmarked => "none",
-            MarkStatus::Complete => "complete",
-        };
         let value = ObjectBuilder::new()
-            .str("status", status)
+            .str("status", mark.status().name())
             .bool("outOfOrder", mark.out_of_order())
             .object();
 

@@ -199,19 +199,57 @@ impl PgListings {
 impl<H: PgHandle> ListingRepository<H> for PgListings {
     type Fault = StoreFault;
 
-    async fn find_public_page(
+    async fn count_public(&self, handle: &mut H) -> Result<usize, StoreFault> {
+        let counted: i64 =
+            sqlx::query_scalar("select count(*) from roadmap.listings where reach = 'public'")
+                .fetch_one(handle.connection())
+                .await
+                .map_err(store_fault)?;
+
+        Ok(counted.cast_unsigned() as usize)
+    }
+
+    async fn find_public(
         &self,
         handle: &mut H,
-        offset: usize,
+        tree: TreeId,
+    ) -> Result<Option<Listing>, StoreFault> {
+        let found =
+            sqlx::query("select * from roadmap.listings where tree = $1 and reach = 'public'")
+                .bind(tree.text())
+                .fetch_optional(handle.connection())
+                .await
+                .map_err(store_fault)?;
+
+        found.as_ref().map(PgListings::stored_listing).transpose()
+    }
+
+    // Seeks past `after` on the rank's own columns, so a page costs what it holds and not what precedes it.
+    async fn find_public_after(
+        &self,
+        handle: &mut H,
+        after: Option<&Listing>,
         limit: usize,
     ) -> Result<Vec<Listing>, StoreFault> {
+        let forks = after.map(|listing| listing.ranking().forks() as i64);
+        let updated_at = after.map(|listing| listing.ranking().updated_at().millis().cast_signed());
+        let tree = after.map(|listing| listing.tree().text());
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+
         let found = sqlx::query(
-            "select * from roadmap.listings where reach = 'public'
+            "select * from roadmap.listings
+             where reach = 'public'
+               and ($1::bigint is null
+                 or forks < $1
+                 or (forks = $1 and updated_at < $2)
+                 or (forks = $1 and updated_at = $2 and tree > $3))
              order by forks desc, updated_at desc, tree
-             offset $1 limit $2",
+             limit $4",
         )
-        .bind(offset as i64)
-        .bind(limit as i64)
+        .bind(forks)
+        .bind(updated_at)
+        .bind(tree)
+        .bind(limit)
         .fetch_all(handle.connection())
         .await
         .map_err(store_fault)?;

@@ -68,6 +68,27 @@ pub fn roadmap(tree: &str) -> Vec<Value> {
     vec![listed, step]
 }
 
+// Ann's public "Learn to sail" t_…1 of three steps, her mark completing "Rig the boat" in her overlay of it.
+pub fn sailing() -> Vec<Value> {
+    let stamp = |counter: u32| format!("1000:{counter}:r_aaaaaaaaaaaa");
+    let step = |id: &str, label: &str, counter: u32| {
+        json!({"t": "node", "id": id, "born": stamp(counter), "life": ["alive", stamp(counter)],
+            "f": {"label": [label, stamp(counter)], "color": ["sky", stamp(counter)]}})
+    };
+    let listed = json!({"n": 1, "scope": "self/roadmap", "d": [{"t": "tree", "id": "t_0000000000000001",
+        "born": stamp(0), "life": ["alive", stamp(0)]}]});
+    let content = json!({"n": 2, "scope": "tree/t_0000000000000001", "d": [
+        {"t": "meta", "id": "meta", "f": {"title": ["Learn to sail", stamp(1)], "visibility": ["public", stamp(1)]}},
+        step("rig-the-boat", "Rig the boat", 2),
+        step("hoist-the-sail", "Hoist the sail", 3),
+        step("dock", "Dock", 4),
+    ]});
+    let marked = json!({"n": 3, "scope": "self/overlay/t_0000000000000001", "d": [{"t": "progress",
+        "id": "rig-the-boat", "f": {"mark": [{"status": "complete", "outOfOrder": false}, stamp(5)]}}]});
+
+    vec![listed, content, marked]
+}
+
 // The service as its binary runs it, on ports of its own, over the database given.
 pub struct Served {
     public: SocketAddr,

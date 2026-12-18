@@ -65,6 +65,9 @@ pub enum IdError {
     RequestPartMark {
         value: String,
     },
+    RequestNul {
+        value: String,
+    },
 }
 
 impl fmt::Display for IdError {
@@ -146,6 +149,10 @@ impl fmt::Display for IdError {
                 formatter,
                 "requestId must not contain \"{}\" — send any other id of your choosing",
                 RequestId::PART_MARK
+            ),
+            IdError::RequestNul { .. } => write!(
+                formatter,
+                "requestId must not contain U+0000 — send any other id of your choosing"
             ),
         }
     }
@@ -1398,3 +1405,34 @@ impl fmt::Display for ForkError {
 }
 
 impl Error for ForkError {}
+
+// Why a read's query asks for nothing it can answer: a limit out of its range, a seq not a number, an unknown cursor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AskError {
+    Limit { got: String, most: usize },
+    Since { got: String },
+    Cursor { got: String },
+}
+
+impl fmt::Display for AskError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AskError::Limit { got, most } => {
+                write!(
+                    formatter,
+                    "limit must be a number between 1 and {most}; got {got}"
+                )
+            }
+            AskError::Since { got } => write!(
+                formatter,
+                "since must be the seq of an event already read, 0 or more; got {got}"
+            ),
+            AskError::Cursor { got } => write!(
+                formatter,
+                "unknown cursor: {got} — it names no tree in this gallery; ask again without a cursor to walk it from the start"
+            ),
+        }
+    }
+}
+
+impl Error for AskError {}
