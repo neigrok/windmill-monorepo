@@ -14,7 +14,7 @@ import SyncTesting
   func fixture() -> (Harness, GymModel) {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    return (harness, GymModel(runner: harness.runner))
+    return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
   func session(_ gym: GymModel, daysAgo: Int, kg: Double = 60, reps: Int = 5) throws -> Session {
     let now = try #require(gym.log?.moment.now)
@@ -42,7 +42,7 @@ import SyncTesting
       "id": id.json, "startedAt": 100, "finishedAt": 900, "sets": []]), predict: [
         .create(Session.type, id: .given(id.record), session.fields),
         .create(TrainingSet.type, id: .given(setID.record), set.fields)]))
-    let telemetry = TelemetryRecorder(), gym = GymModel(runner: runner, telemetry: telemetry)
+    let telemetry = TelemetryRecorder(), gym = GymModel(runner: runner, aiServices: .answered(on: []), telemetry: telemetry)
     #expect(!gym.readFailed && gym.sessions == [session] && gym.sets == [set])
     #expect(telemetry.entries.withLock { $0.map(\.properties) } == [["operation": "gym_read", "failure_kind": "unexpected"]])
     var corrected = set; corrected.reps = 9
@@ -142,7 +142,7 @@ import SyncTesting
   @Test func aMonthMomentKeepsItsDateGroupAndIsNotAttachedToAWorkout() throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_804_680_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    let gym = GymModel(runner: harness.runner), zone = try #require(gym.log?.moment.zone)
+    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: [])), zone = try #require(gym.log?.moment.zone)
     let read = {
       gym.logTimeline(limit: 30).map { month in
         "\(month.id): " + month.entries.map { entry -> String in
@@ -189,12 +189,12 @@ import SyncTesting
     #expect(removed.releaseAt == nil && gym.log?.readout(session: value.id)?.volumeKg == 0)
     let discarded = try #require(gym.run(DiscardSession(value.id))?.receipt)
     #expect(gym.finishedLogSessions.isEmpty)
-    #expect(discarded.releaseAt == nil && GymModel(runner: gym.runner).finishedLogSessions.isEmpty)
+    #expect(discarded.releaseAt == nil && GymModel(runner: gym.runner, aiServices: .answered(on: [])).finishedLogSessions.isEmpty)
   }
 
   @Test func failedRereadRetainsFinishedSetsAndSessionsForRetry() throws {
     let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     let value = try session(gym, daysAgo: 1), saved = gym.log?.sets(session: value.id)
     let original = try #require(saved?.first)
     fault.point.withLock { $0 = .read }; gym.refresh()
@@ -271,7 +271,7 @@ import SyncTesting
   // While the open workout is hidden, iOS 18's head brings it back; iOS 26 leaves that door to the tab bar's accessory.
   @Test func theHiddenRowBringsBackAHiddenWorkoutWhereTheTabBarHasNoAccessory() throws {
     let (harness, _) = fixture(), recorder = TelemetryRecorder()
-    let gym = GymModel(runner: harness.runner, telemetry: recorder)
+    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []), telemetry: recorder)
     var routine = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Lower A", entries: [
       RoutineEntry(exerciseId: ID("back-squat"), sets: [SetTarget(reps: 5, weightKg: 100)])]))
     guard case .saved = gym.save(&routine) else { Issue.record("The routine was not saved"); return }

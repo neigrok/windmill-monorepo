@@ -7,6 +7,7 @@ import SyncCore
 import SyncEngine
 import SyncIOS
 import SyncSchema
+import WindmillPlatform
 @testable import Windmill
 
 // The journal room with Talk in it: the room hands today's page to a press, saves only typing that waits unsaved, keeps
@@ -34,11 +35,13 @@ import SyncSchema
 
   // The room as the app builds it over the rig's store, inside an app showing the journal room where `inApp`, and a driver
   // over the rig's parts in the room, whose hold on the screen's sleep is the app's one. A `draft` stands in the store as
-  // the editor's typing that a process ended before saving, which the room opens with.
+  // the editor's typing that a process ended before saving, which the room opens with. The phone's answers are `services`,
+  // Talk and Echoes past their asks unless a test says otherwise; the app reads them from the phone's preferences.
   func room(at start: Int64 = 1_790_856_000_000, inApp: Bool = false, page: PageDocument? = PageDocument(body: "Up early.\n"),
-            mark: TalkMark? = nil, draft: String? = nil) throws -> Room {
+            mark: TalkMark? = nil, draft: String? = nil, services: AiServicesModel = .answered(on: [.talk, .echoes])) throws -> Room {
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
-    let rig = try TalkDriverTests().rig(at: start, page: page, mark: mark, preferences: preferences)
+    preferences.set(services.copy.json.jcsText, forKey: AiServicesModel.key)
+    let rig = try TalkDriverTests().rig(at: start, page: page, mark: mark, preferences: preferences, services: services)
     if let draft { _ = try rig.inspect.run(PreserveEditorDraft(day: rig.today, document: PageDocument(body: draft))) }
     let reads = InterleavedReplica(rig.engine.replica)
     let runner = ActionRunner(replica: reads, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
@@ -46,7 +49,7 @@ import SyncSchema
     let app = inApp ? try AppModel(runner: runner, preferences: preferences, telemetry: told) : nil
     app?.selectedRoom = .journal
     app?.welcome = false
-    let model = try app?.journal ?? JournalModel(runner: runner, preferences: preferences, telemetry: told)
+    let model = try app?.journal ?? JournalModel(runner: runner, preferences: preferences, aiServices: services, telemetry: told)
     var minted = [Self.first, Self.second][...]
     let applied = Applied()
     let awake = ScreenAwake { applied.values.append($0) }
@@ -386,6 +389,28 @@ import SyncSchema
     socket.say(try Contract.last("completed", ""))
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
     #expect(room.rig.telemetry.all == [TalkDriverTests.started(), TalkDriverTests.ended("person", pressed: press.rawValue)])
+  }
+
+  // Talk not on: a press is checked to the ask, which opens at the lift with no microphone; after Turn on the next press takes.
+  @Test func aPressWhileTalkIsNotOnAsksOnceTheFingerLifts() async throws {
+    let services = AiServicesModel.answered(on: [])
+    let room = try room(services: services)
+
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.model.talkAnswers == 1 }
+    let whileDown = room.model.aiAsk
+    room.model.liftTalkFinger()
+    let ask = try #require(room.model.aiAsk)
+
+    #expect(whileDown == nil && ask == AiAsk(feature: .talk, kind: .ask))
+    #expect(room.driver.refusal == .notTurnedOn && room.rig.microphone.opened == 0 && room.rig.service.upgrades.waiters(for: Self.first) == 0)
+
+    _ = services.answer(ask, with: .turnOn)
+    room.model.aiAskAnswered(ask)
+    room.model.pressTalk()
+    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: Self.first) == 1 }
+
+    #expect(room.model.aiAsk == nil && room.driver.phase == .connecting)
   }
 
   // A hold lifted while its slow press is still checked ends silently: nothing opens, no band stands, and the page is
@@ -994,7 +1019,7 @@ import SyncSchema
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to\n\nZebra kite.", "the typing, saved before the answer")
     #expect(try room.rig.stored().mark == nil)
     let again = try JournalModel(runner: ActionRunner(replica: room.rig.engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
-                                 preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: TelemetryLog())
+                                 preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []), telemetry: TelemetryLog())
     Self.same(again.document.body, "Up early.\n\nWalked to\n\nZebra kite.", "the page launched again")
   }
 

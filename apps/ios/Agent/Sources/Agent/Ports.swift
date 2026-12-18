@@ -145,6 +145,8 @@ public struct AiEvent: Sendable {
 
 @MainActor public protocol TurnRuntime: AnyObject {
   var nowMs: Int64 { get }
+  // Whether the person still lets this turn share anything new with the AI service; read before the upload and each round.
+  var mayShare: Bool { get }
   func callID() throws -> String
   func acquire() async throws
   func release()

@@ -16,6 +16,8 @@ nonisolated enum TalkRefusal: Equatable, Sendable {
   // the allowance gives no date.
   case allowanceUsed(returnsAt: Instant?)
   case microphone, anotherRequest, busy, off, defect
+  // Talk is not turned on (ai-consent.md): every check passed, and the ask to turn it on opens instead of the microphone.
+  case notTurnedOn
 
   // Whether a refusal came at the press, or from the live door once a take had opened.
   enum Phase: String, CaseIterable, Sendable {
@@ -72,6 +74,7 @@ nonisolated enum TalkRefusal: Equatable, Sendable {
     case .busy: "busy"
     case .off: "off"
     case .defect: "defect"
+    case .notTurnedOn: "notTurnedOn"
     }
   }
 }
@@ -260,6 +263,8 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   let telemetry: TalkTelemetry
   // Where the last read's standing is kept on the phone.
   let standings: any TalkStandings
+  // Whether Talk may use its AI service: no take opens, and no microphone, while it is not turned on.
+  let services: AiServicesModel
   // The monotonic clock a press waits for the journal's pull on.
   let clock: any AiClock
   // The longest the allowance's read may take, its pass included; the subscription's read keeps a deadline of its own.
@@ -278,18 +283,18 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   private(set) var waitsForPull = false
 
   init(session: @escaping @MainActor () -> Session?, pulled: @escaping @MainActor () -> Bool, subscription: any SubscriptionReading,
-       client: ServiceAiClient, microphone: any Microphone, telemetry: TalkTelemetry, standings: any TalkStandings, clock: any AiClock,
-       wait: Duration = .seconds(10)) {
+       client: ServiceAiClient, microphone: any Microphone, telemetry: TalkTelemetry, standings: any TalkStandings, services: AiServicesModel,
+       clock: any AiClock, wait: Duration = .seconds(10)) {
     self.session = session; self.pulled = pulled; self.subscription = subscription; self.client = client; self.microphone = microphone
-    self.telemetry = telemetry; self.standings = standings; self.clock = clock; self.wait = wait
+    self.telemetry = telemetry; self.standings = standings; self.services = services; self.clock = clock; self.wait = wait
     seen = session()?.account
   }
 
-  // Whether a press now opens quick (D-7): signed in with a session the server takes, the microphone allowed already, the
-  // last read of §4 this phone made for this account found Windmill One with Talk funded and the allowance not used, and
-  // a connection. Any other press opens slow.
+  // Whether a press now opens quick (D-7): Talk turned on, signed in with a session the server takes, the microphone allowed
+  // already, the last read of §4 this phone made for this account found Windmill One with Talk funded and the allowance not
+  // used, and a connection. Any other press opens slow.
   func opensQuick() -> Bool {
-    guard microphone.permission == .granted, client.connected, let standing = standings.load(), standing.opensQuick,
+    guard services.answers.talk.isOn, microphone.permission == .granted, client.connected, let standing = standings.load(), standing.opensQuick,
           let session = session(), !session.paused else { return false }
     return standing.account == session.account
   }
@@ -359,6 +364,8 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       if case .stale = allowanceRead { continue }
       guard self.session() == session else { continue }
       standings.keep(Standing(account: session.account, subscriptionRead.answer, allowanceRead.answer))
+      // A read of the account's answers in flight may still change Talk's: its row waits for it.
+      if services.readInFlight { await services.settle() }
       if let held = held(subscriptionRead, allowanceRead) {
         if let report = held.report, report.filedUnder.allSatisfy({ telemetry.filed[$0] == filed[$0] }) {
           telemetry.failure("journal-talk-access", kind: report.kind, properties: report.properties)
@@ -390,8 +397,9 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     return nil
   }
 
-  // §4's rows over what both reads answered, in order, with the connection and the microphone's permission as they stand:
-  // the first that holds, or nil when none does.
+  // §4's rows over what both reads answered, in order, with the connection, Talk's answer and the microphone's permission as
+  // they stand: the first that holds, or nil when none does. Talk not turned on holds after every row the reads decide and
+  // before the microphone's, so its ask opens in the place of the system's prompt (ai-consent.md).
   func held(_ subscription: Read<Subscription, SubscriptionFailure>, _ allowance: Read<Allowance, AiFailure>) -> Held? {
     let windmillOne = subscription.answer?.windmillOne, read = allowance.answer, failure = allowance.failure
     let passRow = failure?.source == .pass ? failure?.code.flatMap(TalkRefusal.init(passDoor:)) : nil
@@ -407,6 +415,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     if let read, read.code == "concurrency_exhausted" { return Held(.anotherRequest, code: read.code) }
     if let failure { return Held(failed: failure) }
     if let read, read.code != "ok" { return Held(unnamed: read.code) }
+    if services.ask(at: .pressTalk) != nil { return Held(.notTurnedOn) }
     if microphone.permission == .refused { return Held(.microphone) }
     return nil
   }
@@ -451,7 +460,7 @@ extension TalkAccess {
   // only where the AI transport accepts it, on this Mac's own loopback address, or on `transport` where a played service
   // is given; its pass fetched with the session of the account signed in and no installation credential; Windmill One
   // read from the backend; and the journal's pull as the runtime's engine tells it, waited for on `clock`.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, standings: any TalkStandings,
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, standings: any TalkStandings, services: AiServicesModel,
                    microphone: any Microphone = SystemMicrophone(), transport: (any AiTransport)? = nil,
                    clock: any AiClock = AiSystemClock()) throws -> TalkAccess {
     let talk = TalkTelemetry(telemetry)
@@ -462,6 +471,6 @@ extension TalkAccess {
                                  connection: { engine.status.online })
     return TalkAccess(session: { Session(runtime) }, pulled: { engine.pulledSinceStart(Journal.scope) },
                       subscription: SubscriptionREST(runtime: runtime, telemetry: talk), client: client, microphone: microphone,
-                      telemetry: talk, standings: standings, clock: clock)
+                      telemetry: talk, standings: standings, services: services, clock: clock)
   }
 }

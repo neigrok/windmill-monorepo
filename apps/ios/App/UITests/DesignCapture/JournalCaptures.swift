@@ -36,7 +36,7 @@ final class JournalCaptures: DesignCapture {
     let app = launch("journal-echoes", look)
     let count = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journal-echo-")).firstMatch
     XCTAssertTrue(count.waitForExistence(timeout: 20))
-    reach(count, app).tap()
+    app.reach(count).tap()
     let sheet = app.descendants(matching: .any)["echo-sheet"]
     XCTAssertTrue(sheet.waitForExistence(timeout: 5))
     if look.text != nil {
@@ -62,7 +62,7 @@ final class JournalCaptures: DesignCapture {
       let count = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journal-echo-")).firstMatch
       XCTAssertTrue(count.waitForExistence(timeout: 20))
       capture("journal-echo-count", look, app, settle: 1.5)
-      reach(count, app).tap()
+      app.reach(count).tap()
       XCTAssertTrue(app.buttons["echo-introduction-done"].waitForExistence(timeout: 5))
       capture("journal-echo-first", look, app)
       app.terminate()
@@ -75,7 +75,7 @@ final class JournalCaptures: DesignCapture {
       XCTAssertTrue(app.textViews["journal-editor"].waitForExistence(timeout: 10))
       capture("journal-05.8-first-open-ink-notes", look, app, settle: 2.0)
       app.buttons["you"].tap()
-      XCTAssertTrue(app.buttons["about-windmill"].waitForExistence(timeout: 5))
+      app.reach(app.buttons["about-windmill"])
       capture("journal-you-signed-out", look, app)
       app.buttons["about-windmill"].tap()
       let replay = app.navigationBars["About Windmill"]
@@ -123,7 +123,7 @@ final class JournalCaptures: DesignCapture {
       XCTAssertTrue(app.textViews["journal-editor"].waitForExistence(timeout: 15))
       capture("journal-today-signed-in", look, app, settle: 2.0)
       app.buttons["you"].tap()
-      XCTAssertTrue(app.buttons["sign-out"].waitForExistence(timeout: 5))
+      app.reach(app.buttons["sign-out"])
       capture("journal-you-signed-in", look, app)
       app.buttons["sign-out"].tap()
       XCTAssertTrue(app.alerts["Sign out?"].waitForExistence(timeout: 5))

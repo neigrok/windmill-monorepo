@@ -275,6 +275,12 @@ outcome whose records are withdrawn. Once the text transport is invoked, a conne
 prove the request was unsent: the record stays and the same call is asked for again. No working
 conversation is persisted for this retry.
 
+**Coach turned off.** Nothing new is shared once Coach is off (R-7). The runtime's may-share port
+reads Coach's answer, and the engine asks it before uploading a picture and before each round takes its
+`callId`. When it reads false the turn ends `interrupted` with what arrived; a round already sent is
+read to its end. Off before the first round withdraws the turn, as no connection does, so the question
+returns to the composer. Recovery asks nothing: it only reads back a round already sent.
+
 **Stop.** Stop takes effect before the next round or the next ability call. The round in flight is
 read to its end and paid for, as the service reads every call to its end
 ([AI service INV-8](ai-service.md#52-a-calls-life)). A round that ends `completed` completes the
@@ -430,7 +436,8 @@ order, the mark at each step, and the end.
   and found unknown; `pass_expired` once and twice; a picture the service no longer holds; Stop before a round, during one that completes,
   during one that calls tools and while asking again; the process ending in a last round and in one
   that calls tools; the seat changing; the record gone; a stale turn ended by another device while
-  its writer goes on.
+  its writer goes on; Coach turned off before the first round (`turned-off-before-first-round`) and
+  before a later round (`turned-off-later-round`).
 - Each engine replays every story against a played AI client. No test in CI calls the AI service
   or a provider.
 - The events a story plays are in the shapes of `packages/api-contract/ai/wire/fixtures.json`, and
@@ -477,3 +484,4 @@ order, the mark at each step, and the end.
 | R-4 | A turn whose process ends | Its answer is recovered when the round in flight was the turn's last and the service still holds it; otherwise the turn ends `interrupted`. Carrying on a turn that was still calling abilities would need the working conversation written to the device, which P-5 rules out. (2026-11-15) |
 | R-5 | A turn its device never ends | Any of the person's devices ends it `interrupted` once no write has reached it for 30 minutes by the server's clock. No server ends a turn. (2026-11-15) |
 | R-6 | A question sent with no connection | It returns to the field at once and Coach says it needs a connection. Nothing is left trying. (2026-11-17) |
+| R-7 | Coach turned off while a turn runs | Nothing new is shared: the turn ends `interrupted` before its next upload or round, withdrawn before the first so the question returns, and a round already sent finishes ([AI consent](../design/ios/ai-consent.md)). Android's gym reads Coach as always on until it asks (node `android-coach-ask-before-ai-service`). (2026-12-17) |

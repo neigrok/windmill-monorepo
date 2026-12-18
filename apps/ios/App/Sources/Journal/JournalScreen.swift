@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import DomainKit
 import JournalDomain
+import WindmillPlatform
 
 nonisolated struct JournalWritingLayout: Equatable { let body: String; let contentHeight: CGFloat }
 
@@ -185,6 +186,8 @@ struct JournalScreen: View {
       }
       .sensoryFeedback(.success, trigger: model.firstKept)
       .modifier(TalkAnswers(model: model, signInClosed: app.sheet == nil))
+      // Talk's ask once its press has lifted, or the journal's own about Echoes, blocking, as it opens (36b, 36c).
+      .aiServicesAsk(model.aiAsk, services: model.aiServices) { ask, _ in model.aiAskAnswered(ask) }
   }
 
   // The band's one control: Undo, the dismiss, the App Store's page for an update, or Windmill's page in Settings.

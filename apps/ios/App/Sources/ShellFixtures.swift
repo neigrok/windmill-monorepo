@@ -1,5 +1,7 @@
 import Foundation
 import SwiftUI
+import SyncCore
+import WindmillPlatform
 
 // Simulator fixtures for the shell go through the launch policy, the journal actions and the real sign-in door.
 enum OnboardingFixture {
@@ -41,5 +43,19 @@ enum ShellFixture {
     #else
     return false
     #endif
+  }
+}
+
+// A board or scenario launch starts with every feature answered on, as given on this phone signed out, but the features `-ai-services-unasked` names.
+enum AiServicesFixture {
+  static func prepare(_ settings: AppSettings, preferences: UserDefaults) {
+    guard settings.automated, !settings.restoreBoard else { return }
+
+    let answeredOn = AiFeature.allCases.filter { !settings.aiServicesUnasked.contains($0) }
+    let answers = AiServiceAnswers { feature in
+      answeredOn.contains(feature) ? .answered(.on, at: BoardClock().nowMs()) : .unasked
+    }
+    let copy = AiDeviceCopy(answers: answers, givenSignedOut: answeredOn, pending: nil)
+    preferences.set(copy.json.jcsText, forKey: AiServicesModel.key)
   }
 }

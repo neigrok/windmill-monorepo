@@ -12,6 +12,7 @@ import SyncReplica
 import SyncSchema
 import SyncStore
 import SyncIOS
+import WindmillPlatform
 
 @Observable @MainActor
 final class AppModel {
@@ -25,6 +26,8 @@ final class AppModel {
   // The Roadmap room's model, which reads the runtime's engine; none only for a model made with no runtime, as unit tests make it.
   let roadmap: RoadmapModel?
   let subscription: SubscriptionModel
+  // Whether Coach, Talk and Echoes may use an AI service: the phone's answers, which outlive every account on it.
+  let aiServices: AiServicesModel
   // The room in front is the room the next launch opens, whichever door brought it forward.
   var selectedRoom: Room { didSet { preferences.set(selectedRoom.rawValue, forKey: "lastRoom") } }
   var welcome: Bool
@@ -39,6 +42,7 @@ final class AppModel {
       if oldValue != account {
         buyWindmillOneSheet = false
         subscription.accountChanged(to: account)
+        aiServices.accountChanged(to: account)
       }
     }
   }
@@ -203,8 +207,13 @@ final class AppModel {
 
   init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init, subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil) throws {
     self.runner = runner; self.preferences = preferences; self.runtime = runtime; self.telemetry = telemetry; self.authRetryNow = authRetryNow
-    journal = try JournalModel(runner: runner, preferences: preferences, runtime: runtime, telemetry: telemetry)
-    gym = GymModel(runner: runner, runtime: runtime, telemetry: telemetry, phone: preferences)
+    // The account's door where the build has a server to reach; a board's model server keeps the answers on the phone.
+    let door: any AiServicesDoor = if let runtime, !runtime.settings.modelServer { AiServicesREST(runtime: runtime, telemetry: telemetry) }
+      else { UnreachableAiServicesDoor() }
+    aiServices = AiServicesModel(door: door, preferences: preferences, account: try? runtime?.account(), clock: runtime?.wall ?? SystemClock(),
+                                 telemetry: telemetry)
+    journal = try JournalModel(runner: runner, preferences: preferences, aiServices: aiServices, runtime: runtime, telemetry: telemetry)
+    gym = GymModel(runner: runner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences)
     subscription = SubscriptionModel(
       store: subscriptionStore ?? runtime?.subscriptionStore ?? NoopSubscriptionStore(),
       transport: subscriptionTransport ?? runtime?.subscriptionTransport ?? UnconfiguredSubscriptionTransport(),
@@ -224,7 +233,7 @@ final class AppModel {
     // Roadmap Coach in the room, in every build, signed in and signed out (roadmap-ios.md §8).
     if let roadmap, let runtime {
       do {
-        let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry)
+        let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry, services: aiServices)
         coach.room = roadmap
         roadmap.coach = coach
         coach.start()
@@ -241,7 +250,7 @@ final class AppModel {
     // page at a press.
     if let runtime, runtime.settings.baseURL != nil {
       do {
-        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, standings: talkStandings, room: journal)
+        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, standings: talkStandings, services: aiServices, room: journal)
       } catch { telemetry.failure("journal-talk-access", kind: "unexpected", properties: ["room": "journal"]) }
     }
     subscription.sessionProvider = { [weak self] in
@@ -463,7 +472,9 @@ final class AppModel {
     switch phase {
     case .inactive: if journal.dirty { _ = journal.preserveDraft() }
     case .background: background()
-    case .active: refresh()
+    case .active:
+      refresh()
+      Task { await aiServices.read() }
     @unknown default: if journal.dirty { _ = journal.preserveDraft() }
     }
   }

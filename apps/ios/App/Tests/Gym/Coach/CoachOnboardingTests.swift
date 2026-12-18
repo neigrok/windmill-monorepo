@@ -12,8 +12,14 @@ import SyncSchema
   var value: String?
   var unreadable = false
   var unwritable = false
+  // How many times the credential was read, as each request that carries it reads it.
+  private(set) var reads = 0
   init(_ value: String? = nil) { self.value = value }
-  func read() throws -> String? { if unreadable { throw KeychainInstallationError() }; return value }
+  func read() throws -> String? {
+    reads += 1
+    if unreadable { throw KeychainInstallationError() }
+    return value
+  }
   func write(_ credential: String) throws { if unwritable { throw KeychainInstallationError() }; value = credential }
 }
 
@@ -32,7 +38,7 @@ extension CoachTests {
     CoachTestProtocol.state.withLock { $0 = .init(reply: .stalled) }
     let service = installation(store: InstallationMemoryStore(String(repeating: "a", count: 43)))
     let runtime = try GymModelTests().runtime(installation: service)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
     let cache = store()
     let coach = CoachConversation(gym: gym, store: cache)
     await coach.activate()

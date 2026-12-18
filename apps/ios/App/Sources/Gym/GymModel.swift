@@ -8,6 +8,7 @@ import SyncCore
 import SyncEngine
 import SyncSchema
 import SyncStore
+import WindmillPlatform
 
 // A message the room takes down once its cause clears. A slot's cause is read from its words, so no write can part them.
 enum MessageCause: CaseIterable {
@@ -42,6 +43,8 @@ final class GymModel {
   let fixedLocale: Locale?
   // What this phone remembers under any account or none.
   let phone: UserDefaults?
+  // Whether Coach may use its AI service: a send asks to turn it on while it is not.
+  let aiServices: AiServicesModel
   var log: TrainingLog? { didSet { logRecordsRead = nil } }
   // The log's records, worked out on the first read after the log changes (Log/LogPresentation.swift).
   @ObservationIgnored var logRecordsRead: ProgressRecords?
@@ -96,13 +99,23 @@ final class GymModel {
   @ObservationIgnored var lostProposals: Set<ID<WorkoutProposal>> = []
   @ObservationIgnored var awaitedRecoveries: [ID<Session>: RecoveryAction] = [:]
 
-  init(runner: ActionRunner, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale? = nil, rest: GymRESTClient? = nil,
-       phone: UserDefaults? = nil, coach: ((GymModel, AppRuntime) throws -> GymCoach)? = nil) {
-    self.runner = runner; self.runtime = runtime; self.telemetry = telemetry; self.fixedLocale = locale; self.phone = phone
+  init(runner: ActionRunner, aiServices: AiServicesModel, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale? = nil,
+       rest: GymRESTClient? = nil, phone: UserDefaults? = nil, coach: ((GymModel, AppRuntime) throws -> GymCoach)? = nil) {
+    self.runner = runner
+    self.aiServices = aiServices
+    self.runtime = runtime
+    self.telemetry = telemetry
+    self.fixedLocale = locale
+    self.phone = phone
     self.rest = rest ?? GymRESTClient(runtime: runtime, telemetry: telemetry)
     runtime?.gymBinding.gym = self
+
     if let runtime {
-      do { self.coach = try (coach ?? { try GymCoach.make(gym: $0, runtime: $1) })(self, runtime) } catch { telemetry.failure("gym_coach_turn", kind: "unexpected") }
+      do {
+        self.coach = try (coach ?? { try GymCoach.make(gym: $0, runtime: $1) })(self, runtime)
+      } catch {
+        telemetry.failure("gym_coach_turn", kind: "unexpected")
+      }
     }
     refresh()
   }

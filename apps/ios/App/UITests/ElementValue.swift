@@ -32,6 +32,19 @@ extension XCUIElement {
 }
 
 extension XCUIApplication {
+  // A row below the fold, which a lazy list has not built yet, scrolls into reach: on a narrow phone, at an accessibility
+  // text size, under a floating band, or at the foot of a list that grew.
+  @discardableResult
+  func reach(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+    _ = element.waitForExistence(timeout: 5)
+    for _ in 0..<12 {
+      if element.exists && element.isHittable { break }
+      swipeUp(velocity: .slow)
+    }
+    XCTAssertTrue(element.exists && element.isHittable, "\(element) is out of reach", file: file, line: line)
+    return element
+  }
+
   // A room in the open room menu, found by its `room-…` identifier or by its room's title; the menu's own button, which
   // carries the current room's title, never is one.
   func roomItem(_ room: String) -> XCUIElement {

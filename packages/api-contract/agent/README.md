@@ -31,10 +31,11 @@ or `transport: "offline"` for a request that fails as a connection loss with no 
 Controls execute once at a named checkpoint, before that operation commits or event is delivered:
 `open:beforeCommit`, `beginRound:beforeCommit`, `text:beforeCommit`, `event:<zero-based exchange>:<event id>`,
 `wait:<zero-based wait>`, `execute:<tool id>:beforeCommit`, and `check:<tool id>:<rule>`.
-Actions are `stop`, `seat`, `delete`, `stale` and `disconnect`. `seat` begins the awaited seat-change barrier
+Actions are `stop`, `seat`, `delete`, `stale`, `disconnect` and `off`. `seat` begins the awaited seat-change barrier
 without waiting inside the callback (which would deadlock pending-open/write); the harness awaits
 the barrier before moving the host generation. `delete` removes the record immediately; `stale`
-sets only its state to interrupted; `disconnect` turns the device's connection report off. A fake wait records its requested duration, applies its control,
+sets only its state to interrupted; `disconnect` turns the device's connection report off; `off` turns
+the feature's answer off, so the runtime's may-share port reads false from then on (it reads true when a turn starts). A fake wait records its requested duration, applies its control,
 then advances the clock only if not cancelled. No wall-clock sleep occurs.
 
 `expected.requests` lists all service requests as `{method,path,body}`; passes are deliberately

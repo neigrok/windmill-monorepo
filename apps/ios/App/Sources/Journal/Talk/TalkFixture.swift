@@ -177,7 +177,7 @@ enum TalkFixture {
     let engine = runtime.journalEngine
     let access = TalkAccess(session: { TalkAccess.Session(runtime) }, pulled: { engine.pulledSinceStart(Journal.scope) },
                             subscription: BoardSubscription(windmillOne: script.windmillOne), client: client, microphone: microphone,
-                            telemetry: telemetry, standings: model.talkStandings, clock: clock)
+                            telemetry: telemetry, standings: model.talkStandings, services: model.aiServices, clock: clock)
     let runner = script.beforeMidnight.map { seconds in
       ActionRunner(replica: runtime.journalEngine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 43_200 - seconds), holdRemovals: false)
     } ?? runtime.runner

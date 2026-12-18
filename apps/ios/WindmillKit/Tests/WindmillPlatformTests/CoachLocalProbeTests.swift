@@ -39,6 +39,7 @@ import SyncCore
   var callIndex = 0
   var recovery: JSON?
   var nowMs: Int64 { clock.nowMs }
+  var mayShare: Bool { true }
 
   init(config: JSON, statePath: String?) throws {
     self.config = config; self.statePath = statePath

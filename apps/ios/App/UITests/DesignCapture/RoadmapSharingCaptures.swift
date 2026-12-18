@@ -13,7 +13,7 @@ final class RoadmapSharingCaptures: DesignCapture {
     XCTAssertTrue(app.buttons[look.text == nil ? "roadmap-group-locked" : "roadmap-group-upNext"].waitForExistence(timeout: 30))
     title.tap()
     // At the largest text the menu scrolls, its later items below the fold.
-    reach(app.buttons[item], app).tap()
+    app.reach(app.buttons[item]).tap()
     return app
   }
 

@@ -23,6 +23,8 @@ class AndroidCoachBackgroundLease(context: Context) : CoachBackgroundLease {
 
 class CoachRuntime(private val background: CoachBackgroundLease, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) : Runtime {
     override fun now() = clock()
+    // Always true until the gym's Coach asks before using an AI service (node android-coach-ask-before-ai-service).
+    override fun mayShare() = true
     override fun newId(): String {
         val bytes = ByteArray(16)
         random.nextBytes(bytes)

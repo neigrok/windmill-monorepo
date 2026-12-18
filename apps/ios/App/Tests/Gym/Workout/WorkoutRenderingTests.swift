@@ -70,7 +70,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     let at = Instant(ms: Int64(Date().timeIntervalSince1970 * 1_000) - 937_000)
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: at, account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    let gym = GymModel(runner: harness.runner)
+    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     models.append(gym)
     let started: ID<Session>?
     if planned {
@@ -178,7 +178,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       try await capture(WorkoutScreen(gym: gym), name: "lapsed-" + name, appearance: appearance)
       gym.authPaused = false
       let readFault = GymStoreFault(), readRuntime = try GymModelTests().runtime(failing: readFault)
-      let unreadable = GymModel(runner: readRuntime.runner, runtime: readRuntime); models.append(unreadable)
+      let unreadable = GymModel(runner: readRuntime.runner, aiServices: .answered(on: []), runtime: readRuntime); models.append(unreadable)
       let originalRoutine = try XCTUnwrap(gym.routines.first)
       var readRoutine = Draft(new: Routine(id: unreadable.runner.mint(Routine.self), name: originalRoutine.name, entries: originalRoutine.entries))
       guard case .saved = unreadable.save(&readRoutine) else { XCTFail("Read-failure fixture routine failed"); return }
@@ -228,7 +228,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       connectivity.set(online: false)
       for _ in 0..<100 where engine.status.online { try await Task.sleep(for: .milliseconds(2)) }
       XCTAssertFalse(engine.status.online)
-      let offline = GymModel(runner: runner, runtime: runtime); models.append(offline)
+      let offline = GymModel(runner: runner, aiServices: .answered(on: []), runtime: runtime); models.append(offline)
       XCTAssertNotNil(offline.startWorkout(following: ID("back-squat")))
       offline.workout.weightKg = 100; offline.workout.logSet()
       XCTAssertEqual(offline.workout.sets.count, 1)
@@ -237,7 +237,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       let failedIdentity = fault.model.identity(email: "failed-push-capture@example.com")
       let failedAdmission = try await failedRuntime.gymEngine.signIn(account: failedIdentity.account, token: failedIdentity.token)
       XCTAssertTrue(failedAdmission.isComplete)
-      let failed = GymModel(runner: failedRuntime.runner, runtime: failedRuntime); models.append(failed)
+      let failed = GymModel(runner: failedRuntime.runner, aiServices: .answered(on: []), runtime: failedRuntime); models.append(failed)
       XCTAssertNotNil(failed.startWorkout(following: ID("back-squat")))
       failed.workout.logSet()
       fault.failure.withLock { $0 = 503 }
@@ -466,7 +466,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
   // The longest line the workout says above the rack, its movement order unread, still leaves Log set in reach.
   func testWorkoutWarningLeadsTheRackAtLargestText() async throws {
     let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime); models.append(gym)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime); models.append(gym)
     XCTAssertNotNil(gym.startWorkout(following: ID("back-squat")))
     fault.point.withLock { $0 = .read }
     defer { fault.point.withLock { $0 = nil } }
@@ -512,7 +512,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertTrue(admission.isComplete)
     ReviewWire.paths.withLock { $0 = [] }
     let wire = URLSessionConfiguration.ephemeral; wire.protocolClasses = [ReviewWire.self]
-    let gym = GymModel(runner: runtime.runner, runtime: runtime,
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime,
                        rest: GymRESTClient(runtime: runtime, telemetry: NoopTelemetry(), session: URLSession(configuration: wire)))
     models.append(gym)
     let id = try XCTUnwrap(gym.startWorkout(following: ID("back-squat"))), workout = gym.workout

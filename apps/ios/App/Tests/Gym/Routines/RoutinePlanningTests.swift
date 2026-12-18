@@ -16,7 +16,7 @@ import UIKit
   func fixture() -> (Harness, GymModel) {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    return (harness, GymModel(runner: harness.runner))
+    return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
   func draft(_ gym: GymModel, name: String = "Push A") -> Draft<Routine> {
     Draft(new: Routine(id: gym.runner.mint(Routine.self), name: name, entries: [RoutineEntry(exerciseId: ID("bench-press"), sets: [SetTarget(reps: 8, weightKg: 60)])]))
@@ -287,7 +287,7 @@ import UIKit
   @Test func aWaitingProposalsRowSaysWhenTheLogTookIt() throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "routines-owner",
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
-    let gym = GymModel(runner: harness.runner, locale: Locale(identifier: "en_US")); gym.account = "routines-owner"
+    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []), locale: Locale(identifier: "en_US")); gym.account = "routines-owner"
     gym.run(CreateExercise(Exercise(id: ID("timed-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: ID("timed-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("timed-bench"))]))
     #expect(gym.saveRoutine(&routine))
@@ -306,7 +306,7 @@ import UIKit
   @Test func aProposalsRowReadsTheWordItsCardStandsOn() throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "routines-owner",
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
-    let gym = GymModel(runner: harness.runner, locale: Locale(identifier: "en_US")); gym.account = "routines-owner"
+    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []), locale: Locale(identifier: "en_US")); gym.account = "routines-owner"
     gym.run(CreateExercise(Exercise(id: ID("word-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routines = ["push", "pull", "legs"].map { Draft(new: Routine(id: ID(RecordID("word-" + $0)), name: $0.capitalized, entries: [RoutineEntry(exerciseId: ID("word-bench"))])) }
     for index in routines.indices { #expect(gym.saveRoutine(&routines[index])) }
@@ -351,7 +351,7 @@ import UIKit
     gym.account = nil
     let editing = RoutineEditingSession(gym: gym, routine: gym.routines.first)
     #expect(editing.delete(gym) && gym.routines.isEmpty)
-    #expect(GymModel(runner: gym.runner).routines.isEmpty)
+    #expect(GymModel(runner: gym.runner, aiServices: .answered(on: [])).routines.isEmpty)
   }
 
   @Test func saveFailureRetainsExactDraftAndRetryUsesSameID() {
@@ -376,7 +376,7 @@ import UIKit
     let receipt = try #require(gym.run(DeleteRoutine(draft.id))?.receipt)
     #expect(gym.routines.isEmpty)
     #expect(gym.routineHistory(draft.id).map(\.id) == [session.id])
-    #expect(receipt.releaseAt == nil && GymModel(runner: gym.runner).routines.isEmpty)
+    #expect(receipt.releaseAt == nil && GymModel(runner: gym.runner, aiServices: .answered(on: [])).routines.isEmpty)
   }
 
   @Test func multipleRoutineDeletesPersistImmediately() throws {
@@ -387,7 +387,7 @@ import UIKit
     let secondDelete = try #require(gym.run(DeleteRoutine(second.id))?.receipt)
     #expect(firstDelete.releaseAt == nil && secondDelete.releaseAt == nil)
     #expect(try harness.stored(Routine.self).isEmpty)
-    #expect(GymModel(runner: harness.runner).routines.isEmpty)
+    #expect(GymModel(runner: harness.runner, aiServices: .answered(on: [])).routines.isEmpty)
   }
 
   @Test func routineStartFreezesPlanAndTheNextStartTakesTheEditedRoutine() throws {
@@ -470,7 +470,7 @@ import UIKit
   @Test func anEditorVisitRecordsOneScreenEventAndEachStepItsOwn() async throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    let telemetry = TelemetryRecorder(), gym = GymModel(runner: harness.runner, telemetry: telemetry)
+    let telemetry = TelemetryRecorder(), gym = GymModel(runner: harness.runner, aiServices: .answered(on: []), telemetry: telemetry)
     var routine = draft(gym)
     #expect(gym.saveRoutine(&routine))
     let editing = RoutineEditingSession(gym: gym, routine: routine.current)

@@ -78,7 +78,7 @@ nonisolated final class HeldPulls: SyncTransport {
     if quick { standings.keep(TalkAccess.Standing(account: identity.account, opensQuick: true)) }
     let access = TalkAccess(session: { TalkAccess.Session(runtime) }, pulled: { engine.pulledSinceStart(Journal.scope) },
                             subscription: subscription, client: client, microphone: microphone, telemetry: talk, standings: standings,
-                            clock: clock)
+                            services: .answered(on: [.talk]), clock: clock)
     let driver = try TalkDriver(
       runner: runtime.runner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: PlayedForeground(), telemetry: talk, sleep: PlayedTicks().sleep),

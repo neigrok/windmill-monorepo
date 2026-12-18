@@ -7,6 +7,20 @@ nonisolated enum TalkPress: String, CaseIterable, Equatable, Sendable {
   case tap, hold, lock
 }
 
+// What opens at a press's lift: the sign-in door signed out, the ask to turn Talk on while it is not on; none otherwise.
+nonisolated enum TalkLift: Equatable, Sendable {
+  case signIn, ask
+
+  init?(_ refusal: TalkRefusal?) {
+    switch refusal {
+    case .signedOut?: self = .signIn
+    case .notTurnedOn?: self = .ask
+    case .offline?, .updateRequired?, .noWindmillOne?, .notFunded?, .allowanceUsed?, .microphone?, .anotherRequest?, .busy?, .off?, .defect?, nil:
+      return nil
+    }
+  }
+}
+
 // The finger on Talk, from its touch to its lift (D-6, journal-talk.md §11): a tap until it is still down at HOLD_MIN,
 // then a hold, which locks once it has risen LOCK_TRAVEL above its touch. Only upward travel counts, and a lock stays
 // locked. The lift of a hold that has not locked ends the take; a tap's and a lock's leave it running hands-free.

@@ -83,8 +83,10 @@ A press begins when the finger touches Talk (R-21).
 ## The take
 
 - **A quick open** (03T.11). The microphone opens at the press when it is allowed already, this
-  phone's last check found Windmill One with Talk funded and the allowance not used, and the phone
-  has a connection (R-22). The Talk line opens lit at once: the mic in the lamp, the level moving with
+  phone's last check found Windmill One with Talk funded and the allowance not used, Talk is turned
+  on in You › Settings › AI services ([AI consent](ai-consent.md)), and the phone has a connection
+  (R-22). While Talk is not on, a press checks as a slow one, and once the finger lifts it asks to turn
+  Talk on, before the microphone's prompt. The Talk line opens lit at once: the mic in the lamp, the level moving with
   the voice and the time from *0:00*, with one haptic. Nothing is drawn for the wait while Talk
   connects.
 - **Listening** (03T.12, 03T.13, 03T.22). Words appear on today's page after a blank line. On a quick

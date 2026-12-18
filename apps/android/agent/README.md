@@ -32,6 +32,9 @@ repair and retry policy; `AiHttp` owns HTTPS, credential separation and bounded 
 It sends session/installation credentials only to the pass door and never accepts redirects or
 cookies. Local HTTP is an explicit constructor opt-in for literal `127.0.0.1` or `::1`. Requests
 are serialized once per call, event cursors suppress replay, and admission only increases.
+Before each round takes its call ID, `TurnRunner` asks `Runtime.mayShare()` whether the person still lets the turn share
+anything new; when it answers false the turn ends interrupted (coach-engine R-7). Android's gym answers true until its Coach
+asks before using an AI service (node `android-coach-ask-before-ai-service`).
 Before round 1 writes its mark, `TurnRunner` asks `AiClient.connected()` once whether the device
 reports a connection. With none it withdraws the turn, so its draft returns at once with no mark,
 pass fetch, picture upload or request; later rounds and recovery never ask. `CoachAiClient` answers

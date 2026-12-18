@@ -32,6 +32,30 @@ import XCTest
     XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "journal-day-")).count, 0)
   }
 
+  // Echoes unasked: the journal asks, blocking, a swipe down keeps it; Leave off opens the journal, and a relaunch does not ask.
+  func testTheJournalAsksAboutEchoesOnceAndLeaveOffOpensIt() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "05-journal-first-open", "-ai-services-unasked", "echoes"]
+    app.launch()
+    let title = app.staticTexts["ai-consent-title"]
+    let refuse = app.buttons["ai-consent-refuse"]
+    XCTAssertTrue(title.waitForExistence(timeout: 30))
+    XCTAssertEqual(title.label, "Turn on echoes?")
+    XCTAssertEqual(refuse.label, "Leave off")
+    XCTAssertTrue(app.buttons["ai-consent-turn-on"].exists && app.links["ai-services-privacy"].exists)
+
+    title.swipeDown(velocity: .fast)
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    refuse.tap()
+    XCTAssertTrue(title.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 10))
+
+    app.terminate(); app.launchArguments.append("-restore-board"); app.launch()
+    XCTAssertTrue(app.textViews["journal-editor"].waitForExistence(timeout: 30))
+    XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["ai-consent-title"].waitForExistence(timeout: 5))
+  }
+
   // A page written signed out is kept by an email sign-in, backed up, signed out, and comes back with the same account.
   func testAnonymousKeepEmailBackupAndSignOutReturn() {
     let app = XCUIApplication()
@@ -54,14 +78,13 @@ import XCTest
     app.buttons["you"].tap()
     XCTAssertTrue(app.staticTexts["Sam"].waitForExistence(timeout: 5), "You names the account, never You")
     XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 15))
-    app.buttons["sign-out"].tap()
+    app.reach(app.buttons["sign-out"]).tap()
     let signOut = app.alerts["Sign out?"]
     XCTAssertTrue(signOut.waitForExistence(timeout: 10))
     XCTAssertTrue(signOut.staticTexts["Your pages and log stay in your account and leave this phone."].exists)
     XCTAssertTrue(app.navigationBars["You"].exists && !app.navigationBars["Sign out"].exists, "Sign out asks once, over You")
     signOut.buttons["Cancel"].tap()
-    XCTAssertTrue(app.buttons["sign-out"].waitForExistence(timeout: 5))
-    app.buttons["sign-out"].tap()
+    app.reach(app.buttons["sign-out"]).tap()
     XCTAssertTrue(signOut.waitForExistence(timeout: 10))
     signOut.buttons["Sign out"].tap()
     XCTAssertTrue(app.buttons["open-journal"].waitForExistence(timeout: 10))

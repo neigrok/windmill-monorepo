@@ -596,6 +596,7 @@ final class RoadmapModel {
   // What a sheet or a cover the room raises over its screens is, by the room on the stack that raised it.
   enum Raised {
     case newRoadmap, share, setAside, cover, coach, review
+    case aiAsk(RoadmapCoach.AskPlace)
     case paste(RoadmapModel), stepForm(RoadmapModel), kinds(RoadmapModel), guide(RoadmapModel), exporter(RoadmapModel)
   }
 
@@ -719,10 +720,11 @@ final class RoadmapModel {
     !away && (inSheet || !root.raisesSheet)
   }
 
-  // What the room raises over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, Coach's conversation
-  // or review, and of any room on the stack Paste Steps, the step form, Kinds, the Guide or the system's exporter.
+  // What the room raises over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, the ask to turn Coach on,
+  // Coach's conversation or review, and of any room on the stack Paste Steps, the step form, Kinds, the Guide or the system's exporter.
   var raised: [Raised] {
     var raised: [Raised] = []
+    if let place = coach?.raisedAsk?.over { raised.append(.aiAsk(place)) }
     if newRoadmap != nil { raised.append(.newRoadmap) }
     if share != nil { raised.append(.share) }
     if landed.listOpen { raised.append(.setAside) }
@@ -747,13 +749,13 @@ final class RoadmapModel {
       switch sheet {
       case .stepForm(let room): room.draft?.isChanged == true
       case .guide(let room): room.guide?.draft?.changed == true
-      case .newRoadmap, .share, .setAside, .cover, .coach, .review, .paste, .kinds, .exporter: false
+      case .newRoadmap, .share, .setAside, .cover, .aiAsk, .coach, .review, .paste, .kinds, .exporter: false
       }
     }
   }
 
-  // A link followed (Roadmap on iOS §4): what the room raised goes as its own Cancel or Close sends it away, a delete
-  // question with it, so the step form or the Guide holding the person's words asks before it lets them go and stays
+  // A link followed (Roadmap on iOS §4): what the room raised goes as its own Cancel or Close sends it away, an ask to turn
+  // Coach on unanswered and a delete question with it, so the step form or the Guide holding the person's words asks before it lets them go and stays
   // until they answer. The cover is the link's to close or keep.
   func sendSheetsAway() {
     for room in rooms { room.answer(delete: false) }
@@ -763,6 +765,7 @@ final class RoadmapModel {
       case .share: share = nil
       case .setAside: landed.listOpen = false
       case .cover: break
+      case .aiAsk(let place): coach?.withdrawAsk(over: place)
       case .coach: coach?.sheet = false
       case .review: coach?.closeReview()
       case .paste(let room): room.pasting?.cancel()

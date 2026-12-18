@@ -29,6 +29,7 @@ class CoachStoryTests(private val file: File) {
         var now = story.member("runtime").member("nowMs").long()
         var generation = 0
         var connected = story.member("runtime").member("connected").bool()
+        var mayShare = true
         var exists = story.member("host")["recovery"]?.orNull() != null
         var recordState: String? = story.member("host")["recovery"]?.get("state")?.str()
         class Lease(val generation: Int) : HostLease
@@ -44,6 +45,7 @@ class CoachStoryTests(private val file: File) {
                 "delete" -> exists = false
                 "stale" -> recordState = "interrupted"
                 "disconnect" -> connected = false
+                "off" -> mayShare = false
             }
         }
         fun guard(lease: HostLease) { if (!exists || writer !== lease || (lease as Lease).generation != generation) throw HostUnavailable() }
@@ -128,6 +130,7 @@ class CoachStoryTests(private val file: File) {
         runner = TurnRunner(host, ai, telemetry, object : Runtime {
             override fun now() = now
             override fun newId() = story.member("runtime").member("callIds").arr()[idIndex++].str()
+            override fun mayShare() = mayShare
             override suspend fun <T> withLease(turnId: String, ifAvailable: Boolean, body: suspend (Boolean) -> T) = body(story.member("runtime").member("lockAvailable").bool())
         })
         val end = runner.run(TurnInput(story.member("input")), Profile(story.member("profile")), recover = story.member("host")["recovery"]?.orNull() != null)

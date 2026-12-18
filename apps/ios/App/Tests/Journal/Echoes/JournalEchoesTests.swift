@@ -10,6 +10,7 @@ import SyncModelServer
 import SyncSchema
 import SyncTesting
 import SyncAPI
+import WindmillPlatform
 @testable import Windmill
 
 @MainActor final class JournalEchoServiceFake: JournalEchoServing {
@@ -648,12 +649,34 @@ import SyncAPI
     #expect(shown() == 3, "Raised to every passage by year, the passages already drawn count once")
   }
 
+  // Echoes left off (ai-consent.md): the server finds no new echoes, and those it found before still list, show and open.
+  @Test func echoesFoundBeforeStayAndOpenWhileEchoesIsLeftOff() async throws {
+    let fixture = Fixture(); defer { fixture.close() }
+    let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+
+    let services = AiServicesModel.answered(on: [])
+    let ask = try #require(services.ask(at: .openJournal))
+    let answer = services.answer(ask, with: .leaveOff)
+
+    let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, aiServices: services, echoService: fixture.service)
+    defer { journal.saveTask?.cancel(); journal.echoes.suspend() }
+    journal.echoes.activate(JournalEchoAccess(account: "account-a", today: Self.today, available: true))
+    journal.echoes.updateBodies(Self.bodies)
+    await journal.echoes.reload()
+    journal.echoes.open(Self.today)
+
+    #expect(answer == .off && fixture.service.lists == [Self.today])
+    #expect(journal.echoes.pages[Self.today]?.matches == [Self.recent, Self.older] && journal.echoes.sheetDay == Self.today)
+  }
+
   @Test func anEmptyJournalDoesNotFetchAndAStalledEchoReadNeverBlocksTypingOrSaving() async throws {
     let fixture = Fixture(); defer { fixture.close() }
     let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                           deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, echoService: fixture.service)
+    let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, aiServices: .answered(on: []), echoService: fixture.service)
     defer { journal.saveTask?.cancel(); journal.echoes.suspend() }
     journal.echoes.activate(JournalEchoAccess(account: "account-a", today: journal.today.text, available: true))
     journal.echoes.updateBodies(journal.echoBodies)

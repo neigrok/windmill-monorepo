@@ -85,6 +85,44 @@ is tier `one`. Nothing about Windmill One is shown while signed out,
 and no buy control appears while `purchasable` is empty or in a non-allowlisted sandbox build. `TalkAccess`
 (`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
 
+**The answers about AI services** (`docs/design/ios/ai-consent.md`). Coach, Talk and Echoes work with an AI service, and
+each waits for the person to turn it on. The answers model is pure and product-neutral, so it lives in the platform beside
+the AI client (`WindmillKit/Sources/WindmillPlatform/AiServices.swift`): the three answers, which ask a use raises
+(`AiServiceAnswers.ask(at:)`), the choices each ask offers, what Settings draws, and the device copy (`AiDeviceCopy`) with
+where each answer came from: given here signed out, or mirrored from an account. Its operations (`answer`, `merge`,
+`adopt`, `writes(owedTo:)`, `signIn`) claim the shared vectors in `packages/api-contract/ai-services/`. The moment an
+account signs in, the copy keeps only the answers given signed out and those waiting for that account; every other
+feature stands unasked until the account's read lands, so a failed or slow read never lets one account's answers decide
+another's uses. A launch already signed in keeps the copy as it is. At the read, only the answers given signed out carry
+into an account that has none, and an answer still waiting for another account is dropped and told (`ai_consent_dropped`).
+`AiServicesModel` (`Sources/AiServices/AiServicesModel.swift`) keeps the copy under the `aiServices` preference, which no
+account change clears. Signed in, one run makes the door's requests one at a time (`AiServicesDoor`, `AiServicesREST`):
+the account's answers read at sign-in, at each foreground and whenever the door can be reached again, then each answer
+still waiting for the account, written as it stands. A write the door cannot reach stays waiting in the copy, across
+launches, and goes at the next read; a write the account refuses is passed over and not sent again in that launch. The
+newest `answeredAt` wins. A board's model server and the unit tests compose `UnreachableAiServicesDoor`, and automated
+launches start with all three on, as given signed out, but those `-ai-services-unasked` names
+(`-ai-services-unasked coach,echoes`, `AiServicesFixture` in `Sources/ShellFixtures.swift`).
+The ask is one sheet (`AiServicesAskSheet` in `Sources/AiServices/AiServicesAsk.swift`, raised by `.aiServicesAsk`). Each
+ask stands over the one presenter its use came from, and goes when that presenter goes, so it comes back only at a use; a
+followed roadmap link sends the roadmap's ask away unanswered with the room's other sheets (`RoadmapModel.Raised.aiAsk`).
+Every use waits for a read of the account's answers in flight (`AiServicesModel.readInFlight`), since the account may have
+answered on another device:
+- gym Coach (`CoachConversation.ask(over:)`, the Coach tab or Coach over the workout) and roadmap Coach
+  (`RoadmapCoach.ask(over:)`, the room, the New step form or Coach's own sheet) ask at Send and at a photo's send while
+  Coach is not on; the question stays in the field on Not now and goes with no second press after Turn on. `GymCoach.send`
+  and `RoadmapCoach.send` refuse before the installation credential or any request, and again after the credential is
+  taken; a turn asks `TurnRuntime.mayShare` before its upload and each round (coach-engine.md R-7), and
+  `RoadmapCoach.readAllowance` reads nothing while Coach is not on;
+- Talk asks once a press while Talk is not on has lifted: `TalkAccess` holds `notTurnedOn` after every other row of its
+  check and before the microphone's prompt, and opens no press quick while Talk is not on;
+- the journal asks, blocking, whenever it stands in front while Echoes is unasked (`JournalModel.echoesAsk`): a read of the
+  account's answers in flight only delays the ask, the page takes no input and the ink notes wait until it is answered.
+  Echoes found before stay and open while Echoes is off; the server finds no new ones.
+
+You › Settings › AI services (`AiServicesView`) is a Toggle per feature over the privacy policy, signed in and signed out;
+its row's value (`AiServicesSummary`) is the symbols of the features that are on, or Off.
+
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 every product its registry lists for the iPhone: gym's, journal's and roadmap's scopes
 (`AppSettings.engineConfig`). Gym and Journal run their actions on the runtime's `runner`, which removes at once; roadmap's
@@ -1662,7 +1700,7 @@ the opt-in skip. XCTest skips every capture unless the test runner sees `WM_DESI
 `TEST_RUNNER_`-prefixed variables to the runner without the prefix. Each area keeps its captures in its own file and
 class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `JournalTalkCaptures`, `ChromeCaptures`, `CoachCaptures`,
 `NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapNestedCaptures`,
-`RoadmapSharingCaptures` and `RoadmapCoachCaptures`. CI's UI lanes leave
+`RoadmapSharingCaptures`, `RoadmapCoachCaptures` and `AiConsentCaptures`. CI's UI lanes leave
 the suite out and check that its guard remains.
 
 A capture's name is its screen, then the phone's width on a phone narrower than 380 pt (`-375`, `-320`), the

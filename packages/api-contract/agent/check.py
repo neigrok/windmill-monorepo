@@ -15,7 +15,7 @@ def check(story):
     wire.require(type(story['runtime']['connected']) is bool, 'connected is the device\'s report, true or false')
     for control in story['controls']:
         wire.fields(control, 'at action')
-        wire.require(control['action'] in ['stop', 'seat', 'delete', 'stale', 'disconnect'], 'unknown control action')
+        wire.require(control['action'] in ['stop', 'seat', 'delete', 'stale', 'disconnect', 'off'], 'unknown control action')
     wire.fields(story['expected'], 'requests hostCalls gateRefusals marks waitsMs telemetry end')
     if not story['runtime']['connected'] and story['host']['recovery'] is None:
         wire.require(story['expected']['requests'] == [], 'a turn begun with no connection sends nothing')

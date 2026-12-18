@@ -40,6 +40,7 @@ object CoachServiceProbe {
             val runner = TurnRunner(host, CoachAiClient(transport, telemetry), telemetry, object : Runtime {
                 override fun now() = runtime.now()
                 override fun newId() = config.member("runtime").member("callIds").arr()[index++].str()
+                override fun mayShare() = runtime.mayShare()
                 override suspend fun <T> withLease(turnId: String, ifAvailable: Boolean, body: suspend (Boolean) -> T) = runtime.withLease(turnId, ifAvailable, body)
             })
             host.afterText = { if (config.member("scenario").str() == "stop" || config["stopOnFirstText"] == Json.of(true)) runner.stop() }

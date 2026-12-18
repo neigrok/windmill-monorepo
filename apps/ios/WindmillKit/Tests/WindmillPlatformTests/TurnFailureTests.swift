@@ -147,6 +147,7 @@ private enum StorageFault: Error { case disk }
   var endsAs: TurnEnd?
   var turns: [String] = []
   var nowMs: Int64 { 0 }
+  var mayShare: Bool { true }
   init(operation: String, error: any Error) { self.operation = operation; self.error = error }
   func fail(_ operation: String) throws { if self.operation == operation { throw error } }
   func acquire() async throws { try fail("acquire") }

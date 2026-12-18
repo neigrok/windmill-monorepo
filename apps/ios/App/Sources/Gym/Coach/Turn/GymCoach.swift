@@ -149,6 +149,8 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   // once invalid.
   let prepare: @MainActor (Agent.Seat) async throws -> Void
   let online: @MainActor () -> Bool
+  // Whether Coach is turned on: nothing of a send leaves the phone while it is not, the installation's credential included.
+  let services: AiServicesModel
   // The server's clock as the live sync connection measures it, which a turn nobody ends is judged by.
   let freshness: @MainActor () -> SyncFreshness
   var running: Running?
@@ -169,10 +171,17 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   @ObservationIgnored var sweepFailed = false
 
   init(runner: ActionRunner, engine: Engine, profile: GymProfile, telemetry: any EventTelemetry, seat: @escaping @MainActor () throws -> Agent.Seat,
-       prepare: @escaping @MainActor (Agent.Seat) async throws -> Void, online: @escaping @MainActor () -> Bool,
+       prepare: @escaping @MainActor (Agent.Seat) async throws -> Void, online: @escaping @MainActor () -> Bool, services: AiServicesModel,
        freshness: @escaping @MainActor () -> SyncFreshness) {
-    self.runner = runner; self.engine = engine; self.profile = profile; self.telemetry = telemetry; self.seat = seat
-    self.prepare = prepare; self.online = online; self.freshness = freshness
+    self.runner = runner
+    self.engine = engine
+    self.profile = profile
+    self.telemetry = telemetry
+    self.seat = seat
+    self.prepare = prepare
+    self.online = online
+    self.services = services
+    self.freshness = freshness
   }
 
   var offline: Bool { CoachFixture.offline || !online() }
@@ -185,10 +194,16 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   // MARK: - Asking
 
   // §4.1: admitted locally, recorded, and run; the turn it opened, or nil with the refusal said at the conversation's end,
-  // the draft kept. A question past the bound never reaches here: the composer refuses it as it is typed. A send clears
-  // what the last one was refused, and a turn the engine withdraws gives its question back through `withdrawn`.
+  // the draft kept. A question past the bound never reaches here: the composer refuses it as it is typed, and while Coach is
+  // not turned on the conversation asks to turn it on first, so a send here then is refused before anything leaves the
+  // phone. A send clears what the last one was refused, and a turn the engine withdraws gives its question back through
+  // `withdrawn`.
   func send(_ question: String, picture: CoachPictureRow?, thread: ID<CoachThread>?,
             withdrawn: @escaping @MainActor (GymDomain.OpenTurn.Turn) -> Void) async -> GymDomain.OpenTurn.Turn? {
+    guard services.ask(at: .sendToCoach) == nil else {
+      telemetry.failure("gym_coach_turn", kind: "unexpected", properties: ["cause": "not_turned_on"])
+      return nil
+    }
     guard running == nil, !holds else { error = Self.busy; return nil }
     guard question.utf8.count <= CoachRules.maxQuestionBytes else { return nil }
     refusal = nil; error = nil
@@ -209,6 +224,8 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
       else { self.error = (error as? AppFailure)?.message ?? CoachCopy.noAnswer; outcome("refused") }
       return nil
     }
+    // Coach turned off while the installation was taken: nothing is written, and the question stays in the field.
+    guard services.ask(at: .sendToCoach) == nil else { return nil }
     guard running == nil, !holds, (try? self.seat()) == seat else { error = Self.busy; return nil }
     let turn: GymDomain.OpenTurn.Turn
     do {
@@ -536,7 +553,7 @@ extension GymCoach {
     }
     let ports = GymCoachTelemetry(telemetry: gym.telemetry)
     let appBaseUrl = runtime.settings.baseURL?.absoluteString ?? "https://windmill.works"
-    let callIDs = CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), expired: {})
+    let callIDs = CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), answers: gym.aiServices, expired: {})
     let host = GymTurnHost(runner: gym.runner, profile: profile, shares: CoachFixture.rest(gym), appBaseUrl: appBaseUrl, telemetry: ports,
                            seat: seat, pictureId: { try callIDs.callID() })
     #if DEBUG && targetEnvironment(simulator)
@@ -565,7 +582,7 @@ extension GymCoach {
     let coach = GymCoach(runner: gym.runner, engine: Engine(turn: turn, client: client, host: host), profile: profile, telemetry: gym.telemetry,
                          seat: seat, prepare: { seat in
                            if seat.kind == .bound { _ = try credentials(seat) } else if mints { _ = try await runtime.installation.credential() }
-                         }, online: online,
+                         }, online: online, services: gym.aiServices,
                          freshness: { (try? engine.read(Gym.scope) { try $0.freshness() }) ?? SyncFreshness() })
     coach.played = played
     owner = coach

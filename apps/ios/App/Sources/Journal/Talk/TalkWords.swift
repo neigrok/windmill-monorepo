@@ -64,7 +64,7 @@ nonisolated struct TalkBand: Equatable, Sendable {
   // Why Talk cannot start, by the row of §4 that held.
   static func refused(_ refusal: TalkRefusal) -> TalkBand? {
     switch refusal {
-    case .signedOut: nil
+    case .signedOut, .notTurnedOn: nil
     case .offline: TalkBand(String(localized: "Talk needs a connection. Typing works offline."), .dismiss)
     case .updateRequired: TalkBand(String(localized: "Update Windmill to use Talk."), .update)
     // The store door the design opens here does not exist on the iPhone: until it does, the band says what Talk is part of.
