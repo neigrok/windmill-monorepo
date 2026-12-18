@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::errors::{AccountNameError, FoundText, IdError};
 use crate::jcs::Canonical;
@@ -64,7 +65,7 @@ impl ProductId {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RecordId(Canonical);
+pub struct RecordId(Arc<Canonical>);
 
 impl RecordId {
     pub fn new(value: &Json) -> Result<Self, IdError> {
@@ -80,12 +81,12 @@ impl RecordId {
             }
         }
 
-        Ok(Self(Canonical::new(value)))
+        Ok(Self(Arc::new(Canonical::new(value))))
     }
 
     // The id of a record whose type names its records by a string.
     pub fn named(text: &str) -> Self {
-        Self(Canonical::new(&Json::String(text.into())))
+        Self(Arc::new(Canonical::new(&Json::String(text.into()))))
     }
 
     pub fn canonical(&self) -> &Canonical {
@@ -317,7 +318,7 @@ impl fmt::Display for ScopeRef {
 
 // A scope's server key, held as its text, so its bytes are its order and its equality.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ScopeKey(Box<str>);
+pub struct ScopeKey(Arc<str>);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ScopePlace {

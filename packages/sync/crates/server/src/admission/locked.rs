@@ -136,7 +136,7 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
         let mut stored = Vec::new();
         for address in &addresses {
             if let Some(record) = self.working.records().get(address) {
-                stored.push(Stored::Row(self.working.staged_row(record)));
+                stored.push(Stored::Row(record.after().clone()));
                 continue;
             }
             if let Some(held) = self.working.row(address) {

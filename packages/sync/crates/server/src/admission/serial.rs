@@ -9,7 +9,7 @@ use crate::ports::store::SerialGroup;
 pub fn groups(records: &Records) -> Vec<SerialGroup> {
     let mut groups = Vec::new();
     for record in records.in_order().filter(|record| record.is_numbered()) {
-        let after = record.after();
+        let after = record.after().record();
         for field in after.type_decl().serial_fields() {
             if after.serial(field).is_none() {
                 groups.push(SerialGroup::new(
@@ -29,7 +29,7 @@ pub fn assign(records: &Records, stored: &BTreeMap<SerialGroup, Serial>) -> Vec<
     let mut assigned = Vec::new();
 
     for record in records.in_order().filter(|record| record.is_numbered()) {
-        let after = record.after();
+        let after = record.after().record();
         for field in after.type_decl().serial_fields() {
             let group = SerialGroup::new(record.address().scope().clone(), after, field);
             if let Some(carried) = after.serial(field) {

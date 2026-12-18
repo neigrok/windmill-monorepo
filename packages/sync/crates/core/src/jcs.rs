@@ -291,14 +291,18 @@ impl Canonical {
         out.push('"');
     }
 
-    // A string's characters as canonical text writes them between its quotes.
+    // A string's characters as canonical text writes them between its quotes: each run between escapes as it is.
     pub fn write_escaped(text: &str, out: &mut String) {
-        for character in text.chars() {
-            match Self::escape(character) {
-                Some(escape) => out.push_str(escape),
-                None => out.push(character),
-            }
+        let mut run_start = 0;
+        for (at, character) in text.char_indices() {
+            let Some(escape) = Self::escape(character) else {
+                continue;
+            };
+            out.push_str(&text[run_start..at]);
+            out.push_str(escape);
+            run_start = at + character.len_utf8();
         }
+        out.push_str(&text[run_start..]);
     }
 
     // The escape for a quote, a backslash or a control; none for any other character.
@@ -423,8 +427,13 @@ pub struct ObjectWriter<T> {
 
 impl ObjectWriter<OpenText> {
     pub fn new() -> Self {
+        Self::with_capacity(0)
+    }
+
+    // One whose text has room for `capacity` bytes before it grows.
+    pub fn with_capacity(capacity: usize) -> Self {
         let mut text = OpenText {
-            text: String::new(),
+            text: String::with_capacity(capacity),
             open: Vec::new(),
         };
         text.open('{', '}');

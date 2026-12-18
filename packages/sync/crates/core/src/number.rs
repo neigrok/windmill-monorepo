@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use crate::errors::{DecimalError, LiteralError, NumberError};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,7 +117,15 @@ impl Number {
         buffer.format_finite(self.0)
     }
 
+    // A safe integer as its digits, which is how ECMAScript writes one; any other number as ryu formats it.
     pub fn write(self, out: &mut String) {
+        if let Some(integer) = self.safe_integer() {
+            let Ok(()) = write!(out, "{integer}") else {
+                unreachable!("a string takes every write");
+            };
+            return;
+        }
+
         let mut buffer = ryu_js::Buffer::new();
         out.push_str(self.text(&mut buffer));
     }

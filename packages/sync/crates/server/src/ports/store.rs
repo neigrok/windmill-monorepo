@@ -7,7 +7,7 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdentityKind;
 use sync_core::declarations::registry::Registry;
-use sync_core::declarations::types::TypeDecl;
+use sync_core::declarations::types::{DeadRows, TypeDecl};
 use sync_core::digest::{Digest, PayloadDigest, RowHash};
 use sync_core::errors::IdError;
 use sync_core::id::{
@@ -862,6 +862,15 @@ impl StoredRow {
         }
     }
 
+    // The full form it keeps: an alive row's wire, a dead row's body; none for a row kept thin.
+    pub fn full_form(&self) -> Option<&Canonical> {
+        match &self.state {
+            RowState::Present { .. } => Some(&self.wire),
+            RowState::Dead { body, .. } => body.as_ref(),
+            RowState::Spent => None,
+        }
+    }
+
     // The form the record decodes from: a dead row's body when it keeps one, else its wire.
     pub fn record_form(&self) -> &Canonical {
         match &self.state {
@@ -1031,13 +1040,17 @@ impl Stored {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spent {
     id: RecordId,
-    record: Record,
+    record: Arc<Record>,
     seq: Seq,
 }
 
 impl Spent {
     pub fn new(id: RecordId, record: Record, seq: Seq) -> Self {
-        Self { id, record, seq }
+        Self {
+            id,
+            record: Arc::new(record),
+            seq,
+        }
     }
 
     // The form it is stored and paged in, which holds no time of a row's.
@@ -1045,7 +1058,7 @@ impl Spent {
         let id = self.id.clone();
         let row = Row::new(
             id,
-            self.record.clone(),
+            Record::clone(&self.record),
             self.seq,
             EpochMs::ZERO,
             EpochMs::ZERO,
@@ -1723,6 +1736,26 @@ impl RowWrite {
             parent,
             stored_row,
         }
+    }
+
+    // A joined row as step 13 writes it: whole, or thin where it died and its type keeps no dead rows.
+    pub fn joined(scope: ScopeKey, row: &Row) -> Self {
+        let type_decl = row.type_decl();
+        let spent = !row.record().is_alive()
+            && !type_decl.revivable()
+            && type_decl.dead_rows() == Some(DeadRows::Spent);
+        if !spent {
+            return Self::new(scope, row);
+        }
+
+        let thin = row.page_form().canonical().clone();
+        Self::spent(
+            scope,
+            Arc::clone(type_decl),
+            row.id().clone(),
+            row.seq(),
+            thin,
+        )
     }
 
     // An id that died where its type keeps no dead rows: the thin form it died in, holding none.

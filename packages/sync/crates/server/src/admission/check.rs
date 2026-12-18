@@ -51,7 +51,7 @@ impl Parents {
     pub fn refuse_dead(&self, working: &Working) -> Result<(), Refusal> {
         for address in &self.named {
             let alive = match working.records().get(address) {
-                Some(joined) => joined.after().is_alive(),
+                Some(joined) => joined.after().record().is_alive(),
                 None => working.row(address).is_some_and(|held| held.record().is_alive()),
             };
             if !alive {
