@@ -46,23 +46,24 @@ async fn a_signup_fork_is_described_by_its_title_and_steps_and_planted_once_howe
             {"t": "node", "id": "gone-task", "born": stamp(4), "life": ["dead", stamp(4)],
                 "f": {"label": ["Gone task", stamp(4)]}},
         ]});
-        let push = json!({
-            "replica": "rp_00000000000000000000000000000001",
-            "account": "A",
-            "ackThrough": 0,
-            "intents": [roadmap, content],
-        });
-        let pushed: Value = client
-            .post(served.public_url("/roadmap/v1/sync/push"))
-            .header("authorization", "Bearer s-ann")
-            .header("sync-schema", "17")
-            .json(&push)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
+        let push = async |intent: Value| {
+            let push = json!({
+                "replica": "rp_00000000000000000000000000000001",
+                "account": "A",
+                "ackThrough": 0,
+                "intents": [intent],
+            });
+            let pushed = client
+                .post(served.public_url("/roadmap/v1/sync/push"))
+                .header("authorization", "Bearer s-ann")
+                .header("sync-schema", "17")
+                .json(&push)
+                .send()
+                .await
+                .unwrap();
+            pushed.json::<Value>().await.unwrap()["results"].clone()
+        };
+        let pushed = [push(roadmap).await, push(content).await];
 
         let internal = |path: &str, body: Value, secret: &str| {
             client
@@ -85,7 +86,7 @@ async fn a_signup_fork_is_described_by_its_title_and_steps_and_planted_once_howe
         )
         .await;
         let unguarded =
-            internal("/internal/signup-forks", plant.clone(), "Wrong secret").await.unwrap().status();
+            answer(internal("/internal/signup-forks", plant.clone(), "Wrong secret").await.unwrap()).await;
 
         let planted =
             answer(internal("/internal/signup-forks", plant.clone(), "Big internal secret").await.unwrap())
@@ -101,11 +102,23 @@ async fn a_signup_fork_is_described_by_its_title_and_steps_and_planted_once_howe
         served.stop().await.unwrap();
 
         assert_eq!(
-            pushed["results"],
-            json!([{"n": 1, "s": "ok", "seq": 1}, {"n": 2, "s": "ok", "seq": 1}])
+            pushed,
+            [
+                json!([{"n": 1, "s": "ok", "seq": 1}]),
+                json!([{"n": 2, "s": "ok", "seq": 1}])
+            ]
         );
         assert_eq!(described, (200, json!({"title": "Reading", "meta": "2 steps"})));
-        assert_eq!(unguarded, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            unguarded,
+            (
+                401,
+                json!({
+                    "code": "unauthorized",
+                    "error": "the request's bearer is not the internal secret: send ROADMAP_INTERNAL_SECRET",
+                })
+            )
+        );
         assert_eq!(planted, (200, json!({"tree": "t_014ad5469e7e3a35"})));
         assert_eq!(planted_again, planted);
         assert_eq!(stored_again, stored);

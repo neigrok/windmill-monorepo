@@ -1,20 +1,20 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use binding::calls::built::CallAnswer;
 use binding::calls::fork::ForkCall;
 use binding::codec::RecordCodec;
 use binding::stored_account::{AccountRead, StoredAccount};
-use domain::errors::ForkError;
-use domain::ids::{AccountId, Entropy, IdSeed, RequestId};
-use domain::plans::fork::{self, ForkRequest, Forked};
-use domain::plans::planned::Grant;
-use sync_server::errors::CallError;
+use domain::ids::{AccountId, Entropy, IdSeed, RequestId, TreeId, TreeSeq};
+use domain::plans::fork::{self, ForkRead, ForkRequest, Forked};
+use domain::plans::planned::{Caller, Grant};
+use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::calls::ServerCalls;
 use crate::errors::{CallFailure, ForkFailure};
 
-// Forks a readable root's branch into the caller's account, read, planned and called again while the source moves.
+// Forks a readable root's branch into the caller's account: read, planned and called again while the source moves.
 pub struct ForkTree<S, C> {
     store: Arc<S>,
     calls: C,
@@ -32,6 +32,7 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
         }
     }
 
+    // A read that refuses still calls, so a request whose opening stood ends `source-moved`; a fresh one opens nothing.
     pub async fn run(
         &self,
         caller: &AccountId,
@@ -40,42 +41,74 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
         entropy: Entropy,
         asked: &ForkRequest,
     ) -> Result<Forked, ForkFailure> {
+        let forker = Caller::new(caller.clone(), grants);
+        fork::require_write(&forker)?;
+
         let seed = IdSeed::new(caller, request, entropy);
+        let source_scope = self.codec.tree_scope(asked.source());
 
         let mut attempt = 1;
         loop {
             let mut read = self.store.read().await?;
-            let source_scope = self.codec.tree_scope(asked.source());
-            let Some(source_head) = read.find_scopes(&[source_scope]).await?.into_iter().next()
-            else {
-                let tree = asked.source();
-                return Err(ForkFailure::from(ForkError::NoSuchTree { tree }));
+            let source_heads = read.find_scopes(std::slice::from_ref(&source_scope)).await?;
+
+            let source = match source_heads.first() {
+                Some(head) => {
+                    let found = StoredAccount::find(
+                        &self.codec,
+                        &mut read,
+                        head.owner(),
+                        AccountRead::Roadmaps,
+                    );
+                    Some(found.await?.into_account())
+                }
+                None => None,
             };
-            let owner = source_head.owner().clone();
-            let stored = StoredAccount::find(&self.codec, &mut read, &owner, AccountRead::Roadmaps);
-            let source = stored.await?.into_account();
-            let branch = source.branch(asked.source());
-            let scopes: Vec<_> = branch.keys().map(|&tree| self.codec.tree_scope(tree)).collect();
-            let heads = read.find_scopes(&scopes).await?;
+
+            let branch: Vec<TreeId> = source
+                .iter()
+                .flat_map(|account| account.branch(asked.source()).into_keys())
+                .collect();
+            let scopes: Vec<_> = branch.iter().map(|&tree| self.codec.tree_scope(tree)).collect();
+            let found = read.find_scopes(&scopes).await?;
             drop(read);
 
-            let planned = fork::plan(&source, caller, grants, &seed, asked)?;
-            let call = ForkCall::new(&self.codec, &source, caller, &heads, asked.clone(), planned);
+            let heads: BTreeMap<TreeId, TreeSeq> = branch
+                .iter()
+                .zip(&scopes)
+                .filter_map(|(&tree, scope)| {
+                    let head = found.iter().find(|head| head.key() == scope)?;
+                    Some((tree, TreeSeq::new(head.seq().get())))
+                })
+                .collect();
 
-            let answer = match self.calls.call(caller, request, Arc::new(call)).await {
-                Ok(answer) => answer,
-                Err(CallFailure::Call(CallError::Transient(_))) if attempt < Self::ATTEMPTS => {
-                    attempt += 1;
-                    continue;
-                }
-                Err(failure) => return Err(ForkFailure::Call(failure)),
+            let fork_read = ForkRead::new(source.as_ref(), heads, &forker, &seed, asked);
+            let refused = fork_read.planned().err().cloned();
+            let call = ForkCall::new(&self.codec, asked.clone(), fork_read);
+
+            let failure = match self.calls.call(caller, request, Arc::new(call)).await {
+                Ok(CallAnswer::Done(forked)) => return Ok(forked),
+                Ok(CallAnswer::Refused(refusal)) => return Err(ForkFailure::Refused(refusal)),
+                Ok(CallAnswer::Unread(unread)) => return Err(ForkFailure::Unread(unread)),
+                Err(failure) => failure,
             };
 
-            return match answer {
-                CallAnswer::Done(forked) => Ok(forked),
-                CallAnswer::Refused(refusal) => Err(ForkFailure::Refused(refusal)),
-                CallAnswer::Unread(unread) => Err(ForkFailure::Unread(unread)),
+            let CallFailure::Call(CallError::Transient(fault)) = &failure else {
+                return Err(ForkFailure::Call(failure));
             };
+            let declined = matches!(
+                fault,
+                StoreFault::Transient(TransientCause::Moved { scopes })
+                    if scopes.as_slice() == std::slice::from_ref(&source_scope)
+            );
+            if let Some(refusal) = refused.filter(|_| declined) {
+                return Err(ForkFailure::from(refusal));
+            }
+
+            if attempt == Self::ATTEMPTS {
+                return Err(ForkFailure::Call(failure));
+            }
+            attempt += 1;
         }
     }
 }

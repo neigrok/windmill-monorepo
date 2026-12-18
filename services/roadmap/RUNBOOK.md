@@ -117,6 +117,8 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
   copy each time. It answers `503` `busy` while the same plant still runs; after a later admit failed, or the
   service stopped under a plant, it answers so until the request's lease passes (60 s), and the same plant then
   resumes from what landed. A plant cut short leaves the copies' `tree` rows, which no list shows until it ends.
+  If the source changed before the plant was sent again, the resend kills those copies and answers `409`
+  `source-moved`, then the same each time: the account holds no copy, and nothing is left to mend.
 
 Every failure answers `{"code", "error"}`, a `401` included; a `503`'s or a `500`'s sentence never says what failed,
 which the log line does. Each answer leaves one `roadmap.internal.<door>` line (`put_account`, `erase_account`,

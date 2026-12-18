@@ -432,6 +432,9 @@ impl InternalError {
             Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::OverCapacity {
                 ..
             }))) => InternalCode::Cap,
+            Self::Fork(ForkFailure::Refused(CallRefusal::Own(ForkError::SourceMoved {
+                ..
+            }))) => InternalCode::SourceMoved,
             Self::Fork(ForkFailure::Refused(CallRefusal::RequestConflict)) => {
                 InternalCode::RequestConflict
             }
@@ -550,6 +553,7 @@ pub enum InternalCode {
     NotARoot,
     IdTaken,
     Cap,
+    SourceMoved,
     RequestConflict,
     TooLarge,
     Busy,
@@ -567,6 +571,7 @@ impl InternalCode {
             Self::NotARoot => "not-a-root",
             Self::IdTaken => "id-taken",
             Self::Cap => "cap",
+            Self::SourceMoved => "source-moved",
             Self::RequestConflict => "request-conflict",
             Self::TooLarge => "too-large",
             Self::Busy => "busy",
@@ -581,9 +586,12 @@ impl InternalCode {
             Self::NotGranted => StatusCode::FORBIDDEN,
             Self::NoSource => StatusCode::NOT_FOUND,
             Self::Erased => StatusCode::GONE,
-            Self::NotARoot | Self::IdTaken | Self::Cap | Self::RequestConflict | Self::TooLarge => {
-                StatusCode::CONFLICT
-            }
+            Self::NotARoot
+            | Self::IdTaken
+            | Self::Cap
+            | Self::SourceMoved
+            | Self::RequestConflict
+            | Self::TooLarge => StatusCode::CONFLICT,
             Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -599,6 +607,7 @@ impl InternalCode {
             | Self::NotARoot
             | Self::IdTaken
             | Self::Cap
+            | Self::SourceMoved
             | Self::RequestConflict
             | Self::TooLarge => InternalOutcome::Refused,
             Self::Busy => InternalOutcome::Transient,

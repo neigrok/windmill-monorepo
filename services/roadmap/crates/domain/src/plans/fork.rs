@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
 use crate::account::{Account, Standing};
-use crate::errors::{Capacity, ForkError};
-use crate::ids::{AccountId, IdSeed, TreeId};
+use crate::errors::{Capacity, CopyId, ForkError};
+use crate::ids::{IdSeed, TreeId, TreeSeq};
 use crate::intent::{
     AccountWrites, EdgeRegister, KindRegister, MetaRegister, OverlayWrites, PointerRegister,
     RoadmapWrites, StepRegister, TreeRegister, Write, Writes,
 };
-use crate::plans::planned::{Caller, Grant, Planned};
+use crate::plans::planned::{Caller, Grant};
 use crate::records::{Branch, Edge, Kind, Life, Meta, Parent, Pointer, Step, Tree, Visibility};
 use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
@@ -60,6 +60,14 @@ impl ForkRequest {
     pub fn root(&self, seed: &IdSeed) -> TreeId {
         self.id.unwrap_or_else(|| seed.copy(self.source))
     }
+
+    pub fn copy_id(&self, copy: TreeId) -> CopyId {
+        if self.id == Some(copy) {
+            return CopyId::Asked;
+        }
+
+        CopyId::Derived
+    }
 }
 
 pub struct ForkedBranch<'a> {
@@ -101,6 +109,10 @@ impl<'a> ForkedBranch<'a> {
 
     pub fn copies(&self) -> &BTreeMap<TreeId, TreeId> {
         &self.copies
+    }
+
+    pub fn depths(&self) -> &BTreeMap<TreeId, usize> {
+        &self.depths
     }
 
     pub fn copied_place(&self, place: &Parent) -> Parent {
@@ -275,15 +287,25 @@ impl<'a> ForkedBranch<'a> {
     }
 }
 
+// The fork's receipt: the root's copy, each source tree's copy, and the head each source tree was read at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Forked {
     tree: TreeId,
     copies: BTreeMap<TreeId, TreeId>,
+    heads: BTreeMap<TreeId, TreeSeq>,
 }
 
 impl Forked {
-    pub fn new(tree: TreeId, copies: BTreeMap<TreeId, TreeId>) -> Forked {
-        Forked { tree, copies }
+    pub fn new(
+        tree: TreeId,
+        copies: BTreeMap<TreeId, TreeId>,
+        heads: BTreeMap<TreeId, TreeSeq>,
+    ) -> Forked {
+        Forked {
+            tree,
+            copies,
+            heads,
+        }
     }
 
     pub fn tree(&self) -> TreeId {
@@ -292,6 +314,119 @@ impl Forked {
 
     pub fn copies(&self) -> &BTreeMap<TreeId, TreeId> {
         &self.copies
+    }
+
+    pub fn heads(&self) -> &BTreeMap<TreeId, TreeSeq> {
+        &self.heads
+    }
+
+    // The first source tree a later read holds at another head than this receipt's, or holds where it read none.
+    pub fn moved(&self, heads: &BTreeMap<TreeId, TreeSeq>) -> Option<TreeId> {
+        let changed = self.heads.iter().find(|&(tree, seq)| heads.get(tree) != Some(seq));
+        let added = heads.keys().find(|tree| !self.heads.contains_key(tree));
+
+        changed.map(|(&tree, _)| tree).or(added.copied())
+    }
+}
+
+// One admit after a fork's opening: a copy's content, meta or pointers, or a moved source's deaths and refusal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ForkStage {
+    Content { copy: TreeId },
+    Meta { copy: TreeId },
+    Pointers { copy: TreeId },
+    Deaths,
+    SourceMoved { tree: TreeId },
+}
+
+// The fork as one read of its source plans it: the receipt, every write of its copies, and each copy's depth.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForkPlan {
+    receipt: Forked,
+    writes: Writes,
+    depths: BTreeMap<TreeId, usize>,
+}
+
+impl ForkPlan {
+    pub fn receipt(&self) -> &Forked {
+        &self.receipt
+    }
+
+    pub fn writes(&self) -> &Writes {
+        &self.writes
+    }
+
+    // C++ DoorForks' order: contents root first, subtree metas deepest first, owner's pointers, the root's meta last.
+    pub fn stages(&self) -> Vec<ForkStage> {
+        let mut by_depth: Vec<(usize, TreeId)> =
+            self.depths.iter().map(|(&copy, &depth)| (depth, copy)).collect();
+        by_depth.sort();
+
+        let mut stages: Vec<ForkStage> =
+            by_depth.iter().map(|&(_, copy)| ForkStage::Content { copy }).collect();
+
+        let subtrees = by_depth.iter().rev().filter(|&&(_, copy)| copy != self.receipt.tree());
+        stages.extend(subtrees.map(|&(_, copy)| ForkStage::Meta { copy }));
+
+        let pointed = by_depth.iter().filter(|&&(_, copy)| {
+            self.writes.overlay(copy).is_some_and(|overlay| !overlay.is_empty())
+        });
+        stages.extend(pointed.map(|&(_, copy)| ForkStage::Pointers { copy }));
+
+        stages.push(ForkStage::Meta {
+            copy: self.receipt.tree(),
+        });
+        stages
+    }
+}
+
+// One send's read of a fork's source: the heads it read, and the plan they make or its refusal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForkRead {
+    source: TreeId,
+    heads: BTreeMap<TreeId, TreeSeq>,
+    planned: Result<ForkPlan, ForkError>,
+}
+
+impl ForkRead {
+    pub fn new(
+        source: Option<&Account>,
+        heads: BTreeMap<TreeId, TreeSeq>,
+        caller: &Caller,
+        seed: &IdSeed,
+        request: &ForkRequest,
+    ) -> ForkRead {
+        let planned = match source {
+            Some(source) => plan(source, &heads, caller, seed, request),
+            None => Err(ForkError::NoSuchTree {
+                tree: request.source(),
+            }),
+        };
+
+        ForkRead {
+            source: request.source(),
+            heads,
+            planned,
+        }
+    }
+
+    pub fn heads(&self) -> &BTreeMap<TreeId, TreeSeq> {
+        &self.heads
+    }
+
+    pub fn planned(&self) -> Result<&ForkPlan, &ForkError> {
+        self.planned.as_ref()
+    }
+
+    // A resume goes on only from the receipt this read plans; else every copy dies and the call ends `source-moved`.
+    pub fn stages(&self, receipt: &Forked) -> Vec<ForkStage> {
+        match &self.planned {
+            Ok(plan) if plan.receipt() == receipt => plan.stages(),
+            Ok(_) | Err(_) => {
+                let tree = receipt.moved(&self.heads).unwrap_or(self.source);
+                vec![ForkStage::Deaths, ForkStage::SourceMoved { tree }]
+            }
+        }
     }
 }
 
@@ -328,17 +463,23 @@ impl ForkDescription {
     }
 }
 
-pub fn plan(
-    source: &Account,
-    forker: &AccountId,
-    grants: &[Grant],
-    seed: &IdSeed,
-    request: &ForkRequest,
-) -> Result<Planned<Forked>, ForkError> {
-    let caller = Caller::new(forker.clone(), grants);
+// A fork writes, so its caller holds the write grant before anything of its source is read.
+pub fn require_write(caller: &Caller) -> Result<(), ForkError> {
     if caller.require(Grant::Write).is_err() {
         return Err(ForkError::NotGranted);
     }
+
+    Ok(())
+}
+
+pub fn plan(
+    source: &Account,
+    heads: &BTreeMap<TreeId, TreeSeq>,
+    caller: &Caller,
+    seed: &IdSeed,
+    request: &ForkRequest,
+) -> Result<ForkPlan, ForkError> {
+    require_write(caller)?;
 
     let origin = request.source();
     let Ok(roadmap) = caller.readable_roadmap(source, origin) else {
@@ -358,12 +499,15 @@ pub fn plan(
     }
 
     let root = request.root(seed);
-    let owns_source = forker == source.owner();
+    let owns_source = caller.account() == source.owner();
     let branch = ForkedBranch::new(source, origin, root, seed, owns_source);
     let derived_at_root =
         branch.copies().iter().find(|&(&tree, &copy)| tree != origin && copy == root);
     if let Some((_, &copy)) = derived_at_root {
-        return Err(ForkError::TreeIdTaken { tree: copy });
+        return Err(ForkError::TreeIdTaken {
+            tree: copy,
+            id: request.copy_id(copy),
+        });
     }
 
     for &tree in branch.copies().keys() {
@@ -394,8 +538,21 @@ pub fn plan(
         None => roadmap.meta().map_or("", Meta::title),
     };
     let writes = branch.writes(title);
-    let forked = Forked::new(root, branch.copies().clone());
-    Ok(Planned::new(writes, forked))
+
+    let read: BTreeMap<TreeId, TreeSeq> =
+        branch.copies().keys().filter_map(|tree| Some((*tree, *heads.get(tree)?))).collect();
+    let receipt = Forked::new(root, branch.copies().clone(), read);
+    let depths = branch
+        .copies()
+        .iter()
+        .filter_map(|(source, &copy)| Some((copy, *branch.depths().get(source)?)))
+        .collect();
+
+    Ok(ForkPlan {
+        receipt,
+        writes,
+        depths,
+    })
 }
 
 #[cfg(test)]
@@ -411,6 +568,10 @@ mod tests {
 
     fn tree(id: &str) -> TreeId {
         TreeId::new(id).unwrap()
+    }
+
+    fn heads(trees: &[&str]) -> BTreeMap<TreeId, TreeSeq> {
+        trees.iter().map(|&id| (tree(id), TreeSeq::new(1))).collect()
     }
 
     fn seed(caller: &str) -> IdSeed {
@@ -514,8 +675,8 @@ mod tests {
 
         let planned = plan(
             &source,
-            &AccountId::new("John Doe"),
-            &grants,
+            &heads(&["t_0000000000000001", "t_0000000000000002"]),
+            &Caller::new(AccountId::new("John Doe"), &grants),
             &seed("John Doe"),
             &ForkRequest::new(tree("t_0000000000000001")),
         )
@@ -603,7 +764,8 @@ mod tests {
                 BTreeMap::from([
                     (tree("t_0000000000000001"), root_copy),
                     (tree("t_0000000000000002"), subtree_copy),
-                ])
+                ]),
+                heads(&["t_0000000000000001", "t_0000000000000002"]),
             )
         );
         assert_eq!(
@@ -679,8 +841,8 @@ mod tests {
 
         let planned = plan(
             &source,
-            &AccountId::new("Jane Doe"),
-            &grants,
+            &heads(&["t_0000000000000001", "t_0000000000000002"]),
+            &Caller::new(AccountId::new("Jane Doe"), &grants),
             &seed("Jane Doe"),
             &ForkRequest::new(tree("t_0000000000000001")),
         )
@@ -728,7 +890,9 @@ mod tests {
             ForkRequest::new(root).with_id(asked).with_title(TreeTitle::new("My copy").unwrap());
         let public = janes_account(Visibility::Public);
 
-        let forked = plan(&public, &john, &grants, &seed("John Doe"), &request).unwrap();
+        let branch = heads(&["t_0000000000000001", "t_0000000000000002"]);
+        let granted = Caller::new(john.clone(), &grants);
+        let forked = plan(&public, &branch, &granted, &seed("John Doe"), &request).unwrap();
         let holding = johns_account().with_writes(forked.writes());
 
         let blank = ForkRequest::new(root).with_title(TreeTitle::new("").unwrap());
@@ -736,29 +900,29 @@ mod tests {
         let refused = [
             plan(
                 &public,
-                &john,
-                &grants,
+                &branch,
+                &granted,
                 &seed("John Doe"),
                 &ForkRequest::new(root).with_id(subtree_copy),
             ),
             plan(
                 &public,
-                &john,
-                &grants,
+                &branch,
+                &granted,
                 &seed("John Doe"),
                 &ForkRequest::new(subtree),
             ),
             plan(
                 &janes_account(Visibility::Private),
-                &john,
-                &grants,
+                &branch,
+                &granted,
                 &seed("John Doe"),
                 &ForkRequest::new(root),
             ),
             plan(
                 &public,
-                &john,
-                &[Grant::Read],
+                &branch,
+                &Caller::new(john.clone(), &[Grant::Read]),
                 &seed("John Doe"),
                 &ForkRequest::new(root),
             ),
@@ -770,7 +934,10 @@ mod tests {
         assert_eq!(
             refused,
             [
-                Err(ForkError::TreeIdTaken { tree: subtree_copy }),
+                Err(ForkError::TreeIdTaken {
+                    tree: subtree_copy,
+                    id: CopyId::Asked
+                }),
                 Err(ForkError::NotARoot {
                     tree: subtree,
                     place: Parent::new(root, step("Big task")),
@@ -779,6 +946,102 @@ mod tests {
                 Err(ForkError::NoSuchTree { tree: root }),
                 Err(ForkError::NotGranted),
             ]
+        );
+    }
+
+    #[test]
+    fn a_fork_copies_a_roadmap_that_holds_as_many_kinds_as_one_may() {
+        let source = tree("t_0000000000000001");
+        let kinds = (0..Roadmap::MAX_KINDS)
+            .map(|ord| {
+                Kind::new(
+                    KindId::new(&format!("k{ord}")).unwrap(),
+                    RecordStamp::Unstamped,
+                )
+                .with_ord(FracKey::new(&format!("a{ord}")))
+                .with_hue(Hue::Olive)
+                .with_label(format!("Kind {ord}"))
+            })
+            .collect();
+        let meta = Meta::new("Original".to_owned()).with_reach(Visibility::Public);
+        let roadmap = Roadmap::new(source, Some(meta), vec![], vec![], kinds, vec![], vec![]);
+        let full = Account::new(
+            AccountId::new("Jane Doe"),
+            vec![Tree::new(source, None)],
+            vec![roadmap.unwrap()],
+        )
+        .unwrap();
+        let caller = Caller::new(AccountId::new("John Doe"), &[Grant::Write]);
+
+        let planned = plan(
+            &full,
+            &heads(&["t_0000000000000001"]),
+            &caller,
+            &seed("John Doe"),
+            &ForkRequest::new(source),
+        );
+
+        let kinds = planned.map(|planned| {
+            let copied = planned.writes().roadmap(planned.receipt().tree());
+            copied.map_or(0, |writes| writes.kinds().writes().len())
+        });
+        assert_eq!(kinds, Ok(Roadmap::MAX_KINDS));
+    }
+
+    #[test]
+    fn a_resume_goes_on_only_from_the_receipt_its_read_plans_and_else_kills_every_copy_and_names_what_moved()
+     {
+        let root = tree("t_0000000000000001");
+        let subtree = tree("t_0000000000000002");
+        let root_copy = tree("t_1623d295ae71b8d3");
+        let subtree_copy = tree("t_336965db91f53538");
+        let jane = Caller::new(AccountId::new("Jane Doe"), &[Grant::Write]);
+        let john = Caller::new(AccountId::new("John Doe"), &[Grant::Write]);
+        let request = ForkRequest::new(root);
+        let branch = heads(&["t_0000000000000001", "t_0000000000000002"]);
+        let source = janes_account(Visibility::Private);
+
+        let opened = ForkRead::new(
+            Some(&source),
+            branch.clone(),
+            &jane,
+            &seed("Jane Doe"),
+            &request,
+        );
+        let receipt = opened.planned().map(|plan| plan.receipt().clone()).unwrap();
+
+        let moved = BTreeMap::from([(root, TreeSeq::new(1)), (subtree, TreeSeq::new(2))]);
+        let after_a_write = ForkRead::new(Some(&source), moved, &jane, &seed("Jane Doe"), &request);
+        let unread = ForkRead::new(Some(&source), branch, &john, &seed("Jane Doe"), &request);
+        let gone = ForkRead::new(None, BTreeMap::new(), &jane, &seed("Jane Doe"), &request);
+
+        let before_the_subtree = Forked::new(
+            root_copy,
+            BTreeMap::from([(root, root_copy)]),
+            BTreeMap::from([(root, TreeSeq::new(1))]),
+        );
+
+        let stages = [&opened, &after_a_write, &unread, &gone].map(|read| read.stages(&receipt));
+        let grown = opened.stages(&before_the_subtree);
+        assert_eq!(
+            stages,
+            [
+                vec![
+                    ForkStage::Content { copy: root_copy },
+                    ForkStage::Content { copy: subtree_copy },
+                    ForkStage::Meta { copy: subtree_copy },
+                    ForkStage::Pointers { copy: root_copy },
+                    ForkStage::Pointers { copy: subtree_copy },
+                    ForkStage::Meta { copy: root_copy },
+                ],
+                vec![ForkStage::Deaths, ForkStage::SourceMoved { tree: subtree }],
+                vec![ForkStage::Deaths, ForkStage::SourceMoved { tree: root }],
+                vec![ForkStage::Deaths, ForkStage::SourceMoved { tree: root }],
+            ]
+        );
+        assert_eq!(
+            grown,
+            [ForkStage::Deaths, ForkStage::SourceMoved { tree: subtree }]
         );
     }
 }

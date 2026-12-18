@@ -217,8 +217,8 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::Method;
     use binding::errors::CallRefusal;
-    use domain::errors::ForkError;
-    use domain::ids::{AccountId as DomainAccount, TreeId};
+    use domain::errors::{CopyId, ForkError};
+    use domain::ids::{AccountId as DomainAccount, TreeId, TreeSeq};
     use domain::plans::fork::{ForkDescription, Forked};
     use serde_json::{Value, json};
     use sqlx::postgres::PgPoolOptions;
@@ -290,7 +290,7 @@ mod tests {
         }
     }
 
-    // Records each call beside the accounts'; `u-taken`, `u-running`, `u-large` and `u-broken` fail, none is described.
+    // Records each call beside the accounts'; `u-taken`, `u-moved`, `u-running`, `u-large` and `u-broken` fail.
     struct FakeForks {
         calls: Arc<Mutex<Vec<String>>>,
     }
@@ -320,15 +320,36 @@ mod tests {
 
             let copy = TreeId::new("t_00000000000000aa").unwrap();
             match account.as_str() {
-                "u-taken" => Err(ForkFailure::from(ForkError::TreeIdTaken { tree: copy })),
+                "u-taken" => Err(ForkFailure::from(ForkError::TreeIdTaken {
+                    tree: copy,
+                    id: CopyId::Derived,
+                })),
+                "u-moved" => Err(ForkFailure::from(ForkError::SourceMoved { tree: source })),
                 "u-running" => Err(ForkFailure::Refused(CallRefusal::RequestRunning)),
                 "u-large" => Err(ForkFailure::Refused(CallRefusal::TooLarge)),
                 "u-broken" => {
                     let broken = FaultCause::Adapter(AdapterReport::new("postgres", "Big outage"));
                     Err(ForkFailure::Store(StoreFault::Fault(broken)))
                 }
-                _ => Ok(Forked::new(copy, BTreeMap::from([(source, copy)]))),
+                _ => {
+                    let copies = BTreeMap::from([(source, copy)]);
+                    let heads = BTreeMap::from([(source, TreeSeq::new(1))]);
+                    Ok(Forked::new(copy, copies, heads))
+                }
             }
+        }
+    }
+
+    // A door's answer: its status, and its JSON body, null where it has none.
+    #[derive(Debug, PartialEq)]
+    struct Answered {
+        status: u16,
+        body: Value,
+    }
+
+    impl Answered {
+        fn new(status: u16, body: Value) -> Self {
+            Self { status, body }
         }
     }
 
@@ -363,14 +384,14 @@ mod tests {
             }
         }
 
-        // The status a request is answered and its JSON body, null where it has none, sent with the authorization given.
+        // How the doors answer a request sent with the authorization given.
         async fn answered(
             &self,
             method: Method,
             path: &str,
             authorization: Option<&str>,
             body: &str,
-        ) -> (u16, Value) {
+        ) -> Answered {
             let mut request = Request::builder().method(method).uri(path);
             if let Some(authorization) = authorization {
                 request = request.header(AUTHORIZATION, authorization);
@@ -381,10 +402,10 @@ mod tests {
             let status = response.status().as_u16();
             let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
             if body.is_empty() {
-                return (status, Value::Null);
+                return Answered::new(status, Value::Null);
             }
 
-            (status, serde_json::from_slice(&body).unwrap())
+            Answered::new(status, serde_json::from_slice(&body).unwrap())
         }
 
         async fn status(
@@ -394,8 +415,7 @@ mod tests {
             authorization: Option<&str>,
             body: &str,
         ) -> u16 {
-            let (status, _body) = self.answered(method, path, authorization, body).await;
-            status
+            self.answered(method, path, authorization, body).await.status
         }
 
         fn calls(&self) -> Vec<String> {
@@ -545,6 +565,7 @@ mod tests {
                 )
                 .await,
             served.answered(Method::POST, fork, bearer, &plant("u-taken")).await,
+            served.answered(Method::POST, fork, bearer, &plant("u-moved")).await,
             served.answered(Method::POST, fork, bearer, &plant("u-large")).await,
             served.answered(Method::POST, fork, bearer, &plant("u-running")).await,
             served.answered(Method::POST, fork, bearer, &plant("u-broken")).await,
@@ -553,54 +574,54 @@ mod tests {
         assert_eq!(
             accounts,
             [
-                (
+                Answered::new(
                     401,
                     json!({
                         "code": "unauthorized",
                         "error": "the request's bearer is not the internal secret: send ROADMAP_INTERNAL_SECRET",
                     })
                 ),
-                (204, Value::Null),
-                (
+                Answered::new(204, Value::Null),
+                Answered::new(
                     400,
                     json!({
                         "code": "invalid",
                         "error": "the body is not the JSON object the door takes: missing field `name` at line 1 column 21",
                     })
                 ),
-                (
+                Answered::new(
                     400,
                     json!({
                         "code": "invalid",
                         "error": "the request names no account: \"u\\\"john\" is no account id: 1 to 64 bytes with no control character, quote, backslash or slash",
                     })
                 ),
-                (
+                Answered::new(
                     400,
                     json!({
                         "code": "invalid",
                         "error": "the account is not named: an account name of 400 bytes is longer than 320",
                     })
                 ),
-                (
+                Answered::new(
                     410,
                     json!({"code": "erased", "error": "the account is erased: it is named no more"})
                 ),
-                (
+                Answered::new(
                     503,
                     json!({
                         "code": "busy",
                         "error": "the roadmap service is busy for now: send the request again after a backoff",
                     })
                 ),
-                (
+                Answered::new(
                     503,
                     json!({
                         "code": "busy",
                         "error": "the roadmap service is busy for now: send the request again after a backoff",
                     })
                 ),
-                (
+                Answered::new(
                     500,
                     json!({
                         "code": "internal",
@@ -612,43 +633,50 @@ mod tests {
         assert_eq!(
             forks,
             [
-                (200, json!({"tree": "t_00000000000000aa"})),
-                (
+                Answered::new(200, json!({"tree": "t_00000000000000aa"})),
+                Answered::new(
                     400,
                     json!({
                         "code": "invalid",
                         "error": "the body is not the JSON object the door takes: EOF while parsing an object at line 1 column 1",
                     })
                 ),
-                (
+                Answered::new(
                     400,
                     json!({
                         "code": "invalid",
                         "error": "the source is no tree id: a tree id is t_ and 16 lowercase hex digits, and \"t_1\" is not",
                     })
                 ),
-                (
+                Answered::new(
                     409,
                     json!({
                         "code": "id-taken",
-                        "error": "the copy's tree id t_00000000000000aa is taken: ask for another id, or for none",
+                        "error": "the copy's tree id t_00000000000000aa is taken: send the fork under a new request id",
                     })
                 ),
-                (
+                Answered::new(
+                    409,
+                    json!({
+                        "code": "source-moved",
+                        "error": "t_0000000000000001 changed while the fork was cut short, so its copies were removed: fork again under a new request id",
+                    })
+                ),
+                Answered::new(
                     409,
                     json!({
                         "code": "too-large",
                         "error": "an admit of the call outgrew what the engine admits: the call wrote what stands before it",
                     })
                 ),
-                (
+                Answered::new(
                     503,
                     json!({
                         "code": "busy",
                         "error": "the roadmap service is busy for now: send the request again after a backoff",
                     })
                 ),
-                (
+                Answered::new(
                     500,
                     json!({
                         "code": "internal",

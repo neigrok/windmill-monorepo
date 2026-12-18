@@ -29,27 +29,33 @@ pub trait BuiltCall: Send + Sync {
 
     fn trees(&self) -> &[ScopeTree];
 
-    // The opening admit under its lock: every refusal the call may meet is made here, before anything is written.
+    // The opening admit under its lock: a refusal here is made before anything is written.
     fn open<T, L: Locked<T>>(
         &self,
         codec: &RecordCodec,
         locked: &mut L,
     ) -> impl Future<Output = Result<Opened<Self::Receipt>, RuleError>> + Send;
 
-    // The stages that follow the opening, in order, as the call stands now: a resend's list may lack a stage it ran.
+    // The stages after an opening that stored `receipt`, in order: a resend goes on at the first it has not finished.
     fn stages(&self, receipt: &Self::Receipt) -> Vec<Self::Stage>;
 
-    fn stage_scope(&self, codec: &RecordCodec, stage: &Self::Stage) -> ScopeRef;
+    fn stage_scope(
+        &self,
+        codec: &RecordCodec,
+        receipt: &Self::Receipt,
+        stage: &Self::Stage,
+    ) -> ScopeRef;
 
-    // What the stage's scope lacks under its lock: none ends the stage.
+    // What the stage's scope lacks under its lock, planned against the stored receipt: none ends the stage.
     fn missing<T, L: Locked<T>>(
         &self,
         codec: &RecordCodec,
+        receipt: &Self::Receipt,
         stage: &Self::Stage,
         locked: &mut L,
     ) -> impl Future<Output = Result<Vec<ServerDelta>, RuleError>> + Send;
 
-    // The call's own refusal as its opening stored it, or none where the stored refusal is not one it makes.
+    // The call's own refusal as a part stored it, or none where the stored refusal is not one it makes.
     fn refusal(&self, stored: &StoredRefusal) -> Option<Self::Refusal>;
 }
 
@@ -88,7 +94,7 @@ pub enum CallAnswer<R, F> {
     Unread(UnreadAnswer),
 }
 
-// The library's admits of a `BuiltCall`: its parts store the receipt and each stage written, so a resend goes on.
+// The library's admits of a `BuiltCall`: every part stores the receipt and the stage it wrote, so a resend goes on.
 pub struct BuiltAdmits<'c, C> {
     codec: &'c RecordCodec,
     call: &'c C,
@@ -142,36 +148,26 @@ impl<'c, T, C: BuiltCall> CallAdmits<T> for BuiltAdmits<'c, C> {
         let receipt = C::Receipt::decode(opening)?;
         let stages = self.call.stages(&receipt);
 
-        let written: Vec<(C::Stage, bool)> = results
+        let finished: Vec<C::Stage> = results
             .iter()
             .skip(1)
-            .filter_map(|result| {
-                let detail = result.get("detail")?;
-                let stage = C::Stage::decode(detail.get("stage")?)?;
-                Some((stage, detail.get("more")?.as_bool()?))
-            })
+            .filter_map(|result| result.get("detail"))
+            .filter(|detail| detail.get("more") == Some(&Json::Bool(false)))
+            .filter_map(|detail| C::Stage::decode(detail.get("stage")?))
             .collect();
-        let stage = match written.last() {
-            Some((stage, true)) => stage.clone(),
-            Some((_, false)) | None => {
-                let finished =
-                    |stage: &C::Stage| written.iter().any(|(done, more)| !more && done == stage);
-                stages.iter().find(|stage| !finished(stage))?.clone()
-            }
-        };
+        let stage = stages.into_iter().find(|stage| !finished.contains(stage))?;
 
-        let last = stages.last() == Some(&stage);
         Some(BuiltAdmit::Stage {
             codec: self.codec,
             call: self.call,
-            scope: self.call.stage_scope(self.codec, &stage),
+            scope: self.call.stage_scope(self.codec, &receipt, &stage),
             stage,
-            receipt: last.then_some(receipt),
+            receipt,
         })
     }
 }
 
-// One admit of a built call: the opening, or a stage's, the last carrying the receipt the call answers.
+// One admit of a built call: the opening, or a stage's, each carrying the receipt the call answers whichever ends it.
 pub enum BuiltAdmit<'c, C: BuiltCall> {
     Opening {
         codec: &'c RecordCodec,
@@ -182,7 +178,7 @@ pub enum BuiltAdmit<'c, C: BuiltCall> {
         call: &'c C,
         scope: ScopeRef,
         stage: C::Stage,
-        receipt: Option<C::Receipt>,
+        receipt: C::Receipt,
     },
 }
 
@@ -223,7 +219,7 @@ impl<T, C: BuiltCall> IntentBuilder<T> for BuiltAdmit<'_, C> {
                 receipt,
                 ..
             } => {
-                let missing = call.missing(codec, stage, locked).await?;
+                let missing = call.missing(codec, receipt, stage, locked).await?;
 
                 let mut intent = Vec::new();
                 let mut bytes = 0;
@@ -239,13 +235,11 @@ impl<T, C: BuiltCall> IntentBuilder<T> for BuiltAdmit<'_, C> {
                     intent.push(delta);
                 }
 
-                let mut detail = BTreeMap::from([
+                let detail = BTreeMap::from([
                     (Box::from("stage"), stage.to_json()),
                     (Box::from("more"), Json::Bool(more)),
+                    (Box::from("receipt"), receipt.to_json()),
                 ]);
-                if let Some(receipt) = receipt.as_ref().filter(|_| !more) {
-                    detail.insert(Box::from("receipt"), receipt.to_json());
-                }
                 let detail = Json::Object(Object::new(detail));
                 if intent.is_empty() {
                     return Ok(Built::Nothing {

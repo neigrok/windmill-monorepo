@@ -1525,7 +1525,7 @@ impl RecordCodec {
 
         let mut registers = Vec::new();
         for register in write.registers() {
-            let written = match register {
+            let (name, value) = match register {
                 MetaRegister::Title => ("title", text(meta.title())),
                 MetaRegister::Guide => ("guide", text(meta.guide())),
                 MetaRegister::GuideInherited => {
@@ -1547,7 +1547,7 @@ impl RecordCodec {
                     ("forkedFrom", source.unwrap_or(Json::Null))
                 }
             };
-            registers.push((written.0, written.1, WriteStamp::Minted));
+            registers.push((name, value, WriteStamp::Minted));
         }
         self.registered(delta, RoadmapType::Meta, registers)
     }
@@ -1559,7 +1559,7 @@ impl RecordCodec {
 
         let mut registers = Vec::new();
         for register in write.registers() {
-            let written = match register {
+            let (name, value) = match register {
                 StepRegister::Life => continue,
                 StepRegister::Label => ("label", text(step.label())),
                 StepRegister::Icon => ("icon", text(step.icon())),
@@ -1591,7 +1591,7 @@ impl RecordCodec {
                     ("branch", branch.unwrap_or(Json::Null))
                 }
             };
-            registers.push((written.0, written.1, WriteStamp::Minted));
+            registers.push((name, value, WriteStamp::Minted));
         }
         let delta = self.registered(delta, RoadmapType::Node, registers);
 
@@ -1614,7 +1614,7 @@ impl RecordCodec {
 
         let mut registers = Vec::new();
         for register in write.registers() {
-            let written = match register {
+            let (name, value) = match register {
                 KindRegister::Life => continue,
                 KindRegister::Hue => ("hue", text(kind.hue().name())),
                 KindRegister::Label => ("label", text(kind.label())),
@@ -1624,7 +1624,7 @@ impl RecordCodec {
                     ("ord", ord.unwrap_or(Json::Null))
                 }
             };
-            registers.push((written.0, written.1, WriteStamp::Minted));
+            registers.push((name, value, WriteStamp::Minted));
         }
         let delta = self.registered(delta, RoadmapType::Kind, registers);
 

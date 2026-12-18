@@ -1,28 +1,23 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use domain::account::Account;
 use domain::errors::ForkError;
-use domain::ids::{AccountId, TreeId};
-use domain::plans::fork::{ForkRequest, Forked};
-use domain::plans::planned::Planned;
+use domain::ids::{TreeId, TreeSeq};
+use domain::plans::fork::{ForkPlan, ForkRead, ForkRequest, ForkStage, Forked};
 use sync_core::id::{RecordId, ScopeKey, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, Object};
-use sync_core::seq::Seq;
+use sync_core::number::Number;
 use sync_server::errors::{RuleError, StoreFault, TransientCause};
 use sync_server::ports::product::{IdState, Locked, ServerDelta};
-use sync_server::ports::store::ScopeHead;
 use sync_server::refusal::{Refusal, RefusalCode};
 
 use crate::calls::built::{BuiltCall, CallPart, Opened, absent};
 use crate::codec::{RecordCodec, RoadmapType};
 use crate::errors::StoredRefusal;
 
-// The fork's call (roadmap-service.md §5.4): planned from one read of the source, that read checked under the lock.
+// The fork's call (roadmap-service.md §5.4): what the domain decided from one read, encoded for the engine.
 pub struct ForkCall {
     request: ForkRequest,
-    forked: Forked,
-    heads: BTreeMap<ScopeKey, Seq>,
-    depths: BTreeMap<TreeId, usize>,
+    read: ForkRead,
     scope: ScopeRef,
     trees: Vec<ScopeTree>,
     planted: Vec<ServerDelta>,
@@ -32,51 +27,33 @@ pub struct ForkCall {
 }
 
 impl ForkCall {
-    pub fn new(
-        codec: &RecordCodec,
-        source: &Account,
-        forker: &AccountId,
-        heads: &[ScopeHead],
-        request: ForkRequest,
-        planned: Planned<Forked>,
-    ) -> Self {
+    pub fn new(codec: &RecordCodec, request: ForkRequest, read: ForkRead) -> Self {
         let Ok(scope) = ScopeRef::new("self/roadmap") else {
             unreachable!("the caller's roadmap scope is a scope reference");
         };
-        let branch = source.branch(request.source());
-        let trees = branch.keys().map(|&tree| codec.scope_tree(tree)).collect();
-        let heads = heads.iter().map(|head| (head.key().clone(), head.seq())).collect();
+        let trees = read.heads().keys().map(|&tree| codec.scope_tree(tree)).collect();
 
-        let forked = planned.receipt().clone();
-        let depths = forked
-            .copies()
-            .iter()
-            .filter_map(|(source, &copy)| Some((copy, *branch.get(source)?)))
+        let writes = read.planned().map(ForkPlan::writes).ok();
+        let roadmaps = writes.iter().flat_map(|writes| writes.roadmaps());
+        let overlays = writes.iter().flat_map(|writes| writes.overlays());
+
+        let planted = writes.map(|writes| codec.account_write_deltas(writes.account()));
+        let contents = roadmaps
+            .clone()
+            .map(|(&copy, roadmap)| (copy, codec.roadmap_write_deltas(roadmap)))
             .collect();
-        let writes = planned.writes();
-        let mut contents = BTreeMap::new();
-        let mut metas = BTreeMap::new();
-        let mut pointers = BTreeMap::new();
-        for &copy in forked.copies().values() {
-            if let Some(roadmap) = writes.roadmap(copy) {
-                contents.insert(copy, codec.roadmap_write_deltas(roadmap));
-                metas.extend(roadmap.meta().map(|meta| (copy, codec.meta_write_delta(meta))));
-            }
-            if forker == source.owner()
-                && let Some(overlay) = writes.overlay(copy)
-            {
-                pointers.insert(copy, codec.overlay_write_deltas(overlay));
-            }
-        }
+        let metas = roadmaps
+            .filter_map(|(&copy, roadmap)| Some((copy, codec.meta_write_delta(roadmap.meta()?))))
+            .collect();
+        let pointers =
+            overlays.map(|(&copy, overlay)| (copy, codec.overlay_write_deltas(overlay))).collect();
 
         Self {
             request,
-            forked,
-            heads,
-            depths,
+            read,
             scope,
             trees,
-            planted: codec.account_write_deltas(writes.account()),
+            planted: planted.unwrap_or_default(),
             contents,
             metas,
             pointers,
@@ -114,103 +91,75 @@ impl BuiltCall for ForkCall {
         &self.trees
     }
 
-    // An unreadable root refuses; any other change to the branch since the read answers transient, to be read again.
+    // A refused read or a branch moved since declines, transient and unstored; a held copy id is refused, and stored.
     async fn open<T, L: Locked<T>>(
         &self,
         codec: &RecordCodec,
         locked: &mut L,
     ) -> Result<Opened<Forked>, RuleError> {
-        let named = |code: RefusalCode, name: &str, tree: TreeId| {
-            let detail = BTreeMap::from([(Box::from(name), Json::String(tree.text().into()))]);
-            RuleError::Refused(Refusal::new(code).with_detail(Json::Object(Object::new(detail))))
+        let moved = |tree: TreeId| {
+            let scopes = vec![ScopeKey::tree(&codec.scope_tree(tree))];
+            RuleError::Store(StoreFault::Transient(TransientCause::Moved { scopes }))
         };
-        let root = codec.scope_tree(self.request.source());
 
-        for tree in &self.trees {
-            let moved = || {
-                let scopes = vec![ScopeKey::tree(tree)];
-                RuleError::Store(StoreFault::Transient(TransientCause::Moved { scopes }))
-            };
-            let scope = match locked.readable(tree) {
+        let Ok(plan) = self.read.planned() else {
+            return Err(moved(self.request.source()));
+        };
+
+        for (&source, &read_at) in plan.receipt().heads() {
+            let scope = match locked.readable(&codec.scope_tree(source)) {
                 Ok(scope) => scope,
-                Err(RuleError::Refused(_)) if *tree == root => {
-                    return Err(named(
-                        RefusalCode::NotFound,
-                        "source",
-                        self.request.source(),
-                    ));
-                }
-                Err(RuleError::Refused(_)) => return Err(moved()),
+                Err(RuleError::Refused(_)) => return Err(moved(source)),
                 Err(other) => return Err(other),
             };
 
-            let read = self.heads.get(&ScopeKey::tree(tree)).copied();
-            if locked.head(&scope).map(ScopeHead::seq) != read {
-                return Err(moved());
+            let held = locked.head(&scope).map(|head| TreeSeq::new(head.seq().get()));
+            if held != Some(read_at) {
+                return Err(moved(source));
             }
         }
 
         let own = locked.own_scope();
         let tree_type = codec.type_decl(RoadmapType::Tree);
-        let copies: Vec<RecordId> =
-            self.forked.copies().values().map(|copy| RecordId::named(&copy.text())).collect();
-        let states = locked.find_id_states(&own, tree_type, &copies).await?;
-        for &copy in self.forked.copies().values() {
+        let copies = plan.receipt().copies().values();
+        let ids: Vec<RecordId> = copies.map(|copy| RecordId::named(&copy.text())).collect();
+        let states = locked.find_id_states(&own, tree_type, &ids).await?;
+
+        for &copy in plan.receipt().copies().values() {
             match states.get(&RecordId::named(&copy.text())) {
                 None | Some(IdState::None) => {}
                 Some(IdState::Alive { .. } | IdState::Dead { .. } | IdState::Foreign) => {
-                    return Err(named(RefusalCode::IdTaken, "tree", copy));
+                    let detail =
+                        BTreeMap::from([(Box::from("tree"), Json::String(copy.text().into()))]);
+                    let taken = Refusal::new(RefusalCode::IdTaken)
+                        .with_detail(Json::Object(Object::new(detail)));
+                    return Err(RuleError::Refused(taken));
                 }
             }
         }
 
-        Ok(Opened::new(self.planted.clone(), self.forked.clone()))
+        Ok(Opened::new(self.planted.clone(), plan.receipt().clone()))
     }
 
-    // C++ DoorForks' order: contents, subtree metas deepest first, deaths, the owner's pointers, the root's meta last.
     fn stages(&self, receipt: &Forked) -> Vec<ForkStage> {
-        let mut standing: Vec<(usize, TreeId)> = receipt
-            .copies()
-            .values()
-            .filter_map(|&copy| Some((*self.depths.get(&copy)?, copy)))
-            .collect();
-        standing.sort();
-        let copies = receipt.copies().values();
-        let fallen: BTreeSet<TreeId> =
-            copies.filter(|copy| !self.depths.contains_key(copy)).copied().collect();
-
-        let mut stages: Vec<ForkStage> =
-            standing.iter().map(|&(_, copy)| ForkStage::Content { copy }).collect();
-
-        let subtrees = standing.iter().rev().filter(|&&(_, copy)| copy != receipt.tree());
-        stages.extend(subtrees.map(|&(_, copy)| ForkStage::Meta { copy }));
-
-        if !fallen.is_empty() {
-            stages.push(ForkStage::Deaths { copies: fallen });
-        }
-
-        let opened = standing.iter().filter(|(_, copy)| self.pointers.contains_key(copy));
-        stages.extend(opened.map(|&(_, copy)| ForkStage::Pointers { copy }));
-
-        stages.push(ForkStage::Meta {
-            copy: receipt.tree(),
-        });
-        stages
+        self.read.stages(receipt)
     }
 
-    fn stage_scope(&self, codec: &RecordCodec, stage: &ForkStage) -> ScopeRef {
+    fn stage_scope(&self, codec: &RecordCodec, _receipt: &Forked, stage: &ForkStage) -> ScopeRef {
         match stage {
             ForkStage::Content { copy } | ForkStage::Meta { copy } => {
                 ScopeRef::Tree(codec.scope_tree(*copy))
             }
             ForkStage::Pointers { copy } => ScopeRef::Overlay(codec.scope_tree(*copy)),
-            ForkStage::Deaths { .. } => self.scope.clone(),
+            ForkStage::Deaths | ForkStage::SourceMoved { .. } => self.scope.clone(),
         }
     }
 
+    // A content, meta or pointer stage runs only where this read planned the receipt (`ForkRead::stages`).
     async fn missing<T, L: Locked<T>>(
         &self,
         codec: &RecordCodec,
+        receipt: &Forked,
         stage: &ForkStage,
         locked: &mut L,
     ) -> Result<Vec<ServerDelta>, RuleError> {
@@ -227,15 +176,15 @@ impl BuiltCall for ForkCall {
                 let pointers = self.pointers.get(copy).map_or(&[][..], Vec::as_slice);
                 absent(locked, pointers).await
             }
-            ForkStage::Deaths { copies } => {
+            ForkStage::Deaths => {
                 let own = locked.own_scope();
                 let tree_type = codec.type_decl(RoadmapType::Tree);
-                let ids: Vec<RecordId> =
-                    copies.iter().map(|copy| RecordId::named(&copy.text())).collect();
+                let copies = receipt.copies().values();
+                let ids: Vec<RecordId> = copies.map(|copy| RecordId::named(&copy.text())).collect();
                 let states = locked.find_id_states(&own, tree_type, &ids).await?;
 
                 let mut deaths = Vec::new();
-                for &copy in copies {
+                for &copy in receipt.copies().values() {
                     let state = states.get(&RecordId::named(&copy.text()));
                     let Some(IdState::Alive { born: Some(born) }) = state else {
                         continue;
@@ -244,17 +193,25 @@ impl BuiltCall for ForkCall {
                 }
                 Ok(deaths)
             }
+            ForkStage::SourceMoved { tree } => {
+                let detail =
+                    BTreeMap::from([(Box::from("source"), Json::String(tree.text().into()))]);
+                let moved =
+                    Refusal::new(RefusalCode::Stale).with_detail(Json::Object(Object::new(detail)));
+                Err(RuleError::Refused(moved))
+            }
         }
     }
 
     fn refusal(&self, stored: &StoredRefusal) -> Option<ForkError> {
-        if stored.is(&RefusalCode::NotFound) {
-            let tree = stored.tree("source")?;
-            return Some(ForkError::NoSuchTree { tree });
-        }
         if stored.is(&RefusalCode::IdTaken) {
             let tree = stored.tree("tree")?;
-            return Some(ForkError::TreeIdTaken { tree });
+            let id = self.request.copy_id(tree);
+            return Some(ForkError::TreeIdTaken { tree, id });
+        }
+        if stored.is(&RefusalCode::Stale) {
+            let tree = stored.tree("source")?;
+            return Some(ForkError::SourceMoved { tree });
         }
 
         None
@@ -266,11 +223,20 @@ impl CallPart for Forked {
         let text = |tree: &TreeId| Json::String(tree.text().into());
         let copies =
             self.copies().iter().map(|(source, copy)| (Box::from(source.text()), text(copy)));
+        let heads = self.heads().iter().map(|(source, seq)| {
+            let seq = Json::Number(Number::count(seq.value()));
+            (Box::from(source.text()), seq)
+        });
+
         let receipt = BTreeMap::from([
             (Box::from("tree"), text(&self.tree())),
             (
                 Box::from("copies"),
                 Json::Object(Object::new(copies.collect())),
+            ),
+            (
+                Box::from("heads"),
+                Json::Object(Object::new(heads.collect())),
             ),
         ]);
         Json::Object(Object::new(receipt))
@@ -284,17 +250,15 @@ impl CallPart for Forked {
         for (source, copy) in part.get("copies")?.as_object()?.members() {
             copies.insert(TreeId::new(source).ok()?, tree(copy)?);
         }
-        Some(Forked::new(root, copies))
-    }
-}
 
-// One stage of a fork: a copy's content, its meta, the copies that die, or the owner's pointers in a copy.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ForkStage {
-    Content { copy: TreeId },
-    Meta { copy: TreeId },
-    Deaths { copies: BTreeSet<TreeId> },
-    Pointers { copy: TreeId },
+        let mut heads = BTreeMap::new();
+        for (source, seq) in part.get("heads")?.as_object()?.members() {
+            let seq = seq.as_number()?.safe_count()?;
+            heads.insert(TreeId::new(source).ok()?, TreeSeq::new(seq));
+        }
+
+        Some(Forked::new(root, copies, heads))
+    }
 }
 
 impl CallPart for ForkStage {
@@ -306,13 +270,13 @@ impl CallPart for ForkStage {
         match self {
             Self::Content { copy } => named("content", text(copy)),
             Self::Meta { copy } => named("meta", text(copy)),
-            Self::Deaths { copies } => {
-                named("deaths", Json::Array(copies.iter().map(text).collect()))
-            }
             Self::Pointers { copy } => named("pointers", text(copy)),
+            Self::Deaths => named("deaths", Json::Bool(true)),
+            Self::SourceMoved { tree } => named("source-moved", text(tree)),
         }
     }
 
+    // A source-moved stage stores its refusal, never itself, so no part names one.
     fn decode(part: &Json) -> Option<Self> {
         let tree = |id: &Json| id.as_str().and_then(|id| TreeId::new(id).ok());
         let [(name, value)] = part.as_object()?.members() else {
@@ -323,10 +287,7 @@ impl CallPart for ForkStage {
             "content" => Some(Self::Content { copy: tree(value)? }),
             "meta" => Some(Self::Meta { copy: tree(value)? }),
             "pointers" => Some(Self::Pointers { copy: tree(value)? }),
-            "deaths" => {
-                let copies = value.as_array()?.iter().map(tree).collect::<Option<_>>()?;
-                Some(Self::Deaths { copies })
-            }
+            "deaths" => Some(Self::Deaths),
             _ => None,
         }
     }

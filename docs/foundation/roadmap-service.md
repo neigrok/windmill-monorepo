@@ -193,6 +193,19 @@ Ids a plan mints derive as today:
 
 A plan never stamps: admission mints every stamp.
 
+A fork is a call of several admits (engine.md §6.3), planned whole by `domain::plans::fork` from one read of its
+source:
+- **Opening.** It stores the receipt, the copies and the head each source tree was read at, and plants the copies'
+  `tree` records. A read that refuses opens nothing, and a branch that moved or turned unreadable since the read
+  is read again, so the only refusal an opening stores is `id-taken`, for a copy id the caller holds in any state.
+- **Stages.** Each copy's content, the subtrees' metas deepest first, the owner's pointers, and the root's meta
+  last, so nothing of the copy stands until all of it has landed. Each stage plans against the receipt the
+  opening stored, never a fresh copy map.
+- **A resume never mixes two reads.** A resend reads the source again. Where every head equals the one the receipt
+  stored, the read plans that very receipt and the call goes on from what landed. Where any head moved, the call
+  kills every copy the opening planted and ends with the stored refusal `source-moved`, worded from the tree that
+  moved. It is final and leaves no hidden tree row; the caller may fork again under a new request id.
+
 ### §5.5 Folders
 
 `folder` is a record in the owner's product scope (`self/roadmap`):
@@ -722,35 +735,49 @@ service's.
   ```
 
   The fork is the account's call keyed `signup-<source>`, its copies' ids `sha256(account\nsignup-<source>\nsource)`
-  (§5.4), so the same plant again answers the same copy and writes nothing, even once the copy was deleted.
+  (§5.4), so a plant that ended answers the same again and writes nothing, whatever became of the copy or the
+  source since: its stored answer is replayed without reading either.
   - **How it lands.** The service reads the source once and plans the copy from that read. The call's first
-    admit checks the read under its lock and plants the copies' `tree` records; each later admit writes, under
-    its own lock, what one copy still lacks, an intent of at most `PUSH_MAX_BYTES` at a time. The copies'
-    content comes first, then the subtrees' metas deepest first, the deaths of copies whose source died since,
-    and the root's meta last. Until that last admit no copy is listed or opened anywhere, though the account
-    holds the copies' `tree` records, and the same plant sent again finishes it from what landed.
+    admit checks the read under its lock, stores the receipt with each source tree's head as read, and plants the
+    copies' `tree` records; each later admit writes, under its own lock, what one copy still lacks, an intent of at
+    most `PUSH_MAX_BYTES` at a time. The copies' content comes first, then the subtrees' metas deepest first, and
+    the root's meta last. Until that last admit no copy is listed or opened anywhere, though the account holds the
+    copies' `tree` records. The same plant sent again reads the source again: where every head is the one stored,
+    it finishes from what landed; where any moved, it ends `source-moved` (below).
   - `200` with the root's copy:
 
     ```json
     {"tree": "t_014ad5469e7e3a35"}
     ```
   - Refused before anything is written: the account holds nothing of the fork.
-    - `404` `no-source`: the account reads no such roadmap.
-    - `409` `not-a-root`, or `cap` where a copy would hold more steps, links or kinds than a roadmap may. These
-      are judged from the read and stored nowhere, so a plant again judges the source as it then is.
-    - `409` `id-taken`, naming the copy whose id the account already holds, and `404` `no-source` for a root that
-      died under the first admit's lock: both stored, so the same plant again answers the same.
+    - `404` `no-source`: the account reads no such roadmap: absent, private, dead, or none at all. A root that turned
+      unreadable under the first admit's lock is read again, so this too comes from a read.
+    - `409` `not-a-root`, or `cap` where a copy would hold more steps, links or kinds than a roadmap may.
+    - These are judged from the read and stored nowhere, so a plant again judges the source as it then is.
+    - `409` `id-taken`, naming the copy whose id the account already holds, alive or deleted, and saying to send
+      the fork under a new request id, since the plant derives it: stored, so the same plant again answers the same.
     - `409` `request-conflict`: `signup-<source>` was sent before with other arguments.
+  - `409` `source-moved`: a plant cut short whose source changed before it was sent again. The resend killed every
+    copy the plant had planted, so the account holds none; stored, so the same plant again answers the same. The
+    sentence names the tree that moved.
+  - `403` `not-granted` is one of the internal doors' codes, but the plant never answers it: it always holds the
+    write grant.
   - `503` `busy`: the engine took no more work; the source moved under each of `ForkTree::ATTEMPTS` reads; or
     the same plant is still running, one the platform's deadline cut short among them. A later admit that fails
     leaves its request running until the request's lease passes, 60 s (`REQUEST_LEASE_MS`, engine.md §6.3), as
-    does a plant whose service stopped under it. Until then the same plant sent again answers `503` `busy` and the
-    platform's backoff retries it; once the lease passes, the same plant resumes from what landed.
+    does a plant whose service stopped under it. Until then the same plant sent again answers `503` `busy`; once
+    the lease passes, it goes on from what landed or ends `source-moved`.
   - `400` `invalid` for a body that is no such object, a source that is no tree id, or an account id the engine
     takes none of.
   - `409` `too-large` should never be answered, since no admit outgrows `PUSH_MAX_BYTES`; it is typed all the
-    same. `500` `internal` for any other failure, reported, such as a later admit refused: the root's meta never
-    lands, so no copy stands.
+    same. `500` `internal` for any other failure, reported, such as a later admit the rules refuse: the root's meta
+    never lands, so no copy stands.
+- **Status classes.** `200` (the receipt) and the refusals (`404`, `409`, `400`) end a plant. `503`, `500`, any
+  status not named here, no connection and no whole answer within the deadline leave it owed.
+- **What the platform does with them.** The platform owns the plant's retry, as it owns a `PUT`'s: an owed plant is
+  recorded durably and called again across restarts, from 1 s doubling to at most 5 min, until it ends. The sign-in
+  answer never waits past its own deadline: it answers as a plain sign-in, and the copy arrives by sync once the
+  plant lands.
 - **Deadline.** The C++ backend waits 5 s. A plant the deadline cut short runs on to its end on the engine's
   threads; the same plant sent again answers `503` `busy` while it runs, then what it stored.
 

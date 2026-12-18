@@ -1299,7 +1299,14 @@ impl fmt::Display for PlanError {
 
 impl Error for PlanError {}
 
-// Why a fork copies nothing, each decided before its first write (roadmap-service.md §5.4).
+// Where a copy's tree id came from: the request asked for it, or the fork derived it from its request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyId {
+    Asked,
+    Derived,
+}
+
+// Why a fork stands nowhere: each refused before its first write, but a resume whose source moved (§5.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ForkError {
     NotGranted,
@@ -1313,12 +1320,16 @@ pub enum ForkError {
     },
     TreeIdTaken {
         tree: TreeId,
+        id: CopyId,
     },
     OverCapacity {
         source: TreeId,
         capacity: Capacity,
         count: usize,
         max: usize,
+    },
+    SourceMoved {
+        tree: TreeId,
     },
 }
 
@@ -1342,9 +1353,20 @@ impl fmt::Display for ForkError {
                 place.tree().text(),
                 root.text()
             ),
-            ForkError::TreeIdTaken { tree } => write!(
+            ForkError::TreeIdTaken {
+                tree,
+                id: CopyId::Asked,
+            } => write!(
                 formatter,
                 "the copy's tree id {} is taken: ask for another id, or for none",
+                tree.text()
+            ),
+            ForkError::TreeIdTaken {
+                tree,
+                id: CopyId::Derived,
+            } => write!(
+                formatter,
+                "the copy's tree id {} is taken: send the fork under a new request id",
                 tree.text()
             ),
             ForkError::OverCapacity {
@@ -1357,6 +1379,11 @@ impl fmt::Display for ForkError {
                 "{} holds {count} {}, past the {max} a copy may hold: fork a roadmap within it",
                 source.text(),
                 capacity.noun()
+            ),
+            ForkError::SourceMoved { tree } => write!(
+                formatter,
+                "{} changed while the fork was cut short, so its copies were removed: fork again under a new request id",
+                tree.text()
             ),
         }
     }
