@@ -1511,6 +1511,11 @@ impl RecordError {
         Self::new(&place, self.fault)
     }
 
+    // Where in the record it was refused, which names a field without its value.
+    pub fn place(&self) -> &str {
+        &self.place
+    }
+
     pub fn fault(&self) -> &RecordFault {
         &self.fault
     }

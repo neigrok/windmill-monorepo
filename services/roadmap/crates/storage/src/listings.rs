@@ -21,6 +21,16 @@ impl PgListings {
         PgListings
     }
 
+    // How many rows the table holds.
+    pub async fn count(&self, connection: &mut PgConnection) -> Result<u64, StoreFault> {
+        let counted: i64 = sqlx::query_scalar("select count(*) from roadmap.listings")
+            .fetch_one(connection)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(counted.cast_unsigned())
+    }
+
     pub fn stored_listing(row: &PgRow) -> Result<Listing, StoreFault> {
         let tree: String = row.try_get("tree").map_err(store_fault)?;
         let owner: String = row.try_get("owner").map_err(store_fault)?;

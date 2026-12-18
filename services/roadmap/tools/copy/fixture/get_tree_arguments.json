@@ -1,0 +1,242 @@
+{
+  "t_1ff22f0216c508b0": {
+    "fields": [
+      "id",
+      "label",
+      "icon",
+      "color",
+      "kind",
+      "order",
+      "prerequisites",
+      "status",
+      "seedStatus",
+      "state",
+      "summary",
+      "description",
+      "links",
+      "opens",
+      "subtree",
+      "url"
+    ],
+    "includeEdges": true,
+    "includeGuides": true,
+    "kindFields": [
+      "id",
+      "hue",
+      "label",
+      "description"
+    ],
+    "limit": 1000,
+    "treeId": "t_1ff22f0216c508b0"
+  },
+  "t_53549a8a0c9aa34b": {
+    "fields": [
+      "id",
+      "label",
+      "icon",
+      "color",
+      "kind",
+      "order",
+      "prerequisites",
+      "status",
+      "seedStatus",
+      "state",
+      "summary",
+      "description",
+      "links",
+      "opens",
+      "subtree",
+      "url"
+    ],
+    "includeEdges": true,
+    "includeGuides": true,
+    "kindFields": [
+      "id",
+      "hue",
+      "label",
+      "description"
+    ],
+    "limit": 1000,
+    "treeId": "t_53549a8a0c9aa34b"
+  },
+  "t_5ce35584ac37fe6b": {
+    "fields": [
+      "id",
+      "label",
+      "icon",
+      "color",
+      "kind",
+      "order",
+      "prerequisites",
+      "status",
+      "seedStatus",
+      "state",
+      "summary",
+      "description",
+      "links",
+      "opens",
+      "subtree",
+      "url"
+    ],
+    "includeEdges": true,
+    "includeGuides": true,
+    "kindFields": [
+      "id",
+      "hue",
+      "label",
+      "description"
+    ],
+    "limit": 1000,
+    "treeId": "t_5ce35584ac37fe6b"
+  },
+  "t_7ab2fcb8f88c0ce9": {
+    "fields": [
+      "id",
+      "label",
+      "icon",
+      "color",
+      "kind",
+      "order",
+      "prerequisites",
+      "status",
+      "seedStatus",
+      "state",
+      "summary",
+      "description",
+      "links",
+      "opens",
+      "subtree",
+      "url"
+    ],
+    "includeEdges": true,
+    "includeGuides": true,
+    "kindFields": [
+      "id",
+      "hue",
+      "label",
+      "description"
+    ],
+    "limit": 1000,
+    "treeId": "t_7ab2fcb8f88c0ce9"
+  },
+  "t_84efce266270e521": {
+    "fields": [
+      "id",
+      "label",
+      "icon",
+      "color",
+      "kind",
+      "order",
+      "prerequisites",
+      "status",
+      "seedStatus",
+      "state",
+      "summary",
+      "description",
+      "links",
+      "opens",
+      "subtree",
+      "url"
+    ],
+    "includeEdges": true,
+    "includeGuides": true,
+    "kindFields": [
+      "id",
+      "hue",
+      "label",
+      "description"
+    ],
+    "limit": 1000,
+    "treeId": "t_84efce266270e521"
+  },
+  "t_b1955ef927d020dc": {
+    "fields": [
+      "id",
+      "label",
+      "icon",
+      "color",
+      "kind",
+      "order",
+      "prerequisites",
+      "status",
+      "seedStatus",
+      "state",
+      "summary",
+      "description",
+      "links",
+      "opens",
+      "subtree",
+      "url"
+    ],
+    "includeEdges": true,
+    "includeGuides": true,
+    "kindFields": [
+      "id",
+      "hue",
+      "label",
+      "description"
+    ],
+    "limit": 1000,
+    "treeId": "t_b1955ef927d020dc"
+  },
+  "t_c32fb07f3ffcf55f": {
+    "fields": [
+      "id",
+      "label",
+      "icon",
+      "color",
+      "kind",
+      "order",
+      "prerequisites",
+      "status",
+      "seedStatus",
+      "state",
+      "summary",
+      "description",
+      "links",
+      "opens",
+      "subtree",
+      "url"
+    ],
+    "includeEdges": true,
+    "includeGuides": true,
+    "kindFields": [
+      "id",
+      "hue",
+      "label",
+      "description"
+    ],
+    "limit": 1000,
+    "treeId": "t_c32fb07f3ffcf55f"
+  },
+  "t_dfcb30b3d166e4fe": {
+    "fields": [
+      "id",
+      "label",
+      "icon",
+      "color",
+      "kind",
+      "order",
+      "prerequisites",
+      "status",
+      "seedStatus",
+      "state",
+      "summary",
+      "description",
+      "links",
+      "opens",
+      "subtree",
+      "url"
+    ],
+    "includeEdges": true,
+    "includeGuides": true,
+    "kindFields": [
+      "id",
+      "hue",
+      "label",
+      "description"
+    ],
+    "limit": 1000,
+    "treeId": "t_dfcb30b3d166e4fe"
+  }
+}

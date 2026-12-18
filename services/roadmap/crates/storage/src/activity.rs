@@ -20,6 +20,16 @@ impl PgActivity {
         PgActivity
     }
 
+    // How many rows the table holds.
+    pub async fn count(&self, connection: &mut PgConnection) -> Result<u64, StoreFault> {
+        let counted: i64 = sqlx::query_scalar("select count(*) from roadmap.activity")
+            .fetch_one(connection)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(counted.cast_unsigned())
+    }
+
     // Each deed as an object named by its `deed`, in the order told.
     pub fn deeds_json(deeds: &Deeds) -> String {
         let told: Vec<Value> = deeds

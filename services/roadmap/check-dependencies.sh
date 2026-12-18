@@ -35,9 +35,12 @@ server -> sync_core
 server -> sync_server
 server -> sync_postgres
 server -> sync_http
+copy -> domain
 copy -> binding
 copy -> storage
+copy -> mcp
 copy -> sync_core
+copy -> sync_server
 copy -> sync_postgres'
 
 # Crates domain may depend on outside its tests, one per line. Each addition is a reviewed decision.

@@ -19,6 +19,16 @@ impl PgRefreshes {
         PgRefreshes
     }
 
+    // How many rows the table holds.
+    pub async fn count(&self, connection: &mut PgConnection) -> Result<u64, StoreFault> {
+        let counted: i64 = sqlx::query_scalar("select count(*) from roadmap.refreshes")
+            .fetch_one(connection)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(counted.cast_unsigned())
+    }
+
     pub fn stored_refresh(row: &PgRow) -> Result<ListingRefresh, StoreFault> {
         let tree: String = row.try_get("tree").map_err(store_fault)?;
         let state: String = row.try_get("state").map_err(store_fault)?;

@@ -1,0 +1,219 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::sync::Arc;
+
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{ScopeKey, ScopePlace};
+use sync_core::json::{Json, Object};
+use sync_core::number::Number;
+use sync_core::row::Row;
+use sync_postgres::import::form::{
+    HeldCounts, ImportEntry, ImportWriter, ImportedRevision, ImportedScope,
+};
+use sync_postgres::scope_sums::ScopeSums;
+use sync_postgres::scopes::ScopeColumns;
+use sync_server::ports::store::{ScopeHead, Stored};
+
+use crate::errors::CopyError;
+use crate::source::{SourceScope, SourceSnapshot};
+use crate::typed_tables::RebuiltRow;
+
+// Roadmap's rails registry, which the C++ rows are mapped into: ids, `seq`, `rc` and `ru` kept, each field it no
+// longer declares dropped, and every head summed again from the rows it takes.
+pub struct RailsMap {
+    registry: Arc<Registry>,
+}
+
+impl RailsMap {
+    pub fn new(registry: Arc<Registry>) -> RailsMap {
+        RailsMap { registry }
+    }
+
+    pub fn registry(&self) -> &Arc<Registry> {
+        &self.registry
+    }
+
+    // The row as the rails registry takes it: each register, text and serial of a field its type no longer declares
+    // dropped. None where the registry declares no such type.
+    pub fn taken_row(&self, row: &RebuiltRow) -> Option<Json> {
+        let type_decl = self.registry.type_decl(row.type_name())?;
+        let Json::Object(members) = row.json() else {
+            return None;
+        };
+
+        let mut taken = BTreeMap::new();
+        for (name, value) in members.members() {
+            let kept = match (&**name, value) {
+                ("f" | "x" | "v", Json::Object(fields)) => {
+                    let declared = fields
+                        .members()
+                        .iter()
+                        .filter(|(field, _)| type_decl.field(field).is_some());
+                    let declared: BTreeMap<Box<str>, Json> = declared.cloned().collect();
+                    if declared.is_empty() {
+                        continue;
+                    }
+                    Json::Object(Object::new(declared))
+                }
+                (_, _) => value.clone(),
+            };
+            taken.insert(name.clone(), kept);
+        }
+
+        Some(Json::Object(Object::new(taken)))
+    }
+
+    // The import a snapshot comes to: its owners, then each scope's head and its records in the order the import
+    // reads them, each row's kept revisions after it.
+    pub fn import(&self, snapshot: &SourceSnapshot) -> Result<RailsImport, CopyError> {
+        let mut entries: Vec<ImportEntry> =
+            snapshot.owners().iter().cloned().map(ImportEntry::Account).collect();
+
+        let owners: BTreeSet<_> = snapshot.owners().iter().map(|owner| owner.id()).collect();
+        let trees: BTreeSet<&ScopeKey> = snapshot.scopes().iter().map(SourceScope::key).collect();
+        for scope in snapshot.scopes() {
+            if !owners.contains(scope.owner()) {
+                let owner = scope.owner().clone();
+                return Err(CopyError::NoOwner {
+                    scope: scope.key().clone(),
+                    owner,
+                });
+            }
+            if let ScopePlace::Overlay { tree, .. } = scope.key().place()
+                && !trees.contains(&ScopeKey::tree(&tree))
+            {
+                let overlay = scope.key().clone();
+                return Err(CopyError::OverlayWithoutTree { overlay });
+            }
+
+            entries.extend(self.scope_entries(scope)?);
+        }
+
+        Ok(RailsImport { entries })
+    }
+
+    // One scope's head, then its rows and spent ids by type and id, each row's revisions after it.
+    pub fn scope_entries(&self, scope: &SourceScope) -> Result<Vec<ImportEntry>, CopyError> {
+        let unmapped = |row: &RebuiltRow, place: &str| CopyError::Unmapped {
+            scope: scope.key().clone(),
+            type_name: row.type_name().into(),
+            id: row.id().as_str().into(),
+            place: place.into(),
+        };
+
+        let mut records = Vec::new();
+        for row in scope.rows() {
+            let taken = self.taken_row(row).ok_or_else(|| unmapped(row, "t"))?;
+            let decoded = Row::decode(&self.registry, &taken)
+                .map_err(|error| unmapped(row, error.place()))?;
+            records.push(Stored::Row(decoded));
+        }
+        for spent in scope.spent() {
+            let taken = self.taken_row(spent).ok_or_else(|| unmapped(spent, "t"))?;
+            let decoded = ImportEntry::decode_spent(&self.registry, &taken)
+                .map_err(|error| unmapped(spent, &error.to_string()))?;
+            records.push(Stored::Spent(decoded));
+        }
+        records.sort_by(|a, b| {
+            let a_key = (a.record().type_decl().name(), a.id().canonical().as_str());
+            let b_key = (b.record().type_decl().name(), b.id().canonical().as_str());
+            a_key.cmp(&b_key)
+        });
+
+        let mut sums = ScopeSums::new(&self.registry);
+        for record in &records {
+            let hash = record.alive_row().and_then(|row| row.page_form().hash());
+            sums.add(record.record(), hash);
+        }
+
+        let head = match scope.key().place() {
+            ScopePlace::Product { account, product } => ScopeHead::product(account, product),
+            ScopePlace::Overlay { account, tree } => ScopeHead::overlay(account, tree),
+            ScopePlace::Tree(tree) => {
+                ScopeColumns::governed_tree(&self.registry, tree, scope.owner().clone()).map_err(
+                    |_| CopyError::HeadOtherwise {
+                        scope: scope.key().clone(),
+                        field: "owner",
+                    },
+                )?
+            }
+        };
+        let head = sums.summed_head(head.with_state(scope.state()).with_seq(scope.seq()));
+
+        let spent_count =
+            records.iter().filter(|record| matches!(record, Stored::Spent(_))).count();
+        let held = HeldCounts::new()
+            .with_rows((records.len() - spent_count) as u64)
+            .with_spent(spent_count as u64)
+            .with_revisions(scope.revisions().len() as u64);
+
+        let mut entries = vec![ImportEntry::Scope(ImportedScope::new(head, held))];
+        for record in records {
+            let id = record.id().canonical().as_str().to_owned();
+            let type_name = record.record().type_decl().name().to_owned();
+            entries.push(ImportEntry::Record(record));
+
+            let mut kept: Vec<_> = scope
+                .revisions()
+                .iter()
+                .filter(|revision| {
+                    revision.type_name() == type_name && revision.id().as_str() == id
+                })
+                .collect();
+            kept.sort_by(|a, b| (a.field(), a.rev()).cmp(&(b.field(), b.rev())));
+            for revision in kept {
+                let revision = BTreeMap::from([
+                    ("archive".into(), Json::Object(Object::default())),
+                    ("field".into(), Json::String(revision.field().into())),
+                    (
+                        "rev".into(),
+                        Json::Number(Number::count(revision.rev().get())),
+                    ),
+                    ("text".into(), Json::String(revision.text().into())),
+                ]);
+                let decoded = ImportedRevision::decode(&Json::Object(Object::new(revision)))
+                    .map_err(|error| CopyError::Unmapped {
+                        scope: scope.key().clone(),
+                        type_name: type_name.as_str().into(),
+                        id: id.as_str().into(),
+                        place: error.to_string().into(),
+                    })?;
+                entries.push(ImportEntry::Revision(decoded));
+            }
+        }
+
+        Ok(entries)
+    }
+}
+
+// What a copy imports: the owners, and every scope with its records and revisions, in the import's order.
+pub struct RailsImport {
+    entries: Vec<ImportEntry>,
+}
+
+impl RailsImport {
+    pub fn entries(&self) -> &[ImportEntry] {
+        &self.entries
+    }
+
+    // The heads it imports, by key.
+    pub fn heads(&self) -> BTreeMap<&ScopeKey, &ScopeHead> {
+        let scopes = self.entries.iter().filter_map(|entry| match entry {
+            ImportEntry::Scope(scope) => Some(scope.head()),
+            ImportEntry::Account(_)
+            | ImportEntry::Record(_)
+            | ImportEntry::Revision(_)
+            | ImportEntry::End(_) => None,
+        });
+        scopes.map(|head| (head.key(), head)).collect()
+    }
+
+    // The import's text, every entry on a line under its hash and the totals last.
+    pub fn text(&self, registry: &Registry) -> io::Result<Vec<u8>> {
+        let mut writer = ImportWriter::new(Vec::new(), registry);
+        for entry in &self.entries {
+            writer.write(entry)?;
+        }
+        writer.finish()
+    }
+}
