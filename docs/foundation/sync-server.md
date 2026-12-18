@@ -687,8 +687,9 @@ pub struct ReadScope<L> { key: ScopeKey, .. }       // a scope a product may rea
 pub trait Locked<T>: Send + Sized {
     fn storage(&mut self) -> &mut T;                // the transaction, as the product's storage
     fn own_scope(&self) -> ReadScope<Self>;         // the intent's own, which step 3.7 cleared
+    fn declares(&self, scope: &ScopeKey) -> bool;   // whether `declared` answers it
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;   // the own one, or a target step 8 cleared
-    fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;       // a tree the intent names, or `not-found`
+    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;   // a tree the intent names, or `not-found`
     fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
     fn find_children(&mut self, parents: &[(ReadScope<Self>, RecordKey)], child_type: TypeId) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
     fn find_stored(&mut self, scope: &ReadScope<Self>, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, RuleError>> + Send;
@@ -757,7 +758,9 @@ pub trait Projection<T>: Send + Sync {
     one seen before the rows. A builder or a command that needs one state of the tree names it, which holds
     it still and holds her writes off (engine.md §6.1 step 3).
   - A product never adds a scope after the lock pass (§6.1 step 8, §6.3). A scope never declared, or a
-    tree the intent names nowhere, is a technical contract failure (§6.6), never a new lock.
+    tree the intent names nowhere, is a technical contract failure (§6.6), never a new lock. A check that
+    reads what its discovery chose asks `declares` first, as roadmap's does for the overlays a death's
+    discovery found a pointer in: discovery reads before the locks what a check cannot read after them.
   - `find_alive_rows` answers a whole scope, as `probe.copy` needs: the alive rows stored before the
     intent, not its staged changes. `find_rows` answers one type's rows of a scope as stored before the
     intent, dead ones included, as `roadmap.recolourKind` repaints every step wearing a hue, present or not.

@@ -124,6 +124,9 @@ pub trait Locked<T>: Send + Sized {
     // The intent's own scope, which step 3.7 cleared.
     fn own_scope(&self) -> ReadScope<Self>;
 
+    // Whether `declared` answers the scope: a rule that reads what its discovery chose asks first.
+    fn declares(&self, scope: &ScopeKey) -> bool;
+
     // The intent's own scope or one step 8 declared and cleared, an inverse's evidence's among them; a scope never
     // declared is a fault.
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
