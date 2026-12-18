@@ -302,30 +302,44 @@ std::string AuthService::digestOf(const std::string& sessionSecret) {
   return tokens_.digestOf(sessionSecret);
 }
 
-std::optional<User> AuthService::holderOf(const std::string& digest) {
+std::optional<LiveSession> AuthService::liveSession(const std::string& digest) {
   if (digest.empty()) return std::nullopt;
   const std::optional<StoredSession> session = repo_.findSession(digest);
   if (!session || sessionExpired(session->expiresAt, clock_.nowMs())) return std::nullopt;
   const std::optional<User> user = repo_.findUserById(session->user);
   if (!user || user->deletedAt) return std::nullopt;  // unknown or closed account cannot act
-  return user;
+  return LiveSession{session->id, *user, session->expiresAt};
 }
 
-std::optional<User> AuthService::revalidate(const std::string& digest, const SessionContext& ctx) {
-  std::optional<User> user = holderOf(digest);
-  if (user) touch(digest, ctx);
-  return user;
+std::optional<User> AuthService::holderOf(const std::string& digest) {
+  const std::optional<LiveSession> session = liveSession(digest);
+  if (!session) return std::nullopt;
+  return session->user;
 }
 
-void AuthService::touch(const std::string& digest, const SessionContext& ctx) {
+std::optional<LiveSession> AuthService::revalidate(const std::string& digest, const SessionContext& ctx) {
+  std::optional<LiveSession> session = liveSession(digest);
+  if (!session) return std::nullopt;
+
+  const std::optional<UnixMs> rolledTo = touch(digest, ctx);
+  if (!rolledTo) return std::nullopt;
+  session->expiresAt = *rolledTo;
+  return session;
+}
+
+std::optional<UnixMs> AuthService::touch(const std::string& digest, const SessionContext& ctx) {
   const UnixMs now = clock_.nowMs();
+  const UnixMs expiresAt = sessionExpiry(now);
   WriteObservation observation{"auth.session.refresh", "platform", "server-origin"};
   WriteContext context{observation};
   try {
-    if (repo_.refreshSession(digest, sessionExpiry(now), now, ctx.userAgent)) {
-      observation.wrote();
-      observation.finish();
-    } else observation.skip();
+    if (!repo_.refreshSession(digest, expiresAt, now, ctx.userAgent)) {
+      observation.skip();
+      return std::nullopt;
+    }
+    observation.wrote();
+    observation.finish();
+    return expiresAt;
   } catch (const std::exception& error) {
     observation.fail(error);
     throw;
@@ -335,10 +349,15 @@ void AuthService::touch(const std::string& digest, const SessionContext& ctx) {
   }
 }
 
-std::optional<std::string> AuthService::syncReplicaOf(const std::string& sessionDigest) {
-  if (sessionDigest.empty()) return std::nullopt;
+PushedReplicas AuthService::replicasOf(const std::string& sessionDigest) {
+  if (sessionDigest.empty()) return {};
   const std::optional<StoredSession> session = repo_.findSession(sessionDigest);
-  return session ? session->syncReplica : std::nullopt;
+  if (!session) return {};
+  return PushedReplicas{session->syncReplica, session->roadmapReplica};
+}
+
+bool AuthService::recordRoadmapReplica(const std::string& sessionId, const std::string& replica) {
+  return repo_.recordRoadmapReplica(sessionId, replica, clock_.nowMs());
 }
 
 void AuthService::signOut(const std::string& sessionDigest) {

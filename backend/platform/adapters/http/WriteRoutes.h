@@ -57,6 +57,8 @@ void finishWriteRequest(const drogon::HttpRequestPtr& request, const drogon::Htt
 std::string httpOperation(const drogon::HttpRequestPtr& request);
 // Whether the request's write observation failed or its request reported a failure; false without one.
 bool writeFailureReported(const drogon::HttpRequestPtr& request);
+// Whether the request's write finished at the level `ok` takes before its answer was logged; false without one.
+bool writeFinishedQuietly(const drogon::HttpRequestPtr& request);
 void writeHttpFailure(const drogon::HttpRequestPtr& request, const std::exception& error);
 void writeHttpFailureUnknown(const drogon::HttpRequestPtr& request);
 std::string writeHttpOutcome(const drogon::HttpResponsePtr& response, const std::string& operation,

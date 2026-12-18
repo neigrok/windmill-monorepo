@@ -64,8 +64,10 @@ public:
   // answering invalid_grant.
   TokenResult refresh(const std::string& refreshToken, const std::string& clientId);
 
-  // The account a valid, unexpired, audience-matching access token acts as, or nullopt. A resolved
-  // token advances its grant's last-used stamp (throttled).
+  // The access token `accessToken` is while it is unexpired and serves `serverResource`, or nullopt. A token used
+  // advances its grant's last-used stamp (throttled).
+  std::optional<AccessToken> useAccessToken(const std::string& accessToken, const std::string& serverResource);
+  // useAccessToken as the account it acts as, with the grant it carries and the client it was issued to.
   std::optional<ToolCaller> resolveAccessToken(const std::string& accessToken,
                                                const std::string& serverResource);
 

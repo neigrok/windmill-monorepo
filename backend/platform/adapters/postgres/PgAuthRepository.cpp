@@ -571,14 +571,17 @@ std::optional<StoredSession> PgAuthRepository::findSession(const std::string& di
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   pqxx::result rows = txn.exec_params(
-      "SELECT user_id::text, expires_ms, sync_replica FROM sessions WHERE token_hash = $1", digest);
+      "SELECT id::text, user_id::text, expires_ms, sync_replica, roadmap_replica FROM sessions WHERE token_hash = $1",
+      digest);
   if (rows.empty()) return std::nullopt;
 
   const auto& row = rows[0];
-  const auto replica = row["sync_replica"];
-  return StoredSession{UserId{row["user_id"].as<std::string>()},
+  const auto syncReplica = row["sync_replica"];
+  const auto roadmapReplica = row["roadmap_replica"];
+  return StoredSession{row["id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
                        static_cast<UnixMs>(row["expires_ms"].as<long long>()),
-                       replica.is_null() ? std::nullopt : std::optional(replica.as<std::string>())};
+                       syncReplica.is_null() ? std::nullopt : std::optional(syncReplica.as<std::string>()),
+                       roadmapReplica.is_null() ? std::nullopt : std::optional(roadmapReplica.as<std::string>())};
 }
 
 bool PgAuthRepository::refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
@@ -612,6 +615,18 @@ SessionReplicas::Recorded PgAuthRepository::recordSyncReplica(const std::string&
   txn.exec_params("UPDATE sessions SET sync_replica = $2 WHERE token_hash = $1", sessionDigest, replica);
   txn.commit();
   return Recorded::changed;
+}
+
+bool PgAuthRepository::recordRoadmapReplica(const std::string& sessionId, const std::string& replica, UnixMs now) {
+  // A session's id is a uuid, so text that is none names no session, and never reaches the cast.
+  if (!isUuid(sessionId)) return false;
+  PgLease conn{*pool_};
+  pqxx::work txn{*conn};
+  const pqxx::result recorded = txn.exec_params(
+      "UPDATE sessions SET roadmap_replica = $2 WHERE id = $1::uuid AND expires_ms > $3", sessionId, replica,
+      static_cast<long long>(now));
+  txn.commit();
+  return recorded.affected_rows() != 0;
 }
 
 std::vector<SessionRow> PgAuthRepository::listSessions(const UserId& userId) {

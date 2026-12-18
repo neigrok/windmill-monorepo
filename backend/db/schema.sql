@@ -328,6 +328,9 @@ create unique index if not exists sessions_id on sessions (id);
 -- The replica this session's latest accepted sync push was for, which GET /v1/me answers so a browser whose store was
 -- cleared is told (web-device-parity.md §7); null until its first. It goes with the session's row.
 alter table sessions add column if not exists sync_replica text;
+-- The replica this session last pushed roadmap for, which the roadmap service reports through the internal door
+-- (roadmap-service.md §8.2) and GET /v1/me answers beside sync_replica; null until its first. It goes with the session's row.
+alter table sessions add column if not exists roadmap_replica text;
 
 -- Immutable closure receipts survive account erasure until their own bounded expiry.
 create table if not exists account_closures (
@@ -452,6 +455,10 @@ create table if not exists oauth_grants (
 
 -- The scope the human approved; '' is account-wide.
 alter table oauth_grants add column if not exists scope text not null default '';
+-- The grant's own id, which credential resolution names an OAuth token by (roadmap-service.md §8.5): kept across every
+-- rotation of the grant's tokens, so one revocation names them all. A grant revoked and approved again is a new row.
+alter table oauth_grants add column if not exists id uuid not null default gen_random_uuid();
+create unique index if not exists oauth_grants_id on oauth_grants (id);
 
 -- OAuth 2.1 for the MCP resource server. Only digests are at rest.
 create table if not exists oauth_clients (

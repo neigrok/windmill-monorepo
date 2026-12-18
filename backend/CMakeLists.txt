@@ -102,6 +102,7 @@ add_library(windmill_platform
   platform/domain/sync/Restore.cpp
   platform/application/AppleRevokeSweep.cpp
   platform/application/AuthService.cpp
+  platform/application/CredentialResolution.cpp
   platform/application/Entitlements.cpp
   platform/application/LiveSessions.cpp
   platform/application/OAuthService.cpp
@@ -382,6 +383,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/http/McpKeyApi.cpp
   platform/adapters/http/EventsApi.cpp
   platform/adapters/http/FeedbackApi.cpp
+  platform/adapters/http/InternalDoors.cpp
   platform/adapters/http/VendorCall.cpp
   platform/adapters/postgres/PgPool.cpp
   platform/adapters/postgres/PgAuthRepository.cpp
@@ -544,6 +546,12 @@ set_tests_properties(server_stop PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
 add_test(NAME retired_routes COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/platform/infra/retired_routes_test.py $<TARGET_FILE:windmill_server>)
 set_tests_properties(retired_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+# The real server with its internal listener on, under WM_PG_TEST: a door's request without the secret is answered
+# before CORS, the rate limiter or a write's observation reads it, and each listener serves its own paths alone
+# (roadmap-service.md §8.5).
+add_test(NAME internal_listener COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/internal_listener_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(internal_listener PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 # The real server with Sign in with Apple's settings malformed, which refuses to start naming the variable, and under
 # WM_PG_TEST unset or in part, which starts and says in one line which is unset (AUTH.md, Apple's tokens).
 add_test(NAME apple_settings COMMAND ${Python3_EXECUTABLE}
@@ -640,6 +648,7 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/http/AppleLinkingApiTest.cpp
   test/platform/adapters/http/OAuthApiTest.cpp
   test/platform/adapters/http/McpKeyApiTest.cpp
+  test/platform/adapters/http/InternalDoorsTest.cpp
   test/platform/ai_passes/AiPassesTest.cpp
   test/platform/ai_passes/AiPassApiTest.cpp
   test/platform/ai_service/AiGrantsClientTest.cpp

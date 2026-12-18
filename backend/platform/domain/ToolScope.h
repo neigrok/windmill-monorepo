@@ -56,6 +56,15 @@ public:
     return grants_.count(Grant{product, access}) > 0;
   }
 
+  // Each level this scope grants `product`, in the wire spelling and the order read, write, delete: all three for the
+  // account-wide grant.
+  std::vector<std::string> grantsFor(const std::string& product) const {
+    std::vector<std::string> grants;
+    for (Access access : {Access::read, Access::write, Access::del})
+      if (allows(product, access)) grants.push_back(product + ":" + wm::toString(access));
+    return grants;
+  }
+
   // OAuth wire spelling; the account-wide grant renders as the empty string.
   std::string toString() const {
     if (everything_) return "";

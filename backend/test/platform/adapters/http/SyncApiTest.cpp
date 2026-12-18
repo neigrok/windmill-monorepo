@@ -263,6 +263,7 @@ TEST(sync_api_push_records_its_replica_for_the_session_it_is_served_through_and_
     Json::Value body = sync::parseJson(R"({"user":{"email":"ann@example.com","id":"u1","name":"ann"},
         "signInMethods":[{"email":"ann@example.com","kind":"email"}]})");
     body["syncReplica"] = syncReplica;
+    body["roadmapReplica"] = Json::Value();
     return body;
   };
   const std::string first = "rp_0000000000000000000000000000000a";
@@ -313,6 +314,7 @@ TEST(sync_api_push_and_v1_me_read_one_session_whatever_shape_the_credentials_tak
     Json::Value body = sync::parseJson(R"({"user":{"email":"ann@example.com","id":"u1","name":"ann"},
         "signInMethods":[{"email":"ann@example.com","kind":"email"}]})");
     body["syncReplica"] = syncReplica;
+    body["roadmapReplica"] = Json::Value();
     return body;
   };
   const Json::Value unauthenticated(Json::objectValue);

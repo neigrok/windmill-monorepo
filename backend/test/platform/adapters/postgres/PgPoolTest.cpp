@@ -405,7 +405,7 @@ TEST(pg_oauth_rotation_spends_the_row_and_leaves_a_tombstone_reuse_is_recognised
   CHECK_EQ(first.grant->clientId, std::string("w2-platform-client"));
   CHECK_EQ(first.grant->user, UserId{kRetentionUser});
   CHECK_EQ(first.grant->scope, std::string("roadmap:write"));
-  CHECK_FALSE(repo.findAccessToken("w2-platform-access")->expiresAt > now);
+  CHECK_FALSE(repo.findAccessToken("w2-platform-access")->token.expiresAt > now);
 
   const RefreshRotation replay = repo.rotateRefreshToken("w2-platform-refresh", now + 1000);
   CHECK(replay.outcome == RefreshOutcome::reused);

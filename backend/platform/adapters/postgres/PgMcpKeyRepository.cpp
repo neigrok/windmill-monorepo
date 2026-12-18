@@ -64,14 +64,16 @@ std::optional<ActiveKey> PgMcpKeyRepository::findActiveKey(const std::string& to
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   pqxx::result rows = txn.exec_params(
-      "SELECT k.user_id::text, k.scope, k.id::text, k.name FROM mcp_keys k JOIN users u ON u.id = k.user_id "
+      "SELECT k.user_id::text, k.scope, k.id::text, k.name, k.expires_ms FROM mcp_keys k JOIN users u ON u.id = k.user_id "
       "WHERE k.token_hash = $1 AND u.deleted_at IS NULL "
       "AND (k.expires_ms IS NULL OR k.expires_ms > $2)",
       tokenDigest, nowMs);
   if (rows.empty()) return std::nullopt;
   const auto& row = rows[0];
+  const auto expires = row["expires_ms"];
   return ActiveKey{UserId{row["user_id"].as<std::string>()}, row["scope"].as<std::string>(),
-                   row["id"].as<std::string>(), row["name"].as<std::string>()};
+                   row["id"].as<std::string>(), row["name"].as<std::string>(),
+                   expires.is_null() ? std::nullopt : std::optional(expires.as<long long>())};
 }
 
 void PgMcpKeyRepository::touchUsed(const std::string& tokenDigest, long long nowMs, long long throttleMs) {
