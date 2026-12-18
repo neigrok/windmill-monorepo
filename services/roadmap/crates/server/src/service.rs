@@ -1,9 +1,11 @@
 use std::net::SocketAddr;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
 use axum::http::HeaderName;
+use futures_util::FutureExt;
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 use sync_http::connections::Connections;
@@ -42,6 +44,16 @@ impl Listener {
         match self {
             Self::Public => "public",
             Self::Internal => "internal",
+        }
+    }
+
+    // Serves until `serving` ends, then answers why, named: it stopped by itself, or it panicked.
+    pub async fn serve(self, serving: impl Future<Output = ()>) -> RunError {
+        let served = AssertUnwindSafe(serving).catch_unwind().await;
+
+        match served {
+            Ok(()) => RunError::ListenerEnded(self),
+            Err(_) => RunError::ListenerPanicked(self),
         }
     }
 }
@@ -196,21 +208,20 @@ impl Service {
 
         let public_routes = layer.wrap(Router::new());
         let public_stop = listeners_stop.clone();
-        let public_task = listeners.spawn(async move {
-            Connections::new(engine).serve(public, public_routes, public_stop).await;
-            Listener::Public
-        });
+        let public_serving = Connections::new(engine).serve(public, public_routes, public_stop);
+        listeners.spawn(Listener::Public.serve(public_serving));
 
         let internal_routes = internal::routes::router(door_store.pool().clone());
         let internal_stop = listeners_stop.clone().cancelled_owned();
-        listeners.spawn(async move {
+        let internal_serving = async move {
             let served =
                 axum::serve(internal, internal_routes).with_graceful_shutdown(internal_stop).await;
             match served {
-                Ok(()) => Listener::Internal,
+                Ok(()) => {}
                 Err(error) => unreachable!("axum's serve never fails: {error}"),
             }
-        });
+        };
+        listeners.spawn(Listener::Internal.serve(internal_serving));
         tracing::info!("the service serves");
 
         let mut confirm = tokio::time::interval(Self::CLAIM_CONFIRM);
@@ -224,11 +235,8 @@ impl Service {
                     }
                 }
                 listener = listeners.join_next() => match listener {
-                    Some(Ok(listener)) => break Err(RunError::ListenerEnded(listener)),
-                    Some(Err(panic)) if panic.id() == public_task.id() => {
-                        break Err(RunError::ListenerPanicked(Listener::Public));
-                    }
-                    Some(Err(_)) => break Err(RunError::ListenerPanicked(Listener::Internal)),
+                    Some(Ok(ended)) => break Err(ended),
+                    Some(Err(error)) => unreachable!("a listener's task catches its panic: {error}"),
                     None => unreachable!("both listeners were spawned"),
                 },
             }
@@ -254,6 +262,23 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_listener_that_stops_by_itself_or_panics_is_named() {
+        let ended = [
+            Listener::Public.serve(async {}).await,
+            Listener::Internal.serve(async { panic!("Big panic") }).await,
+        ];
+
+        let ended = ended.map(|error| error.to_string());
+        assert_eq!(
+            ended,
+            [
+                "the public listener stopped by itself",
+                "the internal listener panicked"
+            ]
+        );
+    }
 
     #[test]
     fn the_unbound_registry_declares_nothing() {

@@ -88,8 +88,7 @@ with a `roadmap.internal.health` line naming its outcome and `micros`. The image
 Every public answer carries `Vary: Origin`, and a listed origin's also `Access-Control-Allow-Origin` and
 `Access-Control-Allow-Credentials: true`. A preflight answers `204`. `/roadmap/mcp` keeps a CORS policy of its
 own, as the C++ backend's MCP does, so the layer dresses none of its answers and counts none of its preflights.
-Each address in
-`CF-Connecting-IP` may send 25 requests a second in bursts of 50; past it the answer is `429
+Each address in `CF-Connecting-IP` may send 25 requests a second in bursts of 50; past it the answer is `429
 {"code":"rate_limited","error":"rate limited"}` and a `roadmap.public.rate_limit` line. A request without the
 header is served uncounted and leaves a line with `addressed=false`: in production that means Caddy or
 Cloudflare does not write it, so no address is limited.

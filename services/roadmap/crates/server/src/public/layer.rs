@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use sync_http::head::{AddressSource, Peer};
 
 use crate::errors::Refusal;
-use crate::public::cors::{Cors, Grant};
+use crate::public::cors::{Cors, Exposure};
 use crate::public::rate_limit::RateLimit;
 
 // The service's own layer in front of every public route, the sync doors among them (roadmap-service.md §8.1).
@@ -34,10 +34,10 @@ impl PublicLayer {
 
     // A preflight is answered here unless its route has a policy of its own, and no preflight is counted.
     pub async fn guard(State(layer): State<Arc<Self>>, request: Request, next: Next) -> Response {
-        let grant = layer.cors.grant(request.uri().path(), request.headers());
+        let exposure = layer.cors.exposure(request.uri().path(), request.headers());
         let preflight = request.method() == Method::OPTIONS;
-        if preflight && grant != Grant::Own {
-            return Cors::preflight(grant);
+        if preflight && exposure != Exposure::Own {
+            return Cors::preflight(exposure);
         }
 
         let peer = request.extensions().get::<Peer>().copied();
@@ -51,7 +51,7 @@ impl PublicLayer {
                     RateLimit::PER_SECOND
                 );
                 let mut refused = Refusal::RateLimited.into_response();
-                grant.dress(refused.headers_mut());
+                exposure.dress(refused.headers_mut());
                 return refused;
             }
             Some(_) => {}
@@ -63,7 +63,7 @@ impl PublicLayer {
         }
 
         let mut response = next.run(request).await;
-        grant.dress(response.headers_mut());
+        exposure.dress(response.headers_mut());
         response
     }
 }

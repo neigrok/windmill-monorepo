@@ -165,16 +165,18 @@ reads one concern; the composition root hands each part only its piece of the co
   library's `PgMeta::create()` (an epoch the database draws, where it holds none), takes the store's
   `ServiceClaim` and binds both listeners, in that order, failing at the first step that fails. `serve` serves
   until it is told to stop, its claim is lost (`confirm()` every `CLAIM_CONFIRM`, 5 s) or a `Listener` ends or
-  panics, named; then it stops both listeners, the public one through `Connections`' stop, and gives the
-  claim up. Until the rails registry is bound, the stores read `UNBOUND_REGISTRY`, which declares no type.
+  panics (`Listener::serve` catches the panic and names the listener); then it stops both listeners, the
+  public one through `Connections`' stop, and gives the claim up. Until the rails registry is bound, the
+  stores read `UNBOUND_REGISTRY`, which declares no type.
 - **The wall clock** (`clock.rs`): `WallClock`, the host's time as the library's `Clock`.
 - **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them once
-  they are mounted. It answers a preflight (`cors.rs`: `Cors` and the `Grant` it dresses every answer with:
-  `Vary: Origin`, and for a listed origin `Access-Control-Allow-Origin` and `-Credentials`; `Grant::Own` for
-  `Cors::OWN_POLICY`, `/roadmap/mcp`, whose route dresses its own answers and preflights), then holds the
-  client's address to `RateLimit` (`rate_limit.rs`: 25 a second in bursts of 50 per `ClientAddress`, a `429`
-  dressed like any answer). No preflight is counted. The address is read by the library's `AddressSource` from `CF-Connecting-IP`, the
-  one rule the doors read it by; a request with none is not counted and its line says `addressed=false`.
+  they are mounted. It answers a preflight (`cors.rs`: `Cors` and the `Exposure` it dresses every answer
+  with: `Vary: Origin`, and for a listed origin `Access-Control-Allow-Origin` and `-Credentials`;
+  `Exposure::Own` for `Cors::OWN_POLICY`, `/roadmap/mcp`, whose route dresses its own answers and preflights),
+  then holds the client's address to `RateLimit` (`rate_limit.rs`: 25 a second in bursts of 50 per
+  `ClientAddress`, a `429` dressed like any answer). No preflight is counted. The address is read by the
+  library's `AddressSource` from `CF-Connecting-IP`, the one rule the doors read it by; a request with none is
+  not counted and its line says `addressed=false`.
 - **Credentials** (`credentials/`): §8.2's resolution. `credential.rs` holds what a token resolves to, a
   `Credential` (a library `Session`, or an `McpCredential`: an MCP key or OAuth token with its `Grant`s and an
   expiry where it has one), the `Audience` that asks (`App` for the doors and REST, `Mcp` for `/roadmap/mcp`)

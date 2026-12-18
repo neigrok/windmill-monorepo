@@ -394,6 +394,7 @@ mod tests {
 
         let served = served.map(|session| session.map(|session| session.id().as_str().to_string()));
         assert_eq!(served, [Some("s-john-web".to_string()), None]);
+        assert_eq!(cache.source.asked(), 3);
     }
 
     #[tokio::test]
@@ -463,7 +464,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_flood_of_unknown_tokens_pushes_out_the_oldest_unknown_and_no_credential() {
+    async fn a_credential_kept_before_a_flood_of_unknown_tokens_outlives_it() {
         let clock = Arc::new(MemoryClock::new(EpochMs::new(100_000).unwrap()));
         let platform =
             FakePlatform::new(&[("john-web", session("s-john-web", "John Doe", 200_000))]);
@@ -474,25 +475,28 @@ mod tests {
                 .unwrap()
         };
 
-        let flood = CredentialCache::<FakePlatform>::MAX_UNKNOWNS;
+        resolve("john-web").await;
+        let asked_after_john = cache.source.asked();
+
+        let flood = 2 * CredentialCache::<FakePlatform>::MAX_UNKNOWNS;
         for number in 0..flood {
             resolve(&format!("unknown-{number}")).await;
         }
-        let asked_by_the_flood = cache.source.asked();
+        let asked_after_the_flood = cache.source.asked();
 
         for _ in 0..100 {
             resolve("john-web").await;
         }
-        let asked_for_john = cache.source.asked() - asked_by_the_flood;
+        let asked_after_john_again = cache.source.asked();
 
-        resolve("one-more-unknown").await;
-        resolve("unknown-0").await;
         resolve(&format!("unknown-{}", flood - 1)).await;
-        let asked_past_the_bound = cache.source.asked() - asked_by_the_flood - asked_for_john;
+        resolve("unknown-0").await;
+        let asked_after_the_newest_and_the_oldest_unknown = cache.source.asked();
 
-        assert_eq!(asked_by_the_flood, 16_384);
-        assert_eq!(asked_for_john, 1);
-        assert_eq!(asked_past_the_bound, 2);
+        assert_eq!(asked_after_john, 1);
+        assert_eq!(asked_after_the_flood, 32_769);
+        assert_eq!(asked_after_john_again, 32_769);
+        assert_eq!(asked_after_the_newest_and_the_oldest_unknown, 32_770);
     }
 
     #[test]

@@ -171,13 +171,13 @@ pub enum PlatformError {
 }
 
 impl PlatformError {
-    // An answer whose body stopped before its end, by the deadline or by the connection.
-    pub fn broken_off(error: reqwest::Error) -> Self {
+    // Late wherever the deadline cut the exchange, before the answer or within its body; else as the step failed.
+    pub fn late_or(error: &reqwest::Error, failed: Self) -> Self {
         if error.is_timeout() {
             return Self::Late;
         }
 
-        Self::BrokenOff
+        failed
     }
 }
 
@@ -196,26 +196,21 @@ impl fmt::Display for PlatformError {
                 write!(formatter, "{door} answered {}", status.as_u16())
             }
             Self::Misshapen => write!(formatter, "{door} answered a body that is no resolution"),
-            Self::Foreign(kind) => write!(
-                formatter,
-                "{door} answered the app's audience an {}, which only /roadmap/mcp takes",
-                kind.name()
-            ),
+            Self::Foreign(kind) => {
+                let kind = match kind {
+                    McpKind::Key => "an MCP key",
+                    McpKind::OAuthToken => "an OAuth token",
+                };
+                write!(
+                    formatter,
+                    "{door} answered the app's audience {kind}, which only /roadmap/mcp takes"
+                )
+            }
         }
     }
 }
 
 impl Error for PlatformError {}
-
-impl From<reqwest::Error> for PlatformError {
-    fn from(error: reqwest::Error) -> Self {
-        if error.is_timeout() {
-            return Self::Late;
-        }
-
-        Self::Unreachable
-    }
-}
 
 impl From<PlatformError> for CredentialsFault {
     fn from(error: PlatformError) -> Self {

@@ -443,6 +443,10 @@ backend owns sessions, so the service resolves each token through it:
      restarts, until the service acknowledges it.
   3. It deletes the credential only after that acknowledgement.
 
+  Raising `users.oauth_generation`, which ends every OAuth token of an account at once, is such a deletion
+  for each of the account's grants: the transaction that raises it also records a revocation owed for each,
+  and the backend calls the revoke door by each grant's id (§8.5) until it is acknowledged, as in step 2.
+
   So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 Product rails). The door took a
   session's id, `{sid}`, until MCP credentials came through resolution; it takes any credential's id now, the
   platform keeping one id space across kinds.
@@ -515,8 +519,11 @@ the service's.
   | `unknown` | none | either audience: no such token, or one revoked or expired, or an MCP credential asked about for `app` |
 
   - `id` is the credential's, as `POST /internal/credentials/{id}/revoke` later names it, unique across
-    kinds. An OAuth token's id is its grant's, which outlives the token's rotation, so one revocation drops
-    every token of the grant.
+    kinds: a session's `sessions.id`, an MCP key's `mcp_keys.id`.
+  - An OAuth token's `id` is its grant's, `oauth_grants.id`, a `uuid` column `cpp-doors` adds to the table,
+    which is keyed today by `(user_id, client_id)` alone. A token's rotation keeps its grant's row, so the id
+    outlives the rotation and one revocation drops every token of the grant. The client's id is no grant's:
+    every account that connected that client shares it.
   - `account` is the account's id, in engine.md §9.1's form.
   - `expiresAt` is epoch ms. A session always carries it; a key or a token without it does not expire.
   - `grants` lists those of `roadmap:read`, `roadmap:write` and `roadmap:delete` the credential holds (§7.2).

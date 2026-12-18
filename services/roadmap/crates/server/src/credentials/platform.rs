@@ -56,7 +56,8 @@ impl PlatformCredentials {
             .bearer_auth(self.secret.expose())
             .json(&request)
             .send()
-            .await?;
+            .await
+            .map_err(|error| PlatformError::late_or(&error, PlatformError::Unreachable))?;
 
         let status = response.status();
         if matches!(
@@ -69,7 +70,10 @@ impl PlatformCredentials {
             return Err(PlatformError::Refused(status));
         }
 
-        let body = response.bytes().await.map_err(PlatformError::broken_off)?;
+        let body = response
+            .bytes()
+            .await
+            .map_err(|error| PlatformError::late_or(&error, PlatformError::BrokenOff))?;
         let resolution: ResolutionIn =
             serde_json::from_slice(&body).map_err(|_| PlatformError::Misshapen)?;
 
@@ -246,6 +250,16 @@ mod tests {
                                 "id": "s-unbounded",
                                 "account": "John Doe",
                             }),
+                            (Some("new-kind"), _) => json!({
+                                "kind": "apiKey",
+                                "id": "a-john",
+                                "account": "John Doe",
+                            }),
+                            (Some("ungranted-key"), _) => json!({
+                                "kind": "mcpKey",
+                                "id": "k-ungranted",
+                                "account": "John Doe",
+                            }),
                             (Some(_) | None, _) => json!({"kind": "unknown"}),
                         };
                         (StatusCode::OK, Json(answer))
@@ -283,6 +297,8 @@ mod tests {
             ("restarting", Audience::App),
             ("odd-account", Audience::App),
             ("unbounded-session", Audience::Mcp),
+            ("new-kind", Audience::Mcp),
+            ("ungranted-key", Audience::Mcp),
         ] {
             resolutions.push(credentials.resolve_token(&SessionToken::new(token), audience).await);
         }
@@ -322,6 +338,8 @@ mod tests {
                 Ok(Some(john_oauth)),
                 Err(PlatformError::Foreign(McpKind::Key)),
                 Err(PlatformError::Unavailable(StatusCode::SERVICE_UNAVAILABLE)),
+                Err(PlatformError::Misshapen),
+                Err(PlatformError::Misshapen),
                 Err(PlatformError::Misshapen),
                 Err(PlatformError::Misshapen),
                 Err(PlatformError::Refused(StatusCode::UNAUTHORIZED)),
@@ -369,7 +387,7 @@ mod tests {
                 "fault: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
                  answered a body that is no resolution)",
                 "fault: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
-                 answered the app's audience an oauthToken, which only /roadmap/mcp takes)",
+                 answered the app's audience an OAuth token, which only /roadmap/mcp takes)",
             ]
         );
     }

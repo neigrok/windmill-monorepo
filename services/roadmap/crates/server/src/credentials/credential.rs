@@ -60,15 +60,6 @@ pub enum McpKind {
     OAuthToken,
 }
 
-impl McpKind {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Key => "mcpKey",
-            Self::OAuthToken => "oauthToken",
-        }
-    }
-}
-
 // A personal MCP key or an OAuth token bound to `/roadmap/mcp`: grants of its own, and an expiry only where it has one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpCredential {

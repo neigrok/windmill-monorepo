@@ -25,23 +25,23 @@ impl Cors {
     }
 
     // Listed where the request names exactly one origin and it is one of the list, byte for byte.
-    pub fn grant(&self, path: &str, headers: &HeaderMap) -> Grant {
+    pub fn exposure(&self, path: &str, headers: &HeaderMap) -> Exposure {
         if path == Self::OWN_POLICY {
-            return Grant::Own;
+            return Exposure::Own;
         }
 
         let mut named = headers.get_all(ORIGIN).iter();
         let (Some(origin), None) = (named.next(), named.next()) else {
-            return Grant::Unlisted;
+            return Exposure::Unlisted;
         };
 
         match self.origins.values().iter().find(|listed| *listed == origin) {
-            Some(listed) => Grant::Listed(listed.clone()),
-            None => Grant::Unlisted,
+            Some(listed) => Exposure::Listed(listed.clone()),
+            None => Exposure::Unlisted,
         }
     }
 
-    pub fn preflight(grant: Grant) -> Response {
+    pub fn preflight(exposure: Exposure) -> Response {
         let mut response = (
             StatusCode::NO_CONTENT,
             [
@@ -51,36 +51,38 @@ impl Cors {
             ],
         )
             .into_response();
-        grant.dress(response.headers_mut());
+        exposure.dress(response.headers_mut());
         response
     }
 }
 
 // What an answer tells the page that asked for it, or that its route tells it by a policy of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Grant {
+pub enum Exposure {
     Listed(HeaderValue),
     Unlisted,
     Own,
 }
 
-impl Grant {
+impl Exposure {
     // An answer the layer dresses varies by origin, and a listed origin may read it with its cookies.
     pub fn dress(self, headers: &mut HeaderMap) {
-        match self {
-            Self::Listed(origin) => {
-                headers.append(VARY, HeaderValue::from_static("Origin"));
-                headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
-                headers.insert(
-                    ACCESS_CONTROL_ALLOW_CREDENTIALS,
-                    HeaderValue::from_static("true"),
-                );
-            }
-            Self::Unlisted => {
-                headers.append(VARY, HeaderValue::from_static("Origin"));
-            }
-            Self::Own => {}
-        }
+        let listed = match self {
+            Self::Listed(origin) => Some(origin),
+            Self::Unlisted => None,
+            Self::Own => return,
+        };
+
+        headers.append(VARY, HeaderValue::from_static("Origin"));
+
+        let Some(origin) = listed else {
+            return;
+        };
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        headers.insert(
+            ACCESS_CONTROL_ALLOW_CREDENTIALS,
+            HeaderValue::from_static("true"),
+        );
     }
 }
 
@@ -118,34 +120,34 @@ mod tests {
             ("/roadmap/mcp", &["https://windmill.works"]),
         ];
 
-        let grants = requests.map(|(path, origins)| {
+        let exposures = requests.map(|(path, origins)| {
             let mut headers = HeaderMap::new();
             for &origin in origins {
                 headers.append(ORIGIN, HeaderValue::from_static(origin));
             }
-            cors.grant(path, &headers)
+            cors.exposure(path, &headers)
         });
 
         assert_eq!(
-            grants,
+            exposures,
             [
-                Grant::Listed(HeaderValue::from_static("https://windmill.works")),
-                Grant::Listed(HeaderValue::from_static("http://localhost:5173")),
-                Grant::Unlisted,
-                Grant::Unlisted,
-                Grant::Unlisted,
-                Grant::Unlisted,
-                Grant::Own,
+                Exposure::Listed(HeaderValue::from_static("https://windmill.works")),
+                Exposure::Listed(HeaderValue::from_static("http://localhost:5173")),
+                Exposure::Unlisted,
+                Exposure::Unlisted,
+                Exposure::Unlisted,
+                Exposure::Unlisted,
+                Exposure::Own,
             ]
         );
     }
 
     #[test]
     fn a_preflight_answers_the_backends_policy() {
-        let listed = Cors::preflight(Grant::Listed(HeaderValue::from_static(
+        let listed = Cors::preflight(Exposure::Listed(HeaderValue::from_static(
             "https://windmill.works",
         )));
-        let unlisted = Cors::preflight(Grant::Unlisted);
+        let unlisted = Cors::preflight(Exposure::Unlisted);
 
         assert_eq!(listed.status(), StatusCode::NO_CONTENT);
         assert_eq!(
@@ -183,14 +185,25 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_keeps_its_own_vary_and_gains_origin() {
-        let mut headers = HeaderMap::new();
-        headers.insert(VARY, HeaderValue::from_static("Accept-Encoding"));
+    fn an_answer_keeps_its_own_vary_and_gains_origin_whether_listed_or_not() {
+        let mut listed = HeaderMap::new();
+        listed.insert(VARY, HeaderValue::from_static("Accept-Encoding"));
+        let mut unlisted = listed.clone();
 
-        Grant::Unlisted.dress(&mut headers);
+        Exposure::Listed(HeaderValue::from_static("https://windmill.works")).dress(&mut listed);
+        Exposure::Unlisted.dress(&mut unlisted);
 
         assert_eq!(
-            lines(&headers),
+            lines(&listed),
+            [
+                ("vary", "Accept-Encoding"),
+                ("vary", "Origin"),
+                ("access-control-allow-origin", "https://windmill.works"),
+                ("access-control-allow-credentials", "true"),
+            ]
+        );
+        assert_eq!(
+            lines(&unlisted),
             [("vary", "Accept-Encoding"), ("vary", "Origin")]
         );
     }

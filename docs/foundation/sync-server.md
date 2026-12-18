@@ -638,8 +638,8 @@ pub trait Store: Send + Sync + 'static {
   stamp of the server's own actor builds, so no replica's stamp raises the floor. At startup the engine reads the `ClockFloor`, `max(clock_ms)` over
   `sync.scopes`, and seeds its `Hlc` at `(max + 1, 0)`, so a restart never stamps at or below a
   stored stamp, whatever the wall clock says.
-- `Entropy` gives random bytes for an epoch and for any id the server mints at random, such as the
-  gesture of a call without a request (§9.1). The engine holds it beside its clock.
+- `Entropy` gives random bytes for any id the server mints at random, such as the gesture of a call
+  without a request (§9.1); the database draws every epoch (§9.2). The engine holds it beside its clock.
 - `Publisher` takes the `Frame`s one admission, or one act of an erasure, committed (§8.3): a `Change` of a
   scope with the rows it inlines, the `Birth` of a tree created without a row of its own, and the `Death` of
   a scope, each with the scope's head. The in-process live hub implements it. It is the boundary engine.md
