@@ -6,8 +6,12 @@ use std::net::SocketAddr;
 use axum::http::StatusCode;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
+use binding::errors::BindError;
+use sync_core::errors::StampError;
 use sync_postgres::errors::{MigrateError, ServeError};
-use sync_server::errors::{AdapterReport, CredentialsFault, EngineRefusal, StoreFault};
+use sync_server::errors::{
+    AdapterReport, BindingError, CredentialsFault, EngineRefusal, StoreFault,
+};
 
 use crate::credentials::credential::McpKind;
 use crate::credentials::platform::PlatformCredentials;
@@ -66,10 +70,14 @@ impl Error for ConfigError {}
 // Why the service never served: each step of its start that failed, with what failed it.
 #[derive(Debug)]
 pub enum StartError {
+    Binding(BindError),
     EngineThreads(io::Error),
     EngineRefused(EngineRefusal),
+    Engine(BindingError),
     Migrate(MigrateError),
     Create(StoreFault),
+    Read(StoreFault),
+    ClockFloor(StampError),
     Claim(ServeError),
     Platform(reqwest::Error),
     Bind {
@@ -82,8 +90,22 @@ pub enum StartError {
 impl fmt::Display for StartError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Binding(error) => write!(formatter, "roadmap's rails did not bind: {error}"),
             Self::EngineThreads(error) => {
                 write!(formatter, "the engine's threads did not start: {error}")
+            }
+            Self::Engine(error) => write!(formatter, "the engine was not composed: {error}"),
+            Self::Read(fault) => {
+                write!(
+                    formatter,
+                    "the store's epoch and clock floor were not read: {fault}"
+                )
+            }
+            Self::ClockFloor(error) => {
+                write!(
+                    formatter,
+                    "the engine's clock does not start above the store's: {error}"
+                )
             }
             Self::EngineRefused(refusal) => {
                 write!(

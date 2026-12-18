@@ -5,14 +5,23 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::HeaderName;
+use binding::binding::RoadmapBinding;
 use futures_util::FutureExt;
-use sync_core::declarations::registry::Registry;
-use sync_core::json::Json;
+use sync_core::limits::ByteCount;
+use sync_http::actions::EngineActions;
 use sync_http::connections::Connections;
+use sync_http::doors::Doors;
 use sync_http::head::AddressSource;
+use sync_http::live::handshake::Origins;
+use sync_http::routes::router;
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
+use sync_server::admission::gates::{Gates, RandomKeyHash};
+use sync_server::engine::{Engine, EngineClock};
+use sync_server::live::hub::LiveHub;
+use sync_server::ports::store::{ReadTransaction, Store};
+use sync_server::runtimes::TokioRuntime;
 use sync_server::threads::EngineThreads;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -20,10 +29,11 @@ use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
-use crate::clock::WallClock;
+use crate::clock::{OsEntropy, WallClock};
 use crate::config::Config;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
+use crate::credentials::session_replicas::PlatformSessionReplicas;
 use crate::errors::{RunError, ServiceError, StartError};
 use crate::internal;
 use crate::public::cors::Cors;
@@ -59,18 +69,20 @@ impl Listener {
 // The composition root: what the service holds from its start until it stops.
 pub struct Service {
     engine: Arc<EngineThreads>,
-    engine_store: PgStore,
     door_store: PgStore,
     claim: ServiceClaim,
-    credentials: CredentialCache<PlatformCredentials>,
+    sync: Router,
     public: TcpListener,
     internal: TcpListener,
     layer: PublicLayer,
 }
 
 impl Service {
-    // Until the rails registry is bound (roadmap-service.md §6.1): it declares no type, so the claim records no rule.
-    pub const UNBOUND_REGISTRY: &str = r#"{"registry":"roadmap","version":1,"minVersion":1,"products":{},"types":[],"commands":[]}"#;
+    // Where the sync doors are mounted: `/roadmap/v1/sync/hello`, `push`, `pull` and `live` (roadmap-service.md §8.1).
+    pub const SYNC_BASE: &str = "/roadmap";
+
+    // What the doors' exchanges may hold in memory at once, their bodies and answers not yet sent.
+    pub const DOORS_HELD: ByteCount = ByteCount::new(268_435_456);
 
     // Where the edge writes the client's address over whatever the client sent (roadmap-service.md §8.1).
     pub const CLIENT_ADDRESS: &str = "cf-connecting-ip";
@@ -114,29 +126,22 @@ impl Service {
 
     pub async fn start(config: &Config) -> Result<Self, StartError> {
         let database = config.database();
-        let registry = match Json::parse(Self::UNBOUND_REGISTRY.as_bytes())
-            .map(|json| Registry::load(&json))
-        {
-            Ok(Ok(registry)) => Arc::new(registry),
-            Ok(Err(error)) => unreachable!("the unbound registry loads: {error}"),
-            Err(error) => unreachable!("the unbound registry is JSON: {error}"),
-        };
+        let binding = RoadmapBinding::new().map_err(StartError::Binding)?.into_binding();
+        let registry = Arc::clone(binding.registry());
 
         let platform = PlatformCredentials::new(config.platform()).map_err(StartError::Platform)?;
-        let credentials = CredentialCache::new(platform, Arc::new(WallClock));
+        let credentials = Arc::new(CredentialCache::new(platform, Arc::new(WallClock)));
+        let session_replicas =
+            PlatformSessionReplicas::new(config.platform()).map_err(StartError::Platform)?;
 
         let workers = database.engine_connections().workers();
         let engine = Arc::new(EngineThreads::new(workers).map_err(StartError::EngineThreads)?);
 
-        let engine_connect = database.connect().clone();
-        let engine_pool = database.engine_pool();
-        let engine_registry = Arc::clone(&registry);
-        let engine_store = engine
-            .run(async move { PgStore::new(engine_connect, engine_pool, engine_registry) })
-            .await
-            .map_err(StartError::EngineRefused)?;
-
-        let door_store = PgStore::new(database.connect().clone(), database.door_pool(), registry);
+        let door_store = PgStore::new(
+            database.connect().clone(),
+            database.door_pool(),
+            Arc::clone(&registry),
+        );
 
         migrate(door_store.pool()).await?;
 
@@ -146,6 +151,49 @@ impl Service {
         }
 
         let claim = ServiceClaim::new(&door_store).await?;
+
+        let mut read = door_store.read().await.map_err(StartError::Read)?;
+        let epoch = read.find_epoch().await.map_err(StartError::Read)?;
+        let floor = read.find_clock_floor().await.map_err(StartError::Read)?;
+        drop(read);
+        let clock = floor.clock().map_err(StartError::ClockFloor)?;
+
+        let hub = Arc::new(LiveHub::new(Arc::new(WallClock)));
+        let engine_connect = database.connect().clone();
+        let engine_pool = database.engine_pool();
+        let engine_hub = Arc::clone(&hub);
+        let composed = engine
+            .run(async move {
+                let store = PgStore::new(engine_connect, engine_pool, registry);
+                Engine::new(
+                    store,
+                    binding,
+                    EngineClock::new(clock, Arc::new(WallClock)),
+                    Gates::new(Arc::new(RandomKeyHash::new())),
+                    Arc::new(OsEntropy),
+                    engine_hub,
+                    TokioRuntime::new(),
+                )
+            })
+            .await
+            .map_err(StartError::EngineRefused)?;
+        let composed = Arc::new(composed.map_err(StartError::Engine)?);
+
+        let reads = door_store.with_registry(Arc::clone(door_store.registry()));
+        let actions = EngineActions::new(reads, composed, credentials, session_replicas, hub);
+        let actions = actions.map_err(StartError::Engine)?;
+
+        let addresses = AddressSource::Edge(HeaderName::from_static(Self::CLIENT_ADDRESS));
+        let origins = Origins::new(config.origins().values());
+        let doors = Doors::new(
+            actions,
+            Arc::clone(&engine),
+            Self::DOORS_HELD,
+            addresses.clone(),
+            origins,
+            epoch,
+        );
+        let sync = Router::new().nest(Self::SYNC_BASE, router(doors));
 
         let public =
             TcpListener::bind(config.public_address()).await.map_err(|error| StartError::Bind {
@@ -161,16 +209,14 @@ impl Service {
             }
         })?;
 
-        let addresses = AddressSource::Edge(HeaderName::from_static(Self::CLIENT_ADDRESS));
         let cors = Cors::new(config.origins().clone());
         let layer = PublicLayer::new(cors, RateLimit::new(), addresses);
 
         Ok(Self {
             engine,
-            engine_store,
             door_store,
             claim,
-            credentials,
+            sync,
             public,
             internal,
             layer,
@@ -189,10 +235,9 @@ impl Service {
     pub async fn serve(self, stop: CancellationToken) -> Result<(), RunError> {
         let Self {
             engine,
-            engine_store,
             door_store,
             mut claim,
-            credentials,
+            sync,
             public,
             internal,
             layer,
@@ -201,7 +246,7 @@ impl Service {
         let listeners_stop = CancellationToken::new();
         let mut listeners = JoinSet::new();
 
-        let public_routes = layer.wrap(Router::new());
+        let public_routes = layer.wrap(sync);
         let public_stop = listeners_stop.clone();
         let public_serving = Connections::new(engine).serve(public, public_routes, public_stop);
         listeners.spawn(Listener::Public.serve(public_serving));
@@ -242,8 +287,6 @@ impl Service {
 
         listeners_stop.cancel();
         while listeners.join_next().await.is_some() {}
-        drop(engine_store);
-        drop(credentials);
 
         if let Err(fault) = claim.release().await {
             tracing::warn!(%fault, "the store's claim was not given up: it ends with its session");
@@ -273,15 +316,5 @@ mod tests {
                 "the internal listener panicked"
             ]
         );
-    }
-
-    #[test]
-    fn the_unbound_registry_declares_nothing() {
-        let json = Json::parse(Service::UNBOUND_REGISTRY.as_bytes()).unwrap();
-
-        let registry = Registry::load(&json).unwrap();
-
-        assert_eq!(registry.types().len(), 0);
-        assert_eq!(registry.commands().len(), 0);
     }
 }

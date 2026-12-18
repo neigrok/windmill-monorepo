@@ -31,12 +31,14 @@ async fn every_public_answer_tells_a_listed_origin_alone_what_it_may_read() {
         let listed = client
             .get(served.public_url("/roadmap/v1/sync/hello"))
             .header("origin", "https://windmill.works")
+            .header("sync-schema", "17")
             .send()
             .await
             .unwrap();
         let unlisted = client
             .get(served.public_url("/roadmap/v1/sync/hello"))
             .header("origin", "https://john-doe.example")
+            .header("sync-schema", "17")
             .send()
             .await
             .unwrap();
@@ -60,7 +62,7 @@ async fn every_public_answer_tells_a_listed_origin_alone_what_it_may_read() {
                 ("access-control-allow-credentials", "true"),
             ])
         );
-        assert_eq!(listed.status().as_u16(), 404);
+        assert_eq!(listed.status().as_u16(), 200);
         assert_eq!(
             cors_lines(listed.headers()),
             lines(&[
@@ -69,7 +71,7 @@ async fn every_public_answer_tells_a_listed_origin_alone_what_it_may_read() {
                 ("access-control-allow-credentials", "true"),
             ])
         );
-        assert_eq!(unlisted.status().as_u16(), 404);
+        assert_eq!(unlisted.status().as_u16(), 200);
         assert_eq!(cors_lines(unlisted.headers()), lines(&[("vary", "Origin")]));
     })
     .await;

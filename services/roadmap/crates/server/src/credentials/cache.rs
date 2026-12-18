@@ -227,21 +227,14 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use axum::Json;
-    use axum::routing::post;
-    use serde_json::{Value, json};
     use sync_core::id::AccountId;
     use sync_memory::clock::MemoryClock;
-    use sync_server::envelope::SentCredentials;
     use sync_server::errors::AdapterReport;
     use sync_server::ports::principal::SessionId;
-    use tokio::net::TcpListener;
     use tokio::sync::Notify;
 
     use super::*;
-    use crate::config::{PlatformConfig, Variables};
     use crate::credentials::credential::{Grant, McpCredential, McpKind};
-    use crate::credentials::platform::PlatformCredentials;
 
     // An MCP credential only to `/roadmap/mcp`; `outage` cannot be asked about, `slow` waits until it is let go.
     struct FakePlatform {
@@ -513,67 +506,5 @@ mod tests {
         let kept = ["first", "second", "third"]
             .map(|token| answers.find(&key(token), at(130_000)).is_some());
         assert_eq!(kept, [true, false, true]);
-    }
-
-    #[tokio::test]
-    async fn every_credentials_vector_resolves_through_the_cache_over_the_platforms_door() {
-        let corpus = include_str!(
-            "../../../../../../packages/api-contract/sync/corpus/envelope/credentials.json"
-        );
-        let vectors: Vec<Value> = serde_json::from_str(corpus).unwrap();
-
-        let mut resolved = Vec::new();
-        let mut expected = Vec::new();
-        for vector in &vectors {
-            let sessions: BTreeMap<String, String> =
-                serde_json::from_value(vector["input"]["sessions"].clone()).unwrap();
-            let door = axum::Router::new().route(
-                PlatformCredentials::PATH,
-                post(async move |Json(body): Json<Value>| {
-                    let token = body["token"].as_str().unwrap_or_default();
-                    match sessions.get(token) {
-                        Some(account) => Json(json!({
-                            "kind": "session",
-                            "id": format!("s-{token}"),
-                            "account": account,
-                            "expiresAt": 4_102_444_800_000_u64,
-                        })),
-                        None => Json(json!({"kind": "unknown"})),
-                    }
-                }),
-            );
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let address = listener.local_addr().unwrap();
-            tokio::spawn(async move { axum::serve(listener, door).await });
-
-            let variables = BTreeMap::from([
-                (
-                    "ROADMAP_PLATFORM_URL".into(),
-                    format!("http://{address}").into(),
-                ),
-                ("ROADMAP_PLATFORM_SECRET".into(), "Big secret".into()),
-            ]);
-            let config = PlatformConfig::new(&Variables::new(variables)).unwrap();
-            let platform = PlatformCredentials::new(&config).unwrap();
-            let clock = Arc::new(MemoryClock::new(EpochMs::new(1_000_000).unwrap()));
-            let cache = CredentialCache::new(platform, clock);
-
-            let headers: Vec<(String, String)> =
-                serde_json::from_value(vector["input"]["headers"].clone()).unwrap();
-            let lines: Vec<(&str, &[u8])> =
-                headers.iter().map(|(name, value)| (name.as_str(), value.as_bytes())).collect();
-            let principal = SentCredentials::new(&lines).resolve(&cache).await.unwrap();
-
-            let name = vector["name"].as_str().unwrap();
-            let principal = match principal {
-                Some(principal) => json!({"account": principal.account().map(AccountId::as_str)}),
-                None => json!({"account": null, "credential": "unresolved"}),
-            };
-            resolved.push((name, principal));
-            expected.push((name, vector["expect"]["principal"].clone()));
-        }
-
-        assert_eq!(resolved.len(), 36);
-        assert_eq!(resolved, expected);
     }
 }

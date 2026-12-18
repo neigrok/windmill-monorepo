@@ -147,6 +147,30 @@ cases of `sync/corpus/derive/slug.json` through `Roadmap::derived_step_id`, ever
 `roadmap-link-urls.json` through `Links::shown_url`, and holds `BornLegend::genesis` to the
 `DEFAULT_KINDS` of `genesis.js`.
 
+### `binding`
+
+Roadmap on the library's rails (roadmap-service.md §6.2), depending on `domain`, `sync_core` and `sync_server`
+alone.
+
+- **Codec** (`codec.rs`): `RecordCodec`, the one place that knows both shapes. It decodes the engine's rows into
+  domain records, naming the row and field of a value it cannot read (`CodecError`), and encodes the domain's
+  `Changes` into `ServerDelta`s. `RoadmapType` lists the registry's types, each with the fields the codec names,
+  checked when it binds.
+- **Rules** (`rules.rs`): `RoadmapRules`. `declare` names the scopes of reach, of a step's branch and of the
+  openers of a dying roadmap; `check` reads the scopes it declared, decodes the stored and joined rows into a
+  domain `Held` (`held.rs`) and hands them to the domain's `Consequences`, whose refusals answer by their wire
+  code (`WireRefusals`).
+- **Discovery** (`discovery.rs`): the owner's trees, branches and openers, read through the `OwnerReads` port.
+  `StoredOwnerReads` reads them from the write transaction until the `roadmap` schema keeps them.
+- **Commands** (`commands/`): one file per command, `create_subtree.rs`, `recolour_kind.rs`,
+  `undo_create_roadmap.rs`, `undo_create_subtree.rs` and `redo_create_subtree.rs`, and `dispatch.rs`, which
+  binds each registry name to its command exhaustively.
+- **Binding** (`binding.rs`): `RoadmapBinding::new()` loads the registry and composes the library's `Binding`,
+  keeping the latest revision of each record.
+
+`tests/rails` claims the rails corpus `admit.json` through `sync_conformance` on the memory store, and on
+PostgreSQL beside `ROADMAP_TEST_DATABASE_URL`.
+
 ### `server`
 
 The binary `windmill-roadmap` (`main.rs` only starts it) and the library it starts (§4, §8, §12). Each module
@@ -166,11 +190,14 @@ reads one concern; the composition root hands each part only its piece of the co
   `ServiceClaim` and binds both listeners, in that order, failing at the first step that fails. `serve` serves
   until it is told to stop, its claim is lost (`confirm()` every `CLAIM_CONFIRM`, 5 s) or a `Listener` ends or
   panics (`Listener::serve` catches the panic and names the listener); then it stops both listeners, the
-  public one through `Connections`' stop, and gives the claim up. Until the rails registry is bound, the
-  stores read `UNBOUND_REGISTRY`, which declares no type.
-- **The wall clock** (`clock.rs`): `WallClock`, the host's time as the library's `Clock`.
-- **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them once
-  they are mounted. It answers a preflight (`cors.rs`: `Cors` and the `Exposure` it dresses every answer
+  public one through `Connections`' stop, and gives the claim up. Both stores and the engine hold one load of
+  `RoadmapBinding`'s registry. After the claim, `start` reads the store's epoch and clock floor, composes the
+  engine on its threads (`RandomKeyHash` gates, `OsEntropy`, `TokioRuntime`, the `LiveHub` it publishes to)
+  and mounts the library's doors at `SYNC_BASE`, `/roadmap/v1/sync/hello`, `push`, `pull` and `live`, over
+  `EngineActions` with the `CredentialCache` and `PlatformSessionReplicas`, holding at most `DOORS_HELD`.
+- **The host** (`clock.rs`): `WallClock`, the host's time as the library's `Clock`, and `OsEntropy`, its
+  random source as the library's `Entropy`.
+- **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them. It answers a preflight (`cors.rs`: `Cors` and the `Exposure` it dresses every answer
   with: `Vary: Origin`, and for a listed origin `Access-Control-Allow-Origin` and `-Credentials`;
   `Exposure::Own` for `Cors::OWN_POLICY`, `/roadmap/mcp`, whose route dresses its own answers and preflights),
   then holds the client's address to `RateLimit` (`rate_limit.rs`: 25 a second in bursts of 50 per
@@ -190,6 +217,8 @@ reads one concern; the composition root hands each part only its piece of the co
   the oldest going first, so a flood of unknown tokens pushes out no credential; `revoke` drops every answer
   naming a `CredentialId` and keeps none asked across it. `Service::start` composes it; the doors take it with
   the binding, `/roadmap/mcp` with `mcp`, and the revoke door with the internal doors.
+  `PlatformSessionReplicas` (`session_replicas.rs`) reports the replica a session pushed as to
+  `PUT /internal/sessions/{sid}/replicas/roadmap` within its `DEADLINE`; a failure is a fault the push reports.
 - **The internal listener** (`internal/routes/`): `GET /health`, `{"status":"ready"}` while the database answers
   within `Health::WAIT`, else `503 {"status":"unavailable"}`, each with a `roadmap.internal.health` line.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
@@ -199,15 +228,15 @@ reads one concern; the composition root hands each part only its piece of the co
   the port's `CredentialsFault` once) and `Refusal`, what the layer answers itself.
 
 Unit tests pin each decision in its module; the credentials vectors of
-`packages/api-contract/sync/corpus/envelope/credentials.json` are claimed through the library's credential
-reading over `CredentialCache` and `PlatformCredentials` against a fake C++ door. The functional tests in
+`packages/api-contract/sync/corpus/envelope/credentials.json` are claimed over HTTP on the mounted hello,
+against a fake C++ resolve door (`tests/api/public/sync.rs`), beside a roadmap and its step pushed and pulled
+back through the doors. The functional tests in
 `tests/api`, laid out as the routes are, start the service as its binary does on a scratch database beside
 `ROADMAP_TEST_DATABASE_URL`'s (`roadmap_pg_test_*`, dropped even when a test fails), and are ignored without it.
 
 ## What is to come
 
-In the order of the design: the crates `binding` (which mounts the sync doors under `/roadmap` and hands them
-the credentials), `storage`, `actions` and `mcp`, the `roadmap` schema's migrations, the internal doors, the
+In the order of the design: the crates `storage`, `actions` and `mcp`, the `roadmap` schema's migrations, the internal doors, the
 REST routes and pages, and the copy from the C++ database (`tools/copy`).
 
 ## Dependency rule

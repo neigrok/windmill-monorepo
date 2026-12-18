@@ -47,15 +47,20 @@ pub struct Served {
 }
 
 impl Served {
-    // The deployment the tests serve: ports of its own, over the database given.
+    // The deployment the tests serve: ports of its own, over the database given, with a platform nobody serves.
     pub fn config(database_url: &str) -> Config {
+        Self::config_with_platform(database_url, "http://127.0.0.1:9")
+    }
+
+    // The deployment the tests serve, its credentials resolved by the platform at `platform_url`.
+    pub fn config_with_platform(database_url: &str, platform_url: &str) -> Config {
         let variables = [
             ("ROADMAP_DATABASE_URL", database_url),
             ("ROADMAP_PUBLIC_ADDRESS", "127.0.0.1:0"),
             ("ROADMAP_INTERNAL_ADDRESS", "127.0.0.1:0"),
             ("WINDMILL_APP_URL", "https://windmill.works"),
             ("WINDMILL_ALLOWED_ORIGINS", "http://localhost:5173"),
-            ("ROADMAP_PLATFORM_URL", "http://127.0.0.1:9"),
+            ("ROADMAP_PLATFORM_URL", platform_url),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
         ];
         let variables = variables.map(|(name, value)| (name.into(), value.into()));
@@ -64,9 +69,11 @@ impl Served {
     }
 
     pub async fn new(database_url: &str) -> Self {
-        let config = Self::config(database_url);
+        Self::serve(&Self::config(database_url)).await
+    }
 
-        let service = Service::start(&config).await.unwrap();
+    pub async fn serve(config: &Config) -> Self {
+        let service = Service::start(config).await.unwrap();
         let public = service.public_address().unwrap();
         let internal = service.internal_address().unwrap();
         let stop = CancellationToken::new();

@@ -1,0 +1,219 @@
+use std::collections::BTreeSet;
+use std::future::Future;
+use std::sync::Arc;
+
+use domain::branches::Branches;
+use domain::ids::TreeId;
+use domain::records::{Parent, Tree};
+use domain::roadmap::Roadmap;
+use domain::rules::roadmap_death::RoadmapDeath;
+use sync_core::id::{AccountId, ScopeKey};
+use sync_core::row::Row;
+use sync_server::access::Reader;
+use sync_server::errors::{RuleError, StoreFault};
+use sync_server::ports::store::{RowRepository, WriteTransaction};
+
+use crate::codec::{RecordCodec, RoadmapType};
+
+// What discovery reads of the caller's own scopes past those an intent names: his account's tree records, his
+// overlays' pointers and his trees' steps. Each is the caller's own, written only under his gate, which the
+// admission holds, so what it reads stands until the admission commits.
+pub trait OwnerReads<T>: Send + Sync {
+    fn find_alive_rows(
+        &self,
+        storage: &mut T,
+        owner: &AccountId,
+        scope: &ScopeKey,
+    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+}
+
+// The owner's scopes read through the store itself, one statement a scope: what serves until roadmap's own tables
+// index pointers by the tree they open.
+pub struct StoredOwnerReads;
+
+impl<T: WriteTransaction> OwnerReads<T> for StoredOwnerReads {
+    async fn find_alive_rows(
+        &self,
+        storage: &mut T,
+        owner: &AccountId,
+        scope: &ScopeKey,
+    ) -> Result<Vec<Row>, StoreFault> {
+        let found = storage.rows().find_alive(scope).await?;
+        let stored = found.read_by(Reader::new(Some(owner)));
+
+        let mut rows = Vec::new();
+        for row in &stored {
+            if let Some(row) = row.row()? {
+                rows.push(row);
+            }
+        }
+        Ok(rows)
+    }
+}
+
+// The scopes an intent's consequences reach, as the corpus README's discovery names them.
+pub struct Discovery<O> {
+    codec: Arc<RecordCodec>,
+    reads: O,
+}
+
+impl<O> Discovery<O> {
+    pub fn new(codec: Arc<RecordCodec>, reads: O) -> Self {
+        Self { codec, reads }
+    }
+
+    // The account's alive tree records as stored, whatever the intent is about to write.
+    pub async fn find_trees<T>(
+        &self,
+        storage: &mut T,
+        owner: &AccountId,
+    ) -> Result<Vec<Tree>, RuleError>
+    where
+        O: OwnerReads<T>,
+    {
+        let account = self.codec.account_scope(owner);
+        let rows = self.reads.find_alive_rows(storage, owner, &account).await?;
+
+        let mut trees = Vec::new();
+        for row in &rows {
+            let address = self.codec.address(&account, RoadmapType::Tree, row.id());
+            match self.codec.roadmap_type(row.record().type_decl()) {
+                RoadmapType::Tree => {
+                    trees.push(self.codec.tree(&address, row.record().lattices())?)
+                }
+                RoadmapType::Folder
+                | RoadmapType::Meta
+                | RoadmapType::Node
+                | RoadmapType::Edge
+                | RoadmapType::Kind
+                | RoadmapType::Progress
+                | RoadmapType::Pointer
+                | RoadmapType::Subtask
+                | RoadmapType::StepLink
+                | RoadmapType::StepNote
+                | RoadmapType::CoachThread
+                | RoadmapType::CoachMessage
+                | RoadmapType::CoachProposal
+                | RoadmapType::CoachWriteFate => {}
+            }
+        }
+        Ok(trees)
+    }
+
+    // Every alive scope of the subtrees a step owns, and of those under them.
+    pub fn branch(&self, branches: &Branches, place: &Parent) -> BTreeSet<ScopeKey> {
+        let owned = branches.owned_by(place);
+        let under = owned.iter().flat_map(|&tree| branches.under(tree));
+        let alive = owned
+            .iter()
+            .copied()
+            .chain(under)
+            .filter(|&tree| branches.tree(tree).is_some_and(domain::records::Life::present));
+        alive.map(|tree| self.codec.tree_scope(tree)).collect()
+    }
+
+    // Every alive scope of the subtrees under a roadmap.
+    pub fn under(&self, branches: &Branches, tree: TreeId) -> BTreeSet<ScopeKey> {
+        let under = branches
+            .under(tree)
+            .into_iter()
+            .filter(|&tree| branches.tree(tree).is_some_and(domain::records::Life::present));
+        under.map(|tree| self.codec.tree_scope(tree)).collect()
+    }
+
+    // For the roadmaps an intent kills and the subtrees under them: the overlays and trees of the owner's steps
+    // whose pointers open one of them, and the branches of those steps.
+    pub async fn find_openers<T>(
+        &self,
+        storage: &mut T,
+        owner: &AccountId,
+        trees: &[Tree],
+        dying: &[TreeId],
+        uprooted: Option<&Parent>,
+    ) -> Result<Vec<Parent>, RuleError>
+    where
+        O: OwnerReads<T>,
+    {
+        let branches = Branches::new(trees.iter().collect());
+        let alive_dying: Vec<TreeId> = dying
+            .iter()
+            .copied()
+            .filter(|&tree| branches.tree(tree).is_some_and(domain::records::Life::present))
+            .collect();
+        if alive_dying.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let empty = RoadmapDeath::new(&branches, Vec::new());
+        let ended = empty.ended(&alive_dying);
+
+        let mut roadmaps = Vec::new();
+        for tree in branches.trees() {
+            if !domain::records::Life::present(tree) || ended.contains(&tree.id()) {
+                continue;
+            }
+            let overlay = self.codec.overlay_scope(owner, tree.id());
+            let rows = self.reads.find_alive_rows(storage, owner, &overlay).await?;
+            let mut pointers = Vec::new();
+            for row in &rows {
+                if self.codec.roadmap_type(row.record().type_decl()) != RoadmapType::Pointer {
+                    continue;
+                }
+                let address = self.codec.address(&overlay, RoadmapType::Pointer, row.id());
+                let pointer = self.codec.pointer(&address, row.record().lattices())?;
+                let opens_ended =
+                    pointer.as_ref().is_some_and(|pointer| ended.contains(&pointer.opens()));
+                if let Some(pointer) = pointer.filter(|_| opens_ended) {
+                    pointers.push(pointer);
+                }
+            }
+            if pointers.is_empty() {
+                continue;
+            }
+
+            let scope = self.codec.tree_scope(tree.id());
+            let rows = self.reads.find_alive_rows(storage, owner, &scope).await?;
+            let mut steps = Vec::new();
+            for row in &rows {
+                if self.codec.roadmap_type(row.record().type_decl()) != RoadmapType::Node {
+                    continue;
+                }
+                let address = self.codec.address(&scope, RoadmapType::Node, row.id());
+                steps.push(self.codec.step(&address, row.record().lattices())?);
+            }
+            let roadmap = Roadmap::new(
+                tree.id(),
+                None,
+                steps,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                pointers,
+            );
+            let Ok(roadmap) = roadmap else {
+                unreachable!("a scope holds each record once");
+            };
+            roadmaps.push(roadmap);
+        }
+
+        let death = RoadmapDeath::new(&branches, roadmaps.iter().collect());
+        Ok(death.openers(&ended, uprooted))
+    }
+
+    // The scopes `find_openers` names: each opener's overlay and tree, and its step's branch.
+    pub fn opener_scopes(
+        &self,
+        owner: &AccountId,
+        trees: &[Tree],
+        openers: &[Parent],
+    ) -> BTreeSet<ScopeKey> {
+        let branches = Branches::new(trees.iter().collect());
+        let mut scopes = BTreeSet::new();
+        for opener in openers {
+            scopes.insert(self.codec.overlay_scope(owner, opener.tree()));
+            scopes.insert(self.codec.tree_scope(opener.tree()));
+            scopes.extend(self.branch(&branches, opener));
+        }
+        scopes
+    }
+}
