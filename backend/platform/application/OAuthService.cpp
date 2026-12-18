@@ -103,8 +103,7 @@ std::optional<ToolCaller> OAuthService::resolveAccessToken(const std::string& ac
   if (accessToken.empty()) return std::nullopt;
   const UnixMs now = clock_.nowMs();
   const std::optional<StoredToken> token = repo_.findAccessToken(tokens_.digestOf(accessToken));
-  if (!token || token->expiresAt <= now) return std::nullopt;
-  if (!audienceMatches(token->resource, serverResource)) return std::nullopt;
+  if (!token || !accessServes(token->expiresAt, token->resource, serverResource, now)) return std::nullopt;
   repo_.touchGrantUsed(token->user, token->clientId, now, OAuthPolicy::grantTouchThrottleMs);
   // A missing client row costs the name and nothing else.
   const std::optional<OAuthClient> client = repo_.findClient(token->clientId);

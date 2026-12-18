@@ -151,4 +151,9 @@ bool audienceMatches(const std::string& tokenResource, const std::string& server
   return token == server || token == originOf(server) || originOf(token) == server;
 }
 
+bool accessServes(UnixMs expiresAt, const std::string& tokenResource, const std::string& serverResource, UnixMs now) {
+  if (expiresAt <= now) return false;
+  return audienceMatches(tokenResource, serverResource);
+}
+
 }

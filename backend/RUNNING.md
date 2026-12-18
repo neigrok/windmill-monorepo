@@ -106,6 +106,37 @@ routes of roadmap's own sync are retired (`products/roadmap/routes.cpp`): `/v1/s
 `GET`/`PATCH`/`DELETE /v1/trees/{id}`, its `/guides` and `/diagnostics` and `PUT …/subtree` answer 410
 `client-update-required` before authentication.
 
+### The internal listener
+
+`ROADMAP_PLATFORM_SECRET` opens a second listener, where the roadmap service calls the platform
+([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.5): at `WINDMILL_INTERNAL_ADDRESS`, an IP and a port
+(an IPv6 one in brackets), `0.0.0.0:8081` when unset. It is the address the service's `ROADMAP_PLATFORM_URL` names, and
+the service presents the same secret. Without the secret the listener is off. An address without the secret, one that
+is not an IP and a port, or `PORT`'s own port refuses to start.
+
+It serves three paths, and the public listener serves none of them (`404`):
+
+- `GET /health`, open: `200 {"status":"serving"}` while the process serves. It asks nothing of the database.
+- `POST /internal/credentials/resolve`: what a token is to the audience that asks, `app` or `mcp`. A session answers to
+  either; a personal MCP key, and an OAuth token bound to `<WINDMILL_API_URL>/roadmap/mcp`, to `mcp` alone. Anything
+  else answers `{"kind":"unknown"}`. The door reads; no session rolls forward and no last-used stamp moves.
+- `PUT /internal/sessions/{sid}/replicas/roadmap`: records the roadmap replica a session pushed for on
+  `sessions.roadmap_replica`, which `GET /v1/me` answers as `roadmapReplica`. `204`, or `404` when the session is gone.
+
+Each door asks for `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>`, compared in constant time, and answers `401`
+with no body before it is routed without it. Every other path there answers `404`.
+
+```sh
+DATABASE_URL="postgresql:///windmill?host=/tmp" PORT=8088 \
+  WINDMILL_INTERNAL_ADDRESS=127.0.0.1:8081 ROADMAP_PLATFORM_SECRET=dev-platform-secret ./build/windmill_server
+curl -sS http://127.0.0.1:8081/health
+curl -sS http://127.0.0.1:8081/internal/credentials/resolve -H 'Authorization: Bearer dev-platform-secret' \
+  -H 'Content-Type: application/json' -d '{"token":"<a session token>","audience":"app"}'
+```
+
+The roadmap service runs against it with `ROADMAP_PLATFORM_URL=http://127.0.0.1:8081` and the same
+`ROADMAP_PLATFORM_SECRET` (`services/roadmap/RUNBOOK.md`).
+
 ### The subscription service
 
 Run from `services/subscriptions/`, once its database exists (§2); it migrates the ledger before it

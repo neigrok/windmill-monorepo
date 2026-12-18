@@ -619,8 +619,9 @@ void AuthApi::me(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
     methods.append(row);
   }
   body["signInMethods"] = methods;
-  const std::optional<std::string> replica = auth_->syncReplicaOf(caller.credential.session().value_or(""));
-  body["syncReplica"] = replica ? Json::Value(*replica) : Json::Value();
+  const PushedReplicas replicas = auth_->replicasOf(caller.credential.session().value_or(""));
+  body["syncReplica"] = replicas.sync ? Json::Value(*replicas.sync) : Json::Value();
+  body["roadmapReplica"] = replicas.roadmap ? Json::Value(*replicas.roadmap) : Json::Value();
   callback(jsonResponse(body));
 }
 

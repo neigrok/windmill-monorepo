@@ -82,7 +82,8 @@ struct FakeEmail : EmailSender {
   }
 };
 
-// findActiveKey models the digest→(user, scope, id, name) + expiry gate; the real deleted_at JOIN is SQL-only.
+// findActiveKey models the digest→(user, scope, id, name, expiry) read and its expiry gate; the real deleted_at JOIN is
+// SQL-only.
 struct FakeMcpKeyRepository : McpKeyRepository {
   struct KeyRow {
     std::string id;
@@ -126,7 +127,7 @@ struct FakeMcpKeyRepository : McpKeyRepository {
     auto it = keys.find(tokenDigest);
     if (it == keys.end()) return std::nullopt;
     if (it->second.expiresMs && *it->second.expiresMs <= nowMs) return std::nullopt;
-    return ActiveKey{it->second.user, it->second.scope, it->second.id, it->second.name};
+    return ActiveKey{it->second.user, it->second.scope, it->second.id, it->second.name, it->second.expiresMs};
   }
   // What an account close takes, as PgMcpKeyRepository::revokeAll does.
   std::size_t revokeAll(const UserId& user) {
@@ -158,6 +159,7 @@ struct FakeAuthRepository : AuthRepository {
     UnixMs lastSeenMs = 0;
     UnixMs createdAtMs = 0;
     std::optional<std::string> syncReplica;
+    std::optional<std::string> roadmapReplica;
   };
   std::map<std::string, LinkRow> links;             // digest -> row
   std::map<std::string, SessionRecord> sessions;    // digest -> record
@@ -429,7 +431,8 @@ struct FakeAuthRepository : AuthRepository {
   std::optional<StoredSession> findSession(const std::string& digest) override {
     auto it = sessions.find(digest);
     if (it == sessions.end()) return std::nullopt;
-    return StoredSession{it->second.user, it->second.expiresAt, it->second.syncReplica};
+    return StoredSession{it->second.id, it->second.user, it->second.expiresAt, it->second.syncReplica,
+                         it->second.roadmapReplica};
   }
   bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
                       const std::string& userAgent) override {
@@ -447,6 +450,14 @@ struct FakeAuthRepository : AuthRepository {
     if (it->second.syncReplica == replica) return Recorded::unchanged;
     it->second.syncReplica = replica;
     return Recorded::changed;
+  }
+  bool recordRoadmapReplica(const std::string& sessionId, const std::string& replica, UnixMs now) override {
+    for (auto& [digest, record] : sessions) {
+      if (record.id != sessionId || sessionExpired(record.expiresAt, now)) continue;
+      record.roadmapReplica = replica;
+      return true;
+    }
+    return false;
   }
 
   std::vector<SessionRow> listSessions(const UserId& userId) override {
@@ -514,8 +525,9 @@ struct FakeOAuthRepository : OAuthRepository {
   std::map<std::string, StoredToken> access;
   struct Refresh { StoredToken grant; UnixMs expiresAt; std::string accessDigest; UnixMs spentMs = 0; bool spent = false; };
   std::map<std::string, Refresh> refresh;
-  struct GrantRow { UnixMs grantedMs = 0; UnixMs lastUsedMs = 0; std::string scope; };
+  struct GrantRow { UnixMs grantedMs = 0; UnixMs lastUsedMs = 0; std::string scope; std::string id; };
   std::map<std::pair<std::string, std::string>, GrantRow> grants;  // (userId, clientId) -> row
+  int nextGrantId = 0;
 
   UnixMs registeredAt = 0;  // the instant the next registerClient is stamped with, for the window
   std::map<std::string, UnixMs> registeredMs;
@@ -569,6 +581,14 @@ struct FakeOAuthRepository : OAuthRepository {
     if (it == access.end()) return std::nullopt;
     return it->second;
   }
+  // The account's OAuth generation is the Postgres store's to fence (PgOAuthRepositoryTest).
+  std::optional<GrantedToken> findGrantedToken(const std::string& digest) override {
+    auto token = access.find(digest);
+    if (token == access.end()) return std::nullopt;
+    auto grant = grants.find({token->second.user.str(), token->second.clientId});
+    if (grant == grants.end()) return std::nullopt;
+    return GrantedToken{grant->second.id, token->second};
+  }
   RefreshRotation rotateRefreshToken(const std::string& digest, UnixMs now) override {
     auto it = refresh.find(digest);
     if (it == refresh.end()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
@@ -586,7 +606,7 @@ struct FakeOAuthRepository : OAuthRepository {
     auto key = std::make_pair(user.str(), clientId);
     auto it = grants.find(key);
     if (it == grants.end()) {
-      grants[key] = GrantRow{now, now, scope};
+      grants[key] = GrantRow{now, now, scope, "grant" + std::to_string(++nextGrantId)};
       return;
     }
     it->second.grantedMs = std::min(it->second.grantedMs, now);  // set once, kept as the earliest

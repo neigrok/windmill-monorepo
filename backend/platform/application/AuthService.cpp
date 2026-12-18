@@ -302,13 +302,19 @@ std::string AuthService::digestOf(const std::string& sessionSecret) {
   return tokens_.digestOf(sessionSecret);
 }
 
-std::optional<User> AuthService::holderOf(const std::string& digest) {
+std::optional<LiveSession> AuthService::liveSession(const std::string& digest) {
   if (digest.empty()) return std::nullopt;
   const std::optional<StoredSession> session = repo_.findSession(digest);
   if (!session || sessionExpired(session->expiresAt, clock_.nowMs())) return std::nullopt;
   const std::optional<User> user = repo_.findUserById(session->user);
   if (!user || user->deletedAt) return std::nullopt;  // unknown or closed account cannot act
-  return user;
+  return LiveSession{session->id, *user, session->expiresAt};
+}
+
+std::optional<User> AuthService::holderOf(const std::string& digest) {
+  const std::optional<LiveSession> session = liveSession(digest);
+  if (!session) return std::nullopt;
+  return session->user;
 }
 
 std::optional<User> AuthService::revalidate(const std::string& digest, const SessionContext& ctx) {
@@ -335,10 +341,15 @@ void AuthService::touch(const std::string& digest, const SessionContext& ctx) {
   }
 }
 
-std::optional<std::string> AuthService::syncReplicaOf(const std::string& sessionDigest) {
-  if (sessionDigest.empty()) return std::nullopt;
+PushedReplicas AuthService::replicasOf(const std::string& sessionDigest) {
+  if (sessionDigest.empty()) return {};
   const std::optional<StoredSession> session = repo_.findSession(sessionDigest);
-  return session ? session->syncReplica : std::nullopt;
+  if (!session) return {};
+  return PushedReplicas{session->syncReplica, session->roadmapReplica};
+}
+
+bool AuthService::recordRoadmapReplica(const std::string& sessionId, const std::string& replica) {
+  return repo_.recordRoadmapReplica(sessionId, replica, clock_.nowMs());
 }
 
 void AuthService::signOut(const std::string& sessionDigest) {

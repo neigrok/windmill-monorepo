@@ -30,6 +30,20 @@ struct SessionView {
   bool current = false;
 };
 
+// A session live at the instant it was read, with the open account it holds.
+struct LiveSession {
+  std::string id;
+  User user;
+  UnixMs expiresAt = 0;
+};
+
+// The replicas a session last pushed for (SessionReplicas): the platform's sync, and roadmap's as the roadmap service
+// reports it. Each nullopt before its first.
+struct PushedReplicas {
+  std::optional<std::string> sync;
+  std::optional<std::string> roadmap;
+};
+
 // Holds no policy of its own: lifetimes, limits, the name cap and the close grace live in
 // domain/Auth. Every session it revokes is told to `revocations` once its row is gone. A close is
 // revived by a sign-in within its grace, without the credentials the close revoked; past it, the
@@ -118,16 +132,21 @@ public:
 
   // A session is keyed by its token's digest; a request's token is digested as it is read (SentCredentials).
   std::string digestOf(const std::string& sessionSecret);
-  // The account of the live session `digest` keys, read with nothing written. A closed account is refused even if a stale
-  // session row survives.
+  // The session `digest` keys while it is live and its account open, read with nothing written. A closed account is
+  // refused even if a stale session row survives.
+  std::optional<LiveSession> liveSession(const std::string& digest);
+  // The account of liveSession.
   std::optional<User> holderOf(const std::string& digest);
   // Rolls the session `digest` keys forward and heals its metadata from ctx.
   void touch(const std::string& digest, const SessionContext& ctx = {});
   // holderOf, and the session touched when it holds an account.
   std::optional<User> revalidate(const std::string& digest, const SessionContext& ctx = {});
-  // The replica the session whose token's digest is `sessionDigest` last pushed for (web-device-parity.md §7, Cleared);
-  // nullopt before its first accepted push, or when there is no such session.
-  std::optional<std::string> syncReplicaOf(const std::string& sessionDigest);
+  // The replicas the session whose token's digest is `sessionDigest` last pushed for (web-device-parity.md §7, Cleared;
+  // roadmap-service.md §8.2); none when there is no such session.
+  PushedReplicas replicasOf(const std::string& sessionDigest);
+  // The session whose id is `sessionId` last pushed roadmap for `replica`, as the roadmap service reports it. False, with
+  // nothing written, when no live session has that id.
+  bool recordRoadmapReplica(const std::string& sessionId, const std::string& replica);
   void signOut(const std::string& sessionDigest);
 
   // nullopt is a blank or over-cap name; the updated user otherwise.

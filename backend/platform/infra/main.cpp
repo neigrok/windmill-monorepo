@@ -24,6 +24,7 @@
 #include "products/roadmap/adapters/auth/ForkSignup.h"
 #include "platform/adapters/http/EventsApi.h"
 #include "platform/adapters/http/FeedbackApi.h"
+#include "platform/adapters/http/InternalDoors.h"
 #include "platform/adapters/http/JsonReply.h"
 #include "platform/application/ProcessStop.h"
 #include "platform/adapters/http/McpKeyApi.h"
@@ -57,6 +58,7 @@
 #include "platform/application/LiveSessions.h"
 #include "platform/domain/MailArming.h"
 #include "products/roadmap/application/DoorForks.h"
+#include "platform/application/CredentialResolution.h"
 #include "platform/application/McpKeyService.h"
 #include "platform/application/OAuthService.h"
 #include "platform/application/AppleRevokeSweep.h"
@@ -336,6 +338,18 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     aiGrantsAddress = AiGrantsAddress::from(std::getenv("AI_INTERNAL_URL"), std::getenv("AI_FUNDING_SECRET"));
   } catch (const std::invalid_argument& missing) {
     std::fprintf(stderr, "refusing to start: %s\n", missing.what());
+    return 1;
+  }
+  // The public listener's port, and the internal listener the roadmap service calls the platform on
+  // (roadmap-service.md §8.5): off while ROADMAP_PLATFORM_SECRET is unset, which a set WINDMILL_INTERNAL_ADDRESS refuses.
+  const char* portEnv = std::getenv("PORT");
+  const int port = portEnv ? std::atoi(portEnv) : 8080;
+  std::optional<InternalListener> internalListener;
+  try {
+    internalListener = InternalListener::from(std::getenv("WINDMILL_INTERNAL_ADDRESS"),
+                                              std::getenv("ROADMAP_PLATFORM_SECRET"), port);
+  } catch (const std::invalid_argument& malformed) {
+    std::fprintf(stderr, "refusing to start: %s\n", malformed.what());
     return 1;
   }
   // Every delete of a users row owes the service the unbind of everything the account held (§6.4): recorded by a trigger in
@@ -767,6 +781,16 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     unavailable->setCloseConnection(true);
     return unavailable;
   });
+  // Next, so each listener serves its own paths alone, and a door's request without its secret is answered before any
+  // other advice reads it or a write's observation begins (roadmap-service.md §8.5). The roadmap service's resource is
+  // `/roadmap/mcp`, whose protected-resource metadata the service serves: the authorization server binds a token to it as
+  // to any resource a client names, and resolution serves the service the tokens bound to it.
+  if (internalListener) {
+    auto credentialResolution = std::make_shared<CredentialResolution>(*authService, *mcpKeyRepo, *oauthRepo, *tokens,
+                                                                       *systemClock, apiBaseUrl + "/roadmap/mcp");
+    registerInternalDoors(app, *internalListener,
+                          std::make_shared<InternalDoorsApi>(credentialResolution, authService));
+  }
   app.registerSyncAdvice([](const drogon::HttpRequestPtr& req) -> drogon::HttpResponsePtr {
     beginWriteRequest(req);
     return nullptr;
@@ -1256,8 +1280,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       },
       {drogon::Post});
 
-  const char* portEnv = std::getenv("PORT");
-  int port = portEnv ? std::atoi(portEnv) : 8080;
   LOG_INFO << "windmill-backend listening on :" << port;
   // Backstop cap; a posted document can be large. Above it Drogon answers a bare 413 before any handler runs,
   // which engine.md §9.1 allows a transport: it sits above PUSH_MAX_BYTES and PULL_MAX_BYTES.
@@ -1270,6 +1292,10 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const char* listenHostEnv = std::getenv("WINDMILL_HOST");
   const std::string listenHost = listenHostEnv && *listenHostEnv ? listenHostEnv : "0.0.0.0";
   app.addListener(listenHost, port);
+  if (internalListener) {
+    LOG_INFO << "windmill-backend internal doors listening on :" << internalListener->port();
+    app.addListener(internalListener->host(), internalListener->port());
+  }
   // The framework's handlers call into the stop and own nothing of ours: they are taken away as the loops return, so
   // nothing of this function lives in the framework once it has gone, and a signal after that changes nothing.
   app.setTermSignalHandler([&stop] { stop.signalled(); });

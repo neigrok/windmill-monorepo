@@ -94,7 +94,7 @@ single use, 5 attempts per row, and a per-IP bucket on `/v1/auth/verify-code` (1
 ### `GET /v1/me`
 
 `200 { "user": {…}, "signInMethods": [{ "kind": "email", "email": "sam@example.com" },
-{ "kind": "apple", "email": "<email_at_link>", "relay": true }], "syncReplica": "rp_…" }` when the
+{ "kind": "apple", "email": "<email_at_link>", "relay": true }], "syncReplica": "rp_…", "roadmapReplica": "rp_…" }` when the
 request's credentials resolve (the window of each session they name rolls forward), else `401 {}`.
 Email is first; bound providers follow. Apple is absent when unbound. Its address and relay flag
 describe the door at attachment, not the account's email or the latest sign-in token.
@@ -111,6 +111,11 @@ the replica a push with the same header lines records. A browser compares it wit
 own store has held, so it can tell that its store was cleared
 ([web-device-parity.md](../docs/foundation/web-device-parity.md) §7). It goes with the session's
 row. The phones ignore it.
+
+`roadmapReplica` is the same for roadmap, which the roadmap service syncs: the replica this session last pushed roadmap
+for, `null` until its first. The service reports it through the internal listener's
+`PUT /internal/sessions/{sid}/replicas/roadmap` ([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.2, §8.5),
+which records it on `sessions.roadmap_replica`, beside `sync_replica` and gone with the row.
 
 ### `POST /v1/auth/logout`
 
@@ -635,6 +640,8 @@ its session secret; an insert failure rolls back the binding and revival.
 | `WINDMILL_COOKIE_DOMAIN` | Cookie `Domain`; empty = host-only. Every sign-in and sign-out also expires the cookie in each other scope: host-only, and each retired `Domain`. A `Domain` the server refuses (Frontend integration) stops it at startup | compose: `${DOMAIN_APP}` |
 | `WINDMILL_COOKIE_RETIRED_DOMAINS` | Every `Domain` the deployment set the session cookie in before the current one, comma-separated. Add the old one here whenever `WINDMILL_COOKIE_DOMAIN` changes | compose: `${WINDMILL_COOKIE_RETIRED_DOMAINS:-}`, from the GitHub variable of the same name; empty |
 | `WINDMILL_ALLOWED_ORIGINS` | Extra credentialed-CORS origins beside the app's own, comma-separated | — |
+| `ROADMAP_PLATFORM_SECRET` | The bearer the roadmap service presents to the internal listener's doors ([RUNNING.md](RUNNING.md) §4); set, it opens that listener. No whitespace or control characters | — (listener off) |
+| `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: an IP and a port, an IPv6 one in brackets, never `PORT`'s. Set without the secret, or malformed, it refuses to start | `0.0.0.0:8081` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; unset → the routes bounce to the app | — |
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |
 | `APPLE_NATIVE_ENABLED` | Mount the native Apple identity-token door when exactly `1` and `APPLE_CLIENT_ID` is configured | off |

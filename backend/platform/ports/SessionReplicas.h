@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/domain/Auth.h"  // UnixMs
 #include "platform/domain/Ids.h"
 
 #include <string>
@@ -23,6 +24,10 @@ struct SessionReplicas {
   virtual ~SessionReplicas() = default;
   // `account`'s session whose token's digest is `sessionDigest` last pushed for `replica`.
   virtual Recorded recordSyncReplica(const std::string& sessionDigest, const UserId& account, const std::string& replica) = 0;
+  // The session whose id is `sessionId` last pushed roadmap for `replica`, as the roadmap service reports it
+  // (roadmap-service.md §8.2). True when a session live at `now` holds it now, the same replica again included; false,
+  // with nothing written, when no live session has that id.
+  virtual bool recordRoadmapReplica(const std::string& sessionId, const std::string& replica, UnixMs now) = 0;
 };
 
 }

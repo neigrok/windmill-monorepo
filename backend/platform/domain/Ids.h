@@ -48,6 +48,12 @@ inline bool isUuid(std::string_view value) {
   return true;
 }
 
+// D-3: a replica's id, `rp_` and 32 lowercase hexadecimal characters.
+inline bool isReplicaId(std::string_view value) {
+  if (value.size() != 35 || !value.starts_with("rp_")) return false;
+  return std::all_of(value.begin() + 3, value.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
 // Ordered by (physicalMs, counter, actor): the default spaceship compares members in declaration
 // order, which is the HLC order.
 struct Hlc {

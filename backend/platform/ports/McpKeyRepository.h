@@ -8,12 +8,14 @@
 
 namespace wm {
 
-// `scope` is in the same wire spelling OAuth uses; every key is minted account-wide (scope '').
+// `scope` is in the same wire spelling OAuth uses; every key is minted account-wide (scope ''). `expiresMs` is null for
+// a key that never expires.
 struct ActiveKey {
   UserId user;
   std::string scope;
   std::string id;
   std::string name;
+  std::optional<long long> expiresMs;
 };
 
 // `id` is the public handle the revoke endpoint addresses; lastUsedMs is null until first use.

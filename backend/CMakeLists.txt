@@ -102,6 +102,7 @@ add_library(windmill_platform
   platform/domain/sync/Restore.cpp
   platform/application/AppleRevokeSweep.cpp
   platform/application/AuthService.cpp
+  platform/application/CredentialResolution.cpp
   platform/application/Entitlements.cpp
   platform/application/LiveSessions.cpp
   platform/application/OAuthService.cpp
@@ -382,6 +383,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/http/McpKeyApi.cpp
   platform/adapters/http/EventsApi.cpp
   platform/adapters/http/FeedbackApi.cpp
+  platform/adapters/http/InternalDoors.cpp
   platform/adapters/http/VendorCall.cpp
   platform/adapters/postgres/PgPool.cpp
   platform/adapters/postgres/PgAuthRepository.cpp
@@ -640,6 +642,7 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/http/AppleLinkingApiTest.cpp
   test/platform/adapters/http/OAuthApiTest.cpp
   test/platform/adapters/http/McpKeyApiTest.cpp
+  test/platform/adapters/http/InternalDoorsTest.cpp
   test/platform/ai_passes/AiPassesTest.cpp
   test/platform/ai_passes/AiPassApiTest.cpp
   test/platform/ai_service/AiGrantsClientTest.cpp

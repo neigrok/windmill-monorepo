@@ -314,6 +314,8 @@ listed separately because their only server writes are authentication refresh or
 | `POST /oauth/token` (platform; rest) | `platform.POST.oauth.token` | completion; bounded refusal or result | unexpected |
 | `POST /v1/oauth/decision` (platform; rest) | `platform.POST.v1.oauth.decision` | completion; bounded refusal or result | unexpected |
 | `DELETE /v1/oauth/grants/{clientId}` (platform; rest) | `platform.DELETE.v1.oauth.grants.clientid` | completion; bounded refusal or result | unexpected |
+| `POST /internal/credentials/resolve` (platform; internal; reads only) | `auth.credentials.resolve` | completion; `ok` whatever the token is, `http_400` (WARN line naming the shape it expected) for a body that is not `{token, audience}`; no token, kind or account on the line. A request without one `Bearer ROADMAP_PLATFORM_SECRET` is answered `401` by the internal listener before it is routed: one WARN `internal listener: refused 401` line, no completion | unexpected |
+| `PUT /internal/sessions/{sid}/replicas/roadmap` (platform; internal) | `auth.session.roadmap_replica` | completion; `ok`, `http_404` for a session gone, `http_400` (WARN line naming the shape it expected) for a body with no replica id; no session id or replica on the line. Refused `401` before it is routed as the resolve door is | unexpected |
 | `POST /v1/events` (platform; rest) | `platform.POST.v1.events` | completion; bounded refusal or result | unexpected |
 | `POST /v1/feedback` (platform; rest) | `platform.POST.v1.feedback` | completion; bounded refusal or result | unexpected |
 | `POST /mcp (MCP_PATH)` (platform; mcp) | `mcp.transport` | completion; bounded refusal or result | unexpected |

@@ -630,6 +630,9 @@ the service's.
     which is keyed today by `(user_id, client_id)` alone. A token's rotation keeps its grant's row, so the id
     outlives the rotation and one revocation drops every token of the grant. The client's id is no grant's:
     every account that connected that client shares it.
+  - An OAuth token is bound to `/roadmap/mcp` as the authorization server binds every audience (RFC 8707): its
+    resource is `<WINDMILL_API_URL>/roadmap/mcp`, its scheme and host in any case and a trailing `/` dropped, or that
+    URI's bare origin. A token bound to C++'s `/mcp` is unknown here.
   - `account` is the account's id, in engine.md §9.1's form.
   - `expiresAt` is epoch ms. A session always carries it; a key or a token without it does not expire.
   - `grants` lists those of `roadmap:read`, `roadmap:write` and `roadmap:delete` the credential holds (§7.2).

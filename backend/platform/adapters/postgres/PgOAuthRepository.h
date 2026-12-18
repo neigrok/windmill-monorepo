@@ -25,6 +25,7 @@ public:
                    const StoredToken& token, UnixMs refreshExpiresAt,
                    std::optional<UnixMs> grantAt = std::nullopt) override;
   std::optional<StoredToken> findAccessToken(const std::string& accessDigest) override;
+  std::optional<GrantedToken> findGrantedToken(const std::string& accessDigest) override;
   RefreshRotation rotateRefreshToken(const std::string& refreshDigest, UnixMs now) override;
 
   void touchGrantUsed(const UserId& user, const std::string& clientId, UnixMs now,
