@@ -447,16 +447,21 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         types: &[TypeId],
     ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send {
         let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
-        let owned = self.tables.scopes().find_owned(owner);
+        let tables = &self.tables;
+        let owned = tables.scopes().find_owned(owner);
 
-        let mut stored = Vec::new();
-        for head in owned.iter().filter(|head| head.is_alive()) {
-            for type_id in &wanted {
-                stored.extend(self.tables.rows().find_by_type(head.key(), *type_id));
-            }
-        }
+        let mut rows = OwnedRows::new();
+        let added = owned
+            .iter()
+            .filter(|head| head.is_alive())
+            .flat_map(|head| {
+                wanted
+                    .iter()
+                    .flat_map(move |type_id| tables.rows().find_by_type(head.key(), *type_id))
+            })
+            .try_for_each(|stored| rows.add(&stored));
 
-        ready(OwnedRows::new(&stored))
+        ready(added.map(|()| rows))
     }
 }
 

@@ -392,8 +392,7 @@ pub trait ReadTransaction: Send {
         ids: &[RecordId],
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
 
-    // The types' present and dead rows in every alive scope the account owns, his product scopes, his trees and his
-    // overlays, decoded, in one statement: as many as he wrote there, since no one else writes them.
+    // The types' present and dead rows of every alive scope the account owns, his products', trees' and overlays'.
     fn find_owned_rows(
         &mut self,
         owner: &AccountId,
@@ -1065,23 +1064,23 @@ pub struct OwnedRows {
 }
 
 impl OwnedRows {
-    pub fn new(stored: &[StoredRow]) -> Result<Self, StoreFault> {
-        let mut scopes: BTreeMap<ScopeKey, BTreeMap<TypeId, Vec<Row>>> = BTreeMap::new();
-        for stored_row in stored {
-            let Some(row) = stored_row.row()? else {
-                continue;
-            };
+    pub fn new() -> Self {
+        Self::default()
+    }
 
-            let address = stored_row.address();
-            let types = scopes.entry(address.scope().clone()).or_default();
-            types.entry(address.key().type_id()).or_default().push(row);
-        }
+    // The stored row decoded into its place among its scope's of its type, by id; a spent id adds none.
+    pub fn add(&mut self, stored: &StoredRow) -> Result<(), StoreFault> {
+        let Some(row) = stored.row()? else {
+            return Ok(());
+        };
 
-        for rows in scopes.values_mut().flat_map(BTreeMap::values_mut) {
-            rows.sort_by(|row, next| row.id().cmp(next.id()));
-        }
+        let address = stored.address();
+        let types = self.scopes.entry(address.scope().clone()).or_default();
+        let rows = types.entry(address.key().type_id()).or_default();
+        let place = rows.partition_point(|held| held.id() < row.id());
+        rows.insert(place, row);
 
-        Ok(Self { scopes })
+        Ok(())
     }
 
     // The scope's rows of the type; none where it holds none, or is not his or not alive.

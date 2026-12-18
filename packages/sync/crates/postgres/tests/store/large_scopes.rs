@@ -114,8 +114,8 @@ async fn an_accounts_rows_read_only_his_alive_scopes_and_the_asked_types_beside_
     .await;
 
     let only_his = [
-        "force_custom_plan: his boards, tags and marks beside 20,000 cards and a closed tree's 1,000 tags, 8 rows: rows 8, scopes 6",
-        "force_generic_plan: his boards, tags and marks beside 20,000 cards and a closed tree's 1,000 tags, 8 rows: rows 8, scopes 6",
+        "force_custom_plan: his boards, tags and marks beside 20,000 cards and a closed tree's 1,000 tags, 8 rows: rows 8, rows_pkey scanned 5, scopes 11",
+        "force_generic_plan: his boards, tags and marks beside 20,000 cards and a closed tree's 1,000 tags, 8 rows: rows 8, rows_pkey scanned 5, scopes 11",
     ];
     assert_eq!(beside_few_large, only_his);
     assert_eq!(beside_thousands_small, only_his);
@@ -475,9 +475,7 @@ async fn owned_overlay_reads_beside(
     reads
 }
 
-// John's three boards, his two alive trees and a closed one, his overlays of his first tree and of Jane's, with 20,000
-// cards in his scope and 1,000 tags in the closed tree, beside other accounts' trees and overlays of `each` boards,
-// analyzed, then his boards, tags and marks, under a custom plan and a generic one.
+// John's boards, tags and marks beside his 20,000 cards, a closed tree's 1,000 tags and others' trees of `each` boards.
 async fn owned_rows_reads_beside(
     store: &PgStore,
     pool: &PgPool,
@@ -535,26 +533,31 @@ async fn owned_rows_reads_beside(
     let johns_closed = probe_tree("John Doe", "b_ffff0009").killed(EpochMs::new(5_000).unwrap());
     let johns_overlay = overlay("John Doe", "b_ffff0001");
     let johns_of_janes = overlay("John Doe", "b_ffff0003");
-    let mut batch = Batch::new();
-    batch.put_row(board(&johns_scope, "b_ffff0001", "alive"));
-    batch.put_row(board(&johns_scope, "b_ffff0002", "alive"));
-    batch.put_row(board(&johns_scope, "b_ffff0009", "dead"));
-    batch.put_row(tag(&johns_first, "oak"));
-    batch.put_row(tag(&johns_first, "elm"));
-    batch.put_row(tag(&johns_second, "ash"));
-    batch.put_row(mark(&johns_overlay, "oak"));
-    batch.put_row(mark(&johns_of_janes, "pine"));
     let his_alive = [
-        johns_scope.clone(),
-        johns_first,
-        johns_second,
-        johns_overlay,
-        johns_of_janes,
+        &johns_scope,
+        &johns_first,
+        &johns_second,
+        &johns_overlay,
+        &johns_of_janes,
     ];
-    for scope in &his_alive {
+
+    let mut batch = Batch::new();
+    for scope in his_alive {
         batch.put_scope(scope.clone());
     }
     batch.put_scope(johns_closed.clone());
+
+    batch.put_row(board(&johns_scope, "b_ffff0001", "alive"));
+    batch.put_row(board(&johns_scope, "b_ffff0002", "alive"));
+    batch.put_row(board(&johns_scope, "b_ffff0009", "dead"));
+
+    batch.put_row(tag(&johns_first, "oak"));
+    batch.put_row(tag(&johns_first, "elm"));
+    batch.put_row(tag(&johns_second, "ash"));
+
+    batch.put_row(mark(&johns_overlay, "oak"));
+    batch.put_row(mark(&johns_of_janes, "pine"));
+
     owned("Jane Doe", "b_ffff0003", &mut batch);
     store.maintain().await.unwrap().commit(batch).await.unwrap();
 
@@ -600,9 +603,11 @@ async fn owned_rows_reads_beside(
         let set_plan = format!("set local plan_cache_mode = {plan}");
         sqlx::query(AssertSqlSafe(set_plan)).execute(read.connection()).await.unwrap();
 
-        let before = IndexReads::new(read.connection(), "sync", &["rows", "scopes"]).await;
+        let tables = ["rows", "rows_pkey", "scopes"];
+        let before = IndexReads::new(read.connection(), "sync", &tables).await;
         let found = read.find_owned_rows(&john, &types).await.unwrap();
-        let after = IndexReads::new(read.connection(), "sync", &["rows", "scopes"]).await;
+        let after = IndexReads::new(read.connection(), "sync", &tables).await;
+
         let read_entries = after.since(&before);
         let answered: usize = his_alive
             .iter()

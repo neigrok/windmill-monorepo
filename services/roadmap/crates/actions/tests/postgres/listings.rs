@@ -17,9 +17,9 @@ use sync_conformance::families::admit::AdmitVector;
 use sync_conformance::families::sent::SentIntent;
 use sync_conformance::names::CorpusPath;
 use sync_conformance::postgres::InPostgres;
-use sync_conformance::relay::Sent;
 use sync_core::id::{AccountId as EngineAccount, ReplicaId};
 use sync_core::json::Json;
+use sync_core::limits::OWNED_SLICE_SCOPES;
 use sync_core::seq::IntentNumber;
 use sync_postgres::store::PgStore;
 use sync_server::actions::erase_account::EraseAccount;
@@ -76,16 +76,10 @@ fn roadmaps(count: u64) -> String {
     )
 }
 
-// Ann's first roadmap refreshed over the vector's state, beside what that refresh alone sent through the relay.
-async fn refreshed_counted(
-    stores: &InPostgres,
-    tables: &PgPool,
-    vectors: &str,
-) -> (
-    Sent,
-    Vec<(String, String, String, i64, i64, i64, i64, String)>,
-) {
+// Ann's `count` roadmaps admitted, then her last one refreshed: the statements that refresh alone sent, and its listing.
+async fn refreshed_counted(stores: &InPostgres, tables: &PgPool, count: u64) -> String {
     let path = CorpusPath::new("listings.json");
+    let vectors = roadmaps(count);
     let file = CorpusFile::new(
         path.clone(),
         Document::new(&path, vectors.as_bytes()).unwrap(),
@@ -108,12 +102,23 @@ async fn refreshed_counted(
         PgForks::new(),
         PgBatchWriter::tables(),
     );
-    mark_stale(tables, &[(1, Staleness::Counted)]).await;
+    mark_stale(tables, &[(count, Staleness::Counted)]).await;
 
     stores.relay().take();
-    refresh.run(TreeId::derived(1)).await.unwrap();
-    let sent = stores.relay().take_once_idle(store.pool()).await.unwrap();
-    (sent, listings(tables).await)
+    refresh.run(TreeId::derived(count)).await.unwrap();
+    let statements = stores.relay().take_once_idle(store.pool()).await.unwrap().statements();
+
+    let listed: Vec<String> = listings(tables)
+        .await
+        .into_iter()
+        .map(|(tree, owner, title, done, total, ..)| {
+            format!("{tree} of {owner}, {title} {done}/{total}")
+        })
+        .collect();
+    format!(
+        "{count} roadmaps: {statements} statements, {}",
+        listed.join(", ")
+    )
 }
 
 async fn listings(tables: &PgPool) -> Vec<(String, String, String, i64, i64, i64, i64, String)> {
@@ -191,33 +196,31 @@ async fn a_subtree_s_mark_passes_up_to_every_root_that_opens_it_and_a_fork_count
     .await;
 }
 
+// One roadmap is 3 scopes and a hundred are 201, one slice of them; 128 are 257 scopes, two slices.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_refresh_reads_an_account_of_a_hundred_roadmaps_in_as_many_statements_as_one_of_one() {
-    let (alone, lone_listings) =
-        with_postgres("refresh_one_roadmap", async |stores, tables, _options| {
-            refreshed_counted(stores, tables, &roadmaps(1)).await
+async fn a_refresh_reads_an_account_in_one_statement_more_per_slice_of_its_scopes_not_per_roadmap()
+{
+    let past_a_slice = u64::try_from(OWNED_SLICE_SCOPES).unwrap() / 2;
+
+    let mut refreshed = Vec::new();
+    for count in [1, 100, past_a_slice] {
+        let test_name = format!("refresh_{count}_roadmaps");
+        let counted = with_postgres(&test_name, async |stores, tables, _options| {
+            refreshed_counted(stores, tables, count).await
         })
         .await;
-    let (crowded, crowded_listings) = with_postgres(
-        "refresh_hundred_roadmaps",
-        async |stores, tables, _options| refreshed_counted(stores, tables, &roadmaps(100)).await,
-    )
-    .await;
+        refreshed.push(counted);
+    }
 
-    let first = (
-        "t_0000000000000001".to_owned(),
-        "A".to_owned(),
-        "Reading".to_owned(),
-        1,
-        3,
-        0,
-        100,
-        "private".to_owned(),
+    assert_eq!(
+        refreshed,
+        [
+            "1 roadmaps: 12 statements, t_0000000000000001 of A, Reading 1/3",
+            "100 roadmaps: 12 statements, t_0000000000000064 of A, Reading 1/3",
+            "128 roadmaps: 13 statements, t_0000000000000080 of A, Reading 1/3",
+        ]
     );
-    assert_eq!([alone.statements(), crowded.statements()], [11, 11]);
-    assert_eq!(lone_listings, crowded_listings);
-    assert_eq!(crowded_listings, [first]);
 }
 
 #[tokio::test]

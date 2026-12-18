@@ -11,6 +11,9 @@ sync_server = { path = "../server" }
 # No `macros`: tests check each statement on a real database. No `migrate`; TLS is the service's.
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
 
+# The stream a statement answers in, so a read decodes each row as it arrives.
+futures-util = { version = "0.3.31", default-features = false }
+
 # The runtime the tools run on, which a service brings of its own, and the time limit of a claim's answer.
 tokio = { version = "1.54.1", features = ["rt", "time"] }
 

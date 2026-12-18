@@ -193,7 +193,8 @@ alone.
   and writes its own.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's account as one read of the store holds it
   for the listing worker, with each tree's `OwnScopeEditedAt` and the `ru` of each mark as its `recorded_at`. It
-  reads his trees and every alive tree's rows and marks in one statement (`find_owned_rows`), however many he holds.
+  reads his trees and every alive tree's rows and marks in one read (`find_owned_rows`), a statement for his scopes
+  and one for each slice of them, however many trees he holds.
 
 `tests/rails` claims the rails corpus `admit.json` through `sync_conformance` on the memory store, and on
 PostgreSQL beside `ROADMAP_TEST_DATABASE_URL`.

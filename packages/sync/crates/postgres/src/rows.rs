@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use futures_util::TryStreamExt;
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{AssertSqlSafe, PgConnection, Postgres, Row};
@@ -11,7 +12,7 @@ use sync_core::digest::RowHash;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_core::limits::{ByteCount, TOOL_SLICE_BYTES, TOOL_SLICE_ROWS};
+use sync_core::limits::{ByteCount, OWNED_SLICE_SCOPES, TOOL_SLICE_BYTES, TOOL_SLICE_ROWS};
 use sync_core::row::Row as SyncRow;
 use sync_core::seq::{Seq, Serial};
 use sync_server::errors::{FaultCause, StoreFault};
@@ -204,12 +205,10 @@ impl<'t> PgRows<'t> {
         Ok(decoded)
     }
 
-    // The owner's scopes are one range of `scopes_owned`, the alive ones kept, and each one's rows of each asked type of
-    // its kind a range of the primary key, in a subquery of its own that `offset 0` keeps whole: whatever the plan, the
-    // rows table is read scope by scope and type by type, and a dead scope's rows are never reached.
-    pub async fn find_owned_rows(
+    // Slice by slice of scopes, each one's rows of each asked type of its kind, a range of the primary key in id order.
+    pub async fn find_in_scopes(
         &mut self,
-        owner: &AccountId,
+        scope_ids: &[i64],
         types: &[TypeId],
     ) -> Result<OwnedRows, StoreFault> {
         let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
@@ -221,31 +220,32 @@ impl<'t> PgRows<'t> {
             scope_kinds.push(type_decl.scope().kind_name());
         }
 
-        let rows = sqlx::query(
-            "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
-                    r.hash, r.body_hash, r.rc, r.ru
-             from sync.scopes o
-             join unnest($2::text[], $3::sync.scope_kind[]) as k(type, kind) on k.kind = o.kind
-             cross join lateral (
-               select * from sync.rows r
-               where r.scope_id = o.id and r.type = k.type and r.state <> 'spent'
-               offset 0
-             ) as r
-             where o.owner = $1 and o.state = 'alive'",
-        )
-        .bind(owner.as_str())
-        .bind(type_names)
-        .bind(scope_kinds)
-        .fetch_all(&mut *self.connection)
-        .await
-        .map_err(store_fault)?;
+        let mut owned = OwnedRows::new();
+        for slice in scope_ids.chunks(OWNED_SLICE_SCOPES) {
+            let mut lines = sqlx::query(
+                "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                        r.hash, r.body_hash, r.rc, r.ru
+                 from sync.scopes o
+                 join unnest($2::text[], $3::sync.scope_kind[]) as k(type, kind) on k.kind = o.kind
+                 cross join lateral (
+                   select * from sync.rows r
+                   where r.scope_id = o.id and r.type = k.type and r.state <> 'spent'
+                   order by r.id
+                 ) as r
+                 where o.id = any($1::bigint[])",
+            )
+            .bind(slice)
+            .bind(type_names.as_slice())
+            .bind(scope_kinds.as_slice())
+            .fetch(&mut *self.connection);
 
-        let mut stored = Vec::new();
-        for row in &rows {
-            stored.push(RowColumns::decode(self.registry, row)?);
+            while let Some(line) = lines.try_next().await.map_err(store_fault)? {
+                let stored = RowColumns::decode(self.registry, &line)?;
+                owned.add(&stored)?;
+            }
         }
 
-        OwnedRows::new(&stored)
+        Ok(owned)
     }
 
     // Every row, by scope, type and id, as a server state writes them: each decoded for its peers.

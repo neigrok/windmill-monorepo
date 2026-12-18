@@ -451,8 +451,11 @@ impl ReadTransaction for PgRead {
         owner: &AccountId,
         types: &[TypeId],
     ) -> Result<OwnedRows, StoreFault> {
+        let mut scopes = PgScopes::new(&mut self.transaction, &self.registry);
+        let scope_ids = scopes.find_alive_owned_ids(owner).await?;
+
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.find_owned_rows(owner, types).await
+        rows.find_in_scopes(&scope_ids, types).await
     }
 }
 

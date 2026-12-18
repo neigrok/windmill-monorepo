@@ -334,6 +334,10 @@ pub enum ScopePlace {
 }
 
 impl ScopePlace {
+    pub const PRODUCT_KIND: &str = "product";
+    pub const TREE_KIND: &str = "tree";
+    pub const OVERLAY_KIND: &str = "overlay";
+
     // `acct:<A>/<product>`, `tree:<T>` or `acct:<A>/overlay/<T>`: an account id holds no `/`.
     pub fn parse(text: &str) -> Result<Self, IdError> {
         let refused = || IdError::ScopeKey(text.into());
@@ -362,9 +366,9 @@ impl ScopePlace {
 
     pub fn kind_name(&self) -> &'static str {
         match self {
-            Self::Product { .. } => "product",
-            Self::Tree(_) => "tree",
-            Self::Overlay { .. } => "overlay",
+            Self::Product { .. } => Self::PRODUCT_KIND,
+            Self::Tree(_) => Self::TREE_KIND,
+            Self::Overlay { .. } => Self::OVERLAY_KIND,
         }
     }
 
