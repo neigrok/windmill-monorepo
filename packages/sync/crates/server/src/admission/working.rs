@@ -673,9 +673,9 @@ impl JoinedRecord {
 
     // Step 11's serial, in its row and in the write of it.
     pub fn with_serial(self, field: &FieldDecl, serial: Serial) -> Result<Self, RecordError> {
+        let changed = self.changed();
         let after = self.after.with_serial(field, serial)?;
-        let row_write =
-            self.row_write.as_ref().map(|_| RowWrite::joined(self.address.scope().clone(), &after));
+        let row_write = changed.then(|| RowWrite::joined(self.address.scope().clone(), &after));
         Ok(Self {
             after,
             row_write,

@@ -79,12 +79,8 @@ impl Applied {
             batch.put_row(row_write.clone());
             let before = held.and_then(HeldRow::row).cloned();
             let created_by = record.created_by().clone();
-            changes.push(Change::new(
-                scope.clone(),
-                before,
-                after.clone(),
-                created_by,
-            ));
+            let change = Change::new(scope.clone(), before, after.clone(), created_by);
+            changes.push(change);
             heads.insert(scope.clone(), head);
         }
 
