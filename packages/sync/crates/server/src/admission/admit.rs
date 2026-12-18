@@ -126,8 +126,7 @@ where
     P: Projection<S::ProductStorage>,
     Rt: Runtime,
 {
-    // engine.md §6.1: a replica's numbered intent at the one `serverNow` its push read, admitted whole,
-    // refused, or stopped by a fault. `Engine::call` admits the server's own.
+    // A replica's numbered intent at its push's one `serverNow`: admitted, refused or faulted.
     pub async fn admit(
         &self,
         caller: &AccountId,
@@ -151,9 +150,7 @@ where
         }
     }
 
-    // One admission from either sender: the intent its builder opens, through steps 1 and 2, then its
-    // attempts. A panic is caught around the opening and around each transaction, where it is a fault
-    // (§6.6) like any other: an attempt's is counted under the gates the attempt held.
+    // The intent through steps 1 and 2, then its attempts; a panic is a fault, counted under the attempt's gates.
     pub async fn admit_built<B: IntentBuilder<S::ProductStorage>>(
         &self,
         admission: &Admission<'_>,
@@ -529,8 +526,7 @@ where
         Ok((batch, frames, result))
     }
 
-    // Steps 3.3 and 4: the caller's replica locked with its next `n`, where a stale `n` answers its stored
-    // result; or a call's request locked, where a part stored before or the call's answer stands.
+    // Steps 3.3 and 4: the replica locked with its next `n`, a stale one answering stored, or the call's request.
     async fn bind(
         &self,
         transaction: &mut S::Write,
@@ -597,8 +593,7 @@ where
         Ok(working.with_rows(locked)?.with_rows(read)?)
     }
 
-    // Global ids, locked where no held row has them and only then looked up: in another scope, outside every
-    // scope and as the tree one would govern. A held row's scope is locked, which keeps its writers out.
+    // Global ids no held row has, locked and then looked up elsewhere; a held row's scope lock keeps writers out.
     async fn claim_ids(
         &self,
         transaction: &mut S::Write,
@@ -659,8 +654,7 @@ where
         Ok(working)
     }
 
-    // Step 8's targets and an inverse's evidence, judged and judged again as step 3 judges the intent's scope. A
-    // declared tree no scope has is read once more under its governing id, so it is seen or stays absent.
+    // Step 8's targets and evidence, judged as step 3 judges; an absent declared tree is reread under its governing id.
     async fn hold_targets(
         &self,
         transaction: &mut S::Write,
@@ -717,8 +711,7 @@ where
         Ok(working)
     }
 
-    // Generated deltas shaped as an intent's own, then through steps 5 and 6: their rows locked, the ids
-    // without one claimed, each identified. A scope's refusal is the first in order.
+    // Generated deltas shaped as an intent's, through steps 5 and 6; the first scope refusal in order wins.
     async fn append(
         &self,
         transaction: &mut S::Write,
@@ -745,8 +738,7 @@ where
         }
     }
 
-    // One step 9 pass: its `{rev}` bases by key, its minted stamp, then the joins, off the loop when
-    // text merges.
+    // One step 9 pass: `{rev}` bases by key, the minted stamp, then the joins, off the loop when text merges.
     async fn join(&self, transaction: &mut S::Write, working: Working) -> Result<Working, Stop> {
         let bases = working.pending_revision_bases();
         let working = if bases.is_empty() {
@@ -817,8 +809,7 @@ where
         }
     }
 
-    // §6.6: transient records nothing; a replica's fault counts toward `K_POISON`; a call's is final at
-    // once, `refused internal`, its part and its request stored together.
+    // Transient records nothing; a replica's fault counts toward `K_POISON`; a call's is final, `refused internal`.
     async fn count_fault(
         &self,
         admission: &Admission<'_>,

@@ -16,8 +16,7 @@ use crate::envelope::ErrorCode;
 use crate::errors::{AdmitError, FaultCount, PushRequestError};
 use crate::ports::store::{Epoch, Replica};
 
-// A push request: exactly `{account, ackThrough, intents, replica}`. Its intents stand in ascending `n`,
-// those of one `n` in the order the request carried them.
+// Exactly `{account, ackThrough, intents, replica}`; intents in ascending `n`, ties in request order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PushRequest {
     replica: ReplicaId,
@@ -142,8 +141,7 @@ impl PushIntent {
     }
 }
 
-// What one push takes of its request: ordinary intents up to the first scoped one, or a scoped one and
-// nothing beside it. What it leaves is the next push's.
+// Ordinary intents up to the first scoped one, or one scoped alone; the rest is the next push's.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PushBatch<'r> {
     Ordinary(Vec<PushTurn<'r>>),
@@ -159,8 +157,7 @@ impl<'r> PushBatch<'r> {
     }
 }
 
-// One `n` of a batch: the intent to admit, how often its result is answered, and whether the request
-// gave its `n` to another intent as well.
+// One `n`: the intent, how often its result is answered, and whether the request gave its `n` to another too.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PushTurn<'r> {
     intent: &'r PushIntent,

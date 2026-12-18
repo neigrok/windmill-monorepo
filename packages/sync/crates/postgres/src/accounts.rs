@@ -90,8 +90,7 @@ impl<'t> PgAccounts<'t> {
 }
 
 impl AccountRepository for PgAccounts<'_> {
-    // The key every write of the account holds whole from its BEGIN, taken the same way: a transaction's, so it
-    // ends with the erasure it guards, however that comes.
+    // A transaction's lock, as each write takes from its BEGIN, so it ends with the erasure it guards.
     async fn lock(&mut self, account: &AccountId) -> Result<(), StoreFault> {
         let mark = AccountMark::new(account);
 

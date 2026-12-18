@@ -9,8 +9,7 @@ use http_body::{Body as HttpBody, Frame, SizeHint};
 
 use crate::deadline::UnderWay;
 
-// How many bytes of an answer have been written out, which only its connection knows. An answer carries it
-// there among its extensions.
+// How many bytes of an answer were written out, which only its connection knows; the answer carries it in extensions.
 #[derive(Clone, Debug, Default)]
 pub struct Written(Arc<AtomicUsize>);
 
@@ -28,8 +27,7 @@ impl Written {
     }
 }
 
-// An answer's body as its connection writes it. Every piece counts what is written of it, and keeps its
-// exchange under way until the whole of it is, not only until the connection has taken it.
+// Each piece counts its written bytes and keeps the exchange under way until the whole body is written, not just taken.
 pub struct AnswerBody {
     body: Body,
     written: Written,

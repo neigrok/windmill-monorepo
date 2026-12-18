@@ -11,8 +11,7 @@ use crate::admission::identity::Op;
 use crate::ports::product::{ServerDelta, Stamped, WriteStamp};
 use crate::refusal::{Refusal, RefusalCode};
 
-// §4.1 and §4.4: what a delta into one kind of scope must hold, whether an intent wrote it or a
-// command or a check generated it.
+// What a delta into one kind of scope must hold, whether an intent wrote it or a command or check generated it.
 pub struct DeltaShape<'r> {
     registry: &'r Registry,
     kind: ScopeKind,
@@ -28,8 +27,7 @@ impl<'r> DeltaShape<'r> {
         }
     }
 
-    // Its type in this kind, its id, its stamps, its fields' writers and values, its whole put, and an
-    // op its born and life name, which no life of a lifeless type does.
+    // Its type here, id, stamps, writers, values, whole put, and an op its born and life name, unlike a lifeless type.
     pub fn check(&self, delta: &ServerDelta) -> Result<(), Refusal> {
         let type_decl = delta.type_decl();
         let invalid = || Refusal::new(RefusalCode::Invalid);
@@ -70,7 +68,7 @@ impl<'r> DeltaShape<'r> {
         }
     }
 
-    // §4.4: a client never writes a server-writer field.
+    // A client never writes a server-writer field.
     pub fn may_write(&self, field: &FieldDecl) -> bool {
         self.writer == Writer::Server || field.writer() == Writer::Client
     }

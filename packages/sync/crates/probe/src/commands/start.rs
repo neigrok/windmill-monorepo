@@ -18,8 +18,7 @@ use crate::errors::ProbeError;
 use crate::fields::ProbeField;
 use crate::tables::{ProbeTables, ProbeWrite};
 
-// `probe.start`: a scope keeps one open run. A receipt, the called id to the run it resolved to,
-// answers a replay; a start beside an open run joins it, or is refused.
+// `probe.start`: one open run per scope; a receipt answers a replay, a start beside an open run joins or is refused.
 pub struct StartRun {
     started_at: ProbeField,
     label: ProbeField,

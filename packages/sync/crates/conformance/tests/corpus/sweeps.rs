@@ -29,9 +29,7 @@ use sync_server::retention::ScopeRetention;
 use crate::database::with_database;
 use crate::swept::told;
 
-// A store at 40,000,000,000 ms, when a replica last seen before 8,377,600,000 is past its horizon, a
-// request started before 32,224,000,000 and a scope dead before 37,408,000,000. All of Jane's scopes and
-// one of John's trees are dead, each scope holding every kind of entry it can.
+// At 40,000,000,000 ms, past each kind's horizon; all of Jane's scopes and one of John's trees dead, every scope full.
 fn aged() -> Json {
     let state = r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
         "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}},
@@ -129,8 +127,7 @@ fn at(ms: u64) -> EpochMs {
     EpochMs::new(ms).unwrap()
 }
 
-// John's replicas by their number and when each was last seen, two results to each, and his requests by
-// their name and when each started, done with a part.
+// John's replicas as (number, last seen) with two results each, his requests as (name, start) done with a part.
 fn put_calls(batch: &mut Batch, replicas: &[(u64, u64)], requests: &[(&str, u64)]) {
     let john = AccountId::new("John Doe").unwrap();
     let answer = Json::parse(br#"{"s": "ok", "seq": 1}"#).unwrap();
@@ -154,8 +151,7 @@ fn put_calls(batch: &mut Batch, replicas: &[(u64, u64)], requests: &[(&str, u64)
     }
 }
 
-// One store that a test ages and sweeps, as the engine over it does. A state names no time its replicas
-// were seen at, so a PostgreSQL store read back holds them as never seen: none is read before its sweep.
+// A store aged and swept as its engine does; states name no seen time, so PostgreSQL reads replicas back as unseen.
 struct Aged<'c, C: CorpusStore<MemoryProbeTables>> {
     engine: CorpusEngine<'c, C, ProbeRules, ProbeCommands, ProbeInverses>,
 }
@@ -370,8 +366,7 @@ async fn a_sweep_of_postgres_removes_what_a_sweep_of_the_memory_store_does() {
     .await;
 }
 
-// Two replicas dated at 1,000: one is bound again a millisecond short of a day later, which leaves its date as
-// it is, and one at the day, which moves it.
+// Two replicas dated 1,000, rebound a millisecond short of a day later, keeping the date, and at the day, moving it.
 async fn swept_after_their_last_binds<C>(stores: &C)
 where
     C: CorpusStore<MemoryProbeTables>,
@@ -428,8 +423,7 @@ async fn postgres_keeps_a_replica_as_long_after_its_last_bind_as_the_memory_stor
     .await;
 }
 
-// The longer unseen a replica, the higher its number, and the older a request, the later its name. An entry
-// as old as one its pass has gone by waits for the next pass.
+// Longer unseen replicas number higher, older requests name later; one as old as its pass passed waits for the next.
 async fn swept_past_one_batch<C>(stores: &C)
 where
     C: CorpusStore<MemoryProbeTables>,
@@ -505,8 +499,7 @@ async fn a_turn_over_postgres_takes_the_batch_a_turn_over_the_memory_store_does(
     .await;
 }
 
-// What each kind has left in a store after a first turn of it: all that it had, or all that a whole turn
-// leaves. Anything between the two is told apart.
+// What a kind has left after a first turn: all it had, or all a whole turn leaves; anything between is told apart.
 async fn left_by_a_turn(
     aged: &Aged<'_, InPostgres>,
     before: &[String; 3],
@@ -525,10 +518,7 @@ async fn left_by_a_turn(
     kinds.collect()
 }
 
-// Each statement of a turn broken in turn, the first one sent being 1: which kind it failed, whether the
-// sweep knew it undone, and whether that kind's entries were kept. The other kinds took theirs, unless the
-// server had yet to free the place of the session it lost. The next pass always comes to what an unbroken one
-// leaves.
+// Each statement of a turn broken in turn, from 1: the kind it failed, whether known undone, whether kept.
 async fn endings(stores: &InPostgres, broken: Break) -> Vec<String> {
     let replicas = [(1, 8_377_599_999), (2, 8_377_599_999)];
     let requests = [("past", 32_223_999_999), ("at", 32_224_000_000)];
@@ -613,9 +603,7 @@ async fn a_sweep_broken_at_any_statement_takes_its_kind_whole_or_not_at_all_and_
     .await;
 }
 
-// The scope that died between two others, unreadable to the sweep's lock, then refusing its rows' delete, then
-// ending the session that deletes them: the pass goes on past it, and each next pass meets it again. Between
-// the turns the sweep's place is waited for, as the server frees an ended session's a moment after its answer.
+// A damaged scope between two others refuses lock, delete or session: the pass goes past it and each next meets it.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_damaged_scope_is_kept_and_the_scopes_that_died_after_it_are_purged() {
@@ -684,8 +672,7 @@ async fn a_damaged_scope_is_kept_and_the_scopes_that_died_after_it_are_purged() 
     .await;
 }
 
-// What was sent by the moment a batch that failed at its lock answers: BEGIN, the claim, the find, the lock and
-// its ROLLBACK. One thread runs here, so a rollback that nobody awaits would be sent later.
+// Sent by the failed batch's answer: BEGIN, claim, find, lock, ROLLBACK; one thread, so an unawaited one would lag.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_batch_that_failed_answers_once_its_rollback_has() {

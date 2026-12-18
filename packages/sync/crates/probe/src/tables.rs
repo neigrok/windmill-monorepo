@@ -5,8 +5,7 @@ use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_server::errors::StoreFault;
 
-// The probe's storage, which each store's product storage implements: what its commands keep of
-// their calls, and what they find an alive record by.
+// The probe's storage, implemented by each store: what its commands keep of their calls and find alive records by.
 pub trait ProbeTables: Send {
     fn find_receipt(
         &mut self,
@@ -56,8 +55,7 @@ pub trait ProbeTables: Send {
     fn purge(&mut self, scopes: &[ScopeKey])
     -> impl Future<Output = Result<(), StoreFault>> + Send;
 
-    // Everything the tables keep of the scopes whose keys name the account, deleted: its product's, with
-    // the boards that list its trees, and its overlays'.
+    // Deletes what the tables keep of scopes whose keys name the account: its product's, its trees' boards, overlays'.
     fn forget(
         &mut self,
         account: &AccountId,
@@ -88,8 +86,7 @@ impl Branch {
     }
 }
 
-// What a command finds an alive record by: an open run by when it started, a board by the step that
-// owns it, a tag by its label.
+// What a command finds an alive record by: an open run by start time, a board by its owning step, a tag by its label.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Finding {
     OpenRun { started_at: Option<EpochMs> },

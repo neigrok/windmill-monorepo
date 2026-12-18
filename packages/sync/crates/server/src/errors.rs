@@ -173,8 +173,7 @@ impl Panic {
         }
     }
 
-    // Work run to its end, or to a panic, which then is the failure it ends in. Everything the work held,
-    // such as an open transaction, is dropped by the time this answers.
+    // Work run to its end or to a panic, its failure then; all it held, an open transaction included, is dropped first.
     pub async fn catch<T, E: From<Self>>(work: impl Future<Output = Result<T, E>>) -> Result<T, E> {
         let mut work = pin!(work);
         let caught = future::poll_fn(|context| {
@@ -392,8 +391,7 @@ impl fmt::Display for StoreFault {
 
 impl Error for StoreFault {}
 
-// The service's sessions failed to answer, so a request cannot learn who it is served as: transient, as while
-// what keeps them restarts or is out of reach, or a fault.
+// The sessions did not say who a request is served as: transient, while they restart or are unreachable, or a fault.
 #[derive(Debug, PartialEq)]
 pub enum CredentialsFault {
     Transient(AdapterReport),
@@ -669,8 +667,7 @@ impl fmt::Display for ResetCause {
 
 impl Error for ResetCause {}
 
-// Why an endpoint gave no answer: a store or the sessions failed it, or it panicked, which its door
-// answers `503`.
+// Why an endpoint gave no answer: a store or the sessions failed it, or it panicked; its door answers `503`.
 #[derive(Debug, PartialEq)]
 pub enum ActionFault {
     Store(StoreFault),
@@ -865,7 +862,7 @@ impl fmt::Display for RuleError {
 
 impl Error for RuleError {}
 
-// Why an admission gave no answer, by §6.6: a transient failure, a fault, or a replica out of step.
+// Why an admission gave no answer: a transient failure, a fault, or a replica out of step.
 #[derive(Debug, PartialEq)]
 pub enum AdmitError {
     Transient(StoreFault),
@@ -947,8 +944,7 @@ impl fmt::Display for AdmitError {
 
 impl Error for AdmitError {}
 
-// Why a server-origin call gave no answer, by §6.6: an admit of it failed transient, or faulted and the
-// fault could not be recorded. The parts stored before that admit stand.
+// Why a server-origin call gave no answer: an admit failed transient, or faulted unrecorded; earlier parts stand.
 #[derive(Debug, PartialEq)]
 pub enum CallError {
     Transient(StoreFault),

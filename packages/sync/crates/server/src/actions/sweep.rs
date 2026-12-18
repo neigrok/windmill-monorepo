@@ -14,8 +14,7 @@ use crate::ports::product::Projection;
 use crate::ports::store::{Batch, Dated, Removals, RequestKey, Store, WriteTransaction};
 use crate::retention::{Horizon, ReplicaRetention, RequestRetention, Retention, ScopeRetention};
 
-// What a batch of one kind came to. A full batch may leave more behind it. One that failed is undone, unless
-// it was its COMMIT that failed: then it may stand whole, and only the next pass finds out.
+// A full batch may leave more; a failed one is undone, unless its COMMIT failed, which only the next pass can tell.
 #[derive(Debug, PartialEq)]
 pub enum SweptBatch {
     Removed {
@@ -31,8 +30,7 @@ pub enum SweptBatch {
 }
 
 impl SweptBatch {
-    // Whether the kind's next batch has work now. One whose place another sweeper holds, or that failed
-    // before it found a key, waits for the service's timer.
+    // Whether the next batch has work now; one blocked by another sweeper, or failed before a key, waits for the timer.
     pub fn has_more(&self) -> bool {
         match self {
             Self::Removed { more, .. } | Self::Failed { more, .. } => *more,
@@ -62,9 +60,7 @@ impl Swept {
     }
 }
 
-// engine.md §6.10, G3 to G5: one pass over what is past its horizon. Each turn removes at most a batch of
-// each kind, the oldest first, each kind in a transaction of its own, and the next turn goes on from there. A
-// new pass begins at the oldest entry again, and so meets what this one left.
+// One pass past the horizon: each turn removes a batch per kind, oldest first, each in its own transaction.
 pub struct Sweep<'a, E, P> {
     engine: &'a E,
     replicas: Pass<ReplicaRetention, ReplicaId>,
@@ -98,10 +94,7 @@ where
     }
 }
 
-// One kind's way through its expired entries: the keys its last batch found, the batches that failed so far,
-// and whether there are more. A batch goes on after the last of those keys, whatever became of them: one that
-// failed would stop everything behind it, and PostgreSQL keeps the index entries of what it deleted while
-// any older snapshot is open, so a batch that began at the oldest again would walk all of them.
+// A batch goes on after the last keys found, failed or not: restarting would stall on a failure or reread dead entries.
 pub struct Pass<K, Key> {
     kind: K,
     found: Vec<Dated<Key>>,
@@ -112,8 +105,7 @@ pub struct Pass<K, Key> {
 impl<K, Key: Clone> Pass<K, Key> {
     pub const ADAPTER: &'static str = "sweep";
 
-    // Twice the server's own bound on a statement, so one that takes too long fails there first, and only a
-    // server that answers nothing, or a batch of many slow statements, is given up here.
+    // Twice the server's statement bound, so a slow statement fails there first; only silence or many end here.
     pub const PATIENCE: Duration = SWEEP_TIMEOUT.saturating_mul(2);
 
     pub fn new(kind: K) -> Self {
@@ -125,8 +117,7 @@ impl<K, Key: Clone> Pass<K, Key> {
         }
     }
 
-    // The kind's batch, told by its counts or by its failure, or none once its last had no more behind it.
-    // Neither its failure nor its silence keeps the next kind from its turn.
+    // The kind's batch by counts or failure, none once nothing is left; neither stops the next kind's turn.
     pub async fn run<S: Store>(
         &mut self,
         store: &S,
@@ -195,12 +186,7 @@ impl<K, Key: Clone> Pass<K, Key> {
         Some((K::NAME, swept))
     }
 
-    // One batch in a transaction of its own, whose end is awaited before this answers: the next batch finds the
-    // place free, and knows which of the two it was, a ROLLBACK or a COMMIT.
-    //
-    // A batch that failed with keys found may have failed by them, whatever the failure says, so the pass goes
-    // on behind them, until as many as `SWEEP_FAILURES` say that it is the store. One that found none has
-    // nothing to go on behind.
+    // Its end awaited, so the next finds the place free; failed keys are passed until `SWEEP_FAILURES` blame the store.
     pub async fn remove_expired<S: Store>(&mut self, store: &S, server_now: EpochMs) -> SweptBatch
     where
         K: Retention<S::Write, Key = Key>,
@@ -259,9 +245,7 @@ impl<K, Key: Clone> Pass<K, Key> {
         }
     }
 
-    // The one way an entry is removed: the sweep's place claimed, the keys found, their entries locked and
-    // read again, and those still past the horizon removed in the same transaction. None where another sweep
-    // holds the place.
+    // The one way an entry goes: claim the place, find keys, lock and reread them, remove those still past the horizon.
     pub async fn write_removals<W: WriteTransaction>(
         &mut self,
         after: Option<&Dated<Key>>,

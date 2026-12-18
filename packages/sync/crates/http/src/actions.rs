@@ -18,8 +18,7 @@ use sync_server::ports::product::{Commands, Elsewhere, Projection, Rules};
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
 
-// What the doors ask of the engine behind them. `envelope`, `hello` and what a live socket asks run where the
-// doors do, `push` and `pull` on the engine's threads.
+// What the doors ask of the engine: `push` and `pull` run on the engine's threads, everything else where the doors do.
 pub trait Actions: Send + Sync + 'static {
     fn server_now(&self) -> EpochMs;
 
@@ -44,8 +43,7 @@ pub trait Actions: Send + Sync + 'static {
         received: &Received<'_>,
     ) -> impl Future<Output = Result<Answer, ActionFault>> + Send;
 
-    // A live socket for whoever an upgrade is served as, counted as its client's: `address` counts an
-    // anonymous one.
+    // A live socket for whoever the upgrade is served as, counted as its client's; `address` counts an anonymous one.
     fn open_live(
         &self,
         received: &Received<'_>,
@@ -56,8 +54,7 @@ pub trait Actions: Send + Sync + 'static {
     fn carry_out(&self, subscriber: Subscriber) -> impl Future<Output = ()> + Send;
 }
 
-// A service's engine, its sessions, the hub its engine publishes to, and a store of the doors' own beside the
-// engine's: hello, an upgrade and a `sub` read through it, so no admission's connection is waited for.
+// Hello, upgrades and `sub` read the doors' own store beside the engine's, so no admission's connection blocks them.
 pub struct EngineActions<Rd, E, Cr, V> {
     reads: Rd,
     engine: Arc<E>,

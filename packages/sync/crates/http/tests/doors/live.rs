@@ -22,8 +22,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 use crate::{Server, elapse, push, upgrade};
 
-// The code of the close frame a socket ends with, read past every text before it, or none where its
-// connection ends without one. Its client leaves at once.
+// The close code a socket ends with, past every text before it, or none when its connection ends without one.
 async fn close_code(mut socket: WebSocketStream<TcpStream>) -> Option<u16> {
     loop {
         match socket.next().await {

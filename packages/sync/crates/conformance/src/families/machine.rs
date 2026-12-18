@@ -7,7 +7,7 @@ use crate::corpus::CorpusFile;
 use crate::errors::CorpusError;
 use crate::names::EntryName;
 
-// `machine/scope.json`: §8.3's scope machine, `{to}` for a move it takes, else `{error: true}`.
+// `machine/scope.json`: the scope machine, `{to}` for a move it takes, else `{error: true}`.
 pub fn scope_moves(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
     let mut answers = Vec::new();
 

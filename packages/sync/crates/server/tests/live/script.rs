@@ -54,8 +54,7 @@ struct Unpublished {
     frames: Vec<Frame>,
 }
 
-// What one admission writes: the scopes it changes, its own first, a tree it creates without a row, and those
-// that die with it.
+// The scopes an admission changes, its own first, a tree it creates without a row, and those dying with it.
 struct Plan {
     gates: BTreeSet<&'static str>,
     changed: Vec<String>,
@@ -70,8 +69,7 @@ struct Opening {
     lookups: usize,
 }
 
-// One client: its upgrade, then its socket's parts, the subscriber as the future that runs it, the scopes it
-// believes it follows, how many frames it heard, and the last change of each scope with its place in them.
+// One client: its upgrade, socket parts, running subscriber, believed follows, frames heard and last changes.
 #[derive(Default)]
 struct Client {
     account: Option<&'static str>,
@@ -207,9 +205,7 @@ impl Script {
         trees.map(|(key, _)| key.clone()).collect()
     }
 
-    // What one admission of the account changes: its product scope, with a tree created at times, its overlay
-    // of a tree it reads, a tree of its own, which it may open or close, several scopes at once as a restore
-    // does, or trees of its own it kills.
+    // Product scope, overlay, own tree opened or closed, several scopes like a restore, or own trees killed.
     fn plan(&mut self, account: &'static str) -> Option<Plan> {
         let own = self.alive_trees(account, false);
         let mut plan = Plan {
@@ -270,8 +266,7 @@ impl Script {
         self.count("tree born without a row");
     }
 
-    // The trees die with every overlay of them, under each overlay owner's gate too, and some change as they
-    // do. None while another admission holds one of those gates.
+    // Trees die with all their overlays, under each overlay owner's gate too; none while another holds one.
     fn kill_trees(
         &mut self,
         account: &'static str,
@@ -617,8 +612,7 @@ impl Script {
         let (mut upgrade, mut opening) = self.clients.get_mut(&id).unwrap().upgrade.take().unwrap();
         let finished = upgrade.step();
 
-        // The first step only reaches the first lookup; each one after it answers the one before. An account's
-        // upgrade then reads whether the account is erased: two steps more, its snapshot opened and closed.
+        // Each step answers the previous lookup; an account's upgrade adds two for the erasure snapshot.
         let sent = opening.sessions.len();
         let mark_read = match self.clients[&id].account {
             Some(_) => 2,
@@ -765,8 +759,7 @@ impl Script {
         }
     }
 
-    // What no model says: a change reaches only who could read it as it was committed, and of the changes of
-    // a scope a client follows it misses none but those it could not read.
+    // What no model says: a change reaches only who could read it then, and a follower misses only what it could not.
     fn heed(&mut self, id: usize, text: &str) {
         let client = self.clients.get_mut(&id).unwrap();
         client.frames += 1;
@@ -805,8 +798,7 @@ impl Script {
         self.count("change heard");
     }
 
-    // Everything in flight lands, and no client counts on a living scope the hub has let go of. One that asks
-    // again before it reads an older `not-found` is followed though it thinks it is not.
+    // Everything in flight lands; a client asking again before an older `not-found` is followed though it thinks not.
     fn settle(&mut self) {
         while !self.unpublished.is_empty() {
             self.publish();

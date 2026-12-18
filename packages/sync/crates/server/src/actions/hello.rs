@@ -9,8 +9,7 @@ use crate::hello::{HelloAnswer, Holding};
 use crate::ports::principal::Credentials;
 use crate::ports::store::{ReadTransaction, Store};
 
-// `GET /v1/sync/hello`: the versions served, and for an account what each product scope holds, read in
-// one snapshot opened once the credential has resolved.
+// `GET /v1/sync/hello`: the versions served and an account's product scopes, in one snapshot after its credential.
 pub struct Hello<'a, S, C> {
     store: &'a S,
     credentials: &'a C,

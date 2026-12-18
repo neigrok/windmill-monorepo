@@ -31,8 +31,7 @@ pub struct Watch {
     answered_as: Mutex<Option<AccountId>>,
 }
 
-// A failure at every call by a name, at the next one by it, or at the k-th call of all since cleared. A
-// panic is at every call by its name. A store goes silent at a call and answers none from there on.
+// Fails every call by a name, the next one by it, or the k-th since cleared; panics by name; or goes silent at a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Injected {
     Transient(&'static str),
@@ -234,8 +233,7 @@ impl<S: Store> Store for WatchedStore<S> {
     }
 }
 
-// A write whose every call the watch sees first. Its product storage holds the write it watches, as a PostgreSQL
-// write's holds the transaction, so the product is lent that storage alone.
+// A write the watch sees first; its product storage holds the watched write, so the product is lent that alone.
 pub struct WatchedWrite<W> {
     storage: WatchedProductStorage<W>,
 }
@@ -248,8 +246,7 @@ impl<W> WatchedWrite<W> {
     }
 }
 
-// A watched write's product storage: the watch sees each of the product's calls, then the write's own storage answers.
-// `WatchedWrite` reads its fields: a method lending the write would put engine repositories on a product storage.
+// The watch sees each product call, then the write's storage answers; lending the write would leak engine repositories.
 pub struct WatchedProductStorage<W> {
     transaction: W,
     watch: Arc<Watch>,

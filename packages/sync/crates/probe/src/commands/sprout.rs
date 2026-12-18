@@ -21,9 +21,7 @@ use crate::errors::ProbeError;
 use crate::fields::ProbeField;
 use crate::tables::ProbeTables;
 
-// `probe.sprout`: creates the board `child` owned by the step `{board, tag}`. A step that already owns
-// an alive board answers that board, so a retry or another device's sprout resolves to it. Either way the
-// step, dead in the board's standing tree, is revived.
+// `probe.sprout`: creates board `child` owned by step `{board, tag}`, or answers its alive one; either way revives it.
 pub struct SproutBoard {
     owner: ProbeField,
     tag: Arc<TypeDecl>,

@@ -161,9 +161,7 @@ async fn an_import_keeps_another_and_a_service_out_until_it_is_committed() {
     .await;
 }
 
-// An erasure that came before the import, of an account the import's source still holds: the import is
-// refused, naming the account's line, and writes nothing, so the account stays erased and nothing of it
-// comes back beside its mark. Its operator copies again from a source taken after the erasure.
+// The account stays erased with nothing of it beside its mark; its operator copies again from a source taken after.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_import_of_an_account_the_store_erased_is_refused_and_writes_nothing() {

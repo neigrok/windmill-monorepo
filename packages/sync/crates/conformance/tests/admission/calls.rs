@@ -272,8 +272,7 @@ async fn of_two_callers_resuming_one_lapsed_request_the_second_to_run_a_part_is_
     .await;
 }
 
-// The first holder stalls after part 1; the next one takes its lease and is storing part 2 when the
-// first wakes, waits for the request and goes on from there.
+// The first holder stalls after part 1; the next takes its lease and is storing part 2 when the first wakes.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_holder_waking_past_its_lease_replays_what_the_next_one_ran_and_no_part_runs_twice() {
@@ -395,8 +394,7 @@ async fn a_holder_waking_to_a_request_it_lost_runs_nothing_more_and_takes_the_an
     .await;
 }
 
-// One process dies after part 1 and one after its last part; each resumed call replays what stands, then
-// finds its row gone, as an erased account leaves it, before part 2 or before its last write.
+// Dying after part 1 or the last, each resumed call replays what stands and then finds its row erased.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_resumed_call_whose_request_is_gone_runs_and_writes_nothing_more() {
@@ -513,8 +511,7 @@ async fn two_accounts_naming_one_request_id_run_their_own_calls_without_waiting(
     .await;
 }
 
-// The process dies before or after each of a two-card call's three commits, and two others repeat the
-// call, one within the lease and one past it. Only a death between a commit and its frame loses one.
+// Death around each of three commits, then a repeat inside and past the lease; only a commit-to-frame death loses one.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_call_dead_at_any_commit_is_finished_by_its_next_caller_past_the_lease_with_each_part_once()

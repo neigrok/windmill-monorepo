@@ -104,8 +104,7 @@ impl Admitted {
     }
 }
 
-// What an admission came to: its intent's answer, the answer its call's request gives in its place, or
-// the one its fault ends its call with.
+// Its intent's answer, its call request's answer in its place, or the answer its fault ends its call with.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     Intent(Admitted),
@@ -120,8 +119,7 @@ pub enum OperationOutcome {
     Skipped(SkipCode),
 }
 
-// §6.4's detail of a restore and of an inverse, which the engine alone writes: an outcome an operation,
-// in order.
+// A restore's or inverse's detail, written by the engine alone: one outcome per operation, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InverseDetail {
     outcomes: Vec<OperationOutcome>,
@@ -205,7 +203,7 @@ impl Receipt {
         }
     }
 
-    // §6.6: a replica's fault counted toward `K_POISON`; a call's ends the call at its first.
+    // A replica's fault counted toward `K_POISON`; a call's ends the call at its first.
     pub fn count_fault(&self, prior_faults: u64, batch: &mut Batch) -> Counted {
         match self {
             Self::Replica(receipt) => receipt.count_fault(prior_faults, batch),
@@ -246,7 +244,7 @@ impl ReplicaReceipt {
         batch.put_replica(self.replica.clone().with_last_n(self.n));
     }
 
-    // §6.6: a fault counted on the result row; the K-th answers `refused internal` for good.
+    // A fault counted on the result row; the K-th answers `refused internal` for good.
     pub fn count_fault(&self, prior_faults: u64, batch: &mut Batch) -> Counted {
         let faults = prior_faults + 1;
         let poisoned = usize::try_from(faults).is_ok_and(|faults| faults >= K_POISON);

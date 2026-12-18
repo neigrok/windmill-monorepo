@@ -9,9 +9,7 @@ use crate::live::outbox::CloseReason;
 use crate::live::socket::Socket;
 use crate::ports::clock::Clock;
 
-// What a live socket's client sends, as its door reads it. Taking a text never waits, so a `ping` is
-// answered behind no request, and the requests wait their turn in the socket. A message that is no frame is
-// ignored: the socket's first is logged, and every one counted. Let go of, it ends the socket.
+// Taking a text never waits, so a `ping` answers past requests; a non-frame is ignored, the first logged, all counted.
 pub struct Inbox {
     socket: Arc<Socket>,
     clock: Arc<dyn Clock>,
@@ -38,8 +36,7 @@ impl Inbox {
         self.ignored
     }
 
-    // Runs a read of its connection for as long as the socket stays open. Once it closes no read is polled:
-    // one that answers a ping could write out the rest of a text its writer gave up.
+    // Polls the read only while the socket is open, as a ping's answer could finish a text its writer gave up.
     pub async fn while_open<R: Future>(&mut self, read: R) -> Result<R::Output, CloseReason> {
         let mut read = pin!(read);
         poll_fn(|context| {

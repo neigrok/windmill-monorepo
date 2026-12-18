@@ -5,9 +5,7 @@ use sync_core::json::Json;
 use crate::differential::step::Step;
 use crate::errors::ServerFault;
 
-// A server the differential runs beside another: it answers each step of the protocol with the line
-// `reference/server/oracle.js` writes, `{op, ...}`, and a request it cannot serve with `{op, error}`. It
-// fails only where it gives no answer at all, or, once a seed's steps are done, where it fails its own check.
+// Answers each step as `oracle.js` would, `{op, error}` when unservable; fails only by silence or its own check.
 pub trait DifferentialServer {
     fn answer(&mut self, step: &Step) -> impl Future<Output = Result<Json, ServerFault>>;
 

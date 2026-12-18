@@ -31,10 +31,7 @@ impl SocketId {
     }
 }
 
-// One live socket between the hub that fills its queue and the door that empties it: whom it is served
-// as and counted for, the scopes it follows, the requests it has yet to carry out, the frames it has yet to
-// send and since when nothing whole has passed on it. It closes once, for the first reason given, and from
-// then on holds and takes neither.
+// Between the hub filling its queue and the door emptying it; it closes once, for the first reason, then holds nothing.
 pub struct Socket {
     id: SocketId,
     principal: Principal,
@@ -192,8 +189,7 @@ impl Socket {
         }
     }
 
-    // Queues a frame, and says whether the socket is still open. It never waits: a frame the queue has no
-    // room for closes it.
+    // Queues a frame and says whether the socket is open; it never waits, so a full queue closes it.
     pub fn push(&self, frame: LiveFrame) -> bool {
         let mut state = self.state();
         if state.closed.is_some() {
@@ -263,8 +259,7 @@ impl Socket {
         Some(reason)
     }
 
-    // Something whole came from its client. Unless a text is being written its silence starts over; while one
-    // is, only the text's end counts, so a client that pings keeps no write it does not read alive.
+    // Silence restarts unless a text is being written, so a pinging client keeps no unread write alive.
     pub fn hear(&self) {
         let mut state = self.state();
         if !state.writing {

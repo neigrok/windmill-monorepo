@@ -188,8 +188,7 @@ async fn texts_already_stored_are_hashed_as_the_store_hashes_them_and_a_damaged_
     .await;
 }
 
-// A replica stored before its last bind was kept is as good as seen when the migration comes, so no sweep
-// takes it for a whole retention from then.
+// Dated at the migration, so no sweep takes it for a whole retention from then.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_replica_already_stored_is_seen_at_the_time_the_retention_migration_comes() {

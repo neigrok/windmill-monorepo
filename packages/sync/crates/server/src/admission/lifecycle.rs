@@ -8,7 +8,6 @@ use crate::admission::working::{HeldRow, Working};
 use crate::errors::{FaultCause, StoreFault};
 use crate::ports::store::{Batch, LockMode, ScopeHead, ScopeLocks, ScopeState};
 
-// §8.3: where a scope is in its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScopeLife {
     Absent,
@@ -16,7 +15,6 @@ pub enum ScopeLife {
     Dead,
 }
 
-// §8.3: what moves a scope through its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScopeEvent {
     FirstWrite,

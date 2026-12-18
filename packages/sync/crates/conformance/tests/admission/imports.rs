@@ -151,8 +151,7 @@ impl Service {
     }
 }
 
-// Intents of two people over one small set of ids, the same ones in every run, so they meet one another:
-// each kind of record is made, changed, removed, revived and refused.
+// Two people's intents over one small fixed id set, so each kind of record is made, changed, removed, revived, refused.
 #[derive(Clone)]
 struct RandomIntents {
     state: u64,
@@ -222,8 +221,7 @@ impl RandomIntents {
         format!("{ms}:{counter}:{actor}")
     }
 
-    // The life and born of a minted record, as an intent that creates it, removes it, revives it or leaves
-    // both as they are writes them.
+    // A minted record's life and born, as an intent creating, removing, reviving or leaving it writes them.
     fn life(&mut self, born: u64) -> String {
         let born = format!("{born}:0:r_aaaaaaaaaaaa");
         let stamp = self.stamp();

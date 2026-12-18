@@ -14,9 +14,7 @@ use crate::scope_sums::ScopeSums;
 use crate::scopes::PgScopes;
 use crate::store::PgRead;
 
-// Every scope's head held against what its rows come to, and every row read as the engine would read it: in
-// one snapshot, so a store that is served meanwhile is audited as it stood at the start. A tool audits its own
-// write before it commits, on the write's connection.
+// Every scope head against its rows, every row read as the engine would, in one snapshot.
 pub struct DigestAudit<C = sqlx::Transaction<'static, sqlx::Postgres>> {
     read: PgRead<C>,
     registry: Arc<Registry>,
@@ -97,8 +95,7 @@ impl<C: DerefMut<Target = PgConnection> + Send> DigestAudit<C> {
         Ok(true)
     }
 
-    // The row added to what its scope comes to, and why the engine would not have left it so, if it would
-    // not: it reads its record, writes it again alike, and has counted its seq in the scope's head.
+    // Adds the row to its scope's sums, with why the engine would not have left it so, if it would not.
     pub fn sum_row(
         row: &SlicedRow<'_>,
         head_seq: Option<Seq>,

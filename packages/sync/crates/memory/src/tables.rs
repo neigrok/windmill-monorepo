@@ -174,8 +174,7 @@ impl<P: Clone> Tables<P> {
     }
 }
 
-// What a transaction writes ahead of its commit, the scopes its lock passes inserted and the replicas its
-// binds inserted or saw: its own reads see them, its commit writes them.
+// The scopes a transaction's lock passes inserted and the replicas its binds inserted or saw; its reads see them.
 #[derive(Default)]
 pub struct EarlyWrites {
     scopes: ScopeTable,
@@ -267,8 +266,7 @@ impl ErasedAccountTable {
     }
 }
 
-// Scope heads by key, each tree's overlays indexed for the tree's death, each owner's scopes for an
-// erasure, the dead scopes that keep their rows by when they died, and the clock floor.
+// Heads by key, overlays by tree for its death, scopes by owner for erasure, dead scopes by death, and the clock floor.
 #[derive(Clone, Default)]
 pub struct ScopeTable {
     heads: BTreeMap<ScopeKey, ScopeHead>,
@@ -400,8 +398,7 @@ impl<'t> MemoryScopes<'t> {
         self.table.head(key).or_else(|| self.early.scopes().head(key))
     }
 
-    // The alive overlays the account keeps of the trees it owns, stored or inserted by this transaction's lock passes,
-    // in ascending key order. No overlay outlives its tree, so their trees are alive too.
+    // The account's alive overlays of its own trees, stored or lock-inserted, by key; no overlay outlives its tree.
     pub fn own_overlays(&self, owner: &AccountId) -> Vec<ScopeHead> {
         let stored = self.table.find_owned(owner);
         let inserted = self.early.scopes().find_owned(owner);
@@ -507,11 +504,7 @@ impl ScopeRepository for MemoryScopes<'_> {
     }
 }
 
-// One scope's rows by type and id as last written, and the indexes its reads walk: the live feed
-// holds every row and the boot feed the rows a boot keeps, each seq's rows by type, then by id bytes;
-// the visible index holds each type's visible rows with their ru, the children index each type's ids by
-// the parent their writes name, the refs index each type's alive ids by the field and the id each of their
-// refs names, and the alive index every alive row. A read walks only its answer.
+// A scope's last-written rows by type and id, and the feeds and indexes that let a read walk only its answer.
 #[derive(Clone, Default)]
 pub struct ScopeRows {
     by_type: BTreeMap<TypeId, BTreeMap<RecordId, RowWrite>>,
@@ -524,9 +517,7 @@ pub struct ScopeRows {
 }
 
 impl ScopeRows {
-    // A row takes its place in each feed that keeps it at its seq, in the visible index while its write
-    // says it is visible, under the parent and the refs its write names, leaving the places its earlier
-    // write held.
+    // A row takes its place in each feed and index its write puts it in, leaving the places its earlier write held.
     pub fn insert(&mut self, write: RowWrite) {
         let row = write.stored_row();
         let key = row.address().key().clone();
@@ -1378,8 +1369,7 @@ impl RequestRepository for &RequestTable {
     }
 }
 
-// A memory store serializes its writers at commit, so an account's lock takes nothing: an erasure's commit
-// makes every write of the account that overlaps it lose.
+// Commits serialize writers, so the lock takes nothing: an erasure's commit makes any overlapping account write lose.
 impl AccountRepository for &AccountTable {
     fn lock(&mut self, _: &AccountId) -> impl Future<Output = Result<(), StoreFault>> + Send {
         ready(Ok(()))

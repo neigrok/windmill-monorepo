@@ -153,8 +153,7 @@ impl AccountId {
     }
 }
 
-// What a tree page's header calls its owner: any text PostgreSQL stores, empty included, within a bound
-// that holds 80 characters of any script.
+// A tree page header's owner: any text PostgreSQL stores, empty included, bounded to hold 80 characters of any script.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountName(Box<str>);
 

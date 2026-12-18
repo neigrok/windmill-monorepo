@@ -24,8 +24,7 @@ fn vectors(name: &str) -> CorpusFile {
     corpus.read(&CorpusPath::new(name)).unwrap()
 }
 
-// A hello, a pull and a push that send the vector's credentials. The bodies are no requests, which an
-// endpoint says only to one it has served.
+// A hello, pull and push with the vector's credentials; the bodies are no requests, said only to the served.
 fn credentialed<'v>(file: &CorpusFile, vector: &'v Vector) -> [Sent<'v>; 3] {
     let mut lines = headers(file, vector).unwrap();
     lines.insert(0, ("Sync-Schema", b"6"));

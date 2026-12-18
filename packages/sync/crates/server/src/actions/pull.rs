@@ -76,8 +76,7 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
         }
     }
 
-    // The envelope's checks in order, then every scope's page written once into one body, in request
-    // order.
+    // The envelope's checks in order, then every scope's page written once into one body, in request order.
     pub async fn run(
         &self,
         received: &Received<'_>,
@@ -127,8 +126,7 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
         Ok(Answer::ok(body.finish()))
     }
 
-    // One scope: access in a snapshot of its own, beforePull with none open, then the head and the
-    // page in a fresh one, which checks access again.
+    // Access in its own snapshot, beforePull with none open, then head and page in a fresh one rechecking access.
     async fn serve(
         &self,
         reader: Reader<'_>,

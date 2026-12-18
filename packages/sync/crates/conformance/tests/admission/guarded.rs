@@ -39,8 +39,7 @@ enum Read {
     OakThenElm,
 }
 
-// A product that reads a tree it wrote nowhere, as a builder or in a command whose target is its caller's overlay of
-// the tree. The watch may hold it before its last read.
+// Reads a tree it wrote nowhere, as a builder or a command on its caller's overlay; the watch may hold its last read.
 #[derive(Clone)]
 struct Reading {
     read: Read,
@@ -377,9 +376,7 @@ async fn what_an_owner_writes_once_her_tree_is_closed_is_told_to_nobody_reading_
     .await;
 }
 
-// Before one statement of his call she closes her tree and plants a yew, and before the next she fells it and opens the
-// tree again: for every statement of every way, and each time another yew. Evidence that names one alive holds while it
-// stands, so the undo comes to the board its call made, which is gone: `record-changed`.
+// Her tree closes and reopens around each of his statements, so his undo meets its board gone: `record-changed`.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn what_stood_in_a_tree_only_while_it_was_closed_is_told_to_nobody_though_it_is_open_again() {

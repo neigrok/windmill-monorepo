@@ -13,8 +13,7 @@ use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
 use crate::ports::store::Store;
 
-// engine.md §6.7: the command called with no arguments, as any call of the server's is, with no request
-// to replay: the next pull runs it again.
+// The command runs with no arguments and no request to replay, so the next pull runs it again.
 impl<S, R, C, I, E, P, Rt> BeforePull for Engine<S, R, C, I, E, P, Rt>
 where
     S: Store,

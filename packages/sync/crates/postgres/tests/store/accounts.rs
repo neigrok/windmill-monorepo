@@ -35,9 +35,7 @@ async fn held(pool: &PgPool, account: &AccountId) -> Vec<String> {
     .unwrap()
 }
 
-// A write of John's waits for his erasure behind its lock, and is refused by the mark the erasure committed
-// meanwhile: the mark is read by a statement after the lock's, whose snapshot is taken once it is held. A
-// write of Jane's passes by, and a write that came first holds the erasure off until it ends.
+// The mark is read by a statement after the lock's, so its snapshot sees the erasure; an earlier write holds it off.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the_erasure_kept() {
@@ -86,8 +84,7 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
     .await;
 }
 
-// sqlx counts a transaction begun as its BEGIN query is sent, and queues a ROLLBACK when that query fails: the
-// one connection a refusal used goes back to the pool holding nothing, and the next write on it commits.
+// sqlx counts the BEGIN sent and queues a ROLLBACK when it fails, so the refusal's connection returns holding nothing.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_the_next_write() {
@@ -133,8 +130,7 @@ async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_th
     .await;
 }
 
-// A write's BEGIN reads the account's mark as the same 32 bytes whatever a session's
-// `standard_conforming_strings`, which a database or a role may turn off.
+// A database or a role may turn `standard_conforming_strings` off.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_write_of_an_erased_account_is_refused_whatever_strings_conform_to() {

@@ -3,7 +3,7 @@ use sync_core::limits::{
     SCOPED_RESPONSE_MAX_BYTES,
 };
 
-// §9.7's byte bounds of one admission and of the push answer it joins; a test may only shrink one.
+// The byte bounds of one admission and of the push answer it joins; a test may only shrink one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bounds {
     record: ByteCount,

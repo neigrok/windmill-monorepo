@@ -94,7 +94,7 @@ impl Applied {
             heads.insert(scope.clone(), head);
         }
 
-        // §6.8: a frame's rows by type name, then id, whatever order the registry numbers types in.
+        // A frame's rows by type name, then id, whatever order the registry numbers types in.
         let written: BTreeMap<ScopeKey, Vec<&Canonical>> = written
             .into_iter()
             .map(|(scope, mut rows)| {
@@ -156,8 +156,7 @@ impl Applied {
         self
     }
 
-    // `rows` as a frame inlines them: the rows as stored, comma-joined, given up when their jcs array
-    // is past the bound.
+    // Stored rows comma-joined as a frame inlines them; none when their jcs array passes the bound.
     pub fn inline_rows(rows: &[&Canonical]) -> Option<Box<str>> {
         let texts: Vec<&str> = rows.iter().map(|row| row.as_str()).collect();
         let texts_length: usize = texts.iter().map(|text| text.len()).sum();

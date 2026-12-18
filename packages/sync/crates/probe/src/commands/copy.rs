@@ -20,8 +20,7 @@ use crate::errors::ProbeError;
 use crate::fields::ProbeField;
 use crate::tables::{ProbeTables, ProbeWrite};
 
-// `probe.copy`: creates the board `dst` and writes the source tree's title, tags and links, at their
-// stored stamps, into the tree it governs. Its receipt, `dst` to `src`, answers a replay.
+// `probe.copy`: creates board `dst` with the source tree's title, tags and links at their stamps; its receipt answers.
 pub struct CopyBoard {
     board: Arc<TypeDecl>,
     title: ProbeField,
@@ -37,8 +36,7 @@ impl CopyBoard {
         })
     }
 
-    // A stored row as the copy writes it: a meta by its title alone, a tag or a link whole and born at
-    // its life's stamp, so a revived tag keeps its life; none for a meta without a title.
+    // A meta copies its title, if any; a tag or link copies whole, born at its life's stamp so a revival keeps it.
     pub fn copied(&self, row: &Row) -> Result<Option<CommandDelta>, RuleError> {
         let lattices = row.record().lattices();
         let copied = ServerDelta::new(Arc::clone(row.type_decl()), row.id().clone());

@@ -405,8 +405,7 @@ async fn an_accounts_data_probe_reads_one_entry_of_what_it_holds_beside_thousand
     .await;
 }
 
-// John's 20 cards and a board among 2000 dead boards and 2000 spent cards, beside other scopes of
-// `each` cards and dead boards, analyzed, then his hello, boot and alive reads.
+// John's 20 cards and a board among 2000 dead boards and 2000 spent cards, beside others of `each`, analyzed.
 async fn answered_reads_beside(
     store: &PgStore,
     pool: &PgPool,
@@ -539,9 +538,7 @@ async fn answered_reads_beside(
     reads
 }
 
-// John's two trees, each with his overlay of two marks, the first beside 20,000 rows of another type, cards, and his
-// overlay of Jane's tree, beside other accounts of `each` trees with an overlay of two marks each, analyzed, then the
-// marks of John's own overlays under a custom plan and a generic one.
+// John's two trees with two-mark overlays, one beside 20,000 cards, and his overlay of Jane's, beside `each`.
 async fn owned_overlay_reads_beside(
     store: &PgStore,
     pool: &PgPool,
@@ -890,8 +887,7 @@ async fn owned_rows_reads_beside(
     reads
 }
 
-// John's overlays of 10,000, 1,000 and 2,000 times 1 marks opening 1,000 boards beside others' of `each`; then, under
-// either plan, marks opening two boards in his overlays, before an `analyze` and after it, and in his first overlay.
+// John's overlays of 10,000, 1,000 and 2,000 marks opening 1,000 boards beside others' of `each`, under either plan.
 async fn by_ref_reads_beside(
     store: &PgStore,
     pool: &PgPool,
@@ -1066,8 +1062,7 @@ async fn by_ref_reads_beside(
     reads
 }
 
-// Jane's and Kate's overlays of John's tree beside other trees of `each` overlays, analyzed, then the
-// overlays the tree's death locks.
+// Jane's and Kate's overlays of John's tree beside other trees of `each` overlays, analyzed.
 async fn governed_locks_beside(store: &PgStore, pool: &PgPool, others: u64, each: u64) -> String {
     let johns_tree = TreeId::new("b_ffffffff").unwrap();
     let mut batch = Batch::new();
@@ -1103,8 +1098,7 @@ async fn governed_locks_beside(store: &PgStore, pool: &PgPool, others: u64, each
     )
 }
 
-// John's 2000 laps and titles beside other scopes of `each`, every scope two laps of a third run,
-// analyzed, then his keyed reads.
+// John's 2000 laps and titles beside other scopes of `each`, every scope two laps of a third run, analyzed.
 async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u64) -> Vec<String> {
     let registry = probe_registry();
     let card = registry.type_decl("card").unwrap();

@@ -13,8 +13,7 @@ use crate::ports::product::{
 use crate::ports::store::Epoch;
 use crate::refusal::{Refusal, RefusalCode};
 
-// An intent's command as admission asks it, each question answered by its runner: the product, or the
-// engine, which alone runs a capture and a restore, and asks an inverse only while its evidence holds.
+// The product, or the engine, which alone runs captures and restores and asks inverses while their evidence holds.
 pub enum IntentCall<'w> {
     Product(CommandCall<'w>),
     Capture,
@@ -40,8 +39,7 @@ impl<'w> IntentCall<'w> {
         Some(call)
     }
 
-    // Step 7: the replay a call makes of one already answered, which skips the intent's guards. Only a command
-    // of the product's has a replay rule.
+    // Step 7: a call's replay of one answered, skipping the intent's guards; only product commands have a replay rule.
     pub async fn find_replay<T, C, O>(
         &self,
         commands: &C,

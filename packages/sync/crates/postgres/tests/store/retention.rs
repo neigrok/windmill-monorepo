@@ -31,10 +31,7 @@ fn phone(n: u64) -> ReplicaId {
     ReplicaId::new(&format!("rp_{n:032x}")).unwrap()
 }
 
-// 200,000 replicas and requests and 5,000 small dead scopes, half of each past the horizon of 1,000,000 ms,
-// beside four scopes of 5,000 rows and their revisions, with no statistics until the test analyzes them.
-// Beside a few thousand entries the planner scans their table whole instead, where that costs it less than
-// five hundred keys do.
+// 200,000 replicas and requests and 5,000 dead scopes, half past the horizon, beside four 5,000-row scopes, unanalyzed.
 async fn fill(pool: &PgPool) {
     let seeds = [
         "insert into sync.replicas select 'rp_' || lpad(to_hex(i), 32, '0'), 'John Doe', 2, i * 10 from generate_series(1, 200000) i",
@@ -169,8 +166,7 @@ async fn read_by_a_sweep(store: &PgStore) -> Vec<String> {
     steps.windows(2).map(|pair| format!("{}: {}", pair[1].0, pair[1].1.since(&pair[0].1))).collect()
 }
 
-// Without statistics, as after a restore, and with them, when the planner reads one entry more to find
-// replicas and requests: where the index begins, which its plan asks.
+// Without statistics, as after a restore, and with them, when the planner reads one entry more where the index begins.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_sweep_reads_only_its_batch_among_hundreds_of_thousands_of_entries_analyzed_or_not() {
@@ -203,9 +199,7 @@ async fn a_sweep_reads_only_its_batch_among_hundreds_of_thousands_of_entries_ana
     .await;
 }
 
-// A snapshot older than a sweep keeps PostgreSQL from dropping what the sweep's batches delete, so their
-// index entries stand, dead, before the next one's. A batch that goes on after the last reads none of them,
-// the planner's one entry aside.
+// An older snapshot keeps the deleted entries standing, dead; a later batch reads none of them but the planner's one.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_batch_goes_past_what_the_batches_before_it_deleted_while_an_older_snapshot_is_open() {
@@ -394,8 +388,7 @@ async fn a_sweep_finds_the_oldest_first_in_either_store_and_a_bind_moves_only_it
     .await;
 }
 
-// A replica's version is the row that its last write left: a bind within a day of its date locks it and writes
-// none, and one a day after writes it once.
+// A bind within a day of the row's date locks it and writes none, and one a day after writes it once.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_replicas_binds_write_its_row_once_a_day() {
@@ -432,9 +425,7 @@ async fn a_replicas_binds_write_its_row_once_a_day() {
     .await;
 }
 
-// The place a sweep claims is its transaction's: the server ends one that goes silent or stays at one
-// statement past its time, here half a second, and the next claim has the place. The session keeps no
-// trace of the bounds.
+// The server ends a sweep transaction silent or stalled past its bound, here half a second; the session keeps no trace.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_sweeping_session_gone_silent_or_slow_is_ended_and_the_next_claim_has_its_place() {
@@ -496,9 +487,7 @@ async fn a_sweeping_session_gone_silent_or_slow_is_ended_and_the_next_claim_has_
     .await;
 }
 
-// Each row's delete has the server look for a serial that still names it, and it plans that by what most
-// scopes are like: here each holds one serial, on a row whose id every scope uses. The ids are long, since
-// beside short ones an index that reads the whole scope is planned the dearer by chance.
+// Each delete probes serials planned by typical scopes; long ids, as short ones make a scope-wide index cheaper.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_large_scopes_purge_reads_its_rows_once_and_each_serial_twice_whatever_other_scopes_hold()

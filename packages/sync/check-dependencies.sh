@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails, naming each offending crate or edge, unless the crates keep the dependency rule in ARCHITECTURE.md.
+# Fails, naming each offending crate, edge or comment, unless the crates keep the dependency rule in ARCHITECTURE.md.
 set -euo pipefail
 
 # The crates of the design's table, one per line.
@@ -132,7 +132,15 @@ while IFS= read -r source; do
   perl check-product-source.pl "$source" || broken=1
 done <<<"$PRODUCT_SOURCES"
 
+# Each comment in the crates is one line, none is a doc comment and none cites a section, as AGENTS.md has it.
+rust_sources="$(find crates -name '*.rs' | sort)"
+if [[ -z "$rust_sources" ]]; then
+  echo "check-dependencies.sh: crates holds no .rs file, so no comment is checked" >&2
+  exit 1
+fi
+xargs awk -f check-comments.awk <<<"$rust_sources" >&2 || broken=1
+
 if (( broken )); then
   exit 1
 fi
-echo "check-dependencies.sh: the dependency rule holds"
+echo "check-dependencies.sh: the dependency rule and the one-line comments hold"

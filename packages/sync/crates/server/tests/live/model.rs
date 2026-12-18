@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-// What each live socket is to be sent, kept as plain lists every step walks whole: no index, no shard, no
-// lock. A scope is named as its server key, an account by its id.
+// What each socket is to be sent, as plain lists walked whole; a scope named by its server key, an account by id.
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Tree {
@@ -56,8 +55,7 @@ pub(crate) enum Request {
     Unsub(Vec<(String, Option<String>)>),
 }
 
-// A `sub` being carried out: what it asks for, then what of it began to be followed, then the trees its
-// snapshot read beside that.
+// A `sub` in progress: what it asks, then what of it began, then the trees its snapshot read beside.
 #[derive(Debug)]
 enum Sub {
     Waiting(Vec<(String, Option<String>)>),
@@ -232,8 +230,7 @@ impl Model {
         !socket.is_open() || socket.sub.is_some() || !socket.requests.is_empty()
     }
 
-    // Carries a socket's requests out in their order as far as its next pause, and says whether it goes on:
-    // a `sub` pauses until its answers have room, and again before and after it reads the `stored` trees.
+    // Runs a socket's requests to its next pause, saying if it goes on; a `sub` pauses for room and around its reads.
     pub(crate) fn work(&mut self, id: usize, stored: &BTreeMap<String, Tree>) -> bool {
         loop {
             let max_queue = self.max_queue;
@@ -382,8 +379,7 @@ impl Model {
         }
     }
 
-    // A follower hears what it could read as that was committed and by the newest tree known, its owner a
-    // last time as it dies. One whose `sub` is being read keeps it.
+    // A follower hears what it could read then by the newest tree, an owner a last time; one mid-`sub` keeps it.
     fn change(&mut self, scope: &str, seq: u64, committed: Option<&Tree>, number: u64) {
         let tree = tree_key(scope).map(|key| self.known.get(&key).cloned());
         let ids: Vec<usize> = self.sockets.keys().copied().collect();

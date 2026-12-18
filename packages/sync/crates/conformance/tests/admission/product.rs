@@ -166,8 +166,7 @@ impl<T: Send> Rules<T> for ScriptedRules {
     }
 }
 
-// Rules whose check titles each card an intent changes, under the born the card has as joined and the
-// stamp they are given.
+// Rules whose check titles each card an intent changes, under the card's joined born and the given stamp.
 struct CardTitling {
     registry: Arc<Registry>,
     stamp: WriteStamp,
@@ -500,8 +499,7 @@ fn a_check_writing_a_card_its_intent_killed_finds_it_dead_and_the_intent_is_refu
     );
 }
 
-// A command that edits a card's body under a carried stamp and names the card's title minted in its
-// write map: a map that mints where no delta does.
+// Edits a card's body under a carried stamp, its write map minting the card's title where no delta mints.
 struct CarriedEdit {
     registry: Arc<Registry>,
 }
@@ -1001,8 +999,7 @@ fn a_command_tells_a_call_sent_again_by_its_arguments_as_sent_while_it_writes_th
     );
 }
 
-// A product that titles a tree it declares: a command by answering every call as a replay, an inverse by
-// what it undoes.
+// Titles a tree it declares: a command by answering every call as a replay, an inverse by what it undoes.
 struct Retitling {
     registry: Arc<Registry>,
     tree: ScopeKey,

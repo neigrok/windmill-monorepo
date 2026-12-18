@@ -15,8 +15,7 @@ use sync_server::ports::product::Change;
 use crate::projection::ProbeProjection;
 use crate::tables::{Branch, Finding, ProbeTables, ProbeWrite};
 
-// The probe's tables as the memory store holds them: one copy-on-write table of three books, and the
-// findings projected from the rows.
+// The probe's memory-store tables: one copy-on-write table of three books, and the findings projected from the rows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemoryProbeTables {
     receipts: BTreeMap<ScopeKey, BTreeMap<Box<str>, Box<str>>>,
@@ -25,8 +24,7 @@ pub struct MemoryProbeTables {
     findings: BTreeMap<ScopeKey, ScopeFindings>,
 }
 
-// One scope's findings by type and record, and the indexes its commands walk: the open runs, those
-// that say when they started by that time, and the records a type holds at each value.
+// A scope's findings by type and record, indexed for its commands: open runs, runs by start time, records by value.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScopeFindings {
     by_record: BTreeMap<(Box<str>, RecordId), Finding>,
@@ -233,8 +231,7 @@ impl ProbeBook {
 }
 
 impl ProductSection for MemoryProbeTables {
-    // Each book by scope: a receipt names the run, a copy its source, a branch `{parent, title}`. The
-    // findings are no part of the section: they are projected from the rows, as an admission's are.
+    // Each book by scope; the findings are projected from the rows, as an admission's are, not read from the section.
     fn seeded(
         section: StateObject<'_>,
         registry: &Registry,

@@ -86,8 +86,7 @@ impl HandshakeRefusal {
     }
 }
 
-// Why a door answers a request itself: its head is refused before its body is read, or its action did not
-// run or gave no answer.
+// Why a door answers itself: the head was refused before its body was read, or the action did not run or answer.
 #[derive(Debug)]
 pub enum Unserved {
     Refused(ErrorCode),

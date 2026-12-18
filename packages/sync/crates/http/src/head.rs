@@ -3,8 +3,7 @@ use std::net::IpAddr;
 use axum::http::{HeaderMap, HeaderName};
 use sync_server::client::ClientAddress;
 
-// A request's head as it was received: every line, its value as bytes, and the version where its operation
-// carries it.
+// A request's head as received: every line as bytes, and the version where its operation carries it.
 pub struct RequestHead {
     headers: HeaderMap,
     schema: Option<Box<str>>,
@@ -23,8 +22,7 @@ impl RequestHead {
         }
     }
 
-    // An upgrade's version is its query's last `schema` parameter, decoded as a framework presents it, and
-    // never a line.
+    // An upgrade's version is its query's last `schema` parameter as the framework decodes it, never a line.
     pub fn with_query_schema(self, query: Option<&str>) -> Self {
         let parameters = form_urlencoded::parse(query.unwrap_or_default().as_bytes());
         let schema = parameters.filter(|(name, _)| name == Self::UPGRADE_VERSION).last();
@@ -61,10 +59,7 @@ impl Peer {
     }
 }
 
-// Where the doors read a client's address, which the service chooses: the connection's peer, or the header
-// its edge writes over anything a client sent. It names a header only where nothing but that edge reaches
-// its listener, since whoever else does writes it as they like. A service's own layer in front of the doors
-// reads it here too, so both count one client.
+// The peer, or a header, only when nothing but the edge that writes it reaches the listener.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AddressSource {
     Peer,

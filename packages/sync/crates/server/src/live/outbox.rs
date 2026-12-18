@@ -31,13 +31,11 @@ pub enum CloseReason {
     Unavailable,
     // Its doors stop.
     Stopping,
-    // Its client sent a message past `LIVE_FRAME_BYTES`, a text that is not UTF-8, or what breaks the
-    // WebSocket protocol.
+    // Its client sent a message past `LIVE_FRAME_BYTES`, a non-UTF-8 text, or a WebSocket protocol breach.
     TooLong,
     NotUtf8,
     Broken,
-    // Its door let go of it with no reason of its own: the connection ended, its upgrade never became one,
-    // or it was cut or unwound by a panic.
+    // Its door let go with no reason: the connection ended, the upgrade failed, or it was cut or unwound by a panic.
     Departed,
 }
 
@@ -104,8 +102,7 @@ impl fmt::Display for CloseReason {
     }
 }
 
-// What a live socket sends, in order, for its door to write. Once the socket closes it gives the reason and
-// nothing else.
+// What a live socket sends, in order, for its door to write; once closed, only the reason.
 pub struct Outbox {
     socket: Arc<Socket>,
     clock: Arc<dyn Clock>,
@@ -133,9 +130,7 @@ impl Outbox {
         Ok(frame.map(|frame| frame.text(served)))
     }
 
-    // Runs a write of a text taken here for as long as the socket stays open: one a client does not read is
-    // given up the moment the socket closes. Its client may have a part of the text by then, so the door
-    // sends nothing after it. Until it ends, only its end counts as something passing.
+    // Given up the moment the socket closes, and nothing sent after; until then only its end counts as passing.
     pub async fn while_open<W: Future>(&mut self, write: W) -> Result<W::Output, CloseReason> {
         let mut write = pin!(write);
         self.socket.begin_write();
@@ -155,8 +150,7 @@ impl Outbox {
         }
     }
 
-    // Its door ends the socket for a reason of its own, once its close frame has passed or was given up,
-    // and writes no more.
+    // Its door ends the socket for its own reason, once its close frame passed or was given up, and writes no more.
     pub fn leave(self, reason: CloseReason) {
         self.socket.close(reason);
     }

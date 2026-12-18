@@ -220,9 +220,7 @@ impl<T: Send> Commands<T> for Discovering {
     }
 }
 
-// A product whose rules' discovery declares the caller's scope of the product and the tree of each alive board in
-// it, as roadmap's reach declares the subtrees it repaints, and whose check reads the boards there once that scope
-// is locked.
+// Discovery declares the caller's scope and each alive board's tree, as roadmap's reach does; its check reads boards.
 struct Reaching {
     board: Arc<TypeDecl>,
     notes: Arc<Mutex<Vec<String>>>,
@@ -449,8 +447,7 @@ fn bound(
     )
 }
 
-// John's card in his scope and his tag adopted in his tree 1: what discovery noted and the rows calls it made for the
-// card, and each answer.
+// John's card and tag adopted in his tree 1: what discovery noted, the rows calls for the card, and each answer.
 async fn discovered<S, I, E, P, Rt>(
     engine: &ProbeEngine<S, Discovering, Discovering, I, E, P, Rt>,
     watch: &Watch,
@@ -792,8 +789,7 @@ fn reaching() -> Binding<Reaching, ProbeCommands, ProbeInverses, ProbeElsewhere,
     )
 }
 
-// Two servers share no gate: John's account lock, which his card holds from its BEGIN to its commit, holds his mark
-// off on the second one until the marks his card's discovery read stand no more in its way.
+// No gate is shared: John's account lock, held by his card from BEGIN to commit, holds his mark off on the second.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_mark_sent_to_a_second_server_waits_for_the_card_whose_discovery_read_his_marks() {
@@ -986,8 +982,7 @@ async fn a_tag_killed_on_a_second_server_waits_for_the_card_whose_discovery_read
     .await;
 }
 
-// Two servers share no gate: John's account lock, which his retitling holds from its BEGIN, holds off a board planted
-// on the second one between his discovery of his boards and the lock of his scope, so his check reads what it declared.
+// No gate is shared: John's account lock, held from BEGIN, keeps a board planted on the second out of his check.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_board_planted_on_a_second_server_waits_for_the_intent_whose_discovery_read_his_boards() {

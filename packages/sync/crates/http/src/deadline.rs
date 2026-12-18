@@ -4,8 +4,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout_at};
 
-// When a connection must have moved on, or is dropped: at every instant of its life it has one. Idle, it
-// must have sent a whole head, and with exchanges under way, taken the whole answer to the oldest.
+// When a connection must have moved on or is dropped: idle, by a whole head; busy, by the oldest answer taken whole.
 pub struct Deadline {
     due: watch::Sender<Due>,
     idle: Duration,
@@ -31,8 +30,7 @@ impl Deadline {
         }
     }
 
-    // From a request's head until the last byte of its answer has left. One sent before the answer ahead of
-    // it has left puts nothing off.
+    // Spans a request's head to its answer's last byte; a pipelined request behind an unsent answer puts nothing off.
     pub fn begin(self: &Arc<Self>) -> UnderWay {
         self.due.send_modify(|due| {
             if due.exchanges == 0 {

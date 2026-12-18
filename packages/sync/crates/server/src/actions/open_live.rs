@@ -12,17 +12,14 @@ use crate::live::subscriber::Subscriber;
 use crate::ports::principal::Credentials;
 use crate::ports::store::{ReadTransaction, Store};
 
-// `GET /v1/sync/live`: a live socket for whoever its upgrade is served as, counted as its client's and
-// registered before its credentials are proven for good and its account is found not erased, so no
-// revocation and no erasure passes it by.
+// `GET /v1/sync/live`: registered before credentials and erasure are checked, so no revocation passes it by.
 pub struct OpenLive<'a, S, C> {
     store: &'a S,
     credentials: &'a C,
     hub: &'a Arc<LiveHub>,
 }
 
-// What an upgrade becomes: the parts of its socket, one to hand what the client sends, one that carries out
-// what it asks and one to send from, or the answer it gets instead.
+// A socket's inbox for what its client sends, subscriber for what it asks, outbox to send from; or a refusal.
 pub enum Upgrade {
     Open(Inbox, Subscriber, Outbox),
     Refused(Answer),

@@ -257,8 +257,7 @@ impl<'t> PgProbeTables<'t> {
         Ok(())
     }
 
-    // Every key that names the account lies from `acct:<id>/` up to `acct:<id>0`, `0` being the byte after
-    // `/`, which no account id holds: one range of each table's key.
+    // An account's keys span `acct:<id>/` to `acct:<id>0`, `0` being the byte after `/`, which no id holds: one range.
     pub async fn forget(&mut self, account: &AccountId) -> Result<(), StoreFault> {
         let first = format!("acct:{}/", account.as_str());
         let past = format!("acct:{}0", account.as_str());
@@ -281,8 +280,7 @@ impl<'t> PgProbeTables<'t> {
         Ok(())
     }
 
-    // One upsert per book the writes touch, and one delete of the findings they end; of two writes
-    // to one key the later stands.
+    // One upsert per touched book and one delete of the findings they end; of two writes to one key the later stands.
     pub async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {
         let mut receipts: BTreeMap<&ScopeKey, BTreeMap<&str, &str>> = BTreeMap::new();
         let mut copies: BTreeMap<&ScopeKey, BTreeMap<&str, &str>> = BTreeMap::new();

@@ -173,8 +173,7 @@ impl<'r> OpenScope<'r> {
         rules
     }
 
-    // A superseded head of the last record's text: under the rev that superseded it, which is its head's
-    // while the record holds one, and no later than the write that dropped it once it does not.
+    // A superseded head of the last record's text, under the rev superseding it or before the write dropping it.
     pub fn read_revision(
         &mut self,
         read: &ImportedRevision,

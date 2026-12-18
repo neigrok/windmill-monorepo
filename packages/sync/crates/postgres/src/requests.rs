@@ -135,8 +135,7 @@ impl RequestRepository for PgRequests<'_> {
         rows.iter().map(KeyColumns::decode_dated).collect()
     }
 
-    // Each row locked in key order, without the request's own lock: five hundred of those would take as
-    // many places in the server's lock table, and its writers meet the row's lock all the same.
+    // Key-ordered row locks without each request's lock: 500 would crowd the lock table, and writers meet the row's.
     async fn lock_started(
         &mut self,
         keys: &[RequestKey],
@@ -250,8 +249,7 @@ impl<'r> RequestColumns<'r> {
         self.keys.is_empty()
     }
 
-    // A result as canonical JSON text, since jsonb refuses U+0000; the parts as `[{k, result}]`; each text
-    // with its hash.
+    // A result as canonical JSON text, since jsonb refuses U+0000; parts as `[{k, result}]`; each text with its hash.
     pub fn push(&mut self, request: &'r Request) {
         let written_parts = request.parts().iter().map(|part| {
             let members = BTreeMap::from([

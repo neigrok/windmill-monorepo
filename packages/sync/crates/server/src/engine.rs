@@ -134,7 +134,7 @@ impl<S> ServedStore<S> {
     }
 }
 
-// R-10 and §10.2: the process's one server clock and the serverNow it hands out, both forward only.
+// The process's one server clock and the serverNow it hands out, both forward only.
 pub struct EngineClock {
     wall: Arc<dyn Clock>,
     state: Mutex<ClockState>,
@@ -182,7 +182,7 @@ impl EngineClock {
         server_now
     }
 
-    // §10.3: observe what the pass could lose to, then tick once at the admission's `serverNow`.
+    // Observe what the pass could lose to, then tick once at the admission's `serverNow`.
     pub fn mint(
         &self,
         observed: &Observed,

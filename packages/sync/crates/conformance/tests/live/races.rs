@@ -16,8 +16,7 @@ use sync_server::ports::store::Store;
 use crate::database::with_database;
 use crate::{Connection, LiveServer, Race};
 
-// Jane asks for John's open tree while he renames it, then closes it. She ends without it, told so once, and
-// hears no change but the one made while it was open.
+// John renames then closes his tree under Jane's `sub`: she ends without it, told once, hearing only the open change.
 async fn a_tree_closes_under_a_sub<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
     S: Store<ProductStorage: ProbeTables> + 'static,
@@ -52,9 +51,7 @@ where
     assert_eq!(seen, BTreeSet::from([1, 2]), "both orders are met");
 }
 
-// John and Jane ask for his open tree and their overlays of it while he renames it, then deletes it. He is
-// told it is gone and she that there is none, each scope once, whatever else they heard before. The tree's
-// end comes first only to one whose `sub` was answered for the overlay before the death and for the tree after.
+// His tree dies under their `sub`s: he is told it is gone and she that there is none, each scope once.
 async fn a_tree_dies_under_a_sub<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
     S: Store<ProductStorage: ProbeTables> + 'static,
@@ -104,8 +101,7 @@ where
     assert_eq!(seen, BTreeSet::from(both), "both orders are met");
 }
 
-// John and Jane ask for a tree while he creates it. Whoever is not told there is none follows it, so hears
-// its first change; Jane never is, for it is private.
+// A tree created under their `sub`s: whoever is not told there is none hears its first change; Jane, private, never.
 async fn a_tree_is_created_under_a_sub<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
     S: Store<ProductStorage: ProbeTables> + 'static,
@@ -142,8 +138,7 @@ where
     assert_eq!(seen, BTreeSet::from([false, true]), "both orders are met");
 }
 
-// John commits into a queue of two frames that his socket reads slower, from later each round. It hears each
-// change in turn, from the first one, until it closes, and nothing after that.
+// A two-frame queue read slower each round: John's socket hears each change in turn until it closes, then nothing.
 async fn a_queue_overflows_under_its_reader<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
     S: Store<ProductStorage: ProbeTables> + 'static,
@@ -191,8 +186,7 @@ where
     );
 }
 
-// John's session is revoked while he commits and his socket reads and asks. Once the revocation returned,
-// the socket gives no frame, whoever is in the middle of sending it one.
+// Revoked mid-commit and mid-read: once the revocation returns, the socket gives no frame.
 async fn a_session_is_revoked_under_its_socket<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
     S: Store<ProductStorage: ProbeTables> + 'static,
@@ -254,9 +248,7 @@ where
     );
 }
 
-// John's session is revoked while his socket's door writes to him, or reads from him every other round, from
-// later in the poll each round. Once the revocation returned, no poll of the connection is under way and none
-// begins: a read flushes what a write left.
+// Revoked mid-poll, later each round: once it returns, no poll runs or begins, and a read flushes a write's leftover.
 async fn a_session_is_revoked_under_a_poll_of_its_connection<S>(
     server: &Arc<LiveServer<S>>,
     rounds: u64,
@@ -299,8 +291,7 @@ async fn a_session_is_revoked_under_a_poll_of_its_connection<S>(
     }
 }
 
-// Two of John's requests commit into one scope at once. His socket hears every change of both, each seq one
-// after the last.
+// Two of John's requests commit into one scope at once; his socket hears every change, seqs consecutive.
 async fn two_requests_commit_into_one_scope<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
     S: Store<ProductStorage: ProbeTables> + 'static,

@@ -7,13 +7,7 @@ use sync_core::number::Number;
 use crate::differential::held::{Held, Record, Scope};
 use crate::differential::step::{Served, Step};
 
-// Steps over the probe from one seed: three replicas of two accounts pushing intents, the server's calls,
-// pulls from a cursor and from none, hellos, and requests sent again. Each step is drawn over the state the
-// servers hold, so it names records that exist as often as ones that do not, and ids both accounts share. Now
-// and then a request carries a version the server refuses, or a push body malformed or too large. An intent
-// that may mint server stamps comes last in its push, the draw the CI seeds' reach was measured on. Inverses
-// restore what the state holds, under the versions it holds or others, and times past the skew bound reach step
-// 2's clamp.
+// Steps drawn from one seed over the servers' state, naming records that exist as often as not, refusals included.
 pub struct Generator {
     draws: Draws,
     server_now: u64,
@@ -131,8 +125,7 @@ impl Generator {
         }
     }
 
-    // A replica's next intents, at times sent past a gap, over an `n` admitted before, as another account,
-    // under a credential no session holds or none.
+    // A replica's next intents: sent past a gap, over an admitted `n`, as another account, or unauthenticated.
     fn push(&mut self, held: Held<'_>) -> Step {
         let replica = self.draws.choose(&Self::REPLICAS);
         let other = Self::ACCOUNTS.iter().copied().find(|account| *account != replica.account());
@@ -271,8 +264,7 @@ impl Generator {
         Step::Hello { served }
     }
 
-    // A push or a call sent again, later: a push as its replica last sent it, a call as it was made or, under
-    // its request id, with other arguments.
+    // A push or call resent later: a push as last sent, a call as made or with other arguments under its request id.
     fn resend(&mut self, held: Held<'_>) -> Step {
         let replica = self.draws.choose(&Self::REPLICAS);
         let pushed = self.pushed.get(replica.id()).cloned();
@@ -313,8 +305,7 @@ impl Generator {
         }
     }
 
-    // One intent of a replica, its `n` yet to come: deltas to its product scope, a tree or an overlay, or one
-    // that may mint, a command or a run's death.
+    // One replica intent, `n` to come: deltas to its scope, a tree or an overlay, a minting one, a command, a death.
     fn replica_intent(
         &mut self,
         held: Held<'_>,
@@ -463,8 +454,7 @@ impl Generator {
         intent.json("cmd", command)
     }
 
-    // An inverse of the probe's: a capture beside the delta it records, a restore of what the scope holds, or,
-    // in a product scope, the unbranch of a board over the evidence a branch would have left.
+    // A capture beside its delta, a restore of what the scope holds, or an unbranch over a branch's evidence.
     fn inverse(
         &mut self,
         held: Held<'_>,
@@ -594,8 +584,7 @@ impl Generator {
         delta.json("f", ObjectBuilder::new().json(name, register).object()).object()
     }
 
-    // One operation of a restore: a field, a text or a life taken back at the version it is held at or another,
-    // a created record killed over its footprint, or a record created again.
+    // A field, text or life taken back at its held version or another, a created record killed, or one created again.
     fn restore_operation(&mut self, t: &str, target: Option<Record<'_>>) -> Json {
         let operation = ObjectBuilder::new().str("t", t);
         let Some(record) = target.filter(|_| self.draws.percent(80)) else {
@@ -675,8 +664,7 @@ impl Generator {
         operation.json("before", before).object()
     }
 
-    // The arguments of an unbranch: a parent and the child a branch would have created under it, with the
-    // evidence the branch would have left, as the state holds it or not.
+    // A parent and the child a branch would have made, with the evidence it would have left, held or not.
     fn unbranch(&mut self, held: Held<'_>, product: &Scope) -> ObjectBuilder {
         let parent = self.board(held, None);
         let child = self.board(held, None);
@@ -740,8 +728,7 @@ impl Generator {
         ObjectBuilder::new().str("name", name).json("args", args.object()).object()
     }
 
-    // One delta of type `t`: a create, an edit, a kill or a revival of a record that may exist, a keyed put, or
-    // a write to a record with no life.
+    // A create, edit, kill or revival of a record that may exist, a keyed put, or a write to a lifeless record.
     fn delta(&mut self, held: Held<'_>, scope: &Scope, t: &str, writer: Writer) -> Json {
         if t == "lap" {
             let runs = held.records(scope, "run");
@@ -807,8 +794,7 @@ impl Generator {
         }
     }
 
-    // Registers `[value, stamp]` of a type's fields: most client fields of a create, a few of an edit, and at
-    // times a server field a replica may not write.
+    // Registers `[value, stamp]`: most client fields of a create, a few of an edit, at times a server-only field.
     fn fields(
         &mut self,
         delta: ObjectBuilder,
@@ -868,8 +854,7 @@ impl Generator {
         ObjectBuilder::new().str("text", &text).json("base", base.object()).object()
     }
 
-    // At times a guard on a field of the first delta's type, at the stamp stored there or another, or on a
-    // register a delta put first writes again under the stamp stored there, so that the delta carries it.
+    // At times a guard on the first delta's type, at its stored stamp or another, carried by a delta that rewrites it.
     fn guarded(
         &mut self,
         held: Held<'_>,
@@ -914,8 +899,7 @@ impl Generator {
         intent.json("guard", Json::Array([guard.object()].into()))
     }
 
-    // A register's stamp: the server's null, which step 9 mints, or a stamp of now or a little before, at times
-    // ahead within the skew bound or past it, long ago, or no stamp at all.
+    // The server's null, which step 9 mints, or a stamp of about now, at times ahead in or past the skew, old, or none.
     fn stamp(&mut self, writer: Writer) -> Json {
         let actor = match writer {
             Writer::Server if self.draws.percent(80) => return Json::Null,

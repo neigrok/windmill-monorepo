@@ -11,8 +11,7 @@ use crate::ProbeEngine;
 use crate::swept::told;
 use crate::watched::{Injected, Watch};
 
-// A pass over a store with an entry of each kind past its horizon, each turn hindered, with the seconds it took,
-// then the next pass's first turn, unhindered.
+// A hindered pass over an entry of each kind past its horizon, its seconds, then the next pass's free first turn.
 async fn turns(injected: Option<Injected>, held_at: Option<&'static str>) -> (u64, Vec<String>) {
     let state = r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}},
         "scopes": {"tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "dead", "deadAt": 1, "seq": 1, "counters": {},
@@ -111,9 +110,7 @@ async fn a_batch_that_fails_panics_or_hangs_keeps_its_entries_for_the_next_pass_
     );
 }
 
-// Silent from a scope's lock on: that batch gives up its lock and then its rollback, and the next one the
-// transaction it cannot open, which ends the pass as it found no key. Silent from the first COMMIT on: that
-// batch alone may stand, and no other kind opens its transaction.
+// Silent from a lock on, the next batch cannot open and the pass ends; silent from the first COMMIT, only it may stand.
 #[tokio::test(start_paused = true)]
 async fn a_store_that_goes_silent_ends_the_pass_at_the_next_batch() {
     let (lock_silent_for, lock_silent) = turns(Some(Injected::Silent("scopes.lock")), None).await;

@@ -59,8 +59,7 @@ impl HeldAnswer {
     }
 }
 
-// An answer's text as the connection writes it, dropped with its last byte or with the connection: then its
-// share is given back and its line written.
+// An answer's text, dropped with its last byte or its connection: then its share is given back and its line written.
 struct AnswerText {
     text: Canonical,
     _share: Option<Share>,

@@ -11,9 +11,7 @@ use tracing::instrument::WithSubscriber;
 
 use crate::errors::EngineRefusal;
 
-// The threads a service runs its engine on, apart from those its doors read and write on. Work takes its
-// turn in the order it came, one turn for each thread; what begins runs to its end, whoever still waits
-// for it, so no transaction is dropped half done while the process lives.
+// The engine's threads, apart from the doors'; work takes turns in order and runs to its end, never dropped half done.
 pub struct EngineThreads {
     runtime: Option<Runtime>,
     handle: Handle,
@@ -50,8 +48,7 @@ impl EngineThreads {
         self.workers
     }
 
-    // The work's output once it has had its turn. Dropped while it waits, it never begins and its place is
-    // free at once; a panic in it goes on in whoever asked.
+    // The work's output after its turn; dropped while waiting it never begins, and a panic goes on in the asker.
     pub async fn run<W>(&self, work: W) -> Result<W::Output, EngineRefusal>
     where
         W: Future<Output: Send> + Send + 'static,

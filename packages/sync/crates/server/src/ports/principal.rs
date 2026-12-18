@@ -78,8 +78,7 @@ impl Session {
     }
 }
 
-// The sessions one request sent, all of one account: its only one, or its cookie's and its bearer's. Each
-// that ends, ends what they serve together.
+// A request's sessions, all of one account: one, or its cookie's and bearer's; either ending ends what they serve.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sessions {
     served: Session,
@@ -147,8 +146,7 @@ pub trait Credentials: Send + Sync {
     ) -> impl Future<Output = Result<Option<Session>, CredentialsFault>> + Send;
 }
 
-// The replica each session last pushed as, kept where the service keeps its sessions. A push waits for
-// it before it answers, so an implementation bounds its own time.
+// Each session's last pushed replica, kept with the sessions; a push waits for it, so implementations bound their time.
 pub trait SessionReplicas: Send + Sync {
     fn record(
         &self,

@@ -14,9 +14,7 @@ use crate::ports::store::{
     ScopeRepository, ScopeState, WriteTransaction,
 };
 
-// What one sweep keeps and for how long. It names the keys that look expired, reads their entries under
-// their locks and puts the end of the expired ones in the batch. The sweep alone decides which those are:
-// a kind is handed them as `Expired`, which it cannot make.
+// Names keys that look expired and ends those its locked reread confirms; only the sweep can make `Expired`.
 pub trait Retention<W: WriteTransaction>: Send + Sync {
     type Key: Clone + Send + Sync;
     type Entry: Send;
@@ -25,8 +23,7 @@ pub trait Retention<W: WriteTransaction>: Send + Sync {
     const KEPT: Duration;
     const BATCH: usize;
 
-    // At most `limit` keys kept since before this time, the oldest first and those after the given one
-    // alone, locking none.
+    // At most `limit` keys kept since before this time, oldest first, after the given one, locking none.
     fn find(
         &self,
         after: Option<&Dated<Self::Key>>,
@@ -86,8 +83,7 @@ impl<E> Expired<E> {
     }
 }
 
-// G3: a replica no push has bound for `REPLICA_GC` goes with every result it holds. Its date may be up to
-// `LAST_SEEN_STEP` older than its last bind (`Replica::seen`), so it is kept that much longer.
+// Unbound for `REPLICA_GC`, a replica goes with its results; kept `LAST_SEEN_STEP` longer, as its date may lag.
 pub struct ReplicaRetention;
 
 impl<W: WriteTransaction> Retention<W> for ReplicaRetention {
@@ -183,8 +179,7 @@ impl<W: WriteTransaction> Retention<W> for RequestRetention {
     }
 }
 
-// G5: a scope dead for `SCOPE_HORIZON` loses its rows, its spent ids and its kept revisions, and what the
-// product keeps of it. Its head stays, purged, so its key is never created again.
+// Dead for `SCOPE_HORIZON`, a scope loses rows, spent ids, revisions and product data; its purged head stays.
 pub struct ScopeRetention<'a, P> {
     projection: &'a P,
 }
@@ -213,8 +208,7 @@ impl<W: WriteTransaction, P: Projection<W::ProductStorage>> Retention<W> for Sco
         transaction.scopes().find_dead_before(after, before, limit).await
     }
 
-    // §4.2: the mode that waits for every admission that holds the scope, whatever it holds it for, so
-    // none that read an id here is still open when the id is freed.
+    // Waits for every admission holding the scope, so none that read an id here is open when it is freed.
     async fn lock(
         &self,
         keys: &[ScopeKey],

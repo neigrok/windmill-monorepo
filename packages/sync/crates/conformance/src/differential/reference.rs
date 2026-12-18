@@ -12,9 +12,7 @@ use crate::differential::server::DifferentialServer;
 use crate::differential::step::Step;
 use crate::errors::{OracleError, ServerFault};
 
-// The JS reference server as a process (`reference/server/oracle.js`), the oracle the Rust server runs beside:
-// one line in, one line out. Its answers are read on a thread of their own, so a process that hangs is
-// stopped once it has kept a step waiting `PATIENCE`, and the run fails at that step.
+// The JS reference server process, a line in and out; read on its own thread so a hang fails its step after `PATIENCE`.
 pub struct ReferenceServer {
     process: Child,
     input: ChildStdin,

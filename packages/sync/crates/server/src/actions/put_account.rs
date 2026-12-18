@@ -5,9 +5,7 @@ use crate::errors::PutAccountError;
 use crate::ports::store::{Account, Batch, Store, WriteTransaction};
 
 impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
-    // sync-server.md §9.4: the name a tree page's header shows of its owner, upserted at sign-up and at each
-    // rename. A name no store keeps is refused before any statement, and an erased account is named no
-    // more. A rename reaches no live socket: a page shows it the next time its tree is pulled.
+    // The owner name tree pages show; one no store keeps is refused up front, and an erased account is named no more.
     pub async fn put_account(&self, id: &AccountId, name: &str) -> Result<(), PutAccountError> {
         let name = AccountName::new(name)?;
 

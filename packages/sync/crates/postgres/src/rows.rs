@@ -39,8 +39,7 @@ impl<'t> PgRows<'t> {
         }
     }
 
-    // The feed's rows after the mark and through `through`, offered as stored until the page stops: a
-    // boot's from `rows_boot`, so it never reads a row it does not keep.
+    // The feed's rows after the mark through `through`, as stored until the page stops; a boot reads `rows_boot` alone.
     pub async fn read_page(
         &mut self,
         scope: &ScopeKey,
@@ -106,8 +105,7 @@ impl<'t> PgRows<'t> {
         Ok(Column::new("count(sync.rows)").count(counted)?)
     }
 
-    // Whether the scope holds a visible row of any of the types: each type one ordered probe of
-    // `rows_visible`, which a planner costing an `exists` to its first match might scan past.
+    // One ordered probe of `rows_visible` per type, which a planner costing `exists` might scan past.
     pub async fn holds_visible(
         &mut self,
         scope: &ScopeKey,
@@ -135,8 +133,7 @@ impl<'t> PgRows<'t> {
         .map_err(store_fault)
     }
 
-    // The scope's visible rows of the type counted in `rows_visible`, and the greatest ru among them
-    // one backward probe of it.
+    // Counts the type's visible rows in `rows_visible`, and finds the greatest ru by one backward probe of it.
     pub async fn tally_visible(
         &mut self,
         scope: &ScopeKey,
@@ -320,8 +317,7 @@ impl<'t> PgRows<'t> {
         Ok(writes)
     }
 
-    // The batch's rows, each over its stored one in a scope stored or written, its serials, and its refs: each row
-    // takes its slice of one array of entries, and one that names none no slice.
+    // Each row over its stored one with its serials and refs, each row's refs a slice of one entries array.
     pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
         if batch.rows().is_empty() {
             return Ok(());
@@ -388,8 +384,7 @@ impl<'t> PgRows<'t> {
         Ok(())
     }
 
-    // Of these types, those any scope holds a row of: each one probe of `rows_global`, ordered so that a
-    // planner never looks through the table for a type it does not hold.
+    // One ordered probe of `rows_global` per type, so a planner never scans the table for a type it does not hold.
     pub async fn find_held_types(
         &mut self,
         type_names: &[&str],
@@ -408,16 +403,13 @@ impl<'t> PgRows<'t> {
         Ok(held.into_iter().collect())
     }
 
-    // The next rows of the whole store after the mark, in primary key order: at most `TOOL_SLICE_ROWS`, and
-    // none past the first that fills `TOOL_SLICE_BYTES`. Of every type, since a planner given some of them
-    // may look them up by type alone, through the whole table for each slice. The last scope bounds them after
-    // the limit: as a second condition of the walk, a planner without statistics may sort every row after the
-    // mark for a slice.
+    // The next rows after the mark in key order, within `TOOL_SLICE_ROWS` and `TOOL_SLICE_BYTES`, of every type alike.
     pub async fn read_slice(
         &mut self,
         after: &RowMark,
         through_scope: i64,
     ) -> Result<Vec<SlicedRow<'t>>, StoreFault> {
+        // The last scope bounds after the limit: as a walk condition, an unanalyzed planner may sort every later row.
         let rows = sqlx::query(
             "select (select s.key from sync.scopes s where s.id = w.scope_id) as scope, w.* from (
                select n.*, sum(n.bytes) over (order by n.scope_id, n.type, n.id) as through_bytes
@@ -774,9 +766,7 @@ impl RowRepository for PgRows<'_> {
         found.decode(self.registry, &lines)
     }
 
-    // The owner's overlays are one range of `scopes_owned`, their keys `acct:<owner>/overlay/<tree>`, and each one's
-    // tree one probe of its key. Each overlay's rows of the type are then a range of the primary key, in a subquery of
-    // its own that `offset 0` keeps whole, so whatever the plan, the rows table is read overlay by overlay.
+    // Overlays are one `scopes_owned` range and each overlay's rows a key range `offset 0` keeps whole.
     async fn find_in_overlays(
         &mut self,
         owner: &AccountId,
@@ -881,8 +871,7 @@ impl RowRepository for PgRows<'_> {
     }
 }
 
-// A statement that answers rows beside the heads of the scopes they are asked for in: one statement, so both are of
-// one moment. A head is a line of its own, since its scope may have thousands of rows.
+// Rows and the heads of their asked scopes in one statement, of one moment; each head a line of its own.
 pub struct FoundColumns<'r> {
     asked: BTreeSet<&'r ScopeKey>,
 }
@@ -1265,8 +1254,7 @@ impl<'r> RowColumns<'r> {
     }
 }
 
-// Row writes' refs as one array of the entries `rows_refs` finds alive rows by, and each row's first and last place in
-// it: none for a row that names none, whose `refs` stays null and out of the index.
+// Row writes' refs as one array of `rows_refs` entries, with each row's slice; a row naming none stays null.
 pub struct RefColumns<'r> {
     registry: &'r Registry,
     entries: Vec<Vec<u8>>,
@@ -1427,10 +1415,7 @@ mod tests {
     use crate::scopes::PgScopes;
     use crate::test_database::with_store;
 
-    // A slice of the tools' walks among 6,000 scopes and 60,000 rows, its rows without statistics too, as an
-    // import leaves a store: the planner reads an entry or two more, at the ends of the index, and the last
-    // scope's rows end at the fourth of 1 MiB. A slice bounded to one scope answers that scope's rows alone, and
-    // reads a limit's worth after the mark for them: the bound applies after the limit.
+    // 6,000 scopes and 60,000 unanalyzed rows, as an import leaves them: a slice reads an entry or two past bounds.
     #[tokio::test(flavor = "current_thread")]
     #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
     async fn a_slice_reads_no_more_than_its_bounds_whatever_the_store_holds() {

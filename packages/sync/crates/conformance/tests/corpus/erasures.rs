@@ -27,9 +27,7 @@ use sync_server::ports::store::{Store, WriteTransaction};
 
 use crate::database::with_database;
 
-// John owns a product scope, a tree alive and one dead, and an overlay of Jane's tree; Jane and Kate each own
-// a product scope, a tree, and an overlay of John's alive tree. Each scope holds what it can hold, and John and
-// Jane each a replica with its results and a request.
+// John, Jane and Kate each own a product scope, trees and overlays of each other's, every scope full; two replicas.
 fn before() -> Json {
     let state = r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
         "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}, "Kate Doe": {"name": "Kate Doe"}},
@@ -242,8 +240,7 @@ where
     }
 }
 
-// John erased twice: the second finds nothing left. The frames say his sockets close first, then that his
-// alive tree dies with each overlay of it, and again, with his dead tree, as their rows go.
+// Erased twice, the second finding nothing: his sockets close, his trees die with their overlays, again as rows go.
 async fn erased_twice<C>(stores: &C) -> Erased<'_, C>
 where
     C: CorpusStore<MemoryProbeTables>,
@@ -289,8 +286,7 @@ async fn an_erasure_leaves_nothing_of_the_account_and_everyone_else_as_they_were
     );
 }
 
-// In PostgreSQL every column of every table of the two schemas is read as text, bytes as hex: none names
-// John, but the mark kept on purpose, which is the SHA-256 of his id and names no one.
+// Every PostgreSQL column read as text, bytes as hex: none names John but his mark, a SHA-256 naming no one.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_erasure_of_postgres_leaves_nothing_of_the_account_and_everyone_else_as_they_were() {
@@ -378,8 +374,7 @@ async fn once_its_close_commits_in_postgres_no_listing_shows_a_tree_of_the_accou
     .await;
 }
 
-// Each statement of an erasure broken in turn, the first one sent being 1: whether the erasure answered, and
-// that the next one, called until one answers as the platform calls, leaves what an unbroken one does.
+// Each erasure statement broken in turn, from 1: whether it answered, and that retries end as an unbroken one.
 async fn endings(stores: &InPostgres, broken: Break) -> Vec<String> {
     let registry = Arc::new(load_probe_registry().unwrap());
     let unbroken = Erased::new(stores).await;

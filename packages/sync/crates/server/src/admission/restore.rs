@@ -20,8 +20,7 @@ use crate::ports::product::{
 };
 use crate::ports::store::{Epoch, RowAddress, Stored};
 
-// Step 8's run of a restore (§6.4): each operation in order against the records as stored, and one delta
-// a record from those that hold, in the order the operations first name it.
+// Step 8 for a restore: each operation in order against stored records, one delta per record in first-named order.
 pub fn run(
     restore: &Restore,
     working: &Working,
@@ -141,8 +140,7 @@ impl<'w> RestoredRecord<'w> {
         Ok(())
     }
 
-    // The delta before any operation writes to it: a new record's birth, or the stored record's, with the
-    // life a keyed or a dead record has to carry.
+    // The delta before any operation writes: a new record's birth or the stored one's, with a keyed or dead one's life.
     fn opened(&self, operation: &Operation) -> ServerDelta {
         let type_decl = operation.type_decl();
         let delta = ServerDelta::new(Arc::clone(type_decl), operation.id().clone());

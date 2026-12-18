@@ -50,8 +50,7 @@ impl From<StoreFault> for ImportError {
     }
 }
 
-// Every fault an import found, in the order it found them, and the line it read no further than when they
-// came to TOOL_FINDINGS.
+// Every fault an import found, in order, and the line it stopped reading at once they reached TOOL_FINDINGS.
 #[derive(Debug, PartialEq)]
 pub struct ImportRefusal {
     faults: Vec<ImportFault>,

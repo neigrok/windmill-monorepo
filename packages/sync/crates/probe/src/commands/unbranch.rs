@@ -21,9 +21,7 @@ use crate::errors::ProbeError;
 use crate::fields::ProbeField;
 use crate::tables::ProbeTables;
 
-// `probe.unbranch`, the inverse of a branch: the board it made dies, and the parent's tree takes back its
-// title where the branch's is still the last one written. A mark its owner wrote into the board's tree since
-// keeps the board.
+// `probe.unbranch`: the board dies unless its owner marked its tree since; the parent takes back an unchanged title.
 pub struct UnbranchBoard {
     board: Arc<TypeDecl>,
     title: ProbeField,

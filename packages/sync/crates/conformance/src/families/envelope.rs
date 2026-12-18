@@ -15,8 +15,7 @@ use crate::corpus::{CorpusFile, Vector};
 use crate::errors::CorpusError;
 use crate::names::EntryName;
 
-// `envelope/credentials.json`: the principal a request's headers serve, given each live session's
-// token, as `{principal: {account}}`, with `credential: 'unresolved'` when they serve no one.
+// `envelope/credentials.json`: `{principal: {account}}` per request, `credential: 'unresolved'` when it serves no one.
 pub fn credentials(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
     let mut answers = Vec::new();
 
@@ -51,8 +50,7 @@ pub fn credentials(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusEr
     Ok(answers)
 }
 
-// `envelope/versions.json`: what a request carrying `version` answers under `minSchema`, as `{refusal}`,
-// null when it is served.
+// `envelope/versions.json`: what a request at `version` answers under `minSchema`, `{refusal}` or null when served.
 pub fn versions(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
     let mut answers = Vec::new();
 

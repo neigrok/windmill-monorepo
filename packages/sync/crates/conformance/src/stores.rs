@@ -20,8 +20,7 @@ pub trait CorpusStore<P: ProductSection> {
         state: ServerState<P>,
     ) -> impl Future<Output = Result<Self::Store, StoreFault>> + Send;
 
-    // Everything the store holds, beside the clock of the engine over it, once its dump has seeded the store
-    // again and the store holds the same.
+    // All the store holds and the engine's clock, once its dump has reseeded the store and it holds the same.
     fn state(
         &self,
         store: &Self::Store,

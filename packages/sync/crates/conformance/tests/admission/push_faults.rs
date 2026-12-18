@@ -15,8 +15,7 @@ use crate::pushes::{PhonePush, added_card, bookkeeping, push, scored_day};
 use crate::watched::{Injected, Watch};
 use crate::{ProbeEngine, finished};
 
-// What a phone is answered when the k-th store call of its push of three more intents fails, then when
-// it sends that push again. Whatever failed, the two leave what one push does without a failure.
+// A phone's answers when the k-th store call of its three-intent push fails, then on resend; both end as unfailed.
 fn sent_through_failures(failure: fn(usize) -> Injected) -> Vec<String> {
     let started = || {
         let watch = Arc::new(Watch::default());
@@ -201,8 +200,7 @@ async fn a_poison_intent_is_attempted_three_times_however_many_pushes_of_it_over
     assert_eq!(attempts, 3);
 }
 
-// The rules refuse a run no command started. Its refusal waits to be stored while the day of another
-// phone comes up to the scope, on one thread, so the other phone runs until it can go no further.
+// The refusal waits to be stored while another phone's day reaches the scope on one thread, as far as it can go.
 #[tokio::test]
 async fn a_refusal_is_stored_before_another_phone_enters_its_scope() {
     let watch = Arc::new(Watch::default());

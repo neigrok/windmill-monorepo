@@ -56,12 +56,7 @@ use tracing::subscriber::{self, DefaultGuard};
 
 use crate::recorded::{Log, RecordedLines};
 
-// Actions that do what a request tells them. A bearer token is its account's name, but for `nobody`, which
-// is no one's, and the two its sessions fail on.
-// A push's body is what becomes of it, and a pull's is how long its answer is, as a hello's header may say.
-// Work whose body begins with `wait` tells that it began and waits to be let go.
-// A live socket is the probe's, on a hub of the actions' own over a store that holds John Doe and Jane Doe.
-// Held Doe's tells that it is open and carries out nothing until it is let go, and Panic Doe's panics.
+// Actions doing what each request tells them by its token, body or header; `wait` and Held Doe hold until let go.
 struct ToldActions {
     began: UnboundedSender<String>,
     let_go: Arc<Semaphore>,
@@ -185,8 +180,7 @@ impl Actions for ToldActions {
     }
 }
 
-// A token's session, as ToldActions' envelope reads it, but for two that resolve there and fail as a live
-// socket is opened: `outage-at-open`, which is transient, and `misread-at-open`.
+// A token names its account, but `outage-at-open` (transient) and `misread-at-open` fail as a socket opens.
 struct ToldSessions;
 
 impl Credentials for ToldSessions {
@@ -292,8 +286,7 @@ impl Server {
         self.log.lines()
     }
 
-    // A live socket upgraded from where the edge says, with these lines besides, on a connection that takes
-    // in 4 KiB at a time.
+    // A live socket upgraded from the edge's address with these extra lines, its connection reading 4 KiB at a time.
     async fn open_live(&self, address: &str, lines: &[(&str, &str)]) -> WebSocketStream<TcpStream> {
         let socket = TcpSocket::new_v4().unwrap();
         socket.set_recv_buffer_size(4_096).unwrap();

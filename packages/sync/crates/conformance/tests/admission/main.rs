@@ -217,8 +217,7 @@ where
         Ok(Self::over(store, clock, now, binding, runtime)?)
     }
 
-    // Over the database `options` names, seeded before: another process, or the first one restarted. One
-    // whose trips are counted takes a single connection, on which its every statement is prepared once.
+    // Another process over the seeded `options` database; a trip-counted one takes one connection, preparing each once.
     pub(crate) async fn beside(
         options: PgConnectOptions,
         pool: PgPoolOptions,

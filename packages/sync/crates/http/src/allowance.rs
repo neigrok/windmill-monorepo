@@ -8,8 +8,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::errors::ShareRefusal;
 
-// What the exchanges under way hold in memory, the bodies they were sent and the answers not yet sent, and
-// what one client may have of it and of the engine's turns, so no client takes the doors from the others.
+// What exchanges under way hold in memory, and one client's cap on it and on engine turns, so none starves the rest.
 pub struct Allowance {
     held: ByteCount,
     client_turns: usize,
@@ -29,13 +28,10 @@ struct TakenByClient {
 }
 
 impl Allowance {
-    // A replica has a push and a pull under way at most: this is eight devices of one account at once, and
-    // one part in sixteen of what may wait for the engine.
+    // A replica runs a push and a pull at once at most: this is eight devices of one account, a sixteenth of the queue.
     pub const CLIENT_EXCHANGES: usize = 16;
 
-    // What a client holds beside one exchange: the longest answer counted, a scoped push's or a pull's of every
-    // page it may ask for with 64 KiB for what each has beside its rows. One that holds nothing else is served
-    // whatever its answer's length, so no answer is refused each time it is asked for.
+    // The longest counted answer, a scoped push's or a whole pull's; a client holding nothing else gets any length.
     pub const CLIENT_HELD: ByteCount = SCOPED_RESPONSE_MAX_BYTES;
 
     // A client has at most half of the engine's turns, one for each of its workers, and never less than one.
@@ -86,8 +82,7 @@ impl Share {
         self.bytes
     }
 
-    // This exchange holds `bytes` now in place of what it held, where its client and the doors have room for
-    // them. Where they have not, it holds what it held.
+    // Holds `bytes` in place of what it held where its client and the doors have room; otherwise keeps what it held.
     pub fn hold(&mut self, bytes: usize) -> Result<(), ShareRefusal> {
         let mut taken = self.allowance.taken();
         let by_all = taken.bytes - self.bytes + bytes;
@@ -116,8 +111,7 @@ impl Share {
         Ok(())
     }
 
-    // One of its client's turns on the engine's threads, given in the order they are asked for. Its work has
-    // it until it ends, whoever still waits for it.
+    // One of its client's engine turns, in asking order, held by its work until the work ends, whoever still waits.
     pub async fn turn(&self) -> OwnedSemaphorePermit {
         let Ok(turn) = Arc::clone(&self.turns).acquire_owned().await else {
             unreachable!("a client's turns are never closed");

@@ -13,8 +13,7 @@ use crate::errors::Unserved;
 use crate::head::{AddressSource, Peer, RequestHead};
 use crate::line::{Operation, RequestLine};
 
-// One request from its head to its answer. Its body stays in the connection until it is read. One whose edge
-// names no address counts as the peer's: a client that forges one gains no share of its own.
+// One request from head to answer, its body unread until asked; it counts as the peer's when its edge names no address.
 pub struct Exchange {
     operation: Operation,
     head: Arc<RequestHead>,
@@ -78,8 +77,7 @@ impl Exchange {
         response
     }
 
-    // The body, counted as it comes whatever its head says of it, and held in the share. One past its
-    // operation's bound is cut a byte past it, which its action answers.
+    // Counted as it arrives whatever its head says, and held in the share; past its bound it is cut one byte over.
     pub async fn read_body(&mut self, share: &mut Share) -> Result<Vec<u8>, Unserved> {
         let cut = self.operation.max_bytes().get() + 1;
         let mut bytes = Vec::new();
@@ -102,8 +100,7 @@ impl Exchange {
         Ok(bytes)
     }
 
-    // Takes in what still comes of the body, as much as its operation takes, and keeps none of it: an answer
-    // given while its client still sends is lost to it, its connection reset.
+    // Discards the rest of the body, up to its bound: an answer sent while the client still sends is lost to a reset.
     pub async fn drain_body(&mut self) {
         let mut left = self.operation.max_bytes().get();
         while left > 0 {

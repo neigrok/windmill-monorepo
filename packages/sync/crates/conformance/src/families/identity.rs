@@ -67,7 +67,7 @@ pub fn seeded(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> 
     Ok(answers)
 }
 
-// `identity/table.json`: a delta's §4.1 op for its type and §4.3's verdict on an id state.
+// `identity/table.json`: a delta's op for its type and the identity verdict on an id state.
 pub fn table(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
     let registry = load_probe_registry()?;
 

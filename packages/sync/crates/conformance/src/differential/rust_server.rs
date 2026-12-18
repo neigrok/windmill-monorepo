@@ -16,10 +16,7 @@ use crate::families::requests::CallVector;
 use crate::families::sent::SentRequest;
 use crate::stores::CorpusStore;
 
-// The Rust server over a corpus store: the probe's engine, started again by each seed, reading each line as
-// the corpus's readers read an entry. Its live events are the frames each request published. Its dumps read
-// the store alone, so one seed's steps build one store through the engine; once they are done, the store's
-// dump must seed it again as it is.
+// The probe's engine over a corpus store, restarted per seed; its dumps read the store, which must reseed as it is.
 pub struct RustServer<'c, C: CorpusStore<MemoryProbeTables>> {
     stores: &'c C,
     bounds: Bounds,

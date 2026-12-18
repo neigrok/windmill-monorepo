@@ -29,8 +29,7 @@ use crate::errors::{AdmitError, EpochError, FaultCause, OpenError, PositionError
 use crate::ports::clock::ClockFloor;
 use crate::refusal::{Refusal, RefusalCode};
 
-// The engine's storage: a write from an admission's locks to its commit, or a read, each owned. A binding is bound to
-// the product storage each write holds.
+// The engine's storage: an owned write from an admission's locks to its commit, or an owned read.
 pub trait Store: Send + Sync + 'static {
     type ProductStorage: Send;
     type Write: WriteTransaction<ProductStorage = Self::ProductStorage>;
@@ -39,10 +38,7 @@ pub trait Store: Send + Sync + 'static {
     // The one load of the registry its rows are read under: a type of another load is a foreign one.
     fn registry(&self) -> &Arc<Registry>;
 
-    // An account's write under `epoch`, refused transient where the store holds another. It holds the account
-    // whole to its end, as an erasure does, so the account's writes take turns, and is refused once an erasure
-    // has: however long it waited, it began before the erasure committed or it finds the mark. The memory store
-    // takes no lock: it serves one process, whose gates order the account's admissions.
+    // Holds the account whole to its end; refused transient under another epoch, and once an erasure committed.
     fn write(
         &self,
         account: &AccountId,
@@ -91,25 +87,19 @@ pub trait WriteTransaction: Send {
     // The product's own tables in this transaction, of a type that reaches none of the repositories above.
     fn product_storage(&mut self) -> &mut Self::ProductStorage;
 
-    // Whether this transaction is the store's one sweeper until it ends: false at once while another is.
-    // A maintaining session then silent, or at one statement, past its bound is ended undone, so none keeps
-    // the place.
+    // Whether this transaction is the one sweeper until it ends; a silent or stalled one is ended, freeing the place.
     fn claim_sweep(&mut self) -> impl Future<Output = Result<bool, StoreFault>> + Send;
 
-    // What the replicas and requests this batch drops and the scopes it purges take with them, counted
-    // under the locks that hold them still.
+    // What the batch's dropped replicas and requests and purged scopes take with them, counted under their locks.
     fn count_removals(
         &mut self,
         batch: &Batch,
     ) -> impl Future<Output = Result<Removals, StoreFault>> + Send;
 
-    // Writes the batch, which the transaction's commit then keeps. A caller that writes ahead of its commit
-    // has only the COMMIT's own failure to take from it. Once this has failed, only `rollback` is left: a
-    // commit may answer that it stood, and keep nothing.
+    // Writes the batch for the commit to keep; once this fails only `rollback` is left, as a commit could keep nothing.
     fn apply(&mut self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send;
 
-    // Applies the batch, then commits. A write that fails undoes it all, every lock free once this returns; a
-    // COMMIT that fails may stand, since its answer may be all that was lost.
+    // Applies and commits; a failed write undoes all, locks free on return, but a failed COMMIT may stand.
     fn commit(self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send;
 
     // Undoes the transaction, every lock it took free once this returns: every stopped attempt's end.
@@ -117,14 +107,12 @@ pub trait WriteTransaction: Send {
 }
 
 pub trait AccountRepository: Send {
-    // The account taken whole until the transaction ends: every write of it in flight is waited for, at
-    // most `LOCK_TIMEOUT`, and every later one waits for this one, then finds what it committed.
+    // Takes the account whole to the end, waiting `LOCK_TIMEOUT` at most for writes in flight; later ones wait.
     fn lock(&mut self, account: &AccountId) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
 pub trait ScopeRepository: Send {
-    // The heads as stored, locking none: those access is judged by before anything is locked, and a governing
-    // id's tree, read for its id state.
+    // Stored heads, locking none: those access is judged by before any lock, and a governing id's tree.
     fn find(
         &mut self,
         keys: &[ScopeKey],
@@ -148,15 +136,13 @@ pub trait ScopeRepository: Send {
         owner: &AccountId,
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
 
-    // A scope its owner's erasure ends, then every overlay of it when it is a tree, whoever's, each in
-    // `Update`, the overlays in ascending key order: a death's order. None of a scope that is gone.
+    // A scope its owner's erasure ends, then a tree's overlays, each in `Update`, in key order as a death takes them.
     fn lock_with_overlays(
         &mut self,
         scope: &ScopeKey,
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
 
-    // Scopes that died before this time and keep their rows, the longest dead first and those after the
-    // given one alone, locking none.
+    // Scopes dead before this time that keep their rows, longest dead first, after the given one, locking none.
     fn find_dead_before(
         &mut self,
         after: Option<&Dated<ScopeKey>>,
@@ -167,8 +153,7 @@ pub trait ScopeRepository: Send {
 
 // A read that locks no row answers the rows and the heads of the scopes it was asked in, from one statement.
 pub trait RowRepository: Send {
-    // The rows at these addresses, present, dead or spent, locking none: those in a scope that its reader does
-    // not own, or that no lock of his holds still.
+    // Rows at these addresses, present, dead or spent, locking none: those in scopes the reader neither owns nor holds.
     fn find(
         &mut self,
         rows: &[RowAddress],
@@ -226,8 +211,7 @@ pub trait RowRepository: Send {
         type_id: TypeId,
     ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
 
-    // Every row of one type, present, dead or spent, in each alive overlay the account keeps of a tree it owns, beside
-    // those overlays' heads.
+    // Every row of a type, present, dead or spent, in each alive overlay of the account's own trees, with their heads.
     fn find_in_overlays(
         &mut self,
         owner: &AccountId,
@@ -253,8 +237,7 @@ pub trait RevisionRepository: Send {
 }
 
 pub trait ReplicaRepository: Send {
-    // The replica bound to its account, inserted when new, then locked, in one statement. A bind by its own
-    // account leaves it `seen` at `now`, ahead of the commit; one by another leaves it as it is.
+    // Binds, inserts and locks the replica at once; its own account marks it `seen` at `now`, another leaves it.
     fn bind(
         &mut self,
         replica: &ReplicaId,
@@ -268,8 +251,7 @@ pub trait ReplicaRepository: Send {
         replica: &ReplicaId,
     ) -> impl Future<Output = Result<Option<Replica>, StoreFault>> + Send;
 
-    // Replicas last seen before this time, the longest unseen first and those after the given one alone,
-    // locking none.
+    // Replicas last seen before this time, longest unseen first, after the given one, locking none.
     fn find_seen_before(
         &mut self,
         after: Option<&Dated<ReplicaId>>,
@@ -304,8 +286,7 @@ pub trait RequestRepository: Send {
         key: &RequestKey,
     ) -> impl Future<Output = Result<Option<Request>, StoreFault>> + Send;
 
-    // Requests that started before this time, the earliest first and those after the given one alone,
-    // locking none.
+    // Requests started before this time, earliest first, after the given one, locking none.
     fn find_started_before(
         &mut self,
         after: Option<&Dated<RequestKey>>,
@@ -313,8 +294,7 @@ pub trait RequestRepository: Send {
         limit: usize,
     ) -> impl Future<Output = Result<Vec<Dated<RequestKey>>, StoreFault>> + Send;
 
-    // When each of these requests started, its row locked: a call that writes the row waits, and one that
-    // is answered from it reads it whole. A request that is gone is left out, and no answer is read.
+    // Each request's start, its row locked so writers wait and readers see it whole; a gone one is left out.
     fn lock_started(
         &mut self,
         keys: &[RequestKey],
@@ -651,8 +631,7 @@ impl ScopeHead {
         self.with_state(ScopeState::Dead { at })
     }
 
-    // A dead scope's head without its rows: it counts none and digests none, and stays, so its key is never
-    // created again. None for a scope of any other state, whose rows stay.
+    // A dead scope's head without rows, kept so its key is never created again; none for any other state.
     pub fn purged(self) -> Option<PurgedScope> {
         match self.state {
             ScopeState::Dead { at } => Some(PurgedScope {
@@ -668,8 +647,7 @@ impl ScopeHead {
         }
     }
 
-    // A scope of an account act 1 closed, its head going with its rows, so its key is free again: only an
-    // erasure holds the proof. None for a tree still alive, whose readers have yet to hear it die.
+    // A closed account's scope, head and rows going so its key frees; none for an alive tree, not yet heard dead.
     pub fn erased(self, _: &ClosedAccount) -> Option<PurgedScope> {
         if self.is_tree() && self.is_alive() {
             return None;
@@ -743,8 +721,7 @@ impl ScopeHead {
     }
 }
 
-// A scope whose rows go, and whether its head stays or goes with them: only `ScopeHead::purged`, of a dead
-// scope, and `ScopeHead::erased`, of an erased account's, make one.
+// Only `ScopeHead::purged` and `ScopeHead::erased` make one, deciding whether the head stays.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PurgedScope {
     head: ScopeHead,
@@ -804,8 +781,7 @@ impl ScopeLock {
     }
 }
 
-// A lock pass: each scope once, in ascending key order, in the strongest mode asked of it. It takes only what
-// `access` judged, a scope its caller may write or a tree its caller reads, and what a sweep purges.
+// Each scope once, in key order, at its strongest mode; only what `access` judged, and what a sweep purges.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScopeLocks {
     locks: BTreeMap<ScopeKey, ScopeLock>,
@@ -1094,8 +1070,7 @@ impl StoredRow {
     }
 }
 
-// Rows in address order, and the heads of the scopes they were asked for in as of the same moment, none for an absent
-// scope. Whoever is told the rows is judged by those heads, whatever an owner did before or has done since.
+// Rows in address order and their asked scopes' heads of the same moment; whoever is told the rows is judged by them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FoundRows {
     heads: BTreeMap<ScopeKey, Option<ScopeHead>>,
@@ -1356,14 +1331,12 @@ impl Replica {
         Self { last_n, ..self }
     }
 
-    // The last date that a bind at `now` writes over, a whole step before it: a replica's every bind would
-    // write its row and the index of those dates otherwise, where a retention of a year needs no such date.
+    // The last date a bind at `now` overwrites, a step back, so every bind need not write the row and its date index.
     pub fn stale_through(now: EpochMs) -> Option<EpochMs> {
         now.before(LAST_SEEN_STEP)
     }
 
-    // Bound at `now` by its own account: dated then, unless its date is less than a step old or still ahead.
-    // So its last bind is less than a step after its date.
+    // Dated `now` unless its date is under a step old or ahead, so its last bind is under a step after its date.
     pub fn seen(self, now: EpochMs) -> Self {
         let is_stale = Self::stale_through(now).is_some_and(|stale| self.last_seen <= stale);
         if !is_stale {
@@ -1892,8 +1865,7 @@ impl ResultWrite {
     }
 }
 
-// A row as a batch writes it: its stored form, and what its record holds for the store's indexes,
-// the serials it holds as a peer, whether it is visible, the parent it names and the ids its refs name.
+// A stored row and what its record gives the indexes: peer serials, visibility, parent and the ids its refs name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowWrite {
     stored_row: StoredRow,
@@ -1972,8 +1944,7 @@ impl RowWrite {
         }
     }
 
-    // A row read back, written again whole: its record decoded once for its serials, visibility, parent
-    // and refs.
+    // A row read back, written again whole: its record decoded once for serials, visibility, parent and refs.
     pub fn decoded(stored_row: StoredRow) -> Result<Self, StoreFault> {
         let Some(row) = stored_row.row()? else {
             return Ok(Self {
@@ -2050,8 +2021,7 @@ impl Batch {
         self.scopes.insert(head.key().clone(), head);
     }
 
-    // A scope loses every row, spent id, serial and kept revision it stores, and its head says so or goes.
-    // Its caller holds the scope in `Update`: ids are free again once this commits.
+    // Every row, spent id, serial and revision goes, the head updated or gone; held in `Update`, ids free on commit.
     pub fn purge(&mut self, PurgedScope { head, end }: PurgedScope) {
         self.purges.insert(head.key().clone(), end);
         match end {
@@ -2165,8 +2135,7 @@ impl Batch {
     }
 }
 
-// A key with the time its entry's retention began, ordered by that time and then the key: the order a sweep
-// takes keys in, and where its next batch goes on.
+// A key with when its retention began, ordered by time then key: the sweep's order, and where its next batch resumes.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Dated<K> {
     since: EpochMs,
@@ -2187,8 +2156,7 @@ impl<K> Dated<K> {
     }
 }
 
-// How many entries a batch removes: the keys it drops and purges, and what its store counts with them, dead
-// rows and spent ids among the rows.
+// How many entries a batch removes: its dropped and purged keys and what the store counts with them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Removals {
     replicas: u64,

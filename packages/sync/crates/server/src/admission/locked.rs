@@ -19,8 +19,7 @@ use crate::ports::store::{
 };
 use crate::refusal::{Refusal, RefusalCode};
 
-// What a product reads through: the transaction, lent to it as its product storage alone, the working set, step 8's
-// targets and the moment of its unlocked reads.
+// The transaction lent as product storage alone, the working set, step 8's targets and the unlocked reads' moment.
 pub struct LockedView<'a, W, E> {
     transaction: &'a mut W,
     registry: &'a Registry,
@@ -266,9 +265,7 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
     }
 }
 
-// The caller's own scopes are his alone to write, and his account's lock, held from this transaction's BEGIN, orders
-// every write of them: what it finds stands to the commit, so it is judged by the caller's ownership as read and owes
-// no closing read.
+// The caller's own scopes are written only under his account's lock, so what it finds stands to the commit.
 impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductStorage>
     for LockedView<'_, W, E>
 {

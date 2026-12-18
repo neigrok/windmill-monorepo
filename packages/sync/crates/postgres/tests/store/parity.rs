@@ -78,8 +78,7 @@ async fn kept_after_each<S: Store>(
     kept
 }
 
-// What admission reads of a parent, a scope and a tree: each parent list's children, each scope's
-// alive rows, and the overlays locked.
+// What admission reads: each parent's children, each scope's alive rows, and the overlays locked.
 #[derive(Debug, PartialEq)]
 struct Related {
     children: Vec<FoundRows>,
@@ -87,8 +86,7 @@ struct Related {
     governed: Vec<ScopeHead>,
 }
 
-// Each batch committed on its own, then the children and the alive rows asked and the trees' overlays
-// locked in a write that rolls back, in either store.
+// Commits each batch alone, then asks children and alive rows and locks overlays in a rolled-back write.
 async fn related_after_each<S: Store>(
     store: &S,
     batches: Vec<Batch>,
@@ -121,8 +119,7 @@ async fn related_after_each<S: Store>(
     related
 }
 
-// What each read that locks no row answers, in either store: the rows asked, the children of those addresses, which
-// have none, and each scope's alive rows.
+// What each lock-free read answers: the rows asked, the children of those addresses, which have none, and alive rows.
 async fn found_in_each<S: Store>(
     store: &S,
     asked: &[RowAddress],
@@ -749,8 +746,7 @@ async fn hello_reads_follow_the_memory_store_as_rows_are_written_killed_spent_an
     .await;
 }
 
-// Progress is visible while it holds any register or text, also one of a name that only another release
-// declares. A serial is neither.
+// Progress is visible while holding any register or text, even one only another release declares; a serial is neither.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_row_that_holds_an_undeclared_field_alone_is_counted_by_both_stores() {
@@ -1124,8 +1120,7 @@ async fn rows_read_without_a_lock_come_with_the_head_of_every_scope_asked_and_no
     .await;
 }
 
-// John's overlay of his tree 1 and his closed one of his tree 2, each holding a mark, beside his overlay of Jane's tree
-// 3 and hers of his tree 1, holding one too: only his open overlay of a tree of his own answers, in either store.
+// John's open and closed overlays of his trees and his of Jane's, and hers of his: only his open own overlay answers.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_owners_overlay_rows_are_those_of_his_open_overlays_of_his_own_trees_in_either_store() {

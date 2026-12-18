@@ -6,8 +6,7 @@ use crate::access::{Readable, Reader, Writable};
 use crate::ports::store::{FoundRows, HeldScope, ScopeHead, ScopeLocks};
 use crate::refusal::Refusal;
 
-// What an admission knows of the scopes it asked the store for, as its caller may know it: the one thing his access
-// to them is judged by.
+// What an admission knows of the scopes it asked for, as its caller may know it: all his access is judged by.
 #[derive(Debug)]
 pub struct KnownScopes {
     caller: AccountId,
@@ -15,9 +14,7 @@ pub struct KnownScopes {
     created: BTreeSet<ScopeKey>,
 }
 
-// One scope as it was last read, or as a lock that holds it still found it. A tree that is only guarded is seen: its
-// owner may write to it and close it. A tree its caller may not read is hidden: it answers as an absent one does, and
-// stays hidden for the whole admission, so no later step tells the two apart (INV-7(e)).
+// A guarded tree is seen and may change; an unreadable one is hidden, answering as absent for the whole admission.
 #[derive(Debug)]
 enum KnownScope {
     Absent,
@@ -46,7 +43,7 @@ impl KnownScopes {
         self
     }
 
-    // The heads a read of rows found beside them, of the scopes it only sees: a proof judges by them (§6.4).
+    // The heads a read of rows found beside them, of the scopes it only sees: a proof judges by them.
     pub fn with_found(self, found: &FoundRows) -> Self {
         let only_seen = found.heads().iter().filter(|(scope, _)| self.only_sees(scope));
         let (asked, heads): (Vec<ScopeKey>, Vec<Option<ScopeHead>>) =

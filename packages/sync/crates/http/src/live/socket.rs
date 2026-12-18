@@ -24,11 +24,9 @@ use crate::line::SocketLine;
 pub enum Ending {
     // The hub closed it while no text was being written: its close frame goes out through no gate.
     Closed(CloseReason),
-    // Its door closes it, for the stop or its client's fault: its close frame goes out through the gate, behind
-    // the rest of a text under way.
+    // The door closes it, for the stop or a client fault, its close frame through the gate behind any text under way.
     Closing(CloseReason),
-    // It was closed while a text or the door's close frame was being written, by the hub, a failed connection or a
-    // client that read nothing for `CLOSE`, part of which may have left: nothing more is sent, and no code is named.
+    // Closed mid-write by the hub, a failed connection or a client silent for `CLOSE`: no more is sent, no code named.
     GivenUp(CloseReason),
     // Its connection ended or failed, or its client closed it: nothing more can be sent.
     Lost,
@@ -57,8 +55,7 @@ impl Ending {
         }
     }
 
-    // The code its close frame carries, none where it is sent none. The clients end quietly on 1001, record
-    // a refusal on 1008 and a fault on the others, and open again after their backoff whatever it is.
+    // Clients end quietly on 1001, record a refusal on 1008 and a fault on the rest, then reopen after their backoff.
     pub fn code(self) -> Option<CloseCode> {
         match self {
             Self::Closed(reason) | Self::Closing(reason) => Some(match reason {
@@ -89,21 +86,17 @@ impl Ending {
     }
 }
 
-// The door's side of one live socket, all in one task: what its connection reads goes into the inbox, and
-// what the outbox sends is written. Every poll of the connection that may write a text, a read or a write,
-// passes the socket's one gate, so after a revocation no byte of a text begins.
+// A live socket's door side in one task; every connection poll that may write passes one gate, so revocation wins.
 pub struct LiveSocket {
     inbox: Inbox,
     outbox: Outbox,
 }
 
 impl LiveSocket {
-    // What the close frame and the client's reply to it may take. Dropped at once, the connection could be
-    // reset and the code lost.
+    // What the close frame and its reply may take; dropped at once, the connection could reset and lose the code.
     pub const CLOSE: Duration = Duration::from_secs(5);
 
-    // What is read from the connection at once, and what may wait to be written: one whole text beside a
-    // pong and a close frame. The library's own are 128 KiB at once, and no bound.
+    // One whole text beside a pong and a close frame; the library's defaults are 128 KiB reads and unbounded writes.
     pub const READ_BUFFER: ByteCount = ByteCount::new(4_096);
     pub const WRITE_BUFFER: ByteCount = ByteCount::new(262_144);
 
@@ -111,8 +104,7 @@ impl LiveSocket {
         Self { inbox, outbox }
     }
 
-    // Until the socket ends, then lets go of its connection and says how it ended. `subscribing` carries out
-    // what its client asks until the socket closes, `stop` is the doors', and `line` counts what passes.
+    // Runs until the socket ends, then lets its connection go and says how; `line` counts what passes.
     pub async fn run<F: Future<Output = ()>>(
         self,
         upgrade: OnUpgrade,
@@ -138,8 +130,7 @@ impl LiveSocket {
         let connection = WebSocketStream::from_raw_socket(io, Role::Server, Some(config)).await;
         let (mut sink, mut stream) = connection.split();
 
-        // Left unpolled, never let go of, once the socket ends: a socket closed by its stop or its client's
-        // fault stays open until its close frame has passed the gate.
+        // Kept unpolled after the socket ends, so one closing by stop or fault stays open until its close frame passes.
         let mut subscribing = pin!(async {
             subscribing.await;
             pending::<()>().await;
@@ -196,8 +187,7 @@ impl LiveSocket {
         });
         match ending {
             Ending::GivenUp(_) | Ending::Lost => ending,
-            // The hub closed it while nothing was written, so no text is left to pass the gate, which refuses
-            // a closed socket.
+            // The hub closed it while nothing was written, so no text needs the gate, which refuses a closed socket.
             Ending::Closed(_) => {
                 let closes = async {
                     if connection.close(close).await.is_ok() {
@@ -207,9 +197,7 @@ impl LiveSocket {
                 let _closed = time::timeout(Self::CLOSE, closes).await;
                 ending
             }
-            // Behind the rest of a text under way, and through the gate, so a revocation still wins. Once the
-            // close frame has passed the connection writes nothing more, not even a pong, so the socket ends in
-            // the hub for the door's reason and the client's reply is read through no gate.
+            // Behind any text under way and through the gate, so a revocation wins; after it, nothing is written.
             Ending::Closing(reason) => {
                 let until = Instant::now() + Self::CLOSE;
                 let closed =

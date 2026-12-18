@@ -255,8 +255,7 @@ impl<'a> LeafCompiler<'a> {
         }
     }
 
-    // A type's leaves: each field's refPaths. Admission checks its id, key and reference fields as values (E-8);
-    // their leaves serve a client's maps, which no crate here builds.
+    // Each field's refPaths: admission checks fields as values (E-8), so the leaves serve only a client's maps.
     pub fn type_leaves(
         &self,
         declared: &TypeDecl,

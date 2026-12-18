@@ -35,9 +35,7 @@ impl SocketEnd {
     }
 }
 
-// Where the live sockets of a service's connections run once upgraded, apart from the connections, whose
-// count they leave. At the stop each finishes the text it is writing and closes; what is left past the
-// stop's bound is cut.
+// Upgraded live sockets, run apart from the connection count; at the stop each finishes its text and closes, or is cut.
 pub struct LiveSockets {
     running: TaskTracker,
     stop: CancellationToken,
@@ -53,8 +51,7 @@ impl LiveSockets {
         }
     }
 
-    // Runs a socket once its connection is upgraded, and what carries out its client's requests beside it.
-    // A panic in either ends that socket alone.
+    // Runs an upgraded socket and its client's request handling beside it; a panic in either ends that socket alone.
     pub fn run<F>(&self, socket: LiveSocket, upgrade: OnUpgrade, subscribing: F)
     where
         F: Future<Output = ()> + Send + 'static,

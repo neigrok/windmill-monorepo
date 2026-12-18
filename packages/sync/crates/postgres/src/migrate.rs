@@ -88,8 +88,7 @@ impl Migrator {
         Self { schema, migrations }
     }
 
-    // Its locks are the migrating session's own, so a failure that drops the session releases them. One
-    // migrator at a time finds what is pending, and applies it only while it has the store to itself.
+    // Locks are the session's, so a dropped session frees them; one migrator applies what is pending, alone.
     pub async fn run(&self, pool: &PgPool) -> Result<(), MigrateError> {
         let mut session = pool.acquire().await?.detach();
 

@@ -66,9 +66,7 @@ impl Default for ConnectionLimits {
     }
 }
 
-// The connections of a service's public listener, HTTP/1.1 alone, as its edge speaks it: every route the
-// service serves there, the sync doors among them, is answered through here, and a live socket runs here
-// once its connection is upgraded. An upgraded connection counts among the open ones no more.
+// A public listener's HTTP/1.1 connections, serving every route; an upgraded live socket leaves their count.
 pub struct Connections {
     engine: Arc<EngineThreads>,
     limits: ConnectionLimits,
@@ -78,8 +76,7 @@ impl Connections {
     // Sixty-four clients with every exchange they may have.
     pub const OPEN: usize = 1_024;
 
-    // Past the two minutes an edge keeps an idle connection, so the edge closes it first and no request
-    // meets one that is closing.
+    // Past the edge's two-minute idle keep-alive, so the edge closes first and no request meets a closing connection.
     pub const IDLE: Duration = Duration::from_secs(150);
 
     // How much is read without the end of a request's head, and of a body or an answer at once.
@@ -101,9 +98,7 @@ impl Connections {
         Self { limits, ..self }
     }
 
-    // Serves until `stop`. Then nothing new is accepted or begun, what is under way has a few seconds to be
-    // answered, each live socket to finish the text it writes and close, and what is left is cut: its client
-    // sends it again.
+    // Serves until `stop`; then work under way has a few seconds, live sockets finish their text, and the rest is cut.
     pub async fn serve(self, listener: TcpListener, router: Router, stop: CancellationToken) {
         let mut open: JoinSet<()> = JoinSet::new();
         let sockets = Arc::new(LiveSockets::new());
@@ -139,8 +134,7 @@ impl Connections {
                 }
             };
 
-            // Closed at once, so the edge answers its client at once. Left unaccepted, the client would wait
-            // out its request; answered, the request would have to be read first, from a place of its own.
+            // Closed at once, so the edge answers its client now rather than after a wait or a read of the request.
             if open.len() >= self.limits.open {
                 tracing::warn!(
                     open = open.len(),

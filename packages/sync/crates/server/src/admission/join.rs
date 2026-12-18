@@ -35,7 +35,7 @@ impl JoinPass {
         }
     }
 
-    // Whether the pass merges or replaces a text: the CPU-bound work §7.5 sends off the I/O loop.
+    // Whether the pass merges or replaces a text: CPU-bound work, sent off the I/O loop.
     pub fn merges_text(&self) -> bool {
         self.working.pending().any(|pending| !pending.texts().is_empty())
     }
@@ -66,7 +66,7 @@ impl Compute for JoinPass {
     }
 }
 
-// §10.3: the stored and same-intent stamps a minting pass observes before its one tick.
+// The stored and same-intent stamps a minting pass observes before its one tick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observed {
     stamps: Vec<Stamp>,

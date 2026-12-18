@@ -80,9 +80,7 @@ impl fmt::Display for Unanswered {
     }
 }
 
-// A request as a vector's input or a script's line writes it: whom it is served as, by a credential that
-// resolves or not, the registry version it carries where it names one, when it is served, and its body,
-// `jcs(request)`.
+// A request as written: whom it serves, by a credential that resolves or not, its version, time and body.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SentRequest<'j> {
     account: Option<&'j str>,
@@ -147,8 +145,7 @@ impl<'j> SentRequest<'j> {
         self.body.as_ref().map_or(&[], |body| body.as_str().as_bytes())
     }
 
-    // A served account is a live session's. An account id outside the account form is no session's: the
-    // account service issues none, so its credential, like an unresolved one, resolves to no one.
+    // A served account is a live session's; an id outside the account form is no session's, like an unresolved one.
     pub fn credentials(&self) -> Result<MemoryCredentials, &'static str> {
         let clock = Arc::new(MemoryClock::new(self.server_now));
         let credentials = MemoryCredentials::new(clock);
@@ -163,8 +160,7 @@ impl<'j> SentRequest<'j> {
         Ok(credentials.with_session(Self::TOKEN, session))
     }
 
-    // The account's bearer token, nothing for anonymous, and for an unresolved credential, whoever
-    // the entry names, a token no session holds.
+    // The account's bearer, nothing for anonymous, and for an unresolved credential a token no session holds.
     pub fn headers(&self) -> Vec<(&'static str, &'static [u8])> {
         match (self.account, self.unresolved) {
             (None, false) => vec![],

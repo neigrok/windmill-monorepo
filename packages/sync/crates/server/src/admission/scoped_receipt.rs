@@ -14,14 +14,12 @@ use crate::admission::working::{HeldRow, Working};
 use crate::ports::store::{RowAddress, ScopeHead, Stored};
 use crate::refusal::{Refusal, RefusalCode};
 
-// §6.4's receipt of a `scopedEffects` command: each scope of the caller's it wrote or declared, the
-// origin first, then by reference. It names the caller's ids, so it goes into the result alone.
+// A `scopedEffects` receipt, origin first; it names the caller's ids, so it goes into the result alone.
 pub struct ScopedReceipt {
     effects: Vec<EffectReceipt>,
 }
 
-// One scope's seq before and after the admission, each none while no scope stood there, and the
-// rows it changed by type and id.
+// One scope's seq before and after, none while no scope stood, and the rows it changed by type and id.
 pub struct EffectReceipt {
     scope: Box<str>,
     before_seq: Option<Seq>,
@@ -39,8 +37,7 @@ pub struct RowReceipt {
 }
 
 impl ScopedReceipt {
-    // Read once every scope's seq is final: the scopes the batch writes that the caller owns, and the
-    // declared ones it leaves alone. Another reader's overlay that died with a tree is not named.
+    // Read once seqs are final: owned scopes the batch writes and declared ones it leaves alone.
     pub fn new(working: &Working, applied: &Applied, declared: &BTreeSet<ScopeKey>) -> Self {
         let origin = working.intent().scope();
         let written = applied.batch().scopes();
@@ -76,7 +73,7 @@ impl ScopedReceipt {
         }
     }
 
-    // `{windmillKit, command?}`: the receipt, refused past §9.7's bound, beside the command's own detail.
+    // `{windmillKit, command?}`: the receipt, refused past its byte bound, beside the command's own detail.
     pub fn detail(&self, command: Option<&Json>, bounds: Bounds) -> Result<Json, Refusal> {
         let kit = self.to_json();
         if Canonical::new(&kit).as_str().len() > bounds.receipt().get() {

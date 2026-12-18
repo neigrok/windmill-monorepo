@@ -29,8 +29,7 @@ use crate::database::with_database;
 use crate::watched::{Watch, WatchedProductStorage};
 use crate::{ProbeEngine, Unanswered};
 
-// The probe's inverses, but an unbranch declares the trees it names only where they stand, as roadmap's Undo of a
-// subtree declares the trees its input names.
+// An unbranch declares its named trees only in place, as roadmap's subtree Undo declares its input's trees.
 struct Standing {
     inverses: ProbeInverses,
 }
@@ -78,8 +77,7 @@ fn standing() -> Binding<ProbeRules, ProbeCommands, Standing, ProbeElsewhere, Pr
     )
 }
 
-// John's board 1 and boards 2, 5 and 6 that branches of it made, each with its tree; Jane's private board 3 and open
-// board 4, each with hers.
+// John's board 1 and its branches 2, 5 and 6, Jane's private 3 and open 4, each with its tree.
 fn branched_boards() -> String {
     let zero = "0".repeat(64);
     let head = |id: &str, owner: &str, seq: u64| {
@@ -167,8 +165,7 @@ fn canonical(admitted: Result<Admitted, Unanswered>) -> String {
     Canonical::new(&answer).as_str().to_string()
 }
 
-// John's undos of the branches under an absent tree, Jane's private one, her open one and his own: each answer whole,
-// and the global ids each locked.
+// John's undos under an absent tree, Jane's private, her open one and his own: whole answers and ids locked.
 async fn unbranched<S, R, C, E, P, Rt>(
     engine: &ProbeEngine<S, R, C, Standing, E, P, Rt>,
     watch: &Watch,
@@ -352,8 +349,7 @@ impl Server {
     }
 }
 
-// Jane plants board 9 and opens it after John's undo read it absent and before it locks its governing id: the read
-// again under that lock sees her open tree, so the undo is forbidden.
+// Jane opens board 9 between the undo's read and its governing-id lock; the reread sees it, so: forbidden.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_tree_made_open_between_its_read_and_the_lock_of_its_governing_id_is_seen_so_the_undo_is_forbidden()
@@ -405,8 +401,7 @@ async fn a_tree_made_open_between_its_read_and_the_lock_of_its_governing_id_is_s
     .await;
 }
 
-// Jane plants board 9 once John's undo holds its governing id: her create waits for his commit, and his undo names
-// it nowhere.
+// Jane plants board 9 once John's undo holds its governing id: her create waits for his commit.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_tree_made_after_the_lock_of_its_governing_id_waits_for_the_undo_which_names_it_nowhere()
@@ -447,8 +442,7 @@ async fn a_tree_made_after_the_lock_of_its_governing_id_waits_for_the_undo_which
     .await;
 }
 
-// Jane opens her private board 3 after John's undo read it hidden and before its lock pass: it stays hidden to the
-// admission's end, so the undo names it nowhere.
+// Jane opens her private board 3 between the undo's read and its lock pass: it stays hidden to the end.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_hidden_tree_opened_between_its_read_and_the_lock_pass_stays_hidden() {
@@ -491,8 +485,7 @@ async fn a_hidden_tree_opened_between_its_read_and_the_lock_pass_stays_hidden() 
     .await;
 }
 
-// Jane kills her open board 4 after John's undo declared it and before it read it: the undo reads it dead, so it is
-// no target and the undo names it nowhere.
+// Jane kills her open board 4 between the undo's declaring and reading it: read dead, it is no target.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_open_tree_killed_before_its_read_is_named_nowhere() {

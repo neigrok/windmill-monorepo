@@ -41,8 +41,7 @@ fn beside(store: &PgStore, registry: &Arc<Registry>) -> PgStore {
     PgStore::new(options, PgPoolOptions::new(), Arc::clone(registry))
 }
 
-// John's journal of so many days: every third page has a body, the others a mood alone. Its state is of a
-// type whose rule no registry here changes.
+// John's journal: every third page has a body, the rest a mood; its state's rule stays in every registry.
 async fn fill(store: &PgStore, days: u32) {
     let john = AccountId::new("John Doe").unwrap();
     let head = ScopeHead::product(john, ProductName::new("journal").unwrap());
@@ -204,8 +203,7 @@ async fn a_service_waits_for_a_whole_rebuild_before_it_counts_by_a_new_rule() {
                 (&[][..], 3001, 0)
             );
 
-            // The rules there and back over a page that is not its hash's text any more: it keeps the flag it
-            // had under the rules before, and everyone else is served.
+            // The rules there and back over a page no longer its hash's text: it keeps its flag, others are served.
             sqlx::raw_sql("update sync.rows set wire = wire || ' ' where seq = 1")
                 .execute(&pool)
                 .await
@@ -336,8 +334,7 @@ async fn a_claim_whose_session_does_not_answer_is_lost_within_the_lock_timeout()
     .await;
 }
 
-// PostgreSQL ends a session some time after its client let it go, here 200 ms after. A refused or a released
-// service, a rebuild and a migration give the store up before, so a tool started the moment they end has it.
+// PostgreSQL ends a released session 200 ms later here, so each claimant gives the store up first for the next tool.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_tool_started_the_moment_another_ends_has_the_store() {

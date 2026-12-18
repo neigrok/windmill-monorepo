@@ -93,8 +93,7 @@ pub enum RevisionsKept {
     Latest(usize),
 }
 
-// INV-7(e): a scope admission cleared for a product to read. Only the engine makes one, and it belongs to
-// the view that made it: a read no access rule has answered, or one kept for later, does not compile.
+// Only the engine makes one, tied to its view, so a read no access rule answered, or kept for later, does not compile.
 pub struct ReadScope<L> {
     key: ScopeKey,
     view: PhantomData<fn(L)>,
@@ -113,18 +112,15 @@ impl<L> ReadScope<L> {
     }
 }
 
-// The intent's own scope as step 3.5's lock holds it, and the product's own storage: all a replay rule reads at
-// step 7. It proves no other scope, so each engine read it makes takes the one `own_scope` gives.
+// All a step 7 replay rule reads: the intent's own locked scope and the product's storage; it proves no other scope.
 pub trait OwnScope<T>: Send + Sized {
-    // The product's own tables in the admitting transaction: the store's product storage, which reaches no engine
-    // repository, so the engine's rows are read only by the proofs below.
+    // The product's own tables, which reach no engine repository, so engine rows are read only by the proofs below.
     fn storage(&mut self) -> &mut T;
 
     // The intent's own scope, which step 3.7 cleared.
     fn own_scope(&self) -> ReadScope<Self>;
 
-    // The scope's head as its lock holds it, or as it was seen before any row of it was read; none where no scope
-    // stands yet.
+    // The scope's head as locked, or as seen before any row of it was read; none where no scope stands yet.
     fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
 
     // A child type's rows as stored under these parents, each in its parent's scope.
@@ -155,8 +151,7 @@ pub trait OwnScope<T>: Send + Sized {
         type_id: TypeId,
     ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 
-    // The alive rows of the field's type the scope stores whose field names one of the ids, by id. A ref holds a record
-    // id or null, and null names nothing. Every declared ref but a parent is found so; any other field is a fault.
+    // The scope's alive rows whose field names one of the ids; any field but a declared non-parent ref is a fault.
     fn find_by_ref(
         &mut self,
         scope: &ReadScope<Self>,
@@ -165,22 +160,18 @@ pub trait OwnScope<T>: Send + Sized {
     ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 }
 
-// What an admission holds or has seen, as a product reads it, scope by scope it cleared. An overlay's tree is only
-// guarded: each read of it stands alone, and answers `not-found` once its owner has closed it. A builder or a command
-// that needs one state of a tree names it, which holds it still.
+// What an admission holds or has seen, by cleared scope; an overlay's tree is guarded only, unless named to hold it.
 pub trait Locked<T>: OwnScope<T> {
     // Whether `declared` answers the scope: a rule that reads what its discovery chose asks first.
     fn declares(&self, scope: &ScopeKey) -> bool;
 
-    // The intent's own scope or one step 8 declared and cleared, an inverse's evidence's among them; a scope never
-    // declared is a fault.
+    // The intent's own scope or one step 8 declared and cleared, evidence's included; an undeclared scope is a fault.
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
 
-    // A tree the intent names, if the caller may read it: `not-found` alike for one private to another,
-    // dead or absent. A tree the intent names nowhere was never judged, so asking for it is a fault.
+    // A named tree the caller reads; private, dead or absent alike answer `not-found`, and an unnamed one is a fault.
     fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
 
-    // Each id's §4.2 state in the scope; a global id the scope does not hold is locked, then looked up elsewhere.
+    // Each id's state in the scope; a global id the scope does not hold is locked, then looked up elsewhere.
     fn find_id_states(
         &mut self,
         scope: &ReadScope<Self>,
@@ -189,9 +180,7 @@ pub trait Locked<T>: OwnScope<T> {
     ) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
 }
 
-// What step 8's discovery reads besides what `Locked` gives: the caller's own scopes, unlocked. Every write of them
-// holds his account's lock to its commit, so they stand until the admission commits, and every scope declared from
-// them is judged again under its lock. Only a `declare` is handed one: a check, a run and an undo get a `Locked`.
+// Step 8's discovery: the caller's own scopes unlocked, which only his account's lock writes, so they stand to commit.
 pub trait Discovery<T>: Locked<T> {
     // A type's rows, dead ones included, in his scope of its product or every alive overlay he keeps, in one read.
     fn find_own_rows(
@@ -221,14 +210,12 @@ pub trait Discovery<T>: Locked<T> {
     ) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
 
-// A `declare` alone is handed a `Discovery`: a check, a replay found or answered, a run or an undo that asks for one
-// does not compile.
+// A check, a replay, a run or an undo that asks for a `Discovery` does not compile.
 #[cfg(doctest)]
 #[doc = include_str!("discovery_bounds.md")]
 pub struct DiscoveryBounds;
 
-// A replay rule is handed the intent's own scope alone: one that asks step 7 for a `Locked`, a tree, a declared scope
-// or id states does not compile.
+// A replay rule that asks step 7 for a `Locked`, a tree, a declared scope or id states does not compile.
 #[cfg(doctest)]
 #[doc = include_str!("own_scope_bounds.md")]
 pub struct OwnScopeBounds;
@@ -249,14 +236,12 @@ pub trait Rules<T>: Send + Sync {
     ) -> impl Future<Output = Result<Effects<ServerDelta>, RuleError>> + Send;
 }
 
-// The commands, dispatched on the product's own enum. A call that replays one answered before is found in the
-// intent's own scope, before its guards; every call is asked for its scopes, then answered under their locks.
+// A replay is found in the intent's own scope before guards; every call declares its scopes, then answers under locks.
 pub trait Commands<T>: Send + Sync {
     // What a replay rule finds in the intent's own scope, carried to the answer it gives under step 8's locks.
     type Replay: Send;
 
-    // Step 7: the replay a call makes of one already answered, which no guard of it stops. It reads the intent's own
-    // scope alone, so it decides and never refuses by another.
+    // Step 7: a call's replay of one answered, past its guards, read in the intent's scope alone.
     fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
@@ -295,8 +280,7 @@ pub trait Elsewhere<T>: Send + Sync {
     ) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send;
 }
 
-// The product's read models: a pure projection of the committed admission, written in its commit through the
-// product storage it is handed, as `OwnScope::storage()` hands it.
+// A pure projection of the committed admission, written in its commit through the product storage it is handed.
 pub trait Projection<T>: Send + Sync {
     type Writes: Send;
 
@@ -315,9 +299,7 @@ pub trait Projection<T>: Send + Sync {
         storage: &mut T,
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 
-    // What the product keeps of an account goes in the commit that closes it, the listings of its trees
-    // among it, so none shows them while their rows wait for their purge. A closing that failed runs again,
-    // so this finds its own work done.
+    // Deletes an account's product data in the commit closing it, tree listings included; a rerun finds its work done.
     fn account_erased(
         &self,
         account: &AccountId,
@@ -325,14 +307,12 @@ pub trait Projection<T>: Send + Sync {
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
-// A product reaches no engine repository through `OwnScope::storage()` or a `Projection`'s storage: a product that
-// asks for one does not compile.
+// A product asking for an engine repository through `OwnScope::storage()` or a `Projection`'s storage does not compile.
 #[cfg(doctest)]
 #[doc = include_str!("product_storage_bounds.md")]
 pub struct ProductStorageBounds;
 
-// A product's commands as one enum, so a dispatch is an exhaustive match: those its `Commands` run, or
-// those its `Inverses` answer.
+// A product's commands as one enum, so dispatch is an exhaustive match over its `Commands` and `Inverses`.
 pub trait ProductCommand: Copy + Debug + Send + Sync + 'static {
     const ALL: &'static [Self];
     const INVERSE: bool;
@@ -340,8 +320,7 @@ pub trait ProductCommand: Copy + Debug + Send + Sync + 'static {
     fn name(self) -> &'static str;
 }
 
-// The registry's product commands of one port, its ids resolved to the product's enum when that part of
-// the binding is built.
+// The registry's product commands of one port, resolved to the product's enum as the binding is built.
 #[derive(Debug)]
 pub struct CommandTable<K> {
     commands: BTreeMap<CommandId, K>,
@@ -464,8 +443,7 @@ impl Guard {
     }
 }
 
-// An intent as a product sees it: scope, caller, origin, time, epoch, parsed deltas and guards, and the
-// slots its restore may write, whose reach its rules declare as they do the deltas'.
+// An intent as a product sees it, with the slots its restore may write, declared by its rules as deltas are.
 #[derive(Clone, Copy, Debug)]
 pub struct IntentView<'i> {
     scope: &'i ScopeKey,
@@ -535,14 +513,13 @@ impl<'i> IntentView<'i> {
         self.guards
     }
 
-    // What a restore writes where its conditions hold, a whole record being its life: the slots to declare
-    // scopes for. Which of them it wrote is for the joined changes to say.
+    // The slots a restore writes where its conditions hold, a whole record being its life; joined changes say which.
     pub fn restorable_slots(&self) -> &'i [(RecordKey, Slot)] {
         self.restorable_slots
     }
 }
 
-// A command as an intent calls it: its arguments with times clamped, and as they were sent (§6.4).
+// A command as an intent calls it: its arguments with times clamped, and as they were sent.
 #[derive(Clone, Copy, Debug)]
 pub struct CommandCall<'c> {
     intent: IntentView<'c>,
@@ -595,7 +572,7 @@ pub enum IdState {
 }
 
 impl IdState {
-    // §4.2's state of an id its scope stores: alive or dead with its born, dead for good once spent.
+    // The state of an id its scope stores: alive or dead with its born, dead for good once spent.
     pub fn new(stored: &Stored) -> Self {
         let born = stored.record().lattices().born().copied();
         match stored.alive_row() {
@@ -604,8 +581,7 @@ impl IdState {
         }
     }
 
-    // §4.2's state of an id its scope stores nothing under: foreign when it is held elsewhere, or
-    // when the tree it would govern is another record's.
+    // An unstored id's state: foreign when held elsewhere or when the tree it would govern is another record's.
     pub fn fresh(address: &RowAddress, held_elsewhere: bool, governed: Option<&ScopeHead>) -> Self {
         let governor = governed.map(ScopeHead::governor);
         let governed_by_another = governor.is_some_and(|governor| governor != Some(address));
@@ -616,8 +592,7 @@ impl IdState {
     }
 }
 
-// Every scope an intent's consequences may touch, declared before admission locks them: its targets, and the trees
-// it reaches only where they stand, which step 8 makes targets under their locks where the caller reads them.
+// Every scope an intent may touch, declared before locks: targets, and trees reached in place, targets if readable.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Declared {
     scopes: BTreeSet<ScopeKey>,
@@ -762,7 +737,7 @@ impl TextReplacement {
         kept.then_some(&self.archive)
     }
 
-    // §6.4's normalized replacement, every member named.
+    // The normalized replacement, every member named.
     pub fn to_json(&self) -> Json {
         let members = BTreeMap::from([
             (Box::from("text"), Json::String(self.text.clone())),
@@ -1090,7 +1065,7 @@ impl CommandDelta {
         &self.replacements
     }
 
-    // The delta as §6.4 counts it: its wire form, each replacement normalized.
+    // The delta as the receipt counts it: its wire form, each replacement normalized.
     pub fn to_json(&self) -> Json {
         self.delta.to_json_with(&self.replacements)
     }

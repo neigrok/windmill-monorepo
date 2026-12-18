@@ -84,8 +84,7 @@ impl<T: ProbeTables> Projection<T> for ProbeProjection {
         storage.purge(scopes).await
     }
 
-    // The probe keeps nothing by account but what its scopes' keys name: the boards it finds by them list
-    // the account's trees.
+    // The probe keeps an account's data only under its scopes' keys, the boards listing its trees among them.
     async fn account_erased(&self, account: &AccountId, storage: &mut T) -> Result<(), StoreFault> {
         storage.forget(account).await
     }

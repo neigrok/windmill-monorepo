@@ -20,8 +20,7 @@ use crate::errors::ProbeError;
 use crate::fields::ProbeField;
 use crate::tables::{Branch, ProbeTables, ProbeWrite};
 
-// `probe.branch`: creates the board `child` and titles its tree and its parent's. Its receipt, `child`
-// to `{parent, title}`, answers a replay from any replica.
+// `probe.branch`: creates board `child` and titles its tree and its parent's; its receipt answers any replica's replay.
 pub struct BranchBoard {
     board: Arc<TypeDecl>,
     title: ProbeField,

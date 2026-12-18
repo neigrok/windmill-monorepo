@@ -17,8 +17,7 @@ enum Reach {
     WhereItStands,
 }
 
-// Step 8 before its locks: the scopes beyond its own that an intent's rules and command declare, each by its reach,
-// those an inverse's evidence names beside them, and the trees it names as created, which the inverse may kill.
+// Step 8 before its locks: declared scopes by reach, evidence scopes, and the created trees an inverse may kill.
 pub struct Declarations {
     reach: BTreeMap<ScopeKey, Reach>,
     evidence: BTreeSet<ScopeKey>,
@@ -26,8 +25,7 @@ pub struct Declarations {
 }
 
 impl Declarations {
-    // What the rules and the command declared, and what the evidence names, less the intent's own scope: step 3
-    // holds it. A tree declared both ways is a target.
+    // Declared scopes and evidence less the intent's own, which step 3 holds; a tree declared both ways is a target.
     pub fn new(origin: &ScopeKey, declared: &[Declared], evidence: Option<&Evidence>) -> Self {
         let targets = declared.iter().flat_map(Declared::scopes);
         let mut reach: BTreeMap<ScopeKey, Reach> =
@@ -45,8 +43,7 @@ impl Declarations {
         }
     }
 
-    // Every tree access to them hangs on that the admission knows nothing of yet, or has seen and does not hold still,
-    // whatever its reach: read before any is locked.
+    // Every tree their access hangs on that the admission neither knows nor holds still, read before any lock.
     pub fn trees_to_read(&self, scopes: &KnownScopes) -> Vec<ScopeKey> {
         let named = self.reach.keys().chain(&self.evidence);
         let trees = named.filter_map(|scope| scope.place().tree().map(ScopeKey::tree));
@@ -55,8 +52,7 @@ impl Declarations {
         trees.into_iter().collect()
     }
 
-    // The declared trees no scope has, whatever their reach. Each is created by the intent, or stays absent to its
-    // commit.
+    // Declared trees no scope has, whatever their reach: the intent creates each, or it stays absent to its commit.
     pub fn absent_trees(&self, scopes: &KnownScopes) -> Vec<ScopeKey> {
         let absent = self.reach.keys().filter(|scope| match scope.place() {
             ScopePlace::Tree(_) => scopes.known_head(scope).is_none() && !scopes.hides(scope),
@@ -65,8 +61,7 @@ impl Declarations {
         absent.cloned().collect()
     }
 
-    // The governing ids of those trees, locked before the trees are read again: no other account's create of one is
-    // under way from then on, and one that came first is seen.
+    // Locked before the trees are reread, so no other account's create is under way after, and an earlier one is seen.
     pub fn governing_ids(&self, registry: &Registry, scopes: &KnownScopes) -> Vec<RecordKey> {
         let Some(governor) = registry.governor() else {
             return Vec::new();
@@ -79,8 +74,7 @@ impl Declarations {
         governing.collect()
     }
 
-    // The declared scopes that are targets as the admission knows them, in key order: each declared as one, and each
-    // tree declared where it stands while its caller reads it.
+    // Declared targets in key order: each declared as one, and each tree declared in place while its caller reads it.
     pub fn targets(&self, scopes: &KnownScopes) -> Vec<&ScopeKey> {
         let targets = self.reach.iter().filter(|(scope, reach)| match reach {
             Reach::Target => true,
@@ -89,10 +83,7 @@ impl Declarations {
         targets.map(|(scope, _)| scope).collect()
     }
 
-    // A created tree its caller may write dies as the inverse may kill it. A target answers as an intent in it would
-    // (§6.4), the first in key order, and one cleared is all the step may lock to write. An absent tree waits for
-    // step 14, as does one hidden from an inverse's caller. Of the evidence only what the caller may write is held
-    // still; the rest is read.
+    // The first target answers as an intent in it would; absent or hidden trees wait for step 14; evidence is held.
     pub fn clear(&self, working: &Working) -> Result<ScopePasses, Refusal> {
         let scopes = working.scopes();
         let absent: BTreeSet<ScopeKey> = self.absent_trees(scopes).into_iter().collect();
@@ -114,9 +105,7 @@ impl Declarations {
         Ok(ScopePasses::new(&dying, &written, &kept))
     }
 
-    // Once the lock pass is over, the targets as the locks, the governing ids and the hidden rule hold them to the
-    // commit: a tree declared where it stands is one while its caller reads it, and no target at all otherwise, so
-    // neither a receipt nor `not-found` names it.
+    // After the lock pass: a tree declared in place is a target only while its caller reads it, else named nowhere.
     pub fn settled(self, scopes: &KnownScopes) -> Targets {
         let targets = self.targets(scopes).into_iter().cloned().collect();
         Targets {
@@ -126,8 +115,7 @@ impl Declarations {
     }
 }
 
-// Step 8 under its locks: its targets, its effects' only reach, and the scopes an inverse's evidence names beside
-// them. None before it.
+// Step 8 under its locks: its targets, its effects' only reach, and the scopes an inverse's evidence names.
 #[derive(Default)]
 pub struct Targets {
     scopes: BTreeSet<ScopeKey>,
@@ -149,8 +137,7 @@ impl Targets {
         self.scopes.iter().any(|target| target.place().tree() == Some(tree))
     }
 
-    // After step 14: a target no scope holds and no governing create here made is `not-found`, but
-    // for one a scoped command's admission wrote nothing into (§6.4).
+    // After step 14: a target nothing holds or created is `not-found`, unless a scoped command wrote nothing there.
     pub fn refuse_absent(&self, working: &Working) -> Result<(), Refusal> {
         let written: BTreeSet<&ScopeKey> =
             working.records().in_order().map(|record| record.address().scope()).collect();

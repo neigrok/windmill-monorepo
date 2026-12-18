@@ -7,8 +7,7 @@ use crate::admission::requests::CallPart;
 use crate::admission::shape::Intent;
 use crate::ports::product::Origin;
 
-// Who sends an intent, as step 3.3 locks it and step 16 keeps its answer: a replica under its `n`, or
-// a server-origin call, as one of its request's parts or, with no request, nowhere.
+// Who sends an intent, as step 3.3 locks it and step 16 keeps its answer: a replica by `n`, or a call's part or none.
 #[derive(Clone, Copy, Debug)]
 pub enum Sender<'c> {
     Replica {
@@ -22,8 +21,7 @@ pub enum Sender<'c> {
     },
 }
 
-// One admission as each of its steps reads it: its caller, its sender, as a product sees that sender,
-// and its one `serverNow`.
+// One admission as each step reads it: its caller, its sender as a product sees it, and its one `serverNow`.
 #[derive(Clone, Debug)]
 pub struct Admission<'c> {
     caller: &'c AccountId,
