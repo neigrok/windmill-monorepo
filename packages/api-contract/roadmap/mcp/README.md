@@ -77,6 +77,59 @@ A change to an answer is a reviewed change to this file. The review reads the di
 changes an answer says why. Where the Rust service changes an answer on purpose, the transcript changes in the same
 landing.
 
+## Intended changes
+
+The Rust service answers these differently from the transcript on purpose. Its replay
+(`services/roadmap/crates/mcp/src/protocol.rs`) names each one, and the transcript moves to them when the C++ server
+is retired.
+
+- **A refusal opens with the tool's public name**, reads and writes alike: `roadmap_get_tree: no such tree …`,
+  `roadmap_update_nodes: …`, not `get_tree: …`. An agent calls `roadmap_<tool>`, so the sentence names what it called.
+- **The write tools declare an `outputSchema`** and answer `structuredContent`: `roadmap_update_nodes`,
+  `roadmap_change_edges`, `roadmap_create_node`, `roadmap_delete_node` and `roadmap_import_subgraph`.
+- **A refusal for an unconfirmed subtree names its step and subtree without counting them**: `step "s" owns the
+  subtree "t_…"` where the transcript adds `, holding 3 steps across it and the 1 subtree under it`. A write reads
+  the tree it writes and the trees its pointers open, not every subtree under a branch it would hide, so it names only
+  what it read.
+- **`outOfOrder` without `"complete"` is named by its step**: `roadmap_update_nodes: "s": outOfOrder acknowledges
+  completing a node before its prerequisites, so it rides status "complete" only`, where the transcript names the
+  argument's path.
+- **A resend under the same `requestId` answers the first send's reply whole**, byte for byte, with no `resumed`
+  field.
+- **Busy has five sentences, each naming the caller's next move** (new; the transcript has no busy step):
+  - nothing was written: `<tool>: the roadmap is busy just now and nothing was written. Send the same call again in a
+    moment.` It also answers a call whose tree moved under each of its three plans.
+  - the tree may have landed without the caller's marks or pointers, sent with a `requestId`: `<tool>: the roadmap is
+    busy just now, and this call may have written the tree but not your own marks or pointers. Send the same call
+    again with the same requestId in a moment and it finishes what began.`
+  - the same, sent without one: `<tool>: the roadmap is busy just now, and this call, sent without a requestId, may
+    have written the tree but not your own marks or pointers. Read it with get_tree before sending the call again, or
+    send it with a requestId so a resend finishes it.`
+  - another send of the same `requestId` still holds it: `<tool>: another send of this requestId is still running,
+    and it may have written. Send the same call again with the same requestId in a moment and it answers what that
+    send wrote.`
+  - a call of one step whose answer was lost, a connection dropped after its commit among them: `<tool>: the roadmap
+    failed while writing this call, so it may have been written. Read the tree with get_tree before sending it
+    again.`
+- **A write lands its tree and the caller's own marks and pointers in two steps, not together** (the C++ door wrote
+  them together, or not at all). Between the two, a reader may see the tree's edit without the caller's marks or
+  pointers; nothing reads the marks or pointers without the tree. Each path that stops between them says so:
+  - the roadmap refused the second step: `<tool>: the roadmap wrote this call's tree, then refused your own marks or
+    pointers (<code>); they were not written. Read the tree with get_tree before sending them again.`
+  - a tree the call's pointers open was deleted between the two: `<tool>: the tree "<id>" this call opens was deleted
+    before its pointers were written: the call wrote the tree, and none of your own marks or pointers. Read the tree
+    with get_tree before sending them again.`
+  - the second step was cut off: the busy sentences above that say the tree may have been written.
+  - the second step's own scope moved since the call read it (the caller's marks or pointers changed elsewhere): the
+    refusal above, with code `stale`.
+  - a resend under a `requestId` already answered with a refusal, which cannot tell how far that send got: `<tool>:
+    this requestId was answered before: the roadmap refused that send (<code>), which may have written the tree.
+    Read the tree with get_tree before sending any new edit.` A deleted opened tree still answers its own sentence.
+- **A dry run's `opensError` says it applied nothing**: `Some steps own a subtree, which each opens whatever its
+  opens holds: their opens would be left as it is — those ids are listed in opensRefused. This dry run applied
+  nothing. To open another roadmap from this tree, set opens on a step that owns no subtree.` A landed call answers
+  the transcript's sentence.
+
 What no call can express stays with the C++ tests (`ToolErrorContractTest.cpp`): rules over the catalogue's
 declarations, the quickstart resource, a string that is not UTF-8, which no JSON text carries, and what the tool host
 answers only to a caller in its own process.

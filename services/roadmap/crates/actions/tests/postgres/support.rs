@@ -4,11 +4,17 @@ use std::path::PathBuf;
 use std::process;
 use std::sync::Arc;
 
+use actions::calls::{CallPlace, PlannedCalls, ServerCalls};
 use actions::claim_listing_refresh::ClaimListingRefresh;
+use actions::errors::CallFailure;
 use actions::refresh_listing::RefreshListing;
 use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
+use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
+use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedRefusal};
+use binding::codec::RecordCodec;
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
+use domain::ids::{AccountId, RequestId, TreeId};
 use domain::time::EpochMillis;
 use futures_util::FutureExt;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -20,12 +26,16 @@ use storage::refreshes::PgRefreshes;
 use storage::schema::MIGRATOR;
 use sync_conformance::corpus::{Corpus, CorpusFile};
 use sync_conformance::families::admit::AdmitProduct;
+use sync_conformance::families::corpus_engine::CorpusEngine;
 use sync_conformance::names::CorpusPath;
 use sync_conformance::postgres::InPostgres;
+use sync_core::clock::EpochMs;
+use sync_core::id::AccountId as EngineAccount;
 use sync_core::json::Json;
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::{KeptSection, ServerState};
 use sync_postgres::store::PgStore;
+use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::product::Binding;
 
 // Roadmap admitting the rails vectors with its read models written to the `roadmap` schema.
@@ -204,4 +214,177 @@ pub fn public_roadmaps(count: u64) -> String {
         scopes.join(", "),
         rows.join(", ")
     )
+}
+
+pub type Projection = RoadmapProjection<PgActivity, PgForks, PgBatchWriter>;
+pub type Engine<'c> = CorpusEngine<
+    'c,
+    InPostgres,
+    RoadmapRules,
+    RoadmapCommands,
+    RoadmapInverses,
+    RoadmapElsewhere,
+    Projection,
+    KeptSection,
+>;
+
+// The engine's calls on a test engine of its own, as the service runs them on its threads.
+pub struct EngineCalls<'e, 'c> {
+    engine: &'e Engine<'c>,
+    codec: Arc<RecordCodec>,
+}
+
+impl<'e, 'c> EngineCalls<'e, 'c> {
+    pub fn new(engine: &'e Engine<'c>) -> Self {
+        let binding = RoadmapBinding::new().unwrap();
+        EngineCalls {
+            engine,
+            codec: Arc::clone(binding.codec()),
+        }
+    }
+
+    pub fn engine(&self) -> &'e Engine<'c> {
+        self.engine
+    }
+
+    pub fn codec(&self) -> &RecordCodec {
+        &self.codec
+    }
+}
+
+impl ServerCalls for EngineCalls<'_, '_> {
+    async fn call<C: BuiltCall + 'static>(
+        &self,
+        caller: &AccountId,
+        request: &RequestId,
+        call: Arc<C>,
+        _place: Arc<CallPlace>,
+    ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
+        let caller = EngineAccount::new(caller.as_str()).unwrap();
+        let admits = BuiltAdmits::new(&self.codec, &*call);
+        let request = Some(request.as_str());
+        let args = call.args();
+
+        let called = self.engine.engine().call(&caller, request, call.tool(), &args, &admits);
+        let admitted = called.await.map_err(CallFailure::Call)?;
+        Ok(admits.answer(&admitted))
+    }
+}
+
+impl PlannedCalls for EngineCalls<'_, '_> {
+    async fn call<C: PlannedCall + 'static>(
+        &self,
+        caller: &AccountId,
+        request: Option<&RequestId>,
+        call: Arc<C>,
+    ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
+        let caller = EngineAccount::new(caller.as_str()).unwrap();
+        let progress = CallProgress::new();
+        let admits = PlannedAdmits::new(&*call, &progress);
+        let request = request.map(RequestId::as_str);
+
+        let called = self.engine.engine().call(&caller, request, call.tool(), call.args(), &admits);
+        admits.answer(called.await).map_err(CallFailure::from)
+    }
+}
+
+// One intent admitted as the account's own call, which nothing refuses.
+pub async fn admit_as(engine: &Engine<'_>, account: &str, intent: &Json) {
+    let account = EngineAccount::new(account).unwrap();
+    let args = Json::parse(b"{}").unwrap();
+    let admits = InOrder::new(FixedIntent::new(intent));
+
+    let admitted = engine.engine().call(&account, None, "write", &args, &admits).await.unwrap();
+    assert!(!admitted.is_refused(), "{admitted:?}");
+}
+
+// Ann's roadmap t_…1 of steps a, b, c and a dead e; t_…2 hangs from c with step d, t_…3 from d with step f.
+pub fn anns_roadmap(reach: &str, kinds: &[&str]) -> Json {
+    let stamp = "1000:0:r_aaaaaaaaaaaa";
+    let zeros = "0".repeat(64);
+    let lived = |life: &str| {
+        format!(
+            r#""life": ["{life}", "{stamp}"], "born": "{stamp}", "seq": 1, "rc": 100, "ru": 100"#
+        )
+    };
+    let step = |id: &str, label: &str, ord: &str, life: &str| {
+        format!(
+            r#"{{"t": "node", "id": "{id}", {}, "f": {{"label": ["{label}", "{stamp}"], "ord": ["{ord}", "{stamp}"]}}}}"#,
+            lived(life)
+        )
+    };
+    let kinds: Vec<String> = kinds
+        .iter()
+        .enumerate()
+        .map(|(ord, kind)| {
+            format!(r#"{{"t": "kind", "id": "{kind}", {}, "f": {{"hue": ["olive", "{stamp}"], "label": ["{kind}", "{stamp}"], "ord": ["a{ord}", "{stamp}"]}}}}"#, lived("alive"))
+        })
+        .collect();
+    let head = |tree: &str, nodes: usize| {
+        format!(
+            r#""tree:{tree}": {{"kind": "tree", "owner": "A", "state": "alive", "seq": 1,
+                "counters": {{"node": {nodes}, "edge": {}, "kind": {}}}, "digest": "{zeros}",
+                "governedBy": "acct:A/roadmap#tree#{tree}"}}"#,
+            usize::from(nodes > 1),
+            if nodes > 1 { kinds.len() } else { 0 }
+        )
+    };
+    let subtree = |title: &str, parent: &str, holder: &str, depth: usize| {
+        format!(
+            r#"{{"t": "meta", "id": "meta", "f": {{"title": ["{title}", "{stamp}"], "reach": ["{reach}", "{stamp}"],
+                "root": ["t_0000000000000001", "{stamp}"], "depth": [{depth}, "{stamp}"],
+                "parent": [{{"tree": "{parent}", "step": "{holder}"}}, "{stamp}"]}}, "seq": 1, "rc": 100, "ru": 100}}"#
+        )
+    };
+    let alive = lived("alive");
+
+    let state = format!(
+        r#"{{"epoch": "ep-1", "clock": {{"ms": 3000, "counter": 0}},
+            "accounts": {{"A": {{"name": "Ann"}}, "B": {{"name": "Bob"}}}},
+            "scopes": {{
+                "acct:A/roadmap": {{"kind": "product", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
+                    "digest": "{zeros}"}},
+                {}, {}, {}}},
+            "rows": {{
+                "acct:A/roadmap": [
+                    {{"t": "tree", "id": "t_0000000000000001", {alive}}},
+                    {{"t": "tree", "id": "t_0000000000000002", {alive},
+                      "f": {{"parent": [{{"tree": "t_0000000000000001", "step": "c"}}, "{stamp}"]}}}},
+                    {{"t": "tree", "id": "t_0000000000000003", {alive},
+                      "f": {{"parent": [{{"tree": "t_0000000000000002", "step": "d"}}, "{stamp}"]}}}}],
+                "tree:t_0000000000000001": [
+                    {{"t": "meta", "id": "meta", "f": {{"title": ["Reading", "{stamp}"], "visibility": ["{reach}", "{stamp}"],
+                      "reach": ["{reach}", "{stamp}"]}}, "seq": 1, "rc": 100, "ru": 100}},
+                    {}, {}, {}, {},
+                    {{"t": "edge", "id": ["a", "b"], "life": ["alive", "{stamp}"], "seq": 1, "rc": 100, "ru": 100}}{}],
+                "tree:t_0000000000000002": [{}, {}],
+                "tree:t_0000000000000003": [{}, {}]}}}}"#,
+        head("t_0000000000000001", 3),
+        head("t_0000000000000002", 1),
+        head("t_0000000000000003", 1),
+        step("a", "Big task", "a0", "alive"),
+        step("b", "Small task", "a1", "alive"),
+        step("c", "Inner task", "a2", "alive"),
+        step("e", "Gone task", "a3", "dead"),
+        kinds.iter().map(|kind| format!(", {kind}")).collect::<String>(),
+        subtree("Inner", "t_0000000000000001", "c", 1),
+        step("d", "Deep task", "a0", "alive"),
+        subtree("Deepest", "t_0000000000000002", "d", 2),
+        step("f", "Deepest task", "a0", "alive"),
+    );
+    Json::parse(state.as_bytes()).unwrap()
+}
+
+pub fn json(text: &str) -> Json {
+    Json::parse(text.as_bytes()).unwrap()
+}
+
+pub async fn engine<'c>(stores: &'c InPostgres, state: &Json) -> Engine<'c> {
+    let binding = ProjectedAdmission.binding().unwrap();
+    let now = EpochMs::new(10_000).unwrap();
+    CorpusEngine::new(stores, state, binding, now).await.unwrap()
+}
+
+pub fn tree(id: &str) -> TreeId {
+    TreeId::new(id).unwrap()
 }

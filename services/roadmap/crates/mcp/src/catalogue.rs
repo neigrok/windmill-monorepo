@@ -8,25 +8,35 @@ use crate::shapes::{KindField, NodeField, NodePage, NodeView, ProgressField};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tool {
     GetNodes,
+    UpdateNodes,
+    ChangeEdges,
     ListTrees,
     GetTree,
     GetDiagnostics,
     GetProgress,
     FindNodes,
+    CreateNode,
+    DeleteNode,
+    ImportSubgraph,
 }
 
 impl Tool {
     pub const PREFIX: &str = "roadmap_";
 
     // In the order tools/list lists them.
-    pub fn all() -> [Tool; 6] {
+    pub fn all() -> [Tool; 11] {
         [
             Tool::GetNodes,
+            Tool::UpdateNodes,
+            Tool::ChangeEdges,
             Tool::ListTrees,
             Tool::GetTree,
             Tool::GetDiagnostics,
             Tool::GetProgress,
             Tool::FindNodes,
+            Tool::CreateNode,
+            Tool::DeleteNode,
+            Tool::ImportSubgraph,
         ]
     }
 
@@ -42,6 +52,28 @@ impl Tool {
             Tool::GetDiagnostics => "get_diagnostics",
             Tool::GetProgress => "get_progress",
             Tool::FindNodes => "find_nodes",
+            Tool::UpdateNodes => "update_nodes",
+            Tool::ChangeEdges => "change_edges",
+            Tool::CreateNode => "create_node",
+            Tool::DeleteNode => "delete_node",
+            Tool::ImportSubgraph => "import_subgraph",
+        }
+    }
+
+    // The list a tool sends its rows in, which a refusal names a row by; none for a tool of one row.
+    pub fn rows(self) -> Option<&'static str> {
+        match self {
+            Tool::UpdateNodes => Some("updates"),
+            Tool::ImportSubgraph => Some("nodes"),
+            Tool::GetNodes
+            | Tool::ChangeEdges
+            | Tool::ListTrees
+            | Tool::GetTree
+            | Tool::GetDiagnostics
+            | Tool::GetProgress
+            | Tool::FindNodes
+            | Tool::CreateNode
+            | Tool::DeleteNode => None,
         }
     }
 
@@ -69,21 +101,42 @@ impl Tool {
             | Tool::GetDiagnostics
             | Tool::GetProgress
             | Tool::FindNodes => Grant::Read,
+            Tool::UpdateNodes | Tool::ChangeEdges | Tool::CreateNode | Tool::ImportSubgraph => {
+                Grant::Write
+            }
+            Tool::DeleteNode => Grant::Delete,
         }
     }
 
-    // A delete-level tool destroys by definition; a write is idempotent when the same arguments leave it unchanged.
+    // A tool that can remove what a roadmap holds.
     pub fn destructive(self) -> bool {
-        match self.grant() {
-            Grant::Read | Grant::Write => false,
-            Grant::Delete => true,
+        match self {
+            Tool::DeleteNode | Tool::ImportSubgraph => true,
+            Tool::GetNodes
+            | Tool::UpdateNodes
+            | Tool::ChangeEdges
+            | Tool::ListTrees
+            | Tool::GetTree
+            | Tool::GetDiagnostics
+            | Tool::GetProgress
+            | Tool::FindNodes
+            | Tool::CreateNode => false,
         }
     }
 
+    // A tool whose second call with the same arguments leaves the roadmap as the first left it.
     pub fn idempotent(self) -> bool {
-        match self.grant() {
-            Grant::Read => true,
-            Grant::Write | Grant::Delete => false,
+        match self {
+            Tool::UpdateNodes | Tool::CreateNode => false,
+            Tool::GetNodes
+            | Tool::ChangeEdges
+            | Tool::ListTrees
+            | Tool::GetTree
+            | Tool::GetDiagnostics
+            | Tool::GetProgress
+            | Tool::FindNodes
+            | Tool::DeleteNode
+            | Tool::ImportSubgraph => true,
         }
     }
 
@@ -114,6 +167,30 @@ impl Tool {
                  filter set must match. `state: \"available\"` answers what you can work on now. Use it to find \
                  nodes without reading the whole roadmap."
             }
+            Tool::UpdateNodes => {
+                "Edit existing nodes and set your own progress marks on them, many rows in one call. A field sent \
+                 replaces what the node holds and a field left out stays; `appendDescription` and `addLinks` add to \
+                 it instead."
+            }
+            Tool::ChangeEdges => {
+                "Add and remove prerequisite edges between existing nodes in one step: an edge runs `from` a \
+                 prerequisite `to` the node it unlocks. To move an edge, remove the old one and add the new one in \
+                 the same call."
+            }
+            Tool::CreateNode => {
+                "Add one node to a roadmap. Name a `kind` or `color` when the legend has no terracotta kind. For \
+                 many nodes, or nodes with edges among them, roadmap_import_subgraph does it in one call."
+            }
+            Tool::DeleteNode => {
+                "Delete one node with `nodeId` or several with `nodeIds`; your marks on them are cleared. Edges \
+                 that touch them stay, dangling, unless `prune` is true, and a step that owns a subtree hides that \
+                 subtree with it."
+            }
+            Tool::ImportSubgraph => {
+                "Create or update many nodes, their prerequisite edges and legend kinds in one step, matched by id. \
+                 A field sent replaces what the roadmap holds and a field left out keeps it; only `tombstone` and \
+                 `prerequisiteMode` \"replace\" remove anything."
+            }
         }
     }
 
@@ -127,9 +204,220 @@ impl Tool {
         let limit = json!({"type": "integer", "default": NodePage::DEFAULT_LIMIT});
         let cursor =
             json!({"type": "string", "description": "The `nextCursor` of the page before."});
+
         let tree_id = json!({"type": "string"});
+        let request_id = json!({
+            "type": "string",
+            "description": "An id of your choosing for this call; send the same call with it again and it writes once.",
+        });
+        let expected_seq = json!({
+            "type": "integer",
+            "description": "The `seq` you last read; the call is refused when the tree has moved past it.",
+        });
+
+        let edge_list = json!({
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"from": {"type": "string"}, "to": {"type": "string"}},
+                "required": ["from", "to"],
+                "additionalProperties": false,
+            },
+        });
+        let link_list = json!({
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"url": {"type": "string"}, "label": {"type": "string"}},
+                "required": ["url"],
+                "additionalProperties": false,
+            },
+        });
+
+        let hues: Vec<&str> = Hue::palette().into_iter().map(Hue::name).collect();
+        let icon =
+            json!({"type": "string", "description": "An icon name or an emoji; \"\" for none."});
+        let kind = json!({
+            "type": "string",
+            "description": "A legend kind's id, standing for the hue that kind wears.",
+        });
+
+        let opens = json!({
+            "type": "string",
+            "description": "The id of a roadmap of yours to open, top-level or a subtree; \"\" for none. A step that \
+                            owns a subtree keeps its own.",
+        });
+        let status = json!({
+            "type": "string",
+            "description": "Your own mark. A node that opens a tree takes none: it is complete when that tree is.",
+            "enum": ["complete", "none"],
+        });
+        let out_of_order = json!({
+            "type": "boolean",
+            "description": "True to say this completion comes before the node's prerequisites on purpose.",
+        });
+
+        let prerequisites = json!({
+            "type": "array",
+            "description": "Ids of the nodes that must be complete before this one unlocks.",
+            "items": {"type": "string"},
+        });
+        let branches = json!({
+            "type": "array",
+            "description": "Ids of the subtrees you mean to hide along with the steps that own them.",
+            "items": {"type": "string"},
+        });
 
         let (properties, required) = match self {
+            Tool::UpdateNodes => (
+                json!({
+                    "treeId": tree_id,
+                    "updates": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "nodeId": {"type": "string"},
+                                "label": {"type": "string"},
+                                "color": {"type": "string", "enum": hues},
+                                "kind": kind,
+                                "icon": icon,
+                                "description": {"type": "string"},
+                                "appendDescription": {"type": "string", "description": "Text added after a blank line."},
+                                "links": link_list,
+                                "addLinks": link_list,
+                                "opens": opens,
+                                "status": status,
+                                "outOfOrder": out_of_order,
+                            },
+                            "required": ["nodeId"],
+                            "additionalProperties": false,
+                        },
+                    },
+                    "expectedSeq": expected_seq,
+                    "dryRun": {"type": "boolean"},
+                    "requestId": request_id,
+                }),
+                json!(["treeId", "updates"]),
+            ),
+            Tool::ChangeEdges => (
+                json!({
+                    "treeId": tree_id,
+                    "add": edge_list,
+                    "remove": edge_list,
+                    "expectedSeq": expected_seq,
+                    "dryRun": {"type": "boolean"},
+                    "requestId": request_id,
+                }),
+                json!(["treeId"]),
+            ),
+            Tool::CreateNode => (
+                json!({
+                    "treeId": tree_id,
+                    "id": {"type": "string", "description": "The id to give the node; made from the label when left out."},
+                    "label": {"type": "string"},
+                    "color": {"type": "string", "enum": hues},
+                    "kind": kind,
+                    "icon": icon,
+                    "description": {"type": "string"},
+                    "links": link_list,
+                    "prerequisites": prerequisites,
+                    "parentId": {"type": "string", "description": "One prerequisite, added to `prerequisites`."},
+                    "opens": opens,
+                    "requestId": request_id,
+                }),
+                json!(["treeId", "label"]),
+            ),
+            Tool::DeleteNode => (
+                json!({
+                    "treeId": tree_id,
+                    "nodeId": {"type": "string"},
+                    "id": {"type": "string", "deprecated": true},
+                    "nodeIds": {"type": "array", "items": {"type": "string"}},
+                    "prune": {"type": "boolean", "description": "Also remove every edge that touches a deleted node."},
+                    "branches": branches,
+                    "requestId": request_id,
+                }),
+                json!(["treeId"]),
+            ),
+            Tool::ImportSubgraph => (
+                json!({
+                    "treeId": tree_id,
+                    "nodes": {
+                        "type": "array",
+                        "description": "Nodes as roadmap_get_tree returns them; a new one names a `kind` or `color` \
+                                        when the legend has no terracotta kind.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string"},
+                                "label": {"type": "string"},
+                                "color": {"type": "string", "enum": hues},
+                                "kind": kind,
+                                "icon": icon,
+                                "description": {"type": "string"},
+                                "links": link_list,
+                                "order": {"type": "string", "description": "The sibling order key roadmap_get_tree returns."},
+                                "prerequisites": prerequisites,
+                                "opens": opens,
+                                "seedStatus": {
+                                    "type": "string",
+                                    "description": "The baseline every reader sees before their own marks; your own \
+                                                    marks go in `progress`.",
+                                    "enum": ["complete", "none"],
+                                },
+                            },
+                            "required": ["id"],
+                            "additionalProperties": false,
+                        },
+                    },
+                    "kinds": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string"},
+                                "hue": {"type": "string", "enum": hues},
+                                "label": {"type": "string"},
+                                "description": {"type": "string"},
+                            },
+                            "required": ["id", "hue"],
+                            "additionalProperties": false,
+                        },
+                    },
+                    "progress": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "nodeId": {"type": "string"},
+                                "id": {"type": "string", "deprecated": true},
+                                "status": status,
+                                "outOfOrder": out_of_order,
+                            },
+                            "required": ["nodeId", "status"],
+                            "additionalProperties": false,
+                        },
+                    },
+                    "prerequisiteMode": {
+                        "type": "string",
+                        "description": "merge, the default, adds the prerequisites sent to the ones a node has; \
+                                        replace removes the ones not sent.",
+                        "enum": ["merge", "replace"],
+                    },
+                    "tombstone": {
+                        "type": "array",
+                        "description": "Ids of nodes to delete in this call, with every edge that touches them and \
+                                        your marks on them.",
+                        "items": {"type": "string"},
+                    },
+                    "branches": branches,
+                    "expectedSeq": expected_seq,
+                    "dryRun": {"type": "boolean"},
+                    "requestId": request_id,
+                }),
+                json!(["treeId", "nodes"]),
+            ),
             Tool::GetNodes => (
                 json!({
                     "treeId": tree_id,
@@ -181,33 +469,30 @@ impl Tool {
                 }),
                 json!(["treeId"]),
             ),
-            Tool::FindNodes => {
-                let hues: Vec<&str> = Hue::palette().into_iter().map(Hue::name).collect();
-                (
-                    json!({
-                        "treeId": tree_id,
-                        "color": {"type": "string", "enum": hues},
-                        "kind": {
-                            "type": "string",
-                            "description": "A legend kind's id, standing for the hue that kind wears.",
-                        },
-                        "query": {
-                            "type": "string",
-                            "description": "Text to find in a node's id, label or description, in any case.",
-                        },
-                        "state": {"type": "string", "enum": ["locked", "available", "complete"]},
-                        "owns": {
-                            "type": "boolean",
-                            "description":
-                                "True for the steps that own a subtree, false for the steps that own none.",
-                        },
-                        "fields": fields,
-                        "limit": limit,
-                        "cursor": cursor,
-                    }),
-                    json!(["treeId"]),
-                )
-            }
+            Tool::FindNodes => (
+                json!({
+                    "treeId": tree_id,
+                    "color": {"type": "string", "enum": hues},
+                    "kind": {
+                        "type": "string",
+                        "description": "A legend kind's id, standing for the hue that kind wears.",
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Text to find in a node's id, label or description, in any case.",
+                    },
+                    "state": {"type": "string", "enum": ["locked", "available", "complete"]},
+                    "owns": {
+                        "type": "boolean",
+                        "description":
+                            "True for the steps that own a subtree, false for the steps that own none.",
+                    },
+                    "fields": fields,
+                    "limit": limit,
+                    "cursor": cursor,
+                }),
+                json!(["treeId"]),
+            ),
         };
 
         json!({
@@ -235,7 +520,163 @@ impl Tool {
             },
         });
 
+        let flag = json!({"type": "boolean"});
+        let diagnostics = json!({"type": "array", "items": text});
+
+        let progress = json!({
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "nodeId": text,
+                    "status": {"type": "string", "enum": ["complete", "none"]},
+                    "prerequisitesMet": flag,
+                    "acknowledged": flag,
+                    "unchanged": flag,
+                    "refused": text,
+                },
+                "required": ["nodeId"],
+                "additionalProperties": false,
+            },
+        });
+
         let (properties, required) = match self {
+            Tool::UpdateNodes => (
+                json!({
+                    "treeId": text,
+                    "seq": count,
+                    "applied": flag,
+                    "dryRun": flag,
+                    "changedNodeIds": ids,
+                    "unchangedNodeIds": ids,
+                    "unchanged": flag,
+                    "opensRefused": ids,
+                    "opensError": text,
+                    "diagnosticsClean": flag,
+                    "introducedDiagnostics": diagnostics,
+                    "progress": progress,
+                    "progressApplied": flag,
+                    "progressError": text,
+                    "progressRefused": ids,
+                }),
+                json!(["treeId", "seq", "applied", "dryRun"]),
+            ),
+            Tool::ChangeEdges => (
+                json!({
+                    "treeId": text,
+                    "seq": count,
+                    "applied": flag,
+                    "dryRun": flag,
+                    "addedEdges": edges,
+                    "removedEdges": edges,
+                    "unchangedEdges": count,
+                    "unchanged": flag,
+                    "diagnosticsClean": flag,
+                    "introducedDiagnostics": diagnostics,
+                }),
+                json!([
+                    "treeId",
+                    "seq",
+                    "applied",
+                    "dryRun",
+                    "addedEdges",
+                    "removedEdges",
+                    "unchangedEdges"
+                ]),
+            ),
+            Tool::CreateNode => (
+                json!({
+                    "applied": flag,
+                    "seq": count,
+                    "id": text,
+                    "kind": text,
+                    "opensRefused": ids,
+                    "opensError": text,
+                    "diagnosticsClean": flag,
+                    "introducedDiagnostics": diagnostics,
+                }),
+                json!([
+                    "applied",
+                    "seq",
+                    "id",
+                    "diagnosticsClean",
+                    "introducedDiagnostics"
+                ]),
+            ),
+            Tool::DeleteNode => (
+                json!({
+                    "applied": flag,
+                    "seq": count,
+                    "id": text,
+                    "ids": ids,
+                    "pruned": {
+                        "type": "object",
+                        "properties": {"edges": count, "progress": count},
+                        "required": ["edges", "progress"],
+                        "additionalProperties": false,
+                    },
+                    "diagnosticsClean": flag,
+                    "introducedDiagnostics": diagnostics,
+                }),
+                json!([
+                    "applied",
+                    "seq",
+                    "ids",
+                    "pruned",
+                    "diagnosticsClean",
+                    "introducedDiagnostics"
+                ]),
+            ),
+            Tool::ImportSubgraph => (
+                json!({
+                    "nodes": count,
+                    "edges": count,
+                    "kinds": count,
+                    "nodeCollisions": ids,
+                    "kindCollisions": ids,
+                    "newNodes": count,
+                    "newKinds": count,
+                    "prerequisiteMode": {"type": "string", "enum": ["merge", "replace"]},
+                    "keptEdges": {"type": "array", "items": {"anyOf": [edges["items"], text]}},
+                    "keptEdgeCount": count,
+                    "removedEdges": count,
+                    "tombstoned": {
+                        "type": "object",
+                        "properties": {"nodes": count, "edges": count},
+                        "required": ["nodes", "edges"],
+                        "additionalProperties": false,
+                    },
+                    "tombstone": ids,
+                    "repaintedNodes": count,
+                    "opensRefused": ids,
+                    "opensError": text,
+                    "dryRun": flag,
+                    "unchanged": flag,
+                    "graphApplied": flag,
+                    "progressApplied": flag,
+                    "imported": flag,
+                    "seq": count,
+                    "diagnosticsClean": flag,
+                    "introducedDiagnostics": diagnostics,
+                    "progress": progress,
+                    "progressError": text,
+                    "progressRefused": ids,
+                    "progressSkipped": ids,
+                }),
+                json!([
+                    "nodes",
+                    "edges",
+                    "kinds",
+                    "nodeCollisions",
+                    "kindCollisions",
+                    "newNodes",
+                    "newKinds",
+                    "prerequisiteMode",
+                    "keptEdges",
+                    "keptEdgeCount",
+                    "tombstoned"
+                ]),
+            ),
             Tool::GetNodes => (
                 json!({
                     "treeId": text,
@@ -430,7 +871,7 @@ impl Tool {
         })
     }
 
-    // The tools/list entry an agent reads, with the annotations and `_meta` derived from the grant, never declared.
+    // The tools/list entry an agent reads, with `readOnlyHint` and `_meta` derived from the grant, never declared.
     pub fn declaration(self) -> Value {
         json!({
             "name": self.public_name(),
@@ -465,15 +906,22 @@ mod tests {
     use domain::roadmap::Roadmap;
     use domain::time::{EpochMillis, RecordStamp};
 
+    use actions::edits::{Landed, Replies, TreeEdit};
+
     use super::*;
     use crate::arguments::Arguments;
     use crate::shapes::AppOrigin;
+    use crate::tools::change_edges::ChangeEdges;
+    use crate::tools::create_node::CreateNode;
+    use crate::tools::delete_node::DeleteNode;
     use crate::tools::find_nodes::FindNodes;
     use crate::tools::get_diagnostics::GetDiagnostics;
     use crate::tools::get_nodes::GetNodes;
     use crate::tools::get_progress::GetProgress;
     use crate::tools::get_tree::GetTree;
+    use crate::tools::import_subgraph::ImportSubgraph;
     use crate::tools::list_trees::ListTrees;
+    use crate::tools::update_nodes::UpdateNodes;
 
     // Each path where a value breaks the schema subset the output schemas use.
     fn violations(schema: &Value, value: &Value, path: &str) -> Vec<String> {
@@ -542,8 +990,26 @@ mod tests {
         StepId::new(id).unwrap()
     }
 
+    // John Doe's marks on his home roadmap: one complete, one complete out of order, one cleared.
+    fn marks() -> Vec<Mark> {
+        vec![
+            Mark::new(
+                step("Big task"),
+                MarkStatus::Complete,
+                RecordStamp::Unstamped,
+            ),
+            Mark::new(
+                step("Small task"),
+                MarkStatus::Complete,
+                RecordStamp::Unstamped,
+            )
+            .with_out_of_order(true),
+            Mark::new(step("Owner"), MarkStatus::Unmarked, RecordStamp::Unstamped),
+        ]
+    }
+
     // John Doe's roadmap with something for every field and every fault, and a step owning a subtree that points back.
-    fn read() -> TreeRead {
+    fn account() -> Account {
         let home = TreeId::new("t_0000000000000001").unwrap();
         let below = TreeId::new("t_0000000000000002").unwrap();
         let gone = TreeId::new("t_00000000000000ff").unwrap();
@@ -568,20 +1034,6 @@ mod tests {
                 .with_label("Owner".to_owned())
                 .with_branch(Some(Branch::new(below, RecordStamp::Unstamped))),
         ];
-        let marks = vec![
-            Mark::new(
-                step("Big task"),
-                MarkStatus::Complete,
-                RecordStamp::Unstamped,
-            ),
-            Mark::new(
-                step("Small task"),
-                MarkStatus::Complete,
-                RecordStamp::Unstamped,
-            )
-            .with_out_of_order(true),
-            Mark::new(step("Owner"), MarkStatus::Unmarked, RecordStamp::Unstamped),
-        ];
         let build = Kind::new(KindId::new("build").unwrap(), RecordStamp::Unstamped)
             .with_ord(FracKey::new("a0"))
             .with_hue(Hue::Terracotta)
@@ -601,7 +1053,7 @@ mod tests {
             steps,
             edges,
             vec![build],
-            marks.clone(),
+            marks(),
             vec![removed],
         )
         .unwrap();
@@ -625,22 +1077,28 @@ mod tests {
             Tree::new(below, Some(Parent::new(home, step("Owner")))),
             Tree::new(gone, None).with_present(false),
         ];
-        let account = Account::new(
+        Account::new(
             AccountId::new("john-doe"),
             trees,
             vec![home_roadmap, below_roadmap],
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    fn read() -> TreeRead {
+        let home = TreeId::new("t_0000000000000001").unwrap();
         let owner = Caller::new(AccountId::new("john-doe"), &[Grant::Read]);
 
-        TreeRead::new(account, &owner, home, TreeSeq::new(7)).unwrap().with_own_marks(marks)
+        TreeRead::new(account(), &owner, home, TreeSeq::new(7)).unwrap().with_own_marks(marks())
     }
 
     #[test]
-    fn every_read_answer_holds_to_its_tools_output_schema() {
+    fn every_answer_holds_to_its_tools_output_schema() {
         let read = read();
         let origin = AppOrigin::new("https://app.example");
         let fields = NodeField::names();
+        let writer = Caller::new(AccountId::new("john-doe"), &[Grant::Write, Grant::Delete]);
+        let landed = Landed::Written(TreeSeq::new(8));
 
         let answers: Vec<(Tool, Value)> = Tool::all()
             .into_iter()
@@ -682,6 +1140,59 @@ mod tests {
                         let sent = json!({"treeId": "t_0000000000000001", "fields": fields, "limit": 1});
                         FindNodes::new(&Arguments::new(&sent).unwrap()).unwrap().answer(&read, &origin).unwrap()
                     }
+                    Tool::UpdateNodes => {
+                        let sent = json!({
+                            "treeId": "t_0000000000000001",
+                            "updates": [
+                                {"nodeId": "Big task", "label": "Bigger task", "opens": "t_0000000000000002"},
+                                {"nodeId": "Owner", "opens": "t_0000000000000001"},
+                                {"nodeId": "Small task", "status": "none"},
+                            ],
+                        });
+                        let call = UpdateNodes::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
+                    Tool::ChangeEdges => {
+                        let sent = json!({
+                            "treeId": "t_0000000000000001",
+                            "add": [{"from": "Small task", "to": "Owner"}, {"from": "Owner", "to": "Small task"}],
+                        });
+                        let call = ChangeEdges::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
+                    Tool::CreateNode => {
+                        let sent = json!({
+                            "treeId": "t_0000000000000001",
+                            "label": "New task",
+                            "prerequisites": ["Absent task"],
+                        });
+                        let call = CreateNode::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
+                    Tool::DeleteNode => {
+                        let sent = json!({"treeId": "t_0000000000000001", "nodeId": "Small task", "prune": true});
+                        let call = DeleteNode::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
+                    Tool::ImportSubgraph => {
+                        let sent = json!({
+                            "treeId": "t_0000000000000001",
+                            "nodes": [
+                                {"id": "Big task", "label": "Bigger task", "prerequisites": ["Small task"]},
+                                {"id": "New task", "prerequisites": ["Big task"], "opens": "t_0000000000000002"},
+                            ],
+                            "kinds": [{"id": "build", "hue": "terracotta"}],
+                            "progress": [{"nodeId": "Small task", "status": "none"}, {"nodeId": "Ghost task", "status": "complete"}],
+                            "prerequisiteMode": "replace",
+                        });
+                        let call = ImportSubgraph::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
                 };
                 (tool, answer)
             })
@@ -706,6 +1217,36 @@ mod tests {
                     "get_nodes",
                     vec!["missingNodeIds", "nodes", "seq", "treeId"]
                 ),
+                (
+                    "update_nodes",
+                    vec![
+                        "applied",
+                        "changedNodeIds",
+                        "diagnosticsClean",
+                        "dryRun",
+                        "introducedDiagnostics",
+                        "opensError",
+                        "opensRefused",
+                        "progress",
+                        "seq",
+                        "treeId",
+                        "unchangedNodeIds"
+                    ]
+                ),
+                (
+                    "change_edges",
+                    vec![
+                        "addedEdges",
+                        "applied",
+                        "diagnosticsClean",
+                        "dryRun",
+                        "introducedDiagnostics",
+                        "removedEdges",
+                        "seq",
+                        "treeId",
+                        "unchangedEdges"
+                    ]
+                ),
                 ("list_trees", vec!["trees"]),
                 ("get_tree", vec!["count", "edges", "seq", "tree"]),
                 (
@@ -721,6 +1262,55 @@ mod tests {
                 ),
                 ("get_progress", vec!["cleared", "completed", "outOfOrder"]),
                 ("find_nodes", vec!["count", "nextCursor", "nodes"]),
+                (
+                    "create_node",
+                    vec![
+                        "applied",
+                        "diagnosticsClean",
+                        "id",
+                        "introducedDiagnostics",
+                        "kind",
+                        "seq"
+                    ]
+                ),
+                (
+                    "delete_node",
+                    vec![
+                        "applied",
+                        "diagnosticsClean",
+                        "id",
+                        "ids",
+                        "introducedDiagnostics",
+                        "pruned",
+                        "seq"
+                    ]
+                ),
+                (
+                    "import_subgraph",
+                    vec![
+                        "diagnosticsClean",
+                        "edges",
+                        "graphApplied",
+                        "imported",
+                        "introducedDiagnostics",
+                        "keptEdgeCount",
+                        "keptEdges",
+                        "kindCollisions",
+                        "kinds",
+                        "newKinds",
+                        "newNodes",
+                        "nodeCollisions",
+                        "nodes",
+                        "prerequisiteMode",
+                        "progress",
+                        "progressApplied",
+                        "progressError",
+                        "progressSkipped",
+                        "removedEdges",
+                        "seq",
+                        "tombstoned"
+                    ]
+                ),
             ]
         );
     }

@@ -9,11 +9,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use actions::calls::ServerCalls;
+use actions::edit_tree::EditTree;
 use actions::fork_tree::ForkTree;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
 use actions::reads::StoreReads;
+use axum::extract::DefaultBodyLimit;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -26,12 +28,17 @@ use sync_postgres::store::PgStore;
 use crate::credentials::admission::AppAdmission;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
+use crate::engine_calls::ServedCalls;
 use crate::errors::{ApiError, Outcome};
 use crate::public::routes::mcp::McpRoute;
 use crate::public::routes::protected_resource::ProtectedResource;
 
-// MCP over the service's store and the platform's credentials, as the service serves it.
-pub type ServedMcp = McpRoute<StoreReads<PgStore>, CredentialCache<PlatformCredentials>>;
+// MCP over the service's store, its engine's calls and the platform's credentials, as the service serves it.
+pub type ServedMcp = McpRoute<
+    StoreReads<PgStore>,
+    EditTree<PgStore, ServedCalls>,
+    CredentialCache<PlatformCredentials>,
+>;
 
 // The routes served beside the sync doors: MCP and its discovery (roadmap-service.md §7.1), and the apps' REST (§8.3).
 pub fn router<C: ServerCalls + 'static>(
@@ -47,6 +54,7 @@ pub fn router<C: ServerCalls + 'static>(
                 .delete(ServedMcp::delete)
                 .options(ServedMcp::preflight),
         )
+        .layer(DefaultBodyLimit::max(ServedMcp::BODY_BYTES))
         .with_state(mcp);
     let discovery = Router::new()
         .route(ProtectedResource::PATH, get(ProtectedResource::get))

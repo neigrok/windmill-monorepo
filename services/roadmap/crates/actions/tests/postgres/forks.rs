@@ -6,13 +6,11 @@ use std::sync::{Arc, Mutex};
 use actions::calls::{CallCeiling, CallPlace, ServerCalls};
 use actions::errors::{CallFailure, ForkFailure};
 use actions::fork_tree::ForkTree;
-use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
+use binding::binding::RoadmapBinding;
 use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
 use binding::calls::fork::ForkCall;
-use binding::codec::{RecordCodec, RoadmapType};
-use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
+use binding::codec::RoadmapType;
 use binding::errors::CallRefusal;
-use binding::rules::RoadmapRules;
 use binding::stored_account::{AccountRead, StoredAccount};
 use domain::errors::{Capacity, CopyId, ForkError};
 use domain::ids::{AccountId, Entropy, IdSeed, RequestId, StepId, TreeId, TreeSeq};
@@ -21,61 +19,20 @@ use domain::plans::planned::Grant;
 use domain::records::Parent;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use storage::activity::PgActivity;
-use storage::batch::PgBatchWriter;
-use storage::forks::PgForks;
-use sync_conformance::families::admit::AdmitProduct;
-use sync_conformance::families::corpus_engine::CorpusEngine;
 use sync_conformance::postgres::InPostgres;
 use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId as EngineAccount, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_memory::state::KeptSection;
 use sync_postgres::store::PgStore;
 use sync_server::errors::{RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::Locked;
 use sync_server::ports::store::{ReadTransaction, Store};
 
-use crate::support::{ProjectedAdmission, with_postgres};
-
-type Projection = RoadmapProjection<PgActivity, PgForks, PgBatchWriter>;
-type Engine<'c> = CorpusEngine<
-    'c,
-    InPostgres,
-    RoadmapRules,
-    RoadmapCommands,
-    RoadmapInverses,
-    RoadmapElsewhere,
-    Projection,
-    KeptSection,
->;
-
-// The engine's calls on a test engine of its own, as the service runs them on its threads.
-struct EngineCalls<'e, 'c> {
-    engine: &'e Engine<'c>,
-    codec: Arc<RecordCodec>,
-}
-
-impl ServerCalls for EngineCalls<'_, '_> {
-    async fn call<C: BuiltCall + 'static>(
-        &self,
-        caller: &AccountId,
-        request: &RequestId,
-        call: Arc<C>,
-        _place: Arc<CallPlace>,
-    ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
-        let caller = EngineAccount::new(caller.as_str()).unwrap();
-        let admits = BuiltAdmits::new(&self.codec, &*call);
-        let request = Some(request.as_str());
-        let args = call.args();
-
-        let called = self.engine.engine().call(&caller, request, call.tool(), &args, &admits);
-        let admitted = called.await.map_err(CallFailure::Call)?;
-        Ok(admits.answer(&admitted))
-    }
-}
+use crate::support::{
+    Engine, EngineCalls, admit_as, anns_roadmap, engine, json, tree, with_postgres,
+};
 
 // Admits Ann's intents before the first call, as her writes would land between the fork's read and its lock.
 struct RacedCalls<'e, 'c> {
@@ -94,7 +51,7 @@ impl ServerCalls for RacedCalls<'_, '_> {
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         if !self.raced.swap(true, Ordering::SeqCst) {
             for intent in &self.race {
-                admit_as(self.calls.engine, "A", intent).await;
+                admit_as(self.calls.engine(), "A", intent).await;
             }
         }
 
@@ -118,13 +75,14 @@ impl ServerCalls for CutCalls<'_, '_> {
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         let caller = EngineAccount::new(caller.as_str()).unwrap();
         let admits = CutAdmits {
-            admits: BuiltAdmits::new(&self.calls.codec, &*call),
+            admits: BuiltAdmits::new(self.calls.codec(), &*call),
             cut_at: self.cut_at,
         };
         let request = Some(request.as_str());
         let args = call.args();
 
-        let called = self.calls.engine.engine().call(&caller, request, call.tool(), &args, &admits);
+        let called =
+            self.calls.engine().engine().call(&caller, request, call.tool(), &args, &admits);
         let admitted = called.await.map_err(CallFailure::Call)?;
         Ok(admits.admits.answer(&admitted))
     }
@@ -230,93 +188,6 @@ async fn kill(stores: &InPostgres, engine: &Engine<'_>, owner: &str, tree: TreeI
     admit_as(engine, owner, &json(&death)).await;
 }
 
-// One intent admitted as the account's own call, which nothing refuses.
-async fn admit_as(engine: &Engine<'_>, account: &str, intent: &Json) {
-    let account = EngineAccount::new(account).unwrap();
-    let args = Json::parse(b"{}").unwrap();
-    let admits = InOrder::new(FixedIntent::new(intent));
-
-    let admitted = engine.engine().call(&account, None, "write", &args, &admits).await.unwrap();
-    assert!(!admitted.is_refused(), "{admitted:?}");
-}
-
-// Ann's roadmap t_…1 of steps a, b, c and a dead e; t_…2 hangs from c with step d, t_…3 from d with step f.
-fn anns_roadmap(reach: &str, kinds: &[&str]) -> Json {
-    let stamp = "1000:0:r_aaaaaaaaaaaa";
-    let zeros = "0".repeat(64);
-    let lived = |life: &str| {
-        format!(
-            r#""life": ["{life}", "{stamp}"], "born": "{stamp}", "seq": 1, "rc": 100, "ru": 100"#
-        )
-    };
-    let step = |id: &str, label: &str, ord: &str, life: &str| {
-        format!(
-            r#"{{"t": "node", "id": "{id}", {}, "f": {{"label": ["{label}", "{stamp}"], "ord": ["{ord}", "{stamp}"]}}}}"#,
-            lived(life)
-        )
-    };
-    let kinds: Vec<String> = kinds
-        .iter()
-        .enumerate()
-        .map(|(ord, kind)| {
-            format!(r#"{{"t": "kind", "id": "{kind}", {}, "f": {{"hue": ["olive", "{stamp}"], "label": ["{kind}", "{stamp}"], "ord": ["a{ord}", "{stamp}"]}}}}"#, lived("alive"))
-        })
-        .collect();
-    let head = |tree: &str, nodes: usize| {
-        format!(
-            r#""tree:{tree}": {{"kind": "tree", "owner": "A", "state": "alive", "seq": 1,
-                "counters": {{"node": {nodes}, "edge": {}, "kind": {}}}, "digest": "{zeros}",
-                "governedBy": "acct:A/roadmap#tree#{tree}"}}"#,
-            usize::from(nodes > 1),
-            if nodes > 1 { kinds.len() } else { 0 }
-        )
-    };
-    let subtree = |title: &str, parent: &str, holder: &str, depth: usize| {
-        format!(
-            r#"{{"t": "meta", "id": "meta", "f": {{"title": ["{title}", "{stamp}"], "reach": ["{reach}", "{stamp}"],
-                "root": ["t_0000000000000001", "{stamp}"], "depth": [{depth}, "{stamp}"],
-                "parent": [{{"tree": "{parent}", "step": "{holder}"}}, "{stamp}"]}}, "seq": 1, "rc": 100, "ru": 100}}"#
-        )
-    };
-    let alive = lived("alive");
-
-    let state = format!(
-        r#"{{"epoch": "ep-1", "clock": {{"ms": 3000, "counter": 0}},
-            "accounts": {{"A": {{"name": "Ann"}}, "B": {{"name": "Bob"}}}},
-            "scopes": {{
-                "acct:A/roadmap": {{"kind": "product", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
-                    "digest": "{zeros}"}},
-                {}, {}, {}}},
-            "rows": {{
-                "acct:A/roadmap": [
-                    {{"t": "tree", "id": "t_0000000000000001", {alive}}},
-                    {{"t": "tree", "id": "t_0000000000000002", {alive},
-                      "f": {{"parent": [{{"tree": "t_0000000000000001", "step": "c"}}, "{stamp}"]}}}},
-                    {{"t": "tree", "id": "t_0000000000000003", {alive},
-                      "f": {{"parent": [{{"tree": "t_0000000000000002", "step": "d"}}, "{stamp}"]}}}}],
-                "tree:t_0000000000000001": [
-                    {{"t": "meta", "id": "meta", "f": {{"title": ["Reading", "{stamp}"], "visibility": ["{reach}", "{stamp}"],
-                      "reach": ["{reach}", "{stamp}"]}}, "seq": 1, "rc": 100, "ru": 100}},
-                    {}, {}, {}, {},
-                    {{"t": "edge", "id": ["a", "b"], "life": ["alive", "{stamp}"], "seq": 1, "rc": 100, "ru": 100}}{}],
-                "tree:t_0000000000000002": [{}, {}],
-                "tree:t_0000000000000003": [{}, {}]}}}}"#,
-        head("t_0000000000000001", 3),
-        head("t_0000000000000002", 1),
-        head("t_0000000000000003", 1),
-        step("a", "Big task", "a0", "alive"),
-        step("b", "Small task", "a1", "alive"),
-        step("c", "Inner task", "a2", "alive"),
-        step("e", "Gone task", "a3", "dead"),
-        kinds.iter().map(|kind| format!(", {kind}")).collect::<String>(),
-        subtree("Inner", "t_0000000000000001", "c", 1),
-        step("d", "Deep task", "a0", "alive"),
-        subtree("Deepest", "t_0000000000000002", "d", 2),
-        step("f", "Deepest task", "a0", "alive"),
-    );
-    Json::parse(state.as_bytes()).unwrap()
-}
-
 // Ann's roadmap with a dead step x of t_…1 that holds her subtree t_…4, hidden until x comes back.
 fn anns_roadmap_with_hidden_subtree() -> Json {
     let stamp = "1000:0:r_aaaaaaaaaaaa";
@@ -417,24 +288,6 @@ fn anns_long_roadmap(steps: usize, chars: usize, kinds: &[&str]) -> Json {
         nodes.collect::<String>(),
     );
     json(&state)
-}
-
-fn json(text: &str) -> Json {
-    Json::parse(text.as_bytes()).unwrap()
-}
-
-async fn engine<'c>(stores: &'c InPostgres, state: &Json) -> Engine<'c> {
-    let binding = ProjectedAdmission.binding().unwrap();
-    let now = EpochMs::new(10_000).unwrap();
-    CorpusEngine::new(stores, state, binding, now).await.unwrap()
-}
-
-fn calls<'e, 'c>(engine: &'e Engine<'c>) -> EngineCalls<'e, 'c> {
-    let binding = RoadmapBinding::new().unwrap();
-    EngineCalls {
-        engine,
-        codec: Arc::clone(binding.codec()),
-    }
 }
 
 fn fork_tree<C: ServerCalls>(stores: &InPostgres, calls: C) -> ForkTree<PgStore, C> {
@@ -546,10 +399,6 @@ async fn stages(tables: &PgPool, account: &str, request: &str) -> Vec<String> {
     written.collect()
 }
 
-fn tree(id: &str) -> TreeId {
-    TreeId::new(id).unwrap()
-}
-
 // The heads a reader's fork keeps in its receipt: its trees' alone, since it copies no pointers.
 fn reader_heads(trees: BTreeMap<TreeId, TreeSeq>) -> SourceHeads {
     SourceHeads::new(trees, BTreeMap::new())
@@ -563,7 +412,7 @@ async fn a_fork_copies_the_branch_stage_by_stage_in_the_cpp_order_and_its_reques
         "fork_copies_the_branch",
         async |stores, tables, _options| {
             let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
-            let forks = fork_tree(stores, calls(&engine));
+            let forks = fork_tree(stores, EngineCalls::new(&engine));
             let bob = AccountId::new("B");
             let request = RequestId::new("req-1").unwrap();
             let source = tree("t_0000000000000001");
@@ -654,7 +503,7 @@ async fn a_fork_is_refused_before_it_writes_a_copy_id_held_alive_or_dead_a_grant
         admit_as(&public, "B", &plant(dead_copy)).await;
         kill(stores, &public, "B", dead_copy).await;
 
-        let forks = fork_tree(stores, calls(&public));
+        let forks = fork_tree(stores, EngineCalls::new(&public));
         let root = ForkRequest::new(source);
         let foreign = ForkRequest::new(source).with_id(tree("t_0000000000000002"));
         let subtree = ForkRequest::new(tree("t_0000000000000002"));
@@ -668,12 +517,12 @@ async fn a_fork_is_refused_before_it_writes_a_copy_id_held_alive_or_dead_a_grant
         drop(public);
 
         let private = engine(stores, &anns_roadmap("private", &["build"])).await;
-        let unread = fork_tree(stores, calls(&private)).run(&bob, &[Grant::Write], &request("req-4"), &root).await;
+        let unread = fork_tree(stores, EngineCalls::new(&private)).run(&bob, &[Grant::Write], &request("req-4"), &root).await;
         drop(private);
 
         let seven = ["k1", "k2", "k3", "k4", "k5", "k6", "k7"];
         let crowded = engine(stores, &anns_roadmap("public", &seven)).await;
-        let capped = fork_tree(stores, calls(&crowded)).run(&bob, &[Grant::Write], &request("req-5"), &root).await;
+        let capped = fork_tree(stores, EngineCalls::new(&crowded)).run(&bob, &[Grant::Write], &request("req-5"), &root).await;
         let trees = alive_trees(stores, "B").await;
 
         let refused = [foreign_id, held_id, dead_id, ungranted, not_a_root, unread, capped].map(answered);
@@ -723,7 +572,7 @@ async fn a_fork_whose_subtree_dies_between_its_read_and_its_lock_reads_again_and
         let death = r#"{"scope": "self/roadmap", "d": [{"t": "tree", "id": "t_0000000000000002",
             "born": "1000:0:r_aaaaaaaaaaaa", "life": ["dead", null]}]}"#;
         let raced = RacedCalls {
-            calls: calls(&engine),
+            calls: EngineCalls::new(&engine),
             race: vec![json(death)],
             raced: AtomicBool::new(false),
         };
@@ -758,7 +607,7 @@ async fn a_fork_whose_source_is_renamed_between_its_read_and_its_lock_copies_the
         let rename = r#"{"scope": "tree/t_0000000000000001", "d": [{"t": "meta", "id": "meta",
             "f": {"title": ["Renamed reading", null]}}]}"#;
         let raced = RacedCalls {
-            calls: calls(&engine),
+            calls: EngineCalls::new(&engine),
             race: vec![json(rename)],
             raced: AtomicBool::new(false),
         };
@@ -811,7 +660,7 @@ async fn a_fork_whose_root_turns_private_at_its_lock_stores_nothing_and_forks_on
             let private = r#"{"scope": "tree/t_0000000000000001", "d": [{"t": "meta", "id": "meta",
             "f": {"reach": ["private", null], "visibility": ["private", null]}}]}"#;
             let raced = RacedCalls {
-                calls: calls(&engine),
+                calls: EngineCalls::new(&engine),
                 race: vec![json(private)],
                 raced: AtomicBool::new(false),
             };
@@ -877,7 +726,7 @@ async fn a_fork_cut_short_answers_busy_until_its_lease_lapses_then_refuses_a_gra
         let root = IdSeed::new(&bob, Some(&request), Entropy::new([0; 16])).copy(source);
         let fork = ForkRequest::new(source);
 
-        let cut = fork_tree(stores, CutCalls { calls: calls(&engine), cut_at: 2 });
+        let cut = fork_tree(stores, CutCalls { calls: EngineCalls::new(&engine), cut_at: 2 });
         let running = cut.run(&bob, &[Grant::Write], &request, &fork).await;
         let cut_parts = stages(tables, "B", "req-1").await;
 
@@ -890,7 +739,7 @@ async fn a_fork_cut_short_answers_busy_until_its_lease_lapses_then_refuses_a_gra
         admit_as(&engine, "B", &json(&death)).await;
         engine.wall().set(EpochMs::new(100_000).unwrap());
 
-        let forks = fork_tree(stores, calls(&engine));
+        let forks = fork_tree(stores, EngineCalls::new(&engine));
         let grantless = forks.run(&bob, &[], &request, &fork).await;
         let grantless_parts = stages(tables, "B", "req-1").await;
 
@@ -942,7 +791,7 @@ async fn a_fork_cut_short_whose_source_moved_since_kills_every_copy_and_answers_
             let cut = fork_tree(
                 stores,
                 CutCalls {
-                    calls: calls(&engine),
+                    calls: EngineCalls::new(&engine),
                     cut_at: 2,
                 },
             );
@@ -955,7 +804,7 @@ async fn a_fork_cut_short_whose_source_moved_since_kills_every_copy_and_answers_
             admit_as(&engine, "A", &json(swap)).await;
             engine.wall().set(EpochMs::new(100_000).unwrap());
 
-            let forks = fork_tree(stores, calls(&engine));
+            let forks = fork_tree(stores, EngineCalls::new(&engine));
             let moved = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let trees = alive_trees(stores, "B").await;
             let again = forks.run(&bob, &[Grant::Write], &request, &fork).await;
@@ -998,7 +847,7 @@ async fn a_fork_cut_short_never_copies_a_subtree_its_opening_did_not_plant() {
             let cut = fork_tree(
                 stores,
                 CutCalls {
-                    calls: calls(&engine),
+                    calls: EngineCalls::new(&engine),
                     cut_at: 1,
                 },
             );
@@ -1009,7 +858,7 @@ async fn a_fork_cut_short_never_copies_a_subtree_its_opening_did_not_plant() {
             admit_as(&engine, "A", &json(revival)).await;
             engine.wall().set(EpochMs::new(100_000).unwrap());
 
-            let forks = fork_tree(stores, calls(&engine));
+            let forks = fork_tree(stores, EngineCalls::new(&engine));
             let moved = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let trees = alive_trees(stores, "B").await;
             let written = stages(tables, "B", "req-1").await;
@@ -1050,7 +899,7 @@ async fn a_fork_cut_short_after_a_finished_copy_whose_source_died_since_kills_th
         let cut = fork_tree(
             stores,
             CutCalls {
-                calls: calls(&engine),
+                calls: EngineCalls::new(&engine),
                 cut_at: 3,
             },
         );
@@ -1060,7 +909,7 @@ async fn a_fork_cut_short_after_a_finished_copy_whose_source_died_since_kills_th
         kill(stores, &engine, "A", tree("t_0000000000000002")).await;
         engine.wall().set(EpochMs::new(100_000).unwrap());
 
-        let forks = fork_tree(stores, calls(&engine));
+        let forks = fork_tree(stores, EngineCalls::new(&engine));
         let moved = forks.run(&bob, &[Grant::Write], &request, &fork).await;
         let trees = alive_trees(stores, "B").await;
         let written = stages(tables, "B", "req-1").await;
@@ -1101,7 +950,7 @@ async fn long_fork(stores: &InPostgres, tables: &PgPool, steps: usize, chars: us
     let bob = AccountId::new("B");
     let request = RequestId::new("req-1").unwrap();
 
-    let forks = fork_tree(stores, calls(&engine));
+    let forks = fork_tree(stores, EngineCalls::new(&engine));
     let fork = ForkRequest::new(tree("t_0000000000000001"));
     let forked = forks.run(&bob, &[Grant::Write], &request, &fork).await;
     let copied = bobs_roadmaps(stores).await;
@@ -1131,7 +980,7 @@ async fn a_sleeper_waking_after_a_resend_stored_the_deaths_of_its_copies_ends_so
             stores,
             HeldCalls {
                 calls: CutCalls {
-                    calls: calls(&engine),
+                    calls: EngineCalls::new(&engine),
                     cut_at: 2,
                 },
                 held: &held,
@@ -1147,7 +996,7 @@ async fn a_sleeper_waking_after_a_resend_stored_the_deaths_of_its_copies_ends_so
         let taker = fork_tree(
             stores,
             CutCalls {
-                calls: calls(&engine),
+                calls: EngineCalls::new(&engine),
                 cut_at: 3,
             },
         );
@@ -1156,9 +1005,9 @@ async fn a_sleeper_waking_after_a_resend_stored_the_deaths_of_its_copies_ends_so
 
         let sleeper = held.lock().unwrap().take().unwrap();
         let place = Arc::new(CallCeiling::new(8)).take().unwrap();
-        let woke = calls(&engine).call(&bob, &request, sleeper, place).await.unwrap();
+        let woke = EngineCalls::new(&engine).call(&bob, &request, sleeper, place).await.unwrap();
 
-        let forks = fork_tree(stores, calls(&engine));
+        let forks = fork_tree(stores, EngineCalls::new(&engine));
         let resent = forks.run(&bob, &[Grant::Write], &request, &fork).await;
         let trees = alive_trees(stores, "B").await;
         let written = stages(tables, "B", "req-1").await;
@@ -1204,7 +1053,7 @@ async fn a_fork_cut_short_whose_new_owner_deleted_its_copy_answers_copy_gone_to_
             let cut = fork_tree(
                 stores,
                 CutCalls {
-                    calls: calls(&engine),
+                    calls: EngineCalls::new(&engine),
                     cut_at: 2,
                 },
             );
@@ -1213,7 +1062,7 @@ async fn a_fork_cut_short_whose_new_owner_deleted_its_copy_answers_copy_gone_to_
             kill(stores, &engine, "B", root).await;
             engine.wall().set(EpochMs::new(100_000).unwrap());
 
-            let forks = fork_tree(stores, calls(&engine));
+            let forks = fork_tree(stores, EngineCalls::new(&engine));
             let resumed = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let again = forks.run(&bob, &[Grant::Write], &request, &fork).await;
             let trees = alive_trees(stores, "B").await;
@@ -1255,7 +1104,7 @@ async fn an_owner_fork_cut_short_whose_owner_retargeted_a_pointer_since_kills_ev
         let cut = fork_tree(
             stores,
             CutCalls {
-                calls: calls(&engine),
+                calls: EngineCalls::new(&engine),
                 cut_at: 2,
             },
         );
@@ -1266,7 +1115,7 @@ async fn an_owner_fork_cut_short_whose_owner_retargeted_a_pointer_since_kills_ev
         admit_as(&engine, "A", &json(retarget)).await;
         engine.wall().set(EpochMs::new(100_000).unwrap());
 
-        let forks = fork_tree(stores, calls(&engine));
+        let forks = fork_tree(stores, EngineCalls::new(&engine));
         let moved = forks.run(&ann, &[Grant::Write], &request, &fork).await;
         let trees = alive_trees(stores, "A").await;
         let written = stages(tables, "A", "req-1").await;
@@ -1314,7 +1163,7 @@ async fn a_fork_whose_request_stored_no_fork_answer_fails_for_good_named_by_its_
             called.await.unwrap();
         }
 
-        let forks = fork_tree(stores, calls(&engine));
+        let forks = fork_tree(stores, EngineCalls::new(&engine));
         let request = RequestId::new("req-1").unwrap();
         let mut failures = Vec::new();
         for account in ["A", "B"] {

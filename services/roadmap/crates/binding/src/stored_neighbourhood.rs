@@ -19,7 +19,6 @@ pub struct StoredNeighbourhood {
 }
 
 impl StoredNeighbourhood {
-    // Each wave in a fixed number of statements: tree records, roadmaps by their scopes together, or openers by ref.
     pub async fn find<R: ReadTransaction>(
         codec: &Arc<RecordCodec>,
         read: &mut R,
@@ -27,12 +26,24 @@ impl StoredNeighbourhood {
         tree: TreeId,
         reach: Reach,
     ) -> Result<StoredNeighbourhood, StoredAccountError> {
+        let neighbourhood = Neighbourhood::new(DomainAccount::new(owner.as_str()), tree, reach);
+
+        StoredNeighbourhood::find_waves(codec, read, owner, neighbourhood).await
+    }
+
+    // Each wave in a fixed number of statements: tree records, roadmaps by their scopes together, or openers by ref.
+    pub async fn find_waves<R: ReadTransaction>(
+        codec: &Arc<RecordCodec>,
+        read: &mut R,
+        owner: &AccountId,
+        mut neighbourhood: Neighbourhood,
+    ) -> Result<StoredNeighbourhood, StoredAccountError> {
         let account_scope = codec.account_scope(owner);
         let tree_type = codec.type_decl(RoadmapType::Tree).id();
         let opens = codec.ref_field(RoadmapLink::PointerOpens);
+        let tree = neighbourhood.tree();
 
         let mut edited_at = OwnScopeEditedAt::new(EpochMillis::new(0));
-        let mut neighbourhood = Neighbourhood::new(DomainAccount::new(owner.as_str()), tree, reach);
         loop {
             neighbourhood = match neighbourhood.wave() {
                 Wave::Records(asked) => {

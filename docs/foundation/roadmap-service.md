@@ -445,10 +445,38 @@ whose holder C++ reads in a separate snapshot today.
   wrong>, <value given>, <limit or legal set>. <next move>`. It is built in one place
   (`mcp/arguments.rs`) from the values that decided the refusal. Caps count code points, after the UTF-8
   and NUL checks.
-- **Limits.** The read limits are today's `ReadShape` values. The batch caps are today's.
-- **`busy`.** It is answered when the engine answers `503 unavailable` or `request-running`: "send the
-  same call again". A call without a `requestId` that runs several admits may have written some of them,
-  so its `busy` says to read the tree before repeating (sync-server.md §9.1).
+- **Limits.** The read limits are today's `ReadShape` values. The batch caps are today's. The endpoint takes
+  a body of up to 8 MiB, and one `import_subgraph` call carries at most 6 MiB of description text, so that
+  refusal is a named sentence, never a bare `413`.
+- **Two admits, not one.** A write lands its tree first, then the caller's own marks and pointers, each
+  under its own lock; C++ wrote them together, or not at all. Between the two a reader may see the tree's
+  edit without the caller's marks or pointers, never the marks or pointers without the tree. A call
+  stopped between them answers so: the roadmap refusing the second admits answers that it wrote the tree
+  and not the marks or pointers; a tree the pointers open deleted between them answers the same, naming
+  the tree; a call cut off answers `busy` with "may have written the tree". A resend under a `requestId`
+  already answered replays that answer, and the send cannot count what landed before it: a deleted tree
+  answers as it did, and any other refusal says the earlier send may have written the tree, so read it
+  with `get_tree` before a new edit. Only a refusal this send counted before any admit landed says nothing
+  was written. A call of one admit whose answer is lost, a connection dropped after its commit among them,
+  answers that it may have been written.
+- **Each admit decides from what its lock shows.** Every admit pins its own scope at the head the plan
+  read, and the plan reads the head of every scope an admit of it can write: the edited tree, the caller's
+  account and his overlay of the tree. The first admit also pins every tree the plan opens. A head that
+  moved, or a tree that is no longer readable, declines the first admit, and the call plans again on what
+  stands. A later admit lands after the first, so it refuses instead, stored: under its own lock, on the
+  first send and on a resend alike, every tree its pointers open is still readable and its own scope
+  stands where the plan read it, or the call ends there. Two holds wait on the library
+  (`builder-head-reads-hold-to-commit`): a head a builder reads alone is not held to the closing read, so a
+  reader's pin on the owner's tree holds as of his admission's start, not its commit; and an admit can pin
+  no scope of its caller's but its own, so a change to his account rows between the plan's read and its
+  lock goes unseen where the plan does not write them.
+- **Three plans at most.** A call whose tree moves under each of its three plans answers `busy`: nothing
+  was written, send the same call again.
+- **`busy`.** It is answered when the engine answers `503 unavailable`: "send the same call again". A call
+  without a `requestId` that runs several admits may have written some of them, so its `busy` says to read
+  the tree before repeating (sync-server.md §9.1). `request-running` answers that another send of the same
+  `requestId` is still running and may have written: send it again later with the same `requestId`, and it
+  answers what that send wrote.
 
 ### §7.4 The transcript
 
@@ -596,8 +624,11 @@ route that holds every grant, so it is `500` `internal`.
     counts while it runs on.
   - Every engine call takes a turn of its caller's share of the engine's threads, the share the sync doors give the
     account (`sync_http::Allowance`, `max(1, workers / 2)` turns and 16 exchanges), so one account holds at most half
-    the turns across sync and REST together. MCP reads take no engine turn. An account past its 16 exchanges answers
-    `503` `busy`.
+    the turns across sync and REST together. MCP reads take no engine turn. An MCP edit takes a turn and no
+    place under a ceiling: it is one plan's admits, bounded by the 8 MiB body, and measured at most about 2.2
+    times a push's largest admission (a near-cap import against a 2 MiB push), which the share alone bounds,
+    as one account still holds at most half the turns. An account past its 16 exchanges answers `503` `busy`,
+    and an MCP edit `busy` "nothing was written".
   - The internal account doors (put, erase) take a turn of the threads but no account's share: the platform calls
     them once per account event, never in a stream. Erasures run under a ceiling of their own (§8.5).
   - A call still holds its turn from its first admit to its last; giving it back between admits is a library change
