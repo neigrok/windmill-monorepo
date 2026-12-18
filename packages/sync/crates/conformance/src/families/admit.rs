@@ -29,7 +29,6 @@ use sync_server::refusal::RefusalCode;
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::CorpusError;
 use crate::families::corpus_engine::CorpusEngine;
-use crate::families::cut_store::CutStore;
 use crate::families::effect_plan::{EffectPlan, PlannedCommands, PlannedInverses, PlannedRules};
 use crate::families::sent::{SentIntent, Unanswered};
 use crate::probe::load_probe_registry;
@@ -60,11 +59,11 @@ pub async fn admitted<A, C, R, Cm, I, E, Pj>(
 where
     A: AdmitProduct<R, Cm, I, E, Pj>,
     C: CorpusStore<A::Section>,
-    R: Rules<<CutStore<C::Store> as Store>::Write>,
-    Cm: Commands<<CutStore<C::Store> as Store>::Write>,
-    I: Inverses<<CutStore<C::Store> as Store>::Write>,
-    E: Elsewhere<<CutStore<C::Store> as Store>::Write>,
-    Pj: Projection<<CutStore<C::Store> as Store>::Write>,
+    R: Rules<<C::Store as Store>::ProductStorage>,
+    Cm: Commands<<C::Store as Store>::ProductStorage>,
+    I: Inverses<<C::Store as Store>::ProductStorage>,
+    E: Elsewhere<<C::Store as Store>::ProductStorage>,
+    Pj: Projection<<C::Store as Store>::ProductStorage>,
 {
     let engine = match admission.engine(product, stores).await {
         Ok(engine) => engine,

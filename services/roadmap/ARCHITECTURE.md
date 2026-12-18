@@ -255,5 +255,10 @@ REST routes and pages, and the copy from the C++ database (`tools/copy`).
 - a normal or build dependency between the service's crates and the sync-server library's is not in the table;
 - `domain` has a normal or build dependency other than the pure crates `DOMAIN_ALLOWED_CRATES` names (`sha2`).
 
+It also runs the library's product rules, `packages/sync/check-product-source.pl`, over each crate in
+`PRODUCT_SOURCES`: today `crates/binding/src`, whose code runs on the storage the engine lends. It fails at the file
+and line that names a `sync.*` table, an advisory lock or an engine module of `sync_postgres` (sync-server.md §5.3).
+`storage` joins the list when it lands with the product's SQL.
+
 Dev-dependencies build tests only and are not counted. Every crate inherits `[workspace.lints]`, which
 forbids `unsafe` code.
