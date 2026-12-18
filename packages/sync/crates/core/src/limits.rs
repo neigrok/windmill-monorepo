@@ -82,5 +82,5 @@ pub const TOOL_SLICE_ROWS: usize = 1_000;
 pub const TOOL_SLICE_BYTES: ByteCount = ByteCount::new(4_194_304);
 pub const IMPORT_LINE_BYTES: ByteCount = ByteCount::new(8_388_608);
 pub const TOOL_FINDINGS: usize = 100;
-// An account read's scopes per statement, so none outgrows STATEMENT_TIMEOUT with him; 127 trees with overlays are one.
+// An account read's scopes per statement: more trees cost statements, not time in one; 127 trees with overlays are one.
 pub const OWNED_SLICE_SCOPES: usize = 256;

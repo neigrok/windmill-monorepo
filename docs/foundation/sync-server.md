@@ -470,8 +470,9 @@ outside admission by `find_owned_rows(owner, types)` (§6.1):
   type that lives in a scope of its kind. So it reads his heads and the rows it answers alone, whatever other
   accounts hold, and a dead scope costs it one index entry. A slice holds his product scope and 127 trees with
   their overlays, so most accounts take two statements, and a larger one takes one more for each further slice.
-- **Its bound.** A statement is bounded by one slice's rows and `STATEMENT_TIMEOUT`, so a growing account costs
-  statements, never a timeout of the read. The memory it takes is the account decoded, each row as it arrives, his
+- **Its bound.** A statement reads one slice's scopes under `STATEMENT_TIMEOUT`, its rows decoded while it runs. More
+  trees cost more statements; bigger trees cost more time in each, as the registry's caps allow up to about 30,000
+  alive rows a tree, so a slice of large trees can outgrow the timeout, and the read then faults with it. The memory it takes is the account decoded, each row as it arrives, his
   dead rows and his overlays of others' trees included; no statement's raw rows, nor their stored copies, are held
   beside it. Only he grows it: only he writes rows into his scopes (engine.md D-4), and each type's cap bounds its
   alive rows in a scope. A read transaction holds one pooled connection and makes one statement at a time, so the
