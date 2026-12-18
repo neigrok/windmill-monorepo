@@ -464,8 +464,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   pruned field to its latest n, counting the batch's own puts and drops. `find_by_type` is a range of
   the primary key, and `find_in_overlays` finds an owner's overlays and their trees through
   `scopes_owned`, then reads one range of the primary key per overlay; `find_owned_rows` finds the alive scopes of
-  that range, and `find_rows_in_scopes` the alive ones of the keys asked, then, each, `OWNED_SLICE_SCOPES` of them a statement, one range of the primary key per scope and asked type
-  of its kind, decoding each row into `OwnedRows` as the statement's stream answers it. The two insert-then-lock
+  that range, and `find_rows_in_scopes` the alive ones of the keys asked, each key probed in a fenced lateral of its
+  own, then, each, `OWNED_SLICE_SCOPES` of them a statement, each scope probed by id so too and one range of the
+  primary key per scope and asked type of its kind, decoding each row into `OwnedRows` as the statement's stream answers it. The two insert-then-lock
   writes and the walks one statement cannot make are PL/pgSQL functions of the migrations:
   `sync.lock_scopes` (keys in byte order, each absent head inserted, then locked in its mode, and
   answered with its insert's own `found`), `sync.bind_replica` (which dates a replica whose date is

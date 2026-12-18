@@ -162,12 +162,17 @@ impl<'t> PgScopes<'t> {
             .map_err(store_fault)
     }
 
-    // The interned ids of these keys' alive scopes, in key order.
+    // The interned ids of these keys' alive scopes in key order, each key probed alone so no plan walks the table.
     pub async fn find_alive_ids(&mut self, keys: &[ScopeKey]) -> Result<Vec<i64>, StoreFault> {
-        let keys: Vec<&str> = keys.iter().map(ScopeKey::as_str).collect();
+        let asked: BTreeSet<&str> = keys.iter().map(ScopeKey::as_str).collect();
+        let keys: Vec<&str> = asked.into_iter().collect();
 
         sqlx::query_scalar(
-            "select id from sync.scopes where key = any($1::text[]) and state = 'alive' order by key",
+            "select s.id from unnest($1::text[]) as k(key)
+             cross join lateral (
+               select s.id, s.key from sync.scopes s where s.key = k.key and s.state = 'alive' offset 0
+             ) as s
+             order by s.key",
         )
         .bind(keys)
         .fetch_all(&mut *self.connection)

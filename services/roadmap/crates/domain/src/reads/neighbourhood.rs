@@ -197,43 +197,67 @@ mod tests {
         Tree::new(TreeId::derived(id), parent)
     }
 
-    // Ann's titled roadmap of the tree, a step branching into each of `branches` and one pointing at each of `pointed`.
-    fn roadmap(id: u64, branches: &[u64], pointed: &[u64]) -> Roadmap {
-        let mut steps = Vec::new();
-        for (ordinal, opens) in branches.iter().enumerate() {
-            let branch = Branch::new(TreeId::derived(*opens), RecordStamp::Unstamped);
-            let step = Step::new(StepId::derived("Branch", ordinal), RecordStamp::Unstamped);
-            steps.push(step.with_branch(Some(branch)));
-        }
-
-        let mut pointers = Vec::new();
-        for (ordinal, opens) in pointed.iter().enumerate() {
-            let step = StepId::derived("Pointer", ordinal);
-            steps.push(Step::new(step.clone(), RecordStamp::Unstamped));
-            pointers.push(Pointer::new(
-                step,
-                TreeId::derived(*opens),
-                RecordStamp::Unstamped,
-            ));
-        }
-
-        let tree = TreeId::derived(id);
-        let meta = Some(Meta::new("Big plan".to_owned()));
-        Roadmap::new(tree, meta, steps, vec![], vec![], vec![], pointers).unwrap()
+    // Ann's titled roadmap as planted: steps branching into `branches` and steps pointing at `pointed`.
+    struct PlantedRoadmap {
+        tree: u64,
+        branches: Vec<u64>,
+        pointed: Vec<u64>,
     }
 
-    // Each wave the neighbourhood asks until it is done, as lines, each answered from Ann's planted trees and roadmaps.
-    fn waves(
-        from: Neighbourhood,
-        trees: &[Tree],
-        roadmaps: &BTreeMap<u64, (Vec<u64>, Vec<u64>)>,
-    ) -> (Vec<String>, Account) {
-        let digits = |asked: &BTreeSet<TreeId>| -> String {
-            let texts: Vec<String> =
-                asked.iter().map(|tree| tree.text()[17..].to_owned()).collect();
-            texts.join(" ")
+    impl PlantedRoadmap {
+        fn new(tree: u64, branches: &[u64], pointed: &[u64]) -> PlantedRoadmap {
+            PlantedRoadmap {
+                tree,
+                branches: branches.to_vec(),
+                pointed: pointed.to_vec(),
+            }
+        }
+
+        fn roadmap(&self) -> Roadmap {
+            let mut steps = Vec::new();
+            for (ordinal, opens) in self.branches.iter().enumerate() {
+                let branch = Branch::new(TreeId::derived(*opens), RecordStamp::Unstamped);
+                let step = Step::new(StepId::derived("Branch", ordinal), RecordStamp::Unstamped);
+                steps.push(step.with_branch(Some(branch)));
+            }
+
+            let mut pointers = Vec::new();
+            for (ordinal, opens) in self.pointed.iter().enumerate() {
+                let step = StepId::derived("Pointer", ordinal);
+                steps.push(Step::new(step.clone(), RecordStamp::Unstamped));
+                pointers.push(Pointer::new(
+                    step,
+                    TreeId::derived(*opens),
+                    RecordStamp::Unstamped,
+                ));
+            }
+
+            let tree = TreeId::derived(self.tree);
+            let meta = Some(Meta::new("Big plan".to_owned()));
+            Roadmap::new(tree, meta, steps, vec![], vec![], vec![], pointers).unwrap()
+        }
+    }
+
+    // Each wave a neighbourhood asked, a line naming planted trees by number, and the account the waves gathered.
+    struct Waves {
+        lines: Vec<String>,
+        account: Account,
+    }
+
+    // The waves the neighbourhood asks until it is done, each answered from Ann's planted trees and roadmaps.
+    fn waves(from: Neighbourhood, trees: &[Tree], roadmaps: &[PlantedRoadmap]) -> Waves {
+        let numbers = |asked: &BTreeSet<TreeId>| -> String {
+            let numbers: Vec<String> = asked
+                .iter()
+                .map(|tree| {
+                    let text = tree.text();
+                    let digits = text.strip_prefix("t_").unwrap();
+                    u64::from_str_radix(digits, 16).unwrap().to_string()
+                })
+                .collect();
+            numbers.join(" ")
         };
-        let planted = |id: &u64| TreeId::derived(*id);
+        let planted = |planted: &PlantedRoadmap| TreeId::derived(planted.tree);
 
         let mut lines = Vec::new();
         let mut neighbourhood = from;
@@ -244,33 +268,39 @@ mod tests {
                     neighbourhood.with_records(&Records::Every, trees.to_vec())
                 }
                 Wave::Records(Records::Of(asked)) => {
-                    lines.push(format!("Records of {}", digits(&asked)));
+                    lines.push(format!("Records of {}", numbers(&asked)));
                     let found = trees.iter().filter(|tree| asked.contains(&tree.id())).cloned();
                     neighbourhood.with_records(&Records::Of(asked.clone()), found.collect())
                 }
                 Wave::Roadmaps(asked) => {
-                    lines.push(format!("Roadmaps {}", digits(&asked)));
+                    lines.push(format!("Roadmaps {}", numbers(&asked)));
                     let found = roadmaps
                         .iter()
-                        .filter(|(id, _)| asked.contains(&planted(id)))
-                        .map(|(id, (branches, pointed))| roadmap(*id, branches, pointed));
+                        .filter(|roadmap| asked.contains(&planted(roadmap)))
+                        .map(PlantedRoadmap::roadmap);
                     neighbourhood.with_roadmaps(&asked, found.collect())
                 }
                 Wave::OpenersOf(searched) => {
-                    lines.push(format!("OpenersOf {}", digits(&searched)));
+                    lines.push(format!("OpenersOf {}", numbers(&searched)));
                     let openers = roadmaps
                         .iter()
-                        .filter(|(_, (_, pointed))| {
-                            pointed.iter().any(|id| searched.contains(&planted(id)))
+                        .filter(|roadmap| {
+                            roadmap
+                                .pointed
+                                .iter()
+                                .any(|id| searched.contains(&TreeId::derived(*id)))
                         })
-                        .map(|(id, _)| planted(id));
+                        .map(planted);
                     neighbourhood.with_openers(&searched, openers.collect())
                 }
                 Wave::Done => break,
             };
         }
 
-        (lines, neighbourhood.into_account().unwrap())
+        Waves {
+            lines,
+            account: neighbourhood.into_account().unwrap(),
+        }
     }
 
     #[test]
@@ -281,20 +311,20 @@ mod tests {
             tree(3, None),
             tree(4, None),
         ];
-        let roadmaps = BTreeMap::from([
-            (1, (vec![2], vec![4])),
-            (2, (vec![], vec![3])),
-            (3, (vec![], vec![])),
-            (4, (vec![], vec![])),
-        ]);
+        let roadmaps = [
+            PlantedRoadmap::new(1, &[2], &[4]),
+            PlantedRoadmap::new(2, &[], &[3]),
+            PlantedRoadmap::new(3, &[], &[]),
+            PlantedRoadmap::new(4, &[], &[]),
+        ];
 
         let from_tree = Neighbourhood::new(AccountId::new("A"), TreeId::derived(2), Reach::Tree);
-        let (lines, account) = waves(from_tree, &trees, &roadmaps);
+        let waves = waves(from_tree, &trees, &roadmaps);
 
         let read: Vec<String> =
-            account.roadmaps().iter().map(|roadmap| roadmap.tree().text()).collect();
+            waves.account.roadmaps().iter().map(|roadmap| roadmap.tree().text()).collect();
         assert_eq!(
-            lines,
+            waves.lines,
             [
                 "Records of 2",
                 "Records of 1",
@@ -316,19 +346,27 @@ mod tests {
     #[test]
     fn a_loop_of_parents_or_a_pointer_back_to_the_root_ends_the_waves_with_each_tree_asked_once() {
         let looped = [tree(3, Some(4)), tree(4, Some(3))];
-        let looped_roadmaps = BTreeMap::from([(3, (vec![], vec![])), (4, (vec![], vec![]))]);
+        let looped_roadmaps = [
+            PlantedRoadmap::new(3, &[], &[]),
+            PlantedRoadmap::new(4, &[], &[]),
+        ];
         let pointed_back = [tree(1, None), tree(2, Some(1))];
-        let pointed_back_roadmaps =
-            BTreeMap::from([(1, (vec![2], vec![])), (2, (vec![], vec![1]))]);
+        let pointed_back_roadmaps = [
+            PlantedRoadmap::new(1, &[2], &[]),
+            PlantedRoadmap::new(2, &[], &[1]),
+        ];
 
         let in_loop = Neighbourhood::new(AccountId::new("A"), TreeId::derived(3), Reach::Tree);
-        let (loop_lines, _) = waves(in_loop, &looped, &looped_roadmaps);
+        let in_loop_waves = waves(in_loop, &looped, &looped_roadmaps);
         let below_root = Neighbourhood::new(AccountId::new("A"), TreeId::derived(2), Reach::Tree);
-        let (pointer_lines, _) = waves(below_root, &pointed_back, &pointed_back_roadmaps);
+        let below_root_waves = waves(below_root, &pointed_back, &pointed_back_roadmaps);
 
-        assert_eq!(loop_lines, ["Records of 3", "Records of 4", "Roadmaps 3 4"]);
         assert_eq!(
-            pointer_lines,
+            in_loop_waves.lines,
+            ["Records of 3", "Records of 4", "Roadmaps 3 4"]
+        );
+        assert_eq!(
+            below_root_waves.lines,
             ["Records of 2", "Records of 1", "Roadmaps 1 2"]
         );
     }
@@ -343,25 +381,25 @@ mod tests {
             tree(4, None),
             tree(6, Some(3)),
         ];
-        let roadmaps = BTreeMap::from([
-            (1, (vec![2], vec![])),
-            (2, (vec![], vec![])),
-            (3, (vec![], vec![2])),
-            (4, (vec![], vec![])),
-            (6, (vec![], vec![])),
-        ]);
+        let roadmaps = [
+            PlantedRoadmap::new(1, &[2], &[]),
+            PlantedRoadmap::new(2, &[], &[]),
+            PlantedRoadmap::new(3, &[], &[2]),
+            PlantedRoadmap::new(4, &[], &[]),
+            PlantedRoadmap::new(6, &[], &[]),
+        ];
 
         let from_tree = Neighbourhood::new(
             AccountId::new("A"),
             TreeId::derived(2),
             Reach::CountingRoots,
         );
-        let (lines, account) = waves(from_tree, &trees, &roadmaps);
+        let waves = waves(from_tree, &trees, &roadmaps);
 
-        let roots = account.roots_counting(TreeId::derived(2));
+        let roots = waves.account.roots_counting(TreeId::derived(2));
         let roots: Vec<String> = roots.iter().map(|tree| tree.text()).collect();
         assert_eq!(
-            lines,
+            waves.lines,
             [
                 "Records every",
                 "Roadmaps 1 2",

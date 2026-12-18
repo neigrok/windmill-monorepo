@@ -16,16 +16,54 @@ use sync_core::json::Json;
 use sync_memory::state::{KeptSection, ServerState};
 use sync_server::ports::store::Store;
 
-// One of Ann's trees: a step is `(id, alive, branch)`, a pointer `(step, opens)`, dead where it opens nothing.
+// One of Ann's trees as the store holds it: its seat, its scope's meta and steps, its overlay's marks and pointers.
 #[derive(Clone, Debug)]
 struct Planted {
     id: u64,
     alive: bool,
-    parent: Option<(u64, &'static str)>,
+    parent: Option<Seat>,
     title: Option<&'static str>,
-    steps: Vec<(&'static str, bool, Option<u64>)>,
+    steps: Vec<PlantedStep>,
     marks: Vec<&'static str>,
-    pointers: Vec<(&'static str, Option<u64>)>,
+    pointers: Vec<PlantedPointer>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Seat {
+    holder: u64,
+    step: &'static str,
+}
+
+impl Seat {
+    fn new(holder: u64, step: &'static str) -> Seat {
+        Seat { holder, step }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct PlantedStep {
+    id: &'static str,
+    alive: bool,
+    branch: Option<u64>,
+}
+
+impl PlantedStep {
+    fn new(id: &'static str, alive: bool, branch: Option<u64>) -> PlantedStep {
+        PlantedStep { id, alive, branch }
+    }
+}
+
+// A pointer row of the overlay, dead where it opens nothing.
+#[derive(Clone, Debug)]
+struct PlantedPointer {
+    step: &'static str,
+    opens: Option<u64>,
+}
+
+impl PlantedPointer {
+    fn new(step: &'static str, opens: Option<u64>) -> PlantedPointer {
+        PlantedPointer { step, opens }
+    }
 }
 
 // The state of Ann's account, its trees planted as given; a helper, since each case is several rows in three scopes.
@@ -53,17 +91,18 @@ fn state(planted: &[Planted]) -> Json {
         };
 
         let parent = match (tree.alive, tree.parent) {
-            (true, Some((holder, step))) => {
+            (true, Some(seat)) => {
                 format!(
-                    r#", "f": {{"parent": [{{"tree": "{}", "step": "{step}"}}, "{stamp}"]}}"#,
-                    tree_id(holder)
+                    r#", "f": {{"parent": [{{"tree": "{}", "step": "{}"}}, "{stamp}"]}}"#,
+                    tree_id(seat.holder),
+                    seat.step
                 )
             }
             (true, None) | (false, _) => String::new(),
         };
         records.push(format!(r#"{{"t": "tree", "id": "{id}", {life}{parent}}}"#));
 
-        let alive_steps = tree.steps.iter().filter(|(_, alive, _)| *alive).count();
+        let alive_steps = tree.steps.iter().filter(|step| step.alive).count();
         scopes.push(format!(
             r#""tree:{id}": {{"kind": "tree", "owner": "A", "state": "{state}", "seq": 1, "counters": {{"node": {alive_steps}}},
                 "digest": "{zeros}", "governedBy": "acct:A/roadmap#tree#{id}"{dead_at}}},
@@ -77,17 +116,18 @@ fn state(planted: &[Planted]) -> Json {
                 r#"{{"t": "meta", "id": "meta", "f": {{"title": ["{title}", "{stamp}"], "reach": ["public", "{stamp}"]}}, "seq": 1, "rc": 100, "ru": 100}}"#
             ));
         }
-        for (ordinal, (step, step_alive, branch)) in tree.steps.iter().enumerate() {
-            let step_life = match step_alive {
+        for (ordinal, step) in tree.steps.iter().enumerate() {
+            let step_life = match step.alive {
                 true => &alive,
                 false => &dead,
             };
-            let branch = match branch {
-                Some(subtree) => format!(r#", "branch": ["{}", "{stamp}"]"#, tree_id(*subtree)),
+            let branch = match step.branch {
+                Some(subtree) => format!(r#", "branch": ["{}", "{stamp}"]"#, tree_id(subtree)),
                 None => String::new(),
             };
+            let label = step.id;
             scope_rows.push(format!(
-                r#"{{"t": "node", "id": "{step}", {step_life}, "f": {{"label": ["{step}", "{stamp}"], "ord": ["a{ordinal}", "{stamp}"]{branch}}}}}"#
+                r#"{{"t": "node", "id": "{label}", {step_life}, "f": {{"label": ["{label}", "{stamp}"], "ord": ["a{ordinal}", "{stamp}"]{branch}}}}}"#
             ));
         }
         rows.push(format!(r#""tree:{id}": [{}]"#, scope_rows.join(", ")));
@@ -98,11 +138,12 @@ fn state(planted: &[Planted]) -> Json {
                 r#"{{"t": "progress", "id": "{step}", "f": {{"mark": [{{"status": "complete", "outOfOrder": false}}, "{stamp}"]}}, "seq": 1, "rc": 100, "ru": 100}}"#
             ));
         }
-        for (step, opens) in &tree.pointers {
-            let pointer = match opens {
+        for pointer in &tree.pointers {
+            let step = pointer.step;
+            let pointer = match pointer.opens {
                 Some(opens) => format!(
                     r#"{{"t": "pointer", "id": "{step}", "life": ["alive", "{stamp}"], "seq": 1, "rc": 100, "ru": 100, "f": {{"opens": ["{}", "{stamp}"]}}}}"#,
-                    tree_id(*opens)
+                    tree_id(opens)
                 ),
                 None => format!(
                     r#"{{"t": "pointer", "id": "{step}", "life": ["dead", "{stamp}"], "seq": 1, "rc": 100, "ru": 100}}"#
@@ -197,10 +238,10 @@ async fn a_refresh_from_its_neighbourhood_writes_the_batch_the_whole_account_wri
             parent: None,
             title: Some("Big plan"),
             steps: vec![
-                ("a", true, Some(2)),
-                ("b", true, None),
-                ("c", true, None),
-                ("h", false, Some(8)),
+                PlantedStep::new("a", true, Some(2)),
+                PlantedStep::new("b", true, None),
+                PlantedStep::new("c", true, None),
+                PlantedStep::new("h", false, Some(8)),
             ],
             marks: vec!["b"],
             pointers: vec![],
@@ -208,9 +249,9 @@ async fn a_refresh_from_its_neighbourhood_writes_the_batch_the_whole_account_wri
         Planted {
             id: 2,
             alive: true,
-            parent: Some((1, "a")),
+            parent: Some(Seat::new(1, "a")),
             title: None,
-            steps: vec![("s", true, None)],
+            steps: vec![PlantedStep::new("s", true, None)],
             marks: vec!["s"],
             pointers: vec![],
         },
@@ -219,52 +260,63 @@ async fn a_refresh_from_its_neighbourhood_writes_the_batch_the_whole_account_wri
             alive: true,
             parent: None,
             title: Some("Other plan"),
-            steps: vec![("d", true, None), ("e", true, None), ("f", true, None)],
+            steps: vec![
+                PlantedStep::new("d", true, None),
+                PlantedStep::new("e", true, None),
+                PlantedStep::new("f", true, None),
+            ],
             marks: vec![],
-            pointers: vec![("d", Some(1)), ("e", None)],
+            pointers: vec![
+                PlantedPointer::new("d", Some(1)),
+                PlantedPointer::new("e", None),
+            ],
         },
         Planted {
             id: 4,
             alive: true,
             parent: None,
             title: Some("Outer plan"),
-            steps: vec![("g", true, Some(5)), ("i", true, None), ("j", true, None)],
+            steps: vec![
+                PlantedStep::new("g", true, Some(5)),
+                PlantedStep::new("i", true, None),
+                PlantedStep::new("j", true, None),
+            ],
             marks: vec!["i"],
             pointers: vec![],
         },
         Planted {
             id: 5,
             alive: true,
-            parent: Some((4, "g")),
+            parent: Some(Seat::new(4, "g")),
             title: None,
-            steps: vec![("k", true, None)],
+            steps: vec![PlantedStep::new("k", true, None)],
             marks: vec![],
-            pointers: vec![("k", Some(3))],
+            pointers: vec![PlantedPointer::new("k", Some(3))],
         },
         Planted {
             id: 6,
             alive: false,
             parent: None,
             title: Some("Gone plan"),
-            steps: vec![("l", true, None)],
+            steps: vec![PlantedStep::new("l", true, None)],
             marks: vec![],
-            pointers: vec![("l", Some(1))],
+            pointers: vec![PlantedPointer::new("l", Some(1))],
         },
         Planted {
             id: 7,
             alive: true,
             parent: None,
             title: Some("Lone plan"),
-            steps: vec![("x", true, None)],
+            steps: vec![PlantedStep::new("x", true, None)],
             marks: vec![],
             pointers: vec![],
         },
         Planted {
             id: 8,
             alive: true,
-            parent: Some((1, "h")),
+            parent: Some(Seat::new(1, "h")),
             title: None,
-            steps: vec![("m", true, None)],
+            steps: vec![PlantedStep::new("m", true, None)],
             marks: vec!["m"],
             pointers: vec![],
         },
@@ -273,43 +325,59 @@ async fn a_refresh_from_its_neighbourhood_writes_the_batch_the_whole_account_wri
             alive: true,
             parent: None,
             title: Some("Watching plan"),
-            steps: vec![("n", true, None), ("o", true, None), ("p", true, None)],
+            steps: vec![
+                PlantedStep::new("n", true, None),
+                PlantedStep::new("o", true, None),
+                PlantedStep::new("p", true, None),
+            ],
             marks: vec![],
-            pointers: vec![("n", Some(8))],
+            pointers: vec![PlantedPointer::new("n", Some(8))],
         },
         Planted {
             id: 10,
             alive: true,
             parent: None,
             title: Some("Loop one"),
-            steps: vec![("q", true, None), ("r", true, None), ("w", true, None)],
+            steps: vec![
+                PlantedStep::new("q", true, None),
+                PlantedStep::new("r", true, None),
+                PlantedStep::new("w", true, None),
+            ],
             marks: vec!["r"],
-            pointers: vec![("q", Some(11))],
+            pointers: vec![PlantedPointer::new("q", Some(11))],
         },
         Planted {
             id: 11,
             alive: true,
             parent: None,
             title: Some("Loop two"),
-            steps: vec![("u", true, None), ("v", true, None), ("y", true, None)],
+            steps: vec![
+                PlantedStep::new("u", true, None),
+                PlantedStep::new("v", true, None),
+                PlantedStep::new("y", true, None),
+            ],
             marks: vec![],
-            pointers: vec![("u", Some(10))],
+            pointers: vec![PlantedPointer::new("u", Some(10))],
         },
         Planted {
             id: 12,
             alive: true,
             parent: None,
             title: Some("Far plan"),
-            steps: vec![("z", true, None), ("z2", true, None), ("z3", true, None)],
+            steps: vec![
+                PlantedStep::new("z", true, None),
+                PlantedStep::new("z2", true, None),
+                PlantedStep::new("z3", true, None),
+            ],
             marks: vec![],
-            pointers: vec![("z", Some(2))],
+            pointers: vec![PlantedPointer::new("z", Some(2))],
         },
         Planted {
             id: 13,
             alive: true,
-            parent: Some((12, "z2")),
+            parent: Some(Seat::new(12, "z2")),
             title: None,
-            steps: vec![("t", true, None)],
+            steps: vec![PlantedStep::new("t", true, None)],
             marks: vec![],
             pointers: vec![],
         },
@@ -318,16 +386,19 @@ async fn a_refresh_from_its_neighbourhood_writes_the_batch_the_whole_account_wri
             alive: true,
             parent: None,
             title: Some("Seat watcher"),
-            steps: vec![("w1", true, None), ("w2", true, None)],
+            steps: vec![
+                PlantedStep::new("w1", true, None),
+                PlantedStep::new("w2", true, None),
+            ],
             marks: vec![],
-            pointers: vec![("w1", Some(13))],
+            pointers: vec![PlantedPointer::new("w1", Some(13))],
         },
         Planted {
             id: 15,
             alive: true,
-            parent: Some((4, "g")),
+            parent: Some(Seat::new(4, "g")),
             title: None,
-            steps: vec![("g2", true, None)],
+            steps: vec![PlantedStep::new("g2", true, None)],
             marks: vec!["g2"],
             pointers: vec![],
         },
@@ -336,25 +407,31 @@ async fn a_refresh_from_its_neighbourhood_writes_the_batch_the_whole_account_wri
             alive: true,
             parent: None,
             title: Some("Second seat watcher"),
-            steps: vec![("v1", true, None), ("v2", true, None)],
+            steps: vec![
+                PlantedStep::new("v1", true, None),
+                PlantedStep::new("v2", true, None),
+            ],
             marks: vec![],
-            pointers: vec![("v1", Some(15))],
+            pointers: vec![PlantedPointer::new("v1", Some(15))],
         },
         Planted {
             id: 17,
             alive: true,
             parent: None,
             title: Some("Branch elsewhere"),
-            steps: vec![("bb", true, Some(7)), ("bc", true, None)],
+            steps: vec![
+                PlantedStep::new("bb", true, Some(7)),
+                PlantedStep::new("bc", true, None),
+            ],
             marks: vec![],
-            pointers: vec![("bb", Some(18))],
+            pointers: vec![PlantedPointer::new("bb", Some(18))],
         },
         Planted {
             id: 18,
             alive: true,
             parent: None,
             title: Some("Pointed past"),
-            steps: vec![("pp", true, None)],
+            steps: vec![PlantedStep::new("pp", true, None)],
             marks: vec!["pp"],
             pointers: vec![],
         },
@@ -425,11 +502,11 @@ fn planted_account(
             let holder_index = holder.index(planted.len());
             let holder = &mut planted[holder_index];
             let free: Vec<usize> =
-                (0..holder.steps.len()).filter(|&at| holder.steps[at].2.is_none()).collect();
+                (0..holder.steps.len()).filter(|&at| holder.steps[at].branch.is_none()).collect();
             if !free.is_empty() {
                 let at = free[step.index(free.len())];
-                holder.steps[at].2 = Some(id);
-                parent = Some((holder.id, holder.steps[at].0));
+                holder.steps[at].branch = Some(id);
+                parent = Some(Seat::new(holder.id, holder.steps[at].id));
             }
         }
 
@@ -444,13 +521,15 @@ fn planted_account(
             alive: true,
             parent,
             title,
-            steps: labelled().map(|(label, step)| (label, step.alive, None)).collect(),
+            steps: labelled()
+                .map(|(label, step)| PlantedStep::new(label, step.alive, None))
+                .collect(),
             marks: labelled().filter(|(_, step)| step.marked).map(|(label, _)| label).collect(),
             pointers: labelled()
                 .filter_map(|(label, step)| {
                     let (opens, alive) = step.opens?;
                     let opened = opens.index(count + 1) as u64 + 1;
-                    Some((label, alive.then_some(opened)))
+                    Some(PlantedPointer::new(label, alive.then_some(opened)))
                 })
                 .collect(),
         });
@@ -461,10 +540,10 @@ fn planted_account(
             continue;
         }
 
-        if let Some((holder, step)) = planted[index].parent {
-            let holder = &mut planted[holder as usize - 1];
-            for held in holder.steps.iter_mut().filter(|held| held.0 == step) {
-                held.2 = None;
+        if let Some(seat) = planted[index].parent {
+            let holder = &mut planted[seat.holder as usize - 1];
+            for held in holder.steps.iter_mut().filter(|held| held.id == seat.step) {
+                held.branch = None;
             }
         }
 
@@ -472,7 +551,7 @@ fn planted_account(
         while let Some(tree) = dying.pop() {
             planted[tree as usize - 1].alive = false;
             let under = planted.iter().filter(|child| {
-                child.alive && child.parent.is_some_and(|(holder, _)| holder == tree)
+                child.alive && child.parent.is_some_and(|seat| seat.holder == tree)
             });
             dying.extend(under.map(|child| child.id).collect::<Vec<u64>>());
         }
@@ -487,12 +566,12 @@ fn planted_account(
             let Some(&chosen) = seated.get(first.index(seated.len().max(1))) else {
                 return planted;
             };
-            let Some((holder, step)) = planted[chosen as usize - 1].parent else {
+            let Some(seat) = planted[chosen as usize - 1].parent else {
                 unreachable!("a seated tree has a parent");
             };
-            for held in planted[holder as usize - 1].steps.iter_mut().filter(|held| held.0 == step)
-            {
-                held.2 = None;
+            let holder_steps = &mut planted[seat.holder as usize - 1].steps;
+            for held in holder_steps.iter_mut().filter(|held| held.id == seat.step) {
+                held.branch = None;
             }
         }
         Shape::TwoSeatedAtOneStep => {
@@ -509,13 +588,13 @@ fn planted_account(
             };
             let place = planted[chosen as usize - 1].parent;
 
-            let mut above = place.map(|(holder, _)| holder);
+            let mut above = place.map(|seat| seat.holder);
             let mut under_moved = false;
             while let Some(tree) = above {
                 under_moved |= tree == moved;
                 above = planted[tree as usize - 1]
                     .parent
-                    .map(|(holder, _)| holder)
+                    .map(|seat| seat.holder)
                     .filter(|_| !under_moved);
             }
             if !under_moved {
@@ -526,15 +605,19 @@ fn planted_account(
             let holder = alive[first.index(alive.len())];
             let elsewhere = alive[second.index(alive.len())];
             let holder_steps = &mut planted[holder as usize - 1].steps;
-            let Some(at) = (0..holder_steps.len()).find(|&at| holder_steps[at].2.is_none()) else {
+            let Some(at) = (0..holder_steps.len()).find(|&at| holder_steps[at].branch.is_none())
+            else {
                 return planted;
             };
-            let label = holder_steps[at].0;
-            holder_steps[at].2 = Some(elsewhere);
+            let label = holder_steps[at].id;
+            holder_steps[at].branch = Some(elsewhere);
 
             let pointers = &mut planted[holder as usize - 1].pointers;
-            pointers.retain(|(step, _)| *step != label);
-            pointers.push((label, Some(elsewhere % count as u64 + 1)));
+            pointers.retain(|pointer| pointer.step != label);
+            pointers.push(PlantedPointer::new(
+                label,
+                Some(elsewhere % count as u64 + 1),
+            ));
         }
     }
 

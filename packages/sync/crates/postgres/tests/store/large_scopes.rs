@@ -192,6 +192,32 @@ async fn a_read_by_ref_walks_only_the_rows_naming_its_ids_beside_ten_thousand_of
     assert_eq!(beside_thousands_small, only_its_answer);
 }
 
+// Each key and each scope it finds is one probe under either plan, before an `analyze` and after it, past two slices.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_of_some_scopes_probes_each_key_alone_beside_thousands_of_others_under_either_plan()
+{
+    let mut reads = Vec::new();
+    with_store("rows_in_scopes_thousands", async |store, pool| {
+        reads = rows_in_scopes_reads_beside(&store, &pool, 2000).await;
+    })
+    .await;
+
+    assert_eq!(
+        reads,
+        [
+            "force_custom_plan, before analyze: 6 keys, 6 rows: rows 6, rows_pkey scanned 4, scopes 9",
+            "force_custom_plan, before analyze: 602 keys, 900 rows: rows 900, rows_pkey scanned 600, scopes 1201",
+            "force_generic_plan, before analyze: 6 keys, 6 rows: rows 6, rows_pkey scanned 4, scopes 9",
+            "force_generic_plan, before analyze: 602 keys, 900 rows: rows 900, rows_pkey scanned 600, scopes 1201",
+            "force_custom_plan, after analyze: 6 keys, 6 rows: rows 6, rows_pkey scanned 4, scopes 9",
+            "force_custom_plan, after analyze: 602 keys, 900 rows: rows 900, rows_pkey scanned 600, scopes 1201",
+            "force_generic_plan, after analyze: 6 keys, 6 rows: rows 6, rows_pkey scanned 4, scopes 9",
+            "force_generic_plan, after analyze: 602 keys, 900 rows: rows 900, rows_pkey scanned 600, scopes 1201",
+        ]
+    );
+}
+
 // The read probes one owner-wide entry for each id and reads no row naming none, however many overlays he keeps.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -608,6 +634,112 @@ async fn owned_overlay_reads_beside(
         reads.push(format!(
             "{plan}: his two trees' marks beside 20,000 cards, {marks} rows: {read}"
         ));
+    }
+    reads
+}
+
+// John's 300 trees, a closed tree's 1,000 tags and others' trees; some keys and all, with a closed and a missing one.
+async fn rows_in_scopes_reads_beside(store: &PgStore, pool: &PgPool, others: u64) -> Vec<String> {
+    let registry = probe_registry();
+    let stamp = "1000:0:r_aaaaaaaaaaaa";
+    let tag = |scope: &ScopeHead, id: &str| {
+        let tag = format!(
+            r#"{{"t": "tag", "id": "{id}", "life": ["alive", "{stamp}"], "born": "{stamp}",
+                "f": {{"label": ["Big task", "{stamp}"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#
+        );
+        row_write(&registry, scope.key(), &tag)
+    };
+    let mark = |scope: &ScopeHead, id: &str| {
+        let mark = format!(
+            r#"{{"t": "mark", "id": "{id}", "f": {{"opens": ["b_00000001", "{stamp}"]}}, "seq": 1, "rc": 1000,
+                "ru": 1000}}"#
+        );
+        row_write(&registry, scope.key(), &mark)
+    };
+    let overlay = |owner: &str, tree: &str| {
+        ScopeHead::overlay(AccountId::new(owner).unwrap(), TreeId::new(tree).unwrap())
+    };
+
+    let johns_trees: Vec<String> = (1..=300).map(|n| format!("b_ffff{n:04x}")).collect();
+    let mut batch = Batch::new();
+    for tree in &johns_trees {
+        let tree_head = probe_tree("John Doe", tree);
+        let overlay_head = overlay("John Doe", tree);
+        batch.put_row(tag(&tree_head, "oak"));
+        batch.put_row(tag(&tree_head, "elm"));
+        batch.put_row(mark(&overlay_head, "oak"));
+        batch.put_scope(tree_head);
+        batch.put_scope(overlay_head);
+    }
+    let johns_closed = probe_tree("John Doe", "b_fffe0001").killed(EpochMs::new(5_000).unwrap());
+    batch.put_scope(johns_closed.clone());
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let mut closed_tags = Batch::new();
+    for n in 1..=1000 {
+        closed_tags.put_row(tag(&johns_closed, &format!("tag{n:05}")));
+    }
+    store.maintain().await.unwrap().commit(closed_tags).await.unwrap();
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let owner = format!("Jane Doe {user:04}");
+            let tree = format!("b_{user:04x}0001");
+            let tree_head = probe_tree(&owner, &tree);
+            let overlay_head = overlay(&owner, &tree);
+            batch.put_row(tag(&tree_head, "oak"));
+            batch.put_row(mark(&overlay_head, "oak"));
+            batch.put_scope(tree_head);
+            batch.put_scope(overlay_head);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let asked = |trees: &[String]| {
+        let mut keys = vec![
+            johns_closed.key().clone(),
+            ScopeKey::tree(&TreeId::new("b_fffe0002").unwrap()),
+        ];
+        for tree in trees {
+            keys.push(ScopeKey::tree(&TreeId::new(tree).unwrap()));
+            keys.push(overlay("John Doe", tree).key().clone());
+        }
+        keys
+    };
+    let some = asked(&johns_trees[..2]);
+    let all = asked(&johns_trees);
+
+    let types = ["tag", "mark"].map(|name| registry.type_id(name).unwrap());
+    let mut reads = Vec::new();
+    for analyzed in ["before analyze", "after analyze"] {
+        if analyzed == "after analyze" {
+            sqlx::query("analyze").execute(pool).await.unwrap();
+        }
+
+        for plan in ["force_custom_plan", "force_generic_plan"] {
+            for keys in [&some, &all] {
+                let mut read = store.read().await.unwrap();
+                let set_plan = format!("set local plan_cache_mode = {plan}");
+                sqlx::query(AssertSqlSafe(set_plan)).execute(read.connection()).await.unwrap();
+
+                let tables = ["rows", "rows_pkey", "scopes"];
+                let before = IndexReads::new(read.connection(), "sync", &tables).await;
+                let found = read.find_rows_in_scopes(keys, &types).await.unwrap();
+                let after = IndexReads::new(read.connection(), "sync", &tables).await;
+
+                let answered: usize = keys
+                    .iter()
+                    .flat_map(|key| types.iter().map(|type_id| found.rows(key, *type_id).len()))
+                    .sum();
+                reads.push(format!(
+                    "{plan}, {analyzed}: {} keys, {answered} rows: {}",
+                    keys.len(),
+                    after.since(&before)
+                ));
+            }
+        }
     }
     reads
 }

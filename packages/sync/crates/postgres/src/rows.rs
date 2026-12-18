@@ -205,7 +205,7 @@ impl<'t> PgRows<'t> {
         Ok(decoded)
     }
 
-    // Slice by slice of scopes, each one's rows of each asked type of its kind, a range of the primary key in id order.
+    // Slice by slice of scopes, each probed by id alone, its rows of each asked type of its kind in id order.
     pub async fn find_in_scopes(
         &mut self,
         scope_ids: &[i64],
@@ -225,14 +225,14 @@ impl<'t> PgRows<'t> {
             let mut lines = sqlx::query(
                 "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
                         r.hash, r.body_hash, r.rc, r.ru
-                 from sync.scopes o
+                 from unnest($1::bigint[]) as i(id)
+                 cross join lateral (select * from sync.scopes s where s.id = i.id offset 0) as o
                  join unnest($2::text[], $3::sync.scope_kind[]) as k(type, kind) on k.kind = o.kind
                  cross join lateral (
                    select * from sync.rows r
                    where r.scope_id = o.id and r.type = k.type and r.state <> 'spent'
                    order by r.id
-                 ) as r
-                 where o.id = any($1::bigint[])",
+                 ) as r",
             )
             .bind(slice)
             .bind(type_names.as_slice())

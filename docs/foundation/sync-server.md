@@ -757,7 +757,8 @@ pub trait Store: Send + Sync + 'static {
   `find_rows_by_ids(scope, type, ids)`, which return decoded `Row`s, and an account read whole,
   `find_owned_rows(owner, types) -> OwnedRows`: the types' rows of every alive scope he owns, by scope and type, in a
   statement for his scopes and one for each slice of them (§5.3), and `find_rows_in_scopes(scopes, types) ->
-  OwnedRows`, the same for the alive scopes asked, a statement for their ids and one for each slice of them.
+  OwnedRows`, the same for the alive scopes asked, whoever owns them: a statement for their ids, each key probed in
+  a fenced lateral of its own so no plan walks `sync.scopes`, and one for each slice of them, each id probed so too.
 - **Faults.** `StoreFault` names §7.3's classes, each with the adapter's `AdapterReport`: transient
   `Deadlock`, `Serialization`, `LockTimeout`, `Connection`, `Pool` and `Shutdown`, and the engine's
   own `Contended { contended }`, the owner each attempt met in order (§7.2); fault
@@ -2249,6 +2250,9 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
 - `find_owned_rows` reading only the account's heads and the asked types' rows of his alive scopes, one range of the
   primary key for each scope and type of its kind, beside 20,000 rows of another type in his own scope, a closed
   tree of his and the same two layouts of other accounts, and answering as the memory store does;
+- `find_rows_in_scopes` probing each key and each scope it finds once, under both plans before and after an
+  `ANALYZE`, for 6 keys and for 602 past two slices, beside 2,000 other accounts' trees, and answering as the
+  memory store does for a dead, a missing, a repeated and another owner's key and for none;
 - every probe command taking as many statements beside sixty rows and twenty-five deltas as beside
   one, and leaving in PostgreSQL the answers, the state and the findings it leaves in memory;
 - two servers at once, over one database: two replicas of one account that start a run share the one
