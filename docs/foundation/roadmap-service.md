@@ -345,11 +345,20 @@ and a fork's death does not carry its meta.
   - **Claimed** longest stale first. A row keeps the version it turned stale at, `stale_since`, through
     every later mark until a refresh finishes it, and the claim takes the lowest. A claim and a refresh
     are versioned saves: one that moved since it was read is refused whole, and the worker reads again.
-  - **Cost:** one refresh reads in one repeatable-read snapshot: its row, the epoch, the root's head, the owner's
-    account and the fork count. The account is one read (`StoredAccount::find`, sync-server.md §5.3): his trees,
-    and each alive tree's meta, steps, edges, kinds, marks and pointers, from every alive scope he owns, his scopes
-    in one statement and their rows in one a slice. That is 6 statements while his scopes fit one slice, as his
-    product scope and 127 trees with their overlays do, and one more for each further slice, before the write.
+  - **Cost:** one refresh reads in one repeatable-read snapshot: its row, the epoch, the root's head, what decides
+    it and the fork count, never the owner's whole roadmaps. What decides it is read wave by wave as
+    `domain::Neighbourhood` asks (`StoredNeighbourhood`), each wave in a fixed number of statements: tree records,
+    by id, or for a `Counted` refresh every one he keeps, dead ones included, one small row a tree and never its
+    steps; the roadmaps of a wave's present trees together, a statement for their scopes and one for each 128 of
+    them (`find_rows_in_scopes`, sync-server.md §6.1); and the trees whose pointers open a wave's trees, by
+    `opens` in his overlays (`find_owned_by_ref`), in one. A `Shown` refresh reads the tree, what it opens in turn
+    and every tree above. A `Counted` one reads besides each root its counts may reach, the tree's own and that of
+    each tree whose pointer opens one it holds, with the trees under each by their records' `parent`, as
+    `Account::roots_counting` walks them, and the trees above. So it reads a row for each of his tree records and
+    the roadmaps that open or are opened by its tree; its waves follow how far those openings chain, not how many
+    roadmaps open it. Its write marks each root a statement of its own. `tests/postgres` pins 14 statements and 17
+    rows for an owner of one roadmap, 117 rows beside 100 more that open nothing, and 117 statements and 5,817
+    rows where those 100 open it: three reads more, their roadmaps' rows, and a write for each root marked.
   - **Passed up** by the same worker. An opening counts toward its holder, a pointer's as much as a
     subtree's: a mark that completes Q's last step also completes R's step that points at Q. So a
     `Counted` refresh of T marks `Shown` the root of every standing roadmap with an opening of T or of a tree
@@ -416,11 +425,12 @@ There are 19 tools, keeping today's names with the `roadmap_` prefix, arguments,
 A read of one tree decides from reads keyed by its id alone, its scope's head and its meta, whether its caller
 reads on: a tree closed to him answers `no such tree` as one nobody holds does, after the same two statements,
 whatever the owner's account holds. It then loads the roadmaps around the tree, as C++'s `Around::tree` does: the
-tree, what its steps open in turn and every roadmap above those, so its cost follows the tree's neighbourhood, not
+tree, what its steps open in turn and every roadmap above those, through the listing worker's
+`StoredNeighbourhood` in a fixed number of statements a wave, so its cost follows the tree's neighbourhood, not
 the account. Only the owner's `get_tree` loads his whole account, since his guides come from every roadmap that
-opens the tree, a pointer anywhere in it among them. It and `list_trees` read the whole account as the listing
-worker does (`StoredAccount::find`), in statements that do not grow with the trees he holds, each tree record once
-with its dates.
+opens the tree, a pointer anywhere in it among them. It and `list_trees` read the whole account
+(`StoredAccount::find`), in statements that do not grow with the trees he holds, each tree record once with its
+dates.
 
 A grant is `roadmap:read`, `roadmap:write` or `roadmap:delete`, and none implies another. Every write
 is a server-origin call (sync-server.md §9.1), deduplicated when it carries a `requestId`, with its

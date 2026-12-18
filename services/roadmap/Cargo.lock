@@ -182,6 +182,7 @@ version = "0.0.0"
 dependencies = [
  "domain",
  "futures-util",
+ "proptest",
  "sqlx",
  "sync_conformance",
  "sync_core",

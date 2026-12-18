@@ -1,9 +1,10 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use domain::ids::TreeId;
 use domain::roadmap::Roadmap;
 use domain::time::EpochMillis;
-use sync_core::id::{AccountId, RecordKey, ScopeKey};
+use sync_core::id::{AccountId, RecordKey, ScopeKey, TypeId};
 use sync_core::row::Row;
 use sync_server::ports::store::{OwnedRows, ReadTransaction, RowAddress};
 
@@ -21,7 +22,7 @@ pub struct RoadmapRows<'a> {
 }
 
 impl<'a> RoadmapRows<'a> {
-    // The roadmap's rows among the owner's whole account, as `find_owned_rows` read them.
+    // The roadmap's rows among those a read of the owner's scopes found, his whole account's or some trees'.
     pub fn owned(
         codec: &RecordCodec,
         owned: &'a OwnedRows,
@@ -102,33 +103,38 @@ impl StoredRoadmap {
         })
     }
 
-    // One roadmap read by its keys, its scope and its owner's overlay, in six statements whatever else he holds.
-    pub async fn find<R: ReadTransaction>(
+    // The trees' roadmaps and their owner's overlays: a statement for their scopes and one for each 128 trees.
+    pub async fn find_many<R: ReadTransaction>(
         codec: &Arc<RecordCodec>,
         read: &mut R,
         owner: &AccountId,
-        tree: TreeId,
-    ) -> Result<StoredRoadmap, StoredAccountError> {
-        let type_id = |roadmap_type: RoadmapType| codec.type_decl(roadmap_type).id();
-        let scope = codec.tree_scope(tree);
-        let overlay = codec.overlay_scope(owner, tree);
+        trees: &BTreeSet<TreeId>,
+    ) -> Result<Vec<StoredRoadmap>, StoredAccountError> {
+        let types = [
+            RoadmapType::Meta,
+            RoadmapType::Node,
+            RoadmapType::Edge,
+            RoadmapType::Kind,
+            RoadmapType::Progress,
+            RoadmapType::Pointer,
+        ];
+        let type_ids: Vec<TypeId> =
+            types.map(|roadmap_type| codec.type_decl(roadmap_type).id()).to_vec();
 
-        let metas = read.find_rows(&scope, type_id(RoadmapType::Meta)).await?;
-        let nodes = read.find_rows(&scope, type_id(RoadmapType::Node)).await?;
-        let edges = read.find_rows(&scope, type_id(RoadmapType::Edge)).await?;
-        let kinds = read.find_rows(&scope, type_id(RoadmapType::Kind)).await?;
-        let progress = read.find_rows(&overlay, type_id(RoadmapType::Progress)).await?;
-        let pointers = read.find_rows(&overlay, type_id(RoadmapType::Pointer)).await?;
+        let mut scopes = Vec::new();
+        for &tree in trees {
+            scopes.push(codec.tree_scope(tree));
+            scopes.push(codec.overlay_scope(owner, tree));
+        }
+        let found = read.find_rows_in_scopes(&scopes, &type_ids).await?;
 
-        let rows = RoadmapRows {
-            metas: &metas,
-            nodes: &nodes,
-            edges: &edges,
-            kinds: &kinds,
-            progress: &progress,
-            pointers: &pointers,
-        };
-        StoredRoadmap::new(codec, owner, tree, &rows)
+        let mut roadmaps = Vec::new();
+        for &tree in trees {
+            let rows = RoadmapRows::owned(codec, &found, owner, tree);
+            roadmaps.push(StoredRoadmap::new(codec, owner, tree, &rows)?);
+        }
+
+        Ok(roadmaps)
     }
 
     pub fn roadmap(&self) -> &Roadmap {

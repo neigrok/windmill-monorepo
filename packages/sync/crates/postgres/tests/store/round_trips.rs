@@ -277,6 +277,13 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             read.find_rows_by_ids(&scope, card.id(), slice::from_ref(&card_id)).await.unwrap();
             counted.push(format!("read rows by id: {}", relay.take().trips()));
 
+            read.find_owned_by_ref(&jane, opens, slice::from_ref(&opened)).await.unwrap();
+            counted.push(format!("read the marks in an owner's overlays that open a board: {}", relay.take().trips()));
+
+            let both_scopes = [scope.clone(), overlay_key.clone()];
+            read.find_rows_in_scopes(&both_scopes, &[card.id(), mark]).await.unwrap();
+            counted.push(format!("read two types' rows in two scopes: {}", relay.take().trips()));
+
             drop(read);
             let released = relay.take_once_idle(&counted_pool).await.unwrap().trips();
             counted.push(format!("end the read and return the connection: {released}"));
@@ -333,6 +340,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "read a live page: 1",
                     "read a type's rows: 2",
                     "read rows by id: 1",
+                    "read the marks in an owner's overlays that open a board: 2",
+                    "read two types' rows in two scopes: 4",
                     "end the read and return the connection: 2",
                 ],
                 [
@@ -380,6 +389,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "read a live page: 1",
                     "read a type's rows: 1",
                     "read rows by id: 1",
+                    "read the marks in an owner's overlays that open a board: 1",
+                    "read two types' rows in two scopes: 2",
                     "end the read and return the connection: 2",
                 ],
             ]

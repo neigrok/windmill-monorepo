@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use binding::codec::RecordCodec;
-use binding::stored_account::{AccountRead, StoredAccount};
+use binding::stored_neighbourhood::StoredNeighbourhood;
 use domain::errors::BatchError;
 use domain::ids::TreeId;
 use domain::repositories::{BatchWriter, ForkRepository, RefreshRepository};
@@ -58,13 +58,14 @@ where
                 }
                 Some(head) => {
                     let owner = head.owner().clone();
-                    let taken = AccountRead::Roadmaps;
-                    let stored = StoredAccount::find(&self.codec, &mut read, &owner, taken).await?;
+                    let reach = refresh.reach();
+                    let stored =
+                        StoredNeighbourhood::find(&self.codec, &mut read, &owner, tree, reach)
+                            .await?;
                     let forks = self.forks.count_by_source(&mut read, tree).await?;
                     drop(read);
 
-                    let refreshed =
-                        refresh.refresh(stored.account(), forks, stored.edited_at(tree));
+                    let refreshed = refresh.refresh(stored.account(), forks, stored.edited_at());
                     match self.store.write(&owner, &epoch).await {
                         Ok(write) => (write, refreshed),
                         Err(OpenError::Erased) => (self.store.maintain().await?, refresh.unlist()),

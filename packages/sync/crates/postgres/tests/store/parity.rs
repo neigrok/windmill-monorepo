@@ -17,9 +17,9 @@ use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_server::access::{Reader, Writable};
 use sync_server::ports::store::{
-    Batch, Epoch, FoundRows, HeldScope, LockMode, ReadTransaction, Replica, Request, RequestKey,
-    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowState, RowWrite,
-    ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredRow, TextField,
+    Batch, Epoch, FoundRows, HeldScope, LockMode, OwnedRows, ReadTransaction, Replica, Request,
+    RequestKey, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowState,
+    RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredRow, TextField,
     WriteTransaction,
 };
 
@@ -1318,6 +1318,142 @@ async fn an_accounts_rows_are_those_of_the_asked_types_in_his_alive_scopes_in_ei
     .await;
 }
 
+// Each alive scope asked answers the asked types' rows, whoever owns it, a dead row but no spent one; no other does.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn some_scopes_rows_are_those_of_the_asked_types_in_each_alive_one_asked_in_either_store() {
+    with_store("parity_rows_in_scopes", async |store, _pool| {
+        let registry = Arc::clone(store.registry());
+        let type_id = |name: &str| registry.type_id(name).unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let overlay = |owner: &AccountId, tree: &str| {
+            ScopeHead::overlay(owner.clone(), TreeId::new(tree).unwrap())
+        };
+
+        let johns_scope = probe_scope("John Doe");
+        let johns_tree = probe_tree("John Doe", "b_00000001");
+        let johns_closed = probe_tree("John Doe", "b_00000002").killed(EpochMs::new(5_000).unwrap());
+        let johns_overlay = overlay(&john, "b_00000001");
+        let janes_tree = probe_tree("Jane Doe", "b_00000003");
+        let janes_of_johns = overlay(&jane, "b_00000001");
+        let scopes = [
+            &johns_scope,
+            &johns_tree,
+            &johns_closed,
+            &johns_overlay,
+            &janes_tree,
+            &janes_of_johns,
+        ];
+
+        let stamp = "1000:0:r_aaaaaaaaaaaa";
+        let board = |scope: &ScopeHead, id: &str, life: &str| {
+            let board = format!(
+                r#"{{"t": "board", "id": "{id}", "life": ["{life}", "{stamp}"], "born": "{stamp}", "seq": 1, "rc": 1000,
+                    "ru": 1000}}"#
+            );
+            row_write(&registry, scope.key(), &board)
+        };
+        let tag = |scope: &ScopeHead, id: &str, life: &str| {
+            let tag = format!(
+                r#"{{"t": "tag", "id": "{id}", "life": ["{life}", "{stamp}"], "born": "{stamp}",
+                    "f": {{"label": ["Big task", "{stamp}"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#
+            );
+            row_write(&registry, scope.key(), &tag)
+        };
+        let mark = |scope: &ScopeHead, id: &str| {
+            let mark = format!(
+                r#"{{"t": "mark", "id": "{id}", "f": {{"opens": ["b_00000001", "{stamp}"]}}, "seq": 1, "rc": 1000,
+                    "ru": 1000}}"#
+            );
+            row_write(&registry, scope.key(), &mark)
+        };
+        let spent_tag = format!(r#"{{"born":"{stamp}","id":"fir","life":["dead","{stamp}"],"seq":1,"t":"tag"}}"#);
+        let spent_tag = RowWrite::spent(
+            johns_tree.key().clone(),
+            Arc::clone(registry.type_decl("tag").unwrap()),
+            RecordId::new(&Json::String("fir".into())).unwrap(),
+            Seq::new(1).unwrap(),
+            Canonical::new(&Json::parse(spent_tag.as_bytes()).unwrap()),
+        );
+        let rows = [
+            board(&johns_scope, "b_00000001", "alive"),
+            board(&johns_scope, "b_00000002", "dead"),
+            tag(&johns_tree, "oak", "alive"),
+            tag(&johns_tree, "elm", "dead"),
+            spent_tag,
+            tag(&johns_closed, "ash", "alive"),
+            mark(&johns_overlay, "oak"),
+            tag(&janes_tree, "pine", "alive"),
+            mark(&janes_of_johns, "oak"),
+        ];
+        let batch = || {
+            let mut batch = Batch::new();
+            for scope in scopes {
+                batch.put_scope(scope.clone());
+            }
+            for row in &rows {
+                batch.put_row(row.clone());
+            }
+            batch
+        };
+
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
+        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        memory.maintain().await.unwrap().commit(batch()).await.unwrap();
+        store.maintain().await.unwrap().commit(batch()).await.unwrap();
+
+        let missing = ScopeKey::tree(&TreeId::new("b_00000009").unwrap());
+        let asked = [
+            johns_scope.key().clone(),
+            johns_tree.key().clone(),
+            johns_closed.key().clone(),
+            johns_overlay.key().clone(),
+            missing,
+            janes_tree.key().clone(),
+            janes_of_johns.key().clone(),
+        ];
+        let asked_with_a_repeat = [asked.as_slice(), slice::from_ref(johns_tree.key())].concat();
+        let types = [type_id("board"), type_id("tag"), type_id("mark")];
+        let in_postgres =
+            store.read().await.unwrap().find_rows_in_scopes(&asked_with_a_repeat, &types).await.unwrap();
+        let in_memory =
+            memory.read().await.unwrap().find_rows_in_scopes(&asked_with_a_repeat, &types).await.unwrap();
+
+        let mut answered = Vec::new();
+        for key in &asked {
+            for name in ["board", "tag", "mark"] {
+                for row in in_postgres.rows(key, type_id(name)) {
+                    let id = row.id().canonical().as_str();
+                    answered.push(format!("{} {name} {id}", key.as_str()));
+                }
+            }
+        }
+
+        assert_eq!(in_memory, in_postgres);
+        assert_eq!(
+            answered,
+            [
+                r#"acct:John Doe/probe board "b_00000001""#,
+                r#"acct:John Doe/probe board "b_00000002""#,
+                r#"tree:b_00000001 tag "elm""#,
+                r#"tree:b_00000001 tag "oak""#,
+                r#"acct:John Doe/overlay/b_00000001 mark "oak""#,
+                r#"tree:b_00000003 tag "pine""#,
+                r#"acct:Jane Doe/overlay/b_00000001 mark "oak""#,
+            ]
+        );
+
+        let none_in_postgres = store.read().await.unwrap().find_rows_in_scopes(&[], &types).await.unwrap();
+        let none_in_memory = memory.read().await.unwrap().find_rows_in_scopes(&[], &types).await.unwrap();
+
+        assert_eq!(none_in_postgres, OwnedRows::new());
+        assert_eq!(none_in_memory, OwnedRows::new());
+    })
+    .await;
+}
+
 // Each account holds data through one thing alone, John's namesake `John` through nothing; both stores agree.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -1585,6 +1721,147 @@ async fn a_read_by_ref_follows_memory_through_writes_moves_nulls_kept_deaths_rev
                     r#"tree:b_ffff0002 b_00000001: "ash""#,
                     "tree:b_ffff0002 b_00000002: ",
                 ],
+            ]
+        );
+    })
+    .await;
+}
+
+// An owner's marks opening the boards asked, as either store answers, keys and ids holding quotes and past ASCII.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_by_ref_in_an_owners_overlays_answers_as_the_memory_store_does_whatever_its_keys_hold()
+ {
+    with_store("owned_by_ref_parity", async |store, _pool| {
+        let registry = Arc::clone(store.registry());
+        let opens = registry.type_decl("mark").unwrap().field("opens").unwrap();
+        let john = AccountId::new("Jöhn Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let text = |value: &str| Canonical::new(&Json::String(value.into())).into_string();
+        let mark = |overlay: &ScopeHead, id: &str, opened: &str| {
+            let row = format!(
+                r#"{{"t": "mark", "id": {}, "f": {{"opens": [{}, "1000:0:r_aaaaaaaaaaaa"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#,
+                text(id),
+                text(opened)
+            );
+            row_write(&registry, overlay.key(), &row)
+        };
+        let overlay = |owner: &AccountId, tree: &str| {
+            ScopeHead::overlay(owner.clone(), TreeId::new(tree).unwrap())
+        };
+
+        let quoted = overlay(&john, "b_\"quoted\"");
+        let backslashed = overlay(&john, "b_\\back");
+        let belled = overlay(&john, "b_\u{7}bell");
+        let lettered = overlay(&john, "b_ünï");
+        let dead = overlay(&john, "b_dead").killed(EpochMs::new(1500).unwrap());
+        let of_janes_tree = overlay(&john, "b_janes");
+        let janes = overlay(&jane, "b_\"quoted\"");
+        let seeded = || {
+            let mut batch = Batch::new();
+            for tree in ["b_\"quoted\"", "b_\\back", "b_\u{7}bell", "b_ünï", "b_dead"] {
+                batch.put_scope(probe_tree("Jöhn Doe", tree));
+            }
+            batch.put_scope(probe_tree("Jane Doe", "b_janes"));
+            for scope in [&quoted, &backslashed, &belled, &lettered, &dead, &of_janes_tree, &janes] {
+                batch.put_scope(scope.clone());
+            }
+
+            batch.put_row(mark(&quoted, "oak", "b_\"8\""));
+            batch.put_row(mark(&backslashed, "elm", "b_\\9"));
+            batch.put_row(mark(&belled, "ash", "b_\u{1}ctl"));
+            batch.put_row(mark(&lettered, "fir", "b_ünï"));
+            batch.put_row(mark(&lettered, "yew", "b_other"));
+            batch.put_row(mark(&dead, "box", "b_\"8\""));
+            batch.put_row(mark(&of_janes_tree, "fig", "b_\"8\""));
+            batch.put_row(mark(&janes, "elder", "b_\"8\""));
+            batch
+        };
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
+        memory.maintain().await.unwrap().commit(seeded()).await.unwrap();
+        store.maintain().await.unwrap().commit(seeded()).await.unwrap();
+
+        let asked: Vec<RecordId> = ["b_\"8\"", "b_\\9", "b_\u{1}ctl", "b_ünï", "b_missing"]
+            .map(|id| RecordId::new(&Json::String(id.into())).unwrap())
+            .to_vec();
+        let in_memory = memory.read().await.unwrap().find_owned_by_ref(&john, opens, &asked).await.unwrap();
+        let in_postgres = store.read().await.unwrap().find_owned_by_ref(&john, opens, &asked).await.unwrap();
+        let found = |rows: &BTreeMap<RowAddress, Row>| -> Vec<String> {
+            rows.iter()
+                .map(|(address, row)| {
+                    let scope = address.scope().as_str();
+                    let id = address.key().id().canonical().as_str();
+                    format!("{scope} {id} {}", row.record().is_alive())
+                })
+                .collect()
+        };
+
+        assert_eq!(found(&in_postgres), found(&in_memory));
+        assert_eq!(
+            found(&in_postgres),
+            [
+                "acct:Jöhn Doe/overlay/b_\u{7}bell \"ash\" true",
+                "acct:Jöhn Doe/overlay/b_\"quoted\" \"oak\" true",
+                "acct:Jöhn Doe/overlay/b_\\back \"elm\" true",
+                "acct:Jöhn Doe/overlay/b_ünï \"fir\" true",
+            ]
+        );
+    })
+    .await;
+}
+
+// A field no read across an owner's overlays finds by is a fault in either store before it reads, even for no ids.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_across_an_owners_overlays_by_a_field_it_cannot_find_by_is_a_fault_in_either_store()
+{
+    let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
+    let opens = r#""opens": { "kind": "lww", "writer": "client", "ref": "board" }"#;
+    let title = r#""title": { "kind": "lww", "writer": "client", "unit": "chars", "min": 1, "max": 12, "domain": { "type": "string" } }"#;
+    let bent = probe
+        .replacen(
+            opens,
+            &format!(r#"{opens}, "tagged": {{ "kind": "lww", "writer": "client", "ref": "tag" }}"#),
+            1,
+        )
+        .replacen(
+            title,
+            &format!(
+                r#"{title}, "pinned": {{ "kind": "lww", "writer": "client", "ref": "board" }}"#
+            ),
+            1,
+        );
+    let registry = Arc::new(Registry::load(&Json::parse(bent.as_bytes()).unwrap()).unwrap());
+    let other_registry = serial_registry();
+
+    with_registry_store("owned_by_ref_refused", Arc::clone(&registry), async |store, _pool| {
+        let john = AccountId::new("John Doe").unwrap();
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
+        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let refused = [
+            registry.type_decl("lap").unwrap().field("runId").unwrap(),
+            registry.type_decl("mark").unwrap().field("done").unwrap(),
+            other_registry.type_decl("lap").unwrap().field("slot").unwrap(),
+            registry.type_decl("card").unwrap().field("pinned").unwrap(),
+            registry.type_decl("mark").unwrap().field("tagged").unwrap(),
+        ];
+
+        let mut faults = Vec::new();
+        for field in refused {
+            let in_memory = memory.read().await.unwrap().find_owned_by_ref(&john, field, &[]).await;
+            let in_postgres = store.read().await.unwrap().find_owned_by_ref(&john, field, &[]).await;
+            assert_eq!(in_postgres, in_memory);
+            faults.push(in_postgres.unwrap_err().to_string());
+        }
+
+        assert_eq!(
+            faults,
+            [
+                "fault: the product asked for lap rows by their runId, their parent, which a read of children answers",
+                "fault: the product asked for mark rows by their done, which declares no `ref`",
+                "fault: the product asked for rows by their slot, a field of another registry than the engine's",
+                "fault: a read across an owner's overlays asked for card rows by their pinned, a type no overlay holds",
+                "fault: a read across an owner's overlays asked for mark rows by their tagged, whose tag ids name a record within one scope only",
             ]
         );
     })

@@ -3,6 +3,7 @@ pub mod graph;
 pub mod guides;
 pub mod head;
 pub mod legend;
+pub mod neighbourhood;
 pub mod progress;
 pub mod reading;
 pub mod search;

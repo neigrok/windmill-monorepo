@@ -170,8 +170,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     whether it holds anything of an account (`holds_account_data`: a scope, alive or dead, a replica or a request; the footprint a product reports to the platform), the clock floor, the
     pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
     (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
-    a `Tally` of count and greatest `ru`), decoded rows by type or id, and an account whole: the asked types'
-    rows of every alive scope he owns, as `OwnedRows` by scope and type. Its data: `ScopeHead`
+    a `Tally` of count and greatest `ru`), decoded rows by type or id, an account whole: the asked types'
+    rows of every alive scope he owns, as `OwnedRows` by scope and type, the same of the alive scopes asked
+    (`find_rows_in_scopes`), and a field's rows naming some ids in all his overlays (`find_owned_by_ref`), whose
+    field `OwnerWideRef::new` proves first: a `FindableRef` of an overlay type naming ids of global space, any
+    other a fault before any read. Its data: `ScopeHead`
     (one constructor per kind; a tree keeps its governor's `RowAddress`, and every head the greatest
     ms of a `ServerStamp` it stores, as `clock_ms`, so no replica's stamp raises the clock floor),
     `StoredRow` (a row as stored: its declaration, its `wire`, and as `RowState` its hash, `rc` and
@@ -443,13 +446,15 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `row_serials_groups` per group, and writes each row's `parent` (the `RowWrite`'s), which
   `rows_children` holds per scope, type and parent so `find_children` is one probe per parent, and
   `rows_alive` holds a scope's present rows, which `find_alive` walks; it writes each alive row's `refs`
-  (`RefColumns`: the JCS of `[scope key, type, field, id]` for each id the `RowWrite`'s refs name, each row
-  a slice of one bound array, so the commit sends no statement more), which the GIN index `rows_refs`
+  (`RefColumns`: the JCS of `[scope key, type, field, id]` for each id the `RowWrite`'s refs name, and for an
+  overlay row's ref that `OwnerWideRef::new` allows that of `[owner, "overlays", type, field, id]` besides, each
+  row a slice of one bound array, so the commit sends no statement more), which the GIN index `rows_refs`
   holds, and the check `rows_refs_present` keeps to alive rows naming at least one id, so `find_by_ref`
   asks it alone and reads the rows that name its ids, whatever its scope holds, `find_by_ref_in_overlays`
   probes each overlay asked and its tree by key, then asks it for each overlay found with that overlay's own
   slice of the entries, so no plan walks `sync.rows` however many trees are named, and answers the heads of
-  the overlays that hold a row it found alone, and the audit finds a
+  the overlays that hold a row it found alone, `find_owned_by_ref` probes the owner's entry of each id and
+  keeps each row whose overlay stands and whose tree he owns, and the audit finds a
   `refs` its record would not write; it also writes
   its `boot` (`Feed::Boot.keeps`) and `visible` (the `RowWrite`'s) flags, which the partial indexes
   `rows_boot` and `rows_visible` hold: a boot's
@@ -459,8 +464,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   pruned field to its latest n, counting the batch's own puts and drops. `find_by_type` is a range of
   the primary key, and `find_in_overlays` finds an owner's overlays and their trees through
   `scopes_owned`, then reads one range of the primary key per overlay; `find_owned_rows` finds the alive scopes of
-  that range, then, `OWNED_SLICE_SCOPES` of them a statement, one range of the primary key per scope and asked type
-  of its kind, decoding each row into `OwnedRows` as the statement's stream answers it. The two insert-then-lock
+  that range, and `find_rows_in_scopes` the alive ones of the keys asked, each key probed in a fenced lateral of its
+  own, then, each, `OWNED_SLICE_SCOPES` of them a statement, each scope probed by id so too and one range of the
+  primary key per scope and asked type of its kind, decoding each row into `OwnedRows` as the statement's stream answers it. The two insert-then-lock
   writes and the walks one statement cannot make are PL/pgSQL functions of the migrations:
   `sync.lock_scopes` (keys in byte order, each absent head inserted, then locked in its mode, and
   answered with its insert's own `found`), `sync.bind_replica` (which dates a replica whose date is
@@ -499,7 +505,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   scopes and replicas by. `0009_held_epoch.sql` adds `sync.refuse_other_epoch`, which a write's BEGIN calls
   once it shares the store, refusing a write whose engine holds another epoch than the store
   (sync-server.md §9.2). `0010_refs.sql` adds `refs` and `rows_refs`, and refuses a store holding alive rows,
-  whose refs SQL cannot read out of a record. `PgStore::write(account, epoch)` and `maintain()` write the one BEGIN query, so its
+  whose refs SQL cannot read out of a record; `0011_owned_refs.sql` adds no column but those owners' entries,
+  and refuses a store whose overlays already hold rows with entries. `PgStore::write(account, epoch)` and
+  `maintain()` write the one BEGIN query, so its
   bounds live in one place; a write's then takes its account's key whole (`AccountMark::lock_key`), as its
   erasure's first statement does, so an account's writes take turns in the database as its admissions do at
   its gate. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's timeouts.

@@ -1,14 +1,16 @@
 use std::sync::Arc;
 
-use sync_core::id::RecordId;
+use sync_core::id::{AccountId, RecordId, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::seq::Seq;
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::migrate::{Migration, Migrator, migrate};
-use sync_server::ports::store::{Batch, ReadTransaction, RowWrite, Store, WriteTransaction};
+use sync_server::ports::store::{
+    Batch, ReadTransaction, RowWrite, ScopeHead, Store, WriteTransaction,
+};
 
-use crate::database::{probe_registry, probe_scope, row_write, with_store};
+use crate::database::{probe_registry, probe_scope, probe_tree, row_write, with_store};
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -86,6 +88,46 @@ async fn a_store_already_holding_alive_rows_refuses_the_refs_migration_and_stays
             "fault: postgres: P0001 sync.rows holds alive rows: 0010 derives each alive row's refs from its record, which SQL cannot; cut over into a fresh store"
         );
         assert_eq!(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_store_whose_overlays_already_name_refs_refuses_the_owned_refs_migration_and_stays_before_it()
+ {
+    with_store("refuses_owned_refs", async |store, pool| {
+        let registry = probe_registry();
+        let johns = ScopeHead::overlay(
+            AccountId::new("John Doe").unwrap(),
+            TreeId::new("b_00000001").unwrap(),
+        );
+        let oak = r#"{"t": "mark", "id": "oak", "f": {"opens": ["b_00000002", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1,
+            "rc": 1000, "ru": 1000}"#;
+
+        let mut batch = Batch::new();
+        batch.put_scope(probe_tree("John Doe", "b_00000001"));
+        batch.put_scope(johns.clone());
+        batch.put_row(row_write(&registry, johns.key(), oak));
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+        sqlx::raw_sql("delete from sync.migrations where version >= 11")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let refused = migrate(&pool).await.unwrap_err().to_string();
+        let applied: Vec<i64> =
+            sqlx::query_scalar("select version from sync.migrations order by version")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(
+            refused,
+            "fault: postgres: P0001 sync.rows holds overlay rows with refs: 0011 derives their owner's entries from their records, which SQL cannot; cut over into a fresh store"
+        );
+        assert_eq!(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     })
     .await;
 }

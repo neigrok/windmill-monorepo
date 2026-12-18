@@ -688,10 +688,9 @@ impl OpenedRoadmap {
             let subtree = step.branch().map(Branch::tree);
             let hidden =
                 subtree.is_some_and(|subtree| standings.standing(subtree) == Standing::Hidden);
-            let moved_away =
-                subtree.and_then(|subtree| branches.tree(subtree)).is_some_and(|child| {
-                    roadmaps.contains_key(&child.id()) && !child.sits_at(tree, step.id())
-                });
+            let moved_away = subtree
+                .and_then(|subtree| branches.tree(subtree))
+                .is_some_and(|child| child.present() && !child.sits_at(tree, step.id()));
             let stale = hidden || moved_away;
             if let Some(subtree) = subtree.filter(|_| stale) {
                 stale_branches.push(StaleBranch::new(step.id().clone(), subtree));
@@ -856,6 +855,49 @@ mod tests {
             .map(|label| account.owned_subtree(holder, &step(label)));
 
         assert_eq!(owned, [Some(seated), None, Some(moved)]);
+    }
+
+    #[test]
+    fn a_step_whose_branch_names_a_tree_seated_elsewhere_opens_its_pointer_whether_or_not_that_tree_is_read()
+     {
+        let holder = TreeId::new("t_0000000000000001").unwrap();
+        let seated_elsewhere = TreeId::new("t_0000000000000002").unwrap();
+        let pointed = TreeId::new("t_0000000000000003").unwrap();
+        let other_holder = TreeId::new("t_0000000000000004").unwrap();
+        let step = |id: &str| StepId::new(id).unwrap();
+
+        let trees = vec![
+            Tree::new(holder, None),
+            Tree::new(
+                seated_elsewhere,
+                Some(Parent::new(other_holder, step("Small task"))),
+            ),
+            Tree::new(pointed, None),
+            Tree::new(other_holder, None),
+        ];
+        let branch = Branch::new(seated_elsewhere, RecordStamp::Unstamped);
+        let steps = vec![
+            Step::new(step("Big task"), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
+                .with_branch(Some(branch)),
+        ];
+        let pointers = vec![Pointer::new(
+            step("Big task"),
+            pointed,
+            RecordStamp::Unstamped,
+        )];
+        let meta = Some(Meta::new("Original".to_owned()));
+        let roadmaps =
+            vec![Roadmap::new(holder, meta, steps, vec![], vec![], vec![], pointers).unwrap()];
+        let account = Account::new(AccountId::new("John Doe"), trees, roadmaps).unwrap();
+
+        let openings: Vec<(OpeningKind, TreeId)> = account
+            .openings(holder)
+            .iter()
+            .map(|opening| (opening.kind(), opening.tree()))
+            .collect();
+
+        assert_eq!(openings, [(OpeningKind::Pointer, pointed)]);
     }
 
     #[test]

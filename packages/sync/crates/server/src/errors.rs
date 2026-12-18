@@ -91,6 +91,15 @@ pub enum FaultCause {
         type_name: Box<str>,
         field: Box<str>,
     },
+    OverlaylessTypeOwnerWide {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
+    ScopedRefOwnerWide {
+        type_name: Box<str>,
+        field: Box<str>,
+        named: Box<str>,
+    },
     RefField(RefFieldError),
     MisbuiltEffect(RecordError),
     ForeignEffect {
@@ -329,6 +338,18 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::OverlaylessTypeDiscovered { type_name, field }) => write!(
                 formatter,
                 "fault: discovery asked for the caller's own {type_name} rows by their {field} in his overlays, a type no overlay holds"
+            ),
+            Self::Fault(FaultCause::OverlaylessTypeOwnerWide { type_name, field }) => write!(
+                formatter,
+                "fault: a read across an owner's overlays asked for {type_name} rows by their {field}, a type no overlay holds"
+            ),
+            Self::Fault(FaultCause::ScopedRefOwnerWide {
+                type_name,
+                field,
+                named,
+            }) => write!(
+                formatter,
+                "fault: a read across an owner's overlays asked for {type_name} rows by their {field}, whose {named} ids name a record within one scope only"
             ),
             Self::Fault(FaultCause::RefField(error)) => write!(formatter, "fault: {error}"),
             Self::Fault(FaultCause::MisbuiltEffect(error)) => write!(

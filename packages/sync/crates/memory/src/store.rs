@@ -1,20 +1,21 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, ready};
 use std::ops;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, ReadTransaction,
-    Removals, RowAddress, ScopeHead, Store, Tally, WriteTransaction,
+    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, OwnerWideRef,
+    ReadTransaction, Removals, RowAddress, ScopeHead, Store, Tally, WriteTransaction,
 };
 
 use crate::tables::{
@@ -89,7 +90,8 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
     }
 
     fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send {
-        let began = self.snapshot().map(MemoryRead::new);
+        let registry = Arc::clone(&self.registry);
+        let began = self.snapshot().map(|tables| MemoryRead::new(registry, tables));
         ready(began)
     }
 }
@@ -318,12 +320,13 @@ impl<P: Clone> MemoryProductStorage<P> {
 
 // A read transaction over the snapshot it began on.
 pub struct MemoryRead<P> {
+    registry: Arc<Registry>,
     tables: Tables<P>,
 }
 
 impl<P: Clone + Send + Sync + 'static> MemoryRead<P> {
-    pub fn new(tables: Tables<P>) -> Self {
-        Self { tables }
+    pub fn new(registry: Arc<Registry>, tables: Tables<P>) -> Self {
+        Self { registry, tables }
     }
 
     pub fn tables(&self) -> &Tables<P> {
@@ -473,6 +476,62 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
             .try_for_each(|stored| rows.add(&stored));
 
         ready(added.map(|()| rows))
+    }
+
+    fn find_rows_in_scopes(
+        &mut self,
+        scopes: &[ScopeKey],
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send {
+        let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
+        let tables = &self.tables;
+        let asked: BTreeSet<&ScopeKey> = scopes.iter().collect();
+
+        let mut rows = OwnedRows::new();
+        let added = asked
+            .into_iter()
+            .filter_map(|scope| tables.scopes().head(scope))
+            .filter(|head| head.is_alive())
+            .flat_map(|head| {
+                wanted
+                    .iter()
+                    .flat_map(move |type_id| tables.rows().find_by_type(head.key(), *type_id))
+            })
+            .try_for_each(|stored| rows.add(&stored));
+
+        ready(added.map(|()| rows))
+    }
+
+    fn find_owned_by_ref(
+        &mut self,
+        owner: &AccountId,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send {
+        let owner_wide = match OwnerWideRef::new(&self.registry, field) {
+            Ok(owner_wide) => owner_wide,
+            Err(fault) => return ready(Err(fault)),
+        };
+        let field = owner_wide.field();
+        let scopes = self.tables.scopes();
+        let rows = self.tables.rows();
+        let own_overlays = scopes.find_owned(owner).into_iter().filter(|head| {
+            let ScopePlace::Overlay { tree, .. } = head.key().place() else {
+                return false;
+            };
+            let tree_owner = scopes.head(&ScopeKey::tree(&tree)).map(ScopeHead::owner);
+            head.is_alive() && tree_owner == Some(owner)
+        });
+
+        let found = own_overlays
+            .flat_map(|overlay| rows.find_by_ref(overlay.key(), field, ids))
+            .filter_map(|stored| {
+                let address = stored.address().clone();
+                stored.row().transpose().map(|row| row.map(|row| (address, row)))
+            })
+            .collect();
+
+        ready(found)
     }
 }
 
