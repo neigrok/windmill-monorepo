@@ -389,7 +389,8 @@ create index requests_started on sync.requests (started_at, account, request_id)
   commit's rows statement
   writes it from one array of entries that each row takes its slice of, so a write costs no statement
   more. `find_by_ref` asks `rows_refs` for the entries of its scope, type, field and ids, and nothing
-  else: an entry names its scope and type, so no plan reaches a scope's rows by `(scope_id, type)`,
+  else, and `find_by_ref_in_overlays` for those of each overlay it finds: an entry names its scope and type,
+  so no plan reaches a scope's rows by `(scope_id, type)`,
   which the planner costs for the average scope and reads whole for a large one, and the read costs the
   rows that name the ids whatever the scope and the type hold. SQL cannot read refs out of a record,
   so migration `0010` adds the column and its index, and a store that already holds alive rows refuses
@@ -610,13 +611,14 @@ pub trait Store: Send + Sync + 'static {
     holding the serials `Record::peer_serials` names, as the `RowWrite` that stored it carried them.
     A group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
     PostgreSQL answers from `sync.row_serials` (§5.1), one index probe per group.
-  - **Rows with their heads.** `rows.find`, `rows.find_children`, `rows.find_alive` and `rows.find_by_ref` lock
-    nothing and answer `FoundRows`: the rows in address order, and the head of every scope they were asked for
-    in, none for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out through a `Reader`
-    alone: `readable` answers all of them or `not-found`, `read_by` those of the scopes he reads, and `owned_by`
-    those of the alive scopes he owns, as discovery reads his trees by id. In PostgreSQL that is one statement,
-    so one snapshot, and each of its lines is a head or a row: a head travels once, whatever its scope holds.
-    `rows.lock` answers rows alone, since a lock holds their scope still.
+  - **Rows with their heads.** `rows.find`, `rows.find_children`, `rows.find_alive`, `rows.find_by_ref` and
+    `rows.find_by_ref_in_overlays` lock nothing and answer `FoundRows`: the rows in address order, and the head
+    of every scope they were asked for in, none for an absent one, all of one moment (engine.md §6.1 step 8). Its
+    rows come out through a `Reader` alone: `readable` answers all of them or `not-found`, `read_by` those of the
+    scopes he reads, and `owned_by` those of the alive scopes he owns, as discovery reads his trees by id and his
+    overlays by ref. In PostgreSQL that is one statement, so one snapshot, and each of its lines is a head or a
+    row: a head travels once, whatever its scope holds. `rows.lock` answers rows alone, since a lock holds their
+    scope still.
   - **Children.** `rows.find_children(parents: &[RowAddress], child_type: TypeId) -> FoundRows` finds the
     child type's rows, in each parent's scope, whose parent field names the parent, dead ones kept whole
     included. A parent of a type the child's parent field does not name has none. PostgreSQL reads
@@ -629,7 +631,12 @@ pub trait Store: Send + Sync + 'static {
     finds the alive rows of the field's type in one scope whose field, a findable ref (§5.3), names one of
     the ids, in one statement. PostgreSQL reads `sync.rows.refs` through `rows_refs` alone (§5.1); the
     memory store keeps each scope's alive ids by type, field and the id named, as the writes named them.
-    Only a product's `find_by_ref` (§6.4) reaches it.
+    Only a product's `find_by_ref` (§6.4) reaches it. `rows.find_by_ref_in_overlays(owner: &AccountId, trees:
+    &[TreeId], field: &FieldDecl, ids: &[RecordId]) -> FoundRows` finds them in each alive overlay the account
+    keeps of those of the trees it owns, beside those overlays' heads, in one statement: each overlay is one
+    probe of its key, which the store builds from the owner and the tree, and its tree one probe of its own,
+    then `rows_refs` alone, so it reads neither the owner's other scopes nor his other rows. Only discovery's
+    `find_own_by_ref` (§6.4) reaches it.
   - **A type's rows.** `rows.find_by_type(scope, type) -> FoundRows` finds every row of one type in one scope,
     present, dead or spent, over a range of the primary key: a product's `find_rows`, and discovery's of the
     caller's product scope (§6.4). `rows.find_in_overlays(owner, type) -> FoundRows` finds the type's rows in
@@ -807,6 +814,7 @@ pub trait Locked<T>: OwnScope<T> {                 // what a check, a command's 
 pub trait Discovery<T>: Locked<T> {                // what a `declare` alone is handed: the caller's own scopes, unlocked
     fn find_own_rows(&mut self, type_decl: &TypeDecl) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
     fn find_own_tree_rows(&mut self, type_decl: &TypeDecl, ids: &BTreeMap<TreeId, BTreeSet<RecordId>>) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+    fn find_own_by_ref(&mut self, own_trees: &[TreeId], field: &FieldDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
     fn find_own_trees(&mut self, trees: &[TreeId]) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
 
@@ -896,8 +904,8 @@ pub trait Projection<T>: Send + Sync {
 - **Discovery reads the caller's own scopes.** Step 8 declares what an intent's consequences reach before
   any of it is locked, so a `declare`, of the rules, a command or an inverse, is handed a `Discovery`: a
   `Locked` that also reads, unlocked, the scopes only the caller writes. Engine.md Appendix A's roadmap
-  reads such: its account's `tree` records, the pointers in the owner's overlays of his roadmaps, the steps
-  those pointers sit on, and which of his trees stand.
+  reads such: its account's `tree` records, the pointers in the owner's overlays of his roadmaps that open a
+  dying one, the steps those pointers sit on, and which of his trees stand.
   - `find_own_rows(type)` answers a type's rows, dead ones included, where it lives among the caller's own:
     his scope of its product, or every alive overlay he keeps of a tree he owns, which is alive too, since no
     overlay outlives its tree; every overlay in one statement. A tree type's rows are read by id alone, below,
@@ -910,6 +918,15 @@ pub trait Projection<T>: Send + Sync {
     spent id does, so discovery learns nothing of another's and reads no scope a sweep may purge under it. A
     type no tree holds is a technical contract failure (`TreelessTypeDiscovered`), raised before any read, even
     for no ids.
+  - `find_own_by_ref(own_trees, field, ids)` answers an overlay type's alive rows whose field names one of the
+    ids, in his alive overlays of those of `own_trees` he owns: one statement over `rows_refs`
+    (`rows.find_by_ref_in_overlays`, §6.1), for as many trees and ids as the product names, however many rows
+    his overlays or his other scopes hold, and none for no trees or no ids. A death's discovery reads so the
+    pointers that open a dying roadmap, in his overlays of the roadmaps that stay, never every pointer he keeps.
+    Another's tree, his overlay of it, a dead overlay of his or one he never kept answers none, as `find_own_rows`
+    reads none of them. The field is judged as `find_by_ref` judges it, with its four faults, and a type no
+    overlay holds is a technical contract failure (`OverlaylessTypeDiscovered`), each raised before any read,
+    even for no trees or no ids.
   - `find_own_trees(trees)` answers the heads, alive or dead, of those of the trees he owns; another's tree,
     or an absent one, answers none, so discovery learns nothing of another's.
   - A tree a product declares only while it stands is declared by one rule: one of the caller's own where the
@@ -934,14 +951,16 @@ pub trait Projection<T>: Send + Sync {
     first act does (§7.2); in one process his gate orders them before that. The admission that discovers holds that
     lock from before its discovery to its commit, so no other write of his lands between the two. The erasure's
     later acts start once no write of his can open (§9.4). A sweep changes only dead scopes, and discovery reads the
-    rows of none: `find_own_rows` and `find_own_tree_rows` answer alive scopes alone, and a dead tree's head is one
-    the product never declares. A tool that writes the store takes it whole, so none writes beside an admission
-    (§9.2). So discovery owes `Moment` no closing read, and every scope declared from it is cleared before its lock
-    and after it, as step 8 judges any target.
+    rows of none: `find_own_rows`, `find_own_tree_rows` and `find_own_by_ref` answer alive scopes alone, and a dead
+    tree's head is one the product never declares. A tool that writes the store takes it whole, so none writes
+    beside an admission (§9.2). So discovery owes `Moment` no closing read, and every scope declared from it is
+    cleared before its lock and after it, as step 8 judges any target. A read by ref only chooses what to declare:
+    no row of his comes to name an id, or stops naming it, before the commit, and each overlay declared from it is
+    read again under its lock, as roadmap's check reads the pointers there by `find_by_ref`.
   - A pointer and the death of what it opens are both the owner's writes, so one commits after the other,
-    and a death's discovery reads every pointer committed before it. A pointer that reaches the server after
-    the death, as a replica's offline write may, is the one dangling end the law leaves, and roadmap's
-    `get_diagnostics` lists it in `danglingPointers` (Roadmap on the sync engine §5).
+    and a death's discovery finds every pointer committed before it that opens what it kills. A pointer that
+    reaches the server after the death, as a replica's offline write may, is the one dangling end the law leaves,
+    and roadmap's `get_diagnostics` lists it in `danglingPointers` (Roadmap on the sync engine §5).
   - A check, a command's replay found and answered, its run, and an undo are bound by `OwnScope` or `Locked`: an
     impl of one that asks for a `Discovery` does not compile (E0276), as five `compile_fail` doctests beside
     `Discovery` pin, with a compiling twin. `Locked`'s reads stop at the scopes the admission locked or cleared, and

@@ -48,6 +48,40 @@ impl<'a, W: WriteTransaction, E: Elsewhere<W::ProductStorage>> LockedView<'a, W,
             moment,
         }
     }
+
+    // The type whose rows a ref field finds: a ref of this registry's that holds ids and is no parent; else a fault.
+    fn findable_type(&self, field: &FieldDecl) -> Result<&'a TypeDecl, StoreFault> {
+        let Some(type_decl) = self.registry.owner(field) else {
+            let fault = FaultCause::RefFieldForeign {
+                field: field.name().into(),
+            };
+            return Err(StoreFault::Fault(fault));
+        };
+        if field.parent() {
+            let fault = FaultCause::RefFieldParent {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+            };
+            return Err(StoreFault::Fault(fault));
+        }
+        if field.target().is_none() {
+            let fault = FaultCause::RefFieldUndeclared {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+            };
+            return Err(StoreFault::Fault(fault));
+        }
+        if !field.kind().holds_ids() {
+            let fault = FaultCause::RefFieldKind {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+                kind: field.kind().name(),
+            };
+            return Err(StoreFault::Fault(fault));
+        }
+
+        Ok(type_decl)
+    }
 }
 
 impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductStorage>
@@ -162,34 +196,7 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductSt
         field: &FieldDecl,
         ids: &[RecordId],
     ) -> Result<Vec<Row>, RuleError> {
-        let Some(type_decl) = self.registry.owner(field) else {
-            let fault = FaultCause::RefFieldForeign {
-                field: field.name().into(),
-            };
-            return Err(StoreFault::Fault(fault).into());
-        };
-        if field.parent() {
-            let fault = FaultCause::RefFieldParent {
-                type_name: type_decl.name().into(),
-                field: field.name().into(),
-            };
-            return Err(StoreFault::Fault(fault).into());
-        }
-        if field.target().is_none() {
-            let fault = FaultCause::RefFieldUndeclared {
-                type_name: type_decl.name().into(),
-                field: field.name().into(),
-            };
-            return Err(StoreFault::Fault(fault).into());
-        }
-        if !field.kind().holds_ids() {
-            let fault = FaultCause::RefFieldKind {
-                type_name: type_decl.name().into(),
-                field: field.name().into(),
-                kind: field.kind().name(),
-            };
-            return Err(StoreFault::Fault(fault).into());
-        }
+        self.findable_type(field)?;
 
         let scopes = self.working.scopes();
         let found =
@@ -349,6 +356,35 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductS
 
         let found = self.transaction.rows().find(&addresses).await?;
         let stored = found.owned_by(Reader::new(Some(self.working.caller())));
+
+        Ok(StoredRow::rows(&stored)?)
+    }
+
+    async fn find_own_by_ref(
+        &mut self,
+        own_trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
+        let type_decl = self.findable_type(field)?;
+        match type_decl.scope() {
+            ScopeKind::Overlay => {}
+            ScopeKind::Product(_) | ScopeKind::Tree => {
+                let fault = FaultCause::OverlaylessTypeDiscovered {
+                    type_name: type_decl.name().into(),
+                    field: field.name().into(),
+                };
+                return Err(StoreFault::Fault(fault).into());
+            }
+        }
+        if own_trees.is_empty() || ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+
+        let caller = self.working.caller();
+        let found =
+            self.transaction.rows().find_by_ref_in_overlays(caller, own_trees, field, ids).await?;
+        let stored = found.owned_by(Reader::new(Some(caller)));
 
         Ok(StoredRow::rows(&stored)?)
     }

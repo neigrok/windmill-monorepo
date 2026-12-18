@@ -233,6 +233,15 @@ pub trait RowRepository: Send {
         owner: &AccountId,
         type_id: TypeId,
     ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
+    // The field's alive rows naming one of the ids, in each alive overlay the account keeps of these trees it owns.
+    fn find_by_ref_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
 }
 
 pub trait RevisionRepository: Send {

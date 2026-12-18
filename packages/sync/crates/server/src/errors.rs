@@ -86,6 +86,10 @@ pub enum FaultCause {
     TreelessTypeDiscovered {
         type_name: Box<str>,
     },
+    OverlaylessTypeDiscovered {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
     RefFieldForeign {
         field: Box<str>,
     },
@@ -335,6 +339,10 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::TreelessTypeDiscovered { type_name }) => write!(
                 formatter,
                 "fault: discovery asked for the caller's own {type_name} rows in his trees, a type no tree holds"
+            ),
+            Self::Fault(FaultCause::OverlaylessTypeDiscovered { type_name, field }) => write!(
+                formatter,
+                "fault: discovery asked for the caller's own {type_name} rows by their {field} in his overlays, a type no overlay holds"
             ),
             Self::Fault(FaultCause::RefFieldForeign { field }) => write!(
                 formatter,

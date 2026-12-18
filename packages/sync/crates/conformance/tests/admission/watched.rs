@@ -6,7 +6,7 @@ use std::time::Duration;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TypeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TreeId, TypeId};
 use sync_core::jcs::Canonical;
 use sync_core::seq::Serial;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
@@ -486,6 +486,18 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
     ) -> Result<FoundRows, StoreFault> {
         self.watch.enter("rows.find_in_overlays").await?;
         self.watch.leave(self.repository.find_in_overlays(owner, type_id).await).await
+    }
+
+    async fn find_by_ref_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<FoundRows, StoreFault> {
+        self.watch.enter("rows.find_by_ref_in_overlays").await?;
+        let found = self.repository.find_by_ref_in_overlays(owner, trees, field, ids).await;
+        self.watch.leave(found).await
     }
 }
 

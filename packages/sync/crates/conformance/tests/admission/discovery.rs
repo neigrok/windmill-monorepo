@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
+use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
@@ -35,12 +36,72 @@ struct Discovering {
     types: Vec<Arc<TypeDecl>>,
     tree_type: Arc<TypeDecl>,
     tree_ids: BTreeMap<TreeId, BTreeSet<RecordId>>,
+    ref_type: Arc<TypeDecl>,
+    ref_field: &'static str,
+    ref_trees: Vec<TreeId>,
+    ref_ids: Vec<RecordId>,
     trees: Vec<TreeId>,
     tag: Arc<TypeDecl>,
     notes: Arc<Mutex<Vec<String>>>,
 }
 
 impl Discovering {
+    // Reading these types, the tree type at these ids, marks opening boards 1 and 3 in trees 1 to 5 and 9, and trees.
+    fn new(
+        registry: &Registry,
+        types: &[&str],
+        tree_type: &str,
+        tree_ids: BTreeMap<TreeId, BTreeSet<RecordId>>,
+    ) -> Self {
+        let named_trees =
+            |trees: &[&str]| trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect();
+        let ref_trees = [
+            "b_00000001",
+            "b_00000002",
+            "b_00000003",
+            "b_00000004",
+            "b_00000005",
+            "b_00000009",
+        ];
+        let trees = [
+            "b_00000001",
+            "b_00000002",
+            "b_00000003",
+            "b_00000004",
+            "b_00000009",
+        ];
+
+        Self {
+            types: types.iter().map(|name| Arc::clone(registry.type_decl(name).unwrap())).collect(),
+            tree_type: Arc::clone(registry.type_decl(tree_type).unwrap()),
+            tree_ids,
+            ref_type: Arc::clone(registry.type_decl("mark").unwrap()),
+            ref_field: "opens",
+            ref_trees: named_trees(&ref_trees),
+            ref_ids: vec![RecordId::named("b_00000001"), RecordId::named("b_00000003")],
+            trees: named_trees(&trees),
+            tag: Arc::clone(registry.type_decl("tag").unwrap()),
+            notes: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    // Reading rows by this field of this type, in his overlays of these trees, at these ids.
+    fn with_ref(
+        self,
+        ref_type: &Arc<TypeDecl>,
+        ref_field: &'static str,
+        ref_trees: Vec<TreeId>,
+        ref_ids: Vec<RecordId>,
+    ) -> Self {
+        Self {
+            ref_type: Arc::clone(ref_type),
+            ref_field,
+            ref_trees,
+            ref_ids,
+            ..self
+        }
+    }
+
     // A line for a row: its scope, type, id and life.
     fn noted(scope: &ScopeKey, row: &Row) -> String {
         let life = match row.record().is_alive() {
@@ -69,6 +130,15 @@ impl<T: Send> Rules<T> for Discovering {
 
         let unasked = discovery.find_own_tree_rows(&self.tree_type, &BTreeMap::new()).await?;
         notes.extend(unasked.iter().map(|(address, row)| Self::noted(address.scope(), row)));
+
+        let field = self.ref_type.field(self.ref_field).unwrap();
+        let untreed = discovery.find_own_by_ref(&[], field, &self.ref_ids).await?;
+        let unnamed = discovery.find_own_by_ref(&self.ref_trees, field, &[]).await?;
+        let found = discovery.find_own_by_ref(&self.ref_trees, field, &self.ref_ids).await?;
+        let by_ref = [untreed, unnamed, found].into_iter().flatten();
+        notes.extend(
+            by_ref.map(|(address, row)| format!("by ref {}", Self::noted(address.scope(), &row))),
+        );
 
         let trees = discovery.find_own_trees(&self.trees).await?;
         let alive = trees.iter().filter(|tree| tree.is_alive());
@@ -336,37 +406,29 @@ fn asked_tags() -> BTreeMap<TreeId, BTreeSet<RecordId>> {
     asked.iter().map(|(tree, tags)| (TreeId::new(tree).unwrap(), ids(tags))).collect()
 }
 
-// The product reading his rows of these types, the tree type's rows at these ids, and trees 1, 2, 3, Jane's 4 and 9.
+// The product reading his rows of these types, the tree type's rows at these ids, and his marks and trees.
 fn discovering(
     types: &[&str],
     tree_type: &str,
     tree_ids: BTreeMap<TreeId, BTreeSet<RecordId>>,
 ) -> Binding<Discovering, Discovering, ProbeInverses, ProbeElsewhere, ProbeProjection> {
-    let binding = ProbeBinding::new().unwrap();
-    let registry = Arc::clone(binding.registry());
-    let trees = [
-        "b_00000001",
-        "b_00000002",
-        "b_00000003",
-        "b_00000004",
-        "b_00000009",
-    ];
-    let discovering = Discovering {
-        types: types.iter().map(|name| Arc::clone(registry.type_decl(name).unwrap())).collect(),
-        tree_type: Arc::clone(registry.type_decl(tree_type).unwrap()),
-        tree_ids,
-        trees: trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect(),
-        tag: Arc::clone(registry.type_decl("tag").unwrap()),
-        notes: Arc::new(Mutex::new(Vec::new())),
-    };
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let discovering = Discovering::new(&registry, types, tree_type, tree_ids);
+    bound(&registry, discovering)
+}
 
+// The product bound over this registry, which the types it reads are of.
+fn bound(
+    registry: &Arc<Registry>,
+    discovering: Discovering,
+) -> Binding<Discovering, Discovering, ProbeInverses, ProbeElsewhere, ProbeProjection> {
     Binding::new(
-        Arc::clone(&registry),
+        Arc::clone(registry),
         discovering.clone(),
         discovering,
-        ProbeInverses::new(&registry).unwrap(),
+        ProbeInverses::new(registry).unwrap(),
         ProbeElsewhere::new(),
-        ProbeProjection::new(&registry).unwrap(),
+        ProbeProjection::new(registry).unwrap(),
         RevisionsKept::Latest(1),
     )
 }
@@ -432,6 +494,7 @@ fn discovery_reads_the_callers_own_boards_the_marks_of_his_trees_his_alive_trees
             r#"tree:b_00000001 tag "elm" dead"#,
             r#"tree:b_00000001 tag "oak" alive"#,
             r#"tree:b_00000005 tag "pine" alive"#,
+            r#"by ref acct:John Doe/overlay/b_00000002 mark "fir" alive"#,
             "tree:b_00000001 alive",
             "tree:b_00000002 alive",
             "tree:b_00000003 dead",
@@ -443,7 +506,8 @@ fn discovery_reads_the_callers_own_boards_the_marks_of_his_trees_his_alive_trees
             "rows.find_holders",
             "rows.find_by_type",
             "rows.find_in_overlays",
-            "rows.find"
+            "rows.find",
+            "rows.find_by_ref_in_overlays"
         ]
     );
     assert_eq!(
@@ -536,6 +600,85 @@ fn discovery_of_rows_in_his_trees_of_a_type_no_tree_holds_faults_naming_it_befor
     assert_eq!(
         [asking_calls, unasking_calls],
         [before_discovery, before_discovery]
+    );
+}
+
+#[test]
+fn discovery_by_a_field_no_read_by_ref_finds_or_of_a_type_no_overlay_holds_faults_naming_it_before_any_read_in_trees_or_none()
+ {
+    let probe = String::from_utf8(ProbeBinding::REGISTRY.to_vec()).unwrap();
+    let title = r#""title": { "kind": "lww", "writer": "client", "unit": "chars", "max": 12, "domain": { "type": "string" } }"#;
+    let title_ref = r#""title": { "kind": "lww", "writer": "client", "ref": "board", "unit": "chars", "max": 12, "domain": { "type": "string" } }"#;
+    let document = probe.replacen(title, title_ref, 1);
+    assert_ne!(
+        document, probe,
+        "the probe's metas hold a title as read here"
+    );
+    let registry = Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap());
+
+    let john = AccountId::new("John Doe").unwrap();
+    let card = r#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": "5000:0:r_aaaaaaaaaaaa",
+        "life": ["alive", "5000:0:r_aaaaaaaaaaaa"], "f": {"title": ["Big task", "5000:0:r_aaaaaaaaaaaa"]}}]}"#;
+    let card = Json::parse(card.as_bytes()).unwrap();
+    let discovered = |ref_type: &str, ref_field: &'static str, ref_trees: &[&str]| {
+        let ref_type = registry.type_decl(ref_type).unwrap();
+        let ref_trees = ref_trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect();
+        let ref_ids = vec![RecordId::named("b_00000001")];
+        let discovering = Discovering::new(&registry, &[], "tag", BTreeMap::new())
+            .with_ref(ref_type, ref_field, ref_trees, ref_ids);
+        let watch = Arc::new(Watch::default());
+        let engine = ProbeEngine::new(
+            &johns_and_janes_boards(),
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            bound(&registry, discovering),
+            InlineRuntime::new(),
+        )
+        .unwrap();
+
+        watch.clear();
+        let carded = crate::finished(engine.admit(&john, &johns_phone(1), &card));
+        let calls: Vec<&str> =
+            watch.calls().into_iter().filter(|call| call.starts_with("rows.")).collect();
+        (carded, calls)
+    };
+
+    let by_parent_in_trees = discovered("lap", "runId", &["b_00000001"]);
+    let by_parent_in_none = discovered("lap", "runId", &[]);
+    let by_title_in_trees = discovered("meta", "title", &["b_00000001"]);
+    let by_title_in_none = discovered("meta", "title", &[]);
+
+    let faulted = |cause: FaultCause| {
+        let answer = Err(Unanswered::Replica(AdmitError::Faulted {
+            fault: StoreFault::Fault(cause),
+            count: FaultCount::Counted(1),
+        }));
+        (
+            answer,
+            vec!["rows.lock", "rows.lock_ids", "rows.find_holders"],
+        )
+    };
+    let parent = || FaultCause::RefFieldParent {
+        type_name: "lap".into(),
+        field: "runId".into(),
+    };
+    let overlayless = || FaultCause::OverlaylessTypeDiscovered {
+        type_name: "meta".into(),
+        field: "title".into(),
+    };
+    assert_eq!(
+        [
+            by_parent_in_trees,
+            by_parent_in_none,
+            by_title_in_trees,
+            by_title_in_none
+        ],
+        [
+            faulted(parent()),
+            faulted(parent()),
+            faulted(overlayless()),
+            faulted(overlayless())
+        ]
     );
 }
 
@@ -676,6 +819,7 @@ async fn a_mark_sent_to_a_second_server_waits_for_the_card_whose_discovery_read_
                 r#"tree:b_00000001 tag "elm" dead"#,
                 r#"tree:b_00000001 tag "oak" alive"#,
                 r#"tree:b_00000005 tag "pine" alive"#,
+                r#"by ref acct:John Doe/overlay/b_00000002 mark "fir" alive"#,
                 "tree:b_00000001 alive",
                 "tree:b_00000002 alive",
                 "tree:b_00000003 dead",
@@ -770,6 +914,7 @@ async fn a_tag_killed_on_a_second_server_waits_for_the_card_whose_discovery_read
                 r#"tree:b_00000001 tag "elm" dead"#,
                 r#"tree:b_00000001 tag "oak" alive"#,
                 r#"tree:b_00000005 tag "pine" alive"#,
+                r#"by ref acct:John Doe/overlay/b_00000002 mark "fir" alive"#,
                 "tree:b_00000001 alive",
                 "tree:b_00000002 alive",
                 "tree:b_00000003 dead",

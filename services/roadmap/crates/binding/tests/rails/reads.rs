@@ -251,9 +251,8 @@ async fn a_lost_roadmap_s_openers_are_read_by_the_pointers_that_open_it() {
     assert_eq!(result(&lone_answer), r#"{"s":"ok","seq":2}"#);
     assert_eq!(result(&crowded_answer), r#"{"s":"ok","seq":2}"#);
 
-    // Discovery reads each of his pointers once; the check reads only those that open the lost roadmap.
-    assert_eq!(crowded.statements(), alone.statements());
-    assert_eq!(crowded.rows() - alone.rows(), 100);
+    // His overlay holds 100 more pointers opening a roadmap that stays, and neither discovery nor the check reads them.
+    assert_eq!(crowded, alone);
 
     assert_eq!(dead_steps(&lone_answer), ["opener"]);
     assert_eq!(dead_steps(&crowded_answer), ["opener"]);

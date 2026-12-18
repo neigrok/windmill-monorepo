@@ -206,6 +206,14 @@ pub trait Discovery<T>: Locked<T> {
         ids: &BTreeMap<TreeId, BTreeSet<RecordId>>,
     ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
 
+    // An overlay type's alive rows whose field, found as `find_by_ref` finds it, names an id, in his overlays of these.
+    fn find_own_by_ref(
+        &mut self,
+        own_trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+
     // The heads of those of these trees the caller owns, alive or dead; another's or an absent one answers none.
     fn find_own_trees(
         &mut self,

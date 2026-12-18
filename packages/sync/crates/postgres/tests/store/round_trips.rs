@@ -43,7 +43,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let tree = ScopeHead::tree(tree_id.clone(), john.clone(), scope.clone(), board).unwrap();
         let tree_key = tree.key().clone();
         let johns_tree = writable(&tree);
-        let overlay = ScopeHead::overlay(jane, tree_id);
+        let overlay = ScopeHead::overlay(jane.clone(), tree_id.clone());
         let overlay_key = overlay.key().clone();
         let opens = registry.type_decl("mark").unwrap().field("opens").unwrap();
         let opened = RecordId::new(&Json::String("b_00000001".into())).unwrap();
@@ -168,6 +168,10 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
 
             write.rows().find_in_overlays(&john, mark).await.unwrap();
             counted.push(format!("find a type's rows in an owner's overlays: {}", relay.take().trips()));
+
+            let trees = slice::from_ref(&tree_id);
+            write.rows().find_by_ref_in_overlays(&jane, trees, opens, slice::from_ref(&opened)).await.unwrap();
+            counted.push(format!("find the marks in an owner's overlays that open a board: {}", relay.take().trips()));
 
             write.revisions().find(&[first_title.clone(), first_body.clone()]).await.unwrap();
             counted.push(format!("find two fields' revisions: {}", relay.take().trips()));
@@ -299,6 +303,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find the marks that open a board: 2",
                     "find a scope's rows of a type: 2",
                     "find a type's rows in an owner's overlays: 2",
+                    "find the marks in an owner's overlays that open a board: 2",
                     "find two fields' revisions: 2",
                     "bind a replica: 2",
                     "lock a replica: 2",
@@ -345,6 +350,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find the marks that open a board: 1",
                     "find a scope's rows of a type: 1",
                     "find a type's rows in an owner's overlays: 1",
+                    "find the marks in an owner's overlays that open a board: 1",
                     "find two fields' revisions: 1",
                     "bind a replica: 1",
                     "lock a replica: 1",
