@@ -180,7 +180,7 @@ impl RoadmapRules {
         Ok(self.codec.encode(&changes, &self.codec.account_scope(owner), rows.stamps()))
     }
 
-    // What the account check reads (roadmap-service.md §6.2): trees where branches decide, the rest by ref.
+    // What the account check reads: his trees where a death or a subtree's refusal needs them, the rest by ref.
     pub async fn find_account_rows<T, L: Locked<T>>(
         &self,
         intent: &IntentView<'_>,
@@ -198,9 +198,13 @@ impl RoadmapRules {
             }
         }
 
-        let dying = RoadmapDeath::dying(&self.account_writes(intent)?, &joined_trees);
-        let placed = joined_trees.iter().any(|tree| tree.parent().is_some());
-        if dying.is_empty() && !placed {
+        let account_writes = self.account_writes(intent)?;
+        let dying = RoadmapDeath::dying(&account_writes, &joined_trees);
+        let written = account_writes.trees();
+        let writes_subtree = joined_trees
+            .iter()
+            .any(|tree| tree.parent().is_some() && written.get(&tree.id()).is_some());
+        if dying.is_empty() && !writes_subtree {
             return self.conversations.find_rows(locked, joined, &BTreeSet::new(), rows).await;
         }
 

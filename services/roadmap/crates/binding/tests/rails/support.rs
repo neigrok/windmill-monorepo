@@ -96,7 +96,7 @@ fn without_receipts(answered: &Json, entries: &[Json]) -> Option<Json> {
 }
 
 // The JSON with the member at `path` replaced.
-fn replaced(json: &Json, path: &[&str], value: Json) -> Json {
+pub fn replaced(json: &Json, path: &[&str], value: Json) -> Json {
     let (Some((name, rest)), Some(object)) = (path.split_first(), json.as_object()) else {
         return value;
     };

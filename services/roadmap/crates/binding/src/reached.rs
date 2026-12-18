@@ -10,7 +10,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{Discovery, Locked};
 use sync_server::ports::store::{ScopeHead, ScopeState};
 
-use crate::codec::{RecordCodec, RoadmapRef, RoadmapType};
+use crate::codec::{RecordCodec, RoadmapLink, RoadmapType};
 use crate::held::HeldRows;
 
 // The scopes roadmap's consequences reach: declared from discovery's reads, read again under the locks.
@@ -99,7 +99,7 @@ impl ReachedScopes {
             return Ok(rows);
         }
 
-        let opens = self.codec.ref_field(RoadmapRef::PointerOpens);
+        let opens = self.codec.ref_field(RoadmapLink::PointerOpens);
         let node_type = self.codec.type_decl(RoadmapType::Node).id();
         let lost_ids = self.codec.tree_record_ids(lost);
 

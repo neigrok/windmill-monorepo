@@ -90,7 +90,7 @@ impl fmt::Display for BindError {
                 kind,
             } => write!(
                 formatter,
-                "the registry's {type_name:?} field {field:?} is a {kind} field, which holds no id, and roadmap reads records by it as a ref"
+                "the registry's {type_name:?} field {field:?} is a {kind} field, which holds no id, and roadmap reads records through it by id"
             ),
             Self::RefTarget {
                 type_name,

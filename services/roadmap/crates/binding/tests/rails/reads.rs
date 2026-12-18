@@ -1,3 +1,5 @@
+use std::fs;
+
 use sync_conformance::corpus::{CorpusFile, Document};
 use sync_conformance::families::admit::{AdmitVector, admitted};
 use sync_conformance::names::CorpusPath;
@@ -6,7 +8,7 @@ use sync_conformance::relay::Sent;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 
-use crate::support::{RailsAdmission, with_postgres};
+use crate::support::{RailsAdmission, replaced, with_postgres};
 
 // The one vector of this text admitted, beside what it sent through the relay: the seeding and the dump go around it.
 async fn admitted_counted(stores: &InPostgres, vectors: &str) -> (Sent, Json) {
@@ -159,6 +161,36 @@ fn folder_write(tree: &str, dead: usize) -> String {
     )
 }
 
+// The rails corpus's first planting, on an account holding so many more dead roadmaps.
+fn planting(dead: usize) -> String {
+    let corpus = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../packages/api-contract/roadmap/sync/corpus/admit.json"
+    );
+    let vectors = Json::parse(&fs::read(corpus).unwrap()).unwrap();
+    let name = "createSubtree plants a subtree: its record and place, its meta one deeper with the reach above, the genesis kinds and the step's branch";
+    let vector = vectors
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|vector| vector.get("name").and_then(Json::as_str) == Some(name))
+        .unwrap();
+
+    let path = ["input", "state", "rows", "acct:A/roadmap"];
+    let held =
+        path.iter().try_fold(vector, |json, member| json.get(member)).and_then(Json::as_array);
+    let deleted = (1..=dead).map(|tree| {
+        let row = format!(
+            r#"{{"t": "tree", "id": "t_000000000000d{tree:03}", "life": ["dead", "2000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 100, "ru": 100}}"#
+        );
+        Json::parse(row.as_bytes()).unwrap()
+    });
+    let rows: Vec<Json> = held.unwrap().iter().cloned().chain(deleted).collect();
+
+    let planted = replaced(vector, &path, Json::Array(rows.into()));
+    Canonical::new(&Json::Array(vec![planted].into())).as_str().to_owned()
+}
+
 #[tokio::test]
 async fn a_thread_s_death_reads_its_own_conversation_however_many_the_account_holds() {
     let (alone, lone_answer) = with_postgres("lone_thread", async |stores| {
@@ -260,4 +292,28 @@ async fn a_subtree_s_write_reads_his_trees_dead_ones_included_and_a_root_s_reads
     assert_eq!(crowded_subtree.statements(), lone_subtree.statements());
     assert_eq!(crowded_subtree.rows() - lone_subtree.rows(), 100);
     assert_eq!(crowded_root, lone_root);
+}
+
+#[tokio::test]
+async fn a_planting_s_check_reads_none_of_his_trees_beside_discovery_and_the_command() {
+    let (alone, lone_answer) = with_postgres("lone_planting", async |stores| {
+        admitted_counted(stores, &planting(0)).await
+    })
+    .await;
+    let (crowded, crowded_answer) = with_postgres("crowded_planting", async |stores| {
+        admitted_counted(stores, &planting(100)).await
+    })
+    .await;
+
+    let result =
+        |answer: &Json| Canonical::new(answer.get("result").unwrap_or(answer)).as_str().to_owned();
+    let vectors = Json::parse(planting(0).as_bytes()).unwrap();
+    let expected = vectors.as_array().unwrap()[0].get("expect").unwrap();
+
+    assert_eq!(result(&lone_answer), result(expected));
+    assert_eq!(result(&crowded_answer), result(expected));
+
+    // Discovery and the command each read his trees, dead ones included, for the step's subtree; the check reads none.
+    assert_eq!(crowded.statements(), alone.statements());
+    assert_eq!(crowded.rows() - alone.rows(), 200);
 }
