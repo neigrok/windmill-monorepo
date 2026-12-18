@@ -319,6 +319,22 @@ pub struct RecordCodec {
 
 impl RecordCodec {
     pub fn new(registry: &Registry) -> Result<Self, BindError> {
+        // Every type and field the registry holds is one the codec decodes, so no row it meets is of an unknown type.
+        for decl in registry.types() {
+            let named = RoadmapType::ALL.into_iter().find(|known| known.name() == decl.name());
+            let Some(roadmap_type) = named else {
+                return Err(BindError::UndecodedType(decl.name().into()));
+            };
+            for field in decl.fields() {
+                if !roadmap_type.fields().contains(&field.name()) {
+                    return Err(BindError::UndecodedField {
+                        type_name: roadmap_type.name(),
+                        field: field.name().into(),
+                    });
+                }
+            }
+        }
+
         let mut types = BTreeMap::new();
         let mut by_id = BTreeMap::new();
         for roadmap_type in RoadmapType::ALL {
@@ -2357,6 +2373,39 @@ mod tests {
         assert_eq!(
             written,
             (Some(Hue::Plum), Hue::Plum, Some(FracKey::new("a0")))
+        );
+    }
+
+    #[test]
+    fn the_codec_refuses_a_registry_type_or_field_it_does_not_decode() {
+        let registry = String::from_utf8(RoadmapBinding::REGISTRY.to_vec()).unwrap();
+        let refused = |registry: &str| {
+            let registry = Registry::load(&Json::parse(registry.as_bytes()).unwrap()).unwrap();
+            RecordCodec::new(&registry).err().map(|error| error.to_string())
+        };
+
+        let memo = r#"{ "type": "stepMemo", "scope": "overlay", "identity": "keyed", "key": { "ref": "node" }, "life": false, "visibleWhen": ["text"], "origins": ["replica"], "fields": { "text": { "kind": "text", "writer": "client", "unit": "chars", "max": 100 } } },"#;
+        let with_type = registry.replacen(r#""types": ["#, &format!(r#""types": [{memo}"#), 1);
+
+        let note =
+            r#""text": { "kind": "text", "writer": "client", "unit": "chars", "max": 16000 }"#;
+        let mood =
+            r#""mood": { "kind": "lww", "writer": "client", "domain": { "type": "string" } }"#;
+        let with_field = registry.replacen(note, &format!("{note}, {mood}"), 1);
+
+        assert_eq!(
+            refused(&with_type),
+            Some(
+                r#"the registry declares a type "stepMemo", which roadmap does not decode"#
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            refused(&with_field),
+            Some(
+                r#"the registry's "stepNote" declares a field "mood", which roadmap does not decode"#
+                    .to_owned()
+            )
         );
     }
 }

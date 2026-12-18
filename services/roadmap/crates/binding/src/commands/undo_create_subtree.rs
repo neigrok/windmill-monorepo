@@ -94,18 +94,15 @@ impl UndoCreateSubtree {
 
         let branches = rows.stored(&self.codec)?.branches();
         let lost = RoadmapDeath::new(&branches, Vec::new()).lost(&[planted.subtree()]);
-        let rows = self.reached.find_opener_rows(locked, owner, &branches, &lost, rows).await?;
+        let mut rows = self.reached.find_opener_rows(locked, owner, &branches, &lost, rows).await?;
 
-        let rows = match branches.tree(planted.tree()).is_some_and(Life::present) {
-            true => {
-                let holder = locked.declared(&self.codec.tree_scope(planted.tree()))?;
-                let step = RecordId::named(planted.step().as_str());
-                let node_type = self.codec.type_decl(RoadmapType::Node).id();
-                let steps = locked.find_stored(&holder, node_type, slice::from_ref(&step)).await?;
-                rows.with_found(holder.key(), steps)
-            }
-            false => rows,
-        };
+        if branches.tree(planted.tree()).is_some_and(Life::present) {
+            let holder = locked.declared(&self.codec.tree_scope(planted.tree()))?;
+            let step = RecordId::named(planted.step().as_str());
+            let node_type = self.codec.type_decl(RoadmapType::Node).id();
+            let steps = locked.find_stored(&holder, node_type, slice::from_ref(&step)).await?;
+            rows = rows.with_found(holder.key(), steps);
+        }
 
         let held = rows.stored(&self.codec)?;
         let place = planted.place();

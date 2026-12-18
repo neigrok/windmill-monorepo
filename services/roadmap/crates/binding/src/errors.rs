@@ -21,6 +21,11 @@ pub enum BindError {
         type_name: &'static str,
         field: &'static str,
     },
+    UndecodedType(Box<str>),
+    UndecodedField {
+        type_name: &'static str,
+        field: Box<str>,
+    },
     Commands(BindingError),
     Code(ProductCodeError),
 }
@@ -39,6 +44,14 @@ impl fmt::Display for BindError {
             Self::NoField { type_name, field } => write!(
                 formatter,
                 "the registry's {type_name:?} declares no field {field:?}, which roadmap reads"
+            ),
+            Self::UndecodedType(type_name) => write!(
+                formatter,
+                "the registry declares a type {type_name:?}, which roadmap does not decode"
+            ),
+            Self::UndecodedField { type_name, field } => write!(
+                formatter,
+                "the registry's {type_name:?} declares a field {field:?}, which roadmap does not decode"
             ),
             Self::Commands(error) => write!(formatter, "{error}"),
             Self::Code(error) => write!(formatter, "{error}"),
@@ -132,14 +145,21 @@ impl WireRefusals {
 
     // The protocol's reason alone: the domain's words stay on the server.
     pub fn refusal(&self, refusal: &DomainRefusal) -> Refusal {
-        let code = match refusal {
-            DomainRefusal::NotARoot { .. } => self.not_a_root.clone(),
-            DomainRefusal::DepthLimit { .. } => self.depth_limit.clone(),
-            DomainRefusal::StepOpensATree { .. } => self.step_opens_a_tree.clone(),
-            DomainRefusal::TurnFinal { .. } => self.turn_final.clone(),
-            DomainRefusal::Forbidden { .. } => return Refusal::new(RefusalCode::Forbidden),
-        };
-        Refusal::new(RefusalCode::Product(code))
+        match refusal {
+            DomainRefusal::NotARoot { .. } => {
+                Refusal::new(RefusalCode::Product(self.not_a_root.clone()))
+            }
+            DomainRefusal::DepthLimit { .. } => {
+                Refusal::new(RefusalCode::Product(self.depth_limit.clone()))
+            }
+            DomainRefusal::StepOpensATree { .. } => {
+                Refusal::new(RefusalCode::Product(self.step_opens_a_tree.clone()))
+            }
+            DomainRefusal::TurnFinal { .. } => {
+                Refusal::new(RefusalCode::Product(self.turn_final.clone()))
+            }
+            DomainRefusal::Forbidden { .. } => Refusal::new(RefusalCode::Forbidden),
+        }
     }
 
     pub fn command_refusal(&self, refusal: &CommandRefusal) -> Refusal {

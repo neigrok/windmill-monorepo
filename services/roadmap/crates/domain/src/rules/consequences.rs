@@ -161,7 +161,7 @@ impl<'a> Consequences<'a> {
                         continue;
                     };
                     let stored = self.stored.tree(*id);
-                    // A tree dead before the write and after it holds nothing a rule reads (G1).
+                    // A tree dead before the write and after it holds nothing a rule reads.
                     let Some(after) = self.joined.tree(*id) else {
                         continue;
                     };

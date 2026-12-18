@@ -13,8 +13,12 @@ my %engine = map { $_ => 1 } qw(accounts claims erased_accounts meta replicas re
 
 my ($source) = @ARGV;
 my $unchecked = "so its rules are unchecked";
-if (!defined $source || !-d $source) {
-    print STDERR "check-dependencies.sh: ", $source // "no source", " is no directory, $unchecked\n";
+if (!defined $source) {
+    print STDERR "check-dependencies.sh: check-product-source.pl was given no product source to read, so no rule is checked\n";
+    exit 2;
+}
+if (!-d $source) {
+    print STDERR "check-dependencies.sh: $source is no directory, $unchecked\n";
     exit 2;
 }
 

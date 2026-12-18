@@ -365,11 +365,13 @@ impl<T: Send> Rules<T> for RoadmapRules {
         }
         let mut places = Reach::flipped_steps(&touched_steps);
 
-        let mut republished = None;
-        if let Seat::Roadmap(tree) = seat {
-            places.extend(self.living_places(intent, tree)?);
-            republished = self.codec.writes_visibility(intent).then_some(tree);
-        }
+        let republished = match seat {
+            Seat::Roadmap(tree) => {
+                places.extend(self.living_places(intent, tree)?);
+                self.codec.writes_visibility(intent).then_some(tree)
+            }
+            Seat::Account | Seat::Overlay { .. } => None,
+        };
         if republished.is_some() || !places.is_empty() {
             let account = locked.declared(&account)?;
             let tree_type = self.codec.type_decl(RoadmapType::Tree).id();

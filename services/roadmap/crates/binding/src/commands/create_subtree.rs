@@ -158,9 +158,9 @@ impl CreateSubtree {
         let subtree = RecordId::named(&planting.subtree().text());
         let tree_decl = self.codec.type_decl(RoadmapType::Tree);
         let states = locked.find_id_states(&own, tree_decl, slice::from_ref(&subtree)).await?;
-        match states.values().all(|state| matches!(state, IdState::None)) {
-            true => Ok(ProposedId::Free),
-            false => Ok(ProposedId::Taken),
+        if states.values().all(|state| matches!(state, IdState::None)) {
+            return Ok(ProposedId::Free);
         }
+        Ok(ProposedId::Taken)
     }
 }

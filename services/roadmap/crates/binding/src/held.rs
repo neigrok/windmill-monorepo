@@ -120,9 +120,12 @@ impl HeldRecords {
             let dead = !row.record().is_alive();
             let returns = row.record().type_decl().may_return();
             let died_here = before.get(address).filter(|before| before.record().is_alive());
+            if dead && died_here.is_none() && !returns {
+                continue;
+            }
+
             let record = match (dead, died_here) {
                 (true, Some(before)) => before.record(),
-                (true, None) if !returns => continue,
                 (true, None) | (false, _) => row.record(),
             };
 
