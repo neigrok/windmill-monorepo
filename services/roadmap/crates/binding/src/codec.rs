@@ -3,9 +3,10 @@ use std::sync::Arc;
 
 use domain::changes::{Change, Changes};
 use domain::coach::{CoachMessage, CoachProposal, CoachThread, CoachWriteFate, MessageState};
-use domain::ids::{KindId, MessageId, ProposalId, StepId, ThreadId, TreeId, WriteFateId};
+use domain::commands::inverses::Proof;
+use domain::ids::{FracKey, KindId, MessageId, ProposalId, StepId, ThreadId, TreeId, WriteFateId};
 use domain::intent::{
-    MessageRegister, MetaRegister, OverlayRecord, StepRegister, TreeRegister, Write,
+    KindRegister, MessageRegister, MetaRegister, OverlayRecord, StepRegister, TreeRegister, Write,
 };
 use domain::records::{
     Branch, Hue, Kind, Link, MarkStatus, Meta, Parent, Pointer, Step, Tree, Visibility,
@@ -22,7 +23,11 @@ use sync_core::number::Number;
 use sync_core::record::{Lattices, LifeState};
 use sync_core::row::Row;
 use sync_core::stamp::Stamp;
-use sync_server::ports::product::{Effects, IntentDelta, ServerDelta, WriteStamp};
+use sync_core::versions::Slot;
+use sync_server::ports::inverse::Evidence;
+use sync_server::ports::product::{
+    CommandDelta, Effects, IntentDelta, IntentView, ServerDelta, WriteEntry, WriteStamp,
+};
 use sync_server::ports::store::RowAddress;
 
 use crate::errors::{BindError, CodecError};
@@ -215,27 +220,39 @@ impl Registers for ServerDelta {
     }
 }
 
-// The born stamps of the rows an admission read, so a death it writes carries the record's own.
+// The stamps of the rows an admission read, the latest of each record: its born, so a server write carries it, and
+// its death where it is dead, so a write of a register keeps it.
 #[derive(Default)]
-pub struct Borns {
-    stamps: BTreeMap<RowAddress, Stamp>,
+pub struct StoredStamps {
+    borns: BTreeMap<RowAddress, Stamp>,
+    deaths: BTreeMap<RowAddress, Stamp>,
 }
 
-impl Borns {
+impl StoredStamps {
     pub fn new() -> Self {
         Self::default()
     }
 
     pub fn keep(&mut self, scope: &ScopeKey, row: &Row) {
-        let Some(born) = row.record().lattices().born() else {
-            return;
-        };
         let key = RecordKey::new(row.record().type_decl().id(), row.id().clone());
-        self.stamps.insert(RowAddress::new(scope.clone(), key), born.stamp());
+        let address = RowAddress::new(scope.clone(), key);
+        let lattices = row.record().lattices();
+
+        if let Some(born) = lattices.born() {
+            self.borns.insert(address.clone(), born.stamp());
+        }
+        match lattices.life().filter(|life| !life.is_alive()) {
+            Some(death) => self.deaths.insert(address, death.stamp()),
+            None => self.deaths.remove(&address),
+        };
     }
 
     pub fn born(&self, address: &RowAddress) -> Option<Stamp> {
-        self.stamps.get(address).copied()
+        self.borns.get(address).copied()
+    }
+
+    pub fn death(&self, address: &RowAddress) -> Option<Stamp> {
+        self.deaths.get(address).copied()
     }
 }
 
@@ -280,7 +297,7 @@ impl RecordCodec {
         decl
     }
 
-    pub fn field(&self, roadmap_type: RoadmapType, name: &'static str) -> &FieldDecl {
+    fn field(&self, roadmap_type: RoadmapType, name: &'static str) -> &FieldDecl {
         let Some(field) = self.type_decl(roadmap_type).field(name) else {
             unreachable!("every field the codec names was resolved when it was built");
         };
@@ -319,13 +336,31 @@ impl RecordCodec {
         tree
     }
 
-    // The domain's tree of an engine's tree scope, or its overlay's.
+    // The domain's tree of an engine's tree scope, or its overlay's; none for an account's product scope.
     pub fn place_tree(&self, scope: &ScopeKey) -> Option<TreeId> {
-        let tree = match scope.place() {
-            ScopePlace::Tree(tree) | ScopePlace::Overlay { tree, .. } => tree,
-            ScopePlace::Product { .. } => return None,
+        match scope.place() {
+            ScopePlace::Tree(tree) | ScopePlace::Overlay { tree, .. } => {
+                Some(self.domain_tree(&tree))
+            }
+            ScopePlace::Product { .. } => None,
+        }
+    }
+
+    pub fn domain_tree(&self, tree: &ScopeTree) -> TreeId {
+        let Ok(tree) = TreeId::new(tree.as_str()) else {
+            unreachable!("the registry's tree id pattern is the domain's");
         };
-        TreeId::new(tree.as_str()).ok()
+        tree
+    }
+
+    // The tree a type of a tree or an overlay scope sits in.
+    pub fn held_tree(&self, scope: &ScopeKey) -> TreeId {
+        let Some(tree) = self.place_tree(scope) else {
+            unreachable!(
+                "the registry places meta, node, kind and pointer in tree and overlay scopes"
+            );
+        };
+        tree
     }
 
     pub fn address(
@@ -380,8 +415,18 @@ impl RecordCodec {
 
         let guide_set_at = registers
             .stamp(self.field(RoadmapType::Meta, "guide"))
-            .map(|stamp| domain_stamp(&stamp));
-        let guide_inherited = self.value(registers, RoadmapType::Meta, "guideInherited");
+            .map(|stamp| self.domain_stamp(&stamp));
+        let guide_inherited = match self.value(registers, RoadmapType::Meta, "guideInherited") {
+            None => false,
+            Some(Json::Bool(inherited)) => *inherited,
+            Some(value) => {
+                return Err(CodecError::new(
+                    address.clone(),
+                    "guideInherited",
+                    Some(value),
+                ));
+            }
+        };
         let root = match self.value(registers, RoadmapType::Meta, "root") {
             None | Some(Json::Null) => None,
             Some(root) => Some(self.tree_value(address, "root", root)?),
@@ -403,7 +448,7 @@ impl RecordCodec {
         let meta = Meta::new(text("title")?)
             .with_guide(text("guide")?)
             .with_guide_set_at(guide_set_at)
-            .with_guide_inherited(guide_inherited.and_then(Json::as_bool).unwrap_or(false))
+            .with_guide_inherited(guide_inherited)
             .with_visibility(visibility("visibility")?)
             .with_reach(visibility("reach")?)
             .with_root(root)
@@ -420,7 +465,7 @@ impl RecordCodec {
     ) -> Result<Step, CodecError> {
         let text = |name: &'static str| self.text(address, registers, RoadmapType::Node, name);
 
-        let ord = self.value(registers, RoadmapType::Node, "ord").and_then(Json::as_str);
+        let ord = self.ord(address, registers, RoadmapType::Node)?;
         let status = match self.value(registers, RoadmapType::Node, "status") {
             None | Some(Json::Null) => None,
             Some(Json::String(status)) if &**status == "none" => Some(MarkStatus::Unmarked),
@@ -449,7 +494,7 @@ impl RecordCodec {
         let branch = match registers.value(branch_field) {
             None | Some(Json::Null) => None,
             Some(tree) => {
-                let set_at = record_stamp(registers.stamp(branch_field));
+                let set_at = self.record_stamp(registers.stamp(branch_field));
                 Some(Branch::new(
                     self.tree_value(address, "branch", tree)?,
                     set_at,
@@ -457,19 +502,18 @@ impl RecordCodec {
             }
         };
 
-        let born = record_stamp(registers.born());
-        let step = Step::new(
-            self.step_id(address)?,
-            born,
-            domain::ids::FracKey::new(ord.unwrap_or("")),
-        )
-        .with_label(text("label")?)
-        .with_icon(text("icon")?)
-        .with_color(self.hue(address, registers, RoadmapType::Node, "color")?)
-        .with_status(status)
-        .with_description(text("description")?)
-        .with_links(links)
-        .with_branch(branch);
+        let born = self.record_stamp(registers.born());
+        let step = Step::new(self.step_id(address)?, born, ord)
+            .with_label(text("label")?)
+            .with_icon(text("icon")?)
+            .with_status(status)
+            .with_description(text("description")?)
+            .with_links(links)
+            .with_branch(branch);
+        let step = match self.hue(address, registers, RoadmapType::Node, "color")? {
+            Some(color) => step.with_color(color),
+            None => step,
+        };
         Ok(step.with_present(registers.life() != Some(LifeState::Dead)))
     }
 
@@ -483,12 +527,13 @@ impl RecordCodec {
         let Some(kind_id) = kind_id else {
             return Err(CodecError::new(address.clone(), "id", Some(&id)));
         };
-        let ord = self.value(registers, RoadmapType::Kind, "ord").and_then(Json::as_str);
+        let ord = self.ord(address, registers, RoadmapType::Kind)?;
         let text = |name: &'static str| self.text(address, registers, RoadmapType::Kind, name);
 
-        let born = record_stamp(registers.born());
-        let kind = Kind::new(kind_id, born, domain::ids::FracKey::new(ord.unwrap_or("")))
-            .with_hue(self.hue(address, registers, RoadmapType::Kind, "hue")?)
+        let born = self.record_stamp(registers.born());
+        let hue = self.hue(address, registers, RoadmapType::Kind, "hue")?;
+        let kind = Kind::new(kind_id, born, ord)
+            .with_hue(hue.unwrap_or(Hue::Terracotta))
             .with_label(text("label")?)
             .with_description(text("description")?);
         Ok(kind.with_present(registers.life() != Some(LifeState::Dead)))
@@ -506,7 +551,7 @@ impl RecordCodec {
             Some(opens) => self.tree_value(address, "opens", opens)?,
         };
 
-        let set_at = record_stamp(registers.stamp(opens_field));
+        let set_at = self.record_stamp(registers.stamp(opens_field));
         let pointer = Pointer::new(self.step_id(address)?, opens, set_at);
         Ok(Some(
             pointer.with_present(registers.life() != Some(LifeState::Dead)),
@@ -689,7 +734,7 @@ impl RecordCodec {
             IntentDelta::Server(delta) => self.kind(address, delta)?,
         };
         let registers = match delta.life() {
-            Some(_) => vec![domain::intent::KindRegister::Life],
+            Some(_) => vec![KindRegister::Life],
             None => Vec::new(),
         };
         Ok(Write::new(kind, &registers))
@@ -719,183 +764,253 @@ impl RecordCodec {
         Ok(Write::new(meta, &self.meta_registers(delta)))
     }
 
-    // The domain's consequences as the server's deltas, each in its scope; a death carries the record's born.
+    // Whether a tree intent writes or restores its meta's visibility.
+    pub fn writes_visibility(&self, intent: &IntentView<'_>) -> bool {
+        let visibility = self.field(RoadmapType::Meta, "visibility");
+        let meta = self.type_decl(RoadmapType::Meta).id();
+
+        let by_delta = intent.deltas().iter().any(|delta| {
+            delta.type_decl().id() == meta && delta.register_stamp(visibility).is_some()
+        });
+        let by_restore = intent.restorable_slots().iter().any(|(key, slot)| {
+            key.type_id() == meta && *slot == Slot::Field(Box::from(visibility.name()))
+        });
+        by_delta || by_restore
+    }
+
+    // Whether an inverse's evidence names all its proof asks: owned branches, created records and created scopes.
+    pub fn proves(&self, evidence: &Evidence, account: &ScopeKey, proof: &Proof) -> bool {
+        let branch = Slot::Field(Box::from(self.field(RoadmapType::Node, "branch").name()));
+        let owns_branches = proof.owned_branches().iter().all(|place| {
+            let step = RecordId::named(place.step().as_str());
+            let address = self.address(&self.tree_scope(place.tree()), RoadmapType::Node, &step);
+            evidence.owns(&address, &branch)
+        });
+        let covers_records = proof.created_trees().iter().all(|&tree| {
+            let id = RecordId::named(&tree.text());
+            evidence.covers_record(&self.address(account, RoadmapType::Tree, &id))
+        });
+        let covers_scopes = proof
+            .created_scopes()
+            .iter()
+            .all(|&tree| evidence.covers_scope(&self.tree_scope(tree)));
+
+        owns_branches && covers_records && covers_scopes
+    }
+
+    // The domain's changes as the server's deltas, one a record, each in its scope. A delta carries the record's
+    // stored born, and a write of a register to a dead record keeps its stored life, as no change revives it.
     pub fn encode(
         &self,
         changes: &Changes,
         account: &ScopeKey,
-        borns: &Borns,
+        stamps: &StoredStamps,
     ) -> Effects<ServerDelta> {
-        let mut effects = Effects::new();
+        let mut by_record: BTreeMap<RowAddress, Vec<&Change>> = BTreeMap::new();
         for change in changes.changes() {
-            let (scope, delta) = match change {
-                Change::ReachWritten { tree, reach } => {
-                    let reach = Json::String(visibility_name(*reach).into());
-                    (self.tree_scope(*tree), self.meta_register("reach", reach))
-                }
-                Change::GuideOwned { tree } => {
-                    let owned = Json::Bool(false);
-                    (
-                        self.tree_scope(*tree),
-                        self.meta_register("guideInherited", owned),
-                    )
-                }
-                Change::StepRevived { tree, step } => {
-                    let scope = self.tree_scope(*tree);
-                    let id = RecordId::named(step.as_str());
-                    (
-                        scope.clone(),
-                        self.life(&scope, RoadmapType::Node, id, LifeState::Alive, borns),
-                    )
-                }
-                Change::KindRevived { tree, kind } => {
-                    let scope = self.tree_scope(*tree);
-                    let id = RecordId::named(kind.as_str());
-                    (
-                        scope.clone(),
-                        self.life(&scope, RoadmapType::Kind, id, LifeState::Alive, borns),
-                    )
-                }
-                Change::StepEnded { tree, step } => {
-                    let scope = self.tree_scope(*tree);
-                    let id = RecordId::named(step.as_str());
-                    (
-                        scope.clone(),
-                        self.life(&scope, RoadmapType::Node, id, LifeState::Dead, borns),
-                    )
-                }
-                Change::SubtreeEnded { tree } => {
-                    let id = RecordId::named(&tree.text());
-                    let delta = self.life(account, RoadmapType::Tree, id, LifeState::Dead, borns);
-                    (account.clone(), delta)
-                }
-                Change::ThreadEnded { thread } => {
-                    let id = RecordId::named(thread.as_str());
-                    let delta = self.life(
-                        account,
-                        RoadmapType::CoachThread,
-                        id,
-                        LifeState::Dead,
-                        borns,
-                    );
-                    (account.clone(), delta)
-                }
-                Change::MessageEnded { message } => {
-                    let id = RecordId::named(message.as_str());
-                    let delta = self.life(
-                        account,
-                        RoadmapType::CoachMessage,
-                        id,
-                        LifeState::Dead,
-                        borns,
-                    );
-                    (account.clone(), delta)
-                }
-                Change::ProposalEnded { proposal } => {
-                    let id = RecordId::named(proposal.as_str());
-                    let delta = self.life(
-                        account,
-                        RoadmapType::CoachProposal,
-                        id,
-                        LifeState::Dead,
-                        borns,
-                    );
-                    (account.clone(), delta)
-                }
-                Change::WriteFateEnded { write_fate } => {
-                    let id = RecordId::named(write_fate.as_str());
-                    let delta = self.life(
-                        account,
-                        RoadmapType::CoachWriteFate,
-                        id,
-                        LifeState::Dead,
-                        borns,
-                    );
-                    (account.clone(), delta)
-                }
+            let address = self.changed_record(change, account);
+            by_record.entry(address).or_default().push(change);
+        }
+
+        let mut effects = Effects::new();
+        for (address, changes) in by_record {
+            let decl = Arc::clone(self.type_decl(self.roadmap_type_id(address.key().type_id())));
+            let delta = ServerDelta::new(decl, address.key().id().clone());
+            let delta = match stamps.born(&address) {
+                Some(born) => delta.with_born(WriteStamp::Carried(born)),
+                None => delta,
             };
-            effects.push(scope, delta);
+            let delta =
+                changes.into_iter().fold(delta, |delta, change| self.written(delta, change));
+
+            let keeps_death = delta.life().is_none() && !delta.registers().is_empty();
+            let delta = match stamps.death(&address).filter(|_| keeps_death) {
+                Some(death) => delta.with_life(LifeState::Dead, WriteStamp::Carried(death)),
+                None => delta,
+            };
+            effects.push(address.scope().clone(), delta);
         }
         effects
     }
 
-    // A server write to a stored record, carrying the record's born.
-    pub fn existing(&self, roadmap_type: RoadmapType, row: &Row) -> ServerDelta {
-        let delta = ServerDelta::new(Arc::clone(self.type_decl(roadmap_type)), row.id().clone());
-        match row.record().lattices().born() {
-            Some(born) => delta.with_born(WriteStamp::Carried(born.stamp())),
-            None => delta,
+    // A command's changes as the deltas it writes.
+    pub fn command_effects(
+        &self,
+        changes: &Changes,
+        account: &ScopeKey,
+        stamps: &StoredStamps,
+    ) -> Effects<CommandDelta> {
+        let encoded = self.encode(changes, account, stamps);
+
+        let mut effects = Effects::new();
+        for (scope, deltas) in encoded.deltas() {
+            for delta in deltas {
+                effects.push(scope.clone(), CommandDelta::new(delta.clone()));
+            }
+        }
+        effects
+    }
+
+    // The write a command answers for the trees it plants: each at the server's born, its place at the server stamp.
+    pub fn planted_writes(&self, changes: &Changes) -> Vec<WriteEntry> {
+        let tree = self.type_decl(RoadmapType::Tree);
+        let parent = self.field(RoadmapType::Tree, "parent");
+
+        let mut writes = Vec::new();
+        for change in changes.changes() {
+            let Change::RoadmapPlanted { tree: planted, .. } = change else {
+                continue;
+            };
+            let entry = WriteEntry::new(Arc::clone(tree), RecordId::named(&planted.text()))
+                .with_born(WriteStamp::Minted)
+                .with_field(parent, WriteStamp::Minted);
+            let Ok(entry) = entry else {
+                unreachable!("parent is one of tree's own fields");
+            };
+            writes.push(entry);
+        }
+        writes
+    }
+
+    // The record a change writes.
+    pub fn changed_record(&self, change: &Change, account: &ScopeKey) -> RowAddress {
+        let meta = RecordId::named("meta");
+        match change {
+            Change::ReachWritten { tree, .. }
+            | Change::GuideOwned { tree }
+            | Change::MetaPlanted { tree, .. } => {
+                self.address(&self.tree_scope(*tree), RoadmapType::Meta, &meta)
+            }
+            Change::StepRevived { tree, step }
+            | Change::StepEnded { tree, step }
+            | Change::BranchWritten { tree, step, .. }
+            | Change::StepRecoloured { tree, step, .. } => {
+                let id = RecordId::named(step.as_str());
+                self.address(&self.tree_scope(*tree), RoadmapType::Node, &id)
+            }
+            Change::KindRevived { tree, kind } | Change::KindRecoloured { tree, kind, .. } => {
+                let id = RecordId::named(kind.as_str());
+                self.address(&self.tree_scope(*tree), RoadmapType::Kind, &id)
+            }
+            Change::KindPlanted { tree, kind } => {
+                let id = RecordId::named(kind.id().as_str());
+                self.address(&self.tree_scope(*tree), RoadmapType::Kind, &id)
+            }
+            Change::RoadmapEnded { tree } | Change::RoadmapPlanted { tree, .. } => {
+                self.address(account, RoadmapType::Tree, &RecordId::named(&tree.text()))
+            }
+            Change::ThreadEnded { thread } => {
+                let id = RecordId::named(thread.as_str());
+                self.address(account, RoadmapType::CoachThread, &id)
+            }
+            Change::MessageEnded { message } => {
+                let id = RecordId::named(message.as_str());
+                self.address(account, RoadmapType::CoachMessage, &id)
+            }
+            Change::ProposalEnded { proposal } => {
+                let id = RecordId::named(proposal.as_str());
+                self.address(account, RoadmapType::CoachProposal, &id)
+            }
+            Change::WriteFateEnded { write_fate } => {
+                let id = RecordId::named(write_fate.as_str());
+                self.address(account, RoadmapType::CoachWriteFate, &id)
+            }
         }
     }
 
-    // A kind the server plants, every register at the server stamp.
-    pub fn planted_kind(&self, kind: &Kind) -> ServerDelta {
-        let id = RecordId::named(kind.id().as_str());
-        let planted = ServerDelta::new(Arc::clone(self.type_decl(RoadmapType::Kind)), id)
-            .with_born(WriteStamp::Minted)
-            .with_life(LifeState::Alive, WriteStamp::Minted);
-        let registers = [
-            ("hue", Json::String(kind.hue().name().into())),
-            ("label", Json::String(kind.label().into())),
-            ("description", Json::String(kind.description().into())),
-            ("ord", Json::String(kind.ord().as_str().into())),
-        ];
-        registers.into_iter().fold(planted, |planted, (name, value)| {
-            let field = self.field(RoadmapType::Kind, name);
-            let Ok(planted) = planted.with_register(field, value, WriteStamp::Minted) else {
-                unreachable!("the field is one of kind's own registers");
+    // One change written onto its record's delta, at the server stamp.
+    pub fn written(&self, delta: ServerDelta, change: &Change) -> ServerDelta {
+        let text = |value: &str| Json::String(value.into());
+        let registers: Vec<(RoadmapType, &'static str, Json)> = match change {
+            Change::ReachWritten { reach, .. } => {
+                vec![(RoadmapType::Meta, "reach", text(reach.name()))]
+            }
+            Change::GuideOwned { .. } => {
+                vec![(RoadmapType::Meta, "guideInherited", Json::Bool(false))]
+            }
+            Change::MetaPlanted {
+                root,
+                place,
+                depth,
+                reach,
+                ..
+            } => vec![
+                (RoadmapType::Meta, "root", text(&root.text())),
+                (RoadmapType::Meta, "parent", self.place(place)),
+                (
+                    RoadmapType::Meta,
+                    "depth",
+                    Json::Number(Number::count(*depth as u64)),
+                ),
+                (RoadmapType::Meta, "reach", text(reach.name())),
+            ],
+            Change::RoadmapPlanted { place, .. } => {
+                vec![(RoadmapType::Tree, "parent", self.place(place))]
+            }
+            Change::KindPlanted { kind, .. } => vec![
+                (RoadmapType::Kind, "hue", text(kind.hue().name())),
+                (RoadmapType::Kind, "label", text(kind.label())),
+                (RoadmapType::Kind, "description", text(kind.description())),
+                (RoadmapType::Kind, "ord", text(kind.ord().as_str())),
+            ],
+            Change::BranchWritten { branch, .. } => {
+                let branch = branch.map_or(Json::Null, |tree| text(&tree.text()));
+                vec![(RoadmapType::Node, "branch", branch)]
+            }
+            Change::KindRecoloured { hue, .. } => {
+                vec![(RoadmapType::Kind, "hue", text(hue.name()))]
+            }
+            Change::StepRecoloured { hue, .. } => {
+                vec![(RoadmapType::Node, "color", text(hue.name()))]
+            }
+            Change::StepRevived { .. }
+            | Change::KindRevived { .. }
+            | Change::StepEnded { .. }
+            | Change::RoadmapEnded { .. }
+            | Change::ThreadEnded { .. }
+            | Change::MessageEnded { .. }
+            | Change::ProposalEnded { .. }
+            | Change::WriteFateEnded { .. } => Vec::new(),
+        };
+
+        let delta = match change {
+            Change::StepRevived { .. } | Change::KindRevived { .. } => {
+                delta.with_life(LifeState::Alive, WriteStamp::Minted)
+            }
+            Change::RoadmapPlanted { .. } | Change::KindPlanted { .. } => {
+                delta.with_born(WriteStamp::Minted).with_life(LifeState::Alive, WriteStamp::Minted)
+            }
+            Change::StepEnded { .. }
+            | Change::RoadmapEnded { .. }
+            | Change::ThreadEnded { .. }
+            | Change::MessageEnded { .. }
+            | Change::ProposalEnded { .. }
+            | Change::WriteFateEnded { .. } => delta.with_life(LifeState::Dead, WriteStamp::Minted),
+            Change::ReachWritten { .. }
+            | Change::GuideOwned { .. }
+            | Change::MetaPlanted { .. }
+            | Change::BranchWritten { .. }
+            | Change::KindRecoloured { .. }
+            | Change::StepRecoloured { .. } => delta,
+        };
+
+        registers.into_iter().fold(delta, |delta, (roadmap_type, name, value)| {
+            let field = self.field(roadmap_type, name);
+            let Ok(delta) = delta.with_register(field, value, WriteStamp::Minted) else {
+                unreachable!("the codec writes each type's own registers");
             };
-            planted
+            delta
         })
     }
 
-    // A server write of one register of a type's own, at the server stamp.
-    pub fn register(
-        &self,
-        delta: ServerDelta,
-        roadmap_type: RoadmapType,
-        name: &'static str,
-        value: Json,
-    ) -> ServerDelta {
-        let field = self.field(roadmap_type, name);
-        let Ok(delta) = delta.with_register(field, value, WriteStamp::Minted) else {
-            unreachable!("the field is one of the type's own registers");
+    pub fn roadmap_type_id(&self, type_id: TypeId) -> RoadmapType {
+        let Some(roadmap_type) = self.by_id.get(&type_id) else {
+            unreachable!("the codec addresses only the registry's types");
         };
-        delta
+        *roadmap_type
     }
 
-    // A server write of one of meta's own registers, at the server stamp.
-    pub fn meta_register(&self, name: &'static str, value: Json) -> ServerDelta {
-        let meta = ServerDelta::new(
-            Arc::clone(self.type_decl(RoadmapType::Meta)),
-            RecordId::named("meta"),
-        );
-        let field = self.field(RoadmapType::Meta, name);
-        let Ok(delta) = meta.with_register(field, value, WriteStamp::Minted) else {
-            unreachable!("the field is one of meta's own registers");
-        };
-        delta
-    }
-
-    // A life written at the server stamp, the record's stored born beside it where it has one.
-    pub fn life(
-        &self,
-        scope: &ScopeKey,
-        roadmap_type: RoadmapType,
-        id: RecordId,
-        state: LifeState,
-        borns: &Borns,
-    ) -> ServerDelta {
-        let address = self.address(scope, roadmap_type, &id);
-        let delta = ServerDelta::new(Arc::clone(self.type_decl(roadmap_type)), id);
-        let delta = match borns.born(&address) {
-            Some(born) => delta.with_born(WriteStamp::Carried(born)),
-            None => delta,
-        };
-        delta.with_life(state, WriteStamp::Minted)
-    }
-
-    pub fn value<'r, R: Registers>(
+    fn value<'r, R: Registers>(
         &self,
         registers: &'r R,
         roadmap_type: RoadmapType,
@@ -904,7 +1019,7 @@ impl RecordCodec {
         registers.value(self.field(roadmap_type, name))
     }
 
-    pub fn tree_value(
+    fn tree_value(
         &self,
         address: &RowAddress,
         field: &'static str,
@@ -914,7 +1029,7 @@ impl RecordCodec {
         tree.ok_or_else(|| CodecError::new(address.clone(), field, Some(value)))
     }
 
-    pub fn text<R: Registers>(
+    fn text<R: Registers>(
         &self,
         address: &RowAddress,
         registers: &R,
@@ -928,7 +1043,7 @@ impl RecordCodec {
         }
     }
 
-    pub fn visibility<R: Registers>(
+    fn visibility<R: Registers>(
         &self,
         address: &RowAddress,
         registers: &R,
@@ -943,21 +1058,48 @@ impl RecordCodec {
         }
     }
 
-    pub fn hue<R: Registers>(
+    // A hue as written; none where it is unset.
+    fn hue<R: Registers>(
         &self,
         address: &RowAddress,
         registers: &R,
         roadmap_type: RoadmapType,
         name: &'static str,
-    ) -> Result<Hue, CodecError> {
+    ) -> Result<Option<Hue>, CodecError> {
         let Some(value) = self.value(registers, roadmap_type, name) else {
-            return Ok(Hue::UNNAMED);
+            return Ok(None);
         };
         let hue = Hue::palette().into_iter().find(|hue| Some(hue.name()) == value.as_str());
-        hue.ok_or_else(|| CodecError::new(address.clone(), name, Some(value)))
+        let hue = hue.ok_or_else(|| CodecError::new(address.clone(), name, Some(value)))?;
+        Ok(Some(hue))
     }
 
-    pub fn parent<R: Registers>(
+    // An order key as written; the unset key where none is, as a record written before keys were may hold.
+    fn ord<R: Registers>(
+        &self,
+        address: &RowAddress,
+        registers: &R,
+        roadmap_type: RoadmapType,
+    ) -> Result<FracKey, CodecError> {
+        match self.value(registers, roadmap_type, "ord") {
+            None => Ok(FracKey::unset()),
+            Some(Json::String(ord)) => Ok(FracKey::new(ord)),
+            Some(value) => Err(CodecError::new(address.clone(), "ord", Some(value))),
+        }
+    }
+
+    fn domain_stamp(&self, stamp: &Stamp) -> DomainStamp {
+        DomainStamp::new(stamp.ms(), stamp.counter(), stamp.actor().as_str())
+    }
+
+    fn record_stamp(&self, stamp: Option<Stamp>) -> RecordStamp {
+        match stamp {
+            Some(stamp) => RecordStamp::Minted(self.domain_stamp(&stamp)),
+            None => RecordStamp::Unstamped,
+        }
+    }
+
+    fn parent<R: Registers>(
         &self,
         address: &RowAddress,
         registers: &R,
@@ -975,7 +1117,7 @@ impl RecordCodec {
         Ok(Some(Parent::new(tree, step)))
     }
 
-    pub fn place(&self, parent: &Parent) -> Json {
+    fn place(&self, parent: &Parent) -> Json {
         ObjectBuilder::new()
             .str("tree", &parent.tree().text())
             .str("step", parent.step().as_str())
@@ -993,20 +1135,137 @@ impl RecordCodec {
     }
 }
 
-pub fn visibility_name(visibility: Visibility) -> &'static str {
-    match visibility {
-        Visibility::Private => "private",
-        Visibility::Public => "public",
+#[cfg(test)]
+mod tests {
+    use std::slice;
+
+    use domain::ids::StepId;
+    use sync_core::jcs::Canonical;
+
+    use crate::binding::RoadmapBinding;
+
+    use super::*;
+
+    fn encoded(
+        binding: &RoadmapBinding,
+        codec: &RecordCodec,
+        changes: &[Change],
+        stored: &[(&ScopeKey, &str)],
+    ) -> Vec<String> {
+        let mut stamps = StoredStamps::new();
+        for (scope, row) in stored {
+            let row =
+                Row::decode(binding.registry(), &Json::parse(row.as_bytes()).unwrap()).unwrap();
+            stamps.keep(scope, &row);
+        }
+
+        let account = codec.account_scope(&AccountId::new("A").unwrap());
+        let effects = codec.encode(&Changes::new(changes.to_vec()), &account, &stamps);
+        let deltas = effects.deltas().iter().flat_map(|(scope, deltas)| {
+            deltas.iter().map(move |delta| {
+                format!(
+                    "{} {}",
+                    scope.as_str(),
+                    Canonical::new(&delta.to_json()).as_str()
+                )
+            })
+        });
+        deltas.collect()
     }
-}
 
-pub fn domain_stamp(stamp: &Stamp) -> DomainStamp {
-    DomainStamp::new(stamp.ms(), stamp.counter(), stamp.actor().as_str())
-}
+    #[test]
+    fn a_register_written_on_a_dead_step_keeps_its_stored_life_and_a_revival_does_not() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let scope = codec.tree_scope(tree);
+        let dead = r#"{"t":"node","id":"basics","born":"1000:0:r_aaaaaaaaaaaa","life":["dead","1500:0:r_aaaaaaaaaaaa"],
+            "f":{"branch":["t_0000000000000002","1200:0:srv"]},"seq":2,"rc":100,"ru":200}"#;
+        let cleared = Change::BranchWritten {
+            tree,
+            step: StepId::new("basics").unwrap(),
+            branch: None,
+        };
+        let revived = Change::StepRevived {
+            tree,
+            step: StepId::new("basics").unwrap(),
+        };
 
-pub fn record_stamp(stamp: Option<Stamp>) -> RecordStamp {
-    match stamp {
-        Some(stamp) => RecordStamp::Minted(domain_stamp(&stamp)),
-        None => RecordStamp::Unstamped,
+        let kept = encoded(
+            &binding,
+            &codec,
+            slice::from_ref(&cleared),
+            &[(&scope, dead)],
+        );
+        let brought_back = encoded(&binding, &codec, &[cleared, revived], &[(&scope, dead)]);
+
+        assert_eq!(
+            kept,
+            [
+                r#"tree:t_0000000000000001 {"born":"1000:0:r_aaaaaaaaaaaa","f":{"branch":[null,null]},"id":"basics","life":["dead","1500:0:r_aaaaaaaaaaaa"],"t":"node"}"#
+            ]
+        );
+        assert_eq!(
+            brought_back,
+            [
+                r#"tree:t_0000000000000001 {"born":"1000:0:r_aaaaaaaaaaaa","f":{"branch":[null,null]},"id":"basics","life":["alive",null],"t":"node"}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_planted_subtree_encodes_its_record_and_meta_at_the_server_stamp() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let holder = TreeId::new("t_0000000000000001").unwrap();
+        let subtree = TreeId::new("t_0000000000000002").unwrap();
+        let place = Parent::new(holder, StepId::new("basics").unwrap());
+        let planted = [
+            Change::RoadmapPlanted {
+                tree: subtree,
+                place: place.clone(),
+            },
+            Change::MetaPlanted {
+                tree: subtree,
+                root: holder,
+                place,
+                depth: 1,
+                reach: Visibility::Public,
+            },
+        ];
+
+        let deltas = encoded(&binding, &codec, &planted, &[]);
+
+        assert_eq!(
+            deltas,
+            [
+                r#"acct:A/roadmap {"born":null,"f":{"parent":[{"step":"basics","tree":"t_0000000000000001"},null]},"id":"t_0000000000000002","life":["alive",null],"t":"tree"}"#,
+                r#"tree:t_0000000000000002 {"f":{"depth":[1,null],"parent":[{"step":"basics","tree":"t_0000000000000001"},null],"reach":["public",null],"root":["t_0000000000000001",null]},"id":"meta","t":"meta"}"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unset_colour_and_order_stay_unset_where_a_written_colour_reads_as_written() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let scope = codec.tree_scope(TreeId::new("t_0000000000000001").unwrap());
+        let decoded = |row: &str| {
+            let row =
+                Row::decode(binding.registry(), &Json::parse(row.as_bytes()).unwrap()).unwrap();
+            let address = codec.address(&scope, RoadmapType::Node, row.id());
+            let step = codec.step(&address, row.record().lattices()).unwrap();
+            (step.written_color(), step.color(), step.ord().clone())
+        };
+
+        let unset = decoded(
+            r#"{"t":"node","id":"basics","life":["alive","1000:0:r_aaaaaaaaaaaa"],"seq":1,"rc":1,"ru":1}"#,
+        );
+        let written = decoded(
+            r#"{"t":"node","id":"basics","life":["alive","1000:0:r_aaaaaaaaaaaa"],"f":{"color":["plum","1000:0:r_aaaaaaaaaaaa"],"ord":["a0","1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1,"ru":1}"#,
+        );
+
+        assert_eq!(unset, (None, Hue::Terracotta, FracKey::unset()));
+        assert_eq!(written, (Some(Hue::Plum), Hue::Plum, FracKey::new("a0")));
     }
 }

@@ -1,23 +1,25 @@
 use std::sync::Arc;
 
-use sync_core::id::RecordId;
+use domain::commands::inverses::Undone;
+use domain::commands::redo_create_subtree::Replanting;
+use domain::roadmap::Roadmap;
 use sync_core::json::Json;
-use sync_core::versions::Slot;
 use sync_server::errors::RuleError;
-use sync_server::ports::inverse::{InverseCall, Undo};
+use sync_server::ports::inverse::{InverseCall, SkipCode, Undo};
 use sync_server::ports::product::{Declared, Locked};
 use sync_server::refusal::{Refusal, RefusalCode};
 
-use crate::codec::{RecordCodec, RoadmapType};
-use crate::commands::create_subtree::{CreateSubtree, Planting};
+use crate::codec::RecordCodec;
+use crate::commands::create_subtree::CreateSubtree;
 use crate::discovery::{Discovery, OwnerReads};
 use crate::errors::WireRefusals;
+use crate::held::HeldRows;
 
-// `roadmap.redoCreateSubtree` (R-8): while the step's `branch` is still the one the Undo wrote, a new subtree under a
-// fresh id, planted as `roadmap.createSubtree` plants one.
+// `roadmap.redoCreateSubtree`: loads the holder as `roadmap.createSubtree` does, and plants what the domain answers.
 pub struct RedoCreateSubtree<O> {
     codec: Arc<RecordCodec>,
     planter: CreateSubtree<O>,
+    refusals: Arc<WireRefusals>,
 }
 
 impl<O> RedoCreateSubtree<O> {
@@ -27,14 +29,16 @@ impl<O> RedoCreateSubtree<O> {
         refusals: Arc<WireRefusals>,
     ) -> Self {
         Self {
-            planter: CreateSubtree::new(Arc::clone(&codec), discovery, refusals),
+            planter: CreateSubtree::new(Arc::clone(&codec), discovery, Arc::clone(&refusals)),
             codec,
+            refusals,
         }
     }
 
-    pub fn planting(&self, args: &Json) -> Result<Planting, Refusal> {
+    pub fn replanting(&self, args: &Json) -> Result<Replanting, Refusal> {
         let input = args.get("input").ok_or_else(|| Refusal::new(RefusalCode::Invalid))?;
-        Planting::new(input)
+        let planting = self.planter.planting(input)?;
+        Ok(Replanting::new(planting))
     }
 
     pub async fn declare<T, L: Locked<T>>(
@@ -45,22 +49,20 @@ impl<O> RedoCreateSubtree<O> {
     where
         O: OwnerReads<T>,
     {
-        let planting = self.planting(call.args())?;
-        self.planter.reached(&planting, call.intent().caller(), false, locked).await
+        let replanting = self.replanting(call.args())?;
+        let owner = call.intent().caller();
+
+        let reached = self.planter.reached(replanting.planting(), owner, locked.storage());
+        Ok(Declared::new(reached.await?))
     }
 
     pub fn proves(&self, call: &InverseCall<'_>) -> bool {
-        let Ok(planting) = self.planting(call.args()) else {
+        let Ok(replanting) = self.replanting(call.args()) else {
             return false;
         };
 
-        let step = RecordId::named(planting.step().as_str());
-        let branch = self.codec.address(
-            &self.codec.tree_scope(planting.tree()),
-            RoadmapType::Node,
-            &step,
-        );
-        call.evidence().owns(&branch, &Slot::Field(Box::from("branch")))
+        let account = self.codec.account_scope(call.intent().caller());
+        self.codec.proves(call.evidence(), &account, &replanting.proof())
     }
 
     pub async fn undo<T, L: Locked<T>>(
@@ -68,12 +70,28 @@ impl<O> RedoCreateSubtree<O> {
         call: &InverseCall<'_>,
         locked: &mut L,
     ) -> Result<Undo, RuleError> {
-        let planting = self.planting(call.args())?;
+        let replanting = self.replanting(call.args())?;
+        let planting = replanting.planting();
 
-        let planted = self.planter.plant(&planting, call.intent().caller(), None, locked).await?;
-        Ok(Undo::Applied {
-            effects: planted.effects().clone(),
-            write: planted.write().to_vec(),
-        })
+        let found = self.planter.find_holder(planting, HeldRows::new(), locked);
+        let (rows, proposed) = found.await?;
+        let held = rows.stored(&self.codec)?;
+        let empty = Roadmap::empty(planting.tree());
+        let holder = held.roadmap(planting.tree()).unwrap_or(&empty);
+
+        let undone = replanting
+            .replant(holder, proposed)
+            .map_err(|refusal| self.refusals.command_refusal(&refusal))?;
+
+        match undone {
+            Undone::Applied(changes) => {
+                let account = self.codec.account_scope(call.intent().caller());
+                Ok(Undo::Applied {
+                    effects: self.codec.command_effects(&changes, &account, rows.stamps()),
+                    write: self.codec.planted_writes(&changes),
+                })
+            }
+            Undone::ScopeChanged => Ok(Undo::Skipped(SkipCode::ScopeChanged)),
+        }
     }
 }

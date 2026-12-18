@@ -164,6 +164,7 @@ name = "binding"
 version = "0.0.0"
 dependencies = [
  "domain",
+ "futures-util",
  "sqlx",
  "sync_conformance",
  "sync_core",

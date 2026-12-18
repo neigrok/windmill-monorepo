@@ -1,20 +1,74 @@
 use std::collections::BTreeSet;
 
 use crate::ids::{KindId, MessageId, ProposalId, StepId, ThreadId, TreeId, WriteFateId};
-use crate::records::Visibility;
+use crate::records::{Hue, Kind, Parent, Visibility};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Change {
-    ReachWritten { tree: TreeId, reach: Visibility },
-    GuideOwned { tree: TreeId },
-    StepRevived { tree: TreeId, step: StepId },
-    KindRevived { tree: TreeId, kind: KindId },
-    StepEnded { tree: TreeId, step: StepId },
-    SubtreeEnded { tree: TreeId },
-    ThreadEnded { thread: ThreadId },
-    MessageEnded { message: MessageId },
-    ProposalEnded { proposal: ProposalId },
-    WriteFateEnded { write_fate: WriteFateId },
+    ReachWritten {
+        tree: TreeId,
+        reach: Visibility,
+    },
+    GuideOwned {
+        tree: TreeId,
+    },
+    StepRevived {
+        tree: TreeId,
+        step: StepId,
+    },
+    KindRevived {
+        tree: TreeId,
+        kind: KindId,
+    },
+    StepEnded {
+        tree: TreeId,
+        step: StepId,
+    },
+    RoadmapEnded {
+        tree: TreeId,
+    },
+    RoadmapPlanted {
+        tree: TreeId,
+        place: Parent,
+    },
+    MetaPlanted {
+        tree: TreeId,
+        root: TreeId,
+        place: Parent,
+        depth: usize,
+        reach: Visibility,
+    },
+    KindPlanted {
+        tree: TreeId,
+        kind: Kind,
+    },
+    BranchWritten {
+        tree: TreeId,
+        step: StepId,
+        branch: Option<TreeId>,
+    },
+    KindRecoloured {
+        tree: TreeId,
+        kind: KindId,
+        hue: Hue,
+    },
+    StepRecoloured {
+        tree: TreeId,
+        step: StepId,
+        hue: Hue,
+    },
+    ThreadEnded {
+        thread: ThreadId,
+    },
+    MessageEnded {
+        message: MessageId,
+    },
+    ProposalEnded {
+        proposal: ProposalId,
+    },
+    WriteFateEnded {
+        write_fate: WriteFateId,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

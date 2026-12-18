@@ -63,7 +63,7 @@ impl<'a> RoadmapDeath<'a> {
         let ended_subtrees = died
             .iter()
             .flat_map(|&tree| self.branches.under(tree))
-            .map(|tree| Change::SubtreeEnded { tree })
+            .map(|tree| Change::RoadmapEnded { tree })
             .collect();
 
         let ended_conversations = CoachEnding::new(coach).end_about(&ended);
@@ -225,8 +225,8 @@ mod tests {
         assert_eq!(
             changes.changes(),
             [
-                Change::SubtreeEnded { tree: subtree },
-                Change::SubtreeEnded { tree: below },
+                Change::RoadmapEnded { tree: subtree },
+                Change::RoadmapEnded { tree: below },
                 Change::ThreadEnded {
                     thread: thread("about-big-task"),
                 },

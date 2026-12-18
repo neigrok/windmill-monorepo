@@ -131,7 +131,13 @@ impl Roadmap {
                 | Change::StepRevived { .. }
                 | Change::StepEnded { .. }
                 | Change::KindRevived { .. }
-                | Change::SubtreeEnded { .. }
+                | Change::RoadmapEnded { .. }
+                | Change::RoadmapPlanted { .. }
+                | Change::MetaPlanted { .. }
+                | Change::KindPlanted { .. }
+                | Change::BranchWritten { .. }
+                | Change::KindRecoloured { .. }
+                | Change::StepRecoloured { .. }
                 | Change::ThreadEnded { .. }
                 | Change::MessageEnded { .. }
                 | Change::ProposalEnded { .. }
@@ -428,7 +434,7 @@ mod tests {
                 tree: home,
                 kind: build.clone(),
             },
-            Change::SubtreeEnded { tree: home },
+            Change::RoadmapEnded { tree: home },
             Change::ThreadEnded {
                 thread: ThreadId::new("about-big-task").unwrap(),
             },

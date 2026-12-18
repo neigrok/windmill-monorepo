@@ -2,6 +2,7 @@ pub mod account;
 pub mod branches;
 pub mod changes;
 pub mod coach;
+pub mod commands;
 pub mod deeds;
 pub mod errors;
 pub mod folders;

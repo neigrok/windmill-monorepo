@@ -451,7 +451,10 @@ backend owns sessions, so the service resolves each token through it:
   session's id, `{sid}`, until MCP credentials came through resolution; it takes any credential's id now, the
   platform keeping one id space across kinds.
 - **The session's replica.** For engine.md §6.2 step 7, a push answered `200` reports its replica to
-  `PUT /internal/sessions/{sid}/replicas/roadmap`. A failure is reported and changes no answer.
+  `PUT /internal/sessions/{sid}/replicas/roadmap` (§8.5), off the answer's path: the push hands `(sid, replica)`
+  to one reporter task through a bounded queue of 1,024 and answers. A full queue drops the pair and reports the
+  drop. The reporter skips a pair it last recorded for that session, remembering at most 10,000 sessions, the
+  oldest forgotten first, as the credential cache forgets. A failure is reported and changes no answer.
 
 Before resolution, a request whose credentials break §9.1's rules answers `401`. A request with none is
 anonymous and reads what is open to readers.
@@ -544,6 +547,20 @@ the service's.
     none of the answers above, or an MCP kind answered to `app`. The request answers `503` too, nothing is
     cached, and the fault is reported.
 - **Deadline.** 2 s for the whole exchange, the body included: the door reads one row.
+
+**The session-replica door's wire.** `cpp-doors` builds the C++ side from this text, and
+`credentials/session_replicas.rs` is the service's.
+- **Request.** `PUT /internal/sessions/{sid}/replicas/roadmap` with
+  `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>` and `Content-Type: application/json`:
+
+  ```json
+  {"replica": "rp_0123456789abcdef0123456789abcdef"}
+  ```
+- **Answers.** `204` when the replica is recorded, the same replica again included. `404` when the session is
+  gone: there is nothing to record, and it is no fault. Anything else, no connection, or no answer within the
+  deadline is reported and changes no answer of the push.
+- **Deadline.** 2 s for the whole exchange.
+- A platform URL that cannot name these doors under it stops the service at its start.
 
 ## §9 The copy
 

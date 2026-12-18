@@ -75,8 +75,12 @@ impl<O> RoadmapCommands<O> {
     ) -> Result<Self, BindError> {
         Ok(Self {
             table: CommandTable::new(registry)?,
-            create_subtree: CreateSubtree::new(Arc::clone(&codec), discovery, refusals),
-            recolour_kind: RecolourKind::new(codec),
+            create_subtree: CreateSubtree::new(
+                Arc::clone(&codec),
+                discovery,
+                Arc::clone(&refusals),
+            ),
+            recolour_kind: RecolourKind::new(codec, refusals),
         })
     }
 
@@ -95,10 +99,11 @@ impl<T: Send, O: OwnerReads<T>> Commands<T> for RoadmapCommands<O> {
     async fn find_replay<L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
-        _locked: &mut L,
+        locked: &mut L,
     ) -> Result<Option<Replay>, RuleError> {
         match self.command(call) {
-            RoadmapCommand::CreateSubtree | RoadmapCommand::RecolourKind => Ok(None),
+            RoadmapCommand::CreateSubtree => self.create_subtree.find_replay(call, locked).await,
+            RoadmapCommand::RecolourKind => Ok(None),
         }
     }
 
@@ -146,7 +151,11 @@ impl<O> RoadmapInverses<O> {
                 Arc::clone(&discovery),
                 Arc::clone(&refusals),
             ),
-            undo_create_subtree: UndoCreateSubtree::new(Arc::clone(&codec), Arc::clone(&discovery)),
+            undo_create_subtree: UndoCreateSubtree::new(
+                Arc::clone(&codec),
+                Arc::clone(&discovery),
+                Arc::clone(&refusals),
+            ),
             redo_create_subtree: RedoCreateSubtree::new(codec, discovery, refusals),
         })
     }

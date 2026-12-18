@@ -388,6 +388,10 @@ impl FracKey {
         FracKey(value.into())
     }
 
+    pub fn unset() -> FracKey {
+        FracKey::new("")
+    }
+
     pub fn after(last: Option<&FracKey>) -> FracKey {
         let Some(last) = last else {
             return FracKey::new(FracKey::FIRST);

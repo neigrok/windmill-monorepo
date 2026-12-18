@@ -138,7 +138,7 @@ pub fn plan(
     }
     StepWrites::new(&account, tree)
         .refuse_unconfirmed_branches(deletion.steps(), deletion.branches())
-        .map_err(PlanError::Refused)?;
+        .map_err(PlanError::from)?;
 
     let mut overlay = OverlayWrites::default();
     let completed = deletion

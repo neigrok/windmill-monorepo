@@ -33,7 +33,7 @@ use crate::clock::{OsEntropy, WallClock};
 use crate::config::Config;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
-use crate::credentials::session_replicas::PlatformSessionReplicas;
+use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
 use crate::errors::{RunError, ServiceError, StartError};
 use crate::internal;
 use crate::public::cors::Cors;
@@ -66,10 +66,13 @@ impl Listener {
     }
 }
 
-// The composition root: what the service holds from its start until it stops.
+// The composition root: what the service holds from its start until it stops. The credential cache and the live hub
+// are the revoke door's collaborators (roadmap-service.md §8.2).
 pub struct Service {
     engine: Arc<EngineThreads>,
     door_store: PgStore,
+    credentials: Arc<CredentialCache<PlatformCredentials>>,
+    hub: Arc<LiveHub>,
     claim: ServiceClaim,
     sync: Router,
     public: TcpListener,
@@ -131,8 +134,7 @@ impl Service {
 
         let platform = PlatformCredentials::new(config.platform()).map_err(StartError::Platform)?;
         let credentials = Arc::new(CredentialCache::new(platform, Arc::new(WallClock)));
-        let session_replicas =
-            PlatformSessionReplicas::new(config.platform()).map_err(StartError::Platform)?;
+        let platform_replicas = PlatformSessionReplicas::new(config.platform())?;
 
         let workers = database.engine_connections().workers();
         let engine = Arc::new(EngineThreads::new(workers).map_err(StartError::EngineThreads)?);
@@ -152,9 +154,9 @@ impl Service {
 
         let claim = ServiceClaim::new(&door_store).await?;
 
-        let mut read = door_store.read().await.map_err(StartError::Read)?;
-        let epoch = read.find_epoch().await.map_err(StartError::Read)?;
-        let floor = read.find_clock_floor().await.map_err(StartError::Read)?;
+        let mut read = door_store.read().await.map_err(StartError::ReadOpen)?;
+        let epoch = read.find_epoch().await.map_err(StartError::ReadEpoch)?;
+        let floor = read.find_clock_floor().await.map_err(StartError::ReadClockFloor)?;
         drop(read);
         let clock = floor.clock().map_err(StartError::ClockFloor)?;
 
@@ -179,9 +181,17 @@ impl Service {
             .map_err(StartError::EngineRefused)?;
         let composed = Arc::new(composed.map_err(StartError::Engine)?);
 
-        let reads = door_store.with_registry(Arc::clone(door_store.registry()));
-        let actions = EngineActions::new(reads, composed, credentials, session_replicas, hub);
-        let actions = actions.map_err(StartError::Engine)?;
+        let (replica_reports, _reporting) = ReplicaReporter::new(platform_replicas).start();
+        // `with_registry` copies the door store, which is not Clone: the doors' reads share its pool.
+        let door_reads = door_store.with_registry(Arc::clone(door_store.registry()));
+        let actions = EngineActions::new(
+            door_reads,
+            composed,
+            Arc::clone(&credentials),
+            replica_reports,
+            Arc::clone(&hub),
+        );
+        let actions = actions.map_err(StartError::Doors)?;
 
         let addresses = AddressSource::Edge(HeaderName::from_static(Self::CLIENT_ADDRESS));
         let origins = Origins::new(config.origins().values());
@@ -215,12 +225,22 @@ impl Service {
         Ok(Self {
             engine,
             door_store,
+            credentials,
+            hub,
             claim,
             sync,
             public,
             internal,
             layer,
         })
+    }
+
+    pub fn credentials(&self) -> &Arc<CredentialCache<PlatformCredentials>> {
+        &self.credentials
+    }
+
+    pub fn hub(&self) -> &Arc<LiveHub> {
+        &self.hub
     }
 
     pub fn public_address(&self) -> Result<SocketAddr, std::io::Error> {
@@ -236,6 +256,8 @@ impl Service {
         let Self {
             engine,
             door_store,
+            credentials: _,
+            hub: _,
             mut claim,
             sync,
             public,

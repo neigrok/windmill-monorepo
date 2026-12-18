@@ -446,7 +446,7 @@ impl Filing {
         account: &Account,
         tree: &Tree,
     ) -> Result<Option<Write<Tree>>, PlanError> {
-        account.branches().refuse_subtree(tree, RootWrite::Folder).map_err(PlanError::Refused)?;
+        account.branches().refuse_subtree(tree, RootWrite::Folder).map_err(PlanError::from)?;
 
         match self {
             Filing::Into(folder) if account.folders().read_as(folder).is_none() => {

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::future::Future;
+use std::slice;
 use std::sync::Arc;
 
 use domain::branches::Branches;
@@ -7,11 +8,11 @@ use domain::ids::TreeId;
 use domain::records::{Parent, Tree};
 use domain::roadmap::Roadmap;
 use domain::rules::roadmap_death::RoadmapDeath;
-use sync_core::id::{AccountId, ScopeKey};
+use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::row::Row;
 use sync_server::access::Reader;
 use sync_server::errors::{RuleError, StoreFault};
-use sync_server::ports::store::{RowRepository, WriteTransaction};
+use sync_server::ports::store::{RowAddress, RowRepository, WriteTransaction};
 
 use crate::codec::{RecordCodec, RoadmapType};
 
@@ -24,6 +25,14 @@ pub trait OwnerReads<T>: Send + Sync {
         storage: &mut T,
         owner: &AccountId,
         scope: &ScopeKey,
+    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+
+    // The rows at these addresses of the owner's scopes, alive or dead; a spent one is none.
+    fn find_rows(
+        &self,
+        storage: &mut T,
+        owner: &AccountId,
+        addresses: &[RowAddress],
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
 }
 
@@ -49,6 +58,24 @@ impl<T: WriteTransaction> OwnerReads<T> for StoredOwnerReads {
         }
         Ok(rows)
     }
+
+    async fn find_rows(
+        &self,
+        storage: &mut T,
+        owner: &AccountId,
+        addresses: &[RowAddress],
+    ) -> Result<Vec<Row>, StoreFault> {
+        let found = storage.rows().find(addresses).await?;
+        let stored = found.read_by(Reader::new(Some(owner)));
+
+        let mut rows = Vec::new();
+        for row in &stored {
+            if let Some(row) = row.row()? {
+                rows.push(row);
+            }
+        }
+        Ok(rows)
+    }
 }
 
 // The scopes an intent's consequences reach, as the corpus README's discovery names them.
@@ -62,6 +89,23 @@ impl<O> Discovery<O> {
         Self { codec, reads }
     }
 
+    // The account's alive tree rows as stored, whatever the intent is about to write.
+    pub async fn find_tree_rows<T>(
+        &self,
+        storage: &mut T,
+        owner: &AccountId,
+    ) -> Result<Vec<Row>, RuleError>
+    where
+        O: OwnerReads<T>,
+    {
+        let account = self.codec.account_scope(owner);
+        let rows = self.reads.find_alive_rows(storage, owner, &account).await?;
+
+        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let trees = rows.into_iter().filter(|row| row.record().type_decl().id() == tree_type);
+        Ok(trees.collect())
+    }
+
     // The account's alive tree records as stored, whatever the intent is about to write.
     pub async fn find_trees<T>(
         &self,
@@ -72,52 +116,41 @@ impl<O> Discovery<O> {
         O: OwnerReads<T>,
     {
         let account = self.codec.account_scope(owner);
-        let rows = self.reads.find_alive_rows(storage, owner, &account).await?;
+        let rows = self.find_tree_rows(storage, owner).await?;
 
         let mut trees = Vec::new();
         for row in &rows {
             let address = self.codec.address(&account, RoadmapType::Tree, row.id());
-            match self.codec.roadmap_type(row.record().type_decl()) {
-                RoadmapType::Tree => {
-                    trees.push(self.codec.tree(&address, row.record().lattices())?)
-                }
-                RoadmapType::Folder
-                | RoadmapType::Meta
-                | RoadmapType::Node
-                | RoadmapType::Edge
-                | RoadmapType::Kind
-                | RoadmapType::Progress
-                | RoadmapType::Pointer
-                | RoadmapType::Subtask
-                | RoadmapType::StepLink
-                | RoadmapType::StepNote
-                | RoadmapType::CoachThread
-                | RoadmapType::CoachMessage
-                | RoadmapType::CoachProposal
-                | RoadmapType::CoachWriteFate => {}
-            }
+            trees.push(self.codec.tree(&address, row.record().lattices())?);
         }
         Ok(trees)
     }
 
-    // Every alive scope of the subtrees a step owns, and of those under them.
-    pub fn branch(&self, branches: &Branches, place: &Parent) -> BTreeSet<ScopeKey> {
-        let owned = branches.owned_by(place);
-        let under = owned.iter().flat_map(|&tree| branches.under(tree));
-        let alive = owned
-            .iter()
-            .copied()
-            .chain(under)
-            .filter(|&tree| branches.tree(tree).is_some_and(domain::records::Life::present));
-        alive.map(|tree| self.codec.tree_scope(tree)).collect()
+    // A step of one of the owner's trees as stored, alive or dead, read before any lock reaches its tree.
+    pub async fn find_step<T>(
+        &self,
+        storage: &mut T,
+        owner: &AccountId,
+        place: &Parent,
+    ) -> Result<Vec<Row>, RuleError>
+    where
+        O: OwnerReads<T>,
+    {
+        let scope = self.codec.tree_scope(place.tree());
+        let step = RecordId::named(place.step().as_str());
+        let address = self.codec.address(&scope, RoadmapType::Node, &step);
+        Ok(self.reads.find_rows(storage, owner, slice::from_ref(&address)).await?)
     }
 
-    // Every alive scope of the subtrees under a roadmap.
+    // The scopes of the alive subtrees a step owns, and of those under them.
+    pub fn branch(&self, branches: &Branches, place: &Parent) -> BTreeSet<ScopeKey> {
+        let hanging = branches.hanging_from(place).into_iter();
+        hanging.map(|tree| self.codec.tree_scope(tree)).collect()
+    }
+
+    // The scopes of the alive subtrees under a roadmap.
     pub fn under(&self, branches: &Branches, tree: TreeId) -> BTreeSet<ScopeKey> {
-        let under = branches
-            .under(tree)
-            .into_iter()
-            .filter(|&tree| branches.tree(tree).is_some_and(domain::records::Life::present));
+        let under = branches.under(tree).into_iter();
         under.map(|tree| self.codec.tree_scope(tree)).collect()
     }
 

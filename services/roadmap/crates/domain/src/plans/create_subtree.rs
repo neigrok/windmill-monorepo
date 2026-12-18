@@ -1,5 +1,5 @@
 use crate::account::{Account, Standing};
-use crate::errors::{PlanError, Refusal};
+use crate::errors::{PlanError, PlanRefusal};
 use crate::ids::{IdSeed, StepId, TreeId};
 use crate::intent::{
     AccountWrites, MetaRegister, OverlayWrites, RoadmapWrites, StepRegister, TreeRegister, Write,
@@ -110,7 +110,7 @@ pub fn plan(
 
     let step = new_subtree.step();
     let Some(owning) = roadmap.step(step).filter(|held| held.present()) else {
-        return Err(PlanError::Refused(Refusal::StepGone {
+        return Err(PlanError::Refused(PlanRefusal::StepGone {
             tree: holder,
             step: step.clone(),
         }));
@@ -127,7 +127,7 @@ pub fn plan(
         return Ok(Planned::new(Writes::default(), held));
     }
 
-    let depth = subtree_depth(roadmap, step).map_err(PlanError::Refused)?;
+    let depth = subtree_depth(roadmap, step).map_err(PlanError::from)?;
     let subtree = seed.tree();
     if account.tree(subtree).is_some() {
         return Err(PlanError::TreeIdTaken { tree: subtree });
@@ -176,6 +176,7 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests {
+    use crate::errors::Refusal;
     use crate::ids::{AccountId, Entropy, FracKey, KindId, RequestId};
     use crate::intent::KindRegister;
     use crate::plans::planned::SentKind;
@@ -435,24 +436,26 @@ mod tests {
         assert_eq!(
             refused,
             [
-                Err(PlanError::Refused(Refusal::StepGone {
+                Err(PlanError::Refused(PlanRefusal::StepGone {
                     tree: root,
                     step: step("Lost task")
                 })),
-                Err(PlanError::Refused(Refusal::StepGone {
+                Err(PlanError::Refused(PlanRefusal::StepGone {
                     tree: root,
                     step: step("Absent task")
                 })),
-                Err(PlanError::Refused(Refusal::StepOpensATree {
-                    tree: root,
-                    step: step("Opener task"),
-                    opens: tree("t_0000000000000003")
-                })),
-                Err(PlanError::Refused(Refusal::DepthLimit {
+                Err(PlanError::Refused(PlanRefusal::Rule(
+                    Refusal::StepOpensATree {
+                        tree: root,
+                        step: step("Opener task"),
+                        opens: tree("t_0000000000000003")
+                    }
+                ))),
+                Err(PlanError::Refused(PlanRefusal::Rule(Refusal::DepthLimit {
                     holder: root,
                     depth: 9,
                     limit: 8
-                })),
+                }))),
                 Err(PlanError::TreeIdTaken { tree: held }),
             ]
         );

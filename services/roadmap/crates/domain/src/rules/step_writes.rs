@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::account::{Account, OpeningKind};
-use crate::errors::{Refusal, UnconfirmedBranch};
+use crate::errors::{PlanRefusal, UnconfirmedBranch};
 use crate::ids::{AccountId, StepId, TreeId};
 use crate::records::{Life, Pointer, Step};
 
@@ -15,12 +15,12 @@ impl<'a> StepWrites<'a> {
         StepWrites { account, tree }
     }
 
-    pub fn present_step(&self, step: &StepId) -> Result<&'a Step, Refusal> {
+    pub fn present_step(&self, step: &StepId) -> Result<&'a Step, PlanRefusal> {
         self.account
             .roadmap(self.tree)
             .and_then(|roadmap| roadmap.step(step))
             .filter(|record| record.present())
-            .ok_or_else(|| Refusal::StepGone {
+            .ok_or_else(|| PlanRefusal::StepGone {
                 tree: self.tree,
                 step: step.clone(),
             })
@@ -30,7 +30,7 @@ impl<'a> StepWrites<'a> {
         &self,
         steps: &[StepId],
         named: &BTreeSet<TreeId>,
-    ) -> Result<(), Refusal> {
+    ) -> Result<(), PlanRefusal> {
         let unconfirmed: BTreeMap<&StepId, TreeId> = steps
             .iter()
             .filter(|&step| self.present_step(step).is_ok())
@@ -41,7 +41,7 @@ impl<'a> StepWrites<'a> {
             return Ok(());
         }
 
-        Err(Refusal::BranchUnconfirmed {
+        Err(PlanRefusal::BranchUnconfirmed {
             tree: self.tree,
             unconfirmed: unconfirmed
                 .into_iter()
@@ -50,7 +50,7 @@ impl<'a> StepWrites<'a> {
         })
     }
 
-    pub fn refuse_pointer(&self, step: &StepId, opens: Option<TreeId>) -> Result<(), Refusal> {
+    pub fn refuse_pointer(&self, step: &StepId, opens: Option<TreeId>) -> Result<(), PlanRefusal> {
         let Some(subtree) = self.account.owned_subtree(self.tree, step) else {
             return Ok(());
         };
@@ -68,7 +68,7 @@ impl<'a> StepWrites<'a> {
             return Ok(());
         }
 
-        Err(Refusal::OwnsASubtree {
+        Err(PlanRefusal::OwnsASubtree {
             tree: self.tree,
             step: step.clone(),
             subtree,
@@ -76,13 +76,13 @@ impl<'a> StepWrites<'a> {
         })
     }
 
-    pub fn refuse_mark(&self, writer: &AccountId, step: &StepId) -> Result<(), Refusal> {
+    pub fn refuse_mark(&self, writer: &AccountId, step: &StepId) -> Result<(), PlanRefusal> {
         let Some(opening) = self.account.followed_opening(self.tree, step) else {
             return Ok(());
         };
 
         if writer == self.account.owner() {
-            return Err(Refusal::OpensATree {
+            return Err(PlanRefusal::OpensATree {
                 tree: self.tree,
                 step: step.clone(),
                 opens: opening.tree(),
@@ -90,7 +90,7 @@ impl<'a> StepWrites<'a> {
         }
 
         match opening.kind() {
-            OpeningKind::Subtree => Err(Refusal::ShowsOwnersProgress {
+            OpeningKind::Subtree => Err(PlanRefusal::ShowsOwnersProgress {
                 tree: self.tree,
                 step: step.clone(),
                 subtree: opening.tree(),

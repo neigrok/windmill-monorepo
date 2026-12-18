@@ -141,8 +141,10 @@ async fn the_rails_corpus_answers_and_leaves_its_state_on_the_memory_store_but_f
 #[tokio::test]
 async fn the_rails_corpus_answers_and_leaves_its_state_on_postgres_but_for_dead_wearers() {
     use std::env;
+    use std::panic::{AssertUnwindSafe, resume_unwind};
     use std::process;
 
+    use futures_util::FutureExt;
     use sqlx::postgres::PgConnectOptions;
     use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
     use sync_conformance::postgres::InPostgres;
@@ -153,13 +155,22 @@ async fn the_rails_corpus_answers_and_leaves_its_state_on_postgres_but_for_dead_
     let mut admin = PgConnection::connect_with(&maintenance).await.unwrap();
     admin.execute(AssertSqlSafe(format!("create database {name}"))).await.unwrap();
 
-    let registry = Arc::clone(RoadmapBinding::new().unwrap().registry());
-    let stores = InPostgres::new(&maintenance.clone().database(&name), registry).await.unwrap();
-    let failed = claim(&stores).await;
-    stores.close().await;
+    let claimed = AssertUnwindSafe(async {
+        let registry = Arc::clone(RoadmapBinding::new().unwrap().registry());
+        let stores = InPostgres::new(&maintenance.clone().database(&name), registry).await.unwrap();
+        let failed = claim(&stores).await;
+        stores.close().await;
+        failed
+    })
+    .catch_unwind()
+    .await;
 
     let drop = format!("drop database if exists {name} with (force)");
     admin.execute(AssertSqlSafe(drop)).await.unwrap();
+    let failed = match claimed {
+        Ok(failed) => failed,
+        Err(panic) => resume_unwind(panic),
+    };
     assert_eq!(
         failed,
         [

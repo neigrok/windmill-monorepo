@@ -73,7 +73,7 @@ pub fn plan(
     caller.require(Grant::Delete)?;
     let record = caller.owned_tree(&account, tree)?;
 
-    account.branches().refuse_subtree(record, RootWrite::Deletion).map_err(PlanError::Refused)?;
+    account.branches().refuse_subtree(record, RootWrite::Deletion).map_err(PlanError::from)?;
 
     let mut account_writes = AccountWrites::default();
     account_writes.add_tree(Write::new(
@@ -90,7 +90,7 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests {
-    use crate::errors::Refusal;
+    use crate::errors::{PlanRefusal, Refusal};
     use crate::ids::{AccountId, FracKey};
     use crate::records::{Branch, Life, Meta, Parent, Pointer, Step, Tree, Visibility};
     use crate::time::RecordStamp;
@@ -253,12 +253,12 @@ mod tests {
                 Err(PlanError::NotGranted {
                     grant: Grant::Delete
                 }),
-                Err(PlanError::Refused(Refusal::NotARoot {
+                Err(PlanError::Refused(PlanRefusal::Rule(Refusal::NotARoot {
                     tree: subtree,
                     place: Parent::new(root, step("Big task")),
                     root,
                     write: RootWrite::Deletion,
-                })),
+                }))),
                 Err(PlanError::Forbidden {
                     tree: root,
                     owner: AccountId::new("John Doe"),

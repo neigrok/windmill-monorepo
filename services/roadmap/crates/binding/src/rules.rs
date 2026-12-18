@@ -1,12 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::slice;
 use std::sync::Arc;
 
 use domain::branches::Branches;
 use domain::ids::{AccountId as DomainAccount, MessageId, StepId, TreeId};
-use domain::intent::{AccountWrites, Origin as DomainOrigin, OverlayRecord, RoadmapWrites, Writes};
-use domain::records::Parent;
-use domain::rules::consequences::{Consequences, Seat, Written};
-use sync_core::id::{ScopeKey, ScopePlace};
+use domain::intent::{
+    AccountWrites, MessageRegister, Origin as DomainOrigin, OverlayWrites, RoadmapWrites, Writes,
+};
+use domain::records::{Parent, Tree};
+use domain::rules::consequences::{Consequences, Joined, Seat, Written};
+use sync_core::id::{RecordId, RecordKey, ScopePlace};
 use sync_core::record::LifeState;
 use sync_core::versions::Slot;
 use sync_server::errors::RuleError;
@@ -53,20 +56,6 @@ impl<O> RoadmapRules<O> {
         Ok(dying)
     }
 
-    // Whether a tree intent writes or restores its meta's visibility.
-    pub fn writes_visibility(&self, intent: &IntentView<'_>) -> bool {
-        let visibility = self.codec.field(RoadmapType::Meta, "visibility");
-        let by_delta = intent.deltas().iter().any(|delta| {
-            let is_meta = self.codec.roadmap_type(delta.type_decl()) == RoadmapType::Meta;
-            is_meta && delta.register_stamp(visibility).is_some()
-        });
-        let meta = self.codec.type_decl(RoadmapType::Meta).id();
-        let by_restore = intent.restorable_slots().iter().any(|(key, slot)| {
-            key.type_id() == meta && *slot == Slot::Field(Box::from("visibility"))
-        });
-        by_delta || by_restore
-    }
-
     // The steps whose lives a tree intent writes or restores.
     pub fn living_steps(&self, intent: &IntentView<'_>) -> Result<Vec<StepId>, CodecError> {
         let node = self.codec.type_decl(RoadmapType::Node).id();
@@ -91,13 +80,17 @@ impl<O> RoadmapRules<O> {
         Ok(steps)
     }
 
-    // What the intent's own deltas wrote, as the domain reads writes.
-    pub fn written(&self, intent: &IntentView<'_>, seat: &Seat) -> Result<Written, CodecError> {
+    // What the intent's own deltas wrote, as the domain reads writes, and the records it joined that a rule reads, in
+    // the order it joined them.
+    pub fn written(
+        &self,
+        intent: &IntentView<'_>,
+        joined: &[Change],
+        seat: &Seat,
+    ) -> Result<Written, CodecError> {
         let mut account = AccountWrites::default();
         let mut roadmap = RoadmapWrites::default();
-        let mut overlay_records = Vec::new();
-        let mut messages: BTreeMap<MessageId, Vec<domain::intent::MessageRegister>> =
-            BTreeMap::new();
+        let mut messages: BTreeMap<MessageId, Vec<MessageRegister>> = BTreeMap::new();
         for delta in intent.deltas() {
             let roadmap_type = self.codec.roadmap_type(delta.type_decl());
             let address = self.codec.address(intent.scope(), roadmap_type, delta.id());
@@ -111,28 +104,82 @@ impl<O> RoadmapRules<O> {
                     let registers = self.codec.message_registers(delta);
                     messages.entry(message).or_default().extend(registers);
                 }
-                RoadmapType::Progress
+                RoadmapType::Folder
+                | RoadmapType::Edge
+                | RoadmapType::Progress
                 | RoadmapType::Pointer
                 | RoadmapType::Subtask
                 | RoadmapType::StepLink
-                | RoadmapType::StepNote => {
-                    let record: Option<OverlayRecord> = roadmap_type.overlay_record();
-                    overlay_records.extend(record);
-                }
-                RoadmapType::Folder
-                | RoadmapType::Edge
+                | RoadmapType::StepNote
                 | RoadmapType::CoachThread
                 | RoadmapType::CoachProposal
                 | RoadmapType::CoachWriteFate => {}
             }
         }
 
+        let mut order = Vec::new();
+        for change in joined {
+            let after = change.after();
+            let roadmap_type = self.codec.roadmap_type(after.record().type_decl());
+            let address = self.codec.address(change.scope(), roadmap_type, after.id());
+            let ruled = match roadmap_type {
+                RoadmapType::Tree => Some(Joined::Tree(self.codec.tree_id(&address)?)),
+                RoadmapType::Meta => Some(Joined::Meta(self.codec.held_tree(change.scope()))),
+                RoadmapType::CoachMessage => Some(Joined::Message(
+                    self.codec.minted(&address, MessageId::new)?,
+                )),
+                RoadmapType::Progress
+                | RoadmapType::Pointer
+                | RoadmapType::Subtask
+                | RoadmapType::StepLink
+                | RoadmapType::StepNote => roadmap_type.overlay_record().map(Joined::Overlay),
+                RoadmapType::Folder
+                | RoadmapType::Node
+                | RoadmapType::Edge
+                | RoadmapType::Kind
+                | RoadmapType::CoachThread
+                | RoadmapType::CoachProposal
+                | RoadmapType::CoachWriteFate => None,
+            };
+            order.extend(ruled);
+        }
+
         let writes = match seat {
             Seat::Account => Writes::default().with_account(account),
-            Seat::Roadmap(tree) => Writes::new(*tree, roadmap, Default::default()),
+            Seat::Roadmap(tree) => Writes::new(*tree, roadmap, OverlayWrites::default()),
             Seat::Overlay { .. } => Writes::default(),
         };
-        Ok(Written::new(writes, overlay_records, messages))
+        Ok(Written::new(writes, order, messages))
+    }
+
+    // Each scope's meta, and the step each of these trees hangs from where its holder is among them.
+    pub async fn find_reached<T, L: Locked<T>>(
+        &self,
+        branches: &Branches,
+        reached: &BTreeSet<TreeId>,
+        rows: HeldRows,
+        locked: &mut L,
+    ) -> Result<HeldRows, RuleError> {
+        let meta = RecordId::named("meta");
+        let meta_type = self.codec.type_decl(RoadmapType::Meta).id();
+        let node_type = self.codec.type_decl(RoadmapType::Node).id();
+
+        let mut rows = rows;
+        for &tree in reached {
+            let scope = locked.declared(&self.codec.tree_scope(tree))?;
+            let metas = locked.find_stored(&scope, meta_type, slice::from_ref(&meta)).await?;
+            rows = rows.with_found(scope.key(), metas);
+
+            let place = branches.tree(tree).and_then(Tree::parent);
+            let Some(place) = place.filter(|place| reached.contains(&place.tree())) else {
+                continue;
+            };
+            let holder = locked.declared(&self.codec.tree_scope(place.tree()))?;
+            let step = RecordId::named(place.step().as_str());
+            let steps = locked.find_stored(&holder, node_type, slice::from_ref(&step)).await?;
+            rows = rows.with_found(holder.key(), steps);
+        }
+        Ok(rows)
     }
 }
 
@@ -145,11 +192,9 @@ impl<T: Send, O: OwnerReads<T>> Rules<T> for RoadmapRules<O> {
         let owner = intent.caller();
         let account = self.codec.account_scope(owner);
         match intent.scope().place() {
-            ScopePlace::Tree(_) => {
-                let Some(tree) = self.codec.place_tree(intent.scope()) else {
-                    return Ok(Declared::default());
-                };
-                let visible = self.writes_visibility(intent);
+            ScopePlace::Tree(tree) => {
+                let tree = self.codec.domain_tree(&tree);
+                let visible = self.codec.writes_visibility(intent);
                 let living = self.living_steps(intent)?;
                 if !visible && living.is_empty() {
                     return Ok(Declared::default());
@@ -199,31 +244,73 @@ impl<T: Send, O: OwnerReads<T>> Rules<T> for RoadmapRules<O> {
             Origin::Server { .. } => DomainOrigin::Server,
         };
 
+        let joined_type =
+            |change: &Change| self.codec.roadmap_type(change.after().record().type_decl());
+        let died = |change: &&Change| {
+            let before = change.before().is_some_and(|row| row.record().is_alive());
+            before && !change.after().record().is_alive()
+        };
+
         let mut rows = HeldRows::new();
+        let changed_trees = joined.iter().map(Change::scope).filter(|scope| match scope.place() {
+            ScopePlace::Tree(_) => true,
+            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
+        });
+        let meta = RecordId::named("meta");
+        let meta_type = self.codec.type_decl(RoadmapType::Meta).id();
+        for scope in changed_trees.collect::<BTreeSet<_>>() {
+            let scope = locked.declared(scope)?;
+            let metas = locked.find_stored(&scope, meta_type, slice::from_ref(&meta)).await?;
+            rows = rows.with_found(scope.key(), metas);
+        }
+
         let seat = match intent.scope().place() {
             ScopePlace::Product { .. } => {
                 let own = locked.own_scope();
-                rows = rows.with_stored(&account, locked.find_alive_rows(&own).await?);
-
-                let dying = self.dying_trees(intent)?;
-                let commanded = joined.iter().filter(|change| {
-                    let is_tree = self.codec.roadmap_type(change.after().record().type_decl())
-                        == RoadmapType::Tree;
-                    is_tree && !change.after().record().is_alive()
-                });
-                let mut dying_all = dying;
-                for change in commanded {
-                    let address =
-                        self.codec.address(change.scope(), RoadmapType::Tree, change.after().id());
-                    dying_all.push(self.codec.tree_id(&address)?);
+                let trees_change =
+                    joined.iter().any(|change| joined_type(change) == RoadmapType::Tree);
+                let threads_end = joined
+                    .iter()
+                    .filter(died)
+                    .any(|change| joined_type(change) == RoadmapType::CoachThread);
+                if trees_change || threads_end {
+                    rows = rows.with_stored(&account, locked.find_alive_rows(&own).await?);
                 }
-                if !dying_all.is_empty() {
+
+                let message = self.codec.type_decl(RoadmapType::CoachMessage).id();
+                let ended_messages: Vec<_> = joined
+                    .iter()
+                    .filter(died)
+                    .filter(|change| joined_type(change) == RoadmapType::CoachMessage)
+                    .map(|change| {
+                        let key = RecordKey::new(message, change.after().id().clone());
+                        (locked.own_scope(), key)
+                    })
+                    .collect();
+                if !ended_messages.is_empty() {
+                    let write_fate = self.codec.type_decl(RoadmapType::CoachWriteFate).id();
+                    let fates = locked.find_children(&ended_messages, write_fate).await?;
+                    rows = rows.with_stored(&account, fates.into_values().collect());
+                }
+
+                let mut dying = self.dying_trees(intent)?;
+                for change in
+                    joined.iter().filter(|change| joined_type(change) == RoadmapType::Tree)
+                {
+                    if !change.after().record().is_alive() {
+                        let address = self.codec.address(
+                            change.scope(),
+                            RoadmapType::Tree,
+                            change.after().id(),
+                        );
+                        dying.push(self.codec.tree_id(&address)?);
+                    }
+                }
+                if !dying.is_empty() {
                     let trees = self.discovery.find_trees(locked.storage(), owner).await?;
-                    let openers = self
-                        .discovery
-                        .find_openers(locked.storage(), owner, &trees, &dying_all, None)
-                        .await?;
-                    for opener in &openers {
+                    let openers =
+                        self.discovery.find_openers(locked.storage(), owner, &trees, &dying, None);
+                    for opener in openers.await? {
                         let overlay = self.codec.overlay_scope(owner, opener.tree());
                         let tree = self.codec.tree_scope(opener.tree());
                         for scope in [overlay, tree] {
@@ -235,44 +322,18 @@ impl<T: Send, O: OwnerReads<T>> Rules<T> for RoadmapRules<O> {
                 }
                 Seat::Account
             }
-            ScopePlace::Tree(_) => {
-                let Some(tree) = self.codec.place_tree(intent.scope()) else {
-                    return Ok(Effects::new());
-                };
+            ScopePlace::Tree(tree) => {
+                let tree = self.codec.domain_tree(&tree);
                 let own = locked.own_scope();
-                rows = rows.with_stored(intent.scope(), locked.find_alive_rows(&own).await?);
-
-                let visible = self.writes_visibility(intent);
-                let living = self.living_steps(intent)?;
-                if visible || !living.is_empty() {
-                    let declared = locked.declared(&account)?;
-                    rows = rows.with_stored(&account, locked.find_alive_rows(&declared).await?);
-
-                    let trees = self.discovery.find_trees(locked.storage(), owner).await?;
-                    let branches = Branches::new(trees.iter().collect());
-                    let mut reached = BTreeSet::new();
-                    if visible {
-                        reached.extend(self.discovery.under(&branches, tree));
-                    }
-                    for step in &living {
-                        reached.extend(
-                            self.discovery.branch(&branches, &Parent::new(tree, step.clone())),
-                        );
-                    }
-                    for scope in reached {
-                        let declared = locked.declared(&scope)?;
-                        rows = rows.with_stored(&scope, locked.find_alive_rows(&declared).await?);
-                    }
-                }
+                let metas = locked.find_stored(&own, meta_type, slice::from_ref(&meta)).await?;
+                rows = rows.with_found(own.key(), metas);
                 Seat::Roadmap(tree)
             }
             ScopePlace::Overlay { tree, .. } => {
-                let Some(domain_tree) = self.codec.place_tree(intent.scope()) else {
-                    return Ok(Effects::new());
-                };
+                let domain_tree = self.codec.domain_tree(&tree);
                 let readable = locked.readable(&tree)?;
                 let Some(head) = locked.head(&readable) else {
-                    return Ok(Effects::new());
+                    unreachable!("a readable tree has a head");
                 };
                 Seat::Overlay {
                     tree: domain_tree,
@@ -281,50 +342,48 @@ impl<T: Send, O: OwnerReads<T>> Rules<T> for RoadmapRules<O> {
             }
         };
 
-        let mut loaded: BTreeSet<ScopeKey> =
-            BTreeSet::from([intent.scope().clone(), account.clone()]);
-        let changed_trees = joined.iter().map(Change::scope).filter(|scope| match scope.place() {
-            ScopePlace::Tree(_) => true,
-            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
-        });
-        let mut reached: BTreeSet<ScopeKey> = changed_trees.cloned().collect();
-        let node = self.codec.type_decl(RoadmapType::Node).id();
-        let flipped: Vec<&Change> = joined
-            .iter()
-            .filter(|change| change.after().record().type_decl().id() == node)
-            .filter(|change| {
-                let before = change.before().is_some_and(|row| row.record().is_alive());
-                before != change.after().record().is_alive()
-            })
-            .collect();
-        if !flipped.is_empty() {
-            let trees = self.discovery.find_trees(locked.storage(), owner).await?;
-            let branches = Branches::new(trees.iter().collect());
-            for change in flipped {
-                let Some(tree) = self.codec.place_tree(change.scope()) else {
-                    continue;
-                };
+        let mut places = Vec::new();
+        let mut republished = None;
+        if let Seat::Roadmap(tree) = seat {
+            let living = self.living_steps(intent)?;
+            places.extend(living.into_iter().map(|step| Parent::new(tree, step)));
+            republished = self.codec.writes_visibility(intent).then_some(tree);
+        }
+        for change in joined.iter().filter(|change| joined_type(change) == RoadmapType::Node) {
+            let before = change.before().is_some_and(|row| row.record().is_alive());
+            if before != change.after().record().is_alive() {
                 let address =
                     self.codec.address(change.scope(), RoadmapType::Node, change.after().id());
-                let place = Parent::new(tree, self.codec.step_id(&address)?);
-                reached.extend(self.discovery.branch(&branches, &place));
+                places.push(Parent::new(
+                    self.codec.held_tree(change.scope()),
+                    self.codec.step_id(&address)?,
+                ));
             }
         }
-        for scope in reached {
-            if loaded.insert(scope.clone()) {
-                let declared = locked.declared(&scope)?;
-                rows = rows.with_stored(&scope, locked.find_alive_rows(&declared).await?);
-            }
+        if republished.is_some() || !places.is_empty() {
+            let tree_rows = self.discovery.find_tree_rows(locked.storage(), owner).await?;
+            let trees = self.discovery.find_trees(locked.storage(), owner).await?;
+            let branches = Branches::new(trees.iter().collect());
+            rows = rows.with_stored(&account, tree_rows);
+
+            let under = republished
+                .into_iter()
+                .flat_map(|tree| [tree].into_iter().chain(branches.under(tree)));
+            let hanging = places
+                .iter()
+                .flat_map(|place| [place.tree()].into_iter().chain(branches.hanging_from(place)));
+            let reached: BTreeSet<TreeId> = under.chain(hanging).collect();
+            rows = self.find_reached(&branches, &reached, rows, locked).await?;
         }
 
         let rows = rows.with_changes(joined);
         let stored = rows.stored(&self.codec)?;
         let after = rows.joined(&self.codec)?;
-        let written = self.written(intent, &seat)?;
+        let written = self.written(intent, joined, &seat)?;
 
         let settled = Consequences::new(origin, &writer, &seat, &stored, after, &written).settle();
         let changes =
             settled.map_err(|refusal| RuleError::Refused(self.refusals.refusal(&refusal)))?;
-        Ok(self.codec.encode(&changes, &account, rows.borns()))
+        Ok(self.codec.encode(&changes, &account, rows.stamps()))
     }
 }

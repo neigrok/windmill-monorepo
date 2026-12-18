@@ -1,76 +1,25 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::slice;
 use std::sync::Arc;
 
 use domain::branches::Branches;
+use domain::commands::create_subtree::{Planting, ProposedId};
 use domain::ids::{StepId, TreeId};
-use domain::plans::planned::BornLegend;
-use domain::records::{Meta, Parent};
+use domain::records::Life;
 use domain::roadmap::Roadmap;
-use domain::rules::writes::subtree_depth;
 use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::json::Json;
-use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandDelta, CommandOutcome, Declared, Effects, IdState, Locked, ServerDelta,
-    WriteEntry, WriteStamp,
+    CommandCall, CommandOutcome, Declared, IdState, Locked, Replay, WriteEntry,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
 
-use crate::codec::{RecordCodec, RoadmapType, visibility_name};
+use crate::codec::{RecordCodec, RoadmapType};
 use crate::discovery::{Discovery, OwnerReads};
 use crate::errors::WireRefusals;
-
-// Where a subtree is planted: the holder `tree` under `root`, its `step`, and the `subtree` the caller proposes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Planting {
-    tree: TreeId,
-    root: TreeId,
-    step: StepId,
-    subtree: TreeId,
-}
-
-impl Planting {
-    pub fn new(args: &Json) -> Result<Self, Refusal> {
-        let tree =
-            |name: &str| args.get(name).and_then(Json::as_str).and_then(|id| TreeId::new(id).ok());
-        let step = args.get("step").and_then(Json::as_str).and_then(|id| StepId::new(id).ok());
-        let (Some(tree), Some(root), Some(step), Some(subtree)) =
-            (tree("tree"), tree("root"), step, tree("subtree"))
-        else {
-            return Err(Refusal::new(RefusalCode::Invalid));
-        };
-
-        Ok(Self {
-            tree,
-            root,
-            step,
-            subtree,
-        })
-    }
-
-    pub fn tree(&self) -> TreeId {
-        self.tree
-    }
-
-    pub fn root(&self) -> TreeId {
-        self.root
-    }
-
-    pub fn step(&self) -> &StepId {
-        &self.step
-    }
-
-    pub fn subtree(&self) -> TreeId {
-        self.subtree
-    }
-
-    pub fn place(&self) -> Parent {
-        Parent::new(self.tree, self.step.clone())
-    }
-}
+use crate::held::HeldRows;
 
 // `roadmap.createSubtree`: plants a subtree under a step, or answers the subtree the step already owns.
 pub struct CreateSubtree<O> {
@@ -92,29 +41,92 @@ impl<O> CreateSubtree<O> {
         }
     }
 
-    // The holder, the proposed subtree, the owner's overlay of the holder, and the branch the step owns.
-    pub async fn reached<T, L: Locked<T>>(
+    // `{tree, root, step, subtree}`, as `roadmap.createSubtree` takes them and `roadmap.redoCreateSubtree`'s input.
+    pub fn planting(&self, args: &Json) -> Result<Planting, Refusal> {
+        let tree = |name: &str| args.get(name)?.as_str().and_then(|id| TreeId::new(id).ok());
+        let step = args.get("step").and_then(Json::as_str).and_then(|id| StepId::new(id).ok());
+        let (Some(tree), Some(root), Some(step), Some(subtree)) =
+            (tree("tree"), tree("root"), step, tree("subtree"))
+        else {
+            return Err(Refusal::new(RefusalCode::Invalid));
+        };
+
+        Ok(Planting::new(tree, root, step, subtree))
+    }
+
+    // The proposed subtree, the branch the step owns, and the holder while it stands.
+    pub async fn reached<T>(
         &self,
         planting: &Planting,
         owner: &AccountId,
-        with_overlay: bool,
-        locked: &mut L,
+        storage: &mut T,
+    ) -> Result<BTreeSet<ScopeKey>, RuleError>
+    where
+        O: OwnerReads<T>,
+    {
+        let trees = self.discovery.find_trees(storage, owner).await?;
+        let branches = Branches::new(trees.iter().collect());
+
+        let mut scopes = BTreeSet::from([self.codec.tree_scope(planting.subtree())]);
+        let holder = branches.tree(planting.tree()).filter(|tree| Life::present(*tree));
+        scopes.extend(holder.map(|holder| self.codec.tree_scope(holder.id())));
+        scopes.extend(self.discovery.branch(&branches, &planting.place()));
+        Ok(scopes)
+    }
+
+    // The scopes the call reaches, replayed or run: `reached` with the holder and its owner's overlay.
+    pub async fn find_scopes<T>(
+        &self,
+        planting: &Planting,
+        owner: &AccountId,
+        storage: &mut T,
     ) -> Result<Declared, RuleError>
     where
         O: OwnerReads<T>,
     {
-        let trees = self.discovery.find_trees(locked.storage(), owner).await?;
-        let branches = Branches::new(trees.iter().collect());
-
-        let mut scopes = BTreeSet::from([
-            self.codec.tree_scope(planting.tree()),
-            self.codec.tree_scope(planting.subtree()),
-        ]);
-        if with_overlay {
-            scopes.insert(self.codec.overlay_scope(owner, planting.tree()));
-        }
-        scopes.extend(self.discovery.branch(&branches, &planting.place()));
+        let mut scopes = self.reached(planting, owner, storage).await?;
+        scopes.insert(self.codec.tree_scope(planting.tree()));
+        scopes.insert(self.codec.overlay_scope(owner, planting.tree()));
         Ok(Declared::new(scopes))
+    }
+
+    // Step 1, the replay rule, before any guard: the subtree the step already owns answers, the step revived where it
+    // is dead.
+    pub async fn find_replay<T, L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<Option<Replay>, RuleError>
+    where
+        O: OwnerReads<T>,
+    {
+        let planting = self.planting(call.args())?;
+        let owner = call.intent().caller();
+
+        let trees = self.discovery.find_trees(locked.storage(), owner).await?;
+        let place = planting.place();
+        let steps = self.discovery.find_step(locked.storage(), owner, &place).await?;
+        let rows = HeldRows::new().with_stored(&self.codec.tree_scope(planting.tree()), steps);
+        let held = rows.stored(&self.codec)?;
+        let step = held.roadmap(planting.tree()).and_then(|holder| holder.step(planting.step()));
+        let Some(replayed) = planting.replay(&trees, step) else {
+            return Ok(None);
+        };
+
+        let own = locked.own_scope();
+        let owned = RecordId::named(&replayed.owned().text());
+        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let stored = locked.find_stored(&own, tree_type, slice::from_ref(&owned)).await?;
+        let Some(owned) = stored.iter().find_map(Stored::alive_row) else {
+            unreachable!("discovery read the owned tree alive under the owner's gate");
+        };
+
+        let called = RecordId::named(&planting.subtree().text());
+        let write = WriteEntry::resolved(owned, &called);
+        let effects = self.codec.command_effects(replayed.changes(), own.key(), rows.stamps());
+        let outcome = CommandOutcome::new(effects, vec![write], None);
+        let declared = self.find_scopes(&planting, owner, locked.storage()).await?;
+        Ok(Some(Replay::new(declared, outcome)))
     }
 
     pub async fn declare<T, L: Locked<T>>(
@@ -125,8 +137,10 @@ impl<O> CreateSubtree<O> {
     where
         O: OwnerReads<T>,
     {
-        let planting = Planting::new(call.args())?;
-        self.reached(&planting, call.intent().caller(), true, locked).await
+        let planting = self.planting(call.args())?;
+        let owner = call.intent().caller();
+
+        self.find_scopes(&planting, owner, locked.storage()).await
     }
 
     pub async fn run<T, L: Locked<T>>(
@@ -134,179 +148,55 @@ impl<O> CreateSubtree<O> {
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        let planting = Planting::new(call.args())?;
+        let planting = self.planting(call.args())?;
         let owner = call.intent().caller();
 
-        if let Some(owned) = self.answer_owned(&planting, locked).await? {
-            return Ok(owned);
-        }
+        let step = RecordId::named(planting.step().as_str());
+        let overlay = locked.declared(&self.codec.overlay_scope(owner, planting.tree()))?;
+        let pointer_type = self.codec.type_decl(RoadmapType::Pointer).id();
+        let pointers = locked.find_stored(&overlay, pointer_type, slice::from_ref(&step)).await?;
+        let rows = HeldRows::new().with_found(overlay.key(), pointers);
 
-        let overlay = self.codec.overlay_scope(owner, planting.tree());
-        self.plant(&planting, owner, Some(&overlay), locked).await
-    }
+        let (rows, proposed) = self.find_holder(&planting, rows, locked).await?;
+        let held = rows.stored(&self.codec)?;
+        let holder = held.roadmap(planting.tree());
+        let empty = Roadmap::empty(planting.tree());
 
-    // Step 1, the replay rule: the subtree the step owns answers, the step revived when dead. It is read once the
-    // holder is locked, which a replay found before the locks could not read.
-    pub async fn answer_owned<T, L: Locked<T>>(
-        &self,
-        planting: &Planting,
-        locked: &mut L,
-    ) -> Result<Option<CommandOutcome>, RuleError> {
-        let own = locked.own_scope();
-        let account = locked.find_alive_rows(&own).await?;
-        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
-        let mut owned = BTreeMap::new();
-        for row in &account {
-            if row.record().type_decl().id() != tree_type {
-                continue;
-            }
-            let address = self.codec.address(own.key(), RoadmapType::Tree, row.id());
-            let tree = self.codec.tree(&address, row.record().lattices())?;
-            if tree.parent() == Some(&planting.place()) {
-                owned.insert(tree.id(), row);
-            }
-        }
-        let Some((_, owned)) = owned.first_key_value() else {
-            return Ok(None);
-        };
+        let changes = planting
+            .create(holder.unwrap_or(&empty), proposed)
+            .map_err(|refusal| self.refusals.command_refusal(&refusal))?;
 
-        let holder = locked.declared(&self.codec.tree_scope(planting.tree()))?;
-        let step_id = RecordId::named(planting.step().as_str());
-        let node_type = self.codec.type_decl(RoadmapType::Node).id();
-        let stored = locked.find_stored(&holder, node_type, slice::from_ref(&step_id)).await?;
-        let mut effects = Effects::new();
-        if let Some(Stored::Row(step)) = stored.first().filter(|step| !step.record().is_alive()) {
-            let revived = self.revived(step);
-            effects.push(holder.key().clone(), CommandDelta::new(revived));
-        }
-
-        let called = RecordId::named(&planting.subtree().text());
-        let write = WriteEntry::resolved(owned, &called);
-        Ok(Some(CommandOutcome::new(effects, vec![write], None)))
-    }
-
-    // Steps 2 to 6 of the command, which `roadmap.redoCreateSubtree` shares without the overlay's pointer.
-    pub async fn plant<T, L: Locked<T>>(
-        &self,
-        planting: &Planting,
-        owner: &AccountId,
-        overlay: Option<&ScopeKey>,
-        locked: &mut L,
-    ) -> Result<CommandOutcome, RuleError> {
-        let holder_scope = locked.declared(&self.codec.tree_scope(planting.tree()))?;
-        let step_id = RecordId::named(planting.step().as_str());
-        let node_type = self.codec.type_decl(RoadmapType::Node).id();
-        let stored =
-            locked.find_stored(&holder_scope, node_type, slice::from_ref(&step_id)).await?;
-        let Some(Stored::Row(step_row)) = stored.into_iter().next() else {
-            return Err(Refusal::new(RefusalCode::UnknownRecord).into());
-        };
-
-        let meta_type = self.codec.type_decl(RoadmapType::Meta).id();
-        let meta_id = RecordId::named("meta");
-        let metas = locked.find_stored(&holder_scope, meta_type, slice::from_ref(&meta_id)).await?;
-        let mut meta = None;
-        for stored in &metas {
-            if let Stored::Row(row) = stored {
-                let address = self.codec.address(holder_scope.key(), RoadmapType::Meta, &meta_id);
-                meta = Some(self.codec.meta(&address, row.record().lattices())?);
-            }
-        }
-        let mut pointers = Vec::new();
-        if let Some(overlay) = overlay {
-            let overlay = locked.declared(overlay)?;
-            let pointer_type = self.codec.type_decl(RoadmapType::Pointer).id();
-            let stored =
-                locked.find_stored(&overlay, pointer_type, slice::from_ref(&step_id)).await?;
-            for stored in &stored {
-                if let Stored::Row(row) = stored {
-                    let address = self.codec.address(overlay.key(), RoadmapType::Pointer, &step_id);
-                    pointers.extend(self.codec.pointer(&address, row.record().lattices())?);
-                }
-            }
-        }
-        let step_address = self.codec.address(holder_scope.key(), RoadmapType::Node, &step_id);
-        let step = self.codec.step(&step_address, step_row.record().lattices())?;
-        let holder = Roadmap::new(
-            planting.tree(),
-            meta,
-            vec![step],
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            pointers,
-        );
-        let Ok(holder) = holder else {
-            unreachable!("one step and at most one pointer of it");
-        };
-
-        let depth = subtree_depth(&holder, planting.step())
-            .map_err(|refusal| self.refusals.refusal(&refusal))?;
-        let held_root = holder.meta().and_then(Meta::root).unwrap_or(planting.tree());
-        if planting.root() != held_root {
-            return Err(Refusal::new(RefusalCode::Invalid).into());
-        }
         let account = self.codec.account_scope(owner);
-        let own = locked.declared(&account)?;
-        let subtree_id = RecordId::named(&planting.subtree().text());
-        let tree_decl = self.codec.type_decl(RoadmapType::Tree);
-        let states = locked.find_id_states(&own, tree_decl, slice::from_ref(&subtree_id)).await?;
-        let free = states.values().all(|state| matches!(state, IdState::None));
-        if !free {
-            return Err(Refusal::new(RefusalCode::IdTaken).into());
-        }
-
-        let reach = holder.meta().map_or(domain::records::Visibility::Private, Meta::reach);
-        let place = self.codec.place(&planting.place());
-        let mut effects = Effects::new();
-
-        let planted = ServerDelta::new(Arc::clone(tree_decl), subtree_id.clone())
-            .with_born(WriteStamp::Minted)
-            .with_life(LifeState::Alive, WriteStamp::Minted);
-        let planted = self.codec.register(planted, RoadmapType::Tree, "parent", place.clone());
-        effects.push(account, CommandDelta::new(planted));
-
-        let subtree_scope = self.codec.tree_scope(planting.subtree());
-        let meta = ServerDelta::new(Arc::clone(self.codec.type_decl(RoadmapType::Meta)), meta_id);
-        let root = Json::String(planting.root().text().into());
-        let depth = Json::Number(sync_core::number::Number::count(depth as u64));
-        let reach = Json::String(visibility_name(reach).into());
-        let meta = [
-            ("root", root),
-            ("parent", place),
-            ("depth", depth),
-            ("reach", reach),
-        ]
-        .into_iter()
-        .fold(meta, |meta, (name, value)| {
-            self.codec.register(meta, RoadmapType::Meta, name, value)
-        });
-        effects.push(subtree_scope.clone(), CommandDelta::new(meta));
-        for kind in BornLegend::genesis().kind_writes().kinds().writes() {
-            effects.push(
-                subtree_scope.clone(),
-                CommandDelta::new(self.codec.planted_kind(kind.record())),
-            );
-        }
-
-        let branch = match step_row.record().is_alive() {
-            true => self.codec.existing(RoadmapType::Node, &step_row),
-            false => self.revived(&step_row),
-        };
-        let subtree_text = Json::String(planting.subtree().text().into());
-        let branch = self.codec.register(branch, RoadmapType::Node, "branch", subtree_text);
-        effects.push(holder_scope.key().clone(), CommandDelta::new(branch));
-
-        let parent = self.codec.field(RoadmapType::Tree, "parent");
-        let written = WriteEntry::new(Arc::clone(tree_decl), subtree_id)
-            .with_born(WriteStamp::Minted)
-            .with_field(parent, WriteStamp::Minted)?;
-        Ok(CommandOutcome::new(effects, vec![written], None))
+        let effects = self.codec.command_effects(&changes, &account, rows.stamps());
+        let write = self.codec.planted_writes(&changes);
+        Ok(CommandOutcome::new(effects, write, None))
     }
 
-    // A step's revival at the server stamp, its stored born beside it.
-    pub fn revived(&self, step: &sync_core::row::Row) -> ServerDelta {
-        let delta = self.codec.existing(RoadmapType::Node, step);
-        delta.with_life(LifeState::Alive, WriteStamp::Minted)
+    // Steps 5 and 6 read the holder's meta and step, and whether the proposed id names any record.
+    pub async fn find_holder<T, L: Locked<T>>(
+        &self,
+        planting: &Planting,
+        rows: HeldRows,
+        locked: &mut L,
+    ) -> Result<(HeldRows, ProposedId), RuleError> {
+        let holder = locked.declared(&self.codec.tree_scope(planting.tree()))?;
+        let step = RecordId::named(planting.step().as_str());
+        let node_type = self.codec.type_decl(RoadmapType::Node).id();
+        let steps = locked.find_stored(&holder, node_type, slice::from_ref(&step)).await?;
+        let meta = RecordId::named("meta");
+        let meta_type = self.codec.type_decl(RoadmapType::Meta).id();
+        let metas = locked.find_stored(&holder, meta_type, slice::from_ref(&meta)).await?;
+        let rows = rows.with_found(holder.key(), steps).with_found(holder.key(), metas);
+
+        let own = locked.own_scope();
+        let subtree = RecordId::named(&planting.subtree().text());
+        let tree_decl = self.codec.type_decl(RoadmapType::Tree);
+        let states = locked.find_id_states(&own, tree_decl, slice::from_ref(&subtree)).await?;
+        let proposed = match states.values().all(|state| matches!(state, IdState::None)) {
+            true => ProposedId::Free,
+            false => ProposedId::Taken,
+        };
+
+        Ok((rows, proposed))
     }
 }

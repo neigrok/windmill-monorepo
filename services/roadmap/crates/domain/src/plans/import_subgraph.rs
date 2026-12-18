@@ -437,7 +437,9 @@ impl Graft {
             .iter()
             .enumerate()
             .filter(|(_, node)| node.hue().is_empty() && !roadmap.has_step(node.step()))
-            .filter(|(_, node)| !roadmap.step(node.step()).is_some_and(Step::color_written))
+            .filter(|(_, node)| {
+                roadmap.step(node.step()).is_none_or(|step| step.written_color().is_none())
+            })
             .filter(|(_, node)| repaint.color(node.step()).is_none())
             .map(|(row, node)| Unnamed::new(Some(row), Some(node.step().clone())))
             .collect()
@@ -780,7 +782,7 @@ pub fn plan(
     let footprint = Footprint::new(roadmap, graft);
     StepWrites::new(&account, tree)
         .refuse_unconfirmed_branches(footprint.tombstoned_steps(), graft.branches())
-        .map_err(PlanError::Refused)?;
+        .map_err(PlanError::from)?;
 
     let shown_links = graft.shown_links(roadmap)?;
 

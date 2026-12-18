@@ -165,9 +165,7 @@ impl FolderDeletion {
 
             return match still_standing {
                 Some(record) => {
-                    branches
-                        .refuse_subtree(record, RootWrite::Folder)
-                        .map_err(PlanError::Refused)?;
+                    branches.refuse_subtree(record, RootWrite::Folder).map_err(PlanError::from)?;
                     Err(PlanError::NotInFolder {
                         tree: record.id(),
                         folder: self.folder,
@@ -191,7 +189,7 @@ impl FolderDeletion {
                     folder: self.folder,
                 });
             };
-            branches.refuse_subtree(record, RootWrite::Folder).map_err(PlanError::Refused)?;
+            branches.refuse_subtree(record, RootWrite::Folder).map_err(PlanError::from)?;
 
             let filed_here = account.folder(tree).is_some_and(|filed| filed.id() == eldest.id());
             if !filed_here {
@@ -401,7 +399,7 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests {
-    use crate::errors::Refusal;
+    use crate::errors::{PlanRefusal, Refusal};
     use crate::folders::FolderName;
     use crate::ids::{AccountId, Entropy, FracKey, RequestId, StepId};
     use crate::records::{Branch, Life, Meta, Parent, Step, Tree};
@@ -847,7 +845,7 @@ mod tests {
                     holder: work,
                     holder_name: "Work".to_owned()
                 }),
-                Err(PlanError::Refused(Refusal::NotARoot {
+                Err(PlanError::Refused(PlanRefusal::Rule(Refusal::NotARoot {
                     tree: tree("t_0000000000000002"),
                     place: Parent::new(
                         tree("t_0000000000000001"),
@@ -855,14 +853,14 @@ mod tests {
                     ),
                     root: tree("t_0000000000000001"),
                     write: RootWrite::Folder,
-                })),
+                }))),
                 Err(PlanError::NoSuchFolder { folder: old }),
                 Err(PlanError::NoSuchFolder { folder: old }),
                 Err(PlanError::NotInFolder {
                     tree: tree("t_0000000000000004"),
                     folder: work
                 }),
-                Err(PlanError::Refused(Refusal::NotARoot {
+                Err(PlanError::Refused(PlanRefusal::Rule(Refusal::NotARoot {
                     tree: tree("t_0000000000000002"),
                     place: Parent::new(
                         tree("t_0000000000000001"),
@@ -870,7 +868,7 @@ mod tests {
                     ),
                     root: tree("t_0000000000000001"),
                     write: RootWrite::Folder,
-                })),
+                }))),
                 Err(PlanError::NotGranted {
                     grant: Grant::Delete
                 }),
@@ -927,12 +925,12 @@ mod tests {
         assert_eq!(gone.writes(), &Writes::default());
         assert_eq!(
             subtree_named,
-            Err(PlanError::Refused(Refusal::NotARoot {
+            Err(PlanError::Refused(PlanRefusal::Rule(Refusal::NotARoot {
                 tree: subtree,
                 place: Parent::new(root, StepId::new("Big task").unwrap()),
                 root,
                 write: RootWrite::Folder,
-            }))
+            })))
         );
     }
 

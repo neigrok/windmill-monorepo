@@ -148,7 +148,7 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests {
-    use crate::errors::{Refusal, RootWrite};
+    use crate::errors::{PlanRefusal, Refusal, RootWrite};
     use crate::folders::{Folder, FolderName, Folders};
     use crate::ids::{AccountId, FolderId, FracKey, StepId};
     use crate::records::{Branch, Parent, Step, Tree, Visibility};
@@ -337,12 +337,12 @@ mod tests {
         );
         assert_eq!(
             subtree_filed,
-            Err(PlanError::Refused(Refusal::NotARoot {
+            Err(PlanError::Refused(PlanRefusal::Rule(Refusal::NotARoot {
                 tree: subtree,
                 place: Parent::new(root, StepId::new("Big task").unwrap()),
                 root,
                 write: RootWrite::Folder,
-            }))
+            })))
         );
     }
 }

@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use domain::errors::{CommandRefusal, Refusal as DomainRefusal};
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::JsonError;
 use sync_core::errors::RegistryError;
@@ -129,29 +130,28 @@ impl WireRefusals {
         })
     }
 
-    // An Undo of creating a roadmap that names a subtree, which only its own Undo ends.
-    pub fn not_a_root(&self) -> Refusal {
-        Refusal::new(RefusalCode::Product(self.not_a_root.clone()))
-    }
-
     // The protocol's reason alone: the domain's words stay on the server.
-    pub fn refusal(&self, refusal: &domain::errors::Refusal) -> Refusal {
+    pub fn refusal(&self, refusal: &DomainRefusal) -> Refusal {
         let code = match refusal {
-            domain::errors::Refusal::NotARoot { .. } => self.not_a_root.clone(),
-            domain::errors::Refusal::DepthLimit { .. } => self.depth_limit.clone(),
-            domain::errors::Refusal::StepOpensATree { .. } => self.step_opens_a_tree.clone(),
-            domain::errors::Refusal::TurnFinal { .. } => self.turn_final.clone(),
-            domain::errors::Refusal::Forbidden { .. } => {
-                return Refusal::new(RefusalCode::Forbidden);
-            }
-            domain::errors::Refusal::StepGone { .. }
-            | domain::errors::Refusal::BranchUnconfirmed { .. }
-            | domain::errors::Refusal::OwnsASubtree { .. }
-            | domain::errors::Refusal::OpensATree { .. }
-            | domain::errors::Refusal::ShowsOwnersProgress { .. } => {
-                unreachable!("only the MCP door's plans refuse so, and sync runs none of them")
-            }
+            DomainRefusal::NotARoot { .. } => self.not_a_root.clone(),
+            DomainRefusal::DepthLimit { .. } => self.depth_limit.clone(),
+            DomainRefusal::StepOpensATree { .. } => self.step_opens_a_tree.clone(),
+            DomainRefusal::TurnFinal { .. } => self.turn_final.clone(),
+            DomainRefusal::Forbidden { .. } => return Refusal::new(RefusalCode::Forbidden),
         };
         Refusal::new(RefusalCode::Product(code))
+    }
+
+    pub fn command_refusal(&self, refusal: &CommandRefusal) -> Refusal {
+        match refusal {
+            CommandRefusal::Rule(refusal) => self.refusal(refusal),
+            CommandRefusal::UnknownStep { .. } | CommandRefusal::UnknownKind { .. } => {
+                Refusal::new(RefusalCode::UnknownRecord)
+            }
+            CommandRefusal::TreeIdTaken { .. } => Refusal::new(RefusalCode::IdTaken),
+            CommandRefusal::RootMismatch { .. }
+            | CommandRefusal::UncreatedTree { .. }
+            | CommandRefusal::SubtreeMisplaced { .. } => Refusal::new(RefusalCode::Invalid),
+        }
     }
 }

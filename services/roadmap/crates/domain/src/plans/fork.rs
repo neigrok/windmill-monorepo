@@ -192,8 +192,8 @@ impl<'a> ForkedBranch<'a> {
             registers.push(StepRegister::Links);
         }
 
-        if step.color_written() {
-            copied = copied.with_color(step.color());
+        if let Some(color) = step.written_color() {
+            copied = copied.with_color(color);
             registers.push(StepRegister::Color);
         }
 
@@ -316,7 +316,7 @@ pub fn plan(
     let Some(origin_record) = source.tree(origin) else {
         return Err(PlanError::NoSuchTree { tree: origin });
     };
-    source.branches().refuse_subtree(origin_record, RootWrite::Fork).map_err(PlanError::Refused)?;
+    source.branches().refuse_subtree(origin_record, RootWrite::Fork).map_err(PlanError::from)?;
 
     let root = request.id().unwrap_or_else(|| seed.copy(origin));
     let owns_source = forker.owner() == source.owner();
@@ -342,7 +342,7 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests {
-    use crate::errors::Refusal;
+    use crate::errors::{PlanRefusal, Refusal};
     use crate::ids::{AccountId, Entropy, FracKey, KindId, RequestId, StepId};
     use crate::records::{Hue, Link, MarkStatus, Visibility};
 
@@ -714,12 +714,12 @@ mod tests {
                 Err(PlanError::TreeIdTaken { tree: asked }),
                 Err(PlanError::TreeIdTaken { tree: subtree_copy }),
                 Err(PlanError::TreeIdTaken { tree: subtree_copy }),
-                Err(PlanError::Refused(Refusal::NotARoot {
+                Err(PlanError::Refused(PlanRefusal::Rule(Refusal::NotARoot {
                     tree: subtree,
                     place: Parent::new(root, step("Big task")),
                     root,
                     write: RootWrite::Fork,
-                })),
+                }))),
                 Err(PlanError::NoSuchTree { tree: root }),
             ]
         );

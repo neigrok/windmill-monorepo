@@ -94,6 +94,15 @@ pub enum Visibility {
     Public,
 }
 
+impl Visibility {
+    pub fn name(self) -> &'static str {
+        match self {
+            Visibility::Private => "private",
+            Visibility::Public => "public",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MarkStatus {
     Unmarked,
@@ -462,8 +471,8 @@ impl Step {
         self.color.unwrap_or(Hue::UNNAMED)
     }
 
-    pub fn color_written(&self) -> bool {
-        self.color.is_some()
+    pub fn written_color(&self) -> Option<Hue> {
+        self.color
     }
 
     pub fn status(&self) -> Option<MarkStatus> {
@@ -540,7 +549,7 @@ impl Edge {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Kind {
     id: KindId,
     present: bool,

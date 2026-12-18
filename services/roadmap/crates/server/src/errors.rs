@@ -12,6 +12,7 @@ use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{
     AdapterReport, BindingError, CredentialsFault, EngineRefusal, StoreFault,
 };
+use url::Url;
 
 use crate::credentials::credential::McpKind;
 use crate::credentials::platform::PlatformCredentials;
@@ -74,12 +75,16 @@ pub enum StartError {
     EngineThreads(io::Error),
     EngineRefused(EngineRefusal),
     Engine(BindingError),
+    Doors(BindingError),
     Migrate(MigrateError),
     Create(StoreFault),
-    Read(StoreFault),
+    ReadOpen(StoreFault),
+    ReadEpoch(StoreFault),
+    ReadClockFloor(StoreFault),
     ClockFloor(StampError),
     Claim(ServeError),
     Platform(reqwest::Error),
+    PlatformUrl(Url),
     Bind {
         listener: Listener,
         address: SocketAddr,
@@ -95,11 +100,18 @@ impl fmt::Display for StartError {
                 write!(formatter, "the engine's threads did not start: {error}")
             }
             Self::Engine(error) => write!(formatter, "the engine was not composed: {error}"),
-            Self::Read(fault) => {
+            Self::Doors(error) => {
+                write!(formatter, "the doors' actions were not composed: {error}")
+            }
+            Self::ReadOpen(fault) => {
                 write!(
                     formatter,
-                    "the store's epoch and clock floor were not read: {fault}"
+                    "the store's read for the start did not open: {fault}"
                 )
+            }
+            Self::ReadEpoch(fault) => write!(formatter, "the store's epoch was not read: {fault}"),
+            Self::ReadClockFloor(fault) => {
+                write!(formatter, "the store's clock floor was not read: {fault}")
             }
             Self::ClockFloor(error) => {
                 write!(
@@ -122,6 +134,10 @@ impl fmt::Display for StartError {
                     "the client of the platform's doors was not built: {error}"
                 )
             }
+            Self::PlatformUrl(url) => write!(
+                formatter,
+                "the platform's url {url} takes no path, so its doors cannot be named under it"
+            ),
             Self::Bind {
                 listener,
                 address,

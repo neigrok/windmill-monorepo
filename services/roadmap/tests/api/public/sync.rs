@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use axum::Json;
 use axum::http::StatusCode;
@@ -60,15 +61,23 @@ async fn every_credentials_vector_is_served_by_the_mounted_hello_unless_its_head
             let mut answer = Vec::new();
             stream.read_to_end(&mut answer).await.unwrap();
             let status = String::from_utf8_lossy(&answer[9..12]).into_owned();
+            let principal = match status.as_str() {
+                "200" => {
+                    let head_end = answer.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
+                    let hello: Value = serde_json::from_slice(&answer[head_end + 4..]).unwrap();
+                    hello.get("as").and_then(Value::as_str).unwrap_or("null").to_owned()
+                }
+                _ => "-".to_owned(),
+            };
 
             let name = vector["name"].as_str().unwrap();
-            let principal = &vector["expect"]["principal"];
-            let status_expected = match principal.get("credential") {
-                Some(_) => "401",
-                None => "200",
+            let principal_expected = &vector["expect"]["principal"];
+            let expected_answer = match principal_expected.get("credential") {
+                Some(_) => "401 -".to_owned(),
+                None => format!("200 {}", principal_expected["account"].as_str().unwrap_or("null")),
             };
-            answered.push((name, status));
-            expected.push((name, status_expected.to_owned()));
+            answered.push((name, format!("{status} {principal}")));
+            expected.push((name, expected_answer));
         }
         served.stop().await.unwrap();
 
@@ -78,20 +87,21 @@ async fn every_credentials_vector_is_served_by_the_mounted_hello_unless_its_head
             .filter(|(answered, expected)| answered != expected)
             .map(|(answered, _)| answered)
             .collect();
+        // HTTP/1 carries no such head as the vector writes it: sync_http's own claim refuses the same three (conformance's tests/doors/envelope.rs).
         assert_eq!(
             differing,
             [
                 (
                     "header names fold ASCII case only: a Kelvin sign (U+212A) for the K of Cookie names another header",
-                    "400".to_owned()
+                    "400 -".to_owned()
                 ),
                 (
                     "a token holding a line tabulation (U+000B) does not resolve",
-                    "400".to_owned()
+                    "400 -".to_owned()
                 ),
                 (
                     "a token holding a form feed (U+000C) does not resolve",
-                    "400".to_owned()
+                    "400 -".to_owned()
                 ),
             ]
         );
@@ -128,13 +138,14 @@ async fn a_roadmap_and_its_step_pushed_through_the_mounted_doors_are_pulled_back
         let step = json!({"n": 2, "scope": "tree/t_0000000000000001", "d": [{"t": "node", "id": "big-task",
             "born": "1000:1:r_aaaaaaaaaaaa", "life": ["alive", "1000:1:r_aaaaaaaaaaaa"],
             "f": {"label": ["Big task", "1000:1:r_aaaaaaaaaaaa"]}}]});
+        let mut pending = vec![roadmap, step];
         let mut results = Vec::new();
-        for intents in [vec![roadmap, step.clone()], vec![step]] {
+        while !pending.is_empty() {
             let push = json!({
                 "replica": "rp_00000000000000000000000000000001",
                 "account": "A",
                 "ackThrough": 0,
-                "intents": intents,
+                "intents": pending,
             });
             let pushed: Value = client
                 .post(served.public_url("/roadmap/v1/sync/push"))
@@ -147,7 +158,14 @@ async fn a_roadmap_and_its_step_pushed_through_the_mounted_doors_are_pulled_back
                 .json()
                 .await
                 .unwrap();
-            results.push(pushed["results"].clone());
+            results.extend(pushed["results"].as_array().unwrap().iter().cloned());
+
+            let Some(retry) = pushed.get("retry").filter(|retry| !retry.is_null()) else {
+                break;
+            };
+            tokio::time::sleep(Duration::from_millis(retry["retryAfterMs"].as_u64().unwrap())).await;
+            let from = retry["n"].as_u64().unwrap();
+            pending.retain(|intent| intent["n"].as_u64().unwrap() >= from);
         }
 
         let pull = json!({"scopes": [
@@ -183,10 +201,7 @@ async fn a_roadmap_and_its_step_pushed_through_the_mounted_doors_are_pulled_back
             .collect();
         assert_eq!(
             results,
-            [
-                json!([{"n": 1, "s": "ok", "seq": 1}]),
-                json!([{"n": 2, "s": "ok", "seq": 1}])
-            ]
+            [json!({"n": 1, "s": "ok", "seq": 1}), json!({"n": 2, "s": "ok", "seq": 1})]
         );
         assert_eq!(
             rows,
