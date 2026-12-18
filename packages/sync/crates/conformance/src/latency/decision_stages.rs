@@ -49,7 +49,7 @@ impl DecisionStages {
 
         let mut accounts = AccountTable::default();
         accounts.insert(Account::new(john.clone(), AccountName::new("John Doe")?));
-        let epoch = Epoch::new("Epoch one");
+        let epoch = Epoch::new("Epoch one")?;
         let tables = Tables::new(epoch.clone(), accounts, MemoryProbeTables::default());
         let store = MemoryStore::new(Arc::clone(binding.registry()), tables);
 

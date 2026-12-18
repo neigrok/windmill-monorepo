@@ -11,7 +11,7 @@ use sync_core::errors::{
 };
 use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
-use sync_server::errors::{ActionFault, BindingError, StoreFault};
+use sync_server::errors::{ActionFault, BindingError, EpochError, StoreFault};
 
 use crate::latency::rounds::{Absence, Role};
 use crate::names::{CorpusPath, EntryName};
@@ -347,6 +347,7 @@ pub enum LatencyError {
     Json(JsonError),
     Record(RecordError),
     Stamp(StampError),
+    Epoch(EpochError),
     Binding(BindingError),
     Store(StoreFault),
     Migrate(MigrateError),
@@ -407,6 +408,7 @@ impl fmt::Display for LatencyError {
             Self::Json(error) => write!(formatter, "a text is not JSON: {error}"),
             Self::Record(error) => write!(formatter, "a row is refused: {error}"),
             Self::Stamp(error) => write!(formatter, "a clock is refused: {error}"),
+            Self::Epoch(error) => write!(formatter, "a scenario's epoch is refused: {error}"),
             Self::Binding(error) => write!(formatter, "the engine is not built: {error}"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
             Self::Migrate(error) => write!(formatter, "the store is not migrated: {error}"),
@@ -521,6 +523,12 @@ impl From<RecordError> for LatencyError {
 impl From<StampError> for LatencyError {
     fn from(error: StampError) -> Self {
         Self::Stamp(error)
+    }
+}
+
+impl From<EpochError> for LatencyError {
+    fn from(error: EpochError) -> Self {
+        Self::Epoch(error)
     }
 }
 
