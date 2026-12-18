@@ -252,20 +252,32 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
         ids: &[RecordId],
     ) -> Result<Vec<Row>, RuleError> {
         let Some(type_decl) = self.registry.owner(field) else {
-            let field = field.name().into();
-            return Err(StoreFault::Fault(FaultCause::RefFieldForeign { field }).into());
+            let fault = FaultCause::RefFieldForeign {
+                field: field.name().into(),
+            };
+            return Err(StoreFault::Fault(fault).into());
         };
         if field.parent() {
-            let type_name = type_decl.name().into();
-            let field = field.name().into();
-            return Err(StoreFault::Fault(FaultCause::RefFieldParent { type_name, field }).into());
+            let fault = FaultCause::RefFieldParent {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+            };
+            return Err(StoreFault::Fault(fault).into());
         }
-        if !field.is_findable() {
-            let type_name = type_decl.name().into();
-            let field = field.name().into();
-            return Err(
-                StoreFault::Fault(FaultCause::RefFieldUndeclared { type_name, field }).into(),
-            );
+        if field.target().is_none() {
+            let fault = FaultCause::RefFieldUndeclared {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+            };
+            return Err(StoreFault::Fault(fault).into());
+        }
+        if !field.kind().holds_ids() {
+            let fault = FaultCause::RefFieldKind {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+                kind: field.kind().name(),
+            };
+            return Err(StoreFault::Fault(fault).into());
         }
 
         let scopes = self.working.scopes();

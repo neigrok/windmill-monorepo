@@ -83,8 +83,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Record::opens` whether it opens its tree through the registry's opener. `Record::peer_serials`
     is the one rule of a serial peer: an alive record's set serials, each a `PeerSerial` with its
     group's `serial_next`; `TypeDecl::serial_fields` names the fields step 11 numbers. `Record::refs` is the
-    one rule of a read by ref: the id each findable ref (`FieldDecl::is_findable`, every declared ref but a
-    parent) of an alive record names, by field; null names nothing, and a dead record names none.
+    one rule of a read by ref: the id each findable ref (`FieldDecl::is_findable`: a declared ref on an lww,
+    fww or const field, the kinds `FieldKind::holds_ids` names, but a parent) of an alive record names, by field;
+    null names nothing, and a dead record names none.
     `LifeState::new` is the one alive rule: a record without a life is alive. `Record::is_visible` follows its
     type's `Visibility` (`TypeDecl::visibility`: always, while alive, while one of some fields is set, while it
     holds any register or text, declared or not), and `Record::undeclared_fields` names what it keeps of fields
@@ -196,8 +197,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and an
     absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
     `find_rows` answers one type's rows of such a scope, dead ones included, and `find_by_ref` its alive rows of a
-    field's type whose field, any declared ref but a parent, names one of some ids; asking by any other field is a
-    fault (`RefFieldParent`, `RefFieldUndeclared`, `RefFieldForeign`), never an empty answer. `Discovery<T>`, a `Locked<T>` with the
+    field's type whose field, a ref on an lww, fww or const field but a parent, names one of some ids; asking by any
+    other field is a fault raised before any read (`RefFieldForeign`, `RefFieldParent`, `RefFieldUndeclared`, and
+    `RefFieldKind` for a `ref` on a text, serial, ranked or time field, which holds no id), never an empty answer. `Discovery<T>`, a `Locked<T>` with the
     caller's own scopes read unlocked, is what a `declare` alone is handed: a type's rows in his scope of its product
     or in every overlay he keeps of a tree of his own (`find_own_rows`, one statement), and his trees' heads
     (`find_own_trees`). A check, a replay, a run and an undo are bound by `Locked`: an impl of one that asks for a
@@ -420,8 +422,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `rows_alive` holds a scope's present rows, which `find_alive` walks; it writes each alive row's `refs`
   (`RefColumns`: the JCS of `[scope key, type, field, id]` for each id the `RowWrite`'s refs name, each row
   a slice of one bound array, so the commit sends no statement more), which the GIN index `rows_refs`
-  holds so `find_by_ref` asks it alone and reads the rows that name its ids, whatever its scope holds,
-  and the audit finds a `refs` its record would not write; it also writes
+  holds, and the check `rows_refs_present` keeps to alive rows naming at least one id, so `find_by_ref`
+  asks it alone and reads the rows that name its ids, whatever its scope holds, and the audit finds a
+  `refs` its record would not write; it also writes
   its `boot` (`Feed::Boot.keeps`) and `visible` (the `RowWrite`'s) flags, which the partial indexes
   `rows_boot` and `rows_visible` hold: a boot's
   page and `count_boot_rows` walk `rows_boot`, `holds_visible` probes `rows_visible` once per type

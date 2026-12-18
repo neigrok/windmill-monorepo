@@ -94,6 +94,11 @@ pub enum FaultCause {
         type_name: Box<str>,
         field: Box<str>,
     },
+    RefFieldKind {
+        type_name: Box<str>,
+        field: Box<str>,
+        kind: &'static str,
+    },
     MisbuiltEffect(RecordError),
     ForeignEffect {
         type_name: Box<str>,
@@ -334,7 +339,15 @@ impl fmt::Display for StoreFault {
             ),
             Self::Fault(FaultCause::RefFieldUndeclared { type_name, field }) => write!(
                 formatter,
-                "fault: the product asked for {type_name} rows by their {field}, which declares no ref"
+                "fault: the product asked for {type_name} rows by their {field}, which declares no `ref`"
+            ),
+            Self::Fault(FaultCause::RefFieldKind {
+                type_name,
+                field,
+                kind,
+            }) => write!(
+                formatter,
+                "fault: the product asked for {type_name} rows by their {field}, a {kind} field, whose `ref` holds no id: only an lww, fww or const one does"
             ),
             Self::Fault(FaultCause::MisbuiltEffect(error)) => write!(
                 formatter,

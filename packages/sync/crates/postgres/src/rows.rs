@@ -1237,7 +1237,8 @@ mod tests {
 
     // A slice of the tools' walks among 6,000 scopes and 60,000 rows, its rows without statistics too, as an
     // import leaves a store: the planner reads an entry or two more, at the ends of the index, and the last
-    // scope's rows end at the fourth of 1 MiB.
+    // scope's rows end at the fourth of 1 MiB. A slice bounded to one scope answers that scope's rows alone, and
+    // reads a limit's worth after the mark for them: the bound applies after the limit.
     #[tokio::test(flavor = "current_thread")]
     #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
     async fn a_slice_reads_no_more_than_its_bounds_whatever_the_store_holds() {
@@ -1258,10 +1259,16 @@ mod tests {
                 pool.execute(statistics).await.unwrap();
                 let mut session = pool.begin().await.unwrap();
 
-                for after in [RowMark::new(0, "", &[]), RowMark::new(3000, "lap", b"\"lap5\""), RowMark::new(5999, "lap", b"\"lap9\"")] {
+                let slices = [
+                    (RowMark::new(0, "", &[]), i64::MAX),
+                    (RowMark::new(3000, "lap", b"\"lap5\""), i64::MAX),
+                    (RowMark::new(5999, "lap", b"\"lap9\""), i64::MAX),
+                    (RowMark::new(2999, "lap", b"\"lap9\""), 3000),
+                ];
+                for (after, through_scope) in slices {
                     let before = IndexReads::new(&mut session, "sync", &["rows"]).await;
                     let mut rows = PgRows::new(&mut session, store.registry());
-                    let slice = rows.read_slice(&after, i64::MAX).await.unwrap().len();
+                    let slice = rows.read_slice(&after, through_scope).await.unwrap().len();
                     let read = IndexReads::new(&mut session, "sync", &["rows"]).await;
                     reads.push(format!("{slice} rows of {}", read.since(&before)));
                 }
@@ -1288,10 +1295,12 @@ mod tests {
                     "1000 rows of rows 1000",
                     "1000 rows of rows 1000",
                     "5 rows of rows 10",
+                    "10 rows of rows 1000",
                     r#"{"lap"} of rows 1"#,
                     "1000 rows of rows 1001",
                     "1000 rows of rows 1000",
                     "5 rows of rows 11",
+                    "10 rows of rows 1000",
                     r#"{"lap"} of rows 1"#,
                     "500 heads of scopes 501",
                 ]

@@ -2,14 +2,16 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::id::{AccountId, RecordId, ScopeKey, ScopePlace, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeInverses;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
+use sync_probe::rules::ProbeRules;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
@@ -467,7 +469,7 @@ fn a_run_is_told_its_own_scope_and_its_discoverys_are_declared_and_one_nobody_de
 }
 
 #[test]
-fn a_read_by_ref_answers_in_one_store_call_the_alive_rows_naming_the_ids_and_a_parent_or_a_field_with_no_ref_is_a_fault()
+fn a_read_by_ref_answers_in_one_store_read_the_alive_rows_naming_the_ids_and_any_other_field_is_a_fault_before_any()
  {
     let zero = "0".repeat(64);
     let mark = |tag: &str, board: &str| {
@@ -496,14 +498,30 @@ fn a_read_by_ref_answers_in_one_store_call_the_alive_rows_naming_the_ids_and_a_p
                 "acct:John Doe/overlay/b_00000004": [{}]}}}}"#,
         marks.join(", ")
     );
-    let binding = ProbeBinding::new().unwrap();
-    let registry = Arc::clone(binding.registry());
+    let probe = String::from_utf8(ProbeBinding::REGISTRY.to_vec()).unwrap();
+    let memo = r#""memo": { "kind": "text", "writer": "client", "unit": "bytes", "max": 40 }"#;
+    let memo_ref = r#""memo": { "kind": "text", "writer": "client", "ref": "board", "unit": "bytes", "max": 40 }"#;
+    let document = probe.replacen(memo, memo_ref, 1);
+    assert_ne!(
+        document, probe,
+        "the probe's marks hold a memo as read here"
+    );
+    let registry = Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap());
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        ProbeRules::new(&registry).unwrap(),
+        ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
+        ProbeElsewhere::new(),
+        ProbeProjection::new(&registry).unwrap(),
+        ProbeBinding::REVISIONS_KEPT,
+    );
     let watch = Arc::new(Watch::default());
     let engine = ProbeEngine::new(
         &state,
         EpochMs::new(1_000_000).unwrap(),
         &watch,
-        binding.into_binding(),
+        binding,
         InlineRuntime::new(),
     )
     .unwrap();
@@ -519,26 +537,28 @@ fn a_read_by_ref_answers_in_one_store_call_the_alive_rows_naming_the_ids_and_a_p
             ids: vec![first_board.clone()],
         });
         let args = Json::parse(b"{}").unwrap();
+
+        watch.clear();
         let called = finished(engine.engine().call(&john, None, "read", &args, &admits));
-        Canonical::new(&called.unwrap().to_json()).as_str().to_string()
+        let answer = Canonical::new(&called.unwrap().to_json()).as_str().to_string();
+        let reads_by_ref = watch.calls().iter().filter(|call| **call == "rows.find_by_ref").count();
+        format!("{reads_by_ref} reads by ref: {answer}")
     };
 
-    watch.clear();
     let by_opens = read(registry.type_decl("mark").unwrap(), "opens");
-    let reads_by_ref = watch.calls().iter().filter(|call| **call == "rows.find_by_ref").count();
-
     let by_run = read(registry.type_decl("lap").unwrap(), "runId");
     let by_title = read(registry.type_decl("card").unwrap(), "title");
+    let by_memo = read(registry.type_decl("mark").unwrap(), "memo");
     let by_anothers_opens = read(another_registry.type_decl("mark").unwrap(), "opens");
 
-    assert_eq!(by_opens, r#"{"detail":"\"ash\" \"oak\"","s":"ok","seq":1}"#);
-    assert_eq!(reads_by_ref, 1);
     assert_eq!(
-        [by_run, by_title, by_anothers_opens],
+        [by_opens, by_run, by_title, by_memo, by_anothers_opens],
         [
-            r#"{"detail":"a product's rule or command stopped: fault: the product asked for lap rows by their runId, their parent, which a read of children answers","s":"ok","seq":1}"#,
-            r#"{"detail":"a product's rule or command stopped: fault: the product asked for card rows by their title, which declares no ref","s":"ok","seq":1}"#,
-            r#"{"detail":"a product's rule or command stopped: fault: the product asked for rows by their opens, a field of another registry than the engine's","s":"ok","seq":1}"#,
+            r#"1 reads by ref: {"detail":"\"ash\" \"oak\"","s":"ok","seq":1}"#,
+            r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for lap rows by their runId, their parent, which a read of children answers","s":"ok","seq":1}"#,
+            r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for card rows by their title, which declares no `ref`","s":"ok","seq":1}"#,
+            r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for mark rows by their memo, a text field, whose `ref` holds no id: only an lww, fww or const one does","s":"ok","seq":1}"#,
+            r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for rows by their opens, a field of another registry than the engine's","s":"ok","seq":1}"#,
         ]
     );
 }

@@ -259,7 +259,8 @@ create table sync.rows (
   visible  boolean not null,                       -- a present row's record is visible (engine.md §7.6)
   parent   bytea,                                  -- JCS of the id its parent field names, if any
   refs     bytea[],                                -- an alive row's entries by ref, if it names any
-  primary key (scope_id, type, id)
+  primary key (scope_id, type, id),
+  constraint rows_refs_present check (refs is null or (state = 'present' and cardinality(refs) > 0))
 );
 create unique index rows_feed on sync.rows (scope_id, seq, type, id);
 create index rows_boot on sync.rows (scope_id, seq, type, id) where boot;
@@ -381,7 +382,9 @@ create index requests_started on sync.requests (started_at, account, request_id)
   `0004` is the index and needs no fresh store.
 - **`refs`** holds one entry for each id an alive row's findable refs name (§5.3), as `Record::refs`
   reads them: the JCS of `[scope key, type, field, id]`. A dead or spent row, and an alive one whose
-  refs all hold null, store none, so `rows_refs` holds alive rows alone. The commit's rows statement
+  refs all hold null, store none, so `rows_refs` holds alive rows alone; `rows_refs_present` holds the
+  table to it, as `rows_visible_present` does a flag, so no write can put a dead row in the index. The
+  commit's rows statement
   writes it from one array of entries that each row takes its slice of, so a write costs no statement
   more. `find_by_ref` asks `rows_refs` for the entries of its scope, type, field and ids, and nothing
   else: an entry names its scope and type, so no plan reaches a scope's rows by `(scope_id, type)`,
@@ -576,13 +579,12 @@ pub trait Store: Send + Sync + 'static {
     A group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
     PostgreSQL answers from `sync.row_serials` (§5.1), one index probe per group.
   - **Rows with their heads.** `rows.find`, `rows.find_children`, `rows.find_alive` and `rows.find_by_ref`
-    lock nothing and
-    answer `FoundRows`: the rows in address order, and the head of every scope they were asked for in, none
-    for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out through a `Reader`
-    alone: `readable` answers all of them or `not-found`, and `read_by` those of the scopes he reads. In
-    PostgreSQL that is one statement, so one snapshot, and each of its lines is a head or a row: a head
-    travels once, whatever its scope holds. `rows.lock` answers rows alone, since a lock holds their scope
-    still.
+    lock nothing and answer `FoundRows`: the rows in address order, and the head of every scope they were
+    asked for in, none for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out
+    through a `Reader` alone: `readable` answers all of them or `not-found`, and `read_by` those of the
+    scopes he reads. In PostgreSQL that is one statement, so one snapshot, and each of its lines is a head
+    or a row: a head travels once, whatever its scope holds. `rows.lock` answers rows alone, since a lock
+    holds their scope still.
   - **Children.** `rows.find_children(parents: &[RowAddress], child_type: TypeId) -> FoundRows` finds the
     child type's rows, in each parent's scope, whose parent field names the parent, dead ones kept whole
     included. A parent of a type the child's parent field does not name has none. PostgreSQL reads
@@ -843,9 +845,11 @@ pub trait Projection<T>: Send + Sync {
     one of the ids, as stored before the intent, by id, in one store read: the coach threads and proposals
     whose `treeId` names a dying roadmap, and the proposals whose `threadId` names a dying thread. A ref
     holds a record id or null, and null names nothing. The field names its type, so the read takes no
-    other. Every declared ref but a parent is findable (§5.3); a parent's field, a field that declares no
-    ref, or one of another registry is a fault (`RefFieldParent`, `RefFieldUndeclared`,
-    `RefFieldForeign`), even for no ids, never an empty answer.
+    other. A ref on an `lww`, `fww` or `const` field, but a parent, is findable (§5.3). Any other field is a
+    fault, raised before any read, even for no ids, never an empty answer: one of another registry
+    (`RefFieldForeign`), a parent (`RefFieldParent`), one that declares no `ref` (`RefFieldUndeclared`),
+    and a `ref` on a field of another kind, which holds no id (`RefFieldKind`, naming the field and its
+    kind).
   - A global id that a command's arguments or `check` reveal goes through `find_id_states`, which locks it
     where the scope does not hold it (§4.2). `Elsewhere::held` reads under that lock, inside the
     admitting transaction.

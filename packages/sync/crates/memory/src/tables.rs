@@ -549,13 +549,18 @@ impl ScopeRows {
                 }
             }
 
-            let by_ref = self.refs.entry(key.type_id()).or_default();
-            for (field, named) in earlier.refs() {
-                let place = (*field, named.clone());
-                let naming = by_ref.entry(place.clone()).or_default();
-                naming.remove(key.id());
-                if naming.is_empty() {
-                    by_ref.remove(&place);
+            if !earlier.refs().is_empty() {
+                let by_ref = self.refs.entry(key.type_id()).or_default();
+                for (field, named) in earlier.refs() {
+                    let place = (*field, named.clone());
+                    let referrers = by_ref.entry(place.clone()).or_default();
+                    referrers.remove(key.id());
+                    if referrers.is_empty() {
+                        by_ref.remove(&place);
+                    }
+                }
+                if by_ref.is_empty() {
+                    self.refs.remove(&key.type_id());
                 }
             }
         }
@@ -584,9 +589,11 @@ impl ScopeRows {
             by_parent.entry(parent.clone()).or_default().insert(key.id().clone());
         }
 
-        let by_ref = self.refs.entry(key.type_id()).or_default();
-        for (field, named) in write.refs() {
-            by_ref.entry((*field, named.clone())).or_default().insert(key.id().clone());
+        if !write.refs().is_empty() {
+            let by_ref = self.refs.entry(key.type_id()).or_default();
+            for (field, named) in write.refs() {
+                by_ref.entry((*field, named.clone())).or_default().insert(key.id().clone());
+            }
         }
 
         match row.state() {
@@ -630,12 +637,12 @@ impl ScopeRows {
             return Vec::new();
         };
 
-        let naming: BTreeSet<&RecordId> = ids
+        let found_ids: BTreeSet<&RecordId> = ids
             .iter()
             .filter_map(|named| by_ref.get(&(field.id(), named.clone())))
             .flatten()
             .collect();
-        naming
+        found_ids
             .into_iter()
             .filter_map(|id| typed.get(id))
             .map(RowWrite::stored_row)
@@ -961,9 +968,9 @@ impl RowRepository for MemoryRows<'_> {
         field: &FieldDecl,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
-        let naming = self.table.find_by_ref(scope, field, ids);
+        let stored = self.table.find_by_ref(scope, field, ids);
 
-        ready(Ok(self.under_heads(&BTreeSet::from([scope]), naming)))
+        ready(Ok(self.under_heads(&BTreeSet::from([scope]), stored)))
     }
 
     fn find_by_type(
@@ -1544,10 +1551,15 @@ mod tests {
         rows.insert(task(2007, "null", "alive"));
         rows.insert(task(3007, r#""l0007""#, "dead"));
 
+        let list = br#"{"t": "list", "id": "l0007", "born": "1000:0:r_aaaaaaaaaaaa",
+            "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "seq": 10001, "rc": 1000, "ru": 1000}"#;
+        let list = Row::decode(&registry, &Json::parse(list).unwrap()).unwrap();
+        rows.insert(RowWrite::new(scope.clone(), &list));
+
         let task_type = registry.type_decl("task").unwrap();
         let moved_to = task_type.field("movedTo").unwrap();
-        let list = |id: &str| RecordId::new(&Json::String(id.into())).unwrap();
-        let asked = [list("l0007"), list("l0008")];
+        let list_id = |id: &str| RecordId::new(&Json::String(id.into())).unwrap();
+        let asked = [list_id("l0007"), list_id("l0008")];
 
         let walked: usize = asked
             .iter()
@@ -1557,14 +1569,16 @@ mod tests {
         let found = rows.find_by_ref(moved_to, &asked);
         let found: Vec<&str> =
             found.iter().map(|row| row.address().key().id().canonical().as_str()).collect();
+        let indexed_types: Vec<&TypeId> = rows.refs.keys().collect();
 
         let moved_away = [r#""t01007""#, r#""t02007""#, r#""t03007""#];
-        let naming: Vec<String> = (1..=10_000)
+        let expected_ids: Vec<String> = (1..=10_000)
             .filter(|n| n % 1000 == 7 || n % 1000 == 8)
             .map(|n| format!(r#""t{n:05}""#))
             .filter(|id| !moved_away.contains(&id.as_str()))
             .collect();
         assert_eq!(walked, 17);
-        assert_eq!(found, naming);
+        assert_eq!(found, expected_ids);
+        assert_eq!(indexed_types, [&task_type.id()]);
     }
 }
