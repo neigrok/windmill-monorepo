@@ -26,6 +26,7 @@ mod reads;
 mod restores;
 mod results;
 mod round_trips;
+mod standing_trees;
 mod strangers;
 mod sweep_failures;
 mod sweep_races;

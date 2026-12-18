@@ -988,8 +988,10 @@ every lattice field, and its text and serial values equal the server's.
   `not-found` identically, and as soon, on push, pull, live and every command that reads another scope,
   an inverse reads each as an absent one, whose evidence no longer holds (§6.4), and a `foreign` id
   answers `id-taken` without its state. (A governing record's global id reveals that it is in use: to whoever
-  creates one under it, and to whoever targets its tree, since an absent tree costs its id's lock and a
-  second read before it is refused, §6.1 step 8.)
+  creates one under it, and to whoever targets its tree or declares it where it stands, since an absent tree
+  costs its id's lock and a second read, which a private or dead one does not, §6.1 step 8. Their answers
+  stay alike, targeted or declared where they stand, so they part only in time, and that tells only whether
+  the id is in use, which `id-taken` tells whoever creates under it.)
 - (f) A tree opens to other readers only through its `opens` field, which is `server`-written
   (§2.4, §4.4).
 
@@ -1284,12 +1286,13 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    it is, which its receipt records as `beforeSeq: null, seq: null, rows: []` (§6.4), while any delta
    there still needs that governing create. Until then an absent target tree is told from one the caller
    cannot read, as its global id may tell (INV-7(e)); to an `inverse` both are absent. Discovery, which reads
-   no other owner's scope, may instead declare a tree only where it stands: the tree is read, its governing id
-   locked where it is absent, and locked, as a target is, and once all are judged again it is a target where
-   its caller reads it, judged as one, so another's open tree is `forbidden`. Absent, dead or not his to read,
-   it is no target: nothing is refused for it and no receipt names it. That is decided under the locks, which
-   hold it to the commit: an absent tree's create waits for its governing id, his own tree's death for his
-   gate, a dead scope is never recreated, and a tree hidden from him stays hidden to the admission's end.
+   no other owner's scope, may instead declare a tree only where it stands. It is read with the targets, and
+   where it is absent its governing id is locked and it is read again. Where its caller reads it, it is a
+   target, judged and locked as one, so another's open tree is `forbidden` at the first judgement, on the read
+   before any lock. Absent under its governing id, dead, or hidden from him at its read, it is no target:
+   nothing locks it, nothing is refused for it and no receipt names it. That answer holds to the commit: an
+   absent tree's create waits for its governing id, his own tree's death for his gate, a dead scope is never
+   recreated, and a tree hidden from him at its read stays hidden to the admission's end.
    Evidence in any other scope is read without a lock, and the inverse, which writes nothing there, stands
    on what it read. Its rows are read with its head as of one moment, and access is judged by that head:
    what is told stood there while the tree was open, whatever its owner does before or after. A dead scope

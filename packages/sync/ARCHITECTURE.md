@@ -268,12 +268,14 @@ links it yet: the C++ server in `backend/platform` serves every product.
     Another's evidence is read in one statement, judged by the heads read beside it and held by the
     working set from then on, so it owes no closing read. So a tree is not locked for being named as an
     argument: step 8 locks one only as a target or as evidence.
-    `Clearance` at step 3 and `Targets` at step 8 judge the heads `scopes().find` read, make the
-    `ScopePasses` to lock of what they cleared, and judge again what the locks hold; `Targets::settled` then
-    keeps each tree declared where it stands as a target where its caller reads it, and drops it otherwise,
-    so no refusal and no receipt names it. Every pass takes one order: every tree first, ascending, each
-    once in its one mode, then the other scopes, ascending. Step 3.5's trees are an overlay's tree, guarded,
-    and its other scope is the intent's. At step 8 every tree is taken in the strongest mode its uses ask: a
+    `Clearance` at step 3 and `Declarations` at step 8 judge the heads `scopes().find` read, make the
+    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. `Declarations` hold
+    each declared scope by its `Reach`, a target or a tree only where it stands; `Declarations::settled`
+    then makes the `Targets` the rest of the admission takes, a tree declared where it stands among them
+    where its caller reads it, so no refusal and no receipt names one he does not. Every pass takes one
+    order: every tree first, ascending, each once in its one mode, then the other scopes, ascending. Step
+    3.5's trees are an overlay's tree, guarded, and its other scope is the intent's. At step 8 every tree is
+    taken in the strongest mode its uses ask: a
     target overlay's tree `KeyShare`, a target `NoKeyUpdate`,
     kept evidence `Share`, and a tree an inverse's `Evidence` names as created and its caller may write
     `Update`, as its death would hold it; then the other scopes. The `Evidence`'s scopes take in
@@ -605,7 +607,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   stop and wide results are refused alone, and plants a clock one tick on to show it is caught.
   The `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
   memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
-  every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep
+  every step a product may ask, with rules, commands and a builder of its own. `standing_trees` declares
+  the trees an undo names only where they stand, on both stores, and races another's create, opening and
+  death of such a tree against its read and its locks. `sweep_races` runs a sweep
   against a push, a replay, a restore, a pull and another sweeper, and cuts one at every store call;
   `sweep_failures` fails one kind at a time. `erasures` runs two erasures against an account's first push,
   call and its resumption, pull, another's overlay write and claim of its global id, and a sweep,
