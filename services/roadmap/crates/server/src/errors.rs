@@ -7,10 +7,10 @@ use axum::http::StatusCode;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
 use binding::errors::BindError;
-use sync_core::errors::StampError;
+use sync_core::errors::{AccountNameError, IdError, StampError};
 use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{
-    AdapterReport, BindingError, CredentialsFault, EngineRefusal, StoreFault,
+    AdapterReport, BindingError, CredentialsFault, EngineRefusal, PutAccountError, StoreFault,
 };
 use url::Url;
 
@@ -315,6 +315,129 @@ impl IntoResponse for Refusal {
                 r#"{"code":"rate_limited","error":"rate limited"}"#,
             )
                 .into_response(),
+        }
+    }
+}
+
+// Why an account operation of the internal doors did not answer: the engine's threads took no more work, the name is
+// one no store keeps, the account is erased, or the store failed.
+#[derive(Debug)]
+pub enum AccountFailure {
+    Threads(EngineRefusal),
+    Name(AccountNameError),
+    Erased,
+    Store(StoreFault),
+}
+
+impl fmt::Display for AccountFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Threads(refusal) => write!(formatter, "{refusal}"),
+            Self::Name(error) => write!(formatter, "the account is not named: {error}"),
+            Self::Erased => formatter.write_str("the account is erased: it is named no more"),
+            Self::Store(fault) => write!(formatter, "{fault}"),
+        }
+    }
+}
+
+impl Error for AccountFailure {}
+
+impl From<EngineRefusal> for AccountFailure {
+    fn from(refusal: EngineRefusal) -> Self {
+        Self::Threads(refusal)
+    }
+}
+
+impl From<StoreFault> for AccountFailure {
+    fn from(fault: StoreFault) -> Self {
+        Self::Store(fault)
+    }
+}
+
+impl From<PutAccountError> for AccountFailure {
+    fn from(error: PutAccountError) -> Self {
+        match error {
+            PutAccountError::Name(error) => Self::Name(error),
+            PutAccountError::Erased => Self::Erased,
+            PutAccountError::Store(fault) => Self::Store(fault),
+        }
+    }
+}
+
+// What an internal door answers in place of its success, by the class roadmap-service.md §8.5 gives it: the platform
+// sent what no door takes, the account is gone for good, or the service failed for now or for good.
+#[derive(Debug)]
+pub enum InternalError {
+    AccountId(IdError),
+    Body(serde_json::Error),
+    Account(AccountFailure),
+}
+
+impl InternalError {
+    pub fn status(&self) -> StatusCode {
+        match self {
+            Self::AccountId(_) | Self::Body(_) | Self::Account(AccountFailure::Name(_)) => {
+                StatusCode::BAD_REQUEST
+            }
+            Self::Account(AccountFailure::Erased) => StatusCode::GONE,
+            Self::Account(
+                AccountFailure::Threads(_) | AccountFailure::Store(StoreFault::Transient(_)),
+            ) => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Account(AccountFailure::Store(StoreFault::Fault(_))) => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        }
+    }
+
+    pub fn outcome(&self) -> InternalOutcome {
+        match self {
+            Self::AccountId(_)
+            | Self::Body(_)
+            | Self::Account(AccountFailure::Name(_) | AccountFailure::Erased) => {
+                InternalOutcome::Refused
+            }
+            Self::Account(
+                AccountFailure::Threads(_) | AccountFailure::Store(StoreFault::Transient(_)),
+            ) => InternalOutcome::Transient,
+            Self::Account(AccountFailure::Store(StoreFault::Fault(_))) => InternalOutcome::Fault,
+        }
+    }
+}
+
+impl fmt::Display for InternalError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AccountId(error) => write!(formatter, "the path names no account: {error}"),
+            Self::Body(error) => {
+                write!(formatter, "the body is not {{\"name\": text}}: {error}")
+            }
+            Self::Account(failure) => write!(formatter, "{failure}"),
+        }
+    }
+}
+
+impl Error for InternalError {}
+
+impl From<AccountFailure> for InternalError {
+    fn from(failure: AccountFailure) -> Self {
+        Self::Account(failure)
+    }
+}
+
+// How an internal door's failure is told: the platform's to mend, a moment's to pass, or ours to report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InternalOutcome {
+    Refused,
+    Transient,
+    Fault,
+}
+
+impl InternalOutcome {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Refused => "refused",
+            Self::Transient => "transient",
+            Self::Fault => "fault",
         }
     }
 }

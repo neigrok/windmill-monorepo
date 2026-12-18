@@ -168,6 +168,16 @@ async fn hello_reads_after_each<S: Store>(
     answered
 }
 
+// Whether each account owns any scope, in either store.
+async fn owns_in_each<S: Store>(store: &S, accounts: &[AccountId]) -> Vec<bool> {
+    let mut read = store.read().await.unwrap();
+    let mut owns = Vec::new();
+    for account in accounts {
+        owns.push(read.owns_scopes(account).await.unwrap());
+    }
+    owns
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn the_ports_admission_added_answer_as_the_memory_store_does_for_one_stored_state() {
@@ -1300,6 +1310,48 @@ async fn an_accounts_rows_are_those_of_the_asked_types_in_his_alive_scopes_in_ei
                 r#"acct:John Doe/overlay/b_00000003 mark "pine""#,
             ]
         );
+    })
+    .await;
+}
+
+// John owns an alive tree and Jane only dead scopes, a closed tree and a closed overlay of John's tree: both own scopes,
+// as the platform's footprint counts them. Jim owns none, nor does John's namesake `John`, whose id only begins the
+// keys of John's scopes, in either store, before anything is written and after.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_account_owns_its_scopes_alive_or_dead_and_none_of_anothers_in_either_store() {
+    with_store("parity_owns_scopes", async |store, _pool| {
+        let registry = Arc::clone(store.registry());
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
+        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let accounts =
+            ["Jim Doe", "John Doe", "Jane Doe", "John"].map(|id| AccountId::new(id).unwrap());
+
+        let before_in_postgres = owns_in_each(&store, &accounts).await;
+        let before_in_memory = owns_in_each(&memory, &accounts).await;
+
+        let closed = EpochMs::new(5_000).unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let janes_overlay =
+            ScopeHead::overlay(jane, TreeId::new("b_00000001").unwrap()).killed(closed);
+        let batch = || {
+            let mut batch = Batch::new();
+            batch.put_scope(probe_tree("John Doe", "b_00000001"));
+            batch.put_scope(probe_tree("Jane Doe", "b_00000002").killed(closed));
+            batch.put_scope(janes_overlay.clone());
+            batch
+        };
+        memory.maintain().await.unwrap().commit(batch()).await.unwrap();
+        store.maintain().await.unwrap().commit(batch()).await.unwrap();
+
+        let after_in_postgres = owns_in_each(&store, &accounts).await;
+        let after_in_memory = owns_in_each(&memory, &accounts).await;
+
+        assert_eq!(before_in_memory, before_in_postgres);
+        assert_eq!(before_in_postgres, [false, false, false, false]);
+
+        assert_eq!(after_in_memory, after_in_postgres);
+        assert_eq!(after_in_postgres, [false, true, true, false]);
     })
     .await;
 }

@@ -361,6 +361,13 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         ready(Ok(self.tables.scopes().find(keys)))
     }
 
+    fn owns_scopes(
+        &mut self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        ready(Ok(self.tables.scopes().owns_any(owner)))
+    }
+
     fn find_clock_floor(&mut self) -> impl Future<Output = Result<ClockFloor, StoreFault>> + Send {
         ready(Ok(self.tables.scopes().clock_floor()))
     }

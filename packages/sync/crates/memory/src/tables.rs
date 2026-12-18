@@ -334,6 +334,10 @@ impl ScopeTable {
         self.heads.get(key)
     }
 
+    pub fn owns_any(&self, owner: &AccountId) -> bool {
+        self.owned.get(owner).is_some_and(|owned| !owned.is_empty())
+    }
+
     // Every scope the account owns, in ascending key order.
     pub fn find_owned(&self, owner: &AccountId) -> Vec<ScopeHead> {
         let owned: Vec<ScopeKey> = self.owned.get(owner).into_iter().flatten().cloned().collect();

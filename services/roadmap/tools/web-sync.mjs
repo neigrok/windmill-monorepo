@@ -120,7 +120,7 @@ try {
     ROADMAP_INTERNAL_ADDRESS: `127.0.0.1:${ports[1]}`, WINDMILL_APP_URL: 'https://windmill.works',
     WINDMILL_API_URL: 'https://api.windmill.works', WINDMILL_ALLOWED_ORIGINS: 'http://localhost:5173',
     ROADMAP_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`,
-    ROADMAP_PLATFORM_SECRET: 'Big secret' } });
+    ROADMAP_PLATFORM_SECRET: 'Big secret', ROADMAP_INTERNAL_SECRET: 'Big internal secret' } });
   started.push({ stop: () => service.kill('SIGTERM') });
   let ended = null;
   service.on('error', (error) => { ended = error; });
