@@ -1465,8 +1465,9 @@ device owner on every index row that names none, as the shell's account answer a
 row it is.
 
 **The owner's marks over HTTP.** A reader's room reads the owner's marks from `GET /v1/trees/{id}/progress`
-(`persistence/HttpTreeRepository.js`), which answers them as stamped registers; `model/ProgressMarks.js` joins them, and a
-row that does not read is skipped and reports `roadmap-sync-progress-mark`, the valid ones standing.
+(`persistence/HttpTreeRepository.js`), which answers them as stamped registers (a mark it derives, on a step opening a
+completed roadmap, at the unset stamp `0:0:`); `model/ProgressMarks.js` joins them by the shared stamp rule, and a row
+that does not read is skipped and reports `roadmap-sync-progress-mark`, the valid ones standing.
 
 **Sharing.** `ShareDialog` waits for successful publication before copying a public `/t/:id` link. The owner
 sees that anyone can view or fork it and that it may appear in the gallery. Clipboard failure leaves the URL
