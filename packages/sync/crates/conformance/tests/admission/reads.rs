@@ -26,6 +26,7 @@ enum AskedAt {
     Declare,
     Run,
     DeclaredRun,
+    DeclaresRun,
     UndeclaredRun,
     OverlaysRun,
     DeclaredCheck,
@@ -77,7 +78,7 @@ impl<T: Send> Commands<T> for Asking {
                 discovery.readable(&self.tree)?;
                 Ok(Declared::default())
             }
-            AskedAt::DeclaredRun => {
+            AskedAt::DeclaredRun | AskedAt::DeclaresRun => {
                 let tree = ScopeKey::tree(&self.tree);
                 Ok(Declared::new(BTreeSet::from([tree])))
             }
@@ -93,11 +94,30 @@ impl<T: Send> Commands<T> for Asking {
 
     async fn run<L: Locked<T>>(
         &self,
-        _call: &CommandCall<'_>,
+        call: &CommandCall<'_>,
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
+        if self.at == AskedAt::DeclaresRun {
+            let own_scope = locked.own_scope();
+            let declared_tree = ScopeKey::tree(&self.tree);
+            let undeclared_overlay = ScopeKey::named(&ScopePlace::Overlay {
+                account: call.intent().caller().clone(),
+                tree: self.tree.clone(),
+            });
+
+            let scopes = [own_scope.key(), &declared_tree, &undeclared_overlay];
+            let answers = scopes.map(|scope| Json::Bool(locked.declares(scope)));
+            let detail = Json::Array(Box::new(answers));
+            return Ok(CommandOutcome::new(
+                Effects::new(),
+                Vec::new(),
+                Some(detail),
+            ));
+        }
+
         let tree = match self.at {
             AskedAt::Replay => unreachable!("a replay holds its outcome"),
+            AskedAt::DeclaresRun => unreachable!("what is declared is its whole answer"),
             AskedAt::Declare | AskedAt::DeclaredCheck => locked.own_scope(),
             AskedAt::Run | AskedAt::OverlaysRun => locked.readable(&self.tree)?,
             AskedAt::DeclaredRun | AskedAt::UndeclaredRun => {
@@ -393,4 +413,14 @@ fn a_tree_the_intent_names_and_nobody_declared_is_not_read_as_a_declared_one() {
     let asked = trees.map(|tree| asked(AskedAt::UndeclaredRun, tree, tree));
 
     assert_eq!(asked, [r#"{"code":"internal","s":"refused"}"#; 5]);
+}
+
+#[test]
+fn a_run_is_told_its_own_scope_and_its_discoverys_are_declared_and_one_nobody_declared_is_not() {
+    let asked = asked(AskedAt::DeclaresRun, "b_00000004", "b_00000004");
+
+    assert_eq!(
+        asked,
+        r#"{"detail":[true,true,false],"s":"ok","seq":1,"write":[]}"#
+    );
 }
