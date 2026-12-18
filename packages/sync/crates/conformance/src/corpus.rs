@@ -154,8 +154,7 @@ impl CorpusFile {
         &self.document
     }
 
-    // What each entry expects of a server: of a script, every response, every live frame, and the
-    // server's state at its end.
+    // What each entry expects of a server: of a script, every response, every live frame, and the end state.
     pub fn expectations(&self) -> Result<BTreeMap<EntryName, &Json>, CorpusError> {
         match &self.document {
             Document::Vectors(vectors) => {

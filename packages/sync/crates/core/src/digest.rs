@@ -50,8 +50,7 @@ impl fmt::Display for RowHash {
     }
 }
 
-// What a store keeps of an erased account: the SHA-256 of its id, which names nobody to whoever lacks the
-// id, and by which every later write of the account is refused.
+// An erased account as a store keeps it: the SHA-256 of its id, naming nobody without the id, refusing later writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AccountMark([u8; 32]);
 
@@ -216,8 +215,7 @@ mod tests {
         TestRunner::new_with_rng(Config::with_cases(1_000), rng)
     }
 
-    // An account's mark is the SHA-256 of its id, and its lock key the mark's first eight bytes read as a
-    // signed big-endian number, as PostgreSQL reads them back from `pg_locks`.
+    // The key reads the mark's first eight bytes as signed big-endian, as PostgreSQL gives them back from `pg_locks`.
     #[test]
     fn an_accounts_mark_is_the_sha256_of_its_id_and_its_key_the_marks_first_eight_bytes() {
         let marks =

@@ -27,8 +27,7 @@ impl VisibilityRules {
         }
     }
 
-    // `"always"`, `"alive"`, `"holding"` any register or text whatever its name, or the fields one of which
-    // is set.
+    // `"always"`, `"alive"`, `"holding"` any register or text whatever its name, or the fields one of which is set.
     pub fn spelled(declared: &TypeDecl) -> Json {
         let fields = match declared.visibility() {
             Visibility::Always => return Json::String("always".into()),
@@ -72,8 +71,7 @@ impl VisibilityRules {
         self.rules.keys().map(|name| &**name).collect()
     }
 
-    // Of the types a store holds rows of, those whose flags were derived by another rule than this one's,
-    // or by none that was recorded. A type these rules do not name has no flag anyone reads.
+    // Held types whose flags another or no recorded rule derived; a type these rules do not name has no flag read.
     pub fn find_stale(
         &self,
         recorded: &Self,
@@ -93,8 +91,7 @@ impl VisibilityRules {
         stale
     }
 
-    // Whether a rule on record would give way to another one, which a service beside this one may follow:
-    // a type nobody recorded a rule for is one that no running service declares.
+    // Whether a recorded rule would give way; an unrecorded type is one no running service declares.
     pub fn replaces(&self, recorded: &Self) -> bool {
         self.rules
             .iter()

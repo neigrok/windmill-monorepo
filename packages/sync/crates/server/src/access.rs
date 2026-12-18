@@ -15,8 +15,7 @@ pub struct Readable {
     tree: ScopeKey,
 }
 
-// A scope its caller may write. `Reader::writable` makes one, so no scope is locked to be written before its
-// access is judged.
+// A scope its caller may write; only `Reader::writable` makes one, so access is judged before any write lock.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Writable {
     scope: ScopeKey,
@@ -116,9 +115,7 @@ impl<'p> Reader<'p> {
         })
     }
 
-    // What a write is answered, by the head of the tree the scope is or is an overlay of: a product is its
-    // account's, a tree its owner's, and an overlay its account's while it reads the tree. A tree it only reads is
-    // `forbidden`.
+    // A product is its account's to write, a tree its owner's, an overlay its account's while it reads the tree.
     pub fn writable(
         &self,
         scope: &ScopeKey,

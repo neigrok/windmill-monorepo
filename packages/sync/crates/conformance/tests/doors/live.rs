@@ -117,8 +117,7 @@ async fn push_card(server: &Arc<ScriptEngine>, n: u64) {
     assert_eq!(pushed.status, 200);
 }
 
-// John Doe's phone on a socket of the doors under hyper, whose every byte passes the valve, following his
-// scope and then the marker scope, whose `not-found` it has yet to read.
+// John's phone on a hyper socket through the valve, following his scope, then the marker whose `not-found` is unread.
 async fn open_valved_phone(
     server: &Arc<ScriptEngine>,
     sockets: &Arc<LiveSockets>,

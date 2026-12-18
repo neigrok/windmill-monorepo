@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::errors::LatencyError;
 
-// A latency budget of sync-server.md §12.5: what one run does, timed alone.
+// A latency budget: what one run does, timed alone.
 pub trait Scenario {
     const KEY: &str;
     const NAME: &str;

@@ -214,8 +214,7 @@ fn a_socket_whose_sub_the_store_does_not_answer_closes_for_its_client_to_ask_aga
     );
 }
 
-// An upgrade of an account erased since its session was proven is refused as one of no session: the
-// erasure reached the store before the upgrade read it, and the socket it registered is let go of.
+// The erasure reached the store before the upgrade read it, so it is refused as sessionless and its socket let go.
 #[test]
 fn an_upgrade_of_an_erased_account_is_refused_and_keeps_no_socket() {
     let registry = Arc::clone(ProbeBinding::new().unwrap().registry());

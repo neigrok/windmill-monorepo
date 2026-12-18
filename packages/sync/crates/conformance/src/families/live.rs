@@ -100,8 +100,7 @@ impl LiveDevice {
         Json::parse(text.as_str().as_bytes()).map(Some).map_err(|_| "a frame is not JSON")
     }
 
-    // The frame a script delivers as `expected`: one it loses on the way it leaves out, and that is always a
-    // change of the same scope at an earlier seq.
+    // The frame a script delivers as `expected`, leaving out one lost on the way: an earlier change of that scope.
     pub fn delivered(&mut self, expected: &Json) -> Result<Option<Json>, &'static str> {
         let place = |frame: &Json| {
             let scope = frame.get("scope").and_then(Json::as_str).map(str::to_string);
@@ -123,8 +122,7 @@ impl LiveDevice {
     }
 }
 
-// The devices a script delivers frames to, each on one socket from its first pull, following every scope
-// it has pulled.
+// A script's devices, each on one socket from its first pull, following every scope it pulled.
 pub struct LiveDevices<'j> {
     names: BTreeSet<&'j str>,
     open: BTreeMap<&'j str, LiveDevice>,
@@ -190,9 +188,7 @@ impl<'j> LiveDevices<'j> {
     }
 }
 
-// `live/death.json`: the one frame a socket that followed the scope alive is sent as its tree dies,
-// `{frame}`, null when it is sent none. The state is the one the death left, so the vector runs from the
-// state before it and kills the tree again, by the delete its governing record holds.
+// `live/death.json`: `{frame}` sent as the followed tree dies, or null; replayed from the prior state by the delete.
 pub async fn death<C>(file: &CorpusFile, vector: &Vector, stores: &C) -> Result<Json, CorpusError>
 where
     C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
@@ -226,8 +222,7 @@ where
     Ok(Json::Object(Object::new(answer)))
 }
 
-// A tree's death as the state it left tells it: the state before, every dead scope and the tree's governing
-// record alive, and the push of that record's delete.
+// A tree's death as its state tells it: the state before, with dead scopes and the governor alive, and its delete push.
 struct TreeDeath {
     before: Json,
     push: Json,

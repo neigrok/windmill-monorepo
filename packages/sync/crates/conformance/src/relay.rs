@@ -184,8 +184,7 @@ impl Relay {
         passage.fall_silent();
     }
 
-    // Holds each client's farewell back so long from here, its Terminate or the end of its connection: the
-    // server ends a session that much after its client let it go.
+    // Holds each client's farewell back by `by`, as the server ends a session that long after its client let go.
     pub fn hold_farewells(&self, by: Duration) {
         *self.farewell_hold.lock().unwrap_or_else(PoisonError::into_inner) = by;
     }

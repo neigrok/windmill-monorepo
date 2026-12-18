@@ -19,8 +19,7 @@ use sync_server::ports::store::{Account, Revision, ScopeHead, ScopeState, Spent,
 use crate::import::errors::ImportRule;
 use crate::scopes::ScopeColumns;
 
-// One entry of an import. The entries stand in one order: the accounts by id; each scope by key, after it
-// its rows and spent ids by type and id, after each row its kept revisions by field and rev; the totals.
+// One import entry, in order: accounts by id; each scope by key, then its rows, spent ids and revisions; the totals.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ImportEntry {
     Account(Account),
@@ -469,8 +468,7 @@ impl<'i> ImportLines<'i> {
         Self { input, number: 0 }
     }
 
-    // The next line under its number from 1, without its line feed, or the rule its length breaks; none at
-    // the input's end.
+    // The next line, numbered from 1 without its line feed, or the rule its length breaks; none at the input's end.
     pub fn read(&mut self) -> io::Result<Option<ImportLine>> {
         let max = IMPORT_LINE_BYTES.get();
         let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);

@@ -73,17 +73,12 @@ impl Store for PgStore {
         &self.registry
     }
 
-    // A write locks under read committed, waiting for one holder at most LOCK_TIMEOUT and for one after another
-    // at most STATEMENT_TIMEOUT. Its BEGIN's one query shares the store with the services, proves the epoch,
-    // holds the account whole to the transaction's end, so the account's writes take turns as its admissions do
-    // at its gate, and refuses an erased account, all before any lock of a row or a scope. Each refusal is a
-    // statement of its own, whose snapshot is taken once the lock before it is held: one taken before that
-    // lock's wait would miss what the tool or the erasure it waited for committed. The epoch and the mark are
-    // sent as hex, which reads the same whatever `standard_conforming_strings` says.
+    // BEGIN shares, proves the epoch, holds the account, then refuses an erasure in a snapshot taken after that lock.
     async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<PgWrite, OpenError> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
         let statement_timeout = STATEMENT_TIMEOUT.as_millis();
         let share = PgClaims::SHARE_FOR_WRITE;
+        // Hex reads the same whatever `standard_conforming_strings` says.
         let held_epoch = epoch.hex();
         let mark = AccountMark::new(account);
         let account_key = mark.lock_key();
@@ -101,8 +96,7 @@ impl Store for PgStore {
         Ok(PgWrite::new(transaction, Arc::clone(&self.registry)))
     }
 
-    // A write of no account's locks as another does, and shares the store with the services. Each statement,
-    // and each silence between two, may take SWEEP_TIMEOUT, past which the server ends the session undone.
+    // Locks like an account's write and shares the store; each statement and each idle gap may take SWEEP_TIMEOUT.
     async fn maintain(&self) -> Result<PgWrite, StoreFault> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
         let sweep_timeout = SWEEP_TIMEOUT.as_millis();
@@ -130,8 +124,7 @@ impl Store for PgStore {
     }
 }
 
-// A write transaction: its product storage holds the admitting transaction, each repository works its own table on
-// that connection, and the batch commits them in one go.
+// A write transaction: each repository works its own table on the product storage's connection; the batch commits all.
 pub struct PgWrite {
     storage: PgProductStorage,
     registry: Arc<Registry>,
@@ -214,8 +207,7 @@ impl WriteTransaction for PgWrite {
         &mut self.storage
     }
 
-    // The advisory lock is the transaction's, so it ends with the deletes it guards, however that comes:
-    // a session that died gives it up with its work undone, and one gone silent is ended by the server.
+    // A transaction's lock, ending with the deletes it guards: a dead session drops it, a silent one is ended.
     async fn claim_sweep(&mut self) -> Result<bool, StoreFault> {
         sqlx::query_scalar("select pg_try_advisory_xact_lock(hashtext('sweep'), hashtext('sync'))")
             .fetch_one(self.storage.connection())
@@ -243,8 +235,7 @@ impl WriteTransaction for PgWrite {
         Ok(removals)
     }
 
-    // A purge first, then one statement per table the batch touches, scopes first for the rows, and the heads
-    // that go with their rows once those are gone.
+    // A purge first, then one statement per touched table: scopes before their rows, and dying heads after their rows.
     async fn apply(&mut self, batch: Batch) -> Result<(), StoreFault> {
         if !batch.purges().is_empty() {
             let purged: BTreeSet<ScopeKey> = batch.purges().keys().cloned().collect();
@@ -264,8 +255,7 @@ impl WriteTransaction for PgWrite {
         self.requests().write(&batch).await
     }
 
-    // A ROLLBACK that fails too has lost its session, which the server then ends undone: the batch's own
-    // fault is what its caller learns.
+    // A failed ROLLBACK has lost its session, which the server ends undone, so the caller learns the batch's own fault.
     async fn commit(mut self, batch: Batch) -> Result<(), StoreFault> {
         if let Err(fault) = self.apply(batch).await {
             let _ = self.rollback().await;
@@ -281,9 +271,7 @@ impl WriteTransaction for PgWrite {
     }
 }
 
-// A product's storage in a write: the admitting transaction, whose connection the product's SQL runs on, so its
-// tables commit with the admission. It lends no repository of the engine's and no method that commits or rolls back:
-// the engine's write does both.
+// The admitting transaction lent to a product, so its tables commit with the admission; the engine's write ends it.
 pub struct PgProductStorage {
     transaction: Transaction<'static, Postgres>,
 }
@@ -306,14 +294,12 @@ impl PgProductStorage {
     }
 }
 
-// The engine's repositories and its write are the store's own: a product builds none on the connection its storage
-// lends, nor the engine's write on a transaction of its own, which two `compile_fail` doctests pin.
+// Two `compile_fail` doctests pin that a product builds no engine repository or engine write on what it is lent.
 #[cfg(doctest)]
 #[doc = include_str!("constructor_bounds.md")]
 pub struct ConstructorBounds;
 
-// A read transaction over one snapshot: it reads through the repositories and lends none. It is the store's own
-// transaction, or a write's connection that a tool reads its own writes on.
+// One snapshot read through the repositories, lending none: the store's own, or a write's connection for a tool.
 pub struct PgRead<C = Transaction<'static, Postgres>> {
     transaction: C,
     registry: Arc<Registry>,

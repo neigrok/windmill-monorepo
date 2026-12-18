@@ -9,8 +9,7 @@ use sync_server::ports::store::{ScopeHead, ScopeState};
 
 use crate::errors::HeadDifference;
 
-// What a scope's rows come to, of all that its head keeps beside them. An import checks what it is told by
-// it, an audit what is stored, and an exporter writes the head it tells.
+// What a scope's rows come to, of all its head keeps: an import checks it, an audit compares, an exporter writes it.
 pub struct ScopeSums<'r> {
     registry: &'r Registry,
     digest: Digest,
@@ -48,8 +47,7 @@ impl<'r> ScopeSums<'r> {
         self.has_unread = true;
     }
 
-    // The head with what its rows come to: their digest, the alive count of each capped type it holds rows of,
-    // `open` and a clock at their latest server stamp.
+    // The head with its rows' digest, each capped type's alive count, `open`, and a clock at their latest server stamp.
     pub fn summed_head(&self, head: ScopeHead) -> ScopeHead {
         let mut summed = head.with_digest(self.digest).with_open(self.open);
         for type_decl in self.registry.types().iter().filter(|declared| declared.cap().is_some()) {

@@ -753,8 +753,7 @@ impl Record {
         peers
     }
 
-    // Visible as its type declares. One visible while it holds a field is so by any register or text, also one
-    // of a name its type does not declare, so no other list of fields makes it otherwise.
+    // A type visible while holding counts any register or text, undeclared names' too, so no field list says otherwise.
     pub fn is_visible(&self) -> bool {
         match self.type_decl().visibility() {
             Visibility::Always => true,
@@ -793,8 +792,7 @@ impl Record {
         RecordId::new(register.value()).ok()
     }
 
-    // The id each of its findable refs names, by field, while it is alive: a ref holds a record id or null, and null
-    // names nothing. A dead record names none, so a read by ref finds alive records alone.
+    // The id each findable ref names, by field, while alive: a null ref names nothing, and a dead record names none.
     pub fn refs(&self) -> BTreeMap<FieldId, RecordId> {
         if !self.is_alive() {
             return BTreeMap::new();

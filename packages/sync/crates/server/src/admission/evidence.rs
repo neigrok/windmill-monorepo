@@ -4,8 +4,7 @@ use crate::admission::working::{HeldRow, Working};
 use crate::ports::inverse::{Evidence, SkipCode};
 use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored};
 
-// Step 8, §6.4: an inverse's evidence against the scopes and records it holds or has seen, as the caller reads
-// them. A scope that is absent, dead or not the caller's to read holds nothing, and none tells which.
+// An inverse's evidence against what the caller reads; absent, dead or unreadable scopes hold nothing, alike.
 pub struct Proof<'w> {
     working: &'w Working,
     epoch: &'w Epoch,
@@ -45,8 +44,7 @@ impl<'w> Proof<'w> {
         (!keeps_every_scope).then_some(SkipCode::ScopeChanged)
     }
 
-    // The head of a scope that stands for the caller: its own product's, or one of a tree the caller
-    // reads. An overlay died with its tree, though the tree was seen alive before the overlay was locked.
+    // The head standing for the caller, its product's or a read tree's; an overlay may have died with its tree since.
     pub fn standing(&self, scope: &ScopeKey) -> Option<&'w ScopeHead> {
         let scopes = self.working.scopes();
         let head = scopes.known_head(scope).filter(|head| head.is_alive())?;

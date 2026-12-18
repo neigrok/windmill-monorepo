@@ -150,8 +150,7 @@ impl<'t> PgScopes<'t> {
         Ok(())
     }
 
-    // The interned ids of these keys: a statement over whole scopes is planned for the very ones it
-    // reads, so a small scope beside large ones never costs the table.
+    // Interned ids, so a whole-scope statement plans for the very scopes it reads, not the table.
     pub async fn find_ids(&mut self, keys: &BTreeSet<ScopeKey>) -> Result<Vec<i64>, StoreFault> {
         let keys: Vec<&str> = keys.iter().map(ScopeKey::as_str).collect();
 
@@ -529,9 +528,7 @@ impl<'h> ScopeColumns<'h> {
             .bind(self.dead_ats)
     }
 
-    // The columns `decode` passes over hold what decides them: its key names a head's tree and the owner of a
-    // product's or an overlay's scope, and a tree's governor is the product scope of its stored owner that the
-    // registry's governor lives in.
+    // `decode` skips columns the key decides: a head's tree, an owner, and a tree governor's product scope.
     pub fn check_named(
         registry: &Registry,
         row: &PgRow,
@@ -587,8 +584,7 @@ impl<'h> ScopeColumns<'h> {
         Ok(())
     }
 
-    // The head of this owner's tree: the record that bears the tree's id governs it, in the product scope the
-    // registry's governor lives in.
+    // The record bearing the tree's id governs it, in the product scope where the registry's governor lives.
     pub fn governed_tree(
         registry: &Registry,
         tree: TreeId,
@@ -608,8 +604,7 @@ impl<'h> ScopeColumns<'h> {
         ScopeHead::tree(tree, owner, governing_scope, governor)
     }
 
-    // A stored head of the kind its key names, its clock as the server stamp it keeps. A tree's governor is the
-    // one stored, which the constraints keep beside the kind `tree` alone.
+    // A stored head of its key's kind, its clock its stored server stamp; only kind `tree` stores a governor.
     pub fn decode(registry: &Registry, row: &PgRow) -> Result<ScopeHead, StoreFault> {
         let key: String = row.try_get("key").map_err(store_fault)?;
         let kind: String = row.try_get("kind").map_err(store_fault)?;

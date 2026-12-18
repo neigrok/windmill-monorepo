@@ -129,8 +129,7 @@ async fn an_outbox_gives_each_frame_as_it_comes_and_closes_the_moment_its_sessio
     );
 }
 
-// A frame queued meanwhile changes nothing. The write is polled before the revocation, so only its own wake
-// ends it.
+// A frame queued meanwhile changes nothing; the write is polled before the revocation, so only its wake ends it.
 #[tokio::test(start_paused = true)]
 async fn a_write_its_client_does_not_read_ends_the_moment_its_socket_does_and_not_before() {
     let mut phone = Phone::new().await;
@@ -192,8 +191,7 @@ async fn a_write_its_client_does_not_read_ends_the_moment_its_session_expires() 
     assert_eq!((begun.elapsed().as_secs(), stuck), (60, Err(expired)));
 }
 
-// The poll of the write is held until the publication is over, and a moment longer. Its socket is the older of the
-// session's two, as after a reconnect.
+// The write's poll is held through the publication and a moment longer, on the older socket of the session's two.
 #[tokio::test]
 async fn a_revocation_waits_out_the_poll_of_a_write_and_the_publication_that_closes_it_does_not() {
     let mut phone = Phone::new().await;

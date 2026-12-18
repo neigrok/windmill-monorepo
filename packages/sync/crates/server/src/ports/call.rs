@@ -8,7 +8,7 @@ use sync_core::json::{Json, Object};
 use crate::errors::RuleError;
 use crate::ports::product::Locked;
 
-// One admit of a server-origin call (engine.md §6.3): what it opens, then what it writes there.
+// One admit of a server-origin call: what it opens, then what it writes there.
 pub trait IntentBuilder<T>: Send + Sync {
     // What admission locks and checks access by, known before anything is read.
     fn initial(&self) -> Initial<'_>;
@@ -31,9 +31,7 @@ pub enum Initial<'b> {
     },
 }
 
-// What a builder decided in the scope it opened: its initial intent, another whole intent, deltas of
-// its own, or no write. A `detail` is what it read or minted for its result and later admits. An
-// intent that calls a command answers with the command's, so only the other two carry one.
+// A builder's decision: its initial intent, another, its own deltas or none; only the last two carry a `detail`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Built {
     Initial,

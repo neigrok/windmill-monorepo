@@ -26,9 +26,7 @@ pub enum ImportWrite {
     Revision(Revision),
 }
 
-// Every rule of an import, over its lines read once in their order. What several lines say together is
-// checked where each of them could be read: elsewhere the line that could not is the fault. The marks are
-// the accounts the store filled has erased, none of which an import brings back.
+// Every import rule over its lines, read once in order; a rule across lines faults the line that could not be read.
 pub struct ImportChecks<'r> {
     registry: &'r Registry,
     erased: BTreeSet<AccountMark>,
@@ -252,8 +250,7 @@ impl<'r> ImportChecks<'r> {
         self.keep_faults(scope.close());
     }
 
-    // What this line would have said is not known. One that was a scope's head ends the scope before it,
-    // and leaves the lines after it without one.
+    // What this line said is unknown: a lost scope head ends the scope before it and leaves the next lines headless.
     fn lose_line(&mut self, line: &ImportLine) {
         self.lost_line = Some(line.number());
         if line.starts_scope() {
@@ -417,8 +414,7 @@ mod tests {
         }
     }
 
-    // The faults of one change whose writer told it as its own: its hash and its scope's digest are taken
-    // over it.
+    // The faults of a change its writer owns, so its hash and its scope's digest are taken over it.
     fn faults_after(entry: &str, changes: &[(&str, &str)]) -> Vec<String> {
         faults(&hashed(&summed(&changed(entry, changes))))
     }
@@ -431,8 +427,7 @@ mod tests {
         );
     }
 
-    // An account the store has erased stays erased: the import is refused, and its line named, whatever else
-    // the account holds.
+    // The import is refused at the erased account's line, whatever else the account holds.
     #[test]
     fn an_account_the_store_erased_is_refused_where_it_stands() {
         let john = AccountId::new("John Doe").unwrap();

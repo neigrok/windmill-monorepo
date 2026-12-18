@@ -651,9 +651,7 @@ async fn restores_and_inverses_leave_in_postgres_the_answers_and_the_state_they_
     .await;
 }
 
-// What a phone and a laptop of John's are answered by two servers over one database, and the state they
-// leave: the phone's call holds at its commit until the laptop's waits for a lock it took. Both are built
-// from the evidence of a branch made before them.
+// Two servers over one database: the phone's call holds at its commit until the laptop's waits for its lock.
 async fn raced(
     database: &str,
     calls: impl FnOnce(&Json) -> [Json; 2],
@@ -1074,8 +1072,7 @@ async fn an_inverse_holds_the_evidence_its_caller_owns_alone_and_waits_for_no_tr
     .await;
 }
 
-// What John's inverse is answered, whose evidence names the oak of Jane's open tree, when she closes that tree after he
-// saw it open and before he reads the oak, and then admits `write` into it.
+// John's inverse over the oak of Jane's open tree, which she closes between his seeing it and reading the oak.
 async fn answered_as_its_tree_closes(database: &str, write: Option<&Json>) -> String {
     let mut answered = None;
     with_database(database, async |options, _| {

@@ -54,8 +54,7 @@ impl<'t> PgMeta<'t> {
         Ok(created.rows_affected() == 1)
     }
 
-    // A fresh epoch in place of the one expected; none, and nothing written, where the store holds another.
-    // The server draws it, 122 random bits in 32 hex digits, so no store ever held it.
+    // A fresh epoch, 122 random bits no store held, for the expected one; none, and nothing written, if another stands.
     pub async fn rotate(&mut self, expected: &Epoch) -> Result<Option<Epoch>, StoreFault> {
         let epoch: Option<String> = sqlx::query_scalar(
             "update sync.meta set epoch = replace(gen_random_uuid()::text, '-', '')

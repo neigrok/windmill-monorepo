@@ -62,8 +62,7 @@ fn replica(letter: char, n: u64) -> Origin {
     }
 }
 
-// An answer in a line: whether it is the stored one, then each record its write map names, or its
-// refusal.
+// An answer in a line: whether it is the stored one, then each record its write map names, or its refusal.
 fn described(admitted: &Admitted) -> String {
     let answered = match admitted {
         Admitted::Answered(_) => "answered",
@@ -88,8 +87,7 @@ fn described(admitted: &Admitted) -> String {
     line
 }
 
-// Every command in turn, with the retries that replay one, as John's two replicas and the server send
-// them; the first start is refused after the command has run.
+// Every command with its replaying retries, as John's replicas and the server send them; the first start is refused.
 fn johns_calls() -> Vec<(Origin, Json)> {
     let calls = [
         (
@@ -800,8 +798,7 @@ async fn two_accounts_copying_onto_one_fresh_board_on_two_servers_at_once_make_i
     .await;
 }
 
-// engine.md §6.1 steps 7 and 8: a replay is found in its own scope before its guards, and reads the tree of its step
-// only under step 8's one lock pass, so another server's writer of that tree waits for it and finds the step revived.
+// A replay reads its step's tree only under step 8's lock pass, so another server's writer waits and sees it revived.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_replay_past_a_stale_guard_holds_the_tree_it_revives_a_step_in_so_another_servers_writer_waits()

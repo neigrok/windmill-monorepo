@@ -16,8 +16,7 @@ pub struct ScopePasses {
 }
 
 impl ScopePasses {
-    // Trees an inverse may kill, held as their death holds them; scopes to write, an overlay's tree guarded; and
-    // others of the caller's whose rows must stay still.
+    // Trees an inverse may kill, held as a death holds them; scopes to write, overlay trees guarded; others kept still.
     pub fn new(dying: &[Writable], written: &[Writable], kept: &[Writable]) -> Self {
         let kills = dying.iter().map(|tree| (tree, LockMode::Update));
         let writes = written.iter().map(|scope| (scope, LockMode::NoKeyUpdate));
@@ -96,7 +95,7 @@ impl Clearance {
     }
 }
 
-// §6.3: a built intent writes the scope its builder opened, and names only trees step 3 judged for it.
+// A built intent writes the scope its builder opened, and names only trees step 3 judged for it.
 pub fn refuse_built(opened: &Intent, built: &Intent) -> Result<(), Refusal> {
     let mut trees = built.argument_trees().iter();
     let judged = trees.all(|tree| {

@@ -12,10 +12,7 @@ use crate::differential::server::DifferentialServer;
 use crate::differential::step::Step;
 use crate::errors::ServerFault;
 
-// The reference and a Rust server run step by step over one seed's steps. After each step both answer it, dump
-// all they hold and sum their digests, and every answer compares byte for byte, the clocks too: both keep a
-// refused admission's ticks. The first step answered otherwise ends the run, and the steps up to it shrink to the
-// fewest that still disagree.
+// Both servers answer, dump and digest each step, compared byte for byte; the first mismatch ends and shrinks the run.
 pub struct Differential<R, S> {
     reference: R,
     rust: S,
@@ -54,8 +51,7 @@ pub enum Compared {
     Digests,
 }
 
-// The step of a seed the servers answered otherwise: the steps sent up to it, the seed's state first, what was
-// compared there, both answers there, and how far the run was shrunk to it.
+// The step the servers answered otherwise: steps sent up to it, seed state first, what was compared, both answers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Disagreement {
     seed: u64,
@@ -67,8 +63,7 @@ pub struct Disagreement {
     rust: Json,
 }
 
-// How far a disagreement was shrunk from the step its run first disagreed at, `from`: not at all, as far as
-// dropping steps goes, or until its time ran out `after` it began.
+// How far a disagreement shrank from step `from`: not at all, fully by dropping steps, or until time ran out `after`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shrinking {
     NotShrunk,
@@ -135,8 +130,7 @@ impl<R: DifferentialServer, S: DifferentialServer> Differential<R, S> {
         self.drive(seed, steps).await
     }
 
-    // Drops runs of steps, halving their length, as long as what is left still disagrees the same way, until its
-    // time has passed. The seed's state is never dropped, and the shortest run is shown as it ran.
+    // Drops ever shorter runs of steps while the rest disagrees the same way, until time is up; never the seed's state.
     pub async fn shrink(&mut self, disagreement: Disagreement) -> Disagreement {
         let started = Instant::now();
         let from = disagreement.step;
@@ -537,9 +531,7 @@ mod tests {
     use super::*;
     use crate::differential::step::Served;
 
-    // A server whose answers follow the hellos sent since its seed: the Rust one answers the hello at 4000 otherwise
-    // once one at 2000 came before it, and holds otherwise while its first hello came at 3000. One whose check
-    // fails fails it once the run's steps are done.
+    // Answers by the hellos since its seed: otherwise at 4000 after one at 2000, and holds otherwise after one at 3000.
     struct Scripted {
         rust: bool,
         hellos: Vec<u64>,

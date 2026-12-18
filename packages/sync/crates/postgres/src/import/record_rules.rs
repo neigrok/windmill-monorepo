@@ -12,8 +12,7 @@ use sync_server::ports::store::{Stored, StoredRow};
 
 use crate::import::errors::ImportRule;
 
-// What a record breaks by itself, whatever scope and whatever records stand around it: no admission would
-// have left it so.
+// What a record breaks by itself, whatever stands around it: no admission would have left it so.
 pub struct RecordRules<'r> {
     registry: &'r Registry,
     now: EpochMs,
@@ -70,8 +69,7 @@ impl<'r> RecordRules<'r> {
         self.skew.is_past(ms).then_some(ImportRule::TimePastNow { what, ms, now })
     }
 
-    // Its times, and what a dead row keeps. An ru may stand before its rc: so does one written after the
-    // server's clock was set back.
+    // Its times and what a dead row keeps; an ru may precede its rc, as one written after a clock was set back does.
     fn find_row_faults(&self, row: &Row) -> Vec<ImportRule> {
         let record = row.record();
         let type_decl = record.type_decl();

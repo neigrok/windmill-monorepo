@@ -14,8 +14,7 @@ use crate::ports::product::{
 };
 use crate::ports::store::{ExpectedEpoch, RowAddress};
 
-// The product's inverse commands (K-3). The engine alone reads the evidence and says what became of the
-// call: the product names what the evidence must prove, and what the call writes while it holds.
+// The engine alone reads the evidence; the product names what it must prove and what the call writes while it holds.
 pub trait Inverses<T>: Send + Sync {
     // Step 8: the scopes the call writes. Those its evidence names are the engine's to declare.
     fn declare<D: Discovery<T>>(
@@ -35,8 +34,7 @@ pub trait Inverses<T>: Send + Sync {
     ) -> impl Future<Output = Result<Undo, RuleError>> + Send;
 }
 
-// The inverses of a product whose registry declares none. A registry that declares one is refused, so no
-// call reaches a product that left it unbound.
+// For a product declaring no inverse; a registry that declares one is refused, so no call reaches it unbound.
 pub struct NoInverses(());
 
 impl NoInverses {
@@ -145,8 +143,7 @@ impl SkipCode {
     }
 }
 
-// §6.4: what a client's receipts prove of the act an inverse undoes, its scopes the caller's own names
-// for them, typed at step 2. Whether each still holds is the engine's to say.
+// What a client's receipts prove of the act an inverse undoes, typed at step 2; the engine says whether it holds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Evidence {
     expected_epoch: ExpectedEpoch,
@@ -279,8 +276,7 @@ impl Evidence {
         addresses.into_iter().cloned().collect()
     }
 
-    // Every scope its conditions read, each once, and its caller's overlay of each tree it created, which an
-    // inverse that kills the tree reads.
+    // Every scope its conditions read, once, and the caller's overlay of each tree it created.
     pub fn scopes(&self) -> BTreeSet<ScopeKey> {
         let records = self.addresses().into_iter().map(|address| address.scope().clone());
         let created = self.created_scopes.iter().map(|(scope, _)| scope.clone());

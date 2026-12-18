@@ -131,9 +131,7 @@ impl Default for LiveLimits {
     }
 }
 
-// The process's live sockets and who follows what. Admissions publish into it under their gates, so nothing
-// they reach waits: a lock guards one step of memory, at most one shard's at a time, and under it or alone a
-// socket's state or the roster, always the last taken.
+// Admissions publish under their gates, so no lock outlasts one memory step: a shard's, then a socket's or roster's.
 pub struct LiveHub {
     shards: Box<[Mutex<HashMap<ScopeKey, Audience>>]>,
     keys: RandomState,
@@ -159,8 +157,7 @@ impl LiveHub {
         Self { limits, ..self }
     }
 
-    // A socket for this principal, counted as its client's, which every revocation finds from here on though
-    // it sends nothing until it is proven.
+    // A socket counted as its client's, found by every revocation from here on, silent until proven.
     pub fn register(
         self: &Arc<Self>,
         principal: Principal,
@@ -170,10 +167,7 @@ impl LiveHub {
         Ok(Registered::new(Arc::clone(self), socket))
     }
 
-    // Ends every socket opened on the session: as this returns, no poll of their connections that may write a
-    // text is under way or ever begins again, so no byte of a text follows, and only one that was writing none
-    // is sent its close frame. It is never called from within such a poll. The service deletes the session
-    // first, so a socket opened meanwhile finds it gone as it is proven.
+    // On return no poll that may write a text runs or begins again; the service deletes the session first.
     pub fn revoke(&self, session: &SessionId) {
         let sockets = self.roster.find_by_session(session);
         for socket in &sockets {
@@ -184,9 +178,7 @@ impl LiveHub {
         }
     }
 
-    // Ends every socket opened for the account as `revoke` ends a session's, once its erasure has closed it: as
-    // this returns, no poll that may write a text is under way or ever begins again. A socket registered later
-    // finds the erasure as its upgrade is proven.
+    // Ends the account's sockets as `revoke` does, once erasure closed it; a later one finds the erasure as proven.
     pub fn erase(&self, account: &AccountId) {
         let sockets = self.roster.find_by_account(account);
         for socket in &sockets {
@@ -281,8 +273,7 @@ impl LiveHub {
 }
 
 impl Publisher for LiveHub {
-    // A publication's deaths are known before its first frame goes out, so a change of a scope that dies with
-    // it reaches the tree's owner alone.
+    // A publication's deaths are known before its first frame, so a dying scope's change reaches the owner alone.
     fn publish(&self, frames: &[Frame]) {
         for frame in frames {
             match frame {
@@ -302,8 +293,7 @@ impl Publisher for LiveHub {
     }
 }
 
-// A socket in the roster whose credentials are yet to be proven again, the only way to a live one. A session
-// revoked before it entered resolves no more, and one revoked since has closed it.
+// A socket awaiting proof again, the only way to a live one; a revoked session resolves no more or has closed it.
 pub struct Registered {
     inbox: Inbox,
     subscriber: Subscriber,
@@ -320,8 +310,7 @@ impl Registered {
         }
     }
 
-    // The socket's three parts, for its door to read into, to run and to write from; none when what the
-    // request sent resolves to anyone else than the socket was registered for.
+    // The socket's three parts; none when what was sent resolves to anyone else than it was registered for.
     pub async fn prove<C: Credentials>(
         self,
         sent: &SentCredentials,
@@ -430,8 +419,7 @@ mod tests {
         assert_eq!((found, hub.roster.find_by_session(&phone).len()), (1, 0));
     }
 
-    // John's erasure closes his sockets, the one still being opened too, before his tree's death reaches the
-    // others: Jane's socket on his tree hears it as `not-found`, and Jane's own socket stays open.
+    // Jane's socket on John's tree hears `not-found`, and her own socket stays open.
     #[test]
     fn an_erasure_closes_every_socket_of_the_account_and_its_trees_death_reaches_the_others() {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");

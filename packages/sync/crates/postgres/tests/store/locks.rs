@@ -212,8 +212,7 @@ async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
     .await;
 }
 
-// What was sent by the moment each commit answers: its write and its ROLLBACK. One thread runs here, so a
-// rollback that nobody awaits would be sent later.
+// What was sent by each commit's answer; one thread runs here, so an unawaited rollback would be sent later.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_commit_whose_write_failed_answers_once_its_rollback_has() {
@@ -326,11 +325,7 @@ async fn a_tree_locks_every_overlay_it_governs_stored_or_inserted_by_its_lock_pa
     .await;
 }
 
-// An erasure's lock of a tree waits for an overlay's writer while it holds nothing that writer still takes.
-// Jane's admission holds John's tree shared, as an overlay's admission does, and only then takes her overlay:
-// the erasure, which waits for the tree, holds no overlay yet, so her lock is granted at once and both go on.
-// An erasure that took the overlays before the tree would hold hers, and one of the two would end in
-// `deadlock detected`.
+// Jane holds John's tree shared, then her overlay; the erasure waits on the tree holding no overlay, so no deadlock.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_erasures_tree_lock_waits_for_an_overlay_writer_holding_nothing_it_takes() {
@@ -382,10 +377,7 @@ async fn an_erasures_tree_lock_waits_for_an_overlay_writer_holding_nothing_it_ta
     .await;
 }
 
-// An erasure's lock of an account's requests waits for a sweep while it holds none the sweep takes next. The
-// sweep holds John's first request, the erasure waits for it holding nothing, and the sweep then takes his
-// second at once and ends. An erasure that locked them in another order than the sweep would hold the
-// second, and one of the two would end in `deadlock detected`.
+// The sweep holds John's first request and the erasure waits holding none, so the sweep goes on: no deadlock.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_erasures_request_lock_waits_for_a_sweep_holding_nothing_it_takes() {

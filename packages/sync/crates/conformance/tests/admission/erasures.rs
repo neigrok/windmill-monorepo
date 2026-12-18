@@ -486,8 +486,7 @@ async fn an_erasure_against_everything_the_account_or_another_does_by_it_leaves_
     .await;
 }
 
-// An erasure stopped before or after each of its store calls: the process ended there, whatever it had not
-// committed is undone, and the next call, from another process, finishes it.
+// The process ends before or after each store call, its uncommitted work undone; another process's call finishes.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_erasure_cut_off_before_or_after_any_store_call_leaves_the_next_call_the_rest() {
@@ -563,8 +562,7 @@ async fn an_erasure_cut_off_before_or_after_any_store_call_leaves_the_next_call_
     .await;
 }
 
-// 500 trees of 10,000 rows each, erased while Jane pushes a card a time: how long each act takes, and the
-// longest any of her pushes waited.
+// 500 trees of 10,000 rows erased while Jane pushes cards: each act's time and her longest wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "measures an erasure of five million rows: run by hand with SYNC_TEST_DATABASE_URL"]
 async fn an_erasure_of_500_trees_of_10000_rows_is_measured_beside_another_accounts_pushes() {

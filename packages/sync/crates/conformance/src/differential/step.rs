@@ -1,7 +1,6 @@
 use sync_core::json::{Json, ObjectBuilder};
 
-// One request of the differential protocol. Its line is what both servers read: the reference process on its
-// stdin (`reference/server/oracle.js`), and the Rust server as the corpus's readers read an entry.
+// One protocol request, read by the reference on stdin and by the Rust server as the corpus readers read an entry.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     Seed {
@@ -30,8 +29,7 @@ pub enum Step {
     Digests,
 }
 
-// Whom a request is served as, by a credential that resolves or not, under the registry version its
-// `Sync-Schema` carries where it names one other than the server's own, and when.
+// Whom a request serves, by a credential that resolves or not, under the `Sync-Schema` version it names, and when.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Served {
     account: Option<String>,

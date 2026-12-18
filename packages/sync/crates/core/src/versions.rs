@@ -47,8 +47,7 @@ impl Slot {
         }
     }
 
-    // The version the slot stands at, none while it is unset. A field its type no longer declares is
-    // read as kept.
+    // The slot's version, none while unset; a field its type no longer declares reads as kept.
     pub fn version(&self, record: &Record) -> Option<SlotVersion> {
         let lattices = record.lattices();
         match self {
@@ -157,8 +156,7 @@ impl SlotVersion {
         self.slot().version(record).as_ref() == Some(self)
     }
 
-    // The slots `after` holds otherwise than `before`, and every one when it is new. Two values may
-    // join at one stamp, or one rev, so it is the value that tells a change.
+    // The slots `after` holds otherwise than `before`, all when new; values may share a stamp or rev, so values tell.
     pub fn changed(before: Option<&Record>, after: &Record) -> Vec<Self> {
         let mut changed = Self::held(after);
         let Some(before) = before else {

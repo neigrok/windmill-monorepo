@@ -9,17 +9,14 @@ use crate::live::frame::LiveFrame;
 use crate::live::socket::{Socket, SocketId};
 use crate::ports::store::ScopeHead;
 
-// Who follows one tree and its overlays, or one product scope, and what says who reads them. Every access
-// decision of these scopes and every frame it lets through is one step here, so a scope's followers never
-// see it half changed.
+// Who follows a tree and its overlays, or a product scope; each access decision and frame is one step, never half seen.
 pub struct Audience {
     scope: ScopeKey,
     reads: Reads,
     followers: BTreeMap<ScopeKey, HashMap<SocketId, Follower>>,
 }
 
-// A product scope is its account's alone, as its key says. A tree, and each overlay through it, reads as its
-// newest head heard of says, none before the first `sub` is decided.
+// A product scope is its account's alone; a tree and its overlays read as its newest head says, none before a `sub`.
 enum Reads {
     Product,
     Tree(Option<ScopeHead>),
@@ -30,9 +27,7 @@ struct Follower {
     standing: Standing,
 }
 
-// A follower whose `sub` is being read hears nothing, and keeps the newest change it could read as that was
-// committed, whatever is known here of the tree: an overlay's may be published before the change that opened
-// its tree. Sent as the follower is let in, it says by its seq whether the client missed another.
+// A follower mid-`sub` hears nothing but keeps the newest change it could read; its seq then says if it missed one.
 enum Standing {
     Asking(Option<LiveFrame>),
     Following,
@@ -79,8 +74,7 @@ impl Audience {
         self.followers.entry(scope.clone()).or_default().insert(socket.id(), follower);
     }
 
-    // Lets a socket that asked in, or answers it what a pull would, by the newest of the head its `sub`
-    // read and the one known here.
+    // Lets a socket in, or answers it as a pull would, by the newer of its `sub`'s head and the one known here.
     pub fn decide(
         &mut self,
         scope: &ScopeKey,
@@ -111,8 +105,7 @@ impl Audience {
         }
     }
 
-    // Keeps the newest head of the tree: a death is final, and of two alive the later seq stands. The one
-    // that closes the tree ends, with `not-found`, all that its strangers follow of it.
+    // Keeps the tree's newest head: a death is final, else the later seq; one closing it ends its strangers' follows.
     pub fn learn(&mut self, tree: &ScopeHead) {
         let known = match &mut self.reads {
             Reads::Tree(known) if *tree.key() == self.scope => known,
@@ -135,8 +128,7 @@ impl Audience {
         }
     }
 
-    // Nobody hears a change they could not read as it was committed, nor one they cannot read now, save the
-    // owner of a tree that dies with it: that is its last, and reaches them alone.
+    // Nobody hears a change unreadable then or now, but a dying tree's owner, to whom that last one goes alone.
     pub fn change(&mut self, head: &ScopeHead, change: &LiveFrame) {
         self.learn(head);
         let Some(followers) = self.followers.get_mut(head.key()) else {
@@ -166,8 +158,7 @@ impl Audience {
         }
     }
 
-    // A scope's death, once its tree's is learned. The tree dies last, and leaves the followers of an
-    // overlay never written, which had no scope to die, without a frame.
+    // A scope's death once its tree's is learned; the tree dies last, and a never-written overlay sends no frame.
     pub fn end(&mut self, scope: &ScopeKey) {
         self.turn_away(scope);
         if *scope != self.scope {
@@ -197,8 +188,7 @@ impl Audience {
         }
     }
 
-    // Ends each follower of the scope who reads it no more, as a pull would answer. One whose `sub` is being
-    // read is answered by that.
+    // Ends each follower who reads the scope no more, as a pull would answer; one mid-`sub` is answered by it.
     fn turn_away(&mut self, scope: &ScopeKey) {
         let Some(followers) = self.followers.get_mut(scope) else {
             return;

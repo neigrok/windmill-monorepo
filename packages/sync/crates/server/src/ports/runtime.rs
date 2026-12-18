@@ -9,7 +9,7 @@ pub trait Compute: Send + 'static {
     fn compute(self) -> Self::Output;
 }
 
-// Where CPU-bound work runs (sync-server.md §7.5): off the engine's I/O, or inline in a test.
+// Where CPU-bound work runs: off the engine's I/O, or inline in a test.
 pub trait Runtime: Send + Sync {
     fn compute<W: Compute>(
         &self,

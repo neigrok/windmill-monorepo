@@ -23,8 +23,7 @@ impl Origins {
     }
 }
 
-// A request to become a live socket, as far as its head says before anyone is served: from an origin the
-// service names, and an upgrade to a WebSocket over HTTP/1.1, with the key its answer proves it read.
+// An upgrade as its head shows it unserved: from a listed origin, to a WebSocket over HTTP/1.1, with its key.
 pub struct Handshake {
     accept: HeaderValue,
 }

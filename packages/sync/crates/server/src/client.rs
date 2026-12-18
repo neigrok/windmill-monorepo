@@ -4,8 +4,7 @@ use sync_core::id::AccountId;
 
 use crate::ports::principal::Principal;
 
-// Whom a bound counts what a request or a live socket holds against: the account it is served as, or,
-// anonymous or refused, its address.
+// Whom a bound counts a request's or socket's holdings against: its account, or, anonymous or refused, its address.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Client {
     Account(AccountId),

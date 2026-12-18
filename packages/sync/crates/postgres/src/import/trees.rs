@@ -7,8 +7,7 @@ use sync_server::ports::store::{ScopeHead, ScopeState, Stored};
 
 use crate::import::errors::{ImportFault, ImportRule};
 
-// The trees an import holds, the records that govern them and the overlays over them, each read apart from
-// the others: a tree stands after every scope of an account.
+// An import's trees, governing records and overlays, each read apart: a tree stands after an account's scopes.
 #[derive(Default)]
 pub struct ImportedTrees {
     trees: BTreeMap<ScopeKey, TreeScope>,
@@ -81,8 +80,7 @@ impl ImportedTrees {
         self.records.insert(ScopeKey::tree(&tree), record);
     }
 
-    // A tree lives as long as its record and dies with it, and its overlays die at the moment it does. A
-    // dead record may have no tree: a delete of an id never seen leaves one.
+    // A tree and its overlays live and die with its record; a dead record may have none, from an unseen id's delete.
     pub fn find_faults(&self) -> Vec<ImportFault> {
         let mut faults = Vec::new();
 

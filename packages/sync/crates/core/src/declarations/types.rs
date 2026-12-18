@@ -52,8 +52,7 @@ pub enum DeadRows {
     Spent,
 }
 
-// When a record of a type is visible: whatever it holds, while it is alive, while one of these fields is
-// set, or while it holds any register or text.
+// When a record of a type is visible: always, while alive, while one of these fields is set, or while holding any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visibility<'d> {
     Always,

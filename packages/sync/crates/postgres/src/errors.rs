@@ -76,8 +76,7 @@ pub fn store_fault(error: sqlx::Error) -> StoreFault {
     }
 }
 
-// As `store_fault`, of a statement that does nothing but wait for locks: each wait is under the lock timeout, so a
-// statement that ran out of time waited too long in all.
+// As `store_fault`, for a statement that only waits on locks: each wait is bounded, so its timeout is the total's.
 pub fn lock_fault(error: sqlx::Error) -> StoreFault {
     match store_fault(error) {
         StoreFault::Fault(FaultCause::StatementTimeout(report)) => {
@@ -185,8 +184,7 @@ pub enum ColumnError {
     },
 }
 
-// What decides a column of a head that its key does not hold: the key, or for a tree's governor, the tree's
-// stored owner and the registry.
+// What decides a head column its key does not hold: the key, or for a tree's governor its owner and the registry.
 #[derive(Debug)]
 pub enum NamedBy {
     Key,
@@ -482,8 +480,7 @@ impl fmt::Display for StoreFindings {
     }
 }
 
-// One of them, named as the operator looks it up: the scope by its key, a row by its type and its id's JCS
-// beside it.
+// A finding, named as the operator looks it up: a scope by key, a row by type and its id's JCS.
 #[derive(Debug, PartialEq)]
 pub enum StoreFinding {
     Unreadable {

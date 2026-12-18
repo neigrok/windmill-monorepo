@@ -24,8 +24,7 @@ pub enum Cut {
     Slow,
 }
 
-// Where a run cuts its commits, each told by what it stores: the part k of a running call, or the
-// intent n of a replica. Its budget is how many intents a push admits before its work bound is spent.
+// Commits a run cuts, by what they store: a call's part k or a replica's intent n; the budget is a push's work bound.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cuts {
     cuts: BTreeMap<u64, Cut>,
@@ -50,8 +49,7 @@ impl Cuts {
         }
     }
 
-    // The commit of this batch, cut or let through. A result its faults were counted for is no admission
-    // of its intent: it is cut no more, and its budget is spent when it answers.
+    // Cuts or lets the commit through; a result with counted faults admits nothing, so it is cut no more.
     pub fn take(&mut self, batch: &Batch) -> Option<Cut> {
         let requests = batch.requests().values().filter_map(|write| match write {
             TableWrite::Put(request) => Some(request),

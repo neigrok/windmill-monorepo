@@ -102,8 +102,7 @@ where
         }
     }
 
-    // engine.md §6.2: the envelope's checks in order, the replica bound, its intents taken, and, once
-    // they are answered, the results its replica acknowledged pruned and its session's replica kept.
+    // Envelope checks, the replica bound, its intents taken, then acknowledged results pruned and the replica kept.
     pub async fn run(
         &self,
         received: &Received<'_>,
@@ -246,8 +245,7 @@ where
         Ok(bound)
     }
 
-    // The replica as its lock reads it by now. One whose binding is gone stands as it did before a push
-    // bound it: the next admission binds it to this account again.
+    // The replica as its lock reads it now; one unbound since stands as before, and the next admission rebinds it.
     async fn lock(&self, bound: &Replica) -> Result<Replica, OpenError> {
         let mut transaction = self.engine.write(bound.account()).await?;
         let locked = transaction.replicas().lock(bound.id()).await?;
@@ -256,8 +254,7 @@ where
         Ok(locked.unwrap_or_else(|| bound.clone().with_last_n(IntentNumber::ZERO)))
     }
 
-    // A binding this push inserted goes with its `409`, under its lock, while no intent was admitted or
-    // counted under it. One that stays by a failure serves its account's next push.
+    // Drops this push's new binding with its `409`, nothing admitted under it; one a failure keeps serves the next.
     async fn unbind(&self, bound: &Replica) {
         let unbound = async {
             let mut transaction = match self.engine.write(bound.account()).await {

@@ -9,8 +9,7 @@ use sync_server::ports::store::Batch;
 use crate::columns::Column;
 use crate::errors::store_fault;
 
-// The accounts erased, in `sync.erased_accounts`, each kept for good as its mark: the SHA-256 of its id,
-// which names nobody to whoever lacks the id. A write's BEGIN reads it through `sync.refuse_erased`.
+// `sync.erased_accounts`: each erased account's mark, kept for good, read by a write's BEGIN via `sync.refuse_erased`.
 pub struct PgErasedAccounts<'t> {
     connection: &'t mut PgConnection,
 }

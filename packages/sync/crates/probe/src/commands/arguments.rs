@@ -3,8 +3,7 @@ use sync_core::id::{RecordId, TreeId};
 use sync_core::json::Json;
 use sync_server::refusal::{Refusal, RefusalCode};
 
-// A call's arguments as its command reads them: step 2 checked each against the registry, so one
-// that is not what the command declares is `invalid` and never a fault.
+// Step 2 checked each argument against the registry, so one the command does not declare is `invalid`, never a fault.
 #[derive(Clone, Copy)]
 pub struct Arguments<'c> {
     args: &'c Json,

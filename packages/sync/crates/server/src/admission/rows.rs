@@ -5,9 +5,7 @@ use crate::admission::scopes::KnownScopes;
 use crate::errors::StoreFault;
 use crate::ports::store::{FoundRows, RowAddress, RowRepository, StoredRow, WriteTransaction};
 
-// The stored rows of the scopes an admission's caller reads, as it knows them; none is asked for in any other. A row
-// is locked in a scope of his own that a lock holds still, and only read elsewhere, beside its scope's head: the owner
-// of a tree that is seen and not held may have closed it since.
+// Stored rows of scopes the caller reads: locked where he holds the scope, read beside the head elsewhere.
 pub struct KnownRows<'a, W> {
     transaction: &'a mut W,
     scopes: &'a KnownScopes,

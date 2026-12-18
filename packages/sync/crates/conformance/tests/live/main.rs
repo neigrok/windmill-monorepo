@@ -257,8 +257,7 @@ impl Connection {
         frames
     }
 
-    // Reads one frame each `pace` until `finished` is said, and then to the end: each frame, and why it
-    // closed if it did.
+    // Reads a frame each `pace` until `finished`, then to the end: each frame, and why it closed if it did.
     pub(crate) fn read_until(&mut self, finished: &AtomicBool, pace: Duration) -> Vec<String> {
         let mut frames = Vec::new();
         loop {
@@ -296,8 +295,7 @@ impl Connection {
     }
 }
 
-// Two racers round by round: the second starts after the first by more each time, from at once to past the end
-// of what it races, as long as that took the round before.
+// Two racers per round, the second starting later each time, from at once to past the end of the first.
 pub(crate) struct Race {
     rounds: u32,
     took: Duration,

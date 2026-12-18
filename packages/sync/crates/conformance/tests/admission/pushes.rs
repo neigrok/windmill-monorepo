@@ -20,8 +20,7 @@ use sync_server::ports::store::Store;
 use crate::ProbeEngine;
 use crate::watched::WatchedProductStorage;
 
-// A push of John Doe's phone as one of its replicas: an intent for each of its numbers, all writing the
-// same kind of row.
+// A push of John Doe's phone as one of its replicas: one intent per number, all writing the same kind of row.
 #[derive(Clone)]
 pub(crate) struct PhonePush {
     replica: u64,

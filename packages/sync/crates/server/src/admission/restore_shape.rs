@@ -15,7 +15,7 @@ use sync_core::versions::{Footprint, Slot, SlotVersion};
 
 use crate::ports::store::ExpectedEpoch;
 
-// §6.4: what an engine restore asks for, typed at step 2. A restore the law calls `invalid` is none.
+// What an engine restore asks for, typed at step 2. A restore the law calls `invalid` is none.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Restore {
     expected_epoch: ExpectedEpoch,
@@ -48,8 +48,7 @@ pub enum ExpectedSlot {
     Unset { slot: Slot, born: Option<Stamp> },
 }
 
-// What an operation writes back into its slot. A life brings its record's values back where its death
-// kept none.
+// What an operation writes back into its slot; a life restores its values where its death kept none.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Preimage {
     Life { state: LifeState, values: Values },
@@ -307,7 +306,7 @@ impl Preimage {
 impl Values {
     const MEMBERS: [&str; 2] = ["f", "x"];
 
-    // Each time past the skew bound is clamped, as an intent's own is (§6.4).
+    // Each time past the skew bound is clamped, as an intent's own is.
     pub fn parse(
         registry: &Registry,
         type_decl: &TypeDecl,

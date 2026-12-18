@@ -38,8 +38,7 @@ use crate::{Sent, Served};
 pub(crate) type ScriptEngine =
     CorpusEngine<'static, InMemory, ProbeRules, ProbeCommands, ProbeInverses>;
 
-// One line's request as its script has it served: by the engine every line shares, at the line's time, for
-// its account, its commits cut where it says. A live socket is on the hub the engine publishes to.
+// A line served by the shared engine at its time, for its account, commits cut where it says; sockets on its hub.
 pub(crate) struct LineActions {
     server: Arc<ScriptEngine>,
     server_now: EpochMs,
@@ -119,8 +118,7 @@ impl Actions for LineActions {
     }
 }
 
-// A device's live socket over the doors, signed in for as long as its script runs: what it follows it asks
-// for as a client does, and what it is sent waits here until a line delivers it.
+// A device's socket signed in for the script: it asks to follow as a client does; frames wait for a line to deliver.
 struct SocketDevice {
     socket: WebSocketStream<TcpStream>,
     sent: VecDeque<Json>,
@@ -143,8 +141,7 @@ impl SocketDevice {
         }
     }
 
-    // Its sub is carried out before the pull it comes with, as in process: a tree no one holds is asked
-    // for behind it, and its `not-found` comes once both are.
+    // The sub runs before its pull, as in process, so an unheld tree's `not-found` comes after both.
     async fn follow(&mut self, scopes: &[&Json]) {
         let scopes: Vec<&str> = scopes.iter().map(|scope| scope.as_str().unwrap()).collect();
         let sub = format!(r#"{{"op":"sub","scopes":{scopes:?}}}"#);
@@ -155,8 +152,7 @@ impl SocketDevice {
         self.read_until("not-found", Some("tree/b_ffffffff")).await;
     }
 
-    // The frame a script delivers as `expected`, of those sent by now: one it loses on the way it leaves
-    // out, and that is always a change of the same scope at an earlier seq.
+    // The frame a script delivers as `expected`, leaving out one lost on the way: an earlier change of that scope.
     async fn delivered(&mut self, expected: &Json) -> Json {
         self.socket.send(Message::text(r#"{"op":"ping"}"#)).await.unwrap();
         self.read_until("pong", None).await;

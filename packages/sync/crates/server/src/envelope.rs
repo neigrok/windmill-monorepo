@@ -12,9 +12,7 @@ use crate::errors::{CredentialsFault, PushRequestError};
 use crate::ports::principal::{Credentials, Principal, SessionToken, Sessions};
 use crate::ports::store::Epoch;
 
-// A request as its door read it: the version it carries, its header lines as received, every
-// occurrence kept and in order, each value its bytes, and its body, which the door may stop reading
-// past the endpoint's bound.
+// A request as its door read it: its version, every header line in order as bytes, and its body up to the bound.
 pub struct Received<'r> {
     schema: Option<&'r str>,
     headers: &'r [(&'r str, &'r [u8])],
@@ -59,8 +57,7 @@ impl<'r> Received<'r> {
         Ok(Envelope::Served(principal))
     }
 
-    // A JSON integer within the safe-integer range, or `malformed`; below `min_schema`, a negative one
-    // included, `upgrade-required`.
+    // A JSON safe integer, or `malformed`; below `min_schema`, a negative one included, `upgrade-required`.
     pub fn check_version(&self, min_schema: u64) -> Result<(), ErrorCode> {
         let Some(version) = self.schema else {
             return Err(ErrorCode::Malformed);
@@ -103,8 +100,7 @@ impl Envelope {
         }
     }
 
-    // Whom a push is served to, which is never anonymous: one that sends no credential is refused as one
-    // whose credential serves no one.
+    // A push is never served anonymous: one with no credential is refused as one whose credential serves no one.
     pub fn sessions(self) -> Result<Sessions, ErrorCode> {
         match self.principal()? {
             Principal::Account(sessions) => Ok(sessions),
@@ -113,8 +109,7 @@ impl Envelope {
     }
 }
 
-// What a request sent, read from every Authorization header and every session cookie as received. A
-// credential of any other shape, two of one kind, or a token that is not UTF-8 resolves to no one.
+// Every Authorization header and session cookie; another shape, two of a kind or non-UTF-8 resolves to no one.
 #[derive(Debug, PartialEq, Eq)]
 pub enum SentCredentials {
     None,
@@ -129,9 +124,7 @@ impl SentCredentials {
     const BEARER: &[u8] = b"bearer ";
     const TOKEN_MARKS: &[u8] = b"-._~+/";
 
-    // Names compare in ASCII case only, and a value sheds the space and tab around it. An Authorization
-    // value is `Bearer` in any ASCII case, one space and an RFC 6750 b64token; a cookie's token is its
-    // value as sent, neither unquoted nor unescaped.
+    // ASCII case-folded names, space and tab trimmed; `Bearer` takes an RFC 6750 b64token, a cookie its raw value.
     pub fn new(headers: &[(&str, &[u8])]) -> Self {
         let mut bearers: Vec<Option<&str>> = Vec::new();
         let mut cookies: Vec<Option<&str>> = Vec::new();
@@ -180,8 +173,7 @@ impl SentCredentials {
         }
     }
 
-    // Anonymous with none sent; the account a live session holds the token for, and with both sent,
-    // the one account both tokens' sessions sign in; none, a 401, otherwise.
+    // Anonymous with none sent; else the account its sessions all sign in; else none, a 401.
     pub async fn resolve<C: Credentials>(
         &self,
         credentials: &C,
@@ -207,8 +199,7 @@ impl SentCredentials {
         Ok(sessions.with_beside(beside).map(Principal::Account))
     }
 
-    // Space and tab, the only whitespace around a field value (RFC 9110) and around a cookie's name
-    // and value (RFC 6265): one rule for all three.
+    // Space and tab are the only whitespace around field values (RFC 9110) and cookie names and values (RFC 6265).
     fn trimmed(mut value: &[u8]) -> &[u8] {
         while let [b' ' | b'\t', rest @ ..] = value {
             value = rest;
@@ -320,8 +311,7 @@ impl Answer {
         }
     }
 
-    // Refused before anyone was served, by its version or its credential: a 401 carries `as: null`,
-    // the rest no `as`.
+    // Refused before anyone was served, by version or credential: a 401 carries `as: null`, the rest no `as`.
     pub fn refused(code: ErrorCode, epoch: &Epoch, server_time: EpochMs) -> Self {
         let mut body = ObjectWriter::new();
         match code {

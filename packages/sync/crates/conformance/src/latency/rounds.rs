@@ -197,7 +197,7 @@ pub struct Rounds {
 impl Rounds {
     // Odd, so a median is one round's ratio; fixed, so every run is judged by one rule.
     const COUNT: usize = 9;
-    // §12.5: on the reference machine a p99 fails at twice its budget.
+    // On the reference machine a p99 fails at twice its budget.
     const PAST_BUDGET: u32 = 2;
 
     // Each round runs the head and every running rival, each first in turn: all see one load, none always opens warm.

@@ -305,8 +305,7 @@ impl fmt::Display for OracleError {
 
 impl Error for OracleError {}
 
-// Why a server gave a step no answer, or failed its own check once a seed's steps were done: which server,
-// and the reason in its words.
+// Why a server gave a step no answer, or failed its own check after a seed: which server, and its reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerFault {
     server: &'static str,

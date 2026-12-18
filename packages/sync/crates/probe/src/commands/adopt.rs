@@ -18,8 +18,7 @@ use crate::errors::ProbeError;
 use crate::fields::ProbeField;
 use crate::tables::ProbeTables;
 
-// `probe.adopt`: answers the tree's alive tag already labelled so, whatever its id, or creates the
-// called tag with the label.
+// `probe.adopt`: answers the alive tag already so labelled, whatever its id, or creates the called tag with the label.
 pub struct AdoptTag {
     label: ProbeField,
 }

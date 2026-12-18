@@ -43,7 +43,7 @@ impl EpochMs {
     }
 }
 
-// How far past the server's now a client's stamp or time may read (§6.1 step 2, §10.4).
+// How far past the server's now a client's stamp or time may read.
 #[derive(Clone, Copy, Debug)]
 pub struct SkewBound {
     server_now: EpochMs,

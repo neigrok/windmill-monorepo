@@ -35,8 +35,7 @@ impl Operation {
     }
 }
 
-// The one line a request leaves, written as the last of its answer is, or as its connection ends before
-// that. It names no account, address, scope or token.
+// The one line a request leaves, as its answer or its connection ends; it names no account, address, scope or token.
 pub struct RequestLine {
     operation: Operation,
     addressed: bool,
@@ -106,9 +105,7 @@ impl Drop for RequestLine {
     }
 }
 
-// The one line a live socket leaves, written as it is let go of: how it ended and the code its client was
-// sent, how long it lasted and what passed on it. One let go of before it ended was cut with its runtime. It
-// names no account, address, scope or token. Its reads and its writes count apart, side by side.
+// The one line a live socket leaves: its end, close code, lifetime and traffic; no account, address, scope or token.
 pub struct SocketLine {
     began: Instant,
     end: SocketEnd,

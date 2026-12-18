@@ -34,10 +34,7 @@ impl<'t> PgResults<'t> {
         rows.iter().map(ResultColumns::decode).collect()
     }
 
-    // Each replica's results pruned through its mark, then those written. The prune spares those by its own
-    // condition, as PostgreSQL leaves open what comes of a row that two parts of one statement change. It looks
-    // each replica up by itself (`offset 0` keeps the planner from joining them) and deletes by place: as a
-    // join it reads the whole table wherever the server has no statistics of it, as after a restore.
+    // Prunes each replica's results through its mark, sparing those written: a statement may not change a row twice.
     pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
         if batch.results().is_empty() {
             return Ok(());
@@ -48,6 +45,7 @@ impl<'t> PgResults<'t> {
             columns.push(replica, write);
         }
 
+        // `offset 0` keeps each replica's lookup apart: as a join, an unanalyzed table is read whole.
         let write = sqlx::query(
             "with pruned as (
                delete from sync.results

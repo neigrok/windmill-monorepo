@@ -28,8 +28,7 @@ pub fn check_serial(value: &Json) -> Result<(), ValueError> {
 
 // Values against the registry's declarations, each refusal naming where it sits and why.
 impl Registry {
-    // D-4: the kind of scope a reference names, a declared product's or a tree's or overlay's whose
-    // tree id the governing type mints; none for any other reference, a device scope's among them.
+    // D-4: a declared product's scope, or a tree's or overlay's whose id the governing type mints; none for any other.
     pub fn scope_kind(&self, scope: &ScopeRef) -> Option<ScopeKind> {
         let (tree, kind) = match scope {
             ScopeRef::Product(product) => {

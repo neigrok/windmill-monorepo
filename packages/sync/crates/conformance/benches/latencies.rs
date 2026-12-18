@@ -12,7 +12,7 @@ use sync_conformance::latency::scenario::Scenario;
 use sync_conformance::latency::scratch_database::ScratchDatabase;
 use tokio::runtime::{Builder, Runtime};
 
-// The §12.5 scenarios under criterion, for reading one closely; CI's check is the `latencies` binary.
+// The latency scenarios under criterion, for reading one closely; CI's check is the `latencies` binary.
 fn main() -> Result<(), Box<dyn Error>> {
     let runtime = Builder::new_current_thread().enable_all().build()?;
     let mut criterion = Criterion::default().configure_from_args();

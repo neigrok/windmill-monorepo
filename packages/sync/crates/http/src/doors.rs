@@ -18,8 +18,7 @@ use crate::head::{AddressSource, RequestHead};
 use crate::line::Operation;
 use crate::live::handshake::Origins;
 
-// What the doors share: the actions, the threads pushes and pulls run on, what their exchanges may hold, and
-// whom they trust for an address and a live socket's origin.
+// What the doors share: actions, engine threads, the exchanges' memory allowance, and whom they trust for an address.
 pub struct Doors<A> {
     actions: Arc<A>,
     engine: Arc<EngineThreads>,
@@ -30,9 +29,7 @@ pub struct Doors<A> {
 }
 
 impl<A: Actions> Doors<A> {
-    // `held` is what its exchanges may hold in memory, which the service knows its room for, `origins` the
-    // pages a browser may open a live socket from, and `epoch` the store's as the service started: it
-    // changes only while no service runs.
+    // `held` bounds the exchanges' memory, `origins` may open live sockets, `epoch` is the store's at the start.
     pub fn new(
         actions: A,
         engine: Arc<EngineThreads>,
@@ -68,8 +65,7 @@ impl<A: Actions> Doors<A> {
         &self.origins
     }
 
-    // Whom a head is served as. Its refusal is final, so a body is only read for an account or for the
-    // anonymous, and the action, which checks again, sees it whole.
+    // Whom a head is served as; its refusal is final, so a body is read only for an account or the anonymous.
     pub async fn envelope(&self, head: &RequestHead) -> Result<Envelope, Unserved> {
         let lines = head.lines();
         let received = Received::new(head.schema(), &lines, &[]);
@@ -90,9 +86,7 @@ impl<A: Actions> Doors<A> {
         }
     }
 
-    // A client's work on the engine's threads, once it has a turn of its client's and then one of theirs, and
-    // the answer it made. It is refused before it begins where its share has no room for a page beside its
-    // body, and after it where none is left for the answer: what it wrote stays, and is answered when asked again.
+    // Client work on an engine turn, refused without room for a page, or after, writes kept, with none to answer.
     pub async fn run<W>(
         &self,
         operation: Operation,
@@ -121,9 +115,7 @@ impl<A: Actions> Doors<A> {
         self.engine.run(logged).await?
     }
 
-    // The answer an exchange ends in: its action's, or the door's own where there is none. A refused
-    // request's body is taken in under its address's share, until the stop begins, and with none left its
-    // connection closes on it.
+    // Its action's answer or the door's own; a refused body drains under its address's share, or its connection closes.
     pub async fn answer(
         &self,
         mut exchange: Exchange,

@@ -25,10 +25,7 @@ impl<'s> RebuildVisibility<'s> {
         Ok(Self { store, session })
     }
 
-    // In slices, each committed by itself: none is written once the claim is lost. A stale type's old rule
-    // leaves the record first and its new one enters it last, so a rebuild cut short lets no service in, of
-    // either registry, until one has run to its end. What it comes to is counted into `rebuilt` as it goes, so
-    // a rebuild cut short still tells how far it came.
+    // Slices commit alone; the old rule leaves the record first, the new enters last: a cut-short rebuild admits none.
     pub async fn run(mut self, rebuilt: &mut RebuiltVisibility) -> Result<(), ToolError> {
         let recorded = PgMeta::new(&mut self.session).lock_visibility().await?;
         let declared = VisibilityRules::new(self.store.registry());
@@ -47,8 +44,7 @@ impl<'s> RebuildVisibility<'s> {
         Ok(())
     }
 
-    // A walk of the whole store, each flag written where it is wrong. A row that cannot be read has no flag
-    // to derive, and no read of it succeeds either: it keeps the one it has, and the walk goes on.
+    // Fixes each wrong flag across the store; an unreadable row keeps its flag, and the walk goes on.
     async fn derive_again(&mut self, rebuilt: &mut RebuiltVisibility) -> Result<(), ToolError> {
         let mut after = RowMark::new(0, "", &[]);
         loop {
@@ -83,8 +79,7 @@ impl<'s> RebuildVisibility<'s> {
     }
 }
 
-// What a rebuild came to: the types whose rule had changed, the rows it read, how many flags were wrong,
-// and the rows whose flag it could not derive.
+// What a rebuild came to: types whose rule changed, rows read, wrong flags, and rows it could not derive.
 #[derive(Debug, Default, PartialEq)]
 pub struct RebuiltVisibility {
     stale: Vec<StaleVisibility>,

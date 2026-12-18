@@ -16,9 +16,7 @@ use crate::names::EntryName;
 use crate::runner::{Answer, Run};
 use crate::stores::CorpusStore;
 
-// `protocol/*.jsonl` as its server lives it: seeded from the header, it answers each http line in order,
-// lost or not, sends each device the frames it is delivered, takes the state a restore loads, and ends in
-// one state with no frame left over. The other lines are a client's.
+// `protocol/*.jsonl` as its server lives it: http lines answered, frames delivered, restores loaded, one end state.
 pub async fn transcript<C>(file: &CorpusFile, stores: &C) -> Result<Run, CorpusError>
 where
     C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,

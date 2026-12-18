@@ -39,8 +39,7 @@ use crate::pushes::{PhonePush, push, scored_day};
 use crate::swept::told;
 use crate::watched::{Cut, Injected, Watch};
 
-// One process at 40,000,000,000 ms, past every horizon of what is dated 1, beside others over the same
-// database.
+// One process at 40,000,000,000 ms, past every horizon of what is dated 1, beside others over the same database.
 struct Process {
     engine: Arc<
         ProbeEngine<
@@ -172,8 +171,7 @@ impl Process {
     }
 }
 
-// Two tasks at once, the first one ahead in the early rounds of each twelve and the second in the late
-// ones, so their statements cross at many places; the first and the last round run them in turn.
+// Two tasks, the first ahead early in each twelve rounds and the second late, so they cross; edge rounds alternate.
 async fn race<A, B>(
     round: u64,
     first: impl AsyncFnOnce() -> A,
@@ -262,8 +260,7 @@ async fn a_push_crossing_the_sweep_of_its_replica_keeps_it_whole_or_meets_a_fres
     .await;
 }
 
-// The two orders the race above only meets by chance: a bind between the sweep's look and its lock, and
-// one that waits for the sweep's commit.
+// The orders the race only meets by chance: a bind between the sweep's look and lock, and one behind its commit.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_replica_seen_after_the_sweep_found_it_stays_and_a_bind_behind_the_sweep_starts_afresh() {
@@ -352,9 +349,7 @@ async fn a_call_crossing_the_sweep_of_its_request_gets_its_whole_answer_or_runs_
     .await;
 }
 
-// A call resumed past its horizon renews its lease with the next part it stores: the sweep leaves it from
-// then on. Before that its row may go, and the part it has replayed no longer stands for it. A call that
-// comes while the sweep holds the row waits, and runs whole as new.
+// Its next stored part renews the lease; swept before that, its replayed part no longer stands for it.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_resumed_call_keeps_its_request_from_its_next_part_on_and_is_refused_if_swept_before_it()
@@ -417,9 +412,7 @@ async fn a_resumed_call_keeps_its_request_from_its_next_part_on_and_is_refused_i
     .await;
 }
 
-// A call holds its request from the read of it on: a sweep that found the request expired waits for the part
-// the call stores, and then finds the lease renewed. Were the read's lock its own, the sweep would delete
-// the request and the call write it back.
+// The call's read locks its request, so a sweep waits for its stored part and finds the lease renewed.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_sweep_waits_for_a_call_that_has_read_its_request_and_then_leaves_it() {
@@ -546,8 +539,7 @@ async fn a_restore_a_pull_and_a_claim_crossing_the_purge_of_a_scope_meet_it_whol
     .await;
 }
 
-// What brings a scope back between the sweep's look and its lock is a database restored or an operator's
-// hand: no admission does. The sweep then finds it alive, or dead again for less than its horizon.
+// Only a restore or an operator revives a scope between the sweep's look and its lock, never an admission.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_scope_found_dead_is_purged_only_if_its_lock_still_finds_it_dead_past_its_horizon() {
@@ -587,8 +579,7 @@ async fn a_scope_found_dead_is_purged_only_if_its_lock_still_finds_it_dead_past_
     .await;
 }
 
-// engine.md G2: an id of the scope is free again only once no admission that held the scope is open, however
-// lightly it did.
+// An id is free again only once no admission that held the scope, however lightly, is open.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_purge_waits_for_a_transaction_that_holds_its_scope_in_the_lightest_mode() {
@@ -624,8 +615,7 @@ async fn a_purge_waits_for_a_transaction_that_holds_its_scope_in_the_lightest_mo
     .await;
 }
 
-// A product's hook that panics at every scope, then a lock that fails transient at every one: each batch frees
-// the sweep's place before the next claims it, so the pass goes on from scope to scope, as far as ten.
+// A panicking hook, then a transient lock, at every scope: each batch frees the place, so the pass reaches ten.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_failure_at_every_scope_ends_the_pass_at_the_tenth_and_the_next_pass_has_them_all() {
@@ -735,8 +725,7 @@ async fn one_sweep_runs_at_a_time_and_another_takes_over_from_a_session_that_die
     .await;
 }
 
-// The process that runs a sweep stops before or after one of its store calls: whatever it had not
-// committed is undone, and the next sweep comes to the same end.
+// The sweeping process stops around one store call: its uncommitted work is undone, the next sweep ends alike.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_sweep_cut_off_before_or_after_any_store_call_leaves_the_next_one_the_rest() {

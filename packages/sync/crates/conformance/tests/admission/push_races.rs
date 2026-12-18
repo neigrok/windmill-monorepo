@@ -150,9 +150,7 @@ async fn two_replicas_pushing_into_one_scope_at_once_each_take_their_own_seqs_in
     .await;
 }
 
-// What a gap leaves of the binding it made: the first server answers its 409 while the second one pushes
-// as the same replica, at each point the two can cross. Every write of John's holds his account's lock, so
-// the second crosses the first's taking back before its transaction opens or once it has ended.
+// The second server pushes as the replica at each crossing of the first's 409; John's account lock orders them.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_conflict_takes_back_the_binding_it_made_unless_another_push_has_used_it() {
@@ -298,8 +296,7 @@ async fn an_intent_a_push_leaves_is_measured_against_what_its_replica_has_admitt
     .await;
 }
 
-// The read of the intent a push leaves, once the account's rows are deleted under it: its binding is gone,
-// or another account's phone has taken its id. Neither is told of by what the push bound or admitted.
+// The account's rows deleted under a push: its binding gone or its id taken by another account's phone.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_push_that_finds_its_binding_gone_makes_no_other_and_answers_nothing_of_another_accounts()
@@ -350,8 +347,7 @@ async fn a_push_that_finds_its_binding_gone_makes_no_other_and_answers_nothing_o
     .await;
 }
 
-// Each cut falls before or after one store call of the push, and an uncut push says which those are, so
-// every machine cuts at the same places.
+// Each cut falls around one store call, which an uncut push lists, so every machine cuts at the same places.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_push_cut_off_before_or_after_any_store_call_and_sent_again_applies_each_intent_once() {
@@ -460,8 +456,7 @@ async fn a_push_cancelled_while_its_commit_is_in_flight_leaves_the_one_sent_agai
     .await;
 }
 
-// The law's push across a rotation: what it admitted before the rotation lands in the epoch its answer names,
-// its first intent after it is refused, and its engine, still holding the old epoch, writes nothing more.
+// Admitted before the rotation lands in the answered epoch; the first intent after is refused, nothing more written.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_push_across_a_rotation_stops_at_its_first_intent_after_and_its_engine_writes_no_more() {

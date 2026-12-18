@@ -10,8 +10,7 @@ use crate::errors::CorpusError;
 use crate::names::{CorpusPath, EntryName};
 use crate::probe::{CONTRACT, load_probe_registry, load_registry};
 
-// The product whose registry reads a file's states: its directory's, kept as written, or the probe;
-// a vector that names the contract's composition reads its states under it, kept as written.
+// The product reading a file's states: its directory's or the probe, or the contract's composition a vector names.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum StateProduct {
     Probe,
@@ -35,8 +34,7 @@ impl StateProduct {
         Self::Kept(registry)
     }
 
-    // The composition a vector's input names, or the file's product when it names none; a name
-    // other than the contract's composition is no product.
+    // The composition a vector names, or the file's product; any name but the contract's composition is no product.
     pub fn read_by(self, input: &Json) -> Result<Self, &'static str> {
         match input.get("composition").map(Json::as_str) {
             None => Ok(self),
@@ -73,8 +71,7 @@ impl StateProduct {
     }
 }
 
-// A state a corpus file writes at one entry, a vector's input or expectation or a script line's, and
-// the product that reads it.
+// A state a corpus file writes at one entry, input, expectation or script line, and the product that reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WrittenState<'j> {
     entry: EntryName,
@@ -109,8 +106,7 @@ impl<'j> WrittenState<'j> {
     }
 }
 
-// Every server state a file writes, an object with an epoch and a clock at any vector or line, with
-// the product that reads it.
+// Every server state a file writes, an object with an epoch and a clock, with the product that reads it.
 pub fn server_states(file: &CorpusFile) -> Result<Vec<WrittenState<'_>>, CorpusError> {
     let product = StateProduct::new(file.path());
 

@@ -12,8 +12,7 @@ use crate::live::outbox::CloseReason;
 use crate::live::socket::{Socket, SocketId};
 use crate::ports::principal::{Principal, SessionId, Sessions};
 
-// Every open socket of the process, how many each client holds and why each other one closed, and by session
-// and by account every socket that may yet be writing to its client, closed or not.
+// Open sockets, each client's count, why others closed, and every socket that may still write, by session and account.
 #[derive(Default)]
 pub struct Roster {
     members: Mutex<Members>,
@@ -48,8 +47,7 @@ impl Roster {
         Self::default()
     }
 
-    // A new socket of this client's, found by its sessions from here on, unless it meets a bound: the
-    // process's, its client's, or that of the anonymous together. An open socket is never closed for it.
+    // A client's new socket, unless a bound refuses it: the process's, the client's or the anonymous'; none closes one.
     pub fn enter(
         self: &Arc<Self>,
         principal: Principal,

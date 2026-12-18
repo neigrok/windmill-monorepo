@@ -27,8 +27,7 @@ fn composition(name: &str) -> PathBuf {
     directory
 }
 
-// A tool run as its operator runs it: the lines of its output, those of its errors and its exit code. It runs
-// on a thread of its own, so a relay of the test's can carry its connection meanwhile.
+// A tool run as an operator runs it, on its own thread beside the test's relay: output, errors, exit code.
 async fn run(tool: &str, pool: Option<&PgPool>, arguments: &[&str]) -> Vec<String> {
     let mut command = Command::new(tool);
     command.args(arguments).env_remove("DATABASE_URL");
@@ -198,8 +197,7 @@ async fn sync_digest_tells_each_scope_and_row_the_engine_would_not_have_left_so(
         assert_eq!(run(tool, Some(&pool), &audit).await, ["audited 1 scopes, 5 rows: 0 findings", "exit 0"]);
         assert_eq!(run(tool, Some(&pool), &nowhere).await, ["sync-digest: nowhere/composition.json cannot be read: entity not found", "exit 2"]);
 
-        // A card under the hash of its new text, one under the hash of its old, one that is no record, one
-        // whose text is not canonical, and a day past its scope's head.
+        // A card under its new hash, one under its old, a non-record, a non-canonical text, and a day past its head.
         pool.execute(
             r#"update sync.rows set wire = replace(wire::text, encode('Big', 'hex'), encode('Bad', 'hex'))::bytea
                where convert_from(id, 'UTF8') = '"card0001"';
@@ -217,8 +215,7 @@ async fn sync_digest_tells_each_scope_and_row_the_engine_would_not_have_left_so(
         pool.execute(r#"update sync.scopes set counters = '{"widget": 1}'"#).await.unwrap();
         assert_eq!(run(tool, Some(&pool), &audit).await, [r#"acct:John Doe/probe card "card0002": fault: the stored card row "card0002" in acct:John Doe/probe holds a wire that is not the text its hash was kept for: it hashes to 2ddb194a871d0ca2240eb7c928afd1a0a0a0bfa9b4c42355b549933b87d7be03, not fe0dc8c8868d809a4aa238ee2cf14ed1386408ee0e6740eaaeac3724e3a47065"#, r#"acct:John Doe/probe card "card0003": fault: the stored card row "card0003" in acct:John Doe/probe names another record: t absent, id absent"#, r#"acct:John Doe/probe card "card0004": the engine reads it and would write it otherwise"#, r#"acct:John Doe/probe: fault: postgres: sync.scopes.counters holds "widget", a type the registry does not declare"#, "audited 1 scopes, 5 rows: 4 findings", "sync-digest: the store is not as the engine would have left it: 4 findings", "exit 1"]);
 
-        // The audit's fifth statement, which asks for the scopes past the only one, runs out of time: what was found is
-        // told, then the fault.
+        // The audit's fifth statement, asking past the only scope, times out: what was found is told, then the fault.
         let relay = Relay::new(&pool.connect_options()).await.unwrap();
         let relayed = PgPool::connect_lazy_with(relay.options().clone());
         relay.break_at(5, Break::Failed("57014"));
@@ -319,8 +316,7 @@ async fn sync_visibility_derives_every_flag_anew_but_those_of_rows_it_cannot_rea
         assert_eq!(run(tool, Some(&pool), &rebuild).await, [r#"card by "alive", where the store's rule is none on record"#, r#"day by "alive", where the store's rule is none on record"#, "read 5 rows, changed 4 flags", "exit 0"]);
         assert_eq!(run(tool, Some(&pool), &rebuild).await, ["read 5 rows, changed 0 flags", "exit 0"]);
 
-        // A flag changed by hand under a rule on record, one of a row that no longer is its hash's text, and
-        // every rule taken off the record.
+        // A hand-changed flag under a recorded rule, a row no longer its hash's text, and no rule on record.
         pool.execute(
             r#"update sync.rows set visible = false where type = 'day';
                update sync.rows set wire = wire || ' ', visible = false where convert_from(id, 'UTF8') = '"card0002"'"#,

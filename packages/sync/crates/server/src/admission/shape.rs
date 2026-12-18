@@ -21,7 +21,7 @@ use crate::ports::inverse::Evidence;
 use crate::ports::product::{Guard, IntentDelta, Origin, ServerDelta, WriteStamp};
 use crate::refusal::{Refusal, RefusalCode};
 
-// An intent past §6.1 steps 1 and 2: its scope, its deltas and guards, and its command, as typed.
+// An intent past steps 1 and 2: its scope, its deltas and guards, and its command, as typed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Intent {
     scope: ScopeKey,
@@ -111,7 +111,7 @@ impl Intent {
         self.deltas.is_empty() && self.command.is_none()
     }
 
-    // §6.4: whether the intent's command answers with a receipt of each scope it reached.
+    // Whether the intent's command answers with a receipt of each scope it reached.
     pub fn scoped_effects(&self) -> bool {
         self.command.as_ref().is_some_and(|command| command.scoped_effects)
     }
@@ -149,8 +149,7 @@ pub struct IntentCommand {
     scoped_effects: bool,
 }
 
-// Who answers a command, and from what: the product, or the engine, which alone runs a capture and a
-// restore (§6.4) and asks an inverse of the product behind its evidence (K-3).
+// The product, or the engine, which alone runs captures and restores and asks the product's inverse behind evidence.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CommandArguments {
     // As sent, and with their late times clamped where any is past the bound.
@@ -223,7 +222,7 @@ impl IntentCommand {
     }
 }
 
-// §6.3's initial intent: one whole through steps 1 and 2, or the scope a builder opens and its trees.
+// A call's initial intent: one whole through steps 1 and 2, or the scope a builder opens and its trees.
 pub fn open(
     registry: &Registry,
     caller: &AccountId,
@@ -369,7 +368,7 @@ impl<'r> Shape<'r> {
         })
     }
 
-    // §4.1 and §4.4: a delta as its origin may write it, no serial among it, its late times clamped.
+    // A delta as its origin may write it, no serial among it, its late times clamped.
     pub fn delta(&self, delta: &Json) -> Result<IntentDelta, Refusal> {
         if delta.get("v").is_some() {
             return Err(Self::invalid());
@@ -463,8 +462,7 @@ impl<'r> Shape<'r> {
         Ok(IntentCommand::new(declared, arguments))
     }
 
-    // An inverse's arguments: its evidence, which every one carries, and its `input`, whose json holds no
-    // time to clamp.
+    // An inverse's arguments: the evidence every one carries, and its `input`, whose json holds no time to clamp.
     pub fn inverse_arguments(
         &self,
         declared: &CommandDecl,
@@ -481,8 +479,7 @@ impl<'r> Shape<'r> {
         Ok(CommandArguments::Inverse { args, evidence })
     }
 
-    // The arguments a command declares, with each time past the bound read as `serverNow`, none where no
-    // time is. An instant past the bound is invalid.
+    // Declared arguments, each time past the bound read as `serverNow`; an instant past it is invalid.
     pub fn clamp_arguments(
         &self,
         declared: &CommandDecl,

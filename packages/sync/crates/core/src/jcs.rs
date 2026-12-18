@@ -409,8 +409,7 @@ impl OpenText {
     }
 }
 
-// An object or an array open in a text: the byte that closes it, whether it holds a value yet, and
-// in a debug build the name of the member written last, which jcs orders before the next.
+// A container open in a text: its closing byte, whether it holds a value yet, and in debug the last member's name.
 struct OpenContainer {
     closing: char,
     empty: bool,

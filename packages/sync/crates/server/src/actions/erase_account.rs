@@ -18,7 +18,7 @@ where
     S: Store,
     P: Projection<S::ProductStorage>,
 {
-    // sync-server.md §9.4: everything of the account gone for good, and nothing of anyone else's.
+    // Everything of the account gone for good, and nothing of anyone else's.
     pub async fn erase_account(&self, account: &AccountId) -> Result<Removals, StoreFault> {
         EraseAccount::new(self).run(account).await
     }
@@ -38,8 +38,7 @@ where
         Self { engine }
     }
 
-    // Idempotent: an account erased before, or never known, answers as erased. One that fails leaves the
-    // account closed and what is left of it to the next call, which the platform makes until one answers.
+    // Idempotent: an account erased before or never known answers erased; a failure leaves the rest to a retry.
     pub async fn run(&self, account: &AccountId) -> Result<Removals, StoreFault> {
         let (closed, closing) = self.close(account).await?;
         let killed = self.kill(account).await?;
@@ -59,9 +58,7 @@ where
         Ok(removals)
     }
 
-    // Act 1, under the account's gate: the account taken whole, then its replicas and requests in a sweep's
-    // order, its row, and what the product keeps of it. Once this commits no write of the account opens, and
-    // its sockets close. It answers the account closed, which act 3 purges by, and what closing it removed.
+    // Act 1, at the account's gate: its replicas, requests, row and product data go, and no write of it opens after.
     pub async fn close(
         &self,
         account: &AccountId,
@@ -101,8 +98,7 @@ where
         Ok((closed, removals))
     }
 
-    // Act 2: each tree of the account's that is alive dies with every overlay of it, whoever's, and its
-    // readers hear it at once. A tree's death is short, so none waits for the purges that follow.
+    // Act 2: each alive tree of the account dies with all its overlays, heard at once; brief, so no purge waits on it.
     pub async fn kill(&self, account: &AccountId) -> Result<usize, StoreFault> {
         let mut transaction = self.engine.store().maintain().await?;
         let owned = transaction.scopes().find_owned(account).await;
@@ -159,9 +155,7 @@ where
         }
     }
 
-    // Act 3: each tree of the account's goes with every overlay of it, then each other scope it owns, each
-    // with its head, its rows and what the product keeps of it. A tree's death is told again before its rows
-    // go, for one whose COMMIT's answer was lost.
+    // Act 3: each tree with its overlays, then each other owned scope, goes; a death is retold for a lost COMMIT.
     pub async fn purge(&self, closed: &ClosedAccount) -> Result<Removals, StoreFault> {
         let mut transaction = self.engine.store().maintain().await?;
         let owned = transaction.scopes().find_owned(closed.account()).await;
@@ -207,8 +201,7 @@ where
         Ok(removals)
     }
 
-    // An act's transaction undone after its failure, which is what the act answers: every lock it took is
-    // free as this returns, or its session is lost and the server ends it undone.
+    // Rolls the failed act back, its locks free on return, or its session is lost and the server ends it undone.
     pub async fn undone(transaction: S::Write, fault: StoreFault) -> StoreFault {
         if let Err(rollback) = transaction.rollback().await {
             tracing::warn!(%rollback, "an erasure's failed act's rollback failed too");

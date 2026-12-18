@@ -23,8 +23,7 @@ use crate::tables::{
     RevisionTable, Tables,
 };
 
-// A memory future's output: every future over the memory store and its credentials is ready when
-// first polled.
+// Every future over the memory store and its credentials is ready when first polled.
 pub fn finished<F: Future>(future: F) -> F::Output {
     let mut context = Context::from_waker(Waker::noop());
     match pin!(future).poll(&mut context) {
@@ -160,8 +159,7 @@ impl<P: Clone + Send + Sync + 'static> CommittedTables<P> {
     }
 }
 
-// A write transaction over the snapshot it began on, what it wrote ahead, and the product's storage. A batch it
-// applied waits for the commit, as the others' do: no read of this transaction sees it.
+// A write transaction over its snapshot, its early writes and the product's storage; its batches wait for the commit.
 pub struct MemoryWrite<P> {
     committed: Arc<CommittedTables<P>>,
     tables: Tables<P>,

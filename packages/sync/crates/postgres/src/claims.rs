@@ -16,8 +16,7 @@ pub struct PgClaims<'t> {
 }
 
 impl<'t> PgClaims<'t> {
-    // A write transaction's share, taken by the query of its BEGIN and kept until it ends: no write lands
-    // beside a tool, whatever became of its service's claim. It waits under the lock timeout set before it.
+    // Taken in a write's BEGIN and held to its end, so no write lands beside a tool, whatever its service's claim.
     pub const SHARE_FOR_WRITE: &str =
         "select pg_advisory_xact_lock_shared(hashtext('serve'), hashtext('sync'))";
 
@@ -41,8 +40,7 @@ impl<'t> PgClaims<'t> {
             .map_err(store_fault)
     }
 
-    // Every lock of the session given up, and known to be: PostgreSQL ends a session some time after its
-    // connection closed, and until then whoever asks next would be refused.
+    // Gives up every session lock for sure: PostgreSQL ends a closed connection's session late.
     pub async fn give_up(&mut self) -> Result<(), StoreFault> {
         sqlx::query("select pg_advisory_unlock_all()")
             .execute(&mut *self.connection)
@@ -86,8 +84,7 @@ impl<'t> PgClaims<'t> {
     }
 }
 
-// A service's share of the store, held by a session of its own from before it serves until it stops. No
-// tool changes the store under it, and the `visible` flags it reads follow its own registry's rules.
+// A service's share, held by its own session until it stops: no tool changes the store or its `visible` rules under it.
 pub struct ServiceClaim {
     session: PgConnection,
 }
@@ -104,8 +101,7 @@ impl ServiceClaim {
         Ok(claim)
     }
 
-    // The store shared and its rules checked, apart from `new` so that a refusal gives the session up at
-    // once. A rule on record is replaced only while nobody else serves by it.
+    // Apart from `new` so a refusal gives the session up at once; a recorded rule changes only when serving alone.
     async fn take(&mut self, store: &PgStore) -> Result<(), ServeError> {
         let alone = PgClaims::new(&mut self.session).take().await?;
         if !alone && !PgClaims::new(&mut self.session).share().await? {
@@ -139,8 +135,7 @@ impl ServiceClaim {
         Ok(())
     }
 
-    // Whether the claim still stands: it ends with its session, and a service that lost it serves unguarded.
-    // A session that does not answer within LOCK_TIMEOUT is lost: the database may have ended its end.
+    // The claim ends with its session; one silent past LOCK_TIMEOUT is lost, as the database may have ended it.
     pub async fn confirm(&mut self) -> Result<(), StoreFault> {
         let answered = timeout(LOCK_TIMEOUT, self.session.ping()).await;
         answered.map_err(silence_fault)?.map_err(store_fault)

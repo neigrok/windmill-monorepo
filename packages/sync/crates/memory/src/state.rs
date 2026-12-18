@@ -26,8 +26,7 @@ use crate::tables::{AccountTable, Tables};
 
 // A product's tables as a server state's `product` section: seeded from it, written back.
 pub trait ProductSection: Clone + Send + Sync + 'static {
-    // The section's own tables, and what the product projects from the state's rows, each a change
-    // from nothing.
+    // The section's own tables and the product's projection of its rows, each a change from nothing.
     fn seeded(
         section: StateObject<'_>,
         registry: &Registry,

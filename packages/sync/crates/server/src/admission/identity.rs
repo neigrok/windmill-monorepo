@@ -13,7 +13,7 @@ use crate::ports::product::{IdState, IntentDelta, Stamped, WriteStamp};
 use crate::ports::store::{RowAddress, ScopeHead};
 use crate::refusal::{Refusal, RefusalCode};
 
-// §4.1: what a delta's shape asks of its record.
+// What a delta's shape asks of its record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Op {
     Create,
@@ -68,7 +68,7 @@ impl Op {
     }
 }
 
-// §4.3's answer for one delta: apply it, skip it as already true, or refuse the intent.
+// The answer for one delta: apply it, skip it as already true, or refuse the intent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Apply,
@@ -77,7 +77,7 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    // The §4.3 table, by the op, the id's state, and whether the delta's born is the stored one.
+    // The identity table, by the op, the id's state, and whether the delta's born is the stored one.
     pub fn new(type_decl: &TypeDecl, op: Op, state: IdState, born: Option<WriteStamp>) -> Self {
         let same_born = |stored: Option<Born>| match (born, stored) {
             (Some(WriteStamp::Carried(sent)), Some(stored)) => sent == stored.stamp(),
@@ -157,7 +157,7 @@ impl Identified {
     }
 }
 
-// §4.2: an id's state from its locked row, its holders elsewhere and the tree it would govern.
+// An id's state from its locked row, its holders elsewhere and the tree it would govern.
 pub fn id_state(type_decl: &TypeDecl, address: &RowAddress, working: &Working) -> IdState {
     if let Some(held) = working.row(address) {
         return held.id_state();
@@ -217,7 +217,7 @@ pub fn created_trees(working: &Working) -> Result<Vec<ScopeHead>, StoreFault> {
     Ok(created)
 }
 
-// Steps 5 and 6 for the intent's deltas, with §4.4's const and time rule for a replica's write.
+// Steps 5 and 6 for the intent's deltas, with the const and time rule for a replica's write.
 pub fn apply(working: &Working) -> Result<BTreeMap<RecordKey, Identified>, Refusal> {
     let intent = working.intent();
     let mut identified = BTreeMap::new();

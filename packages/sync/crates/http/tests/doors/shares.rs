@@ -290,8 +290,7 @@ async fn a_client_the_edge_names_no_address_for_takes_its_peers_share() {
     );
 }
 
-// The door answers a hello without reading its body. The end of a chunked one is taken in once the answer is in the
-// connection's buffer, so the next request begins while none of that answer has to have left.
+// A chunked hello body is drained once the answer is buffered, so the next request begins before that answer leaves.
 #[tokio::test]
 async fn a_second_exchange_begins_before_the_first_answer_has_left_and_puts_nothing_off() {
     let server = Server::start(ConnectionLimits::new()).await;

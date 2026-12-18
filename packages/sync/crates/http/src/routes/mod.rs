@@ -19,8 +19,7 @@ use crate::routes::push::push;
 
 // The sync endpoints, which a service nests under its own prefix and serves through `Connections`.
 pub fn router<A: Actions>(doors: Doors<A>) -> Router {
-    // A hello and an upgrade are asked for with GET alone: a HEAD would run a whole hello for a body no one
-    // is sent, and becomes no socket.
+    // Hello and upgrade answer GET alone: a HEAD would run a whole hello for an unsent body, and becomes no socket.
     let only_get = || async { (StatusCode::METHOD_NOT_ALLOWED, [(ALLOW, "GET")]) };
 
     Router::new()

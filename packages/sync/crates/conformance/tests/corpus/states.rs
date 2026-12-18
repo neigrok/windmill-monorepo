@@ -30,8 +30,7 @@ struct Returned {
     differences: Vec<String>,
 }
 
-// Each scope's hello reads in a store: whether it holds a visible row of any declared type, and each
-// declared type's tally of its visible rows.
+// Each scope's hello reads: whether it holds a visible row of a declared type, and each type's visible tally.
 async fn hello_reads<S: Store>(store: &S, scopes: &[ScopeKey]) -> Vec<(bool, Vec<Tally>)> {
     let types: Vec<_> = store.registry().types().iter().map(|declared| declared.id()).collect();
     let mut read = store.read().await.unwrap();

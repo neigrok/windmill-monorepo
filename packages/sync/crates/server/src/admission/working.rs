@@ -72,7 +72,7 @@ impl Working {
         }
     }
 
-    // §6.3: the intent a builder built from what the locks of the one it opened hold.
+    // The intent a builder built from what the locks of the one it opened hold.
     pub fn with_intent(self, intent: Intent) -> Self {
         Self { intent, ..self }
     }
@@ -124,7 +124,7 @@ impl Working {
         self
     }
 
-    // Global ids the product holds outside every scope (§2.3), each foreign wherever it is fresh.
+    // Global ids the product holds outside every scope, each foreign wherever it is fresh.
     pub fn with_elsewhere(mut self, keys: Vec<RecordKey>) -> Self {
         self.elsewhere.extend(keys);
         self
@@ -275,8 +275,7 @@ impl Working {
         intent.chain(self.appended.iter().map(Pending::Effect))
     }
 
-    // The `{rev}` bases the next join pass's text writes name, read by key before it merges. A scope no
-    // lock found keeps none.
+    // The `{rev}` bases the next join pass's text writes name, read before it merges; an unlocked scope keeps none.
     pub fn pending_revision_bases(&self) -> Vec<RevisionKey> {
         let pending = self.pending();
         let bases = pending.flat_map(|pending| pending.revision_bases(self.intent.scope()));

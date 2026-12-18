@@ -11,8 +11,7 @@ use crate::access::Access;
 use crate::errors::ClientFrameError;
 use crate::ports::store::{Epoch, ScopeHead};
 
-// A frame a socket sends. Only `as` differs from one socket to the next, so the sockets of a scope share
-// the rest of a change, written once, and each adds its `as` as it sends it.
+// Only `as` differs between sockets, so a scope's sockets share a change written once and each adds its `as`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LiveFrame {
     Change(Arc<Canonical>),
@@ -41,8 +40,7 @@ impl LiveFrame {
         change.finish()
     }
 
-    // What a pull would answer instead of a page, under the reference it was asked for by; none for a
-    // scope that reads.
+    // What a pull would answer instead of a page, under the reference asked for; none for a scope that reads.
     pub fn ended(access: Access<()>, reference: &Arc<str>) -> Option<Self> {
         match access {
             Access::Readable(()) => None,

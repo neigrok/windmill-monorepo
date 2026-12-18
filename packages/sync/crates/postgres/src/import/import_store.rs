@@ -13,9 +13,7 @@ use crate::import::form::{ImportLines, ImportTotals};
 use crate::store::PgWrite;
 use crate::visibility::VisibilityRules;
 
-// A store filled from another server's, whole or not at all, under an epoch no store had. No replica,
-// result or request comes with it: every client reads the new epoch, takes a new replica id, boots, and
-// sends again what its pages do not show.
+// Fills a store from another's, whole or not at all, under a new epoch; no replica, result or request comes with it.
 pub struct ImportStore {
     server_now: EpochMs,
 }
@@ -25,8 +23,7 @@ impl ImportStore {
         Self { server_now }
     }
 
-    // Checked by the registry of the store it fills. The transaction comes back with the engine's part
-    // written, for its caller to write the product's and commit; one that failed is rolled back.
+    // Checked by the filled store's registry; returns the transaction with the engine's part written, or rolls it back.
     pub async fn run(
         &self,
         mut write: PgWrite,
@@ -41,8 +38,7 @@ impl ImportStore {
         }
     }
 
-    // The input is read once: each slice of it is written while nothing is wrong, and after the first fault
-    // it is read on for the others.
+    // Reads the input once, writing each slice while nothing is wrong, and after a first fault reads on for the rest.
     async fn fill(
         &self,
         write: &mut PgWrite,

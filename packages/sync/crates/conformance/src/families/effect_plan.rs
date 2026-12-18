@@ -16,8 +16,7 @@ use sync_server::ports::product::{
     IntentView, Locked, OwnScope, Rules, ServerDelta, TextReplacement, WriteStamp,
 };
 
-// An admit vector's `effectPlan` (reference/vectors/effect-plan.js): what a fixture's product adds to
-// the probe. A wire no server delta can hold stands as a delta step 8 refuses as it would the wire.
+// An admit vector's `effectPlan` added to the probe; a wire no server delta holds stands as a delta step 8 refuses.
 #[derive(Default)]
 pub struct EffectPlan {
     declared: BTreeSet<ScopeKey>,
@@ -87,8 +86,7 @@ impl EffectPlan {
         Ok(wires)
     }
 
-    // A command's wire: `x` holds text writes, and replacements `{text, replace, archiveNonempty?,
-    // archive?}` beside them.
+    // A command's wire: `x` holds text writes, beside replacements `{text, replace, archiveNonempty?, archive?}`.
     pub fn command_delta(wire: &Json, registry: &Registry) -> Result<CommandDelta, RecordError> {
         let members = wire.as_object().map_or(&[][..], Object::members);
         let texts = wire.get("x").and_then(Json::as_object).map_or(&[][..], Object::members);
@@ -209,8 +207,7 @@ impl<T: ProbeTables> Commands<T> for PlannedCommands {
     }
 }
 
-// The probe's inverses with a vector's plan added. Their port lets a product answer no detail, so a vector
-// that plans one stands as the technical contract fault its wire is.
+// The probe's inverses plus a vector's plan; a planned detail stands as the contract fault its wire is.
 pub struct PlannedInverses {
     inverses: ProbeInverses,
     plan: Arc<EffectPlan>,

@@ -70,9 +70,7 @@ pub struct InPostgres {
 }
 
 impl InPostgres {
-    // Every table but the migrations', with its columns no server state names: those the database numbers
-    // or dates by itself, when a replica was last seen, and a scope's clock floor, which keeps server stamps
-    // its rows may no longer hold.
+    // Tables but migrations, with columns no state names: database-made values, `last_seen`, and the clock floor.
     const TABLES: &str = "select c.oid::regclass::text,
             array(select a.attname::text from pg_attribute a
                   left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
@@ -215,8 +213,7 @@ impl<P: PgSection> CorpusStore<P> for InPostgres {
         Ok(self.served.with_registry(registry))
     }
 
-    // The dump is seeded again, and a column of the database that comes out otherwise is an error. A scope's
-    // clock floor only has a bound there: the server stamps its rows hold.
+    // The dump is reseeded and any column coming out otherwise is an error; the clock floor has only a bound.
     async fn state(
         &self,
         store: &PgStore,

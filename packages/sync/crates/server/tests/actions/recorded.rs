@@ -41,16 +41,14 @@ use tracing::{Event, Metadata, Subscriber, dispatcher, subscriber};
 
 use crate::recorded_store;
 
-// What a test sees of the store, the beforePull seam and the log, in order: each transaction opened, each
-// read of a snapshot and its closing, each command run and each line logged.
+// In order: each transaction opened, snapshot read and closed, command run and line logged.
 #[derive(Default)]
 pub struct Log {
     events: Mutex<Vec<String>>,
 }
 
 impl Log {
-    // Runs an action to its end, its every line recorded. All actions run here: `tracing` keeps a callsite
-    // off for the whole process once a thread without a subscriber is the first to reach it.
+    // Every action runs here: `tracing` turns a callsite off for good once a thread with no subscriber reaches it.
     pub fn record_run<F: Future>(self: &Arc<Self>, action: F) -> F::Output {
         let lines = RecordedLines::new(Arc::clone(self));
         subscriber::with_default(lines, || finished(action))
@@ -377,8 +375,7 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     }
 }
 
-// The beforePull seam as a test sees it: each command logged by name, then refused, or lost with the
-// connection it ran on.
+// Each command logged by name, then refused, or lost with the connection it ran on.
 pub struct RecordedBeforePull {
     registry: Arc<Registry>,
     log: Arc<Log>,

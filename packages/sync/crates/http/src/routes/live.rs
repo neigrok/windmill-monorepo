@@ -20,9 +20,7 @@ use crate::live::handshake::Handshake;
 use crate::live::socket::LiveSocket;
 use crate::live::sockets::LiveSockets;
 
-// Becomes a live socket over HTTP/1.1, run where its connection's sockets run. Every refusal is an HTTP answer
-// given before it is one: a bare one to an origin off the service's list and to what is no upgrade to a
-// WebSocket, and the action's own to whomever it serves no socket.
+// Every refusal is an HTTP answer: bare for an unlisted origin or no WebSocket upgrade, the action's for no socket.
 pub async fn live<A: Actions>(
     State(doors): State<Arc<Doors<A>>>,
     Extension(peer): Extension<Peer>,

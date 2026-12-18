@@ -5,10 +5,7 @@ use crate::errors::{FaultCause, StoreFault};
 use crate::ports::publisher::Frame;
 use crate::ports::store::{Batch, RequestKey, ScopeHead, ScopeState};
 
-// sync-server.md §9.4: what an erasure ends of one account, decided over what each act's locks hold. The
-// account is closed first, then each tree it owns dies, then each scope it owns goes with its head. Each act
-// takes only what the account still owns under its lock, so a second erasure, or one that failed halfway,
-// goes on over what is left.
+// Each act takes only what the account still owns under its lock, so a second or resumed erasure finishes the rest.
 pub struct Erasure<'a> {
     account: &'a AccountId,
 }
@@ -18,8 +15,7 @@ impl<'a> Erasure<'a> {
         Self { account }
     }
 
-    // Act 1: the account's row gone and its mark kept, with every replica and request of it its locks found,
-    // and the account closed, which act 3 purges by.
+    // Act 1: the row goes, the mark stays, locked replicas and requests drop; act 3 purges by the closed account.
     pub fn close(&self, replicas: &[ReplicaId], requests: &[RequestKey]) -> (Batch, ClosedAccount) {
         let mut batch = Batch::new();
         batch.erase_account(self.account.clone());
@@ -37,8 +33,7 @@ impl<'a> Erasure<'a> {
         (batch, closed)
     }
 
-    // Act 2: a tree of the account's, alive as its lock found it, dead at `at` with every overlay of it,
-    // whoever's. Nothing of a tree that is dead, gone, or another's by now.
+    // Act 2: an alive tree dies at `at` with all its overlays; nothing if it is dead, gone or another's by now.
     pub fn kill(&self, tree: &ScopeKey, held: &[ScopeHead], at: EpochMs) -> Vec<ScopeHead> {
         let Some(head) = held.iter().find(|head| head.key() == tree) else {
             return Vec::new();
@@ -51,8 +46,7 @@ impl<'a> Erasure<'a> {
         alive.map(|head| head.clone().killed(at)).collect()
     }
 
-    // The deaths to publish of these heads, each dead one's, an overlay's before its tree's: a reader that
-    // hears a death twice, as after a COMMIT whose answer was lost, changes nothing.
+    // Deaths to publish, overlays before trees; a death heard twice, as after a lost COMMIT answer, changes nothing.
     pub fn deaths(heads: &[ScopeHead]) -> Vec<Frame> {
         let mut dead: Vec<&ScopeHead> = heads
             .iter()
@@ -67,8 +61,7 @@ impl<'a> Erasure<'a> {
     }
 }
 
-// An account act 1 closed. Only `Erasure::close` makes one, and a scope's head goes with its rows only by one,
-// so no sweep purges a scope whose head goes.
+// Only `Erasure::close` makes one, and only one lets a head go with its rows, so no sweep purges such a scope.
 pub struct ClosedAccount {
     account: AccountId,
 }
@@ -78,8 +71,7 @@ impl ClosedAccount {
         &self.account
     }
 
-    // Act 3: a scope of the account's and, when it is a tree, every overlay of it, whoever's, purged with
-    // their heads. Nothing of a scope gone or another's by now; a tree still alive is a fault.
+    // Act 3: a scope and a tree's overlays purged with heads; nothing if gone or another's; an alive tree is a fault.
     pub fn purge(&self, scope: &ScopeKey, held: Vec<ScopeHead>) -> Result<Batch, StoreFault> {
         let mut batch = Batch::new();
         let Some(head) = held.iter().find(|head| head.key() == scope) else {

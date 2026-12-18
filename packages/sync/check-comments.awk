@@ -1,0 +1,50 @@
+# Names each .rs comment that goes past one line, each doc comment and each `§` cite; exits 1 if it names one.
+
+BEGIN {
+    broken = 0
+    run_length = 0
+}
+
+function end_run() {
+    if (run_length > 1) {
+        printf "check-dependencies.sh: %s:%d: a comment goes on for %d lines, but each in the library is one line\n", \
+            file, run_start, run_length
+        broken = 1
+    }
+    run_length = 0
+}
+
+FNR == 1 {
+    end_run()
+    file = FILENAME
+}
+
+/^[ \t]*\/\/(!|\/([^\/]|$))/ {
+    match($0, /\/\/[\/!]/)
+    printf "check-dependencies.sh: %s:%d: `%s` opens a doc comment, but the library writes none\n", \
+        FILENAME, FNR, substr($0, RSTART, RLENGTH)
+    broken = 1
+}
+
+index($0, "//") > 0 && index(substr($0, index($0, "//")), "§") > 0 {
+    printf "check-dependencies.sh: %s:%d: a comment cites a section (`§`), which belongs in a commit message\n", \
+        FILENAME, FNR
+    broken = 1
+}
+
+/^[ \t]*\/\// {
+    if (run_length == 0) {
+        run_start = FNR
+    }
+    run_length++
+    next
+}
+
+{
+    end_run()
+}
+
+END {
+    end_run()
+    exit broken
+}

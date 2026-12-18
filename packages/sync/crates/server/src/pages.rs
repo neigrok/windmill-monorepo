@@ -104,8 +104,7 @@ pub struct Target {
 }
 
 impl Target {
-    // None, answered `not-found`, for a reference the registry declares no scope for, a device
-    // scope, and a `self/…` scope of anonymous.
+    // None, answered `not-found`, for an undeclared reference, a device scope, or anonymous's `self/…` scope.
     pub fn new(registry: &Registry, reference: &str, reader: Reader<'_>) -> Option<Self> {
         let reference = ScopeRef::new(reference).ok()?;
         let kind = registry.scope_kind(&reference)?;
@@ -146,8 +145,7 @@ impl Target {
         [&self.key].into_iter().chain(tree).cloned().collect()
     }
 
-    // A product scope reads to its account; a tree, and an overlay through its tree, to whom the tree
-    // reads. A readable scope may be absent.
+    // A product scope reads to its account, a tree and its overlays to the tree's readers; it may be absent.
     pub fn access<'h>(
         &self,
         reader: Reader<'_>,
@@ -262,9 +260,7 @@ impl RowsPage {
         }
     }
 
-    // The page read at `resume`, its next cursor, and whether the scope holds more. A boot ends live at
-    // its asOf once its scan is exhausted; a live page ends inside a seq with a key. `total` is a
-    // boot's, and `owner` a tree's owner as the accounts read, its name '' when absent.
+    // A boot ends live at its asOf once exhausted, a live page inside a seq at a key; `owner` is '' when absent.
     pub fn new(
         registry: &Registry,
         epoch: &Epoch,

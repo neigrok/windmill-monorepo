@@ -51,8 +51,7 @@ where
     Ok(Json::Object(Object::new(answer)))
 }
 
-// `pull/hello.json`: the vector's hello over its seeded store, under the probe at its `version` or
-// the composition it names.
+// `pull/hello.json`: the vector's hello over its seeded store, under the probe at `version` or its composition.
 pub async fn greeted<C>(file: &CorpusFile, vector: &Vector, stores: &C) -> Result<Json, CorpusError>
 where
     C: CorpusStore<KeptSection>,
@@ -103,8 +102,7 @@ fn limits(file: &CorpusFile, vector: &Vector) -> Result<PullLimits, CorpusError>
     Ok(pull_limits)
 }
 
-// The composition the vector names, the probe, or the probe at `version` with `minVersion` raised
-// to it from HELLO_COMPOSITION_SCHEMA.
+// The named composition, the probe, or the probe at `version` with `minVersion` raised from HELLO_COMPOSITION_SCHEMA.
 fn registry(file: &CorpusFile, vector: &Vector) -> Result<Arc<Registry>, CorpusError> {
     let product = StateProduct::Probe.read_by(vector.input());
     match product.map_err(|reason| file.malformed(vector, reason))? {

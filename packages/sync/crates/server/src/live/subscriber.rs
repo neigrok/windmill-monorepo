@@ -13,8 +13,7 @@ use crate::pages::Target;
 use crate::ports::principal::Principal;
 use crate::ports::store::{ReadTransaction, ScopeHead, Store};
 
-// Carries out what a live socket's client asks for. Let go of, even in the middle of a `sub`, it ends the
-// socket, whose client could not tell what it follows, and all that it follows.
+// Let go of, even mid-`sub`, it ends the socket and all it follows, as its client could not tell what that is.
 pub struct Subscriber {
     hub: Arc<LiveHub>,
     socket: Arc<Socket>,
@@ -29,8 +28,7 @@ impl Subscriber {
         self.socket.principal()
     }
 
-    // Carries out every request, one after another, until the socket closes. A long `sub` waits here for its
-    // answers to be read, so the door runs this beside its reads and its writes.
+    // Carries out requests in turn until the socket closes; a long `sub` waits here, so it runs beside reads.
     pub async fn run<S: Store>(self, store: &S) {
         let mut running = Some(self);
         while let Some(subscriber) = running {
@@ -38,8 +36,7 @@ impl Subscriber {
         }
     }
 
-    // Waits for the next request in the order they came, carries it out and gives itself back, or ends with
-    // the socket.
+    // Carries out the next request in order and gives itself back, or ends with the socket.
     pub async fn carry_out_next<S: Store>(self, store: &S) -> Option<Self> {
         match self.socket.next_request().await? {
             LiveRequest::Sub(scopes) => self.subscribe(store, &scopes).await,
@@ -82,8 +79,7 @@ impl Drop for Subscriber {
     }
 }
 
-// The scopes of one `sub`, each followed from here on and none decided yet. Only this reads the trees that
-// decide them, so nothing is read before its changes are awaited.
+// One `sub`'s scopes, followed from here, none decided; only this reads their trees, after awaiting changes.
 struct Asked<'s> {
     subscriber: &'s Subscriber,
     scopes: Vec<(Arc<str>, Option<Target>)>,

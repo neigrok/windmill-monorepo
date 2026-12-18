@@ -25,8 +25,7 @@ where
     P: Projection<S::ProductStorage>,
     Rt: Runtime,
 {
-    // engine.md §6.3: a tool's admits run in order to the first refusal or the last result. With a
-    // request the call runs once: each admit stores its part, and the same call again is answered.
+    // A tool's admits run in order to the first refusal or the last; with a request, each part is stored and replayed.
     pub async fn call<A: CallAdmits<S::ProductStorage>>(
         &self,
         caller: &AccountId,
@@ -104,8 +103,7 @@ where
         Ok(last)
     }
 
-    // §6.3 step 3: the call's result written `done`, unless its request is answered or lost by now. A
-    // write that fails leaves the request `running`, and the same call later replays its parts to it.
+    // Writes the call's result `done` unless answered or lost; a failed write leaves it `running` for a replay.
     async fn finish(&self, request: &CallRequest, tool: &str, result: &Admitted) {
         let server_now = self.clock().server_now();
         let finished = async {

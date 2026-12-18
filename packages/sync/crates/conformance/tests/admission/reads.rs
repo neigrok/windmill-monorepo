@@ -232,8 +232,7 @@ impl<T> IntentBuilder<T> for ByRefBuilder {
     }
 }
 
-// Jane's private tree 1, dead tree 2 and open tree 3 and John's tree 4, each a meta and a tag, with
-// John's overlays of the two he may read.
+// Jane's private, dead and open trees 1 to 3 and John's tree 4, each a meta and a tag, with his overlays of two.
 pub(crate) fn four_trees() -> String {
     let zero = "0".repeat(64);
     let head = |id: &str, owner: &str, state: &str| {

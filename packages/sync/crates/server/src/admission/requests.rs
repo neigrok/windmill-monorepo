@@ -51,8 +51,7 @@ impl CallRequest {
         &self.key
     }
 
-    // §6.3 over the row as its lock read it: the request to go on with, or the call's answer. Only a new
-    // call opens a row, and only a started one minds no lease.
+    // Over the locked row: the request to go on, or the call's answer; only a new call opens a row.
     pub fn look_up(&self, stored: Option<Request>, server_now: EpochMs) -> Lookup {
         let refused = |code| {
             let refusal = IntentResult::Refused(Refusal::new(code));
@@ -111,8 +110,7 @@ impl<'c> CallPart<'c> {
         self.call.key()
     }
 
-    // §6.3 step 2 over the row as its lock read it: part k to run, the result it stored, or the call's
-    // answer.
+    // Step 2 over the locked row: part k to run, the result it stored, or the call's answer.
     pub fn claim(&self, stored: Option<Request>, server_now: EpochMs) -> Claim {
         let request = match self.call.look_up(stored, server_now) {
             Lookup::Open(request) => request,
@@ -151,7 +149,7 @@ impl PartReceipt {
         batch.put_request(self.request.clone().with_part(part));
     }
 
-    // §6.6: a fault is final at once, so part k and the whole request answer `refused internal`.
+    // A fault is final at once, so part k and the whole request answer `refused internal`.
     pub fn store_fault(&self, batch: &mut Batch) -> IntentResult {
         let result = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
         let part = RequestPart::new(self.k, result.to_json());

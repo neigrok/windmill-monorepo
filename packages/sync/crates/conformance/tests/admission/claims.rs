@@ -156,8 +156,7 @@ impl<'a> Side<'a> {
         self.server.admits(&format!("{} {n}", self.name), &(self.intent)(n))
     }
 
-    // A round for each store call of this side's intent: it is held before that call while the other side's
-    // runs until it ends or waits for a lock. The answers, each with the calls it held at.
+    // One round per store call: held before it while the other side runs until it ends or waits for a lock.
     async fn race(
         &self,
         other: &Side<'_>,

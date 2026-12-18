@@ -21,8 +21,7 @@ pub struct EffectShape<'e> {
     bound: ByteCount,
 }
 
-// Effects shaped in admission order up to the scope that stops them: an earlier scope's identity
-// answers before that stop, so the stop waits beside what was shaped.
+// Effects shaped in admission order up to the scope that stops them; earlier identities answer before that stop.
 #[derive(Debug)]
 pub struct Shaped {
     effects: ScopedEffects,
