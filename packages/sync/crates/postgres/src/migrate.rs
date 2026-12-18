@@ -50,6 +50,7 @@ pub const SYNC: Migrator = Migrator::new(
             "held_epoch",
             include_str!("../migrations/0009_held_epoch.sql"),
         ),
+        Migration::new(10, "refs", include_str!("../migrations/0010_refs.sql")),
     ],
 );
 

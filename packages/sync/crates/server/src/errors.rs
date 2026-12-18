@@ -83,6 +83,22 @@ pub enum FaultCause {
     TreeTypeDiscovered {
         type_name: Box<str>,
     },
+    RefFieldForeign {
+        field: Box<str>,
+    },
+    RefFieldParent {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
+    RefFieldUndeclared {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
+    RefFieldKind {
+        type_name: Box<str>,
+        field: Box<str>,
+        kind: &'static str,
+    },
     MisbuiltEffect(RecordError),
     ForeignEffect {
         type_name: Box<str>,
@@ -312,6 +328,26 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::TreeTypeDiscovered { type_name }) => write!(
                 formatter,
                 "fault: discovery asked for the caller's own {type_name} rows, a type of trees, which it never reads unlocked"
+            ),
+            Self::Fault(FaultCause::RefFieldForeign { field }) => write!(
+                formatter,
+                "fault: the product asked for rows by their {field}, a field of another registry than the engine's"
+            ),
+            Self::Fault(FaultCause::RefFieldParent { type_name, field }) => write!(
+                formatter,
+                "fault: the product asked for {type_name} rows by their {field}, their parent, which a read of children answers"
+            ),
+            Self::Fault(FaultCause::RefFieldUndeclared { type_name, field }) => write!(
+                formatter,
+                "fault: the product asked for {type_name} rows by their {field}, which declares no `ref`"
+            ),
+            Self::Fault(FaultCause::RefFieldKind {
+                type_name,
+                field,
+                kind,
+            }) => write!(
+                formatter,
+                "fault: the product asked for {type_name} rows by their {field}, a {kind} field, whose `ref` holds no id: only an lww, fww or const one does"
             ),
             Self::Fault(FaultCause::MisbuiltEffect(error)) => write!(
                 formatter,

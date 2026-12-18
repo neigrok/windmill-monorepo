@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TypeId};
 use sync_core::jcs::Canonical;
@@ -457,6 +458,16 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
     async fn find_alive(&mut self, scope: &ScopeKey) -> Result<FoundRows, StoreFault> {
         self.watch.enter("rows.find_alive").await?;
         self.watch.leave(self.repository.find_alive(scope).await).await
+    }
+
+    async fn find_by_ref(
+        &mut self,
+        scope: &ScopeKey,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<FoundRows, StoreFault> {
+        self.watch.enter("rows.find_by_ref").await?;
+        self.watch.leave(self.repository.find_by_ref(scope, field, ids).await).await
     }
 
     async fn find_by_type(

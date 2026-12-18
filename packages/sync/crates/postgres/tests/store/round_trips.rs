@@ -44,6 +44,11 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let tree_key = tree.key().clone();
         let johns_tree = writable(&tree);
         let overlay = ScopeHead::overlay(jane, tree_id);
+        let overlay_key = overlay.key().clone();
+        let opens = registry.type_decl("mark").unwrap().field("opens").unwrap();
+        let opened = RecordId::new(&Json::String("b_00000001".into())).unwrap();
+        let oak = r#"{"t": "mark", "id": "oak", "f": {"opens": ["b_00000001", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1,
+            "rc": 1000, "ru": 1000}"#;
 
         let big_task = r#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
             "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
@@ -88,6 +93,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         batch.put_row(row_write(&registry, &scope, big_task));
         batch.put_row(RowWrite::new(scope.clone(), &first_lap));
         batch.put_row(RowWrite::new(scope.clone(), &second_lap));
+        batch.put_row(row_write(&registry, &overlay_key, oak));
         batch.keep_revision(Revision::new(first_title.clone(), "Big task", Object::default()));
         batch.keep_revision(Revision::new(first_body.clone(), "Big body", Object::default()));
         batch.put_replica(Replica::new(replica, john.clone(), started_at));
@@ -149,6 +155,9 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             write.rows().find_alive(&scope).await.unwrap();
             counted.push(format!("find a scope's alive rows: {}", relay.take().trips()));
 
+            write.rows().find_by_ref(&overlay_key, opens, slice::from_ref(&opened)).await.unwrap();
+            counted.push(format!("find the marks that open a board: {}", relay.take().trips()));
+
             write.rows().find_by_type(&scope, lap_type).await.unwrap();
             counted.push(format!("find a scope's rows of a type: {}", relay.take().trips()));
 
@@ -176,6 +185,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             batch.put_row(row_write(&registry, &scope, big_task));
             batch.put_row(RowWrite::new(scope.clone(), &first_lap));
             batch.put_row(RowWrite::new(scope.clone(), &second_lap));
+            batch.put_row(row_write(&registry, &overlay_key, oak));
             batch.drop_revision(first_title.clone());
             batch.prune_revisions(title.clone(), 1);
             batch.prune_revisions(body.clone(), 1);
@@ -280,6 +290,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "lock rows: 2",
                     "find a run's laps: 2",
                     "find a scope's alive rows: 2",
+                    "find the marks that open a board: 2",
                     "find a scope's rows of a type: 2",
                     "find a type's rows in an owner's overlays: 2",
                     "find two fields' revisions: 2",
@@ -324,6 +335,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "lock rows: 1",
                     "find a run's laps: 1",
                     "find a scope's alive rows: 1",
+                    "find the marks that open a board: 1",
                     "find a scope's rows of a type: 1",
                     "find a type's rows in an owner's overlays: 1",
                     "find two fields' revisions: 1",

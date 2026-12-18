@@ -126,7 +126,8 @@ packages/sync/
                      tools/       rotate_epoch.rs audit_digests.rs rebuild_visibility.rs database.rs
                      bin/         sync-epoch.rs sync-digest.rs sync-visibility.rs
                      (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql
-                      0005_proven_texts.sql 0006_retention.sql 0007_proven_texts_and_visibility.sql)
+                      0005_proven_texts.sql 0006_retention.sql 0007_proven_texts_and_visibility.sql
+                      0008_erased_accounts.sql 0009_held_epoch.sql 0010_refs.sql)
     http/src/        doors.rs actions.rs head.rs exchange.rs allowance.rs answer.rs line.rs
                      connections.rs deadline.rs written.rs errors.rs
                      routes/      hello.rs push.rs pull.rs live.rs
@@ -257,13 +258,16 @@ create table sync.rows (
   boot     boolean not null,                       -- in a boot: present, or derived and dead or spent
   visible  boolean not null,                       -- a present row's record is visible (engine.md §7.6)
   parent   bytea,                                  -- JCS of the id its parent field names, if any
-  primary key (scope_id, type, id)
+  refs     bytea[],                                -- an alive row's entries by ref, if it names any
+  primary key (scope_id, type, id),
+  constraint rows_refs_present check (refs is null or (state = 'present' and cardinality(refs) > 0))
 );
 create unique index rows_feed on sync.rows (scope_id, seq, type, id);
 create index rows_boot on sync.rows (scope_id, seq, type, id) where boot;
 create index rows_visible on sync.rows (scope_id, type, ru) where visible;
 create index rows_children on sync.rows (scope_id, type, parent, id) where parent is not null;
 create index rows_alive on sync.rows (scope_id, type, id) where state = 'present';
+create index rows_refs on sync.rows using gin (refs) with (fastupdate = off) where refs is not null;
 create index rows_global on sync.rows (type, id);  -- engine.md §4.2: a global id, in any scope
 create index scopes_overlays on sync.scopes (tree) where kind = 'overlay';  -- a tree's overlays
 
@@ -376,6 +380,18 @@ create index requests_started on sync.requests (started_at, account, request_id)
 - **`rows_alive`** holds a scope's alive rows alone, for the one read that answers a whole scope: a
   command that copies a tree (`find_alive`, §6.1). Its predicate is the row's own `state`, so migration
   `0004` is the index and needs no fresh store.
+- **`refs`** holds one entry for each id an alive row's findable refs name (§5.3), as `Record::refs`
+  reads them: the JCS of `[scope key, type, field, id]`. A dead or spent row, and an alive one whose
+  refs all hold null, store none, so `rows_refs` holds alive rows alone; `rows_refs_present` holds the
+  table to it, as `rows_visible_present` does a flag, so no write can put a dead row in the index. The
+  commit's rows statement
+  writes it from one array of entries that each row takes its slice of, so a write costs no statement
+  more. `find_by_ref` asks `rows_refs` for the entries of its scope, type, field and ids, and nothing
+  else: an entry names its scope and type, so no plan reaches a scope's rows by `(scope_id, type)`,
+  which the planner costs for the average scope and reads whole for a large one, and the read costs the
+  rows that name the ids whatever the scope and the type hold. SQL cannot read refs out of a record,
+  so migration `0010` adds the column and its index, and a store that already holds alive rows refuses
+  it.
 - **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
   = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
   `scope_id` alone and read a whole scope for one key.
@@ -427,10 +443,16 @@ twenty-five or more.
 
 A product keeps its own read models, which engine.md §6.9 calls projections: its activity feed, its
 listings and its media. They live in the product's own tables, and the product's `Projection` writes
-them in the admitting transaction (§6.4), through the store's product storage (§6.1). A command that finds a
-record by a field's value, such as an open run or the tag a label names, reads such a model by key: the engine
-indexes no field, and no port finds a row by a field's value. Nothing in `sync` references a product table and
-nothing cascades between them. Purging a scope is an explicit store operation with a product hook (§9.3).
+them in the admitting transaction (§6.4), through the store's product storage (§6.1). The engine finds rows by
+the value of one kind of field alone, a ref that holds a record id: a scope's alive rows of a type whose ref field
+names one of some ids (`find_by_ref`, §6.4), such as the coach threads and proposals a dying roadmap's `treeId`
+names. A ref holds an id on an `lww`, `fww` or `const` field, the registers whose value the engine holds to the
+target's ids, and every such ref but a parent is found so, with no registry key to ask for it. A parent's rows are
+its children, read by `find_children`. A `ref` on a field of another kind, `text`, `serial`, `ranked` or `time`,
+holds no id the engine checks, so asking by it is a fault, as asking by a field with no `ref` is. No other field is
+found by its value: a command that finds a record so, such as an open run or the tag a label names, reads such a
+model by key. Nothing in `sync` references a product table and nothing cascades between them. Purging a scope is
+an explicit store operation with a product hook (§9.3).
 
 In PostgreSQL the product's storage is `PgProductStorage`: the admitting transaction, whose connection the
 product's SQL runs on, so its tables commit with the admission. It lends that connection and nothing else: no
@@ -556,13 +578,13 @@ pub trait Store: Send + Sync + 'static {
     holding the serials `Record::peer_serials` names, as the `RowWrite` that stored it carried them.
     A group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
     PostgreSQL answers from `sync.row_serials` (§5.1), one index probe per group.
-  - **Rows with their heads.** `rows.find`, `rows.find_children` and `rows.find_alive` lock nothing and
-    answer `FoundRows`: the rows in address order, and the head of every scope they were asked for in, none
-    for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out through a `Reader`
-    alone: `readable` answers all of them or `not-found`, and `read_by` those of the scopes he reads. In
-    PostgreSQL that is one statement, so one snapshot, and each of its lines is a head or a row: a head
-    travels once, whatever its scope holds. `rows.lock` answers rows alone, since a lock holds their scope
-    still.
+  - **Rows with their heads.** `rows.find`, `rows.find_children`, `rows.find_alive` and `rows.find_by_ref`
+    lock nothing and answer `FoundRows`: the rows in address order, and the head of every scope they were
+    asked for in, none for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out
+    through a `Reader` alone: `readable` answers all of them or `not-found`, and `read_by` those of the
+    scopes he reads. In PostgreSQL that is one statement, so one snapshot, and each of its lines is a head
+    or a row: a head travels once, whatever its scope holds. `rows.lock` answers rows alone, since a lock
+    holds their scope still.
   - **Children.** `rows.find_children(parents: &[RowAddress], child_type: TypeId) -> FoundRows` finds the
     child type's rows, in each parent's scope, whose parent field names the parent, dead ones kept whole
     included. A parent of a type the child's parent field does not name has none. PostgreSQL reads
@@ -571,6 +593,11 @@ pub trait Store: Send + Sync + 'static {
   - **A tree's rows.** `rows.find_alive(scope: &ScopeKey) -> FoundRows` finds every alive row of one scope
     over `rows_alive`, so its dead and spent rows cost nothing. Only a product's `find_alive_rows` (§6.4)
     reaches it, over a scope it was let into.
+  - **By ref.** `rows.find_by_ref(scope: &ScopeKey, field: &FieldDecl, ids: &[RecordId]) -> FoundRows`
+    finds the alive rows of the field's type in one scope whose field, a findable ref (§5.3), names one of
+    the ids, in one statement. PostgreSQL reads `sync.rows.refs` through `rows_refs` alone (§5.1); the
+    memory store keeps each scope's alive ids by type, field and the id named, as the writes named them.
+    Only a product's `find_by_ref` (§6.4) reaches it.
   - **A type's rows.** `rows.find_by_type(scope, type) -> FoundRows` finds every row of one type in one scope,
     present, dead or spent, over a range of the primary key: a product's `find_rows`, and discovery's of the
     caller's product scope (§6.4). `rows.find_in_overlays(owner, type) -> FoundRows` finds the type's rows in
@@ -617,15 +644,16 @@ pub trait Store: Send + Sync + 'static {
     A row goes in as a `RowWrite`, by `Batch::put_row(&mut self, row: RowWrite)`, and is built from
     the `Row` its writer holds, so its peer serials and its visibility come from that record and no
     write decodes: `RowWrite::new(scope: ScopeKey, row: &Row) -> RowWrite` stores the row with
-    `row.record().peer_serials()`, `row.record().is_visible()` and, where what it stores holds
-    fields (present, or dead with a body), `row.record().parent()`, and
+    `row.record().peer_serials()`, `row.record().is_visible()`, `row.record().refs()`, which names
+    none for a dead record, and, where what it stores holds fields (present, or dead with a body),
+    `row.record().parent()`, and
     `RowWrite::spent(scope: ScopeKey, type_decl: Arc<TypeDecl>, id: RecordId, seq: Seq, thin:
     Canonical) -> RowWrite` stores a spent id's thin form, holding no peer, not visible and naming no
-    parent. A `StoredRow` read back has no record, so it cannot enter a batch as it is: only
+    parent and no ref. A `StoredRow` read back has no record, so it cannot enter a batch as it is: only
     `RowWrite::decoded(stored_row: StoredRow) -> Result<RowWrite, StoreFault>`, which decodes it
-    once for its peers, visibility and parent, takes one, and only the corpus dump calls it.
+    once for its peers, visibility, parent and refs, takes one, and only the corpus dump calls it.
     `Batch::rows(&self)` answers `&BTreeMap<RowAddress, RowWrite>`, and a store reads `stored_row()`,
-    `peer_serials()`, `visible()` and `parent()` from each. A read decodes
+    `peer_serials()`, `visible()`, `parent()` and `refs()` from each. A read decodes
     nothing for either: `StoredRow::loaded` takes the stored columns as they are and returns the
     row, infallibly, and `RowState::Present` holds the hash, `rc` and `ru` alone.
   - **Purge.** `Batch::purge(PurgedScope)` is the one way a scope loses its rows: one type with two ends.
@@ -736,6 +764,7 @@ pub trait Locked<T>: Send + Sized {
     fn find_id_states(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
     fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
     fn find_rows(&mut self, scope: &ReadScope<Self>, type_id: TypeId) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
+    fn find_by_ref(&mut self, scope: &ReadScope<Self>, field: &FieldDecl, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 }
 
 pub trait Discovery<T>: Locked<T> {                // what a `declare` alone is handed: the caller's own scopes, unlocked
@@ -812,6 +841,15 @@ pub trait Projection<T>: Send + Sync {
   - `find_alive_rows` answers a whole scope, as `probe.copy` needs: the alive rows stored before the
     intent, not its staged changes. `find_rows` answers one type's rows of a scope as stored before the
     intent, dead ones included, as `roadmap.recolourKind` repaints every step wearing a hue, present or not.
+  - `find_by_ref(scope, field, ids)` answers the scope's alive rows of the field's type whose field names
+    one of the ids, as stored before the intent, by id, in one store read: the coach threads and proposals
+    whose `treeId` names a dying roadmap, and the proposals whose `threadId` names a dying thread. A ref
+    holds a record id or null, and null names nothing. The field names its type, so the read takes no
+    other. A ref on an `lww`, `fww` or `const` field, but a parent, is findable (§5.3). Any other field is a
+    fault, raised before any read, even for no ids, never an empty answer: one of another registry
+    (`RefFieldForeign`), a parent (`RefFieldParent`), one that declares no `ref` (`RefFieldUndeclared`),
+    and a `ref` on a field of another kind, which holds no id (`RefFieldKind`, naming the field and its
+    kind).
   - A global id that a command's arguments or `check` reveal goes through `find_id_states`, which locks it
     where the scope does not hold it (§4.2). `Elsewhere::held` reads under that lock, inside the
     admitting transaction.
@@ -1697,10 +1735,10 @@ every row against what the engine would write for its record. It reports:
   clock is behind a server stamp they hold. `ScopeSums` works these out, for an import (§9.6) as well. Of a
   scope with a row that does not decode, it compares the digest alone;
 - each row that does not decode, whose text is not the one its hash was kept for or not the one the engine
-  writes for its record, whose `seq`, `rc` or `ru` is not its text's, whose `boot`, `visible` or `parent` is
-  not what its record makes it, or whose seq is past its scope's head's.
+  writes for its record, whose `seq`, `rc` or `ru` is not its text's, whose `boot`, `visible`, `parent` or
+  `refs` is not what its record makes it, or whose seq is past its scope's head's.
 
-It holds `boot`, `visible` and `parent` to the registry it is given, so one whose rules are not those on record
+It holds `boot`, `visible`, `parent` and `refs` to the registry it is given, so one whose rules are not those on record
 (§9.7) finds each flag that differs.
 
 It reads one snapshot, so it may run beside a service, in slices of `TOOL_SLICE_SCOPES` heads and of
@@ -1842,9 +1880,9 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   there are, and exits 1. Such a row may be counted by the old rule in a hello until it is repaired and
   another rebuild has run; every read of the row itself faults. A row of a type the registry does not declare is
   one of them.
-- **The other derived columns** (`parent`, `boot`, `row_serials`) have no such record. A registry that names
-  another parent field, changes which rows a boot carries, or numbers by other fields needs its stored rows
-  written again. The audit finds the first two.
+- **The other derived columns** (`parent`, `refs`, `boot`, `row_serials`) have no such record. A registry that
+  names another parent field, adds, drops or moves a ref, changes which rows a boot carries, or numbers by
+  other fields needs its stored rows written again. The audit finds the first three.
 
 ## §10 Observability
 

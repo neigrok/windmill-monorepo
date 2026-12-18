@@ -174,6 +174,15 @@ pub trait Locked<T>: Send + Sized {
         scope: &ReadScope<Self>,
         type_id: TypeId,
     ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
+
+    // The alive rows of the field's type the scope stores whose field names one of the ids, by id. A ref holds a record
+    // id or null, and null names nothing. Every declared ref but a parent is found so; any other field is a fault.
+    fn find_by_ref(
+        &mut self,
+        scope: &ReadScope<Self>,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 }
 
 // What step 8's discovery reads besides what `Locked` gives: the caller's own scopes, unlocked. Every write of them

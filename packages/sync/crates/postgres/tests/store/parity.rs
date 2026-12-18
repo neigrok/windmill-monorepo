@@ -3,6 +3,7 @@ use std::slice;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TreeId, TypeId};
 use sync_core::jcs::Canonical;
@@ -1243,6 +1244,146 @@ async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built
         };
         assert_eq!(thin_state, [&dead]);
         assert_eq!(children, [r#""lap00002""#]);
+    })
+    .await;
+}
+
+// What each scope answers by ref for each board, one board a read, after each batch committed on its own.
+async fn by_ref_after_each<S: Store>(
+    store: &S,
+    batches: Vec<Batch>,
+    scopes: &[ScopeKey],
+    field: &FieldDecl,
+) -> Vec<Vec<String>> {
+    let john = AccountId::new("John Doe").unwrap();
+    let mut answers = Vec::new();
+    for batch in batches {
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+        let mut answer = Vec::new();
+        for scope in scopes {
+            for board in ["b_00000001", "b_00000002"] {
+                let ids = [RecordId::new(&Json::String(board.into())).unwrap()];
+                let mut write = store.maintain().await.unwrap();
+                let found = write.rows().find_by_ref(scope, field, &ids).await.unwrap();
+                write.rollback().await.unwrap();
+
+                let rows = found.read_by(Reader::new(Some(&john)));
+                let ids: Vec<&str> =
+                    rows.iter().map(|row| row.address().key().id().canonical().as_str()).collect();
+                answer.push(format!("{} {board}: {}", scope.as_str(), ids.join(" ")));
+            }
+        }
+        answers.push(answer);
+    }
+    answers
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_by_ref_follows_memory_through_writes_moves_nulls_kept_deaths_revivals_and_purges() {
+    let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
+    let label = r#""label": { "kind": "lww", "writer": "client", "unit": "chars", "max": 24, "domain": { "type": "string" } }"#;
+    let board_id = r#""boardId": { "kind": "lww", "writer": "client", "ref": "board", "domain": { "type": "string", "nullable": true } }"#;
+    let document = probe.replacen(label, &format!("{label},\n{board_id}"), 1);
+    assert_ne!(
+        document, probe,
+        "the probe's tags are labelled as read here"
+    );
+    let registry = Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap());
+
+    with_registry_store("parity_by_ref", Arc::clone(&registry), async |store, _pool| {
+        let memory = MemoryStore::new(
+            Arc::clone(store.registry()),
+            Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()),
+        );
+        let first = probe_tree("John Doe", "b_ffff0001");
+        let second = probe_tree("John Doe", "b_ffff0002");
+        let tag = |scope: &ScopeHead, id: &str, life: &str, board: &str, seq: u64| {
+            let ru = seq * 1000;
+            let row = format!(
+                r#"{{"t": "tag", "id": "{id}", "life": ["{life}", "{ru}:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+                    "f": {{"label": ["Big task", "1000:0:r_aaaaaaaaaaaa"], "boardId": [{board}, "{ru}:0:r_aaaaaaaaaaaa"]}},
+                    "seq": {seq}, "rc": 1000, "ru": {ru}}}"#
+            );
+            row_write(&registry, scope.key(), &row)
+        };
+
+        let batches = || {
+            let mut written = Batch::new();
+            written.put_scope(first.clone());
+            written.put_scope(second.clone());
+            written.put_row(tag(&first, "ash", "alive", r#""b_00000001""#, 1));
+            written.put_row(tag(&first, "oak", "alive", r#""b_00000001""#, 1));
+            written.put_row(tag(&first, "elm", "alive", r#""b_00000002""#, 1));
+            written.put_row(tag(&second, "ash", "alive", r#""b_00000001""#, 1));
+
+            let mut moved = Batch::new();
+            moved.put_row(tag(&first, "ash", "alive", r#""b_00000002""#, 2));
+
+            let mut cleared = Batch::new();
+            cleared.put_row(tag(&first, "oak", "alive", "null", 3));
+
+            let mut killed = Batch::new();
+            killed.put_row(tag(&first, "elm", "dead", r#""b_00000002""#, 4));
+
+            let mut revived = Batch::new();
+            revived.put_row(tag(&first, "elm", "alive", r#""b_00000002""#, 5));
+
+            let mut purged = Batch::new();
+            let dead = first.clone().killed(EpochMs::new(6000).unwrap());
+            purged.purge(dead.purged().unwrap());
+
+            vec![written, moved, cleared, killed, revived, purged]
+        };
+        let scopes = [first.key().clone(), second.key().clone()];
+        let board_id = registry.type_decl("tag").unwrap().field("boardId").unwrap();
+
+        let in_memory = by_ref_after_each(&memory, batches(), &scopes, board_id).await;
+        let in_postgres = by_ref_after_each(&store, batches(), &scopes, board_id).await;
+
+        assert_eq!(in_memory, in_postgres);
+        assert_eq!(
+            in_postgres,
+            [
+                [
+                    r#"tree:b_ffff0001 b_00000001: "ash" "oak""#,
+                    r#"tree:b_ffff0001 b_00000002: "elm""#,
+                    r#"tree:b_ffff0002 b_00000001: "ash""#,
+                    "tree:b_ffff0002 b_00000002: ",
+                ],
+                [
+                    r#"tree:b_ffff0001 b_00000001: "oak""#,
+                    r#"tree:b_ffff0001 b_00000002: "ash" "elm""#,
+                    r#"tree:b_ffff0002 b_00000001: "ash""#,
+                    "tree:b_ffff0002 b_00000002: ",
+                ],
+                [
+                    "tree:b_ffff0001 b_00000001: ",
+                    r#"tree:b_ffff0001 b_00000002: "ash" "elm""#,
+                    r#"tree:b_ffff0002 b_00000001: "ash""#,
+                    "tree:b_ffff0002 b_00000002: ",
+                ],
+                [
+                    "tree:b_ffff0001 b_00000001: ",
+                    r#"tree:b_ffff0001 b_00000002: "ash""#,
+                    r#"tree:b_ffff0002 b_00000001: "ash""#,
+                    "tree:b_ffff0002 b_00000002: ",
+                ],
+                [
+                    "tree:b_ffff0001 b_00000001: ",
+                    r#"tree:b_ffff0001 b_00000002: "ash" "elm""#,
+                    r#"tree:b_ffff0002 b_00000001: "ash""#,
+                    "tree:b_ffff0002 b_00000002: ",
+                ],
+                [
+                    "tree:b_ffff0001 b_00000001: ",
+                    "tree:b_ffff0001 b_00000002: ",
+                    r#"tree:b_ffff0002 b_00000001: "ash""#,
+                    "tree:b_ffff0002 b_00000002: ",
+                ],
+            ]
+        );
     })
     .await;
 }

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdSpace;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::{ScopeKind, TypeDecl};
@@ -234,6 +235,54 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
         let scopes = self.working.scopes();
         let found =
             KnownRows::new(self.transaction, scopes).find_by_type(scope.key(), type_id).await?;
+        self.moment.stand_beside(&found, scopes);
+        let stored = found.readable(scopes.reader())?;
+
+        let mut rows = Vec::with_capacity(stored.len());
+        for row in &stored {
+            rows.extend(row.row()?);
+        }
+        Ok(rows)
+    }
+
+    async fn find_by_ref(
+        &mut self,
+        scope: &ReadScope<Self>,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<Vec<Row>, RuleError> {
+        let Some(type_decl) = self.registry.owner(field) else {
+            let fault = FaultCause::RefFieldForeign {
+                field: field.name().into(),
+            };
+            return Err(StoreFault::Fault(fault).into());
+        };
+        if field.parent() {
+            let fault = FaultCause::RefFieldParent {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+            };
+            return Err(StoreFault::Fault(fault).into());
+        }
+        if field.target().is_none() {
+            let fault = FaultCause::RefFieldUndeclared {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+            };
+            return Err(StoreFault::Fault(fault).into());
+        }
+        if !field.kind().holds_ids() {
+            let fault = FaultCause::RefFieldKind {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+                kind: field.kind().name(),
+            };
+            return Err(StoreFault::Fault(fault).into());
+        }
+
+        let scopes = self.working.scopes();
+        let found =
+            KnownRows::new(self.transaction, scopes).find_by_ref(scope.key(), field, ids).await?;
         self.moment.stand_beside(&found, scopes);
         let stored = found.readable(scopes.reader())?;
 

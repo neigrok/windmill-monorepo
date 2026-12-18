@@ -172,6 +172,12 @@ impl FieldDecl {
         self.parent
     }
 
+    // Whether a read by ref finds its type's records by it: every declared ref on a register that holds an id, but
+    // the parent, which children are read by.
+    pub fn is_findable(&self) -> bool {
+        self.target.is_some() && self.kind.holds_ids() && !self.parent
+    }
+
     pub fn bounds(&self) -> Option<Bounds> {
         self.bounds
     }
@@ -255,6 +261,15 @@ impl FieldKind {
         match self {
             Self::Lww | Self::Ranked(_) | Self::Fww | Self::Const | Self::Time => true,
             Self::Serial(_) | Self::Text => false,
+        }
+    }
+
+    // Whether a `ref` on a field of this kind holds a record id: the registers whose value the engine holds to the
+    // target's ids. Any other kind holds no id, whatever its `ref` says.
+    pub fn holds_ids(&self) -> bool {
+        match self {
+            Self::Lww | Self::Fww | Self::Const => true,
+            Self::Ranked(_) | Self::Time | Self::Serial(_) | Self::Text => false,
         }
     }
 
