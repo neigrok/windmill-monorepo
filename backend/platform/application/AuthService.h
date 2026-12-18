@@ -140,7 +140,8 @@ public:
   // Rolls the session `digest` keys forward and heals its metadata from ctx: the expiry it rolled to, or nullopt when no
   // session has that digest.
   std::optional<UnixMs> touch(const std::string& digest, const SessionContext& ctx = {});
-  // liveSession, touched: what a session is once the platform has been asked as it.
+  // liveSession, touched: what a session is once the platform has been asked as it. nullopt as well when the session is
+  // gone by the time it is touched, as one signed out between the read and the write.
   std::optional<LiveSession> revalidate(const std::string& digest, const SessionContext& ctx = {});
   // The replicas the session whose token's digest is `sessionDigest` last pushed for (web-device-parity.md §7, Cleared;
   // roadmap-service.md §8.2); none when there is no such session.

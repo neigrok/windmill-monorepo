@@ -118,22 +118,26 @@ own port refuses to start, naming the variable and never its value.
 
 The secret is the one the roadmap service holds: it opens every path under `/internal/`, so a second service that calls
 the platform there needs a secret of its own first. Neither side sets a minimum length; the backend refuses a secret
-holding whitespace or a control character, so the one the deploy generates (`openssl rand -hex 32`, as
-`SUBSCRIPTIONS_INTERNAL_TOKEN`'s) passes both.
+holding whitespace or a control character, so one generated as `SUBSCRIPTIONS_INTERNAL_TOKEN` is
+(`openssl rand -hex 32`) passes both.
 
-In production the listener sits on `internal-doors` alone, as the subscription service's does: compose gives the
-`server` service the alias `server-internal` on that network (`networks: internal-doors: aliases: [server-internal]`),
-sets `WINDMILL_INTERNAL_ADDRESS: server-internal:8081` and `ROADMAP_PLATFORM_SECRET`, and the roadmap service, on
-`internal-doors` too, takes `ROADMAP_PLATFORM_URL: http://server-internal:8081` and the same secret. The alias resolves
-on that network only, so neither Caddy nor any service off it reaches the doors.
+Production does not set the secret yet, so its listener is off. Node `deploy` of the roadmap service's rewrite wires
+it, as the subscription service's is wired: the deploy generates `ROADMAP_PLATFORM_SECRET` and checks it is 64
+lowercase hex characters; compose gives the `server` service the alias `server-internal` on `internal-doors`
+(`networks: internal-doors: aliases: [server-internal]`) and sets `WINDMILL_INTERNAL_ADDRESS: server-internal:8081` and
+`ROADMAP_PLATFORM_SECRET`; and the roadmap service, on `internal-doors` too, takes
+`ROADMAP_PLATFORM_URL: http://server-internal:8081` and the same secret. The alias resolves on that network only, so
+neither Caddy nor any service off it reaches the doors. A secret set without the address binds `127.0.0.1:8081` inside
+the container, which no other container reaches.
 
 It serves three paths, and the public listener serves none of them (`404`):
 
 - `GET /health`, open: `200 {"status":"serving"}` while the process serves. It asks nothing of the database.
 - `POST /internal/credentials/resolve`: what a token is to the audience that asks, `app` or `mcp`. A session answers to
   either; a personal MCP key, and an OAuth token bound to `<WINDMILL_API_URL>/roadmap/mcp`, to `mcp` alone. Anything
-  else answers `{"kind":"unknown"}`. A resolution is a use: a session rolls forward as the platform's own requests roll
-  it, and a key or an OAuth grant stamps its last use, at most once a minute.
+  else answers `{"kind":"unknown"}`. A resolution is a use: a session resolved for `app` rolls forward as the
+  platform's own requests roll it (one asked about for `mcp`, which MCP refuses, is only read), and a key or an OAuth
+  grant stamps its last use, at most once a minute.
 - `PUT /internal/sessions/{sid}/replicas/roadmap`: records the roadmap replica a session pushed for on
   `sessions.roadmap_replica`, which `GET /v1/me` answers as `roadmapReplica`. `204`, or `404` when the session is gone,
   which is no fault and logs below WARN.

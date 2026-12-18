@@ -321,7 +321,9 @@ std::optional<LiveSession> AuthService::revalidate(const std::string& digest, co
   std::optional<LiveSession> session = liveSession(digest);
   if (!session) return std::nullopt;
 
-  if (const std::optional<UnixMs> rolledTo = touch(digest, ctx)) session->expiresAt = *rolledTo;
+  const std::optional<UnixMs> rolledTo = touch(digest, ctx);
+  if (!rolledTo) return std::nullopt;
+  session->expiresAt = *rolledTo;
   return session;
 }
 

@@ -52,13 +52,19 @@ class InternalListenerTest(unittest.TestCase):
             f"insert into sessions (token_hash, user_id, expires_ms) values ('{self.digest}', '{self.user}', "
             "(extract(epoch from now()) * 1000)::bigint + 3600000) returning id")
         self.server = None
+        self.passed = False
 
+    # The server's log goes once a run is clean, and stays, named on stderr, when it is not.
     def tearDown(self):
         if self.server and self.server.poll() is None:
             self.server.kill()
             self.server.wait(timeout=10)
         if self.server:
             self.log.close()
+            if self.passed:
+                os.unlink(self.log.name)
+            else:
+                print(f"the server's log is kept at {self.log.name}", file=sys.stderr)
         self.sql(f"delete from sessions where user_id = '{self.user}'")
         self.sql(f"delete from users where id = '{self.user}'")
 
@@ -170,6 +176,7 @@ class InternalListenerTest(unittest.TestCase):
                           ("INFO", "PUT /internal/sessions/{sid}/replicas/roadmap 404")])
         self.assertEqual([marker for marker in (self.session, self.platform_secret, self.session_id, replica)
                           if marker in text], [])
+        self.passed = True
 
 
 if __name__ == "__main__":

@@ -183,7 +183,8 @@ TEST(authenticated_refresh_logs_only_a_committed_update_or_failure) {
   std::vector<WriteCompletion> completions;
   installWriteReporter(reporter);
   installWriteSink([&](const WriteCompletion& completion) { completions.push_back(completion); });
-  CHECK(service.revalidate(service.digestOf("s1")).has_value());
+  // A refresh that finds no row writes nothing and logs nothing, and leaves no session to answer.
+  CHECK_FALSE(service.revalidate(service.digestOf("s1")).has_value());
   CHECK(completions.empty());
   repo.result = RefreshRepo::Result::updated;
   CHECK(service.revalidate(service.digestOf("s1")).has_value());
@@ -584,6 +585,30 @@ TEST(revalidate_resolves_a_session_and_rolls_the_window_forward) {
   CHECK_EQ(revalidated->user.email.value, std::string("sam@example.com"));
   CHECK_EQ(revalidated->expiresAt, h.clock.now + AuthPolicy::sessionLifetimeMs);
   CHECK_EQ(h.repo.findSession("d2")->expiresAt, h.clock.now + AuthPolicy::sessionLifetimeMs);
+}
+
+// A sign-out that lands between revalidate's read and its touch leaves no session to answer.
+TEST(revalidate_declines_a_session_signed_out_between_its_read_and_its_touch) {
+  struct SignedOutBeforeTouch : FakeAuthRepository {
+    bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
+                        const std::string& userAgent) override {
+      sessions.erase(digest);
+      return FakeAuthRepository::refreshSession(digest, expiresAt, seenAt, userAgent);
+    }
+  };
+  SignedOutBeforeTouch repo;
+  FakeEmail email;
+  FakeTokens tokens;
+  FakeClock clock;
+  FakeAccountFootprint footprint;
+  FakeSessionRevocations revocations;
+  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
+
+  const User sam = repo.createUser(Email{"sam@example.com"}, "Sam");
+  repo.insertSession("d-session", sam.id, clock.now + 1'000'000, "", clock.now);
+
+  CHECK(service.liveSession("d-session").has_value());
+  CHECK_FALSE(service.revalidate("d-session").has_value());
 }
 
 TEST(revalidate_declines_an_expired_or_empty_or_unknown_session) {

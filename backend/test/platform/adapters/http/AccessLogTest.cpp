@@ -71,8 +71,9 @@ TEST(access_log_reads_an_expected_5xx_refusal_as_a_warning_and_keeps_failures_er
   CHECK(accessSeverity(reported, drogon::HttpResponse::newHttpResponse()) == Severity::error);
 }
 
-// A write that settled as an expected outcome before its answer logs its access line at INFO, whatever status it
-// answered: the internal replica door's 404 for a session gone is no fault (roadmap-service.md §8.5).
+// A write that settled as an expected outcome before its answer logs its access line at INFO, whatever 4xx it answered:
+// the internal replica door's 404 for a session gone is no fault (roadmap-service.md §8.5). A server failure after it is
+// still an error.
 TEST(access_log_reads_a_write_settled_as_expected_before_its_answer_as_traffic) {
   const auto gone = drogon::HttpRequest::newHttpRequest();
   gone->setMethod(drogon::Put);
@@ -88,6 +89,10 @@ TEST(access_log_reads_a_write_settled_as_expected_before_its_answer_as_traffic) 
     finishCurrentWriteUnchanged();
   }
   CHECK(accessSeverity(gone, refused) == Severity::info);
+
+  const auto failed = drogon::HttpResponse::newHttpResponse();
+  failed->setStatusCode(drogon::k500InternalServerError);
+  CHECK(accessSeverity(gone, failed) == Severity::error);
 }
 
 TEST(access_log_line_carries_the_verb_route_status_cost_and_caller) {

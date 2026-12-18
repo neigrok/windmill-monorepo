@@ -302,12 +302,12 @@ TEST(resolve_door_answers_unknown_for_a_credential_expired_revoked_rotated_or_of
   platform.clock.now = now + 3'600'000;
   CHECK_EQ(platform.resolve(rotated.tokens->accessToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve("s-session", "mcp"),
-           R"(200 {"account":"u1","expiresAt":1707779600000,"id":"sess1","kind":"session"})");
+           R"(200 {"account":"u1","expiresAt":1700003601000,"id":"sess1","kind":"session"})");
 }
 
-// A resolution is a use, by the rule each credential's own door applies: a session rolls forward as the platform's
-// requests roll it, and a key or a grant stamps its last use at most once a minute. A credential asked about for an
-// audience it does not serve is not used.
+// A resolution is a use, by the rule each credential's own door applies: a session resolved for `app` rolls forward as
+// the platform's requests roll it, and a key or a grant stamps its last use at most once a minute. A credential asked
+// about for an audience it does not serve is not used.
 TEST(resolve_door_counts_each_resolution_as_a_use_of_its_credential) {
   FakeAuthRepository sessions;
   FakeMcpKeyRepository keys;
@@ -349,6 +349,32 @@ TEST(resolve_door_counts_each_resolution_as_a_use_of_its_credential) {
   CHECK_EQ(platform.resolve("s-key", "app"), R"(200 {"kind":"unknown"})");
   CHECK_EQ(platform.resolve(connected.accessToken, "app"), R"(200 {"kind":"unknown"})");
   CHECK_EQ(used(), "session until 1707776061000, key at 1700000061000, grant at 1700000061000");
+}
+
+// MCP refuses a session, and the service words that refusal from the door's answer, so a session asked about for `mcp`
+// is answered as itself and only read: its expiry and its last sighting stay where they were.
+TEST(resolve_door_reads_a_session_asked_about_for_mcp_without_rolling_it_forward) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const UnixMs now = platform.clock.now;
+
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  sessions.insertSession("d-session", john.id, now + 1'000'000, "", now);
+  const auto stored = [&sessions] {
+    const FakeAuthRepository::SessionRecord& session = sessions.sessions.at("d-session");
+    return "until " + std::to_string(session.expiresAt) + ", seen at " + std::to_string(session.lastSeenMs);
+  };
+
+  platform.clock.now = now + 500;
+  CHECK_EQ(platform.resolve("s-session", "mcp"),
+           R"(200 {"account":"u1","expiresAt":1700001000000,"id":"sess1","kind":"session"})");
+  CHECK_EQ(stored(), "until 1700001000000, seen at 1700000000000");
+
+  CHECK_EQ(platform.resolve("s-session", "app"),
+           R"(200 {"account":"u1","expiresAt":1707776000500,"id":"sess1","kind":"session"})");
+  CHECK_EQ(stored(), "until 1707776000500, seen at 1700000000500");
 }
 
 TEST(internal_doors_answer_health_open_and_a_malformed_request_400_with_no_body) {

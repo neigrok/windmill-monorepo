@@ -654,9 +654,9 @@ the service's.
     none of the answers above, or an MCP kind answered to `app`. The request answers `503` too, nothing is
     cached, and the fault is reported.
 - **Deadline.** 2 s for the whole exchange, the body included.
-- **A resolution is a use.** A resolved session rolls forward as the platform's own requests roll it, and a
-  resolved key or OAuth grant stamps its last use under its 60 s throttle, so an account active in roadmap alone
-  stays signed in, all within the deadline.
+- **A resolution is a use.** A session resolved for `app` rolls forward as the platform's own requests roll it, and
+  a resolved key or OAuth grant stamps its last use under its 60 s throttle, so an account active in roadmap alone
+  stays signed in, all within the deadline. A session asked about for `mcp` is only read: MCP refuses it.
 
 **The session-replica door's wire.** `cpp-doors` builds the C++ side from this text, and
 `credentials/session_replicas.rs` is the service's.

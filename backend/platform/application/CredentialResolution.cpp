@@ -11,7 +11,17 @@ CredentialResolution::CredentialResolution(AuthService& sessions, McpKeyService&
 std::optional<ResolvedCredential> CredentialResolution::resolve(const std::string& token, Audience audience) {
   if (token.empty()) return std::nullopt;
 
-  if (const std::optional<LiveSession> session = sessions_.revalidate(sessions_.digestOf(token)))
+  const std::string sessionDigest = sessions_.digestOf(token);
+  std::optional<LiveSession> session;
+  switch (audience) {
+    case Audience::app:
+      session = sessions_.revalidate(sessionDigest);
+      break;
+    case Audience::mcp:
+      session = sessions_.liveSession(sessionDigest);
+      break;
+  }
+  if (session)
     return ResolvedCredential{ResolvedCredential::Kind::session, session->id, session->user.id, ToolScope{},
                               session->expiresAt};
 
@@ -31,9 +41,9 @@ std::optional<ResolvedCredential> CredentialResolution::resolve(const std::strin
 
   const std::optional<AccessToken> access = oauth_.useAccessToken(token, mcpResource_);
   if (!access || !access->grantId) return std::nullopt;
-  const StoredToken& grant = access->grant;
-  return ResolvedCredential{ResolvedCredential::Kind::oauthToken, *access->grantId, grant.user,
-                            parseToolScope(grant.scope), grant.expiresAt};
+  const StoredToken& issued = access->token;
+  return ResolvedCredential{ResolvedCredential::Kind::oauthToken, *access->grantId, issued.user,
+                            parseToolScope(issued.scope), issued.expiresAt};
 }
 
 }

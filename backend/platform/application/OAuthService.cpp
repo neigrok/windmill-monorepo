@@ -102,23 +102,24 @@ std::optional<AccessToken> OAuthService::useAccessToken(const std::string& acces
                                                        const std::string& serverResource) {
   if (accessToken.empty()) return std::nullopt;
   const UnixMs now = clock_.nowMs();
-  const std::optional<AccessToken> token = repo_.findAccessToken(tokens_.digestOf(accessToken));
-  if (!token) return std::nullopt;
-  const StoredToken& grant = token->grant;
-  if (!accessServes(grant.expiresAt, grant.resource, serverResource, now)) return std::nullopt;
+  const std::optional<AccessToken> access = repo_.findAccessToken(tokens_.digestOf(accessToken));
+  if (!access) return std::nullopt;
+  const StoredToken& token = access->token;
+  if (!accessServes(token.expiresAt, token.resource, serverResource, now)) return std::nullopt;
 
-  repo_.touchGrantUsed(grant.user, grant.clientId, now, OAuthPolicy::grantTouchThrottleMs);
-  return token;
+  repo_.touchGrantUsed(token.user, token.clientId, now, OAuthPolicy::grantTouchThrottleMs);
+  return access;
 }
 
 std::optional<ToolCaller> OAuthService::resolveAccessToken(const std::string& accessToken,
                                                            const std::string& serverResource) {
-  const std::optional<AccessToken> token = useAccessToken(accessToken, serverResource);
-  if (!token) return std::nullopt;
-  const StoredToken& grant = token->grant;
+  const std::optional<AccessToken> access = useAccessToken(accessToken, serverResource);
+  if (!access) return std::nullopt;
+  const StoredToken& token = access->token;
   // A missing client row costs the name and nothing else.
-  const std::optional<OAuthClient> client = repo_.findClient(grant.clientId);
-  return ToolCaller{grant.user, parseToolScope(grant.scope), ToolConnection{grant.clientId, client ? client->name : ""}};
+  const std::optional<OAuthClient> client = repo_.findClient(token.clientId);
+  return ToolCaller{token.user, parseToolScope(token.scope),
+                    ToolConnection{token.clientId, client ? client->name : ""}};
 }
 
 std::vector<GrantView> OAuthService::listGrants(const UserId& user) { return repo_.listGrants(user); }
