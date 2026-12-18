@@ -389,8 +389,8 @@ create index requests_started on sync.requests (started_at, account, request_id)
   commit's rows statement
   writes it from one array of entries that each row takes its slice of, so a write costs no statement
   more. `find_by_ref` asks `rows_refs` for the entries of its scope, type, field and ids, and nothing
-  else, and `find_by_ref_in_overlays` for those of each overlay it finds: an entry names its scope and type,
-  so no plan reaches a scope's rows by `(scope_id, type)`,
+  else, and `find_by_ref_in_overlays` each overlay it finds for that overlay's own: an entry names its
+  scope and type, so no plan reaches a scope's rows by `(scope_id, type)`,
   which the planner costs for the average scope and reads whole for a large one, and the read costs the
   rows that name the ids whatever the scope and the type hold. SQL cannot read refs out of a record,
   so migration `0010` adds the column and its index, and a store that already holds alive rows refuses
@@ -633,10 +633,13 @@ pub trait Store: Send + Sync + 'static {
     memory store keeps each scope's alive ids by type, field and the id named, as the writes named them.
     Only a product's `find_by_ref` (§6.4) reaches it. `rows.find_by_ref_in_overlays(owner: &AccountId, trees:
     &[TreeId], field: &FieldDecl, ids: &[RecordId]) -> FoundRows` finds them in each alive overlay the account
-    keeps of those of the trees it owns, beside those overlays' heads, in one statement: each overlay is one
-    probe of its key, which the store builds from the owner and the tree, and its tree one probe of its own,
-    then `rows_refs` alone, so it reads neither the owner's other scopes nor his other rows. Only discovery's
-    `find_own_by_ref` (§6.4) reaches it.
+    keeps of those of the trees it owns, beside the heads of the overlays they stand in, in one statement. Each
+    tree named costs one probe of its overlay's key, which the store builds from the owner and the tree, and
+    each overlay found one probe of its tree's key and one ask of `rows_refs` for its own slice of the entries,
+    one for each id: no ask holds more entries than the ids, so neither plan prices the index above a walk of
+    `sync.rows`, as it does an ask of every tree's entries at once past some forty of them. So it reads the
+    rows that name the ids, never the owner's other rows nor another account's, and sends the heads of those
+    overlays alone. Only discovery's `find_own_by_ref` (§6.4) reaches it.
   - **A type's rows.** `rows.find_by_type(scope, type) -> FoundRows` finds every row of one type in one scope,
     present, dead or spent, over a range of the primary key: a product's `find_rows`, and discovery's of the
     caller's product scope (§6.4). `rows.find_in_overlays(owner, type) -> FoundRows` finds the type's rows in
@@ -814,7 +817,7 @@ pub trait Locked<T>: OwnScope<T> {                 // what a check, a command's 
 pub trait Discovery<T>: Locked<T> {                // what a `declare` alone is handed: the caller's own scopes, unlocked
     fn find_own_rows(&mut self, type_decl: &TypeDecl) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
     fn find_own_tree_rows(&mut self, type_decl: &TypeDecl, ids: &BTreeMap<TreeId, BTreeSet<RecordId>>) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
-    fn find_own_by_ref(&mut self, own_trees: &[TreeId], field: &FieldDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+    fn find_own_by_ref(&mut self, trees: &[TreeId], field: &FieldDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
     fn find_own_trees(&mut self, trees: &[TreeId]) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
 
@@ -895,9 +898,9 @@ pub trait Projection<T>: Send + Sync {
     holds a record id or null, and null names nothing. The field names its type, so the read takes no
     other. A ref on an `lww`, `fww` or `const` field, but a parent, is findable (§5.3). Any other field is a
     fault, raised before any read, even for no ids, never an empty answer: one of another registry
-    (`RefFieldForeign`), a parent (`RefFieldParent`), one that declares no `ref` (`RefFieldUndeclared`),
-    and a `ref` on a field of another kind, which holds no id (`RefFieldKind`, naming the field and its
-    kind).
+    (`RefFieldError::Foreign`), a parent (`Parent`), one that declares no `ref` (`Undeclared`), and a `ref`
+    on a field of another kind, which holds no id (`Kind`, naming the field and its kind). `FindableRef::new`
+    (sync_core, beside the registry) is that rule and the one proof both reads build before they read.
   - A global id that a command's arguments or `check` reveal goes through `find_id_states`, which locks it
     where the scope does not hold it (§4.2). `Elsewhere::held` reads under that lock, inside the
     admitting transaction.
@@ -918,10 +921,11 @@ pub trait Projection<T>: Send + Sync {
     spent id does, so discovery learns nothing of another's and reads no scope a sweep may purge under it. A
     type no tree holds is a technical contract failure (`TreelessTypeDiscovered`), raised before any read, even
     for no ids.
-  - `find_own_by_ref(own_trees, field, ids)` answers an overlay type's alive rows whose field names one of the
-    ids, in his alive overlays of those of `own_trees` he owns: one statement over `rows_refs`
-    (`rows.find_by_ref_in_overlays`, §6.1), for as many trees and ids as the product names, however many rows
-    his overlays or his other scopes hold, and none for no trees or no ids. A death's discovery reads so the
+  - `find_own_by_ref(trees, field, ids)` answers an overlay type's alive rows whose field names one of the
+    ids, in his alive overlays of those of the trees he owns: one statement (`rows.find_by_ref_in_overlays`,
+    §6.1), and none for no trees or no ids. It costs one key probe for each tree named, one more for each
+    overlay of his found, and the rows that name the ids, however many rows his overlays or his other scopes
+    hold, and answers the heads of the overlays those rows stand in alone. A death's discovery reads so the
     pointers that open a dying roadmap, in his overlays of the roadmaps that stay, never every pointer he keeps.
     Another's tree, his overlay of it, a dead overlay of his or one he never kept answers none, as `find_own_rows`
     reads none of them. The field is judged as `find_by_ref` judges it, with its four faults, and a type no

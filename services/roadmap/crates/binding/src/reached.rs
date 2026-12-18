@@ -119,10 +119,11 @@ impl ReachedScopes {
         let opens = self.codec.ref_field(RoadmapLink::PointerOpens);
         let node_type = self.codec.type_decl(RoadmapType::Node).id();
         let lost_ids = self.codec.tree_record_ids(lost);
+        let staying = RoadmapDeath::new(branches, Vec::new()).staying(lost);
 
         let mut rows = rows;
         let mut opened = Vec::new();
-        for tree in RoadmapDeath::new(branches, Vec::new()).staying(lost) {
+        for tree in staying {
             let overlay = self.codec.overlay_scope(owner, tree);
             let scope = self.codec.tree_scope(tree);
             if !locked.declares(&overlay) || !locked.declares(&scope) {

@@ -46,9 +46,24 @@ moved.state.rows['acct:A/roadmap'].push({
   f: { at: [2650, '2650:0:r_aaaaaaaaaaaa'], role: ['person', '2650:0:r_aaaaaaaaaaaa'], text: ['Reading plan', '2650:0:r_aaaaaaaaaaaa'], threadId: ['thread0004', '2650:0:r_aaaaaaaaaaaa'] },
 });
 
+// The dying root is opened from a step of a subtree under a roadmap that stays, by a pointer in his overlay of it.
+const nested = based("a root's death spares a step of another roadmap that owns a subtree, whose pointer at the root is not read, and deletes a step there whose pointer opens it");
+Object.assign(nested.state.scopes['tree:t_0000000000000008'], { seq: 2, counters: { node: 1 } });
+nested.state.rows['tree:t_0000000000000008'].push({
+  t: 'node', id: 'crate', life: ['alive', '2800:0:r_aaaaaaaaaaaa'], born: '2800:0:r_aaaaaaaaaaaa', seq: 2, rc: 200, ru: 200,
+  f: { label: ['crate', '2800:0:r_aaaaaaaaaaaa'], ord: ['a0', '2800:0:r_aaaaaaaaaaaa'] },
+});
+nested.state.scopes['acct:A/overlay/t_0000000000000008'] = {
+  kind: 'overlay', owner: 'A', state: 'alive', seq: 1, counters: {}, digest: '0'.repeat(64), governedBy: 'tree:t_0000000000000008',
+};
+nested.state.rows['acct:A/overlay/t_0000000000000008'] = [
+  { t: 'pointer', id: 'crate', life: ['alive', '2900:0:r_aaaaaaaaaaaa'], f: { opens: ['t_0000000000000001', '2900:0:r_aaaaaaaaaaaa'] }, seq: 1, rc: 100, ru: 100 },
+];
+
 const cases = [
   { name: 'undoCreateSubtree of a subtree dead since its creation', input: undone },
   { name: 'createSubtree on a step that owns a subtree, past a guard that no longer holds', input: replayed },
   { name: 'a thread the dying root\'s intent moves onto it ends with its messages', input: moved },
+  { name: 'a root\'s death deletes a step of a subtree under a roadmap that stays whose pointer opens it', input: nested },
 ];
 process.stdout.write(JSON.stringify(cases.map((variant) => ({ ...variant, expect: expected(variant.input) }))));

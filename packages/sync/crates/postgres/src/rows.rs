@@ -763,7 +763,7 @@ impl RowRepository for PgRows<'_> {
         found.decode(self.registry, &lines)
     }
 
-    // Each overlay and its tree one probe of a key, in subqueries `offset 0` keeps whole, then `rows_refs` alone.
+    // Each overlay and its tree a probe of a key, then `rows_refs` for its own entries; heads where rows stand.
     async fn find_by_ref_in_overlays(
         &mut self,
         owner: &AccountId,
@@ -791,21 +791,30 @@ impl RowRepository for PgRows<'_> {
         }
         let entries: Vec<&[u8]> = entries.iter().map(|entry| entry.as_str().as_bytes()).collect();
         let keys: Vec<&str> = overlays.iter().map(ScopeKey::as_str).collect();
+        let Ok(each) = i32::try_from(wanted.len()) else {
+            unreachable!("a read names fewer ids than an array's subscripts reach");
+        };
 
         let found = FoundColumns::new(BTreeSet::new());
         let find = FoundColumns::select_beside(
-            "overlays",
-            "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
-                    r.hash, r.body_hash, r.rc, r.ru
-             from (select * from sync.rows r where r.refs && $3::bytea[] offset 0) as r
-             join overlays o on o.id = r.scope_id",
+            "overlays o where exists (select from found f where f.scope = o.key)",
+            "select * from found",
         );
         let find = format!(
             "with overlays as (
-               select o.* from unnest($2::text[]) as k(key)
-               cross join lateral (select * from sync.scopes s where s.key = k.key offset 0) as o
+               select o.*, k.place from unnest($2::text[]) with ordinality as k(key, place)
+               join sync.scopes o on o.key = k.key
                where o.state = 'alive'
                  and (select t.owner from sync.scopes t where t.key = 'tree:' || o.tree) = $1
+             ),
+             found as (
+               select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                      r.hash, r.body_hash, r.rc, r.ru
+               from overlays o
+               cross join lateral (
+                 select * from sync.rows r
+                 where r.refs && ($3::bytea[])[(o.place - 1) * $4 + 1 : o.place * $4] offset 0
+               ) as r
              )
              {find}"
         );
@@ -813,6 +822,7 @@ impl RowRepository for PgRows<'_> {
             .bind(owner.as_str())
             .bind(keys)
             .bind(entries)
+            .bind(each)
             .fetch_all(&mut *self.connection)
             .await
             .map_err(store_fault)?;

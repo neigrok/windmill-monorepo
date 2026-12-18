@@ -1018,12 +1018,14 @@ impl RowRepository for MemoryRows<'_> {
                 overlay.key().place().tree().is_some_and(|tree| named_trees.contains(tree))
             })
             .collect();
-        let found = overlays
+        let found: Vec<StoredRow> = overlays
             .iter()
             .flat_map(|overlay| self.table.find_by_ref(overlay.key(), field, ids))
             .collect();
 
-        let asked = overlays.iter().map(ScopeHead::key).collect();
+        let answering: BTreeSet<ScopeKey> =
+            found.iter().map(|row| row.address().scope().clone()).collect();
+        let asked = answering.iter().collect();
         ready(Ok(self.under_heads(&asked, found)))
     }
 }

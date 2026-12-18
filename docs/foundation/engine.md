@@ -3995,9 +3995,8 @@ overlay `opens` one of the roadmaps that die and whose `branch` is null: a step 
 pointer not being read. A step inside the dying branch dies with it. Discovery, for every roadmap the intent would
 kill (a delete, a server door's, `undoCreateRoadmap`, `undoCreateSubtree`) and the subtrees under it, reads the
 pointers in the owner's overlays that open them and the steps they sit on, and declares those that hold such a step,
-with their trees,
-and the subtrees the steps own; an Undo of a creation reads them to skip while any stands, so only a delete and a
-server door's kill such steps.
+with their trees, and the subtrees the steps own; an Undo of a creation reads them to skip while any stands, so only
+a delete and a server door's kill such steps.
 
 **Commands.** None names a stamp; each writes at the server stamp.
 

@@ -209,7 +209,7 @@ pub trait Discovery<T>: Locked<T> {
     // An overlay type's alive rows whose field, found as `find_by_ref` finds it, names an id, in his overlays of these.
     fn find_own_by_ref(
         &mut self,
-        own_trees: &[TreeId],
+        trees: &[TreeId],
         field: &FieldDecl,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;

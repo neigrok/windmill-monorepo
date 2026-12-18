@@ -150,16 +150,31 @@ async fn a_read_by_ref_walks_only_the_rows_naming_its_ids_beside_ten_thousand_of
             r#"b_ffff0002/"tag00008""#.to_string(),
         ])
         .collect();
+    let rarely_opened_in_his: Vec<String> = (1..=10_000)
+        .filter(|n| n % 1000 == 8 || n % 1000 == 9)
+        .map(|n| format!(r#"b_ffff0001/"tag{n:05}""#))
+        .chain([
+            r#"b_ffff0002/"tag00008""#.to_string(),
+            r#"b_ffff0002/"tag00009""#.to_string(),
+        ])
+        .collect();
     let opened = opened.join(" ");
     let opened_in_his = opened_in_his.join(" ");
+    let rarely_opened_in_his = rarely_opened_in_his.join(" ");
     let only_its_answer = [
         format!("force_custom_plan: 20 of 10,000 marks open the two boards, rows 20: {opened}"),
         format!(
-            "force_custom_plan: 22 of his 13,000 marks open the two boards in his overlays of three trees, rows 22, scopes 4: {opened_in_his}"
+            "force_custom_plan: 22 of his 13,000 marks open the two boards in his overlays of three trees, rows 22, scopes 4, heads 2: {opened_in_his}"
+        ),
+        format!(
+            "force_custom_plan: 22 of his 13,000 marks open boards 8 and 9 in his overlays of all his trees, rows 22, scopes 4004, heads 2: {rarely_opened_in_his}"
         ),
         format!("force_generic_plan: 20 of 10,000 marks open the two boards, rows 20: {opened}"),
         format!(
-            "force_generic_plan: 22 of his 13,000 marks open the two boards in his overlays of three trees, rows 22, scopes 4: {opened_in_his}"
+            "force_generic_plan: 22 of his 13,000 marks open the two boards in his overlays of three trees, rows 22, scopes 4, heads 2: {opened_in_his}"
+        ),
+        format!(
+            "force_generic_plan: 22 of his 13,000 marks open boards 8 and 9 in his overlays of all his trees, rows 22, scopes 4004, heads 2: {rarely_opened_in_his}"
         ),
     ];
     assert_eq!(beside_few_large, only_its_answer);
@@ -699,7 +714,7 @@ async fn owned_rows_reads_beside(
 }
 
 // John's overlays of 10,000, 1,000 and 2,000 times 1 marks opening 1,000 boards beside others' of `each`, analyzed,
-// then the marks that open two boards in his first overlay, and in his overlays of three trees, under either plan.
+// then marks opening two boards in his first overlay, in his overlays of three trees and of all his, under either plan.
 async fn by_ref_reads_beside(
     store: &PgStore,
     pool: &PgPool,
@@ -788,6 +803,14 @@ async fn by_ref_reads_beside(
     let boards = [7, 8].map(|n| RecordId::new(&Json::String(format!("b_{n:08x}").into())).unwrap());
     let john = AccountId::new("John Doe").unwrap();
     let trees = ["b_ffff0001", "b_ffff0002", "b_00000001"].map(|tree| TreeId::new(tree).unwrap());
+    let his_trees: Vec<TreeId> = ["b_ffff0001".to_string(), "b_ffff0002".to_string()]
+        .into_iter()
+        .chain((1..=2000).map(|n| format!("b_fffe{n:04x}")))
+        .chain((1..=others).map(|user| format!("b_{user:08x}")))
+        .map(|tree| TreeId::new(&tree).unwrap())
+        .collect();
+    let rare_boards =
+        [8, 9].map(|n| RecordId::new(&Json::String(format!("b_{n:08x}").into())).unwrap());
     let mut write = store.maintain().await.unwrap();
     let mut reads = Vec::new();
     for plan in ["force_custom_plan", "force_generic_plan"] {
@@ -813,7 +836,9 @@ async fn by_ref_reads_beside(
         let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
         let read = after.since(&before);
 
-        let marks = found.unwrap().owned_by(Reader::new(Some(&john)));
+        let found = found.unwrap();
+        let heads = found.heads().len();
+        let marks = found.owned_by(Reader::new(Some(&john)));
         let places: Vec<String> = marks
             .iter()
             .map(|mark| {
@@ -823,7 +848,30 @@ async fn by_ref_reads_beside(
             })
             .collect();
         reads.push(format!(
-            "{plan}: {} of his 13,000 marks open the two boards in his overlays of three trees, {read}: {}",
+            "{plan}: {} of his 13,000 marks open the two boards in his overlays of three trees, {read}, heads {heads}: {}",
+            marks.len(),
+            places.join(" ")
+        ));
+
+        let before = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let found =
+            write.rows().find_by_ref_in_overlays(&john, &his_trees, opens, &rare_boards).await;
+        let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let read = after.since(&before);
+
+        let found = found.unwrap();
+        let heads = found.heads().len();
+        let marks = found.owned_by(Reader::new(Some(&john)));
+        let places: Vec<String> = marks
+            .iter()
+            .map(|mark| {
+                let tree = mark.address().scope().place().tree().cloned().unwrap();
+                let id = mark.address().key().id().canonical().as_str();
+                format!("{}/{id}", tree.as_str())
+            })
+            .collect();
+        reads.push(format!(
+            "{plan}: {} of his 13,000 marks open boards 8 and 9 in his overlays of all his trees, {read}, heads {heads}: {}",
             marks.len(),
             places.join(" ")
         ));

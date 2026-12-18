@@ -6,6 +6,7 @@ use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
+use sync_core::errors::RefFieldError;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -30,6 +31,22 @@ use crate::strangers::johns_phone;
 use crate::watched::{Watch, WatchedProductStorage};
 use crate::{ProbeEngine, Unanswered};
 
+// A read by ref the product makes: in his overlays of these trees, at these ids.
+#[derive(Clone)]
+struct RefAsk {
+    trees: Vec<TreeId>,
+    ids: Vec<RecordId>,
+}
+
+impl RefAsk {
+    fn new(trees: &[&str], ids: &[&str]) -> Self {
+        Self {
+            trees: trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect(),
+            ids: ids.iter().map(|id| RecordId::named(id)).collect(),
+        }
+    }
+}
+
 // A product noting what its discovery reads of the caller's own, which declares his alive trees; its run answers tags.
 #[derive(Clone)]
 struct Discovering {
@@ -38,30 +55,32 @@ struct Discovering {
     tree_ids: BTreeMap<TreeId, BTreeSet<RecordId>>,
     ref_type: Arc<TypeDecl>,
     ref_field: &'static str,
-    ref_trees: Vec<TreeId>,
-    ref_ids: Vec<RecordId>,
+    ref_asks: Vec<RefAsk>,
     trees: Vec<TreeId>,
     tag: Arc<TypeDecl>,
     notes: Arc<Mutex<Vec<String>>>,
 }
 
 impl Discovering {
-    // Reading these types, the tree type at these ids, marks opening boards 1 and 3 in trees 1 to 5 and 9, and trees.
+    // Reading these types, the tree type at these ids, marks opening boards 1 and 3 in trees 2 to 5 and 9, and trees.
     fn new(
         registry: &Registry,
         types: &[&str],
         tree_type: &str,
         tree_ids: BTreeMap<TreeId, BTreeSet<RecordId>>,
     ) -> Self {
-        let named_trees =
-            |trees: &[&str]| trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect();
         let ref_trees = [
-            "b_00000001",
             "b_00000002",
             "b_00000003",
             "b_00000004",
             "b_00000005",
             "b_00000009",
+        ];
+        let ref_ids = ["b_00000001", "b_00000003"];
+        let ref_asks = vec![
+            RefAsk::new(&[], &ref_ids),
+            RefAsk::new(&ref_trees, &[]),
+            RefAsk::new(&ref_trees, &ref_ids),
         ];
         let trees = [
             "b_00000001",
@@ -77,27 +96,19 @@ impl Discovering {
             tree_ids,
             ref_type: Arc::clone(registry.type_decl("mark").unwrap()),
             ref_field: "opens",
-            ref_trees: named_trees(&ref_trees),
-            ref_ids: vec![RecordId::named("b_00000001"), RecordId::named("b_00000003")],
-            trees: named_trees(&trees),
+            ref_asks,
+            trees: trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect(),
             tag: Arc::clone(registry.type_decl("tag").unwrap()),
             notes: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
-    // Reading rows by this field of this type, in his overlays of these trees, at these ids.
-    fn with_ref(
-        self,
-        ref_type: &Arc<TypeDecl>,
-        ref_field: &'static str,
-        ref_trees: Vec<TreeId>,
-        ref_ids: Vec<RecordId>,
-    ) -> Self {
+    // Reading rows by this field of this type once, as this ask asks.
+    fn with_ref(self, ref_type: &Arc<TypeDecl>, ref_field: &'static str, ref_ask: RefAsk) -> Self {
         Self {
             ref_type: Arc::clone(ref_type),
             ref_field,
-            ref_trees,
-            ref_ids,
+            ref_asks: vec![ref_ask],
             ..self
         }
     }
@@ -132,13 +143,14 @@ impl<T: Send> Rules<T> for Discovering {
         notes.extend(unasked.iter().map(|(address, row)| Self::noted(address.scope(), row)));
 
         let field = self.ref_type.field(self.ref_field).unwrap();
-        let untreed = discovery.find_own_by_ref(&[], field, &self.ref_ids).await?;
-        let unnamed = discovery.find_own_by_ref(&self.ref_trees, field, &[]).await?;
-        let found = discovery.find_own_by_ref(&self.ref_trees, field, &self.ref_ids).await?;
-        let by_ref = [untreed, unnamed, found].into_iter().flatten();
-        notes.extend(
-            by_ref.map(|(address, row)| format!("by ref {}", Self::noted(address.scope(), &row))),
-        );
+        for ask in &self.ref_asks {
+            let found = discovery.find_own_by_ref(&ask.trees, field, &ask.ids).await?;
+            notes.extend(
+                found
+                    .iter()
+                    .map(|(address, row)| format!("by ref {}", Self::noted(address.scope(), row))),
+            );
+        }
 
         let trees = discovery.find_own_trees(&self.trees).await?;
         let alive = trees.iter().filter(|tree| tree.is_alive());
@@ -260,9 +272,9 @@ impl<T: Send> Rules<T> for Reaching {
     }
 }
 
-// John's boards 1 and 2 and dead board 3, each with its tree and his overlay of it, holding a mark; his board 5, whose
-// tree stands while his overlay of it is closed, holding a mark still; Jane's open board 4, with John's overlay of it
-// and hers of John's tree 1, each holding a mark too. John's tree 1 holds a live and a dead tag.
+// John's boards 1 and 2 and dead board 3, each with its tree and his overlay of it holding a mark, two in tree 1's; his
+// board 5, whose tree stands while his overlay of it is closed, holding a mark still; Jane's open board 4, with his
+// overlay of it, hers, and hers of his tree 1, each holding a mark too. His tree 1 holds a live and a dead tag.
 fn johns_and_janes_boards() -> String {
     let zero = "0".repeat(64);
     let tree = |id: &str, owner: &str, state: &str| {
@@ -297,8 +309,8 @@ fn johns_and_janes_boards() -> String {
     };
     let mark = |tag: &str, opens: &str| {
         format!(
-            r#"[{{"t": "mark", "id": "{tag}", "f": {{"opens": ["{opens}", "1000:0:r_bbbbbbbbbbbb"]}}, "seq": 1, "rc": 1000,
-                "ru": 1000}}]"#
+            r#"{{"t": "mark", "id": "{tag}", "f": {{"opens": ["{opens}", "1000:0:r_bbbbbbbbbbbb"]}}, "seq": 1, "rc": 1000,
+                "ru": 1000}}"#
         )
     };
     let tag = |tag: &str, label: &str| {
@@ -328,6 +340,7 @@ fn johns_and_janes_boards() -> String {
         overlay("John Doe", "b_00000004", alive),
         overlay("John Doe", "b_00000005", dead),
         overlay("Jane Doe", "b_00000001", alive),
+        overlay("Jane Doe", "b_00000004", alive),
     ];
     let johns_boards = [
         board("b_00000001", "alive"),
@@ -360,28 +373,33 @@ fn johns_and_janes_boards() -> String {
             tag("pine", "Pine")
         ),
         format!(
-            r#""acct:John Doe/overlay/b_00000001": {}"#,
-            mark("oak", "b_00000002")
+            r#""acct:John Doe/overlay/b_00000001": [{}, {}]"#,
+            mark("oak", "b_00000002"),
+            mark("birch", "b_00000003")
         ),
         format!(
-            r#""acct:John Doe/overlay/b_00000002": {}"#,
+            r#""acct:John Doe/overlay/b_00000002": [{}]"#,
             mark("fir", "b_00000003")
         ),
         format!(
-            r#""acct:John Doe/overlay/b_00000003": {}"#,
+            r#""acct:John Doe/overlay/b_00000003": [{}]"#,
             mark("ash", "b_00000001")
         ),
         format!(
-            r#""acct:John Doe/overlay/b_00000004": {}"#,
+            r#""acct:John Doe/overlay/b_00000004": [{}]"#,
             mark("yew", "b_00000001")
         ),
         format!(
-            r#""acct:John Doe/overlay/b_00000005": {}"#,
+            r#""acct:John Doe/overlay/b_00000005": [{}]"#,
             mark("pine", "b_00000001")
         ),
         format!(
-            r#""acct:Jane Doe/overlay/b_00000001": {}"#,
+            r#""acct:Jane Doe/overlay/b_00000001": [{}]"#,
             mark("oak", "b_00000004")
+        ),
+        format!(
+            r#""acct:Jane Doe/overlay/b_00000004": [{}]"#,
+            mark("elm", "b_00000001")
         ),
     ];
     format!(
@@ -489,6 +507,7 @@ fn discovery_reads_the_callers_own_boards_the_marks_of_his_trees_his_alive_trees
             r#"acct:John Doe/probe board "b_00000002" alive"#,
             r#"acct:John Doe/probe board "b_00000003" dead"#,
             r#"acct:John Doe/probe board "b_00000005" alive"#,
+            r#"acct:John Doe/overlay/b_00000001 mark "birch" alive"#,
             r#"acct:John Doe/overlay/b_00000001 mark "oak" alive"#,
             r#"acct:John Doe/overlay/b_00000002 mark "fir" alive"#,
             r#"tree:b_00000001 tag "elm" dead"#,
@@ -604,7 +623,7 @@ fn discovery_of_rows_in_his_trees_of_a_type_no_tree_holds_faults_naming_it_befor
 }
 
 #[test]
-fn discovery_by_a_field_no_read_by_ref_finds_or_of_a_type_no_overlay_holds_faults_naming_it_before_any_read_in_trees_or_none()
+fn discovery_by_a_field_no_read_by_ref_finds_or_of_a_type_no_overlay_holds_faults_naming_it_before_any_read_whatever_it_asks()
  {
     let probe = String::from_utf8(ProbeBinding::REGISTRY.to_vec()).unwrap();
     let title = r#""title": { "kind": "lww", "writer": "client", "unit": "chars", "max": 12, "domain": { "type": "string" } }"#;
@@ -620,12 +639,10 @@ fn discovery_by_a_field_no_read_by_ref_finds_or_of_a_type_no_overlay_holds_fault
     let card = r#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": "5000:0:r_aaaaaaaaaaaa",
         "life": ["alive", "5000:0:r_aaaaaaaaaaaa"], "f": {"title": ["Big task", "5000:0:r_aaaaaaaaaaaa"]}}]}"#;
     let card = Json::parse(card.as_bytes()).unwrap();
-    let discovered = |ref_type: &str, ref_field: &'static str, ref_trees: &[&str]| {
+    let discovered = |ref_type: &str, ref_field: &'static str, ref_ask: RefAsk| {
         let ref_type = registry.type_decl(ref_type).unwrap();
-        let ref_trees = ref_trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect();
-        let ref_ids = vec![RecordId::named("b_00000001")];
         let discovering = Discovering::new(&registry, &[], "tag", BTreeMap::new())
-            .with_ref(ref_type, ref_field, ref_trees, ref_ids);
+            .with_ref(ref_type, ref_field, ref_ask);
         let watch = Arc::new(Watch::default());
         let engine = ProbeEngine::new(
             &johns_and_janes_boards(),
@@ -643,10 +660,14 @@ fn discovery_by_a_field_no_read_by_ref_finds_or_of_a_type_no_overlay_holds_fault
         (carded, calls)
     };
 
-    let by_parent_in_trees = discovered("lap", "runId", &["b_00000001"]);
-    let by_parent_in_none = discovered("lap", "runId", &[]);
-    let by_title_in_trees = discovered("meta", "title", &["b_00000001"]);
-    let by_title_in_none = discovered("meta", "title", &[]);
+    let trees = ["b_00000002"];
+    let ids = ["b_00000001"];
+    let by_parent_asked = discovered("lap", "runId", RefAsk::new(&trees, &ids));
+    let by_parent_treeless = discovered("lap", "runId", RefAsk::new(&[], &ids));
+    let by_parent_idless = discovered("lap", "runId", RefAsk::new(&trees, &[]));
+    let by_title_asked = discovered("meta", "title", RefAsk::new(&trees, &ids));
+    let by_title_treeless = discovered("meta", "title", RefAsk::new(&[], &ids));
+    let by_title_idless = discovered("meta", "title", RefAsk::new(&trees, &[]));
 
     let faulted = |cause: FaultCause| {
         let answer = Err(Unanswered::Replica(AdmitError::Faulted {
@@ -658,9 +679,11 @@ fn discovery_by_a_field_no_read_by_ref_finds_or_of_a_type_no_overlay_holds_fault
             vec!["rows.lock", "rows.lock_ids", "rows.find_holders"],
         )
     };
-    let parent = || FaultCause::RefFieldParent {
-        type_name: "lap".into(),
-        field: "runId".into(),
+    let parent = || {
+        FaultCause::RefField(RefFieldError::Parent {
+            type_name: "lap".into(),
+            field: "runId".into(),
+        })
     };
     let overlayless = || FaultCause::OverlaylessTypeDiscovered {
         type_name: "meta".into(),
@@ -668,18 +691,49 @@ fn discovery_by_a_field_no_read_by_ref_finds_or_of_a_type_no_overlay_holds_fault
     };
     assert_eq!(
         [
-            by_parent_in_trees,
-            by_parent_in_none,
-            by_title_in_trees,
-            by_title_in_none
+            by_parent_asked,
+            by_parent_treeless,
+            by_parent_idless,
+            by_title_asked,
+            by_title_treeless,
+            by_title_idless
         ],
         [
             faulted(parent()),
             faulted(parent()),
+            faulted(parent()),
+            faulted(overlayless()),
             faulted(overlayless()),
             faulted(overlayless())
         ]
     );
+}
+
+#[test]
+fn discovery_by_ref_answers_none_of_the_rows_a_store_answers_of_another_owners_overlays() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        &johns_and_janes_boards(),
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        discovering(&[], "tag", BTreeMap::new()),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    watch.answer_as(AccountId::new("Jane Doe").unwrap());
+
+    let (notes, calls, _) = crate::finished(discovered(&engine, &watch));
+
+    // The store answers Jane's mark in her overlay of her tree 4, which opens board 1, and the engine keeps none of it.
+    assert_eq!(
+        notes,
+        [
+            "tree:b_00000001 alive",
+            "tree:b_00000002 alive",
+            "tree:b_00000003 dead"
+        ]
+    );
+    assert_eq!(calls, ["rows.find_holders", "rows.find_by_ref_in_overlays"]);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -814,7 +868,8 @@ async fn a_mark_sent_to_a_second_server_waits_for_the_card_whose_discovery_read_
         assert_eq!(
             notes,
             [
-                r#"acct:John Doe/overlay/b_00000001 mark "oak" alive"#,
+                r#"acct:John Doe/overlay/b_00000001 mark "birch" alive"#,
+            r#"acct:John Doe/overlay/b_00000001 mark "oak" alive"#,
                 r#"acct:John Doe/overlay/b_00000002 mark "fir" alive"#,
                 r#"tree:b_00000001 tag "elm" dead"#,
                 r#"tree:b_00000001 tag "oak" alive"#,
@@ -828,6 +883,7 @@ async fn a_mark_sent_to_a_second_server_waits_for_the_card_whose_discovery_read_
         assert_eq!(
             stored,
             [
+                r#"acct:John Doe/overlay/b_00000001 "birch""#,
                 r#"acct:John Doe/overlay/b_00000001 "oak""#,
                 r#"acct:John Doe/overlay/b_00000002 "ash""#,
                 r#"acct:John Doe/overlay/b_00000002 "fir""#,

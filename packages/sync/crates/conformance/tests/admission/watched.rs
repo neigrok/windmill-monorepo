@@ -20,7 +20,7 @@ use sync_server::ports::store::{
 };
 use tokio::sync::Notify;
 
-// What a test watches in the store: each call by name, an injected fault, one held call and one cut.
+// What a test watches in the store: each call by name, an injected fault, one held call, one cut and one lie.
 #[derive(Default)]
 pub struct Watch {
     calls: Mutex<Vec<&'static str>>,
@@ -28,6 +28,7 @@ pub struct Watch {
     pause: Mutex<Option<Pause>>,
     cut: Mutex<Option<Cut>>,
     at_the_cut: Notify,
+    answered_as: Mutex<Option<AccountId>>,
 }
 
 // A failure at every call by a name, at the next one by it, or at the k-th call of all since cleared. A
@@ -68,6 +69,11 @@ impl Watch {
 
     pub fn inject(&self, injected: Option<Injected>) {
         *self.fault.lock().unwrap_or_else(PoisonError::into_inner) = injected;
+    }
+
+    // A read of an owner's overlays by ref answers this account's instead, as a store that mixed up owners would.
+    pub fn answer_as(&self, account: AccountId) {
+        *self.answered_as.lock().unwrap_or_else(PoisonError::into_inner) = Some(account);
     }
 
     // The next call by this name waits on the valve, which the test holds until it lets it go.
@@ -496,7 +502,10 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
         ids: &[RecordId],
     ) -> Result<FoundRows, StoreFault> {
         self.watch.enter("rows.find_by_ref_in_overlays").await?;
-        let found = self.repository.find_by_ref_in_overlays(owner, trees, field, ids).await;
+        let answered_as =
+            self.watch.answered_as.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let owner = answered_as.unwrap_or_else(|| owner.clone());
+        let found = self.repository.find_by_ref_in_overlays(&owner, trees, field, ids).await;
         self.watch.leave(found).await
     }
 }
