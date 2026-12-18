@@ -135,10 +135,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     account's proving the epoch it is given and a maintenance one proving none, or a `ReadTransaction`, each
     over one snapshot
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
-    engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (scopes, rows, revisions, replicas,
+    engine's bounds name `S::ProductStorage` with no higher-ranked lifetime. A write transaction hands out one repository per table (scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
     its queries are verbs (`find`, `find_children`, `find_alive`, `find_by_type`, `find_in_overlays`,
-    `find_holders`, `find_max_serials`, `lock`, `lock_ids`, `lock_governed`). Rows read without a lock are `FoundRows`, with the heads of the
+    `find_holders`, `find_max_serials`, `lock`, `lock_ids`, `lock_governed`). It lends the product its
+    `ProductStorage` (`product_storage()`), a type apart from the transaction that reaches none of those
+    repositories, which `Store::ProductStorage` names for the engine's bounds. Rows read without a lock are `FoundRows`, with the heads of the
     scopes asked as of the same moment, and come out only through a `Reader`. A sweep's queries are
     `find_seen_before`, `find_started_before`, `find_dead_before`, `lock_all` and `lock_started`. Two writes happen ahead of the commit,
     insert-then-lock: `ScopeRepository::lock` inserts a `ScopeLocks` entry's head when its scope is
@@ -182,11 +184,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     with the mark of its last row and the seq the scan stopped at. A store fills a `FeedPageBuilder`
     row by row and `finish`es it with the last row's key, so a page cannot exist without its mark.
   - `ports::product`: `Binding` composes a product's `Rules`, `Commands`, `Inverses`, `Elsewhere` and
-    `Projection` with its registry. Each is generic over the store's write transaction `T`, which the product
+    `Projection` with its registry. Each is generic over the store's product storage `T`, which the product
     bounds by its own storage trait, so the library never names a product table and a product's
     writes land in admission's commit. `Locked<T>` is what admission gives a rule, a command or a builder:
     the heads, rows, stored records, id states and alive rows of the scopes it locked, and `storage()`,
-    the transaction as the product's storage. Each other read takes a `ReadScope`, the proof only this
+    the product storage, as every `Projection` method is handed it. Each other read takes a `ReadScope`, the proof only this
     crate can make, for one view alone, that its caller was let into the scope: `own_scope`, a target step 8
     cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and an
     absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
@@ -195,8 +197,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     or in every overlay he keeps of a tree of his own (`find_own_rows`, one statement), and his trees' heads
     (`find_own_trees`). A check, a replay, a run and an undo are bound by `Locked`: an impl of one that asks for a
     `Discovery` does not compile, as four `compile_fail` doctests beside the trait pin (`discovery_bounds.md`).
-    `storage()` is not confined: a product that bounds its storage by the store's `WriteTransaction` reads any
-    scope through it.
+    `storage()` reaches no engine row: a product written for a store's product storage finds no repository there,
+    and one that bounds its storage by the store's `WriteTransaction` compiles alone but binds into no engine, as four
+    `compile_fail` doctests beside `Projection` pin with a compiling twin (`product_storage_bounds.md`). Product
+    SQL names only the product's own schema: on PostgreSQL the storage runs it in the admitting transaction, where no
+    type can tell `sync.*` from its own.
     `Commands` answers a replay whole (`find_replay`, a `Replay` of its declared scopes and its
     `CommandOutcome`), so `declare` and `run` serve first calls alone. `CommandTable` resolves the
     registry's command ids of one port, the commands' or the inverses', into a product's `ProductCommand`
@@ -367,7 +372,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   with, so dead and spent rows cost a boot and a hello nothing. The
   product's table is one more `Arc` of the product's own type, opaque to the store. `store` holds
   `CommittedTables`, the tables as last committed, which the store and each `MemoryWrite` share
-  through an `Arc`, so a write transaction is owned. A transaction's snapshot copies the pointers,
+  through an `Arc`, so a write transaction is owned. A write lends the product `MemoryProductStorage`, its
+  copy-on-write `Arc` of the product's table with whether it was written, which the commit installs. A transaction's snapshot copies the pointers,
   and its lock passes' inserts stay its own, overlays indexed by tree as the store's are; a commit copies a table only while an open snapshot
   still shares it, and the first of two overlapping writers wins, the other failing transient
   (`Serialization`); a transaction that wrote nothing commits without moving the store on. The
@@ -386,7 +392,15 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `store` holds `PgStore`, which builds its own lazy pool from the connect and pool options it is
   given, never pinging before use, with the registry; `PgWrite` (read committed, its lock and statement timeouts
   set with its BEGIN) and `PgRead` (one repeatable-read snapshot, lending no repository) each own a
-  `Transaction<'static, Postgres>`, and `connection()` lends it to a product's storage. One module
+  `Transaction<'static, Postgres>`. `PgWrite` holds its own in `PgProductStorage`, the product's storage, which
+  lends the product its `connection()` alone and leaves the commit and the rollback to the write; each repository
+  works on that connection too. Every repository's constructor, `PgWrite::new` and `PgRead::new` are `pub(crate)`,
+  so no code outside the crate builds one on a connection it holds: it reaches the tables through the ports, a
+  write's `meta()` and `erased_accounts()`, `PgStore::create()`, which draws a migrated store's epoch, or the
+  tools, as two `compile_fail` doctests beside `PgProductStorage` pin (`constructor_bounds.md`). `PgClaims`
+  stays public: it holds the store's advisory claim and reads no table, and two users outside the crate take it as
+  a tool would, `tests/store/visibility.rs` and roadmap's `services/roadmap/tests/api/internal/health.rs`. `PgRead::connection()` lends a product its snapshot to read its own tables, and
+  `PgWrite::connection()` the transaction to a tool, an import or a test. One module
   per table (`meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`)
   holds that table's repository and its columns type, which pushes values into one array per column
   to bind and decodes a row read back: every port call is one statement taking all its keys as
@@ -475,8 +489,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     the checks let through, a slice at a time, in the caller's transaction.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
-  implements for the memory store's transaction over `MemoryProbeTables`, the probe's part of the
-  codec, its books named by `ProbeBook`, and `postgres` for `PgWrite` over `PgProbeTables`, in the
+  implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
+  codec, its books named by `ProbeBook`, and `postgres` for `PgProductStorage` over `PgProbeTables`, in the
   `probe` schema its own `MIGRATOR` creates. `rules`, `elsewhere` and `projection` each hold one port's
   implementation, and `commands` one file per command behind `dispatch`'s `ProbeCommands`;
   `unbranch` is its one inverse, behind `ProbeInverses`: it asks its evidence for the board and the
@@ -590,7 +604,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
   publication against a full queue and a revocation, two commits into one scope, and a read or a write against a
   revocation. `sync_postgres`'s `tests/support/measured.rs`
   counts a transaction's index entries for its own tests and these, and its tests count their round trips
-  through the `Relay`.
+  through the `Relay`. The checks that need an engine repository itself, which no code outside the crate can
+  build, run inside it: the tools' slices in `rows`, and a write that waited for a rotation in `store`. They share
+  its `tests/support/database.rs` (`with_store`, `wait_for_lock_waiters`) and `measured.rs` with the crate's
+  integration tests, path-included under `#[cfg(test)]`, where `extern crate self as sync_postgres` lets the
+  support name the crate as those tests do.
   `latency` holds sync-server.md §12.5's latency budgets, each a `Scenario`: one run of it timed alone, and
   what it made closed after. John Doe's `Phone` sends one intent of 16 deltas after another: `DecisionStages`
   admits them through the engine over the memory store, `PostgresPush` pushes them over PostgreSQL. `BootPage`
@@ -633,7 +651,12 @@ dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate
 `OUTSIDE_ALLOWED_EDGES` (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose
 binaries start a runtime, `tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on
 tokio for `sync_http`, `sqlx` and `tokio` for the test-only `sync_conformance`, whose relay stands between a
-store and its server).
+store and its server). It reads each product crate's source in `PRODUCT_SOURCES` too, today `crates/probe/src`
+alone and its migrations aside, whole, in one perl pass (`PRODUCT_RULES`), and fails at the file and line that
+names a `sync.*` table in any case, an advisory lock, or one of `sync_postgres`'s `ENGINE_MODULES` by a path or a
+`use`, across lines and nested braces, a glob included; and where a source cannot be read whole or holds no `.rs`
+file. A product crate outside the workspace, as roadmap's is, runs the same rules from its service's script
+(sync-server.md §5.3).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.

@@ -104,7 +104,7 @@ pub enum VectorFamily {
 impl StoreRunner {
     pub async fn run<C>(self, file: &CorpusFile, stores: &C) -> Result<Run, CorpusError>
     where
-        C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>
+        C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>
             + CorpusStore<KeptSection>,
     {
         let Self::Vectors(family) = self else {

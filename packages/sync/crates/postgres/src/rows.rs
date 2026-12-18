@@ -29,7 +29,7 @@ pub struct PgRows<'t> {
 }
 
 impl<'t> PgRows<'t> {
-    pub fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
+    pub(crate) fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
         Self {
             connection,
             registry,
@@ -1099,5 +1099,81 @@ impl<'r> SerialColumns<'r> {
             .bind(self.fields)
             .bind(self.nexts)
             .bind(self.serials)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::Executor;
+    use sync_server::ports::store::Store;
+
+    use super::*;
+    use crate::measured::IndexReads;
+    use crate::scopes::PgScopes;
+    use crate::test_database::with_store;
+
+    // A slice of the tools' walks among 6,000 scopes and 60,000 rows, its rows without statistics too, as an
+    // import leaves a store: the planner reads an entry or two more, at the ends of the index, and the last
+    // scope's rows end at the fourth of 1 MiB.
+    #[tokio::test(flavor = "current_thread")]
+    #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+    async fn a_slice_reads_no_more_than_its_bounds_whatever_the_store_holds() {
+        with_store("tool_reads", async |store, pool| {
+            let fill = "
+                insert into sync.scopes (key, kind, owner, state, seq, counters, digest, open, clock_ms)
+                select 'acct:Account ' || i || '/probe', 'product', 'Account ' || i, 'alive', 1, '{}', sha256(''), false, 0
+                from generate_series(1, 6000) i;
+                insert into sync.rows (scope_id, type, id, seq, state, wire, hash, rc, ru, boot, visible)
+                select s.id, 'lap', convert_to(to_json('lap' || n)::text, 'UTF8'), n, 'present',
+                       case when s.id = 6000 and n <= 6 then convert_to(repeat('a', 1048576), 'UTF8') else '{}' end,
+                       sha256('{}'), 1, 1, true, true
+                from sync.scopes s, generate_series(1, 10) n";
+            pool.execute(fill).await.unwrap();
+
+            let mut reads = Vec::new();
+            for statistics in ["", "analyze"] {
+                pool.execute(statistics).await.unwrap();
+                let mut session = pool.begin().await.unwrap();
+
+                for after in [RowMark::new(0, "", &[]), RowMark::new(3000, "lap", b"\"lap5\""), RowMark::new(5999, "lap", b"\"lap9\"")] {
+                    let before = IndexReads::new(&mut session, "sync", &["rows"]).await;
+                    let mut rows = PgRows::new(&mut session, store.registry());
+                    let slice = rows.read_slice(&after, i64::MAX).await.unwrap().len();
+                    let read = IndexReads::new(&mut session, "sync", &["rows"]).await;
+                    reads.push(format!("{slice} rows of {}", read.since(&before)));
+                }
+
+                let before = IndexReads::new(&mut session, "sync", &["rows"]).await;
+                let mut rows = PgRows::new(&mut session, store.registry());
+                let held = rows.find_held_types(&["card", "day", "lap"]).await.unwrap();
+                let read = IndexReads::new(&mut session, "sync", &["rows"]).await;
+                reads.push(format!("{held:?} of {}", read.since(&before)));
+
+                session.rollback().await.unwrap();
+            }
+
+            let mut session = pool.begin().await.unwrap();
+            let before = IndexReads::new(&mut session, "sync", &["scopes"]).await;
+            let mut scopes = PgScopes::new(&mut session, store.registry());
+            let heads = scopes.read_slice(0).await.unwrap();
+            let read = IndexReads::new(&mut session, "sync", &["scopes"]).await;
+            reads.push(format!("{} heads of {}", heads.len(), read.since(&before)));
+
+            assert_eq!(
+                reads,
+                [
+                    "1000 rows of rows 1000",
+                    "1000 rows of rows 1000",
+                    "5 rows of rows 10",
+                    r#"{"lap"} of rows 1"#,
+                    "1000 rows of rows 1002",
+                    "1000 rows of rows 1001",
+                    "5 rows of rows 10",
+                    r#"{"lap"} of rows 1"#,
+                    "500 heads of scopes 501",
+                ]
+            );
+        })
+        .await;
     }
 }

@@ -73,7 +73,7 @@ impl DifferentialServer for Planted {
 // Each seed's steps over a store of its own, timed; a disagreement fails the test with all it holds.
 async fn run_seeds<C>(stores: &C, seeds: &[u64], steps: usize, push_response: ByteCount) -> Ran
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     let started = Instant::now();
     let mut ran = Ran::default();

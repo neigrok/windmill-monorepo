@@ -195,7 +195,7 @@ impl<'a, P> ScopeRetention<'a, P> {
     }
 }
 
-impl<W: WriteTransaction, P: Projection<W>> Retention<W> for ScopeRetention<'_, P> {
+impl<W: WriteTransaction, P: Projection<W::ProductStorage>> Retention<W> for ScopeRetention<'_, P> {
     type Key = ScopeKey;
     type Entry = HeldScope;
 
@@ -248,7 +248,7 @@ impl<W: WriteTransaction, P: Projection<W>> Retention<W> for ScopeRetention<'_, 
             batch.purge(head);
         }
 
-        self.projection.scopes_purged(&purged, transaction).await
+        self.projection.scopes_purged(&purged, transaction.product_storage()).await
     }
 }
 

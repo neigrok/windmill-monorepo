@@ -194,7 +194,7 @@ impl Ledger {
     // Every file that holds server states, served over one of the stores.
     pub async fn serve<C>(&self, corpus: &Corpus, stores: &C) -> Result<Service, CorpusError>
     where
-        C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>
+        C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>
             + CorpusStore<KeptSection>,
     {
         let mut service = Service::default();

@@ -52,6 +52,7 @@ impl<P: Clone + Send + Sync + 'static> MemoryStore<P> {
 }
 
 impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
+    type ProductStorage = MemoryProductStorage<P>;
     type Write = MemoryWrite<P>;
     type Read = MemoryRead<P>;
 
@@ -157,40 +158,31 @@ impl<P: Clone + Send + Sync + 'static> CommittedTables<P> {
     }
 }
 
-// A write transaction over the snapshot it began on, what it wrote ahead, and the product's table. A batch it
+// A write transaction over the snapshot it began on, what it wrote ahead, and the product's storage. A batch it
 // applied waits for the commit, as the others' do: no read of this transaction sees it.
 pub struct MemoryWrite<P> {
     committed: Arc<CommittedTables<P>>,
     tables: Tables<P>,
     early: EarlyWrites,
     applied: Vec<Batch>,
-    product_written: bool,
+    storage: MemoryProductStorage<P>,
 }
 
 impl<P: Clone + Send + Sync + 'static> MemoryWrite<P> {
     pub fn new(committed: Arc<CommittedTables<P>>, tables: Tables<P>) -> Self {
+        let storage = MemoryProductStorage::new(Arc::clone(tables.shared_product()));
         Self {
             committed,
             tables,
             early: EarlyWrites::default(),
             applied: Vec::new(),
-            product_written: false,
+            storage,
         }
-    }
-
-    // The product's table as this transaction sees it, its own writes included.
-    pub fn product(&self) -> &P {
-        self.tables.product()
-    }
-
-    // The product's table for a write, which the commit installs whole.
-    pub fn product_mut(&mut self) -> &mut P {
-        self.product_written = true;
-        self.tables.product_mut()
     }
 }
 
 impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
+    type ProductStorage = MemoryProductStorage<P>;
     type Accounts<'t>
         = &'t AccountTable
     where
@@ -249,6 +241,10 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         self.tables.requests()
     }
 
+    fn product_storage(&mut self) -> &mut MemoryProductStorage<P> {
+        &mut self.storage
+    }
+
     // Two sweeps that overlap meet at commit, where the first of any two writers wins.
     fn claim_sweep(&mut self) -> impl Future<Output = Result<bool, StoreFault>> + Send {
         ready(Ok(true))
@@ -269,23 +265,54 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
     // The snapshot goes before the batches apply, so no table is copied for this transaction.
     fn commit(self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send {
         let began_at = self.tables.commit();
-        let product = self.product_written.then(|| Arc::clone(self.tables.shared_product()));
         let Self {
             committed,
             tables,
             early,
             mut applied,
-            ..
+            storage,
         } = self;
         drop(tables);
 
         applied.push(batch);
+        let product = storage.into_written();
         ready(committed.commit(began_at, &early, &applied, product))
     }
 
     // A snapshot holds no lock: its transaction ends undone as it goes.
     fn rollback(self) -> impl Future<Output = Result<(), StoreFault>> + Send {
         ready(Ok(()))
+    }
+}
+
+// The product's table in a memory write, as the transaction sees it: the commit installs it whole once written.
+pub struct MemoryProductStorage<P> {
+    product: Arc<P>,
+    written: bool,
+}
+
+impl<P: Clone> MemoryProductStorage<P> {
+    pub(crate) fn new(product: Arc<P>) -> Self {
+        Self {
+            product,
+            written: false,
+        }
+    }
+
+    // The product's table, its own writes included.
+    pub fn product(&self) -> &P {
+        &self.product
+    }
+
+    // The product's table for a write, copied first while a snapshot or the store still shares it.
+    pub fn product_mut(&mut self) -> &mut P {
+        self.written = true;
+        Arc::make_mut(&mut self.product)
+    }
+
+    // The table the commit installs, none where nothing was written.
+    pub(crate) fn into_written(self) -> Option<Arc<P>> {
+        self.written.then_some(self.product)
     }
 }
 

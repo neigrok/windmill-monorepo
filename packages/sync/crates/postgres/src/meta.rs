@@ -12,7 +12,7 @@ pub struct PgMeta<'t> {
 }
 
 impl<'t> PgMeta<'t> {
-    pub fn new(connection: &'t mut PgConnection) -> Self {
+    pub(crate) fn new(connection: &'t mut PgConnection) -> Self {
         Self { connection }
     }
 

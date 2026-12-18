@@ -147,7 +147,7 @@ impl<'j> LiveDevices<'j> {
         entry: &'j Json,
     ) -> Result<(), &'static str>
     where
-        C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+        C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
     {
         let name = entry.get("device").and_then(Json::as_str);
         let Some(name) = name.filter(|name| self.names.contains(name)) else {
@@ -195,7 +195,7 @@ impl<'j> LiveDevices<'j> {
 // state before it and kills the tree again, by the delete its governing record holds.
 pub async fn death<C>(file: &CorpusFile, vector: &Vector, stores: &C) -> Result<Json, CorpusError>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     let malformed = |reason| file.malformed(vector, reason);
     let input = vector.input();

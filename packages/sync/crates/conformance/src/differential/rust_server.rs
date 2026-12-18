@@ -29,7 +29,7 @@ pub struct RustServer<'c, C: CorpusStore<MemoryProbeTables>> {
 
 impl<'c, C> RustServer<'c, C>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     pub fn new(stores: &'c C, push_response: ByteCount) -> Self {
         Self {
@@ -95,7 +95,7 @@ where
 
 impl<'c, C> DifferentialServer for RustServer<'c, C>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     async fn answer(&mut self, step: &Step) -> Result<Json, ServerFault> {
         let op = step.op();

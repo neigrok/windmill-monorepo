@@ -73,7 +73,7 @@ fn state(binding: &ProbeBinding) -> ServerState<MemoryProbeTables> {
     ServerState::seeded(&Json::parse(state).unwrap(), registry).unwrap()
 }
 
-fn probe_engine<S: Store<Write: ProbeTables>>(
+fn probe_engine<S: Store<ProductStorage: ProbeTables>>(
     store: S,
     binding: ProbeBinding,
     now: EpochMs,

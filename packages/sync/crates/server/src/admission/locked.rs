@@ -18,7 +18,8 @@ use crate::ports::store::{
 };
 use crate::refusal::{Refusal, RefusalCode};
 
-// What a product reads through: its transaction, working set, step 8's targets and the moment of its unlocked reads.
+// What a product reads through: the transaction, lent to it as its product storage alone, the working set, step 8's
+// targets and the moment of its unlocked reads.
 pub struct LockedView<'a, W, E> {
     transaction: &'a mut W,
     registry: &'a Registry,
@@ -28,7 +29,7 @@ pub struct LockedView<'a, W, E> {
     moment: &'a mut Moment,
 }
 
-impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
+impl<'a, W: WriteTransaction, E: Elsewhere<W::ProductStorage>> LockedView<'a, W, E> {
     pub fn new(
         transaction: &'a mut W,
         registry: &'a Registry,
@@ -48,9 +49,11 @@ impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
     }
 }
 
-impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
-    fn storage(&mut self) -> &mut W {
-        self.transaction
+impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStorage>
+    for LockedView<'_, W, E>
+{
+    fn storage(&mut self) -> &mut W::ProductStorage {
+        self.transaction.product_storage()
     }
 
     fn own_scope(&self) -> ReadScope<Self> {
@@ -245,7 +248,9 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
 // The caller's own scopes are his alone to write, and his account's lock, held from this transaction's BEGIN, orders
 // every write of them: what it finds stands to the commit, so it is judged by the caller's ownership as read and owes
 // no closing read.
-impl<W: WriteTransaction, E: Elsewhere<W>> Discovery<W> for LockedView<'_, W, E> {
+impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductStorage>
+    for LockedView<'_, W, E>
+{
     async fn find_own_rows(
         &mut self,
         type_decl: &TypeDecl,

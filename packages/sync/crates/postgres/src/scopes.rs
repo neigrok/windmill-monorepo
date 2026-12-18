@@ -29,7 +29,7 @@ pub struct PgScopes<'t> {
 }
 
 impl<'t> PgScopes<'t> {
-    pub fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
+    pub(crate) fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
         Self {
             connection,
             registry,

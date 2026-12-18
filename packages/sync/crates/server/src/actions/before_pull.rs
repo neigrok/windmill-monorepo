@@ -18,11 +18,11 @@ use crate::ports::store::Store;
 impl<S, R, C, I, E, P, Rt> BeforePull for Engine<S, R, C, I, E, P, Rt>
 where
     S: Store,
-    R: Rules<S::Write>,
-    C: Commands<S::Write>,
-    I: Inverses<S::Write>,
-    E: Elsewhere<S::Write>,
-    P: Projection<S::Write>,
+    R: Rules<S::ProductStorage>,
+    C: Commands<S::ProductStorage>,
+    I: Inverses<S::ProductStorage>,
+    E: Elsewhere<S::ProductStorage>,
+    P: Projection<S::ProductStorage>,
     Rt: Runtime,
 {
     async fn run(

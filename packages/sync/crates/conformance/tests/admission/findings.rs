@@ -26,8 +26,7 @@ async fn found_after_each<S>(
     scopes: &[ScopeKey],
 ) -> Vec<String>
 where
-    S: Store,
-    S::Write: ProbeTables,
+    S: Store<ProductStorage: ProbeTables>,
 {
     let started_by = EpochMs::new(2000).unwrap();
     let plan = Canonical::new(&Json::String("Plan".into()));
@@ -36,15 +35,16 @@ where
     let mut found = Vec::new();
     for writes in batches {
         let mut write = store.maintain().await.unwrap();
-        ProbeTables::write(&mut write, writes).await.unwrap();
+        write.product_storage().write(writes).await.unwrap();
         write.commit(Batch::new()).await.unwrap();
 
         let mut write = store.maintain().await.unwrap();
         for scope in scopes {
-            let open = write.find_open_run(scope).await.unwrap();
-            let started = write.find_runs_started_by(scope, started_by).await.unwrap();
-            let tag = write.find_by_value(scope, "tag", &plan).await.unwrap();
-            let board = write.find_by_value(scope, "board", &plan).await.unwrap();
+            let storage = write.product_storage();
+            let open = storage.find_open_run(scope).await.unwrap();
+            let started = storage.find_runs_started_by(scope, started_by).await.unwrap();
+            let tag = storage.find_by_value(scope, "tag", &plan).await.unwrap();
+            let board = storage.find_by_value(scope, "board", &plan).await.unwrap();
 
             let open = open.as_ref().map_or_else(|| "none".to_string(), text);
             let started: Vec<String> = started.iter().map(text).collect();
@@ -89,13 +89,14 @@ async fn found_beside(pool: &PgPool, store: &PgStore, scopes: i32, each: i32) ->
     let mut reads = Vec::new();
 
     let before = IndexReads::new(write.connection(), "probe", &["findings"]).await;
-    write.find_open_run(&product).await.unwrap().unwrap();
+    write.product_storage().find_open_run(&product).await.unwrap().unwrap();
     let after = IndexReads::new(write.connection(), "probe", &["findings"]).await;
     reads.push(format!("find_open_run: {}", after.since(&before)));
 
     let before = IndexReads::new(write.connection(), "probe", &["findings"]).await;
     let started_by = EpochMs::new(2000).unwrap();
-    let started = write.find_runs_started_by(&product, started_by).await.unwrap();
+    let storage = write.product_storage();
+    let started = storage.find_runs_started_by(&product, started_by).await.unwrap();
     let after = IndexReads::new(write.connection(), "probe", &["findings"]).await;
     reads.push(format!(
         "find_runs_started_by, {} runs: {}",
@@ -105,7 +106,7 @@ async fn found_beside(pool: &PgPool, store: &PgStore, scopes: i32, each: i32) ->
 
     let before = IndexReads::new(write.connection(), "probe", &["findings"]).await;
     let label = Canonical::new(&Json::String("Label 3".into()));
-    write.find_by_value(&product, "tag", &label).await.unwrap().unwrap();
+    write.product_storage().find_by_value(&product, "tag", &label).await.unwrap().unwrap();
     let after = IndexReads::new(write.connection(), "probe", &["findings"]).await;
     reads.push(format!("find_by_value: {}", after.since(&before)));
 

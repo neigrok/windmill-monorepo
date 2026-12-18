@@ -79,11 +79,11 @@ pub struct Push<'a, E, C, V> {
 impl<'a, S, R, C, I, E, P, Rt, Cr, V> Push<'a, Engine<S, R, C, I, E, P, Rt>, Cr, V>
 where
     S: Store,
-    R: Rules<S::Write>,
-    C: Commands<S::Write>,
-    I: Inverses<S::Write>,
-    E: Elsewhere<S::Write>,
-    P: Projection<S::Write>,
+    R: Rules<S::ProductStorage>,
+    C: Commands<S::ProductStorage>,
+    I: Inverses<S::ProductStorage>,
+    E: Elsewhere<S::ProductStorage>,
+    P: Projection<S::ProductStorage>,
     Rt: Runtime,
     Cr: Credentials,
     V: SessionReplicas,

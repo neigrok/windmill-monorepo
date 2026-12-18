@@ -19,7 +19,7 @@ use crate::stores::CorpusStore;
 // `push/serve.json` and `push/response-bound.json`: a request pushed, `{response, state, frames}`.
 pub async fn served<C>(file: &CorpusFile, vector: &Vector, stores: &C) -> Result<Json, CorpusError>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     let malformed = |reason| file.malformed(vector, reason);
     let Some(state) = vector.input().get("state") else {

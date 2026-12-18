@@ -13,7 +13,7 @@ use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_postgres::errors::{MigrateError, store_fault};
 use sync_postgres::migrate::migrate;
-use sync_postgres::store::{PgRead, PgStore, PgWrite};
+use sync_postgres::store::{PgProductStorage, PgRead, PgStore, PgWrite};
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::postgres::{MIGRATOR, PgProbeTables};
 use sync_probe::tables::ProbeTables;
@@ -24,16 +24,19 @@ use crate::errors::CorpusError;
 use crate::relay::Relay;
 use crate::stores::CorpusStore;
 
-// A product section as a PostgreSQL store keeps it: seeded in a write, read back from a snapshot.
+// A product section as a PostgreSQL store keeps it: seeded in a write's product storage, read back from a snapshot.
 pub trait PgSection: ProductSection {
-    fn seed(&self, write: &mut PgWrite) -> impl Future<Output = Result<(), StoreFault>> + Send;
+    fn seed(
+        &self,
+        storage: &mut PgProductStorage,
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 
     fn read(read: &mut PgRead) -> impl Future<Output = Result<Self, StoreFault>> + Send;
 }
 
 // A product whose tables are not built here has none to keep its section in.
 impl PgSection for KeptSection {
-    async fn seed(&self, _write: &mut PgWrite) -> Result<(), StoreFault> {
+    async fn seed(&self, _storage: &mut PgProductStorage) -> Result<(), StoreFault> {
         Ok(())
     }
 
@@ -43,8 +46,8 @@ impl PgSection for KeptSection {
 }
 
 impl PgSection for MemoryProbeTables {
-    async fn seed(&self, write: &mut PgWrite) -> Result<(), StoreFault> {
-        write.write(&self.writes()).await
+    async fn seed(&self, storage: &mut PgProductStorage) -> Result<(), StoreFault> {
+        storage.write(&self.writes()).await
     }
 
     async fn read(read: &mut PgRead) -> Result<Self, StoreFault> {
@@ -175,7 +178,7 @@ impl InPostgres {
         let accounts: Vec<_> = tables.accounts().all().cloned().collect();
         write.meta().insert(tables.meta().epoch()).await?;
         write.accounts().put(&accounts).await?;
-        tables.product().seed(&mut write).await?;
+        tables.product().seed(write.product_storage()).await?;
         write.commit(batch).await
     }
 

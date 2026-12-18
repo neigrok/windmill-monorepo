@@ -167,11 +167,6 @@ impl<P: Clone> Tables<P> {
         &self.product
     }
 
-    // The product's table for a write, copied first while a snapshot or the store still shares it.
-    pub fn product_mut(&mut self) -> &mut P {
-        Arc::make_mut(&mut self.product)
-    }
-
     pub fn shared_product(&self) -> &Arc<P> {
         &self.product
     }

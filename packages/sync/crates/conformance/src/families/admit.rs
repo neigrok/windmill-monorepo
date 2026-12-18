@@ -40,7 +40,7 @@ pub async fn admission<C>(
     stores: &C,
 ) -> Result<Json, CorpusError>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     let admission = AdmitVector::new(file, vector)?;
     let engine = match admission.engine(stores).await {

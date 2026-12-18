@@ -48,11 +48,11 @@ impl<'i> SentIntent<'i> {
     ) -> Result<Admitted, Unanswered>
     where
         S: Store,
-        R: Rules<S::Write>,
-        C: Commands<S::Write>,
-        I: Inverses<S::Write>,
-        E: Elsewhere<S::Write>,
-        P: Projection<S::Write>,
+        R: Rules<S::ProductStorage>,
+        C: Commands<S::ProductStorage>,
+        I: Inverses<S::ProductStorage>,
+        E: Elsewhere<S::ProductStorage>,
+        P: Projection<S::ProductStorage>,
         Rt: Runtime,
     {
         match self.origin {
