@@ -41,9 +41,12 @@ use crate::config::Config;
 use crate::credentials::admission::McpAdmission;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
+use crate::credentials::revocation::Revocation;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
 use crate::errors::{RunError, ServiceError, StartError};
 use crate::internal;
+use crate::internal::accounts::EngineAccounts;
+use crate::internal::routes::InternalDoors;
 use crate::listing_worker::{ListingWorker, PgListingPass};
 use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
@@ -78,13 +81,11 @@ impl Listener {
     }
 }
 
-// The composition root: what the service holds from its start until it stops. The credential cache and the live hub
-// are the revoke door's collaborators (roadmap-service.md §8.2).
+// The composition root: what the service holds from its start until it stops.
 pub struct Service {
     engine: Arc<EngineThreads>,
     door_store: PgStore,
-    credentials: Arc<CredentialCache<PlatformCredentials>>,
-    hub: Arc<LiveHub>,
+    internal_routes: Router,
     claim: ServiceClaim,
     listings: ListingWorker<PgListingPass>,
     sync: Router,
@@ -213,6 +214,14 @@ impl Service {
             .map_err(StartError::EngineRefused)?;
         let composed = Arc::new(composed.map_err(StartError::Engine)?);
 
+        // The internal doors act on the engine as the sync doors do; a revocation clears what every door shares.
+        let accounts = EngineAccounts::new(Arc::clone(&engine), Arc::clone(&composed));
+        let revocation = Revocation::new(Arc::clone(&credentials), Arc::clone(&hub));
+        let internal_doors = InternalDoors::new(accounts, revocation);
+        let internal_secret = config.internal_secret().clone();
+        let internal_routes =
+            internal::routes::router(door_store.pool().clone(), internal_secret, internal_doors);
+
         let (replica_reports, _reporting) = ReplicaReporter::new(platform_replicas).start();
         // `with_registry` copies the door store, which is not Clone: the doors' reads share its pool.
         let door_reads = door_store.with_registry(Arc::clone(door_store.registry()));
@@ -269,8 +278,7 @@ impl Service {
         Ok(Self {
             engine,
             door_store,
-            credentials,
-            hub,
+            internal_routes,
             claim,
             listings,
             sync,
@@ -278,14 +286,6 @@ impl Service {
             internal,
             layer,
         })
-    }
-
-    pub fn credentials(&self) -> &Arc<CredentialCache<PlatformCredentials>> {
-        &self.credentials
-    }
-
-    pub fn hub(&self) -> &Arc<LiveHub> {
-        &self.hub
     }
 
     pub fn public_address(&self) -> Result<SocketAddr, std::io::Error> {
@@ -301,8 +301,7 @@ impl Service {
         let Self {
             engine,
             door_store,
-            credentials: _,
-            hub: _,
+            internal_routes,
             mut claim,
             listings,
             sync,
@@ -319,7 +318,6 @@ impl Service {
         let public_serving = Connections::new(engine).serve(public, public_routes, public_stop);
         listeners.spawn(Listener::Public.serve(public_serving));
 
-        let internal_routes = internal::routes::router(door_store.pool().clone());
         let internal_stop = listeners_stop.clone().cancelled_owned();
         let internal_serving = async move {
             let served =

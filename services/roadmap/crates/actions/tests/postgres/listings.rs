@@ -358,9 +358,75 @@ async fn a_refresh_moved_between_its_read_and_its_write_is_refused_and_reads_aga
     .await;
 }
 
+// A headless tree's refresh goes with its listing alone; another's is read again once a birth moves it meanwhile.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_refresh_racing_its_owner_s_erasure_leaves_no_listing_of_the_owner() {
+async fn a_headless_tree_s_refresh_is_forgotten_at_its_version_and_one_born_meanwhile_is_refreshed()
+{
+    with_postgres("worker_forget", async |stores, tables, options| {
+        let file = admit_corpus();
+        let recoloured = "recolourKind writes the kind's hue and the colour of every step wearing it, present or not, and revives none";
+        let vector = file.vectors().unwrap().iter().find(|vector| vector.name().as_str() == recoloured).unwrap();
+        let _seeded = AdmitVector::new(&file, vector).unwrap().engine(&ProjectedAdmission, stores).await.unwrap();
+        let worker = Worker::new(options);
+
+        let leftover = Fork::new(TreeId::derived(0x98), TreeId::derived(4), AccountId::new("B"));
+        put_fork(tables, &leftover).await;
+        mark_stale(tables, &[(0x98, Staleness::Shown)]).await;
+        worker.refresh().run(TreeId::derived(0x98)).await.unwrap();
+        let forks_left: Vec<String> =
+            sqlx::query_scalar("select fork from roadmap.forks").fetch_all(tables).await.unwrap();
+        let refreshes_left: Vec<String> =
+            sqlx::query_scalar("select tree from roadmap.refreshes").fetch_all(tables).await.unwrap();
+
+        mark_stale(tables, &[(0x99, Staleness::Shown)]).await;
+        let mut tool = tables.acquire().await.unwrap();
+        sqlx::query("select pg_advisory_lock(hashtext('serve'), hashtext('sync'))").execute(&mut *tool).await.unwrap();
+        let born_meanwhile = async {
+            loop {
+                let waiting: i64 =
+                    sqlx::query_scalar("select count(*) from pg_locks where locktype = 'advisory' and not granted")
+                        .fetch_one(tables)
+                        .await
+                        .unwrap();
+                if waiting > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+
+            sqlx::query(
+                "insert into sync.scopes (key, kind, owner, tree, governor_scope, governor_type, state, seq, counters,
+                   digest, open, clock_ms)
+                 select 'tree:t_0000000000000099', kind, owner, 't_0000000000000099', governor_scope, governor_type,
+                   state, seq, counters, digest, open, clock_ms
+                 from sync.scopes where key = 'tree:t_0000000000000004'",
+            )
+            .execute(tables)
+            .await
+            .unwrap();
+            mark_stale(tables, &[(0x99, Staleness::Shown)]).await;
+            sqlx::query("select pg_advisory_unlock(hashtext('serve'), hashtext('sync'))")
+                .execute(&mut *tool)
+                .await
+                .unwrap();
+        };
+        let (refreshed, ()) = tokio::join!(worker.refresh().run(TreeId::derived(0x99)), born_meanwhile);
+        refreshed.unwrap();
+        let refreshes: Vec<String> =
+            sqlx::query_scalar("select tree || ' ' || state from roadmap.refreshes").fetch_all(tables).await.unwrap();
+
+        assert_eq!(forks_left, ["t_0000000000000098"]);
+        assert_eq!(refreshes_left, Vec::<String>::new());
+        assert_eq!(refreshes, ["t_0000000000000099 fresh"]);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_refresh_racing_its_owner_s_erasure_leaves_no_listing_and_one_of_its_gone_tree_no_refresh()
+ {
     with_postgres("worker_erasure", async |stores, tables, options| {
         let file = admit_corpus();
         let recoloured = "recolourKind writes the kind's hue and the colour of every step wearing it, present or not, and revives none";
@@ -378,9 +444,12 @@ async fn a_refresh_racing_its_owner_s_erasure_leaves_no_listing_of_the_owner() {
 
         mark_stale(tables, &[(4, Staleness::Shown)]).await;
         worker.refresh_every_stale().await;
+        let refreshes: Vec<String> =
+            sqlx::query_scalar("select tree from roadmap.refreshes").fetch_all(tables).await.unwrap();
 
         assert_eq!(left, []);
         assert_eq!(listings(tables).await, []);
+        assert_eq!(refreshes, Vec::<String>::new());
     })
     .await;
 }

@@ -89,10 +89,11 @@ impl Batch {
     }
 }
 
-// A batch with the refreshes it saves at their loaded versions, refused whole when one has moved since.
+// A batch with the refreshes it saves or deletes at their loaded versions, refused whole when one has moved since.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VersionedBatch {
     refreshes: BTreeMap<TreeId, ListingRefresh>,
+    forgotten: BTreeMap<TreeId, ListingRefresh>,
     batch: Batch,
 }
 
@@ -100,6 +101,7 @@ impl VersionedBatch {
     pub fn new(batch: Batch) -> VersionedBatch {
         VersionedBatch {
             refreshes: BTreeMap::new(),
+            forgotten: BTreeMap::new(),
             batch,
         }
     }
@@ -110,6 +112,14 @@ impl VersionedBatch {
 
     pub fn refreshes(&self) -> &BTreeMap<TreeId, ListingRefresh> {
         &self.refreshes
+    }
+
+    pub fn forget_refresh(&mut self, refresh: ListingRefresh) {
+        self.forgotten.insert(refresh.tree(), refresh);
+    }
+
+    pub fn forgotten(&self) -> &BTreeMap<TreeId, ListingRefresh> {
+        &self.forgotten
     }
 
     pub fn batch(&self) -> &Batch {

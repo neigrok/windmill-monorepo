@@ -334,6 +334,10 @@ impl ScopeTable {
         self.heads.get(key)
     }
 
+    pub fn holds_owned(&self, owner: &AccountId) -> bool {
+        self.owned.get(owner).is_some_and(|owned| !owned.is_empty())
+    }
+
     // Every scope the account owns, in ascending key order.
     pub fn find_owned(&self, owner: &AccountId) -> Vec<ScopeHead> {
         let owned: Vec<ScopeKey> = self.owned.get(owner).into_iter().flatten().cloned().collect();
@@ -1122,6 +1126,10 @@ impl ReplicaTable {
         self.replicas.values()
     }
 
+    pub fn holds_owned(&self, account: &AccountId) -> bool {
+        self.replicas.values().any(|replica| replica.account() == account)
+    }
+
     pub fn apply(&mut self, batch: &Batch) {
         for (id, write) in batch.replicas() {
             match write {
@@ -1290,6 +1298,10 @@ impl RequestTable {
 
     pub fn all(&self) -> impl Iterator<Item = &Request> {
         self.requests.values()
+    }
+
+    pub fn holds_owned(&self, account: &AccountId) -> bool {
+        self.requests.keys().any(|key| key.account() == account)
     }
 
     pub fn apply(&mut self, batch: &Batch) {

@@ -121,6 +121,22 @@ impl PgRefreshes {
         Ok(saved.rows_affected() == 1)
     }
 
+    // The refresh's row deleted, if the store still holds it at the version it was loaded at; false where it does not.
+    pub async fn delete(
+        &self,
+        connection: &mut PgConnection,
+        refresh: &ListingRefresh,
+    ) -> Result<bool, StoreFault> {
+        let deleted = sqlx::query("delete from roadmap.refreshes where tree = $1 and version = $2")
+            .bind(refresh.tree().text())
+            .bind(refresh.version().value().cast_signed())
+            .execute(connection)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(deleted.rows_affected() == 1)
+    }
+
     // Each tree's row deleted, every row locked first in tree order, as marks and saves take theirs.
     pub async fn purge(
         &self,

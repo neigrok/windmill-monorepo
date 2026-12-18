@@ -4,8 +4,8 @@ The [architecture](ARCHITECTURE.md) describes the crates; the [specification](..
 the doors, the store and the cut-over. The service is not deployed yet: its compose service, Caddy block and
 database come with the deployment, and this runbook grows with them.
 
-Never paste a session token, a cookie, `ROADMAP_PLATFORM_SECRET` or a client's address into tickets, chat or
-logs. The service's own lines name none of them, nor any roadmap text.
+Never paste a session token, a cookie, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET` or a client's address
+into tickets, chat or logs. The service's own lines name none of them, nor any roadmap text.
 
 ## Build and local checks
 
@@ -48,6 +48,7 @@ docker build --build-context sync=packages/sync --build-context contract=package
 | `WINDMILL_MCP_ALLOWED_ORIGINS` | none | the browser origins that may read `/roadmap/mcp`'s answers and its `Mcp-Session-Id`, comma-separated, or `*` for any; never with cookies, as MCP's credentials are bearers |
 | `ROADMAP_PLATFORM_URL` | required | the C++ backend's internal listener, such as `http://server:8081`, where credentials resolve |
 | `ROADMAP_PLATFORM_SECRET` | required | the shared secret the C++ internal doors take, sent as `Authorization: Bearer` |
+| `ROADMAP_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the C++ backend, as `Authorization: Bearer`; `/health` takes none |
 | `SENTRY_DSN`, `SENTRY_RELEASE`, `SENTRY_ENVIRONMENT` | none | where errors are reported; the image sets the release |
 
 A variable the service cannot start by stops it before it listens: the process prints one line to stderr,
@@ -84,6 +85,34 @@ curl -fsS http://127.0.0.1:8087/health
 
 `200 {"status":"ready"}` while the database answers within 1 s, `503 {"status":"unavailable"}` otherwise, each
 with a `roadmap.internal.health` line naming its outcome and `micros`. The image's health check reads it.
+
+## The internal doors
+
+The C++ backend calls them on the internal listener, each with `Authorization: Bearer $ROADMAP_INTERNAL_SECRET`
+(roadmap-service.md §8.5 holds their wire):
+
+```sh
+curl -fsS -X PUT -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content-Type: application/json' \
+  -d '{"name": "John Doe"}' http://127.0.0.1:8087/internal/accounts/<account>
+curl -fsS -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>/footprint
+curl -fsS -X DELETE -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>
+curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/credentials/<id>/revoke
+```
+
+- `PUT` keeps the name a tree page's header shows, `204`; `410` for an erased account.
+- `GET …/footprint` answers `{"holds":true}` while the engine holds anything of the account: a scope, alive or dead,
+  a replica or a request.
+- `DELETE` erases the account for good, the library's rows and roadmap's own (activity, forks, listings, refreshes)
+  in the same commits, closes its live sockets, and answers `204`, again for an account already erased. One erasure
+  of an account runs at a time; another waits for it. A `503` or `500` may have come before anything was erased or
+  partway through; either way the next call goes on from what is left, and calling it again by hand is safe.
+- `POST …/revoke` drops every cached resolution naming the credential and closes the live sockets of a session of
+  that id, then answers `204`, also for an id nothing names.
+
+Each answer leaves one `roadmap.internal.<door>` line (`put_account`, `erase_account`, `account_footprint`,
+`revoke_credential`) with its `outcome` (`ok`, `refused`, `transient` or `fault`, a fault at `ERROR`), its
+`status` and `micros`. A request without the secret, or with another, is answered `401` and leaves a
+`roadmap.internal.secret` line: on the `internal-doors` network that means the two services hold different secrets.
 
 ## The public layer
 

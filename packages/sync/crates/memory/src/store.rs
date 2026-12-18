@@ -361,6 +361,17 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         ready(Ok(self.tables.scopes().find(keys)))
     }
 
+    fn holds_account_data(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        let holds = self.tables.scopes().holds_owned(account)
+            || self.tables.replicas().holds_owned(account)
+            || self.tables.requests().holds_owned(account);
+
+        ready(Ok(holds))
+    }
+
     fn find_clock_floor(&mut self) -> impl Future<Output = Result<ClockFloor, StoreFault>> + Send {
         ready(Ok(self.tables.scopes().clock_floor()))
     }

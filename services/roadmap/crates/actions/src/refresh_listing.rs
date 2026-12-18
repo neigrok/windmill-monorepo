@@ -11,7 +11,7 @@ use sync_server::ports::store::{ReadTransaction, Store};
 use crate::errors::RefreshFailure;
 use crate::transactions::commit_batch;
 
-// Refreshes a listing under its owner's write, or unlists it under maintenance once the tree or owner is gone.
+// Refreshes a listing under its owner's write; under maintenance, unlists an erased owner's, forgets a gone tree's.
 pub struct RefreshListing<S, R, F, W> {
     store: Arc<S>,
     codec: Arc<RecordCodec>,
@@ -54,7 +54,7 @@ where
             let (write, batch) = match heads.first() {
                 None => {
                     drop(read);
-                    (self.store.maintain().await?, refresh.unlist())
+                    (self.store.maintain().await?, refresh.forget())
                 }
                 Some(head) => {
                     let owner = head.owner().clone();

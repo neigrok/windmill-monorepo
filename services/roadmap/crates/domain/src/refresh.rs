@@ -134,7 +134,18 @@ impl ListingRefresh {
         saved
     }
 
-    // The listing deleted and the refresh fresh, for an erased owner or a tree the store holds no scope of.
+    // The listing and this refresh of a tree the store holds no head of deleted; its other rows are its purge's.
+    pub fn forget(self) -> VersionedBatch {
+        let mut batch = Batch::new();
+        batch.remove_listing(self.tree);
+
+        let mut saved = VersionedBatch::new(batch);
+        saved.forget_refresh(self);
+
+        saved
+    }
+
+    // The listing deleted and the refresh fresh, for a tree whose owner is erased while its scope stands.
     pub fn unlist(self) -> VersionedBatch {
         let mut batch = Batch::new();
         batch.remove_listing(self.tree);

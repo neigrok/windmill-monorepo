@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use axum::http::HeaderValue;
 use sentry::types::Dsn;
+use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use subtle::ConstantTimeEq;
 use sync_core::limits::LOCK_TIMEOUT;
 use url::Url;
 
@@ -60,6 +62,7 @@ impl Variables {
 pub struct Config {
     public_address: SocketAddr,
     internal_address: SocketAddr,
+    internal_secret: Secret,
     database: DatabaseConfig,
     origins: AllowedOrigins,
     mcp: McpConfig,
@@ -76,6 +79,7 @@ impl Config {
             variables.socket_address("ROADMAP_PUBLIC_ADDRESS", Self::PUBLIC_ADDRESS)?;
         let internal_address =
             variables.socket_address("ROADMAP_INTERNAL_ADDRESS", Self::INTERNAL_ADDRESS)?;
+        let internal_secret = Secret::new(variables.required("ROADMAP_INTERNAL_SECRET")?);
 
         let database = DatabaseConfig::new(variables)?;
         let origins = AllowedOrigins::new(variables)?;
@@ -84,6 +88,7 @@ impl Config {
         Ok(Self {
             public_address,
             internal_address,
+            internal_secret,
             database,
             origins,
             mcp,
@@ -98,6 +103,11 @@ impl Config {
 
     pub fn internal_address(&self) -> SocketAddr {
         self.internal_address
+    }
+
+    // What the C++ backend presents as its bearer to every internal door but `/health` (roadmap-service.md §8.5).
+    pub fn internal_secret(&self) -> &Secret {
+        &self.internal_secret
     }
 
     pub fn database(&self) -> &DatabaseConfig {
@@ -340,6 +350,14 @@ impl Secret {
     pub fn expose(&self) -> &str {
         &self.0
     }
+
+    // Both SHA-256 digests compared in constant time, so a refusal's timing tells nothing of the secret or its length.
+    pub fn admits(&self, presented: &str) -> bool {
+        let kept = Sha256::digest(self.0.as_bytes());
+        let presented = Sha256::digest(presented.as_bytes());
+
+        kept.as_slice().ct_eq(presented.as_slice()).into()
+    }
 }
 
 // The C++ backend's internal listener, which owns sessions, and the secret its internal doors take.
@@ -437,6 +455,7 @@ mod tests {
             ("WINDMILL_MCP_ALLOWED_ORIGINS", "https://claude.ai, "),
             ("ROADMAP_PLATFORM_URL", "http://server:8081"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
+            ("ROADMAP_INTERNAL_SECRET", "Big internal secret"),
             ("SENTRY_RELEASE", ""),
         ];
         let deployment = deployment.map(|(name, value)| (name.into(), value.into()));
@@ -479,6 +498,7 @@ mod tests {
         );
         assert_eq!(config.platform().url().as_str(), "http://server:8081/");
         assert_eq!(config.platform().secret().expose(), "Big secret");
+        assert_eq!(config.internal_secret().expose(), "Big internal secret");
         assert_eq!(config.telemetry().release(), None);
     }
 
@@ -490,8 +510,9 @@ mod tests {
             ("WINDMILL_API_URL", "https://api.windmill.works"),
             ("ROADMAP_PLATFORM_URL", "http://server:8081"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
+            ("ROADMAP_INTERNAL_SECRET", "Big internal secret"),
         ];
-        let changes: [(&str, Option<OsString>); 8] = [
+        let changes: [(&str, Option<OsString>); 9] = [
             ("ROADMAP_DATABASE_URL", None),
             (
                 "ROADMAP_DATABASE_URL",
@@ -515,6 +536,7 @@ mod tests {
                 "ROADMAP_PLATFORM_SECRET",
                 Some(OsString::from_vec(b"Big \xff secret".to_vec())),
             ),
+            ("ROADMAP_INTERNAL_SECRET", None),
         ];
 
         let refusals = changes.map(|(name, value)| {
@@ -541,6 +563,7 @@ mod tests {
                 "ROADMAP_PLATFORM_URL is not the C++ backend's internal listener as http or https, a host and a \
                  port at most, such as http://server:8081",
                 "ROADMAP_PLATFORM_SECRET holds bytes that are not UTF-8",
+                "ROADMAP_INTERNAL_SECRET is not set",
             ]
         );
     }

@@ -338,6 +338,12 @@ pub trait ReadTransaction: Send {
         keys: &[ScopeKey],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
 
+    // Whether the store holds anything of the account: a scope it owns, alive or dead, a replica or a request.
+    fn holds_account_data(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
+
     // The greatest server stamp's ms any scope stores, which the engine's clock starts above.
     fn find_clock_floor(&mut self) -> impl Future<Output = Result<ClockFloor, StoreFault>> + Send;
 

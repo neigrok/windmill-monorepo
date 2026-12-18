@@ -36,6 +36,15 @@ impl<'t> PgScopes<'t> {
         }
     }
 
+    // Whether the account owns a scope, alive or dead: one `exists` on `scopes_owned`.
+    pub async fn holds_owned(&mut self, owner: &AccountId) -> Result<bool, StoreFault> {
+        sqlx::query_scalar("select exists (select from sync.scopes where owner = $1)")
+            .bind(owner.as_str())
+            .fetch_one(&mut *self.connection)
+            .await
+            .map_err(store_fault)
+    }
+
     pub async fn find_clock_floor(&mut self) -> Result<ClockFloor, StoreFault> {
         let ms: i64 = sqlx::query_scalar("select coalesce(max(clock_ms), 0) from sync.scopes")
             .fetch_one(&mut *self.connection)

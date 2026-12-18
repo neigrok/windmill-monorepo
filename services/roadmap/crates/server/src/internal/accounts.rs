@@ -1,0 +1,98 @@
+use std::future::Future;
+use std::sync::Arc;
+
+use sync_core::id::AccountId;
+use sync_server::engine::Engine;
+use sync_server::ports::product::Projection;
+use sync_server::ports::store::{ReadTransaction, Store};
+use sync_server::threads::EngineThreads;
+
+use crate::errors::{EngineFailure, PutAccountFailure};
+use crate::internal::erasures::ErasureTurns;
+
+// What the internal doors ask of an account (roadmap-service.md §8.5): the engine answers, a fake in the doors' tests.
+pub trait Accounts: Send + Sync + 'static {
+    fn put(
+        &self,
+        account: &AccountId,
+        name: &str,
+    ) -> impl Future<Output = Result<(), PutAccountFailure>> + Send;
+
+    fn erase(&self, account: &AccountId) -> impl Future<Output = Result<(), EngineFailure>> + Send;
+
+    fn holds_data(
+        &self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, EngineFailure>> + Send;
+}
+
+// The engine's account operations, each run on its threads as the sync doors' work is, an account's erasures in turn.
+pub struct EngineAccounts<S, R, C, I, E, P, Rt> {
+    threads: Arc<EngineThreads>,
+    engine: Arc<Engine<S, R, C, I, E, P, Rt>>,
+    erasures: ErasureTurns,
+}
+
+impl<S, R, C, I, E, P, Rt> EngineAccounts<S, R, C, I, E, P, Rt> {
+    pub fn new(threads: Arc<EngineThreads>, engine: Arc<Engine<S, R, C, I, E, P, Rt>>) -> Self {
+        Self {
+            threads,
+            engine,
+            erasures: ErasureTurns::new(),
+        }
+    }
+}
+
+impl<S, R, C, I, E, P, Rt> Accounts for EngineAccounts<S, R, C, I, E, P, Rt>
+where
+    S: Store,
+    R: Send + Sync + 'static,
+    C: Send + Sync + 'static,
+    I: Send + Sync + 'static,
+    E: Send + Sync + 'static,
+    P: Projection<S::ProductStorage> + 'static,
+    Rt: Send + Sync + 'static,
+{
+    // sync-server.md §9.4: upserted, on sign-up and on each rename.
+    async fn put(&self, account: &AccountId, name: &str) -> Result<(), PutAccountFailure> {
+        let engine = Arc::clone(&self.engine);
+        let account = account.clone();
+        let name = name.to_owned();
+
+        let put =
+            self.threads.run(async move { engine.put_account(&account, &name).await }).await?;
+        Ok(put?)
+    }
+
+    // sync-server.md §9.4: its turn held on the engine's threads until the erasure ends, even once its caller is gone.
+    async fn erase(&self, account: &AccountId) -> Result<(), EngineFailure> {
+        let engine = Arc::clone(&self.engine);
+        let turn = self.erasures.take(account).await;
+        let account = account.clone();
+
+        let erased = self
+            .threads
+            .run(async move {
+                let erased = engine.erase_account(&account).await;
+                drop(turn);
+                erased.map(|_removals| ())
+            })
+            .await?;
+        Ok(erased?)
+    }
+
+    // Anything the engine holds of the account is roadmap data, as the platform's own footprint counts it.
+    async fn holds_data(&self, account: &AccountId) -> Result<bool, EngineFailure> {
+        let engine = Arc::clone(&self.engine);
+        let account = account.clone();
+
+        let holds = self
+            .threads
+            .run(async move {
+                let mut read = engine.store().read().await?;
+                read.holds_account_data(&account).await
+            })
+            .await?;
+        Ok(holds?)
+    }
+}

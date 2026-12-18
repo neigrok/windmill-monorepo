@@ -379,6 +379,17 @@ impl ReadTransaction for PgRead {
         PgScopes::new(&mut self.transaction, &self.registry).find(keys).await
     }
 
+    async fn holds_account_data(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        if PgScopes::new(&mut self.transaction, &self.registry).holds_owned(account).await? {
+            return Ok(true);
+        }
+        if PgReplicas::new(&mut self.transaction).holds_owned(account).await? {
+            return Ok(true);
+        }
+
+        PgRequests::new(&mut self.transaction).holds_owned(account).await
+    }
+
     async fn find_clock_floor(&mut self) -> Result<ClockFloor, StoreFault> {
         PgScopes::new(&mut self.transaction, &self.registry).find_clock_floor().await
     }

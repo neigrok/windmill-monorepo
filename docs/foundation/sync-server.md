@@ -589,7 +589,10 @@ pub trait Store: Send + Sync + 'static {
   and keeps its erasure (`Batch::erasures`), and the accounts repository only `lock(account)`, the
   account's key taken whole for its erasure. A store keeps the erasures as marks in a table and a
   repository of their own (`sync.erased_accounts`, `PgErasedAccounts`; `ErasedAccountTable` in memory). A
-  read transaction reads the accounts for a page's header, and `is_erased(account)` for an upgrade.
+  read transaction reads the accounts for a page's header, `is_erased(account)` for an upgrade, and
+  `holds_account_data(account)`, whether the store holds anything of the account, for the footprint a
+  product reports to the platform (roadmap-service.md §8.5): a scope it owns, alive or dead, a replica or a
+  request, each one `exists` on its index (`scopes_owned`, `replicas_owned`, the requests' primary key).
   - **An account's own.** `scopes.find_owned(owner)` finds every scope the account owns in key order;
     `replicas.lock_owned(account)` and `requests.lock_owned(account)` lock its replicas and its requests
     in the sweep's key order; `scopes.lock_with_overlays(scope)` locks one scope and, for a tree, then

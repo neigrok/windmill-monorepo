@@ -99,9 +99,9 @@ jobs:
 
   # The image from services/roadmap/Dockerfile, built for Linux in release mode with the library as its named
   # context, and run once beside a Postgres: it migrates and creates the empty store, becomes healthy, the
-  # internal listener answers ready, the public one answers a listed origin's preflight and no internal path,
-  # an anonymous MCP call is answered 401 naming its resource metadata, one address past its rate is answered
-  # 429, and SIGTERM stops it with exit code 0.
+  # internal listener answers ready and its doors only to the internal secret, the public one answers a listed
+  # origin's preflight and no internal path, an anonymous MCP call is answered 401 naming its resource metadata,
+  # one address past its rate is answered 429, and SIGTERM stops it with exit code 0.
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -143,6 +143,7 @@ jobs:
             -e ROADMAP_DATABASE_URL=postgresql://windmill_roadmap:ci@store:5432/windmill_roadmap \
             -e WINDMILL_APP_URL=https://windmill.works -e WINDMILL_API_URL=https://api.windmill.works \
             -e ROADMAP_PLATFORM_URL=http://server:8081 -e ROADMAP_PLATFORM_SECRET=ci \
+            -e ROADMAP_INTERNAL_SECRET=ci-internal \
             windmill-roadmap:ci
           for _ in $(seq 1 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' roadmap)" = healthy ] && break
@@ -150,6 +151,11 @@ jobs:
           done
           test "$(docker inspect -f '{{.State.Health.Status}}' roadmap)" = healthy
           test "$(curl -fsS http://127.0.0.1:8087/health)" = '{"status":"ready"}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8087/internal/accounts/ci/footprint)" = 401
+          test "$(curl -fsS -H 'Authorization: Bearer ci-internal' \
+            http://127.0.0.1:8087/internal/accounts/ci/footprint)" = '{"holds":false}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer ci-internal' \
+            http://127.0.0.1:8087/internal/credentials/ci/revoke)" = 204
           test "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS -H 'Origin: https://windmill.works' \
             http://127.0.0.1:8086/roadmap/v1/sync/push)" = 204
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8086/health)" = 404

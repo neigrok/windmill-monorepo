@@ -5,7 +5,10 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TreeId, TypeId};
+use sync_core::digest::PayloadDigest;
+use sync_core::id::{
+    AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, TreeId, TypeId,
+};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::row::Row;
@@ -14,9 +17,10 @@ use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_server::access::{Reader, Writable};
 use sync_server::ports::store::{
-    Batch, Epoch, FoundRows, HeldScope, LockMode, ReadTransaction, Revision, RevisionKey,
-    RevisionRepository, RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks,
-    ScopeRepository, SerialGroup, Store, StoredRow, TextField, WriteTransaction,
+    Batch, Epoch, FoundRows, HeldScope, LockMode, ReadTransaction, Replica, Request, RequestKey,
+    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowState, RowWrite,
+    ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredRow, TextField,
+    WriteTransaction,
 };
 
 use crate::database::{
@@ -166,6 +170,16 @@ async fn hello_reads_after_each<S: Store>(
         answered.push(reads);
     }
     answered
+}
+
+// Whether the store holds anything of each account, in either store.
+async fn holds_in_each<S: Store>(store: &S, accounts: &[AccountId]) -> Vec<bool> {
+    let mut read = store.read().await.unwrap();
+    let mut holds = Vec::new();
+    for account in accounts {
+        holds.push(read.holds_account_data(account).await.unwrap());
+    }
+    holds
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -1299,6 +1313,63 @@ async fn an_accounts_rows_are_those_of_the_asked_types_in_his_alive_scopes_in_ei
                 r#"acct:John Doe/overlay/b_00000001 mark "oak""#,
                 r#"acct:John Doe/overlay/b_00000003 mark "pine""#,
             ]
+        );
+    })
+    .await;
+}
+
+// Each account holds data through one thing alone, John's namesake `John` through nothing; both stores agree.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_account_holds_data_by_a_scope_alive_or_dead_a_replica_or_a_request_in_either_store() {
+    with_store("parity_account_data", async |store, _pool| {
+        let registry = Arc::clone(store.registry());
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
+        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let names = [
+            "Jim Doe", "John Doe", "Jane Doe", "Joan Doe", "Mary Doe", "Mark Doe", "John",
+        ];
+        let accounts = names.map(|name| AccountId::new(name).unwrap());
+
+        let before_in_postgres = holds_in_each(&store, &accounts).await;
+        let before_in_memory = holds_in_each(&memory, &accounts).await;
+
+        let closed = EpochMs::new(5_000).unwrap();
+        let joan = AccountId::new("Joan Doe").unwrap();
+        let joans_overlay =
+            ScopeHead::overlay(joan, TreeId::new("b_00000001").unwrap()).killed(closed);
+
+        let mary = AccountId::new("Mary Doe").unwrap();
+        let marys_phone = ReplicaId::new("rp_00000000000000000000000000000001").unwrap();
+        let marys_replica = Replica::new(marys_phone, mary, EpochMs::new(1_000).unwrap());
+
+        let mark = AccountId::new("Mark Doe").unwrap();
+        let marks_call = RequestKey::new(mark, RequestId::new("Big request").unwrap());
+        let digest = PayloadDigest::new(&Canonical::new(&Json::Null));
+        let marks_request = Request::new(marks_call, digest, EpochMs::new(1_000).unwrap());
+
+        let batch = || {
+            let mut batch = Batch::new();
+            batch.put_scope(probe_tree("John Doe", "b_00000001"));
+            batch.put_scope(probe_tree("Jane Doe", "b_00000002").killed(closed));
+            batch.put_scope(joans_overlay.clone());
+            batch.put_replica(marys_replica.clone());
+            batch.put_request(marks_request.clone());
+            batch
+        };
+        memory.maintain().await.unwrap().commit(batch()).await.unwrap();
+        store.maintain().await.unwrap().commit(batch()).await.unwrap();
+
+        let after_in_postgres = holds_in_each(&store, &accounts).await;
+        let after_in_memory = holds_in_each(&memory, &accounts).await;
+
+        assert_eq!(before_in_memory, before_in_postgres);
+        assert_eq!(before_in_postgres, [false; 7]);
+
+        assert_eq!(after_in_memory, after_in_postgres);
+        assert_eq!(
+            after_in_postgres,
+            [false, true, true, true, true, true, false]
         );
     })
     .await;
