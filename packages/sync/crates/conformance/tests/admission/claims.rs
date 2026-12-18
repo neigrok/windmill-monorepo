@@ -7,6 +7,7 @@ use futures_util::future::join_all;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sync_core::clock::EpochMs;
+use sync_core::digest::AccountMark;
 use sync_core::id::AccountId;
 use sync_core::json::Json;
 use sync_postgres::store::PgStore;
@@ -15,13 +16,14 @@ use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
+use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::product::Origin;
 use sync_server::runtimes::TokioRuntime;
 use tokio::task::JoinHandle;
 
-use crate::ProbeEngine;
 use crate::database::with_database;
 use crate::watched::Watch;
+use crate::{ProbeEngine, Unanswered};
 
 // One process admitting any account's intents, beside others over the same database.
 struct Server {
@@ -86,7 +88,34 @@ impl Server {
         })
     }
 
-    // The advisory locks an intent holds at its commit, on a server with no other work.
+    // `admits`, made again while it waits past the lock timeout for an id another claim holds, as its caller would.
+    async fn claims(&self, account: &str, intent: &str) -> String {
+        let account = AccountId::new(account).unwrap();
+        let intent = Json::parse(intent.as_bytes()).unwrap();
+        let origin = Origin::Server { request: None };
+
+        let mut admitted = self.engine.admit(&account, &origin, &intent).await;
+        for _ in 0..10 {
+            let Err(Unanswered::Server(CallError::Transient(StoreFault::Transient(
+                TransientCause::LockTimeout(_),
+            )))) = admitted
+            else {
+                break;
+            };
+            admitted = self.engine.admit(&account, &origin, &intent).await;
+        }
+
+        match admitted {
+            Ok(admitted) => {
+                let result = admitted.to_json();
+                let answer = result.get("code").or(result.get("s")).and_then(Json::as_str);
+                answer.unwrap().to_string()
+            }
+            Err(unanswered) => format!("{unanswered:?}"),
+        }
+    }
+
+    // The advisory locks an intent holds whole at its commit besides its account's, on a server with no other work.
     async fn locks_at_commit(&self, account: &str, intent: &str, pool: &PgPool) -> i64 {
         let valve = Arc::new(tokio::sync::Mutex::new(()));
         let held = Arc::clone(&valve).lock_owned().await;
@@ -94,10 +123,12 @@ impl Server {
 
         let admitted = self.admits(account, intent);
         self.watch.reach_pause().await;
+        let account_key = AccountMark::new(&AccountId::new(account).unwrap()).lock_key();
         let held_locks = "select count(*) from pg_locks
                           where locktype = 'advisory' and mode = 'ExclusiveLock'
-                            and database = (select oid from pg_database where datname = current_database())";
-        let locks = sqlx::query_scalar(held_locks).fetch_one(pool).await.unwrap();
+                            and database = (select oid from pg_database where datname = current_database())
+                            and ((classid::bigint << 32) | objid::bigint) <> $1";
+        let locks = sqlx::query_scalar(held_locks).bind(account_key).fetch_one(pool).await.unwrap();
 
         drop(held);
         assert_eq!(admitted.await.unwrap(), "ok");
@@ -457,6 +488,7 @@ async fn an_intent_locks_the_ids_it_claims_and_none_its_scope_holds() {
     .await;
 }
 
+// Eight accounts on two servers claim four of six shared ids forty times: each id goes to one, and none deadlocks.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn many_scopes_claiming_the_same_few_ids_at_once_leave_each_to_one_and_never_deadlock() {
@@ -495,10 +527,11 @@ async fn many_scopes_claiming_the_same_few_ids_at_once_leave_each_to_one_and_nev
                 });
                 let laps: Vec<String> = laps.collect();
                 let intent = format!(r#"{{"scope": "self/probe", "d": [{}]}}"#, laps.join(", "));
-                servers[worker % 2].admits(name, &intent)
+                let server = &servers[worker % 2];
+                async move { server.claims(name, &intent).await }
             });
-            let claims: Vec<JoinHandle<String>> = claims.collect();
-            answers.extend(join_all(claims).await.into_iter().map(Result::unwrap));
+            let claims: Vec<_> = claims.collect();
+            answers.extend(join_all(claims).await);
         }
 
         let expected = ["id-taken", "ok"].map(str::to_string);

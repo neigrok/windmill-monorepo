@@ -124,7 +124,9 @@ mod tests {
         ]
         .map(|(id, ord, label)| {
             let id = StepId::new(id).unwrap();
-            Step::new(id, RecordStamp::Unstamped, FracKey::new(ord)).with_label(label.to_owned())
+            Step::new(id, RecordStamp::Unstamped)
+                .with_ord(FracKey::new(ord))
+                .with_label(label.to_owned())
         });
         let roadmap =
             Roadmap::new(home, None, steps.to_vec(), vec![], vec![], vec![], vec![]).unwrap();

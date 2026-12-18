@@ -167,6 +167,13 @@ impl AccountWrites {
         &self.trees
     }
 
+    // The trees whose records these writes kill.
+    pub fn dying_trees(&self) -> Vec<TreeId> {
+        let dying =
+            self.trees.writes().into_iter().filter(|write| write.life() == Some(WrittenLife::Dead));
+        dying.map(|write| write.record().id()).collect()
+    }
+
     pub fn folders(&self) -> &RecordWrites<Folder> {
         &self.folders
     }
@@ -224,6 +231,13 @@ impl RoadmapWrites {
 
     pub fn steps(&self) -> &RecordWrites<Step> {
         &self.steps
+    }
+
+    // The steps whose lives these writes set, with those the intent restores.
+    pub fn living_steps(&self, restored: &[StepId]) -> Vec<StepId> {
+        let living = self.steps.writes().into_iter().filter(|write| write.life().is_some());
+        let living = living.map(|write| write.record().id().clone());
+        living.chain(restored.iter().cloned()).collect()
     }
 
     pub fn edges(&self) -> &RecordWrites<Edge> {
@@ -337,6 +351,14 @@ impl Writes {
         self.roadmaps.get(&tree)
     }
 
+    pub fn roadmaps(&self) -> &BTreeMap<TreeId, RoadmapWrites> {
+        &self.roadmaps
+    }
+
+    pub fn overlays(&self) -> &BTreeMap<TreeId, OverlayWrites> {
+        &self.overlays
+    }
+
     pub fn overlay(&self, tree: TreeId) -> Option<&OverlayWrites> {
         self.overlays.get(&tree)
     }
@@ -446,7 +468,10 @@ impl Record for Step {
             StepRegister::Label => self.with_label(written.label().to_owned()),
             StepRegister::Icon => self.with_icon(written.icon().to_owned()),
             StepRegister::Color => self.with_color(written.color()),
-            StepRegister::Ord => self.with_ord(written.ord().clone()),
+            StepRegister::Ord => match written.ord() {
+                Some(ord) => self.with_ord(ord.clone()),
+                None => unreachable!("a step's written order register holds a key"),
+            },
             StepRegister::Status => self.with_status(written.status()),
             StepRegister::Description => self.with_description(written.description().to_owned()),
             StepRegister::Links => self.with_links(written.links().to_vec()),
@@ -502,7 +527,10 @@ impl Record for Kind {
             KindRegister::Hue => self.with_hue(written.hue()),
             KindRegister::Label => self.with_label(written.label().to_owned()),
             KindRegister::Description => self.with_description(written.description().to_owned()),
-            KindRegister::Ord => self.with_ord(written.ord().clone()),
+            KindRegister::Ord => match written.ord() {
+                Some(ord) => self.with_ord(ord.clone()),
+                None => unreachable!("a kind's written order register holds a key"),
+            },
         }
     }
 }
@@ -649,7 +677,7 @@ impl MessageRegister {
         ]
     }
 
-    pub fn name(self) -> &'static str {
+    pub fn noun(self) -> &'static str {
         match self {
             MessageRegister::ThreadId => "threadId",
             MessageRegister::Role => "role",
@@ -679,6 +707,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_steps_whose_life_is_written_or_restored_are_living_and_a_relabelled_one_is_not() {
+        let step = |id: &str, present: bool| {
+            Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped).with_present(present)
+        };
+        let mut roadmap = RoadmapWrites::default();
+        roadmap.add_step(Write::new(step("Big task", false), &[StepRegister::Life]));
+        roadmap.add_step(Write::new(
+            step("Small task", true),
+            &[StepRegister::Life, StepRegister::Label],
+        ));
+        roadmap.add_step(Write::new(step("Relabelled", true), &[StepRegister::Label]));
+        let restored = [StepId::new("Restored").unwrap()];
+
+        let living = roadmap.living_steps(&restored);
+
+        let ids: Vec<&str> = living.iter().map(StepId::as_str).collect();
+        assert_eq!(ids, ["Big task", "Small task", "Restored"]);
+    }
+
+    #[test]
     fn merged_writes_land_as_the_writes_one_after_another_and_merge_in_any_grouping() {
         let registers = prop::sample::subsequence(
             vec![
@@ -698,7 +746,8 @@ mod tests {
             |(held, first, second, third)| {
                 let step = |(label, icon, present): (usize, usize, bool)| {
                     let id = StepId::new("Big task").unwrap();
-                    Step::new(id, RecordStamp::Unstamped, FracKey::new("a0"))
+                    Step::new(id, RecordStamp::Unstamped)
+                        .with_ord(FracKey::new("a0"))
                         .with_label(format!("Label {label}"))
                         .with_icon(format!("icon-{icon}"))
                         .with_color(Hue::palette()[label])

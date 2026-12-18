@@ -1,8 +1,10 @@
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::limits::ByteCount;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::tables::ProbeTables;
 use sync_server::actions::pull::PullLimits;
 use sync_server::actions::push::PushLimits;
+use sync_server::admission::bounds::Bounds;
 use sync_server::ports::store::Store;
 
 use crate::differential::server::DifferentialServer;
@@ -20,17 +22,19 @@ use crate::stores::CorpusStore;
 // dump must seed it again as it is.
 pub struct RustServer<'c, C: CorpusStore<MemoryProbeTables>> {
     stores: &'c C,
+    bounds: Bounds,
     server: Option<ProbeServer<'c, C>>,
     published: usize,
 }
 
 impl<'c, C> RustServer<'c, C>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
-    pub fn new(stores: &'c C) -> Self {
+    pub fn new(stores: &'c C, push_response: ByteCount) -> Self {
         Self {
             stores,
+            bounds: Bounds::new().shrink_push_response(push_response),
             server: None,
             published: 0,
         }
@@ -40,7 +44,8 @@ where
     async fn serve(&mut self, step: &Step) -> Result<ObjectBuilder, String> {
         if let Step::Seed { state } = step {
             let started = ProbeServer::new(self.stores, state).await;
-            self.server = Some(started.map_err(|error| error.to_string())?);
+            let started = started.map_err(|error| error.to_string())?;
+            self.server = Some(started.with_bounds(self.bounds));
             self.published = 0;
             return Ok(ObjectBuilder::new().bool("seeded", true));
         }
@@ -90,7 +95,7 @@ where
 
 impl<'c, C> DifferentialServer for RustServer<'c, C>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     async fn answer(&mut self, step: &Step) -> Result<Json, ServerFault> {
         let op = step.op();

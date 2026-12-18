@@ -4,7 +4,7 @@ use crate::changes::{Change, Changes};
 use crate::errors::{Capacity, PlanError, RoadmapError};
 use crate::ids::{FracKey, KindId, StepId, TreeId};
 use crate::intent::{Record, Writes};
-use crate::records::{Edge, Kind, Life, Mark, Meta, Pointer, Step};
+use crate::records::{Branch, Edge, Kind, Life, Mark, Meta, Pointer, Step};
 
 pub struct Roadmap {
     tree: TreeId,
@@ -131,7 +131,13 @@ impl Roadmap {
                 | Change::StepRevived { .. }
                 | Change::StepEnded { .. }
                 | Change::KindRevived { .. }
-                | Change::SubtreeEnded { .. }
+                | Change::RoadmapEnded { .. }
+                | Change::RoadmapPlanted { .. }
+                | Change::MetaPlanted { .. }
+                | Change::KindPlanted { .. }
+                | Change::BranchWritten { .. }
+                | Change::KindRecoloured { .. }
+                | Change::StepRecoloured { .. }
                 | Change::ThreadEnded { .. }
                 | Change::MessageEnded { .. }
                 | Change::ProposalEnded { .. }
@@ -340,11 +346,11 @@ impl Roadmap {
     }
 
     pub fn last_step_ord(&self) -> Option<&FracKey> {
-        self.steps.iter().rev().map(Step::ord).find(|ord| ord.integer().is_some())
+        self.steps.iter().rev().filter_map(Step::ord).find(|ord| ord.integer().is_some())
     }
 
     pub fn last_kind_ord(&self) -> Option<&FracKey> {
-        self.kinds.iter().rev().map(Kind::ord).find(|ord| ord.integer().is_some())
+        self.kinds.iter().rev().filter_map(Kind::ord).find(|ord| ord.integer().is_some())
     }
 
     pub fn mark(&self, step: &StepId) -> Option<&Mark> {
@@ -361,6 +367,21 @@ impl Roadmap {
 
     pub fn pointers(&self) -> Vec<&Pointer> {
         self.pointers.values().collect()
+    }
+
+    // The trees its present steps open, by a branch or a present pointer, whether or not they stand.
+    pub fn opened_trees(&self) -> BTreeSet<TreeId> {
+        let present_steps = self.steps.iter().filter(|step| step.present());
+
+        let mut opened = BTreeSet::new();
+        for step in present_steps {
+            opened.extend(step.branch().map(Branch::tree));
+            opened.extend(
+                self.pointer(step.id()).filter(|pointer| pointer.present()).map(Pointer::opens),
+            );
+        }
+
+        opened
     }
 
     pub fn completed_by_own_marks(&self) -> Vec<&Step> {
@@ -396,16 +417,14 @@ mod tests {
                 .with_guide("Slowly.".to_owned())
                 .with_guide_inherited(true);
             let steps = vec![
-                Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+                Step::new(step("Big task"), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a0"))
                     .with_present(false),
-                Step::new(
-                    step("Small task"),
-                    RecordStamp::Unstamped,
-                    FracKey::new("a1"),
-                ),
+                Step::new(step("Small task"), RecordStamp::Unstamped).with_ord(FracKey::new("a1")),
             ];
             let kinds = vec![
-                Kind::new(build.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+                Kind::new(build.clone(), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a0"))
                     .with_present(false),
             ];
             Roadmap::new(tree, Some(meta), steps, vec![], kinds, vec![], vec![]).unwrap()
@@ -428,7 +447,7 @@ mod tests {
                 tree: home,
                 kind: build.clone(),
             },
-            Change::SubtreeEnded { tree: home },
+            Change::RoadmapEnded { tree: home },
             Change::ThreadEnded {
                 thread: ThreadId::new("about-big-task").unwrap(),
             },
@@ -482,7 +501,9 @@ mod tests {
                 RecordStamp::Minted(Stamp::new(9000, 0, "john")),
             ),
         ]
-        .map(|(id, ord, born)| Step::new(StepId::new(id).unwrap(), born, FracKey::new(ord)));
+        .map(|(id, ord, born)| {
+            Step::new(StepId::new(id).unwrap(), born).with_ord(FracKey::new(ord))
+        });
 
         let roadmap =
             Roadmap::new(home, None, steps.to_vec(), vec![], vec![], vec![], vec![]).unwrap();
@@ -553,7 +574,8 @@ mod tests {
         let batch = (step_writes, edge_writes).prop_map(move |(steps, edges)| {
             let mut roadmap_writes = RoadmapWrites::default();
             for (index, label, present, registers) in steps {
-                let written = Step::new(step(index), RecordStamp::Unstamped, FracKey::new("b0"))
+                let written = Step::new(step(index), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("b0"))
                     .with_label(format!("Label {label}"))
                     .with_present(present);
                 roadmap_writes.add_step(Write::new(written, &registers));
@@ -574,7 +596,9 @@ mod tests {
                     .enumerate()
                     .map(|(index, &present)| {
                         let ord = FracKey::new(&format!("a{index}"));
-                        Step::new(step(index), RecordStamp::Unstamped, ord).with_present(present)
+                        Step::new(step(index), RecordStamp::Unstamped)
+                            .with_ord(ord)
+                            .with_present(present)
                     })
                     .collect();
                 Roadmap::new(tree, None, steps, vec![], vec![], vec![], vec![]).unwrap()
@@ -585,7 +609,7 @@ mod tests {
                     .iter()
                     .map(|step| {
                         let id = step.id().as_str().to_owned();
-                        let ord = step.ord().as_str().to_owned();
+                        let ord = step.ord().unwrap().as_str().to_owned();
                         (id, step.label().to_owned(), step.present(), ord)
                     })
                     .collect();
@@ -617,11 +641,8 @@ mod tests {
             let kinds = (0..count)
                 .map(|index| {
                     let id = KindId::new(&format!("kind-{index}")).unwrap();
-                    Kind::new(
-                        id,
-                        RecordStamp::Unstamped,
-                        FracKey::new(&format!("a{index}")),
-                    )
+                    Kind::new(id, RecordStamp::Unstamped)
+                        .with_ord(FracKey::new(&format!("a{index}")))
                 })
                 .collect();
             Roadmap::new(tree, None, vec![], vec![], kinds, vec![], vec![]).unwrap()
@@ -650,5 +671,38 @@ mod tests {
                 max: 6,
             })
         );
+    }
+
+    #[test]
+    fn a_roadmap_opens_what_its_present_steps_branch_into_or_point_at() {
+        let home = TreeId::new("t_0000000000000001").unwrap();
+        let tree = |n: u64| TreeId::derived(n);
+        let step = |id: &str| StepId::new(id).unwrap();
+        let steps = vec![
+            Step::new(step("Big task"), RecordStamp::Unstamped)
+                .with_branch(Some(Branch::new(tree(2), RecordStamp::Unstamped))),
+            Step::new(step("Small task"), RecordStamp::Unstamped),
+            Step::new(step("Gone task"), RecordStamp::Unstamped)
+                .with_branch(Some(Branch::new(tree(3), RecordStamp::Unstamped)))
+                .with_present(false),
+            Step::new(step("Last task"), RecordStamp::Unstamped),
+        ];
+        let pointers = vec![
+            Pointer::new(step("Small task"), tree(4), RecordStamp::Unstamped),
+            Pointer::new(step("Last task"), tree(5), RecordStamp::Unstamped).with_present(false),
+        ];
+
+        let roadmap = Roadmap::new(
+            home,
+            None,
+            steps,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            pointers,
+        )
+        .unwrap();
+
+        assert_eq!(roadmap.opened_trees(), BTreeSet::from([tree(2), tree(4)]));
     }
 }

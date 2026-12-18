@@ -1,6 +1,7 @@
 // §9 encodings both roles compute: the §6.2 intent digest, a request body's size (§9.1), a body as the server
-// parses it, the account id form (§9.1), the widest body of an intent pushed alone (§7.1 step 8), the §9.4 cursor as
-// unpadded base64url of jcs({e, m, s, k?, a?}), and the string rule both check an intent by (§6.1 step 2, §7.1 step 7).
+// parses it, the account id form (§9.1), the widest body of an intent pushed alone (§7.1 step 8), a push response's
+// size as §9.3 bounds it, the §9.4 cursor as unpadded base64url of jcs({e, m, s, k?, a?}), and the string rule both
+// check an intent by (§6.1 step 2, §7.1 step 7).
 
 import { utf8, hashText, encode64, decode64 } from './encoding.js';
 import { CONSTANTS } from './constants.js';
@@ -78,6 +79,18 @@ export function isAccountId(id) {
 export function widestAloneBytes({ replica, account }, intent) {
   const widest = Number.MAX_SAFE_INTEGER;
   return bodyBytes({ replica, account: account ?? 'a'.repeat(CONSTANTS.ACCOUNT_ID_BYTES), ackThrough: widest, intents: [{ ...intent, n: widest }] });
+}
+
+// §9.3: the bytes of a push's 200 carrying `results`, each under its `n`, with serverTime, lastN and retry at
+// 2^53 − 1, as the account it is served as in the epoch it answers from.
+export function pushResponseBytes(results, epoch, account) {
+  const widest = Number.MAX_SAFE_INTEGER;
+  return utf8(jcs({ serverTime: widest, epoch, as: account, lastN: widest, results, retry: { n: widest, retryAfterMs: widest } })).length;
+}
+
+// §6.1 step 16: the bytes of that response carrying one result alone, under the widest `n`.
+export function aloneResponseBytes(result, epoch, account) {
+  return pushResponseBytes([{ n: Number.MAX_SAFE_INTEGER, ...result }], epoch, account);
 }
 
 // Any string of the value, a key or a value at any depth, holding U+0000.

@@ -155,6 +155,7 @@ impl<'a> GraphFaults<'a> {
     }
 }
 
+// The smells come in the order they are answered: each hue no kind claims, then each flag a step can raise.
 pub struct Diagnostics<'a> {
     faults: GraphFaults<'a>,
     smells: Vec<Smell<'a>>,
@@ -193,18 +194,19 @@ impl<'a> Diagnostics<'a> {
             }
         }
 
-        let flagged = [
-            (SmellKind::LabelTooLong, long_labels),
-            (SmellKind::EmptyIcon, empty_icons),
-            (SmellKind::HighInDegree, high_in_degrees),
-        ];
-        let unclaimed_hues =
-            unclaimed.into_iter().map(|(hue, steps)| (SmellKind::UnclaimedHue(hue), steps));
-        let smells: Vec<Smell<'a>> = flagged
+        let unclaimed_hues: Vec<Smell<'a>> = unclaimed
             .into_iter()
-            .chain(unclaimed_hues)
-            .filter(|(_, steps)| !steps.is_empty())
-            .map(|(kind, steps)| Smell::new(kind, steps))
+            .map(|(hue, steps)| Smell::new(SmellKind::UnclaimedHue(hue), steps))
+            .collect();
+        let flagged = [
+            Smell::new(SmellKind::LabelTooLong, long_labels),
+            Smell::new(SmellKind::EmptyIcon, empty_icons),
+            Smell::new(SmellKind::HighInDegree, high_in_degrees),
+        ];
+        let smells: Vec<Smell<'a>> = unclaimed_hues
+            .into_iter()
+            .chain(flagged)
+            .filter(|smell| smell.steps().count() > 0)
             .collect();
 
         Diagnostics {
@@ -330,11 +332,8 @@ mod tests {
         let steps = opens
             .iter()
             .map(|&(step, _)| {
-                Step::new(
-                    StepId::new(step).unwrap(),
-                    RecordStamp::Unstamped,
-                    FracKey::new(step),
-                )
+                Step::new(StepId::new(step).unwrap(), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new(step))
             })
             .collect();
         let pointers = opens

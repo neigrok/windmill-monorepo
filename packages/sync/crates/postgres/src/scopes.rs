@@ -29,11 +29,20 @@ pub struct PgScopes<'t> {
 }
 
 impl<'t> PgScopes<'t> {
-    pub fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
+    pub(crate) fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
         Self {
             connection,
             registry,
         }
+    }
+
+    // Whether the account owns a scope, alive or dead: one `exists` on `scopes_owned`.
+    pub async fn holds_owned(&mut self, owner: &AccountId) -> Result<bool, StoreFault> {
+        sqlx::query_scalar("select exists (select from sync.scopes where owner = $1)")
+            .bind(owner.as_str())
+            .fetch_one(&mut *self.connection)
+            .await
+            .map_err(store_fault)
     }
 
     pub async fn find_clock_floor(&mut self) -> Result<ClockFloor, StoreFault> {
@@ -151,6 +160,38 @@ impl<'t> PgScopes<'t> {
             .fetch_all(&mut *self.connection)
             .await
             .map_err(store_fault)
+    }
+
+    // The interned ids of these keys' alive scopes in key order, each key probed alone so no plan walks the table.
+    pub async fn find_alive_ids(&mut self, keys: &[ScopeKey]) -> Result<Vec<i64>, StoreFault> {
+        let asked: BTreeSet<&str> = keys.iter().map(ScopeKey::as_str).collect();
+        let keys: Vec<&str> = asked.into_iter().collect();
+
+        sqlx::query_scalar(
+            "select s.id from unnest($1::text[]) as k(key)
+             cross join lateral (
+               select s.id, s.key from sync.scopes s where s.key = k.key and s.state = 'alive' offset 0
+             ) as s
+             order by s.key",
+        )
+        .bind(keys)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)
+    }
+
+    // The interned ids of the owner's alive scopes, in key order: one range of `scopes_owned`.
+    pub async fn find_alive_owned_ids(
+        &mut self,
+        owner: &AccountId,
+    ) -> Result<Vec<i64>, StoreFault> {
+        sqlx::query_scalar(
+            "select id from sync.scopes where owner = $1 and state = 'alive' order by key",
+        )
+        .bind(owner.as_str())
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)
     }
 }
 

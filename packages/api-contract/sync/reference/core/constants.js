@@ -32,6 +32,10 @@ export const CONSTANTS = Object.freeze({
   // Canonical receipt metadata bytes; scoped push responses reserve another 4 MiB for the envelope.
   RECEIPT_MAX_BYTES: 67_108_864,
   SCOPED_RESPONSE_MAX_BYTES: 71_303_168,
+  // A push response of ordinary results with its envelope.
+  PUSH_RESPONSE_MAX_BYTES: 4_194_304,
+  // A hello response; a registry's widest is a few hundred bytes.
+  HELLO_RESPONSE_MAX_BYTES: 65_536,
   PUSH_WORK_MS: 50,
   WRITER_SLICE_MS: 25,
   PULL_PAGE_BYTES: 1_048_576,
@@ -45,5 +49,7 @@ export const CONSTANTS = Object.freeze({
   REQUEST_ID_MAX_BYTES: 1024,
 });
 
+// D-18: the longest epoch a server mints, in bytes `jcs` prints unescaped.
+export const EPOCH_MAX_BYTES = 64;
 export const COUNTER_LIMIT = 2 ** 32;
 export const MS_LIMIT = 2 ** 53;

@@ -75,7 +75,7 @@ pub struct Sweep<'a, E, P> {
 impl<'a, S, R, C, I, E, P, Rt> Sweep<'a, Engine<S, R, C, I, E, P, Rt>, P>
 where
     S: Store,
-    P: Projection<S::Write>,
+    P: Projection<S::ProductStorage>,
 {
     pub fn new(engine: &'a Engine<S, R, C, I, E, P, Rt>) -> Self {
         Self {

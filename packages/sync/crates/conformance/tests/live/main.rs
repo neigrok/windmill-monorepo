@@ -39,7 +39,7 @@ use sync_server::actions::open_live::{OpenLive, Upgrade};
 use sync_server::admission::gates::Gates;
 use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::client::ClientAddress;
-use sync_server::engine::{Engine, EngineClock};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::envelope::Received;
 use sync_server::live::hub::{LiveHub, LiveLimits};
 use sync_server::live::inbox::Inbox;
@@ -49,7 +49,7 @@ use sync_server::ports::clock::Clock;
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::Origin;
 use sync_server::ports::publisher::Publisher;
-use sync_server::ports::store::Store;
+use sync_server::ports::store::{Epoch, Store};
 use sync_server::runtimes::TokioRuntime;
 
 type Served<S> = Engine<
@@ -99,7 +99,7 @@ impl LiveServer<PgStore> {
     }
 }
 
-impl<S: Store<Write: ProbeTables> + 'static> LiveServer<S> {
+impl<S: Store<ProductStorage: ProbeTables> + 'static> LiveServer<S> {
     fn accounts(binding: &ProbeBinding) -> ServerState<MemoryProbeTables> {
         let state = br#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0},
             "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}}}"#;
@@ -123,7 +123,7 @@ impl<S: Store<Write: ProbeTables> + 'static> LiveServer<S> {
         }
 
         let engine = Engine::new(
-            store,
+            ServedStore::new(store, Epoch::new("Epoch one").unwrap()),
             binding.into_binding(),
             EngineClock::new(clock, wall),
             Gates::new(Arc::new(MemoryKeyHash::new())),

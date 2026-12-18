@@ -12,6 +12,7 @@ use sync_conformance::probe::load_probe_registry;
 use sync_conformance::stores::{CorpusStore, InMemory};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::limits::{ByteCount, PUSH_RESPONSE_MAX_BYTES};
 use sync_core::number::Number;
 use sync_memory::store::finished;
 use sync_probe::memory::MemoryProbeTables;
@@ -70,15 +71,16 @@ impl DifferentialServer for Planted {
 }
 
 // Each seed's steps over a store of its own, timed; a disagreement fails the test with all it holds.
-async fn run_seeds<C>(stores: &C, seeds: &[u64], steps: usize) -> Ran
+async fn run_seeds<C>(stores: &C, seeds: &[u64], steps: usize, push_response: ByteCount) -> Ran
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     let started = Instant::now();
     let mut ran = Ran::default();
     for seed in seeds {
-        let reference = ReferenceServer::start().unwrap();
-        let mut differential = Differential::new(reference, RustServer::new(stores));
+        let reference = ReferenceServer::start(push_response).unwrap();
+        let rust = RustServer::new(stores, push_response);
+        let mut differential = Differential::new(reference, rust);
 
         let answered = differential.run(*seed, steps).await;
 
@@ -86,19 +88,22 @@ where
     }
 
     println!(
-        "{} seeds of {steps} steps in {:?}",
+        "{} seeds of {steps} steps within {} bytes of push response in {:?}",
         seeds.len(),
+        push_response.get(),
         started.elapsed()
     );
     ran
 }
 
+// Seed 60 is the first of the memory store's to end a run that a restore left with no start.
 #[test]
 fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
     let ran = finished(run_seeds(
         &InMemory,
-        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 60],
         400,
+        PUSH_RESPONSE_MAX_BYTES,
     ));
 
     let outcomes: Vec<&str> = ran.outcomes().keys().map(String::as_str).collect();
@@ -120,6 +125,167 @@ fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
             "call refused request-conflict",
             "call refused scope-dead",
             "call refused stale",
+            "call refused unknown-record",
+            "hello 200",
+            "hello 401",
+            "hello unauthenticated",
+            "live change",
+            "live death",
+            "live run ended with no start",
+            "pull 200",
+            "pull 401",
+            "pull page gone",
+            "pull page not-found",
+            "pull page reset",
+            "pull page rows",
+            "pull unauthenticated",
+            "push 200",
+            "push 400",
+            "push 401",
+            "push 409",
+            "push 413",
+            "push 426",
+            "push account-mismatch",
+            "push gap",
+            "push malformed",
+            "push ok",
+            "push ok with a scoped receipt",
+            "push ok with a write map",
+            "push refused base-unknown",
+            "push refused cap",
+            "push refused clock-skew",
+            "push refused forbidden",
+            "push refused id-spent",
+            "push refused id-taken",
+            "push refused invalid",
+            "push refused not-found",
+            "push refused parent-dead",
+            "push refused record-dead",
+            "push refused scope-dead",
+            "push refused stale",
+            "push refused too-large",
+            "push refused unknown-record",
+            "push replica-foreign",
+            "push replica-forked",
+            "push request-too-large",
+            "push retry",
+            "push unauthenticated",
+            "push upgrade-required",
+            "text merged"
+        ]
+    );
+}
+
+// Seed 65 is the first of PostgreSQL's to end a run that a restore left with no start.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
+    with_database("differential", async |options, _| {
+        let registry = Arc::new(load_probe_registry().unwrap());
+        let stores = InPostgres::new(&options, registry).await.unwrap();
+
+        let ran = run_seeds(&stores, &[4, 12, 30, 65], 400, PUSH_RESPONSE_MAX_BYTES).await;
+
+        let outcomes: Vec<&str> = ran.outcomes().keys().map(String::as_str).collect();
+        assert_eq!(
+            outcomes,
+            [
+                "call ok",
+                "call ok with a scoped receipt",
+                "call ok with a write map",
+                "call refused cap",
+                "call refused forbidden",
+                "call refused id-spent",
+                "call refused id-taken",
+                "call refused invalid",
+                "call refused not-found",
+                "call refused parent-dead",
+                "call refused record-dead",
+                "call refused request-conflict",
+                "call refused scope-dead",
+                "call refused stale",
+                "call refused unknown-record",
+                "hello 200",
+                "hello 401",
+                "hello unauthenticated",
+                "live change",
+                "live death",
+                "live run ended with no start",
+                "pull 200",
+                "pull 401",
+                "pull page gone",
+                "pull page not-found",
+                "pull page reset",
+                "pull page rows",
+                "pull unauthenticated",
+                "push 200",
+                "push 400",
+                "push 401",
+                "push 409",
+                "push 413",
+                "push 426",
+                "push account-mismatch",
+                "push gap",
+                "push malformed",
+                "push ok",
+                "push ok with a scoped receipt",
+                "push ok with a write map",
+                "push refused base-unknown",
+                "push refused cap",
+                "push refused clock-skew",
+                "push refused forbidden",
+                "push refused id-spent",
+                "push refused id-taken",
+                "push refused invalid",
+                "push refused not-found",
+                "push refused parent-dead",
+                "push refused record-dead",
+                "push refused scope-dead",
+                "push refused stale",
+                "push refused too-large",
+                "push refused unknown-record",
+                "push replica-foreign",
+                "push replica-forked",
+                "push request-too-large",
+                "push retry",
+                "push unauthenticated",
+                "push upgrade-required",
+                "text merged"
+            ]
+        );
+
+        stores.close().await;
+    })
+    .await;
+}
+
+// At 260 bytes a batch stops after a result or two, resends replay to the stop, and a wide `ok` is refused alone.
+#[test]
+fn the_rust_server_stops_and_refuses_as_the_reference_under_a_shrunk_push_response_over_the_memory_store()
+ {
+    let ran = finished(run_seeds(
+        &InMemory,
+        &[13, 14, 15],
+        200,
+        ByteCount::new(260),
+    ));
+
+    let outcomes: Vec<&str> = ran.outcomes().keys().map(String::as_str).collect();
+    assert_eq!(
+        outcomes,
+        [
+            "call ok",
+            "call ok with a write map",
+            "call refused cap",
+            "call refused clock-skew",
+            "call refused forbidden",
+            "call refused id-taken",
+            "call refused invalid",
+            "call refused not-found",
+            "call refused parent-dead",
+            "call refused request-conflict",
+            "call refused scope-dead",
+            "call refused too-large",
             "call refused unknown-record",
             "hello 200",
             "hello 401",
@@ -162,29 +328,29 @@ fn the_rust_server_answers_every_step_as_the_reference_over_the_memory_store() {
             "push replica-foreign",
             "push replica-forked",
             "push request-too-large",
+            "push retry",
+            "push retry of a stored n",
             "push unauthenticated",
             "push upgrade-required",
-            "text merged"
         ]
     );
 }
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
-    with_database("differential", async |options, _| {
+async fn the_rust_server_stops_and_refuses_as_the_reference_under_a_shrunk_push_response_over_postgres()
+ {
+    with_database("differential_bound", async |options, _| {
         let registry = Arc::new(load_probe_registry().unwrap());
         let stores = InPostgres::new(&options, registry).await.unwrap();
 
-        let ran = run_seeds(&stores, &[4, 12, 30], 400).await;
+        let ran = run_seeds(&stores, &[31, 32], 200, ByteCount::new(260)).await;
 
         let outcomes: Vec<&str> = ran.outcomes().keys().map(String::as_str).collect();
         assert_eq!(
             outcomes,
             [
                 "call ok",
-                "call ok with a scoped receipt",
-                "call ok with a write map",
                 "call refused cap",
                 "call refused forbidden",
                 "call refused id-spent",
@@ -192,10 +358,9 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
                 "call refused invalid",
                 "call refused not-found",
                 "call refused parent-dead",
-                "call refused record-dead",
                 "call refused request-conflict",
                 "call refused scope-dead",
-                "call refused stale",
+                "call refused too-large",
                 "call refused unknown-record",
                 "hello 200",
                 "hello 401",
@@ -238,9 +403,11 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
                 "push replica-foreign",
                 "push replica-forked",
                 "push request-too-large",
+                "push retry",
+                "push retry of a stored n",
                 "push unauthenticated",
                 "push upgrade-required",
-                "text merged"
+                "text merged",
             ]
         );
 
@@ -252,8 +419,9 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
 #[test]
 fn a_reference_clock_one_tick_on_after_one_step_fails_the_run_at_that_step_with_its_shortest_prefix()
  {
-    let planted = Planted::new(ReferenceServer::start().unwrap(), 3);
-    let mut differential = Differential::new(planted, RustServer::new(&InMemory));
+    let planted = Planted::new(ReferenceServer::start(PUSH_RESPONSE_MAX_BYTES).unwrap(), 3);
+    let rust = RustServer::new(&InMemory, PUSH_RESPONSE_MAX_BYTES);
+    let mut differential = Differential::new(planted, rust);
 
     let stopped = finished(differential.run(7, 100)).unwrap_err();
 

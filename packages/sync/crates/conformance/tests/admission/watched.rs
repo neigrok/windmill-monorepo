@@ -4,23 +4,23 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TypeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TreeId, TypeId};
 use sync_core::jcs::Canonical;
 use sync_core::seq::Serial;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::access::Writable;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    AccountRepository, Batch, Bound, Dated, Epoch, FoundRows, HeldScope, MetaRepository, Removals,
-    Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
-    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
-    ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredResult, StoredRow,
-    WriteTransaction,
+    AccountRepository, Batch, Bound, Dated, Epoch, FoundRows, HeldScope, Removals, Replica,
+    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
+    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks,
+    ScopeRepository, SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
 };
 use tokio::sync::Notify;
 
-// What a test watches in the store: each call by name, an injected fault, one held call and one cut.
+// What a test watches in the store: each call by name, an injected fault, one held call, one cut and one lie.
 #[derive(Default)]
 pub struct Watch {
     calls: Mutex<Vec<&'static str>>,
@@ -28,6 +28,7 @@ pub struct Watch {
     pause: Mutex<Option<Pause>>,
     cut: Mutex<Option<Cut>>,
     at_the_cut: Notify,
+    answered_as: Mutex<Option<AccountId>>,
 }
 
 // A failure at every call by a name, at the next one by it, or at the k-th call of all since cleared. A
@@ -68,6 +69,11 @@ impl Watch {
 
     pub fn inject(&self, injected: Option<Injected>) {
         *self.fault.lock().unwrap_or_else(PoisonError::into_inner) = injected;
+    }
+
+    // A read of an owner's overlays by ref answers this account's instead, as a store that mixed up owners would.
+    pub fn answer_as(&self, account: AccountId) {
+        *self.answered_as.lock().unwrap_or_else(PoisonError::into_inner) = Some(account);
     }
 
     // The next call by this name waits on the valve, which the test holds until it lets it go.
@@ -203,6 +209,7 @@ impl<S> WatchedStore<S> {
 }
 
 impl<S: Store> Store for WatchedStore<S> {
+    type ProductStorage = WatchedProductStorage<S::Write>;
     type Write = WatchedWrite<S::Write>;
     type Read = S::Read;
 
@@ -210,22 +217,16 @@ impl<S: Store> Store for WatchedStore<S> {
         self.store.registry()
     }
 
-    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
+    async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<Self::Write, OpenError> {
         self.watch.enter("write").await?;
-        let transaction = self.watch.leave(self.store.write(account).await).await?;
-        Ok(WatchedWrite {
-            transaction,
-            watch: Arc::clone(&self.watch),
-        })
+        let transaction = self.watch.leave(self.store.write(account, epoch).await).await?;
+        Ok(WatchedWrite::new(transaction, Arc::clone(&self.watch)))
     }
 
     async fn maintain(&self) -> Result<Self::Write, StoreFault> {
         self.watch.enter("maintain").await?;
         let transaction = self.watch.leave(self.store.maintain().await).await?;
-        Ok(WatchedWrite {
-            transaction,
-            watch: Arc::clone(&self.watch),
-        })
+        Ok(WatchedWrite::new(transaction, Arc::clone(&self.watch)))
     }
 
     async fn read(&self) -> Result<Self::Read, StoreFault> {
@@ -233,9 +234,31 @@ impl<S: Store> Store for WatchedStore<S> {
     }
 }
 
+// A write whose every call the watch sees first. Its product storage holds the write it watches, as a PostgreSQL
+// write's holds the transaction, so the product is lent that storage alone.
 pub struct WatchedWrite<W> {
+    storage: WatchedProductStorage<W>,
+}
+
+impl<W> WatchedWrite<W> {
+    pub fn new(transaction: W, watch: Arc<Watch>) -> Self {
+        Self {
+            storage: WatchedProductStorage::new(transaction, watch),
+        }
+    }
+}
+
+// A watched write's product storage: the watch sees each of the product's calls, then the write's own storage answers.
+// `WatchedWrite` reads its fields: a method lending the write would put engine repositories on a product storage.
+pub struct WatchedProductStorage<W> {
     transaction: W,
     watch: Arc<Watch>,
+}
+
+impl<W> WatchedProductStorage<W> {
+    pub fn new(transaction: W, watch: Arc<Watch>) -> Self {
+        Self { transaction, watch }
+    }
 }
 
 // One of a transaction's repositories, seen through the watch.
@@ -245,10 +268,7 @@ pub struct Watched<'t, R> {
 }
 
 impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
-    type Meta<'t>
-        = Watched<'t, W::Meta<'t>>
-    where
-        Self: 't;
+    type ProductStorage = WatchedProductStorage<W>;
     type Accounts<'t>
         = Watched<'t, W::Accounts<'t>>
     where
@@ -278,96 +298,91 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
     where
         Self: 't;
 
-    fn meta(&mut self) -> Self::Meta<'_> {
-        Watched {
-            repository: self.transaction.meta(),
-            watch: &self.watch,
-        }
-    }
-
     fn scopes(&mut self) -> Self::Scopes<'_> {
         Watched {
-            repository: self.transaction.scopes(),
-            watch: &self.watch,
+            repository: self.storage.transaction.scopes(),
+            watch: &self.storage.watch,
         }
     }
 
     fn rows(&mut self) -> Self::Rows<'_> {
         Watched {
-            repository: self.transaction.rows(),
-            watch: &self.watch,
+            repository: self.storage.transaction.rows(),
+            watch: &self.storage.watch,
         }
     }
 
     fn revisions(&mut self) -> Self::Revisions<'_> {
         Watched {
-            repository: self.transaction.revisions(),
-            watch: &self.watch,
+            repository: self.storage.transaction.revisions(),
+            watch: &self.storage.watch,
         }
     }
 
     fn replicas(&mut self) -> Self::Replicas<'_> {
         Watched {
-            repository: self.transaction.replicas(),
-            watch: &self.watch,
+            repository: self.storage.transaction.replicas(),
+            watch: &self.storage.watch,
         }
     }
 
     fn results(&mut self) -> Self::Results<'_> {
         Watched {
-            repository: self.transaction.results(),
-            watch: &self.watch,
+            repository: self.storage.transaction.results(),
+            watch: &self.storage.watch,
         }
     }
 
     fn requests(&mut self) -> Self::Requests<'_> {
         Watched {
-            repository: self.transaction.requests(),
-            watch: &self.watch,
+            repository: self.storage.transaction.requests(),
+            watch: &self.storage.watch,
         }
     }
 
     fn accounts(&mut self) -> Self::Accounts<'_> {
         Watched {
-            repository: self.transaction.accounts(),
-            watch: &self.watch,
+            repository: self.storage.transaction.accounts(),
+            watch: &self.storage.watch,
         }
     }
 
+    fn product_storage(&mut self) -> &mut WatchedProductStorage<W> {
+        &mut self.storage
+    }
+
     async fn claim_sweep(&mut self) -> Result<bool, StoreFault> {
-        self.watch.enter("claim_sweep").await?;
-        self.watch.leave(self.transaction.claim_sweep().await).await
+        let WatchedProductStorage { transaction, watch } = &mut self.storage;
+        watch.enter("claim_sweep").await?;
+        watch.leave(transaction.claim_sweep().await).await
     }
 
     async fn count_removals(&mut self, batch: &Batch) -> Result<Removals, StoreFault> {
-        self.watch.enter("count_removals").await?;
-        self.watch.leave(self.transaction.count_removals(batch).await).await
+        let WatchedProductStorage { transaction, watch } = &mut self.storage;
+        watch.enter("count_removals").await?;
+        watch.leave(transaction.count_removals(batch).await).await
     }
 
     async fn apply(&mut self, batch: Batch) -> Result<(), StoreFault> {
-        self.watch.enter("apply").await?;
-        self.watch.leave(self.transaction.apply(batch).await).await
+        let WatchedProductStorage { transaction, watch } = &mut self.storage;
+        watch.enter("apply").await?;
+        watch.leave(transaction.apply(batch).await).await
     }
 
     async fn commit(self, batch: Batch) -> Result<(), StoreFault> {
-        self.watch.enter("commit").await?;
-        self.watch.leave(self.transaction.commit(batch).await).await?;
-        self.watch.pass("committed").await;
+        let WatchedProductStorage { transaction, watch } = self.storage;
+        watch.enter("commit").await?;
+        watch.leave(transaction.commit(batch).await).await?;
+        watch.pass("committed").await;
         Ok(())
     }
 
     async fn rollback(self) -> Result<(), StoreFault> {
-        self.watch.enter("rollback").await?;
-        self.watch.leave(self.transaction.rollback().await).await?;
-        self.watch.pass("rolled back").await;
+        let WatchedProductStorage { transaction, watch } = self.storage;
+        watch.enter("rollback").await?;
+        watch.leave(transaction.rollback().await).await?;
+        watch.pass("rolled back").await;
         Ok(())
-    }
-}
-
-impl<R: MetaRepository> MetaRepository for Watched<'_, R> {
-    async fn find_epoch(&mut self) -> Result<Epoch, StoreFault> {
-        self.watch.enter("meta.find_epoch").await?;
-        self.watch.leave(self.repository.find_epoch().await).await
     }
 }
 
@@ -449,6 +464,49 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
     async fn find_alive(&mut self, scope: &ScopeKey) -> Result<FoundRows, StoreFault> {
         self.watch.enter("rows.find_alive").await?;
         self.watch.leave(self.repository.find_alive(scope).await).await
+    }
+
+    async fn find_by_ref(
+        &mut self,
+        scope: &ScopeKey,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<FoundRows, StoreFault> {
+        self.watch.enter("rows.find_by_ref").await?;
+        self.watch.leave(self.repository.find_by_ref(scope, field, ids).await).await
+    }
+
+    async fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        self.watch.enter("rows.find_by_type").await?;
+        self.watch.leave(self.repository.find_by_type(scope, type_id).await).await
+    }
+
+    async fn find_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        self.watch.enter("rows.find_in_overlays").await?;
+        self.watch.leave(self.repository.find_in_overlays(owner, type_id).await).await
+    }
+
+    async fn find_by_ref_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<FoundRows, StoreFault> {
+        self.watch.enter("rows.find_by_ref_in_overlays").await?;
+        let answered_as =
+            self.watch.answered_as.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let owner = answered_as.unwrap_or_else(|| owner.clone());
+        let found = self.repository.find_by_ref_in_overlays(&owner, trees, field, ids).await;
+        self.watch.leave(found).await
     }
 }
 
@@ -533,14 +591,14 @@ impl<R: RequestRepository> RequestRepository for Watched<'_, R> {
     }
 }
 
-impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
+impl<W: WriteTransaction<ProductStorage: ProbeTables>> ProbeTables for WatchedProductStorage<W> {
     async fn find_receipt(
         &mut self,
         scope: &ScopeKey,
         called: &str,
     ) -> Result<Option<Box<str>>, StoreFault> {
         self.watch.enter("product.find_receipt").await?;
-        self.watch.leave(self.transaction.find_receipt(scope, called).await).await
+        self.watch.leave(self.transaction.product_storage().find_receipt(scope, called).await).await
     }
 
     async fn find_copy(
@@ -549,7 +607,7 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
         dst: &str,
     ) -> Result<Option<Box<str>>, StoreFault> {
         self.watch.enter("product.find_copy").await?;
-        self.watch.leave(self.transaction.find_copy(scope, dst).await).await
+        self.watch.leave(self.transaction.product_storage().find_copy(scope, dst).await).await
     }
 
     async fn find_branch(
@@ -558,12 +616,12 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
         child: &str,
     ) -> Result<Option<Branch>, StoreFault> {
         self.watch.enter("product.find_branch").await?;
-        self.watch.leave(self.transaction.find_branch(scope, child).await).await
+        self.watch.leave(self.transaction.product_storage().find_branch(scope, child).await).await
     }
 
     async fn find_open_run(&mut self, scope: &ScopeKey) -> Result<Option<RecordId>, StoreFault> {
         self.watch.enter("product.find_open_run").await?;
-        self.watch.leave(self.transaction.find_open_run(scope).await).await
+        self.watch.leave(self.transaction.product_storage().find_open_run(scope).await).await
     }
 
     async fn find_runs_started_by(
@@ -572,7 +630,9 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
         at: EpochMs,
     ) -> Result<Vec<RecordId>, StoreFault> {
         self.watch.enter("product.find_runs_started_by").await?;
-        self.watch.leave(self.transaction.find_runs_started_by(scope, at).await).await
+        self.watch
+            .leave(self.transaction.product_storage().find_runs_started_by(scope, at).await)
+            .await
     }
 
     async fn find_by_value(
@@ -582,22 +642,24 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
         value: &Canonical,
     ) -> Result<Option<RecordId>, StoreFault> {
         self.watch.enter("product.find_by_value").await?;
-        self.watch.leave(self.transaction.find_by_value(scope, type_name, value).await).await
+        self.watch
+            .leave(self.transaction.product_storage().find_by_value(scope, type_name, value).await)
+            .await
     }
 
     async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {
         self.watch.enter("product.write").await?;
-        self.watch.leave(self.transaction.write(writes).await).await
+        self.watch.leave(self.transaction.product_storage().write(writes).await).await
     }
 
     async fn purge(&mut self, scopes: &[ScopeKey]) -> Result<(), StoreFault> {
         self.watch.enter("product.purge").await?;
-        self.watch.leave(self.transaction.purge(scopes).await).await
+        self.watch.leave(self.transaction.product_storage().purge(scopes).await).await
     }
 
     async fn forget(&mut self, account: &AccountId) -> Result<(), StoreFault> {
         self.watch.enter("product.forget").await?;
-        self.watch.leave(self.transaction.forget(account).await).await
+        self.watch.leave(self.transaction.product_storage().forget(account).await).await
     }
 }
 

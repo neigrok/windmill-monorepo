@@ -53,6 +53,7 @@ enum ServerHandlers {
     "gym/admit.json": { try admit($0, registry: gym, rules: GymServerRules()) },
     "roadmap/admit.json": { try admit($0, registry: roadmap, rules: RoadmapServerRules()) },
     "push/serve.json": { try push($0) },
+    "push/response-bound.json": { try push($0) },
     "pull/serve.json": { try pull($0) },
     "live/death.json": { input in
       let server = try makeServer(input)
@@ -64,9 +65,15 @@ enum ServerHandlers {
     },
   ]
 
-  // Every admit/*.json but requests.json is one intent through §6.1.
+  // Server-internal admission rules added after 2026-12-17 (corpus/README.md), which the Rust library and the JS reference
+  // claim: each file claimed with the reason it is not run.
+  static let pending: [String: String] = [
+    "admit/replays.json": "§6.1 steps 7 and 8's replay answered under its call's locks, and probe.sprout reviving its step: the model server is a test double for client tests, and no client depends on this rule",
+  ]
+
+  // Every admit/*.json but requests.json and the pending files is one intent through §6.1.
   static let admitFiles: [String: @Sendable (JSON) throws -> JSON] = Dictionary(uniqueKeysWithValues: try! Corpus.paths()
-    .filter { $0.hasPrefix("admit/") && $0 != "admit/requests.json" }.map { file in
+    .filter { $0.hasPrefix("admit/") && $0 != "admit/requests.json" && pending[$0] == nil }.map { file in
       let run: @Sendable (JSON) throws -> JSON = { try admit($0) }
       return (file, run)
     })

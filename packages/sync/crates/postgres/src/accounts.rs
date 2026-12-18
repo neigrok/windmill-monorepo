@@ -15,7 +15,7 @@ pub struct PgAccounts<'t> {
 }
 
 impl<'t> PgAccounts<'t> {
-    pub fn new(connection: &'t mut PgConnection) -> Self {
+    pub(crate) fn new(connection: &'t mut PgConnection) -> Self {
         Self { connection }
     }
 
@@ -90,8 +90,8 @@ impl<'t> PgAccounts<'t> {
 }
 
 impl AccountRepository for PgAccounts<'_> {
-    // The key every write of the account shares in its BEGIN, taken whole: a transaction's, so it ends with
-    // the erasure it guards, however that comes.
+    // The key every write of the account holds whole from its BEGIN, taken the same way: a transaction's, so it
+    // ends with the erasure it guards, however that comes.
     async fn lock(&mut self, account: &AccountId) -> Result<(), StoreFault> {
         let mark = AccountMark::new(account);
 

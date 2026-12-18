@@ -1,0 +1,174 @@
+use std::collections::BTreeSet;
+
+use domain::ids::TreeId;
+use domain::reads::guides::GuideSource;
+use domain::reads::head::Around;
+use domain::reads::reading::TreeRead;
+use domain::records::Step;
+use serde_json::{Map, Value, json};
+
+use crate::arguments::{Arguments, Refusal};
+use crate::shapes::{AppOrigin, KindField, NodeField, NodePage, NodeView};
+
+// `get_tree`: a roadmap's title, place, guides and legend, with one page of its steps.
+pub struct GetTree {
+    tree: TreeId,
+    fields: BTreeSet<NodeField>,
+    kind_fields: BTreeSet<KindField>,
+    include_edges: bool,
+    include_guides: bool,
+    limit: usize,
+    cursor: Option<String>,
+}
+
+impl GetTree {
+    // The most live edges one answer lists whole; past it the answer says how many instead.
+    pub const MAX_LISTED_EDGES: usize = 6000;
+
+    pub fn new(arguments: &Arguments<'_>) -> Result<GetTree, Refusal> {
+        let tree = arguments.tree_id()?;
+        let fields = arguments.fields("fields", &NodeField::vocabulary())?;
+        let kind_fields = arguments.fields("kindFields", &KindField::vocabulary())?;
+        let include_edges = arguments.optional_bool("includeEdges")?;
+        let include_guides = arguments.optional_bool("includeGuides")?;
+        let limit = arguments.limit(NodePage::DEFAULT_LIMIT, NodePage::MAX_LIMIT)?;
+
+        Ok(GetTree {
+            tree,
+            fields: fields.unwrap_or_else(NodeField::read_by_default),
+            kind_fields: kind_fields.unwrap_or_else(KindField::by_default),
+            include_edges: include_edges.unwrap_or(false),
+            include_guides: include_guides.unwrap_or(true),
+            limit,
+            cursor: arguments.cursor().map(str::to_owned),
+        })
+    }
+
+    pub fn tree(&self) -> TreeId {
+        self.tree
+    }
+
+    // The guides show on the first page, where they are asked for.
+    pub fn shows_guides(&self) -> bool {
+        self.include_guides && self.cursor.is_none()
+    }
+
+    // The owner's guides come from every roadmap that opens the tree, so an answer showing them reads past it.
+    pub fn around(&self) -> Around {
+        if self.shows_guides() {
+            return Around::Account;
+        }
+
+        Around::Tree
+    }
+
+    pub fn answer(&self, read: &TreeRead, origin: &AppOrigin) -> Result<Value, Refusal> {
+        let graph = read.graph();
+        let steps: Vec<&Step> = graph.steps().to_vec();
+        let page = NodePage::new(&steps, self.limit, self.cursor.as_deref())?;
+        let nodes = NodeView::new(read, &graph, self.fields.clone(), origin);
+
+        let kinds: Vec<Value> = read
+            .roadmap()
+            .present_kinds()
+            .into_iter()
+            .map(|kind| KindField::shown(kind, &self.kind_fields))
+            .collect();
+        let path: Vec<Value> = read
+            .path()
+            .into_iter()
+            .map(|parent| {
+                json!({
+                    "tree": parent.tree().text(),
+                    "step": parent.step().as_str(),
+                    "title": read.account().title(parent.tree()).unwrap_or(""),
+                })
+            })
+            .collect();
+        let parent = match read.path().last() {
+            Some(parent) => json!({"tree": parent.tree().text(), "step": parent.step().as_str()}),
+            None => Value::Null,
+        };
+        let guide = read.roadmap().meta().map_or("", |meta| meta.guide());
+
+        let mut tree = Map::new();
+        tree.insert("id".to_owned(), json!(self.tree.text()));
+        tree.insert("title".to_owned(), json!(read.title()));
+        tree.insert(
+            "url".to_owned(),
+            json!(origin.tree_url(self.tree, read.is_owned())),
+        );
+        tree.insert("root".to_owned(), json!(read.root().text()));
+        tree.insert("parent".to_owned(), parent);
+        tree.insert("depth".to_owned(), json!(path.len()));
+        tree.insert("path".to_owned(), Value::Array(path));
+        tree.insert(
+            "guide".to_owned(),
+            json!({"text": guide, "yours": read.guide_is_own()}),
+        );
+        tree.insert("kinds".to_owned(), Value::Array(kinds));
+
+        if self.shows_guides() {
+            let guides: Vec<Value> = read
+                .guides()
+                .into_iter()
+                .map(|guide| match guide.source() {
+                    GuideSource::Roadmap(tree) => json!({
+                        "treeId": tree.text(),
+                        "title": guide.title(),
+                        "text": guide.text(),
+                        "yours": guide.own(),
+                    }),
+                    GuideSource::Folder(folder) => json!({
+                        "folderId": folder.text(),
+                        "title": guide.title(),
+                        "text": guide.text(),
+                        "yours": guide.own(),
+                    }),
+                })
+                .collect();
+            tree.insert("guides".to_owned(), Value::Array(guides));
+        }
+
+        let shown = page.shown(&steps, &nodes);
+
+        let mut answer = Map::new();
+        answer.insert("seq".to_owned(), json!(read.seq().value()));
+        answer.insert("count".to_owned(), json!(steps.len()));
+        if let Some(cursor) = shown.next_cursor() {
+            answer.insert("nextCursor".to_owned(), json!(cursor));
+        }
+        if let Some(bytes) = shown.bytes() {
+            answer.insert("pageBytes".to_owned(), json!(bytes));
+        }
+        tree.insert("nodes".to_owned(), Value::Array(shown.into_nodes()));
+        answer.insert("tree".to_owned(), Value::Object(tree));
+
+        if self.include_edges {
+            let edges: Vec<Value> = steps
+                .iter()
+                .flat_map(|step| {
+                    graph.followed(step.id()).into_iter().map(|followed| {
+                        json!({"from": followed.step().id().as_str(), "to": step.id().as_str()})
+                    })
+                })
+                .collect();
+            match edges.len() > Self::MAX_LISTED_EDGES {
+                false => {
+                    answer.insert("edges".to_owned(), Value::Array(edges));
+                }
+                true => {
+                    let omitted = format!(
+                        "this tree holds {} live edges, past the {} one reply lists — page get_tree with fields \
+                         [\"id\", \"prerequisites\"] instead.",
+                        edges.len(),
+                        Self::MAX_LISTED_EDGES
+                    );
+                    answer.insert("edgesOmitted".to_owned(), json!(omitted));
+                }
+            }
+        }
+
+        Ok(Value::Object(answer))
+    }
+}

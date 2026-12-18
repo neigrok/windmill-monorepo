@@ -232,6 +232,11 @@ bool writeFailureReported(const drogon::HttpRequestPtr& request) {
   return request->attributes()->get<std::shared_ptr<WriteObservation>>(kWriteObservationAttribute)->reportedFailure();
 }
 
+bool writeFinishedQuietly(const drogon::HttpRequestPtr& request) {
+  if (!request->attributes()->find(kWriteObservationAttribute)) return false;
+  return request->attributes()->get<std::shared_ptr<WriteObservation>>(kWriteObservationAttribute)->finishedQuietly();
+}
+
 WriteRoutePolicy writeRoutePolicy(const drogon::HttpRequestPtr& request) {
   if (request->attributes()->find("wm.write_policy")) return request->attributes()->get<WriteRoutePolicy>("wm.write_policy");
   if (const auto route = matchingWriteRoute(request)) return route->policy;

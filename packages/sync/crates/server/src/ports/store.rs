@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
-use sync_core::declarations::identity::IdentityKind;
-use sync_core::declarations::registry::Registry;
-use sync_core::declarations::types::TypeDecl;
+use sync_core::declarations::identity::{IdSpace, IdentityKind};
+use sync_core::declarations::registry::{FindableRef, Registry};
+use sync_core::declarations::types::{DeadRows, ScopeKind, TypeDecl};
 use sync_core::digest::{Digest, PayloadDigest, RowHash};
 use sync_core::errors::IdError;
 use sync_core::id::{
@@ -25,23 +25,28 @@ use sync_core::stamp::ServerStamp;
 
 use crate::access::{Readable, Reader, Writable};
 use crate::erasure::ClosedAccount;
-use crate::errors::{AdmitError, FaultCause, OpenError, PositionError, StoreFault};
+use crate::errors::{AdmitError, EpochError, FaultCause, OpenError, PositionError, StoreFault};
 use crate::ports::clock::ClockFloor;
 use crate::refusal::{Refusal, RefusalCode};
 
-// The engine's storage: a write from an admission's locks to its commit, or a read, each owned.
+// The engine's storage: a write from an admission's locks to its commit, or a read, each owned. A binding is bound to
+// the product storage each write holds.
 pub trait Store: Send + Sync + 'static {
-    type Write: WriteTransaction;
+    type ProductStorage: Send;
+    type Write: WriteTransaction<ProductStorage = Self::ProductStorage>;
     type Read: ReadTransaction;
 
     // The one load of the registry its rows are read under: a type of another load is a foreign one.
     fn registry(&self) -> &Arc<Registry>;
 
-    // A write of the account's, sharing it with every other until an erasure takes it whole, and refused
-    // once one has: however long it waited, it began before the erasure committed or it finds the mark.
+    // An account's write under `epoch`, refused transient where the store holds another. It holds the account
+    // whole to its end, as an erasure does, so the account's writes take turns, and is refused once an erasure
+    // has: however long it waited, it began before the erasure committed or it finds the mark. The memory store
+    // takes no lock: it serves one process, whose gates order the account's admissions.
     fn write(
         &self,
         account: &AccountId,
+        epoch: &Epoch,
     ) -> impl Future<Output = Result<Self::Write, OpenError>> + Send;
 
     // A write of no account's, the sweeps' and an erasure's, each statement bounded by `SWEEP_TIMEOUT`.
@@ -50,11 +55,9 @@ pub trait Store: Send + Sync + 'static {
     fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send;
 }
 
-// One repository per engine table, each taking every key at once; product storage is the product's.
+// One repository per engine table, each taking every key at once, and the product's storage beside them.
 pub trait WriteTransaction: Send {
-    type Meta<'t>: MetaRepository
-    where
-        Self: 't;
+    type ProductStorage: Send;
     type Accounts<'t>: AccountRepository
     where
         Self: 't;
@@ -77,7 +80,6 @@ pub trait WriteTransaction: Send {
     where
         Self: 't;
 
-    fn meta(&mut self) -> Self::Meta<'_>;
     fn accounts(&mut self) -> Self::Accounts<'_>;
     fn scopes(&mut self) -> Self::Scopes<'_>;
     fn rows(&mut self) -> Self::Rows<'_>;
@@ -85,6 +87,9 @@ pub trait WriteTransaction: Send {
     fn replicas(&mut self) -> Self::Replicas<'_>;
     fn results(&mut self) -> Self::Results<'_>;
     fn requests(&mut self) -> Self::Requests<'_>;
+
+    // The product's own tables in this transaction, of a type that reaches none of the repositories above.
+    fn product_storage(&mut self) -> &mut Self::ProductStorage;
 
     // Whether this transaction is the store's one sweeper until it ends: false at once while another is.
     // A maintaining session then silent, or at one statement, past its bound is ended undone, so none keeps
@@ -109,10 +114,6 @@ pub trait WriteTransaction: Send {
 
     // Undoes the transaction, every lock it took free once this returns: every stopped attempt's end.
     fn rollback(self) -> impl Future<Output = Result<(), StoreFault>> + Send;
-}
-
-pub trait MetaRepository: Send {
-    fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send;
 }
 
 pub trait AccountRepository: Send {
@@ -209,6 +210,38 @@ pub trait RowRepository: Send {
         &mut self,
         scope: &ScopeKey,
     ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
+    // The scope's alive rows of the field's type whose field, a findable ref, names one of the ids.
+    fn find_by_ref(
+        &mut self,
+        scope: &ScopeKey,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
+    // Every row of one type in one scope, present, dead or spent.
+    fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
+    // Every row of one type, present, dead or spent, in each alive overlay the account keeps of a tree it owns, beside
+    // those overlays' heads.
+    fn find_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
+    // The field's alive rows naming an id in its alive overlays of these trees it owns, beside those overlays' heads.
+    fn find_by_ref_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
 }
 
 pub trait RevisionRepository: Send {
@@ -294,6 +327,47 @@ pub trait RequestRepository: Send {
     ) -> impl Future<Output = Result<Vec<RequestKey>, StoreFault>> + Send;
 }
 
+// A field a read across an owner's overlays finds by: a findable ref of an overlay type, naming ids of global space.
+pub struct OwnerWideRef<'r> {
+    findable: FindableRef<'r>,
+}
+
+impl<'r> OwnerWideRef<'r> {
+    pub fn new(registry: &'r Registry, field: &'r FieldDecl) -> Result<Self, StoreFault> {
+        let findable = FindableRef::new(registry, field)
+            .map_err(|error| StoreFault::Fault(FaultCause::RefField(error)))?;
+
+        let type_decl = findable.type_decl();
+        match type_decl.scope() {
+            ScopeKind::Overlay => {}
+            ScopeKind::Product(_) | ScopeKind::Tree => {
+                return Err(StoreFault::Fault(FaultCause::OverlaylessTypeOwnerWide {
+                    type_name: type_decl.name().into(),
+                    field: field.name().into(),
+                }));
+            }
+        }
+
+        let named = findable.target();
+        match named.identity().space() {
+            IdSpace::Global => Ok(Self { findable }),
+            IdSpace::Scope => Err(StoreFault::Fault(FaultCause::ScopedRefOwnerWide {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+                named: named.name().into(),
+            })),
+        }
+    }
+
+    pub fn type_decl(&self) -> &'r TypeDecl {
+        self.findable.type_decl()
+    }
+
+    pub fn field(&self) -> &'r FieldDecl {
+        self.findable.field()
+    }
+}
+
 // One snapshot: the heads, the pages and totals a pull reads, and the typed reads products make.
 pub trait ReadTransaction: Send {
     fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send;
@@ -313,6 +387,12 @@ pub trait ReadTransaction: Send {
         &mut self,
         keys: &[ScopeKey],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+
+    // Whether the store holds anything of the account: a scope it owns, alive or dead, a replica or a request.
+    fn holds_account_data(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
 
     // The greatest server stamp's ms any scope stores, which the engine's clock starts above.
     fn find_clock_floor(&mut self) -> impl Future<Output = Result<ClockFloor, StoreFault>> + Send;
@@ -367,24 +447,74 @@ pub trait ReadTransaction: Send {
         type_id: TypeId,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+
+    // The types' present and dead rows of every alive scope the account owns, his products', trees' and overlays'.
+    fn find_owned_rows(
+        &mut self,
+        owner: &AccountId,
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send;
+
+    // The types' present and dead rows of each alive scope asked, each type in the scopes of its kind.
+    fn find_rows_in_scopes(
+        &mut self,
+        scopes: &[ScopeKey],
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send;
+
+    // The field's alive rows naming an id in each alive overlay he keeps of a tree he owns; `OwnerWideRef` proves it.
+    fn find_owned_by_ref(
+        &mut self,
+        owner: &AccountId,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send;
 }
 
-// The store's epoch: every cursor names it, and a reset follows its change.
+// The store's epoch: every cursor names it, and a reset follows its change. D-18 keeps it within a hello's widest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Epoch(Box<str>);
 
 impl Epoch {
-    pub fn new(text: &str) -> Self {
-        Self(text.into())
-    }
+    pub const MAX_BYTES: usize = 64;
 
-    // As a client names the epoch it read in: a text, never an empty one.
-    pub fn parse(epoch: &Json) -> Option<Self> {
-        epoch.as_str().filter(|epoch| !epoch.is_empty()).map(Self::new)
+    pub fn new(text: &str) -> Result<Self, EpochError> {
+        if text.is_empty() {
+            return Err(EpochError::Empty);
+        }
+        if text.len() > Self::MAX_BYTES {
+            return Err(EpochError::TooLong { bytes: text.len() });
+        }
+
+        let escaped = text.chars().find(|character| Canonical::escape(*character).is_some());
+        match escaped {
+            Some(character) => Err(EpochError::Escaped { character }),
+            None => Ok(Self(text.into())),
+        }
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    // Its bytes as lowercase hex, which a store sends inside a query whatever its quoting.
+    pub fn hex(&self) -> String {
+        self.0.bytes().map(|byte| format!("{byte:02x}")).collect()
+    }
+}
+
+// The epoch a client says it read in: any text but an empty one, so a claim no store could hold is another epoch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExpectedEpoch(Box<str>);
+
+impl ExpectedEpoch {
+    pub fn parse(claim: &Json) -> Option<Self> {
+        let claim = claim.as_str().filter(|claim| !claim.is_empty())?;
+        Some(Self(claim.into()))
+    }
+
+    pub fn names(&self, epoch: &Epoch) -> bool {
+        *self.0 == *epoch.as_str()
     }
 }
 
@@ -706,8 +836,8 @@ impl ScopeLocks {
         self.ask(tree.tree(), LockMode::KeyShare);
     }
 
-    // A dead scope a sweep purges. A sweep answers nobody, so there is no access to judge.
-    pub fn purge(&mut self, scope: &ScopeKey) {
+    // A dead scope a sweep purges. A sweep answers nobody, so there is no access to judge, and only this crate asks.
+    pub(crate) fn purge(&mut self, scope: &ScopeKey) {
         self.ask(scope, LockMode::Update);
     }
 
@@ -862,6 +992,15 @@ impl StoredRow {
         }
     }
 
+    // The full form it keeps: an alive row's wire, a dead row's body; none for a row kept thin.
+    pub fn full_form(&self) -> Option<&Canonical> {
+        match &self.state {
+            RowState::Present { .. } => Some(&self.wire),
+            RowState::Dead { body, .. } => body.as_ref(),
+            RowState::Spent => None,
+        }
+    }
+
     // The form the record decodes from: a dead row's body when it keeps one, else its wire.
     pub fn record_form(&self) -> &Canonical {
         match &self.state {
@@ -942,6 +1081,17 @@ impl StoredRow {
             Stored::Spent(_) => Ok(None),
         }
     }
+
+    // The records these hold, each at its address; a spent id is no row.
+    pub fn rows(stored: &[StoredRow]) -> Result<BTreeMap<RowAddress, Row>, StoreFault> {
+        let mut rows = BTreeMap::new();
+        for row in stored {
+            if let Some(found) = row.row()? {
+                rows.insert(row.address().clone(), found);
+            }
+        }
+        Ok(rows)
+    }
 }
 
 // Rows in address order, and the heads of the scopes they were asked for in as of the same moment, none for an absent
@@ -979,6 +1129,15 @@ impl FoundRows {
         self.rows.into_iter().filter(|row| reads(row.address().scope())).collect()
     }
 
+    // The rows of the scopes among them that stand alive and are the reader's own.
+    pub fn owned_by(self, reader: Reader<'_>) -> Vec<StoredRow> {
+        let owns = |scope: &ScopeKey| {
+            let head = self.heads.get(scope).and_then(Option::as_ref);
+            head.is_some_and(|head| head.is_alive() && reader.owns(head))
+        };
+        self.rows.into_iter().filter(|row| owns(row.address().scope())).collect()
+    }
+
     // Every row, to whoever reads all the scopes asked: `not-found` once one is closed, dead or gone.
     pub fn readable(self, reader: Reader<'_>) -> Result<Vec<StoredRow>, Refusal> {
         let mut heads = self.heads.values();
@@ -986,6 +1145,39 @@ impl FoundRows {
             return Err(Refusal::new(RefusalCode::NotFound));
         }
         Ok(self.rows)
+    }
+}
+
+// An account's rows by scope and type, each type's in id order; a spent id is no row.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnedRows {
+    scopes: BTreeMap<ScopeKey, BTreeMap<TypeId, Vec<Row>>>,
+}
+
+impl OwnedRows {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // The stored row decoded into its place among its scope's of its type, by id; a spent id adds none.
+    pub fn add(&mut self, stored: &StoredRow) -> Result<(), StoreFault> {
+        let Some(row) = stored.row()? else {
+            return Ok(());
+        };
+
+        let address = stored.address();
+        let types = self.scopes.entry(address.scope().clone()).or_default();
+        let rows = types.entry(address.key().type_id()).or_default();
+        let place = rows.partition_point(|held| held.id() < row.id());
+        rows.insert(place, row);
+
+        Ok(())
+    }
+
+    // The scope's rows of the type; none where it holds none, or is not his or not alive.
+    pub fn rows(&self, scope: &ScopeKey, type_id: TypeId) -> &[Row] {
+        let types = self.scopes.get(scope);
+        types.and_then(|types| types.get(&type_id)).map(Vec::as_slice).unwrap_or_default()
     }
 }
 
@@ -1031,13 +1223,17 @@ impl Stored {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spent {
     id: RecordId,
-    record: Record,
+    record: Arc<Record>,
     seq: Seq,
 }
 
 impl Spent {
     pub fn new(id: RecordId, record: Record, seq: Seq) -> Self {
-        Self { id, record, seq }
+        Self {
+            id,
+            record: Arc::new(record),
+            seq,
+        }
     }
 
     // The form it is stored and paged in, which holds no time of a row's.
@@ -1045,7 +1241,7 @@ impl Spent {
         let id = self.id.clone();
         let row = Row::new(
             id,
-            self.record.clone(),
+            Record::clone(&self.record),
             self.seq,
             EpochMs::ZERO,
             EpochMs::ZERO,
@@ -1697,13 +1893,14 @@ impl ResultWrite {
 }
 
 // A row as a batch writes it: its stored form, and what its record holds for the store's indexes,
-// the serials it holds as a peer, whether it is visible and the parent it names.
+// the serials it holds as a peer, whether it is visible, the parent it names and the ids its refs name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowWrite {
     stored_row: StoredRow,
     peer_serials: Vec<PeerSerial>,
     visible: bool,
     parent: Option<RecordId>,
+    refs: BTreeMap<FieldId, RecordId>,
 }
 
 impl RowWrite {
@@ -1721,8 +1918,29 @@ impl RowWrite {
             peer_serials: row.record().peer_serials(),
             visible: row.record().is_visible(),
             parent,
+            refs: row.record().refs(),
             stored_row,
         }
+    }
+
+    // A joined row as step 13 writes it: whole, or thin where it died and its type keeps no dead rows.
+    pub fn joined(scope: ScopeKey, row: &Row) -> Self {
+        let type_decl = row.type_decl();
+        let spent = !row.record().is_alive()
+            && !type_decl.revivable()
+            && type_decl.dead_rows() == Some(DeadRows::Spent);
+        if !spent {
+            return Self::new(scope, row);
+        }
+
+        let thin = row.page_form().canonical().clone();
+        Self::spent(
+            scope,
+            Arc::clone(type_decl),
+            row.id().clone(),
+            row.seq(),
+            thin,
+        )
     }
 
     // An id that died where its type keeps no dead rows: the thin form it died in, holding none.
@@ -1738,6 +1956,7 @@ impl RowWrite {
             peer_serials: Vec::new(),
             visible: false,
             parent: None,
+            refs: BTreeMap::new(),
         }
     }
 
@@ -1753,8 +1972,8 @@ impl RowWrite {
         }
     }
 
-    // A row read back, written again whole: its record decoded once for its serials, visibility and
-    // parent.
+    // A row read back, written again whole: its record decoded once for its serials, visibility, parent
+    // and refs.
     pub fn decoded(stored_row: StoredRow) -> Result<Self, StoreFault> {
         let Some(row) = stored_row.row()? else {
             return Ok(Self {
@@ -1762,6 +1981,7 @@ impl RowWrite {
                 peer_serials: Vec::new(),
                 visible: false,
                 parent: None,
+                refs: BTreeMap::new(),
             });
         };
 
@@ -1769,6 +1989,7 @@ impl RowWrite {
             peer_serials: row.record().peer_serials(),
             visible: row.record().is_visible(),
             parent: row.record().parent(),
+            refs: row.record().refs(),
             stored_row,
         })
     }
@@ -1787,6 +2008,11 @@ impl RowWrite {
 
     pub fn parent(&self) -> Option<&RecordId> {
         self.parent.as_ref()
+    }
+
+    // The id each findable ref of an alive row names, by field; a dead or spent row names none.
+    pub fn refs(&self) -> &BTreeMap<FieldId, RecordId> {
+        &self.refs
     }
 }
 

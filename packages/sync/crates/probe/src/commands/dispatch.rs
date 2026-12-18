@@ -2,7 +2,8 @@ use sync_core::declarations::registry::Registry;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Locked, ProductCommand, Replay,
+    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked, OwnScope,
+    ProductCommand,
 };
 
 use crate::commands::adopt::AdoptTag;
@@ -108,35 +109,55 @@ impl ProbeCommands {
 }
 
 impl<T: ProbeTables> Commands<T> for ProbeCommands {
-    async fn find_replay<L: Locked<T>>(
+    // A replay's answer as the intent's own scope gives it, which `probe.sprout` completes in its step's tree.
+    type Replay = CommandOutcome;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        own: &mut O,
+    ) -> Result<Option<CommandOutcome>, RuleError> {
         match self.command(call) {
-            ProbeCommand::Start => self.start.find_replay(call, locked).await,
-            ProbeCommand::End => self.end.find_replay(call, locked).await,
-            ProbeCommand::Tick => self.tick.find_replay(call, locked).await,
-            ProbeCommand::Copy => self.copy.find_replay(call, locked).await,
-            ProbeCommand::Branch => self.branch.find_replay(call, locked).await,
-            ProbeCommand::Sprout => self.sprout.find_replay(call, locked).await,
-            ProbeCommand::Adopt => self.adopt.find_replay(call, locked).await,
+            ProbeCommand::Start => self.start.find_replay(call, own).await,
+            ProbeCommand::End => self.end.find_replay(call, own).await,
+            ProbeCommand::Tick => self.tick.find_replay(call, own).await,
+            ProbeCommand::Copy => self.copy.find_replay(call, own).await,
+            ProbeCommand::Branch => self.branch.find_replay(call, own).await,
+            ProbeCommand::Sprout => self.sprout.find_replay(call, own).await,
+            ProbeCommand::Adopt => self.adopt.find_replay(call, own).await,
         }
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.command(call) {
-            ProbeCommand::Start => self.start.declare(call, locked).await,
-            ProbeCommand::End => self.end.declare(call, locked).await,
-            ProbeCommand::Tick => self.tick.declare(call, locked).await,
-            ProbeCommand::Copy => self.copy.declare(call, locked).await,
-            ProbeCommand::Branch => self.branch.declare(call, locked).await,
-            ProbeCommand::Sprout => self.sprout.declare(call, locked).await,
-            ProbeCommand::Adopt => self.adopt.declare(call, locked).await,
+            ProbeCommand::Start => self.start.declare(call, discovery).await,
+            ProbeCommand::End => self.end.declare(call, discovery).await,
+            ProbeCommand::Tick => self.tick.declare(call, discovery).await,
+            ProbeCommand::Copy => self.copy.declare(call, discovery).await,
+            ProbeCommand::Branch => self.branch.declare(call, discovery).await,
+            ProbeCommand::Sprout => self.sprout.declare(call, discovery).await,
+            ProbeCommand::Adopt => self.adopt.declare(call, discovery).await,
+        }
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        match self.command(call) {
+            ProbeCommand::Start => self.start.replay(call, replay, locked).await,
+            ProbeCommand::End => self.end.replay(call, replay, locked).await,
+            ProbeCommand::Tick => self.tick.replay(call, replay, locked).await,
+            ProbeCommand::Copy => self.copy.replay(call, replay, locked).await,
+            ProbeCommand::Branch => self.branch.replay(call, replay, locked).await,
+            ProbeCommand::Sprout => self.sprout.replay(call, replay, locked).await,
+            ProbeCommand::Adopt => self.adopt.replay(call, replay, locked).await,
         }
     }
 
@@ -180,13 +201,13 @@ impl ProbeInverses {
 }
 
 impl<T: ProbeTables> Inverses<T> for ProbeInverses {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.inverse(call) {
-            ProbeInverse::Unbranch => self.unbranch.declare(call, locked).await,
+            ProbeInverse::Unbranch => self.unbranch.declare(call, discovery).await,
         }
     }
 

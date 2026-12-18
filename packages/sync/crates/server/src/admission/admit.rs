@@ -1,11 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_core::limits::{ADMISSION_ATTEMPTS, ADMISSION_READS};
+use sync_core::limits::ADMISSION_READS;
 use sync_core::seq::IntentNumber;
 
 use crate::admission::access::{self, Clearance, ScopePasses};
@@ -13,8 +13,8 @@ use crate::admission::apply::Applied;
 use crate::admission::caps::Counts;
 use crate::admission::check::Parents;
 use crate::admission::command::IntentCall;
-use crate::admission::effects::Targets;
-use crate::admission::gates::{Contention, Held};
+use crate::admission::effects::{Declarations, Targets};
+use crate::admission::gates::{Attempts, Contention, Held};
 use crate::admission::generated::EffectShape;
 use crate::admission::guards;
 use crate::admission::identity;
@@ -29,6 +29,7 @@ use crate::admission::scoped_receipt::ScopedReceipt;
 use crate::admission::sender::{Admission, Sender};
 use crate::admission::serial;
 use crate::admission::shape::{self, Intent};
+use crate::admission::widest_answer::WidestAnswer;
 use crate::admission::working::{ScopedEffects, Working};
 use crate::engine::Engine;
 use crate::errors::{
@@ -40,9 +41,8 @@ use crate::ports::product::{Commands, Declared, Elsewhere, Origin, Projection, R
 use crate::ports::publisher::Frame;
 use crate::ports::runtime::{Compute, Runtime};
 use crate::ports::store::{
-    Batch, MetaRepository, ReplicaRepository, RequestRepository, ResultRepository,
-    RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeRepository, Store,
-    WriteTransaction,
+    Batch, ReplicaRepository, RequestRepository, ResultRepository, RevisionRepository, RowAddress,
+    RowRepository, ScopeHead, ScopeRepository, Store, WriteTransaction,
 };
 use crate::refusal::{Refusal, RefusalCode};
 
@@ -119,11 +119,11 @@ impl From<RuleError> for Stop {
 impl<S, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt>
 where
     S: Store,
-    R: Rules<S::Write>,
-    C: Commands<S::Write>,
-    I: Inverses<S::Write>,
-    E: Elsewhere<S::Write>,
-    P: Projection<S::Write>,
+    R: Rules<S::ProductStorage>,
+    C: Commands<S::ProductStorage>,
+    I: Inverses<S::ProductStorage>,
+    E: Elsewhere<S::ProductStorage>,
+    P: Projection<S::ProductStorage>,
     Rt: Runtime,
 {
     // engine.md §6.1: a replica's numbered intent at the one `serverNow` its push read, admitted whole,
@@ -154,7 +154,7 @@ where
     // One admission from either sender: the intent its builder opens, through steps 1 and 2, then its
     // attempts. A panic is caught around the opening and around each transaction, where it is a fault
     // (§6.6) like any other: an attempt's is counted under the gates the attempt held.
-    pub async fn admit_built<B: IntentBuilder<S::Write>>(
+    pub async fn admit_built<B: IntentBuilder<S::ProductStorage>>(
         &self,
         admission: &Admission<'_>,
         builder: &B,
@@ -175,10 +175,9 @@ where
             Err(fault) => return self.count_fault(admission, fault).await,
         };
 
-        let mut owners = BTreeSet::from([admission.caller().clone()]);
-        let mut contended = Vec::new();
+        let mut attempts = Attempts::new(admission.caller());
         loop {
-            let held = self.gates().hold(&owners).await;
+            let held = self.gates().hold(attempts.owners()).await;
             let mut held = held.map_err(AdmitError::Transient)?;
 
             let attempted = self.attempt(admission, builder, &intent, &mut held);
@@ -193,19 +192,14 @@ where
             };
             drop(held);
 
-            contended.push(contention.contended().clone());
-            if contended.len() == ADMISSION_ATTEMPTS {
-                let cause = TransientCause::Contended { contended };
-                return Err(AdmitError::Transient(StoreFault::Transient(cause)));
-            }
+            attempts = attempts.rerun_after(&contention).map_err(AdmitError::Transient)?;
             let waited = self.gates().wait_out(contention.contended()).await;
             waited.map_err(AdmitError::Transient)?;
-            owners.extend(contention.learned().iter().cloned());
         }
     }
 
     // One attempt under its gates, made again while a head it read beside rows moved, `ADMISSION_READS` times at most.
-    async fn attempt<B: IntentBuilder<S::Write>>(
+    async fn attempt<B: IntentBuilder<S::ProductStorage>>(
         &self,
         admission: &Admission<'_>,
         builder: &B,
@@ -225,7 +219,7 @@ where
     }
 
     // One transaction, rolled back at a stop or committed at step 17; a publisher's panic after it changes no answer.
-    async fn transact<B: IntentBuilder<S::Write>>(
+    async fn transact<B: IntentBuilder<S::ProductStorage>>(
         &self,
         admission: &Admission<'_>,
         builder: &B,
@@ -233,7 +227,7 @@ where
         held: &mut Held<'_>,
     ) -> Result<IntentResult, Stop> {
         let working = Working::new(admission.caller(), intent, admission.server_now());
-        let mut transaction = self.store().write(admission.caller()).await?;
+        let mut transaction = self.write(admission.caller()).await?;
         let mut moment = Moment::new();
         let decided = self
             .decide(
@@ -297,7 +291,7 @@ where
     }
 
     // Steps 3.3 to 16 in the attempt's transaction: the batch step 17 commits, frames and answer.
-    async fn decide<B: IntentBuilder<S::Write>>(
+    async fn decide<B: IntentBuilder<S::ProductStorage>>(
         &self,
         transaction: &mut S::Write,
         admission: &Admission<'_>,
@@ -310,7 +304,7 @@ where
         let origin = admission.origin();
 
         let receipt = self.bind(transaction, admission).await?;
-        let working = self.hold_scope(transaction, working, origin, held).await?;
+        let working = self.hold_scope(transaction, working, origin).await?;
 
         let no_targets = Targets::default();
         let elsewhere = self.binding().elsewhere();
@@ -318,7 +312,14 @@ where
         let inverses = self.binding().inverses();
 
         let built = {
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
+            let mut locked = LockedView::new(
+                transaction,
+                registry,
+                elsewhere,
+                &working,
+                &no_targets,
+                moment,
+            );
             builder.build(working.server_now(), &mut locked).await?
         };
         let (built_intent, built_detail) = match built {
@@ -363,11 +364,18 @@ where
         let identified = identity::apply(&working)?;
         let working = working.with_identified(identified);
 
-        let epoch = transaction.meta().find_epoch().await?;
+        let epoch = self.epoch();
         let (replay, declared) = {
-            let view = working.view(origin, &epoch);
+            let view = working.view(origin, epoch);
             let call = IntentCall::new(&working, view);
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
+            let mut locked = LockedView::new(
+                transaction,
+                registry,
+                elsewhere,
+                &working,
+                &no_targets,
+                moment,
+            );
 
             let replay = match &call {
                 Some(call) => call.find_replay(commands, &mut locked).await?,
@@ -378,30 +386,31 @@ where
             }
 
             let by_rules = self.binding().rules().declare(&view, &mut locked).await?;
-            let by_command = match (&replay, &call) {
-                (Some(replay), _) => replay.declared().clone(),
-                (None, Some(call)) => call.declare(commands, inverses, &mut locked).await?,
-                (None, None) => Declared::default(),
+            let by_command = match &call {
+                Some(call) => call.declare(commands, inverses, &mut locked).await?,
+                None => Declared::default(),
             };
             (replay, [by_rules, by_command])
         };
         let intent = working.intent();
-        let targets = Targets::new(intent.scope(), &declared, intent.evidence());
-        let working = self.hold_targets(transaction, working, &targets).await?;
+        let declarations = Declarations::new(intent.scope(), &declared, intent.evidence());
+        let working = self.hold_targets(transaction, working, &declarations).await?;
+        let targets = declarations.settled(working.scopes());
 
         let evidence = working.intent().evidence().map(Evidence::addresses).unwrap_or_default();
         let working = self.hold_rows(transaction, moment, working, &evidence).await?;
 
-        let call = IntentCall::new(&working, working.view(origin, &epoch));
-        let outcome = match (replay, call) {
-            (Some(replay), _) => Some(replay.into_outcome()),
-            (None, Some(call)) => {
+        let outcome = match IntentCall::new(&working, working.view(origin, epoch)) {
+            Some(call) => {
                 let mut locked =
-                    LockedView::new(transaction, elsewhere, &working, &targets, moment);
-                let ran = call.run(commands, inverses, &working, &epoch, &mut locked);
-                Some(ran.await?)
+                    LockedView::new(transaction, registry, elsewhere, &working, &targets, moment);
+                let answered = match replay {
+                    Some(replay) => call.replay(commands, replay, &mut locked).await?,
+                    None => call.run(commands, inverses, &working, epoch, &mut locked).await?,
+                };
+                Some(answered)
             }
-            (None, None) => None,
+            None => None,
         };
         let working = match outcome {
             Some(outcome) => {
@@ -416,8 +425,9 @@ where
 
         let changes = working.staged_changes();
         let checked = {
-            let view = working.view(origin, &epoch);
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &targets, moment);
+            let view = working.view(origin, epoch);
+            let mut locked =
+                LockedView::new(transaction, registry, elsewhere, &working, &targets, moment);
             self.binding().rules().check(&view, &changes, &mut locked).await?
         };
         let working = if checked.is_empty() {
@@ -450,7 +460,7 @@ where
         targets.refuse_absent(&working)?;
 
         let revisions_kept = self.binding().revisions_kept();
-        let applied = Applied::new(&working, &counts, registry, revisions_kept, &epoch);
+        let applied = Applied::new(&working, &counts, registry, revisions_kept, epoch);
 
         let deaths = Deaths::new(&working)?;
         let applied = if deaths.is_empty() {
@@ -473,12 +483,11 @@ where
         let scoped = working
             .intent()
             .scoped_effects()
-            .then(|| ScopedReceipt::new(&working, &applied, targets.scopes(), &epoch));
+            .then(|| ScopedReceipt::new(&working, &applied, targets.scopes()));
         self.settle(transaction, admission, receipt, &working, applied, scoped).await
     }
 
-    // Step 16, for an intent applied and for a builder that found nothing to write: the one `ok`, kept
-    // where its sender finds it again, and the product's tables.
+    // Step 16: the one `ok`, refused past its bound alone, kept for its sender, and the projection.
     async fn settle(
         &self,
         transaction: &mut S::Write,
@@ -497,8 +506,17 @@ where
             write: working.write_map(),
             detail,
         };
-        if let Some(scoped) = &scoped {
-            scoped.refuse_wide(&result, self.bounds())?;
+
+        let bound = match scoped {
+            Some(_) => self.bounds().scoped_response(),
+            None => self.bounds().push_response(),
+        };
+        // A builder's answer that admitted no intent is no push's result.
+        if let Some(epoch) = applied.epoch() {
+            let alone = WidestAnswer::alone(epoch, working.caller(), &result.to_json());
+            if alone.bytes() > bound {
+                return Err(Stop::Refused(Refusal::new(RefusalCode::TooLarge)));
+            }
         }
 
         let (mut batch, committed, frames) = applied.into_parts(admission.origin(), working);
@@ -507,7 +525,7 @@ where
         }
 
         let writes = self.binding().projection().project(&committed);
-        self.binding().projection().write(writes, transaction).await?;
+        self.binding().projection().write(writes, transaction.product_storage()).await?;
         Ok((batch, frames, result))
     }
 
@@ -600,7 +618,14 @@ where
         let held_elsewhere = {
             let no_targets = Targets::default();
             let elsewhere = self.binding().elsewhere();
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
+            let mut locked = LockedView::new(
+                transaction,
+                registry,
+                elsewhere,
+                &working,
+                &no_targets,
+                moment,
+            );
             elsewhere.held(&fresh, &mut locked).await?
         };
 
@@ -615,15 +640,12 @@ where
         Ok(working.with_holders(holders).with_elsewhere(held_elsewhere).with_trees(governed_trees))
     }
 
-    // Steps 3.4 to 3.7: access is judged on what one read that locks nothing finds, so a caller asks for no mutex
-    // and no row of a scope he may not write, and judged again on what the locks hold. No read is owed to a product
-    // scope, which is its account's by name.
+    // Steps 3.4 to 3.7: judged on an unlocked read before any lock is asked for, then on what the locks hold.
     async fn hold_scope(
         &self,
         transaction: &mut S::Write,
         working: Working,
         origin: &Origin,
-        held: &mut Held<'_>,
     ) -> Result<Working, Stop> {
         let registry = self.binding().registry();
 
@@ -631,7 +653,6 @@ where
         let working = self.see(transaction, working, &trees).await?;
         let cleared = Clearance::new(registry, &working, origin)?;
 
-        held.hold_scope(cleared.scope()).await?;
         let working = self.hold(transaction, working, &cleared.passes()).await?;
         Clearance::new(registry, &working, origin)?;
 
@@ -639,28 +660,28 @@ where
     }
 
     // Step 8's targets and an inverse's evidence, judged and judged again as step 3 judges the intent's scope. A
-    // target tree no scope has is read once more under its governing id, so it is seen or stays absent.
+    // declared tree no scope has is read once more under its governing id, so it is seen or stays absent.
     async fn hold_targets(
         &self,
         transaction: &mut S::Write,
         working: Working,
-        targets: &Targets,
+        declarations: &Declarations,
     ) -> Result<Working, Stop> {
-        let trees = targets.trees_to_read(working.scopes());
+        let trees = declarations.trees_to_read(working.scopes());
         let working = self.see(transaction, working, &trees).await?;
 
-        let governing = targets.governing_ids(self.binding().registry(), working.scopes());
+        let governing = declarations.governing_ids(self.binding().registry(), working.scopes());
         let working = if governing.is_empty() {
             working
         } else {
-            let absent = targets.absent_trees(working.scopes());
+            let absent = declarations.absent_trees(working.scopes());
             transaction.rows().lock_ids(&governing).await?;
             self.see(transaction, working, &absent).await?
         };
 
-        let cleared = targets.clear(&working)?;
+        let cleared = declarations.clear(&working)?;
         let working = self.hold(transaction, working, &cleared).await?;
-        targets.clear(&working)?;
+        declarations.clear(&working)?;
 
         Ok(working)
     }
@@ -768,7 +789,7 @@ where
         }
 
         let stored = async {
-            let mut transaction = self.store().write(admission.caller()).await?;
+            let mut transaction = self.write(admission.caller()).await?;
             let bound = self.bind(&mut transaction, admission).await;
             let receipt = match bound {
                 Ok(Some(receipt)) => receipt,
@@ -820,7 +841,7 @@ where
         }
 
         let counted = async {
-            let mut transaction = self.store().write(admission.caller()).await?;
+            let mut transaction = self.write(admission.caller()).await?;
             let prior = async {
                 let Some(receipt) = self.bind(&mut transaction, admission).await? else {
                     unreachable!("a sender whose answer is kept binds where");

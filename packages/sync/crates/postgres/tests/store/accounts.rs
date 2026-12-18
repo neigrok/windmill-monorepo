@@ -5,7 +5,7 @@ use sync_core::id::{AccountId, AccountName};
 use sync_postgres::store::PgStore;
 use sync_server::errors::OpenError;
 use sync_server::ports::store::{
-    Account, AccountRepository, Batch, ReadTransaction, Store, WriteTransaction,
+    Account, AccountRepository, Batch, Epoch, ReadTransaction, Store, WriteTransaction,
 };
 
 use crate::database::{probe_registry, wait_for_lock_waiters, with_store};
@@ -19,8 +19,7 @@ fn opened<T>(outcome: Result<T, OpenError>) -> String {
     }
 }
 
-// The account's key as a session of this database holds it, if one does: shared by a write, exclusive by an
-// erasure.
+// The account's key as a session of this database holds it, if one does: whole, by a write as by an erasure.
 async fn held(pool: &PgPool, account: &AccountId) -> Vec<String> {
     let key = AccountMark::new(account).lock_key();
     sqlx::query_scalar(
@@ -43,10 +42,11 @@ async fn held(pool: &PgPool, account: &AccountId) -> Vec<String> {
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the_erasure_kept() {
     with_store("erased_waiter", async |store, pool| {
+        sqlx::query("insert into sync.meta (epoch) values ('ep-1')").execute(&pool).await.unwrap();
         let john = AccountId::new("John Doe").unwrap();
         let jane = AccountId::new("Jane Doe").unwrap();
 
-        let first = store.write(&john).await.unwrap();
+        let first = store.write(&john, &Epoch::new("ep-1").unwrap()).await.unwrap();
         let mut erasure = store.maintain().await.unwrap();
         let ending_first = async {
             wait_for_lock_waiters(&pool, 1).await;
@@ -60,7 +60,8 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
         };
         locked.unwrap();
 
-        let waiting = store.write(&john);
+        let epoch = Epoch::new("ep-1").unwrap();
+        let waiting = store.write(&john, &epoch);
         let erasing = async {
             wait_for_lock_waiters(&pool, 1).await;
             let held_by_erasure = held(&pool, &john).await;
@@ -70,11 +71,11 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
             held_by_erasure
         };
         let (waited, held_by_erasure) = tokio::join!(waiting, erasing);
-        let after = store.write(&john).await;
-        let janes = store.write(&jane).await;
+        let after = store.write(&john, &Epoch::new("ep-1").unwrap()).await;
+        let janes = store.write(&jane, &Epoch::new("ep-1").unwrap()).await;
         let is_erased = store.read().await.unwrap().is_erased(&john).await.unwrap();
 
-        assert_eq!(held_first, ["ShareLock"]);
+        assert_eq!(held_first, ["ExclusiveLock"]);
         assert_eq!(held_by_erasure, ["ExclusiveLock"]);
         assert_eq!(
             [opened(waited), opened(after), opened(janes)],
@@ -91,6 +92,7 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_the_next_write() {
     with_store("erased_refusal", async |store, pool| {
+        sqlx::query("insert into sync.meta (epoch) values ('ep-1')").execute(&pool).await.unwrap();
         let john = AccountId::new("John Doe").unwrap();
         let jane = AccountId::new("Jane Doe").unwrap();
         let options = (*pool.connect_options()).clone();
@@ -106,9 +108,9 @@ async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_th
         batch.erase_account(john.clone());
         erasure.commit(batch).await.unwrap();
 
-        let refused = one.write(&john).await;
+        let refused = one.write(&john, &Epoch::new("ep-1").unwrap()).await;
         let held_after_refusal = held(&pool, &john).await;
-        let next = one.write(&jane).await.unwrap();
+        let next = one.write(&jane, &Epoch::new("ep-1").unwrap()).await.unwrap();
         let held_by_next = held(&pool, &jane).await;
         let mut batch = Batch::new();
         batch.put_account(Account::new(
@@ -121,7 +123,7 @@ async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_th
 
         assert_eq!(opened(refused), "refused as erased");
         assert_eq!(held_after_refusal, Vec::<String>::new());
-        assert_eq!(held_by_next, ["ShareLock"]);
+        assert_eq!(held_by_next, ["ExclusiveLock"]);
         assert_eq!(
             named,
             [Account::new(jane, AccountName::new("Jane Doe").unwrap())]
@@ -137,6 +139,7 @@ async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_th
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_write_of_an_erased_account_is_refused_whatever_strings_conform_to() {
     with_store("erased_strings", async |store, pool| {
+        sqlx::query("insert into sync.meta (epoch) values ('ep-1')").execute(&pool).await.unwrap();
         let john = AccountId::new("John Doe").unwrap();
         let options = (*pool.connect_options()).clone();
         let nonconforming = PgStore::new(
@@ -151,7 +154,7 @@ async fn a_write_of_an_erased_account_is_refused_whatever_strings_conform_to() {
         batch.erase_account(john.clone());
         erasure.commit(batch).await.unwrap();
 
-        let refused = nonconforming.write(&john).await;
+        let refused = nonconforming.write(&john, &Epoch::new("ep-1").unwrap()).await;
         let setting: String = sqlx::query_scalar("show standard_conforming_strings")
             .fetch_one(nonconforming.pool())
             .await

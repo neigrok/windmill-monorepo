@@ -74,7 +74,7 @@ mod tests {
     use sync_memory::tables::{AccountTable, Tables};
     use sync_server::admission::gates::Gates;
     use sync_server::admission::result::{Admitted, IntentResult};
-    use sync_server::engine::{Engine, EngineClock};
+    use sync_server::engine::{Engine, EngineClock, ServedStore};
     use sync_server::ports::call::{FixedIntent, InOrder};
     use sync_server::ports::store::{Epoch, ReadTransaction, ScopeHead, Store};
     use sync_server::runtimes::InlineRuntime;
@@ -98,14 +98,15 @@ mod tests {
     #[test]
     fn an_admission_runs_the_probe_over_the_memory_store_in_a_send_future_and_commits() {
         let tables = Tables::new(
-            Epoch::new("ep-1"),
+            Epoch::new("ep-1").unwrap(),
             AccountTable::default(),
             MemoryProbeTables::default(),
         );
         let binding = ProbeBinding::new().unwrap().into_binding();
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1000).unwrap()));
+        let store = MemoryStore::new(Arc::clone(binding.registry()), tables);
         let engine = Engine::new(
-            MemoryStore::new(Arc::clone(binding.registry()), tables),
+            ServedStore::new(store, Epoch::new("ep-1").unwrap()),
             binding,
             EngineClock::new(ServerClock::new(1, 0).unwrap(), wall),
             Gates::new(Arc::new(MemoryKeyHash::new())),

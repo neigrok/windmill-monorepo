@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { CONSTANTS } from '../core/constants.js';
 import { ZERO_DIGEST } from '../core/digest.js';
 import { jcs } from '../core/jcs.js';
-import { scopedResponseBytes } from '../core/receipts.js';
+import { aloneResponseBytes } from '../core/wire.js';
 import { admit } from '../server/admit.js';
 import { serverCall } from '../server/requests.js';
 import { ServerState } from '../server/state.js';
@@ -630,6 +630,108 @@ function commands() {
       intent: probe([create('run', 'run00001', s(5000), { startedAt: 5000 })], { cmd: { name: 'probe.start', args: { id: 'run00001', startedAt: 5000, join: false } } }),
     }),
   ];
+}
+
+// §6.1 steps 7 and 8: a replay is found in the intent's own scope before its guards, and answered under the locks of
+// the scopes its call reaches, which refuse a replay as they refuse a first call; a call that is no replay meets its
+// guards first.
+function replays() {
+  const stale = [{ t: 'card', id: 'card0001', field: 'title', stamp: s(900) }];
+  const sprout = (tag, child, guard) => ({ scope: 'self/probe', guard, cmd: { name: 'probe.sprout', args: { board: BOARD, tag, child } } });
+  const planted = serverState({
+    clock: { ms: 3000, counter: 0 },
+    scopes: { [PROBE_A]: productScope('A'), [TREE]: treeScope('A', BOARD) },
+    rows: {
+      [PROBE_A]: [card('card0001', { title: 'Hi' }), row({ t: 'board', id: BOARD, life: ['alive', s(2000)], born: s(2000), seq: 2 })],
+      [TREE]: [
+        row({ t: 'tag', id: 'oak', life: ['alive', s(2100)], born: s(2100), f: { label: ['Oak', s(2100)] }, seq: 1 }),
+        row({ t: 'tag', id: 'elm', life: ['dead', s(2600)], born: s(2150), f: { label: ['Elm', s(2150)] }, seq: 2 }),
+      ],
+    },
+  });
+  const first = admitted('a guarded probe.sprout creates its board', {
+    state: planted, intent: sprout('oak', 'b_00000002', [{ t: 'card', id: 'card0001', field: 'title', stamp: s(1000) }]),
+  });
+  assert.equal(first.expect.result.s, 'ok');
+  const moves = [
+    probe([update('card', 'card0001', s(1000), s(5000), { title: 'Moved' })]),
+    intent(`tree/${BOARD}`, [{ t: 'tag', id: 'oak', born: s(2100), life: ['dead', s(5000)] }]),
+  ];
+  const moved = moves.reduce((state, move) => admit({ state: new ServerState(state), registry, product, origin: A, intent: move, serverNow: NOW }).state.toJSON(), first.expect.state);
+  const replay = admitted('a guarded probe.sprout resent past a guard that no longer holds answers its first call and revives its step', {
+    state: moved, intent: first.input.intent,
+  });
+  const born = first.expect.result.write[0].born;
+  assert.deepEqual(replay.expect.result.write, [{ t: 'board', id: 'b_00000002', born }]);
+  assert.deepEqual(replay.expect.state.rows[TREE].find((tag) => tag.id === 'oak').life[0], 'alive');
+  const elsewhere = admitted('a guarded probe.sprout that is no replay is stale past the same guard', { state: moved, intent: sprout('elm', 'b_00000003', stale) });
+  assert.equal(elsewhere.expect.result.code, 'stale');
+  const revived = admitted('a probe.sprout of a dead step creates its board and revives the step', { state: moved, intent: sprout('elm', 'b_00000003') });
+  assert.deepEqual(revived.expect.state.rows[TREE].find((tag) => tag.id === 'elm').life[0], 'alive');
+
+  const felled = admit({ state: new ServerState(moved), registry, product, origin: A, intent: probe([{ t: 'board', id: BOARD, born: s(2000), life: ['dead', s(6000)] }]), serverNow: NOW }).state.toJSON();
+  assert.equal(felled.scopes[TREE].state, 'dead');
+  const replayedIntoDead = admitted('a guarded probe.sprout resent after its step\'s tree died answers its first call and revives nothing', {
+    state: felled, intent: first.input.intent,
+  });
+  assert.deepEqual(replayedIntoDead.expect.result.write, [{ t: 'board', id: 'b_00000002', born }]);
+  assert.deepEqual(replayedIntoDead.expect.state.rows[TREE], felled.rows[TREE]);
+  const sproutedIntoDead = admitted('a probe.sprout of a step in a dead tree creates its board and declares no tree', { state: felled, intent: sprout('ash', 'b_00000003') });
+  assert.equal(sproutedIntoDead.expect.result.s, 'ok');
+  assert.deepEqual(sproutedIntoDead.expect.state.rows[TREE], felled.rows[TREE]);
+  const planned = admitted('a planned command answers its plan when it is replayed, as when it is first called', {
+    state: moved, intent: first.input.intent,
+    effectPlan: { declared: [`tree:${BOARD}`], command: { [`tree:${BOARD}`]: [{ t: 'meta', id: 'meta', f: { title: ['Planned', null] } }] }, detail: { planned: true } },
+  });
+  assert.deepEqual(planned.expect.result.detail, { planned: true });
+  assert.equal(planned.expect.state.rows[TREE].find((meta) => meta.id === 'meta').f.title[0], 'Planned');
+
+  const board = (id, seq) => row({ t: 'board', id, life: ['alive', s(2000)], born: s(2000), seq });
+  const branched = serverState({
+    clock: { ms: 3000, counter: 0 },
+    scopes: {
+      [PROBE_A]: productScope('A'),
+      [PROBE_B]: productScope('B'),
+      'tree:b_00000004': treeScope('A', 'b_00000004', { state: 'dead', deadAt: 2950 }),
+      'tree:b_00000005': treeScope('A', 'b_00000005'),
+      'tree:b_00000006': treeScope('A', 'b_00000006'),
+      'tree:b_00000007': treeScope('A', 'b_00000007'),
+      'tree:b_0000000b': treeScope('B', 'b_0000000b'),
+      'tree:b_0000000c': treeScope('B', 'b_0000000c'),
+    },
+    rows: {
+      [PROBE_A]: [
+        card('card0001', { title: 'Hi' }),
+        row({ t: 'board', id: 'b_00000004', life: ['dead', s(2950)], born: s(2000), seq: 2 }),
+        board('b_00000005', 3),
+        board('b_00000006', 4),
+        board('b_00000007', 5),
+      ],
+      [PROBE_B]: [
+        row({ t: 'board', id: 'b_0000000b', life: ['alive', s(2000, 0, OTHER)], born: s(2000, 0, OTHER), seq: 1 }),
+        row({ t: 'board', id: 'b_0000000c', life: ['alive', s(2010, 0, OTHER)], born: s(2010, 0, OTHER), seq: 2 }),
+      ],
+      'tree:b_0000000b': [row({ t: 'meta', id: 'meta', f: { title: ['Theirs', s(2000, 0, OTHER)], visibility: ['public', SRV(2500)] }, seq: 1 })],
+      'tree:b_0000000c': [row({ t: 'meta', id: 'meta', f: { title: ['Hidden', s(2010, 0, OTHER)] }, seq: 1 })],
+    },
+    productState: { branches: { [PROBE_A]: {
+      b_00000005: { parent: 'b_00000004', title: 'Branch' },
+      b_00000006: { parent: 'b_0000000c', title: 'Branch' },
+      b_00000007: { parent: 'b_0000000b', title: 'Branch' },
+    } } },
+  });
+  const branch = (parent, child) => ({ scope: 'self/probe', guard: stale, cmd: { name: 'probe.branch', args: { parent, child, title: 'Branch' } } });
+  const parents = [['b_00000004', 'its own dead parent', 'scope-dead'], ['b_0000000c', 'another\'s private parent', 'not-found'], ['b_0000000b', 'another\'s public parent', 'forbidden']];
+  const precedence = parents.flatMap(([parent, kind, code], index) => {
+    const child = `b_0000000${5 + index}`;
+    const replayed = admitted(`a probe.branch replayed past a stale guard is ${code} under ${kind}`, { state: branched, intent: branch(parent, child) });
+    assert.equal(replayed.expect.result.code, code);
+    const called = admitted(`a probe.branch that is no replay is stale under ${kind}: its guard comes first`, { state: branched, intent: branch(parent, 'b_00000009') });
+    assert.equal(called.expect.result.code, 'stale');
+    return [replayed, called];
+  });
+
+  return [first, replay, elsewhere, revived, replayedIntoDead, sproutedIntoDead, planned, ...precedence];
 }
 
 // A's board b_00000001 (its tree: title, two tags, a link, a dead tag, then `ownRows`) and A's spent
@@ -1353,7 +1455,7 @@ export function scopedReceipts() {
   assert.equal(branch.expect.result.s, 'ok');
   assert.deepEqual(branch.expect.result.detail.command, { created: true });
   assert.deepEqual(branch.expect.result.detail.windmillKit.effects.map(({ scope }) => scope), ['self/probe', `tree/${BOARD}`, 'tree/b_00000002']);
-  const resultBytes = scopedResponseBytes(branch.expect.result, branchState.epoch, owner);
+  const resultBytes = aloneResponseBytes(branch.expect.result, branchState.epoch, owner);
   assert.equal(resultBytes, 1083);
   const responseBounds = [resultBytes - 1, resultBytes].map((limit) => {
     const sample = admitted(`complete opted result envelope byte limit ${limit} is enforced before any scope commits`, {
@@ -1402,6 +1504,7 @@ export function files() {
     'admit/access.json': access(),
     'admit/identity.json': [...identity(), ...deletesBeforeCreates()],
     'admit/guards.json': guards(),
+    'admit/replays.json': replays(),
     'admit/commands.json': commands(),
     'admit/check.json': check(),
     'admit/serial.json': serial(),

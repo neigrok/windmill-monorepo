@@ -1,0 +1,1532 @@
+[
+  {
+    "name": "a batch stops before the result that would carry the answer past PUSH_RESPONSE_MAX_BYTES, its intent admitted and named by retry",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "card": 1
+            },
+            "digest": "c5f75ee2d183e6b9c0c7fdc9cc53f293143285305bf005394272eb42c89fa20f"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        }
+      },
+      "account": "A",
+      "request": {
+        "replica": "rp_0000000000000000000000000000000a",
+        "account": "A",
+        "ackThrough": 0,
+        "intents": [
+          {
+            "n": 1,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "card",
+                "id": "card0002",
+                "born": "2000:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Card 1",
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g1"
+          },
+          {
+            "n": 2,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "card",
+                "id": "card0003",
+                "born": "2001:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Card 2",
+                    "2001:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g2"
+          },
+          {
+            "n": 3,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "card",
+                "id": "card0004",
+                "born": "2002:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2002:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Card 3",
+                    "2002:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g3"
+          }
+        ]
+      },
+      "serverNow": 1000000,
+      "limits": {
+        "PUSH_RESPONSE_MAX_BYTES": 205
+      }
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 1000000,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 3,
+          "results": [
+            {
+              "n": 1,
+              "s": "ok",
+              "seq": 2
+            },
+            {
+              "n": 2,
+              "s": "ok",
+              "seq": 3
+            }
+          ],
+          "retry": {
+            "n": 3,
+            "retryAfterMs": 0
+          }
+        }
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {
+              "card": 3
+            },
+            "digest": "f12a20093501c6766f73c4c19ed3d0bb183ee2894b35206c0b45eca5670deb06"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            },
+            {
+              "t": "card",
+              "id": "card0002",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 1",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "card",
+              "id": "card0003",
+              "life": [
+                "alive",
+                "2001:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2001:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 2",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 1000000,
+              "ru": 1000000
+            }
+          ]
+        },
+        "replicas": {
+          "rp_0000000000000000000000000000000a": {
+            "account": "A",
+            "lastN": 3
+          }
+        },
+        "results": {
+          "rp_0000000000000000000000000000000a": [
+            {
+              "n": 1,
+              "digest": "d5b8194348de7a818ba3ab769faaf60754d2b8512a0957044fa2e96c278f736d",
+              "result": {
+                "s": "ok",
+                "seq": 2
+              },
+              "faults": 0
+            },
+            {
+              "n": 2,
+              "digest": "eec9846a542ad5d68c425187bddf354675aa2d1755da7be9a7d7e3b38e8b9ebe",
+              "result": {
+                "s": "ok",
+                "seq": 3
+              },
+              "faults": 0
+            },
+            {
+              "n": 3,
+              "digest": "7b93aaee40385c0d17e11eb33aa635e08ef9d4f75c0dff9b4a5fb2c68ad0afdc",
+              "result": {
+                "s": "refused",
+                "code": "cap",
+                "detail": {
+                  "type": "card",
+                  "cap": 3
+                }
+              },
+              "faults": 0
+            }
+          ]
+        }
+      },
+      "frames": [
+        {
+          "key": "acct:A/probe",
+          "frame": {
+            "op": "change",
+            "scope": "self/probe",
+            "epoch": "ep-1",
+            "seq": 2,
+            "digest": "8cd5dcb8f711e1b25e0be9bca49c8a090a02a41cf906cadc8eed874715075e72",
+            "rows": [
+              {
+                "t": "card",
+                "id": "card0002",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "born": "2000:0:r_aaaaaaaaaaaa",
+                "f": {
+                  "title": [
+                    "Card 1",
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                },
+                "seq": 2,
+                "rc": 1000000,
+                "ru": 1000000
+              }
+            ]
+          }
+        },
+        {
+          "key": "acct:A/probe",
+          "frame": {
+            "op": "change",
+            "scope": "self/probe",
+            "epoch": "ep-1",
+            "seq": 3,
+            "digest": "f12a20093501c6766f73c4c19ed3d0bb183ee2894b35206c0b45eca5670deb06",
+            "rows": [
+              {
+                "t": "card",
+                "id": "card0003",
+                "life": [
+                  "alive",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ],
+                "born": "2001:0:r_aaaaaaaaaaaa",
+                "f": {
+                  "title": [
+                    "Card 2",
+                    "2001:0:r_aaaaaaaaaaaa"
+                  ]
+                },
+                "seq": 3,
+                "rc": 1000000,
+                "ru": 1000000
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "a resend replays the stored results and stops at the same place",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {
+              "card": 3
+            },
+            "digest": "f12a20093501c6766f73c4c19ed3d0bb183ee2894b35206c0b45eca5670deb06"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            },
+            {
+              "t": "card",
+              "id": "card0002",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 1",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "card",
+              "id": "card0003",
+              "life": [
+                "alive",
+                "2001:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2001:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 2",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 1000000,
+              "ru": 1000000
+            }
+          ]
+        },
+        "replicas": {
+          "rp_0000000000000000000000000000000a": {
+            "account": "A",
+            "lastN": 3
+          }
+        },
+        "results": {
+          "rp_0000000000000000000000000000000a": [
+            {
+              "n": 1,
+              "digest": "d5b8194348de7a818ba3ab769faaf60754d2b8512a0957044fa2e96c278f736d",
+              "result": {
+                "s": "ok",
+                "seq": 2
+              },
+              "faults": 0
+            },
+            {
+              "n": 2,
+              "digest": "eec9846a542ad5d68c425187bddf354675aa2d1755da7be9a7d7e3b38e8b9ebe",
+              "result": {
+                "s": "ok",
+                "seq": 3
+              },
+              "faults": 0
+            },
+            {
+              "n": 3,
+              "digest": "7b93aaee40385c0d17e11eb33aa635e08ef9d4f75c0dff9b4a5fb2c68ad0afdc",
+              "result": {
+                "s": "refused",
+                "code": "cap",
+                "detail": {
+                  "type": "card",
+                  "cap": 3
+                }
+              },
+              "faults": 0
+            }
+          ]
+        }
+      },
+      "account": "A",
+      "request": {
+        "replica": "rp_0000000000000000000000000000000a",
+        "account": "A",
+        "ackThrough": 0,
+        "intents": [
+          {
+            "n": 1,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "card",
+                "id": "card0002",
+                "born": "2000:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Card 1",
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g1"
+          },
+          {
+            "n": 2,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "card",
+                "id": "card0003",
+                "born": "2001:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Card 2",
+                    "2001:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g2"
+          },
+          {
+            "n": 3,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "card",
+                "id": "card0004",
+                "born": "2002:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2002:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Card 3",
+                    "2002:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g3"
+          }
+        ]
+      },
+      "serverNow": 1000000,
+      "limits": {
+        "PUSH_RESPONSE_MAX_BYTES": 205
+      }
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 1000000,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 3,
+          "results": [
+            {
+              "n": 1,
+              "s": "ok",
+              "seq": 2
+            },
+            {
+              "n": 2,
+              "s": "ok",
+              "seq": 3
+            }
+          ],
+          "retry": {
+            "n": 3,
+            "retryAfterMs": 0
+          }
+        }
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {
+              "card": 3
+            },
+            "digest": "f12a20093501c6766f73c4c19ed3d0bb183ee2894b35206c0b45eca5670deb06"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            },
+            {
+              "t": "card",
+              "id": "card0002",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 1",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "card",
+              "id": "card0003",
+              "life": [
+                "alive",
+                "2001:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2001:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 2",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 1000000,
+              "ru": 1000000
+            }
+          ]
+        },
+        "replicas": {
+          "rp_0000000000000000000000000000000a": {
+            "account": "A",
+            "lastN": 3
+          }
+        },
+        "results": {
+          "rp_0000000000000000000000000000000a": [
+            {
+              "n": 1,
+              "digest": "d5b8194348de7a818ba3ab769faaf60754d2b8512a0957044fa2e96c278f736d",
+              "result": {
+                "s": "ok",
+                "seq": 2
+              },
+              "faults": 0
+            },
+            {
+              "n": 2,
+              "digest": "eec9846a542ad5d68c425187bddf354675aa2d1755da7be9a7d7e3b38e8b9ebe",
+              "result": {
+                "s": "ok",
+                "seq": 3
+              },
+              "faults": 0
+            },
+            {
+              "n": 3,
+              "digest": "7b93aaee40385c0d17e11eb33aa635e08ef9d4f75c0dff9b4a5fb2c68ad0afdc",
+              "result": {
+                "s": "refused",
+                "code": "cap",
+                "detail": {
+                  "type": "card",
+                  "cap": 3
+                }
+              },
+              "faults": 0
+            }
+          ]
+        }
+      },
+      "frames": []
+    }
+  },
+  {
+    "name": "the replica goes on from the n retry named, answered from its stored result",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {
+              "card": 3
+            },
+            "digest": "f12a20093501c6766f73c4c19ed3d0bb183ee2894b35206c0b45eca5670deb06"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            },
+            {
+              "t": "card",
+              "id": "card0002",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 1",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "card",
+              "id": "card0003",
+              "life": [
+                "alive",
+                "2001:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2001:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 2",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 1000000,
+              "ru": 1000000
+            }
+          ]
+        },
+        "replicas": {
+          "rp_0000000000000000000000000000000a": {
+            "account": "A",
+            "lastN": 3
+          }
+        },
+        "results": {
+          "rp_0000000000000000000000000000000a": [
+            {
+              "n": 1,
+              "digest": "d5b8194348de7a818ba3ab769faaf60754d2b8512a0957044fa2e96c278f736d",
+              "result": {
+                "s": "ok",
+                "seq": 2
+              },
+              "faults": 0
+            },
+            {
+              "n": 2,
+              "digest": "eec9846a542ad5d68c425187bddf354675aa2d1755da7be9a7d7e3b38e8b9ebe",
+              "result": {
+                "s": "ok",
+                "seq": 3
+              },
+              "faults": 0
+            },
+            {
+              "n": 3,
+              "digest": "7b93aaee40385c0d17e11eb33aa635e08ef9d4f75c0dff9b4a5fb2c68ad0afdc",
+              "result": {
+                "s": "refused",
+                "code": "cap",
+                "detail": {
+                  "type": "card",
+                  "cap": 3
+                }
+              },
+              "faults": 0
+            }
+          ]
+        }
+      },
+      "account": "A",
+      "request": {
+        "replica": "rp_0000000000000000000000000000000a",
+        "account": "A",
+        "ackThrough": 2,
+        "intents": [
+          {
+            "n": 3,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "card",
+                "id": "card0004",
+                "born": "2002:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2002:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Card 3",
+                    "2002:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g3"
+          }
+        ]
+      },
+      "serverNow": 1000000,
+      "limits": {
+        "PUSH_RESPONSE_MAX_BYTES": 205
+      }
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 1000000,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 3,
+          "results": [
+            {
+              "n": 3,
+              "s": "refused",
+              "code": "cap",
+              "detail": {
+                "type": "card",
+                "cap": 3
+              }
+            }
+          ]
+        }
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {
+              "card": 3
+            },
+            "digest": "f12a20093501c6766f73c4c19ed3d0bb183ee2894b35206c0b45eca5670deb06"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            },
+            {
+              "t": "card",
+              "id": "card0002",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 1",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "card",
+              "id": "card0003",
+              "life": [
+                "alive",
+                "2001:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2001:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 2",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 1000000,
+              "ru": 1000000
+            }
+          ]
+        },
+        "replicas": {
+          "rp_0000000000000000000000000000000a": {
+            "account": "A",
+            "lastN": 3
+          }
+        },
+        "results": {
+          "rp_0000000000000000000000000000000a": [
+            {
+              "n": 3,
+              "digest": "7b93aaee40385c0d17e11eb33aa635e08ef9d4f75c0dff9b4a5fb2c68ad0afdc",
+              "result": {
+                "s": "refused",
+                "code": "cap",
+                "detail": {
+                  "type": "card",
+                  "cap": 3
+                }
+              },
+              "faults": 0
+            }
+          ]
+        }
+      },
+      "frames": []
+    }
+  },
+  {
+    "name": "the first result of a batch goes whatever its size, and the next fresh result that would pass the bound waits",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 1000000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "card": 1
+            },
+            "digest": "b1abbca66e9c692c1a69a851a85057615d4afaec6caf71cf84074af7787d5645"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1000000:0:srv"
+              ],
+              "born": "1000000:0:srv",
+              "f": {
+                "startedAt": [
+                  3000,
+                  "1000000:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            }
+          ]
+        },
+        "replicas": {
+          "rp_0000000000000000000000000000000a": {
+            "account": "A",
+            "lastN": 1
+          }
+        },
+        "results": {
+          "rp_0000000000000000000000000000000a": [
+            {
+              "n": 1,
+              "digest": "314646f19cc47377c091bb60ef6a5afa0f200bee43f93ce00ef685720cf93871",
+              "result": {
+                "s": "ok",
+                "seq": 2,
+                "write": [
+                  {
+                    "t": "run",
+                    "id": "run00001",
+                    "born": "1000000:0:srv",
+                    "f": {
+                      "startedAt": "1000000:0:srv"
+                    }
+                  }
+                ]
+              },
+              "faults": 0
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001"
+            }
+          }
+        }
+      },
+      "account": "A",
+      "request": {
+        "replica": "rp_0000000000000000000000000000000a",
+        "account": "A",
+        "ackThrough": 0,
+        "intents": [
+          {
+            "n": 1,
+            "scope": "self/probe",
+            "cmd": {
+              "name": "probe.start",
+              "args": {
+                "id": "run00001",
+                "startedAt": 3000,
+                "join": false
+              }
+            },
+            "gestureId": "g1"
+          },
+          {
+            "n": 2,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "card",
+                "id": "card0003",
+                "born": "2001:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Card 2",
+                    "2001:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g2"
+          }
+        ]
+      },
+      "serverNow": 1000000,
+      "limits": {
+        "PUSH_RESPONSE_MAX_BYTES": 195
+      }
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 1000000,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 2,
+          "results": [
+            {
+              "n": 1,
+              "s": "ok",
+              "seq": 2,
+              "write": [
+                {
+                  "t": "run",
+                  "id": "run00001",
+                  "born": "1000000:0:srv",
+                  "f": {
+                    "startedAt": "1000000:0:srv"
+                  }
+                }
+              ]
+            }
+          ],
+          "retry": {
+            "n": 2,
+            "retryAfterMs": 0
+          }
+        }
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 1000000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {
+              "card": 2
+            },
+            "digest": "15fffff6ac8c4df02bd18356a2879e136b873958beddc75f005fb055ca83e2d9"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            },
+            {
+              "t": "card",
+              "id": "card0003",
+              "life": [
+                "alive",
+                "2001:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2001:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "Card 2",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1000000:0:srv"
+              ],
+              "born": "1000000:0:srv",
+              "f": {
+                "startedAt": [
+                  3000,
+                  "1000000:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 1000000,
+              "ru": 1000000
+            }
+          ]
+        },
+        "replicas": {
+          "rp_0000000000000000000000000000000a": {
+            "account": "A",
+            "lastN": 2
+          }
+        },
+        "results": {
+          "rp_0000000000000000000000000000000a": [
+            {
+              "n": 1,
+              "digest": "314646f19cc47377c091bb60ef6a5afa0f200bee43f93ce00ef685720cf93871",
+              "result": {
+                "s": "ok",
+                "seq": 2,
+                "write": [
+                  {
+                    "t": "run",
+                    "id": "run00001",
+                    "born": "1000000:0:srv",
+                    "f": {
+                      "startedAt": "1000000:0:srv"
+                    }
+                  }
+                ]
+              },
+              "faults": 0
+            },
+            {
+              "n": 2,
+              "digest": "eec9846a542ad5d68c425187bddf354675aa2d1755da7be9a7d7e3b38e8b9ebe",
+              "result": {
+                "s": "ok",
+                "seq": 3
+              },
+              "faults": 0
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001"
+            }
+          }
+        }
+      },
+      "frames": [
+        {
+          "key": "acct:A/probe",
+          "frame": {
+            "op": "change",
+            "scope": "self/probe",
+            "epoch": "ep-1",
+            "seq": 3,
+            "digest": "15fffff6ac8c4df02bd18356a2879e136b873958beddc75f005fb055ca83e2d9",
+            "rows": [
+              {
+                "t": "card",
+                "id": "card0003",
+                "life": [
+                  "alive",
+                  "2001:0:r_aaaaaaaaaaaa"
+                ],
+                "born": "2001:0:r_aaaaaaaaaaaa",
+                "f": {
+                  "title": [
+                    "Card 2",
+                    "2001:0:r_aaaaaaaaaaaa"
+                  ]
+                },
+                "seq": 3,
+                "rc": 1000000,
+                "ru": 1000000
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "an ordinary result that alone would pass PUSH_RESPONSE_MAX_BYTES is refused too-large and writes nothing",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "card": 1
+            },
+            "digest": "c5f75ee2d183e6b9c0c7fdc9cc53f293143285305bf005394272eb42c89fa20f"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        }
+      },
+      "account": "A",
+      "request": {
+        "replica": "rp_0000000000000000000000000000000a",
+        "account": "A",
+        "ackThrough": 0,
+        "intents": [
+          {
+            "n": 1,
+            "scope": "self/probe",
+            "d": [
+              {
+                "t": "card",
+                "id": "card0002",
+                "born": "2000:0:r_aaaaaaaaaaaa",
+                "life": [
+                  "alive",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "f": {
+                  "title": [
+                    "Card 1",
+                    "2000:0:r_aaaaaaaaaaaa"
+                  ]
+                }
+              }
+            ],
+            "gestureId": "g1"
+          }
+        ]
+      },
+      "serverNow": 1000000,
+      "limits": {
+        "PUSH_RESPONSE_MAX_BYTES": 194
+      }
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 1000000,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 1,
+          "results": [
+            {
+              "n": 1,
+              "s": "refused",
+              "code": "too-large"
+            }
+          ]
+        }
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "card": 1
+            },
+            "digest": "c5f75ee2d183e6b9c0c7fdc9cc53f293143285305bf005394272eb42c89fa20f"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "card",
+              "id": "card0001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "title": [
+                  "One",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "replicas": {
+          "rp_0000000000000000000000000000000a": {
+            "account": "A",
+            "lastN": 1
+          }
+        },
+        "results": {
+          "rp_0000000000000000000000000000000a": [
+            {
+              "n": 1,
+              "digest": "d5b8194348de7a818ba3ab769faaf60754d2b8512a0957044fa2e96c278f736d",
+              "result": {
+                "s": "refused",
+                "code": "too-large"
+              },
+              "faults": 0
+            }
+          ]
+        }
+      },
+      "frames": []
+    }
+  }
+]

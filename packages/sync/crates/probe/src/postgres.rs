@@ -7,7 +7,7 @@ use sync_core::jcs::Canonical;
 use sync_postgres::columns::Column;
 use sync_postgres::errors::store_fault;
 use sync_postgres::migrate::{Migration, Migrator};
-use sync_postgres::store::PgWrite;
+use sync_postgres::store::PgProductStorage;
 use sync_server::errors::StoreFault;
 
 use crate::tables::{Branch, Finding, ProbeTables, ProbeWrite};
@@ -24,7 +24,7 @@ pub const MIGRATOR: Migrator = Migrator::new(
     ],
 );
 
-// The probe's tables in its own schema, on the connection of the engine's transaction.
+// The probe's tables in its own schema, on the connection a write's product storage or a snapshot lends.
 pub struct PgProbeTables<'t> {
     connection: &'t mut PgConnection,
 }
@@ -461,8 +461,8 @@ impl<'t> PgProbeTables<'t> {
     }
 }
 
-// The PostgreSQL transaction holds the probe's tables beside the engine's, committed with them.
-impl ProbeTables for PgWrite {
+// A PostgreSQL write's product storage runs the probe's SQL in the admitting transaction, committed with it.
+impl ProbeTables for PgProductStorage {
     async fn find_receipt(
         &mut self,
         scope: &ScopeKey,

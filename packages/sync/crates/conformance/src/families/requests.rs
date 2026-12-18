@@ -20,7 +20,7 @@ use crate::stores::CorpusStore;
 // `admit/requests.json`: the calls in order over one state, the result of one cut short null.
 pub async fn calls<C>(file: &CorpusFile, vector: &Vector, stores: &C) -> Result<Json, CorpusError>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     let input = vector.input();
     let Some(state) = input.get("state") else {
@@ -123,7 +123,7 @@ impl<'v> CallVector<'v> {
         engine: &CorpusEngine<'_, C, ProbeRules, ProbeCommands, ProbeInverses>,
     ) -> Json
     where
-        C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+        C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
     {
         engine.wall().set(self.server_now);
 

@@ -54,7 +54,7 @@ test('probe.start stores a __proto__ receipt as ordinary id data', () => {
   assert.deepEqual(probe.runCommand(ctx, command), { deltas: [], write: [] });
 });
 
-test('probe.end writes endedAt on an open run; probe.tick ends open runs started TICK_AFTER_MS ago, and none a restore left without a start', () => {
+test('probe.end writes endedAt on an open run, at any time on one a restore left without a start; probe.tick ends open runs started TICK_AFTER_MS ago, and none a restore left without a start', () => {
   const probe = new ProbeProduct();
   const rows = [run('run00001'), run('run00002', { f: { startedAt: [1, '1:0:srv'], endedAt: [3, '3:0:srv'] } })];
   assert.deepEqual(probe.runCommand(context(rows), { name: 'probe.end', args: { runId: 'run00001', endedAt: 9 } }), {
@@ -69,6 +69,13 @@ test('probe.end writes endedAt on an open run; probe.tick ends open runs started
     deltas: [{ t: 'run', id: 'run00001', born: '1:0:srv', f: { endedAt: [now, null] } }],
     write: [],
   });
+  const unwritten = { t: 'run', id: 'run00005', life: ['alive', '1:0:srv'], born: '1:0:srv' };
+  for (const started of [restored, unwritten]) {
+    assert.deepEqual(probe.runCommand(context([started]), { name: 'probe.end', args: { runId: started.id, endedAt: 0 } }), {
+      deltas: [{ t: 'run', id: started.id, born: '1:0:srv', f: { endedAt: [0, null] } }],
+      write: [{ t: 'run', id: started.id, f: { endedAt: null } }],
+    });
+  }
   for (const [runId, code] of [['run00009', 'unknown-record'], ['run00001', 'invalid']]) {
     assert.throws(() => probe.runCommand(context(rows), { name: 'probe.end', args: { runId, endedAt: 0 } }), (error) => error.code === code);
   }

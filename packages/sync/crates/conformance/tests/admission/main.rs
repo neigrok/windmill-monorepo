@@ -8,6 +8,7 @@ mod concurrency;
 mod cycles;
 #[path = "../support/database.rs"]
 mod database;
+mod discovery;
 mod erasures;
 mod faults;
 mod findings;
@@ -15,6 +16,7 @@ mod guarded;
 mod imports;
 #[path = "../../../postgres/tests/support/measured.rs"]
 mod measured;
+mod probe_publisher;
 mod product;
 mod publication;
 mod push_faults;
@@ -24,6 +26,7 @@ mod reads;
 mod restores;
 mod results;
 mod round_trips;
+mod standing_trees;
 mod strangers;
 mod sweep_failures;
 mod sweep_races;
@@ -42,7 +45,6 @@ use sync_core::id::AccountId;
 use sync_core::json::Json;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::gates::MemoryKeyHash;
-use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::ServerState;
 use sync_memory::store::{MemoryStore, MemoryWrite, finished};
 use sync_postgres::migrate::migrate;
@@ -52,7 +54,7 @@ use sync_probe::postgres::MIGRATOR;
 use sync_server::admission::bounds::Bounds;
 use sync_server::admission::gates::Gates;
 use sync_server::admission::result::Admitted;
-use sync_server::engine::{Engine, EngineClock};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::errors::BindingError;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::inverse::Inverses;
@@ -61,35 +63,36 @@ use sync_server::ports::publisher::{Frame, Publisher};
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::{ReadTransaction, Store};
 
-use crate::watched::{Watch, WatchedStore, WatchedWrite};
+use crate::probe_publisher::{HeldPublication, ProbePublisher};
+use crate::watched::{Watch, WatchedProductStorage, WatchedStore};
 
 // The engine over a watched store seeded with a probe state: in memory, or in a PostgreSQL database.
 pub(crate) struct ProbeEngine<S, R, C, I, E, P, Rt> {
     engine: Engine<WatchedStore<S>, R, C, I, E, P, Rt>,
     wall: Arc<MemoryClock>,
-    publisher: Arc<MemoryPublisher>,
+    publisher: Arc<ProbePublisher>,
 }
 
 impl<S, R, C, I, E, P, Rt> ProbeEngine<S, R, C, I, E, P, Rt>
 where
     S: Store,
-    R: Rules<WatchedWrite<S::Write>>,
-    C: Commands<WatchedWrite<S::Write>>,
-    I: Inverses<WatchedWrite<S::Write>>,
-    E: Elsewhere<WatchedWrite<S::Write>>,
-    P: Projection<WatchedWrite<S::Write>>,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
     Rt: Runtime,
 {
     // Its wall clock stands at `now`, its server clock where the seeded state left it.
     pub(crate) fn over(
-        store: WatchedStore<S>,
+        store: ServedStore<WatchedStore<S>>,
         clock: ServerClock,
         now: EpochMs,
         binding: Binding<R, C, I, E, P>,
         runtime: Rt,
     ) -> Result<Self, BindingError> {
         let wall = Arc::new(MemoryClock::new(now));
-        let publisher = Arc::new(MemoryPublisher::new());
+        let publisher = Arc::new(ProbePublisher::new());
         let engine = Engine::new(
             store,
             binding,
@@ -135,15 +138,19 @@ where
     pub(crate) fn frames(&self) -> Vec<Frame> {
         self.publisher.frames()
     }
+
+    pub(crate) fn hold_next_publication(&self) -> Arc<HeldPublication> {
+        self.publisher.hold_next()
+    }
 }
 
 impl<R, C, I, E, P, Rt> ProbeEngine<MemoryStore<MemoryProbeTables>, R, C, I, E, P, Rt>
 where
-    R: Rules<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
-    C: Commands<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
-    I: Inverses<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
-    E: Elsewhere<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
-    P: Projection<WatchedWrite<MemoryWrite<MemoryProbeTables>>>,
+    R: Rules<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
+    C: Commands<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
+    I: Inverses<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
+    E: Elsewhere<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
+    P: Projection<WatchedProductStorage<MemoryWrite<MemoryProbeTables>>>,
     Rt: Runtime,
 {
     // In memory; the watch sees every store call.
@@ -158,7 +165,9 @@ where
         let seeded =
             ServerState::<MemoryProbeTables>::seeded(&state, Arc::clone(binding.registry()))?;
         let clock = *seeded.clock();
-        let store = WatchedStore::new(seeded.into_store(), Arc::clone(watch));
+        let epoch = seeded.store().snapshot()?.meta().epoch().clone();
+        let watched = WatchedStore::new(seeded.into_store(), Arc::clone(watch));
+        let store = ServedStore::new(watched, epoch);
 
         Ok(Self::over(store, clock, now, binding, runtime)?)
     }
@@ -175,11 +184,11 @@ where
 
 impl<R, C, I, E, P, Rt> ProbeEngine<PgStore, R, C, I, E, P, Rt>
 where
-    R: Rules<WatchedWrite<PgWrite>>,
-    C: Commands<WatchedWrite<PgWrite>>,
-    I: Inverses<WatchedWrite<PgWrite>>,
-    E: Elsewhere<WatchedWrite<PgWrite>>,
-    P: Projection<WatchedWrite<PgWrite>>,
+    R: Rules<WatchedProductStorage<PgWrite>>,
+    C: Commands<WatchedProductStorage<PgWrite>>,
+    I: Inverses<WatchedProductStorage<PgWrite>>,
+    E: Elsewhere<WatchedProductStorage<PgWrite>>,
+    P: Projection<WatchedProductStorage<PgWrite>>,
     Rt: Runtime,
 {
     // In the empty database `options` names, migrated and seeded in one commit; the watch sees every call.
@@ -200,8 +209,10 @@ where
         let registry = Arc::clone(binding.registry());
         let seeded = ServerState::<MemoryProbeTables>::seeded(&state, registry)?;
         let clock = *seeded.clock();
-        InPostgres::fill(store.maintain().await?, &seeded.store().snapshot()?).await?;
-        let store = WatchedStore::new(store, Arc::clone(watch));
+        let tables = seeded.store().snapshot()?;
+        let epoch = tables.meta().epoch().clone();
+        InPostgres::fill(store.maintain().await?, &tables).await?;
+        let store = ServedStore::new(WatchedStore::new(store, Arc::clone(watch)), epoch);
 
         Ok(Self::over(store, clock, now, binding, runtime)?)
     }
@@ -218,8 +229,10 @@ where
     ) -> Result<Self, Box<dyn Error>> {
         let registry = Arc::clone(binding.registry());
         let store = PgStore::new(options, pool, registry);
-        let clock = store.read().await?.find_clock_floor().await?.clock()?;
-        let store = WatchedStore::new(store, Arc::clone(watch));
+        let mut started = store.read().await?;
+        let clock = started.find_clock_floor().await?.clock()?;
+        let epoch = started.find_epoch().await?;
+        let store = ServedStore::new(WatchedStore::new(store, Arc::clone(watch)), epoch);
 
         Ok(Self::over(store, clock, now, binding, runtime)?)
     }

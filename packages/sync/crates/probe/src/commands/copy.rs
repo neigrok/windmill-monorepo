@@ -9,8 +9,8 @@ use sync_core::record::LifeState;
 use sync_core::row::Row;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Effects, IdState, Locked,
-    Replay, ServerDelta, WriteEntry, WriteStamp,
+    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, IdState,
+    Locked, OwnScope, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -70,46 +70,54 @@ impl CopyBoard {
 }
 
 impl<T: ProbeTables> Commands<T> for CopyBoard {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = CommandOutcome;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        own: &mut O,
+    ) -> Result<Option<CommandOutcome>, RuleError> {
         let args = Arguments::new(call.args());
         let src = args.text("src")?;
-        let scope = locked.own_scope();
+        let scope = own.own_scope();
 
-        let copied = locked.storage().find_copy(scope.key(), args.text("dst")?).await?;
+        let copied = own.storage().find_copy(scope.key(), args.text("dst")?).await?;
         if copied.as_deref() != Some(src) {
             return Ok(None);
         }
         let dst = args.id("dst")?;
-        let stored = locked.find_stored(&scope, self.board.id(), slice::from_ref(&dst)).await?;
+        let stored = own.find_stored(&scope, self.board.id(), slice::from_ref(&dst)).await?;
 
         let board = stored.iter().find_map(Stored::alive_row);
         let write = board.map(|board| WriteEntry::resolved(board, &dst));
-        Ok(Some(Replay::new(
-            Declared::default(),
-            CommandOutcome::resolved(write),
-        )))
+        Ok(Some(CommandOutcome::resolved(write)))
     }
 
     // The tree it will govern, unless `dst` is no fresh id.
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let args = Arguments::new(call.args());
         let dst = args.id("dst")?;
 
-        let scope = locked.own_scope();
-        let states = locked.find_id_states(&scope, &self.board, slice::from_ref(&dst)).await?;
+        let scope = discovery.own_scope();
+        let states = discovery.find_id_states(&scope, &self.board, slice::from_ref(&dst)).await?;
         if states.get(&dst) != Some(&IdState::None) {
             return Ok(Declared::default());
         }
         let copy = ScopeKey::tree(&args.tree("dst")?);
         Ok(Declared::new(BTreeSet::from([copy])))
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        Ok(replay)
     }
 
     async fn run<L: Locked<T>>(

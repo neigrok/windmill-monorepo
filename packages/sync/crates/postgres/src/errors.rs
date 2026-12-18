@@ -4,6 +4,7 @@ use std::io;
 use std::process::ExitCode;
 use std::str::Utf8Error;
 
+use sqlx::postgres::PgDatabaseError;
 use sync_core::digest::{Digest, RowHash};
 use sync_core::errors::{
     AccountNameError, CanonicalError, CompositionError, DigestError, IdError, JsonError,
@@ -11,10 +12,13 @@ use sync_core::errors::{
 use sync_core::id::AccountId;
 use sync_core::limits::{LOCK_TIMEOUT, TOOL_FINDINGS};
 use sync_core::seq::Seq;
-use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
+use sync_server::errors::{
+    AdapterReport, EpochError, FaultCause, OpenError, StoreFault, TransientCause,
+};
 use sync_server::ports::store::Epoch;
 use tokio::time::error::Elapsed;
 
+use crate::columns::Column;
 use crate::rows::RowMark;
 use crate::visibility::StaleVisibility;
 
@@ -83,13 +87,34 @@ pub fn lock_fault(error: sqlx::Error) -> StoreFault {
     }
 }
 
-// A write's BEGIN that failed: refused by the account's mark, or the store's failure as `store_fault` has it.
-pub fn open_error(error: sqlx::Error) -> OpenError {
+// A write's BEGIN that failed: refused by an epoch other than `held` or none, by the account's mark, or faulted.
+pub fn open_error(error: sqlx::Error, held: &Epoch) -> OpenError {
     let sqlx::Error::Database(database) = &error else {
         return OpenError::Store(store_fault(error));
     };
-    if database.code().as_deref() == Some("SYE01") {
-        return OpenError::Erased;
+    match database.code().as_deref() {
+        Some("SYE01") => return OpenError::Erased,
+        Some("SYE02") => {
+            let detail =
+                database.try_downcast_ref::<PgDatabaseError>().and_then(PgDatabaseError::detail);
+            let stored = match Column::new("sync.meta.epoch").epoch(detail.unwrap_or_default()) {
+                Ok(stored) => stored,
+                Err(error) => return OpenError::Store(StoreFault::from(error)),
+            };
+            let changed = TransientCause::EpochChanged {
+                held: held.clone(),
+                stored,
+            };
+            return OpenError::Store(StoreFault::Transient(changed));
+        }
+        Some("SYE03") => {
+            let report = AdapterReport::new(
+                ADAPTER,
+                "sync.meta holds no row, so the store holds no epoch",
+            );
+            return OpenError::Store(StoreFault::Fault(FaultCause::Adapter(report)));
+        }
+        Some(_) | None => {}
     }
 
     OpenError::Store(store_fault(error))
@@ -121,6 +146,10 @@ pub enum ColumnError {
     Name {
         column: &'static str,
         error: AccountNameError,
+    },
+    Epoch {
+        column: &'static str,
+        error: EpochError,
     },
     Json {
         column: &'static str,
@@ -184,6 +213,7 @@ impl fmt::Display for ColumnError {
             Self::Name { column, error } => {
                 write!(formatter, "{column} holds no account name: {error}")
             }
+            Self::Epoch { column, error } => write!(formatter, "{column} holds no epoch: {error}"),
             Self::Json { column, error } => write!(formatter, "{column} holds no JSON: {error}"),
             Self::Canonical { column, error } => write!(formatter, "{column} holds {error}"),
             Self::Utf8 { column, error } => write!(formatter, "{column} holds no UTF-8: {error}"),
@@ -358,6 +388,7 @@ impl From<StoreFault> for ToolError {
 #[derive(Debug)]
 pub enum CommandError {
     Usage(&'static str),
+    Epoch(EpochError),
     NoDatabase,
     NotADatabase,
     Composition(CompositionError),
@@ -376,6 +407,7 @@ impl CommandError {
                 | ToolError::Unreadable { .. },
             ) => ExitCode::from(1),
             Self::Usage(_)
+            | Self::Epoch(_)
             | Self::NoDatabase
             | Self::NotADatabase
             | Self::Composition(_)
@@ -389,6 +421,7 @@ impl fmt::Display for CommandError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Usage(usage) => write!(formatter, "{usage}"),
+            Self::Epoch(error) => write!(formatter, "--expect names no epoch: {error}"),
             Self::NoDatabase => write!(formatter, "DATABASE_URL is not set"),
             Self::NotADatabase => write!(formatter, "DATABASE_URL holds no PostgreSQL address"),
             Self::Composition(error) => write!(formatter, "{error}"),
@@ -428,6 +461,10 @@ impl StoreFindings {
     pub fn found(&self) -> usize {
         self.found
     }
+
+    pub fn kept(&self) -> &[StoreFinding] {
+        &self.kept
+    }
 }
 
 // A line for each, as its tool prints them.
@@ -462,6 +499,43 @@ pub enum StoreFinding {
         mark: RowMark,
         fault: StoredRowFault,
     },
+}
+
+impl StoreFinding {
+    pub fn scope(&self) -> &str {
+        match self {
+            Self::Unreadable { scope, .. } | Self::Head { scope, .. } | Self::Row { scope, .. } => {
+                scope
+            }
+        }
+    }
+
+    // The row it is about; none for a scope's head or a scope that could not be read.
+    pub fn row(&self) -> Option<&RowMark> {
+        match self {
+            Self::Row { mark, .. } => Some(mark),
+            Self::Unreadable { .. } | Self::Head { .. } => None,
+        }
+    }
+
+    // What is wrong, as a code that names no value.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Unreadable { .. } => "scope-unreadable",
+            Self::Head { difference, .. } => match difference {
+                HeadDifference::Digest { .. } => "head-digest",
+                HeadDifference::Counter { .. } => "head-counter",
+                HeadDifference::Clock { .. } => "head-clock",
+                HeadDifference::Open { .. } => "head-open",
+            },
+            Self::Row { fault, .. } => match fault {
+                StoredRowFault::Unreadable(_) => "row-unreadable",
+                StoredRowFault::Rewritten => "row-rewritten",
+                StoredRowFault::Derived { .. } => "row-derived",
+                StoredRowFault::PastHead { .. } => "row-past-head",
+            },
+        }
+    }
 }
 
 impl fmt::Display for StoreFinding {

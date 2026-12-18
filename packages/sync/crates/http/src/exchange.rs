@@ -36,7 +36,7 @@ impl Exchange {
             Operation::Hello | Operation::Push | Operation::Pull => head,
             Operation::Live => head.with_query_schema(parts.uri.query()),
         };
-        let named = addresses.address(peer, &head);
+        let named = addresses.address(peer, head.headers());
 
         Self {
             operation,

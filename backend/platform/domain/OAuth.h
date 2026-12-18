@@ -52,4 +52,8 @@ std::string canonicalResource(const std::string& uri);
 // RFC 8707 audience binding: the exact URI or its bare origin matches.
 bool audienceMatches(const std::string& tokenResource, const std::string& serverResource);
 
+// Whether an access token bound to `tokenResource` and expiring at `expiresAt` serves `serverResource` at `now`:
+// unexpired, and its audience matching.
+bool accessServes(UnixMs expiresAt, const std::string& tokenResource, const std::string& serverResource, UnixMs now);
+
 }

@@ -17,7 +17,7 @@ use sync_probe::projection::ProbeProjection;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    self, Binding, Declared, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
+    self, Binding, Declared, Discovery, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
 };
 use sync_server::runtimes::TokioRuntime;
 use tokio::sync::Mutex;
@@ -275,7 +275,7 @@ async fn an_owner_waits_for_no_call_of_a_strangers_that_names_her_tree() {
                             tokio::select! {
                                 biased;
                                 answer = &mut push => (answer, false),
-                                () = let_go_at_a_lock_wait(&pool, held) => (push.await, true),
+                                () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => (push.await, true),
                             }
                         };
                         let (johns, (janes, waited)) = tokio::join!(johns_call, janes_push);
@@ -535,7 +535,9 @@ async fn a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it
                         tokio::select! {
                             biased;
                             () = &mut acts => {}
-                            () = let_go_at_a_lock_wait(&pool, held) => acts.await,
+                            () = let_go_at_a_lock_wait(&pool, &["advisory", "transactionid", "tuple"], held) => {
+                                acts.await
+                            }
                         }
                     };
                     let (johns, ()) = tokio::join!(johns_call, owners_acts);
@@ -588,12 +590,12 @@ async fn a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it
             "a branch as Jane makes it: forbidden from write 1, not-found from scopes.find 2",
             "an undo into it as Jane makes it: forbidden from write 1, ok record-changed from scopes.find 2",
             "an undo that read it as Jane makes it: ok record-changed from write 1, ok version-changed from rows.lock_ids 1",
-            "a push as he deletes his own: scope-dead from write 1, ok from rows.lock 1",
-            "a push to his overlay as he deletes his own: scope-dead from write 1, ok from scopes.lock 2",
-            "a copy as he deletes his own: not-found from write 1, ok from meta.find_epoch 1",
-            "a branch as he deletes his own: scope-dead from write 1, ok from meta.find_epoch 1",
-            "an undo into it as he deletes his own: scope-dead from write 1, ok record-changed from meta.find_epoch 1",
-            "an undo that read it as he deletes his own: ok version-changed from write 1, ok record-changed from meta.find_epoch 1",
+            "a push as he deletes his own: scope-dead from write 1, ok from replicas.bind 1",
+            "a push to his overlay as he deletes his own: scope-dead from write 1, ok from replicas.bind 1",
+            "a copy as he deletes his own: not-found from write 1, ok from replicas.bind 1",
+            "a branch as he deletes his own: scope-dead from write 1, ok from replicas.bind 1",
+            "an undo into it as he deletes his own: scope-dead from write 1, ok record-changed from replicas.bind 1",
+            "an undo that read it as he deletes his own: ok version-changed from write 1, ok record-changed from replicas.bind 1",
         ]);
     })
     .await;
@@ -692,7 +694,7 @@ async fn a_copy_of_a_tree_its_owner_writes_at_any_step_of_it_is_the_tree_as_it_w
                     tokio::select! {
                         biased;
                         () = &mut write => false,
-                        () = let_go_at_a_lock_wait(&pool, held) => {
+                        () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => {
                             write.await;
                             true
                         }
@@ -803,7 +805,7 @@ async fn a_copy_of_a_tree_made_meanwhile_is_of_one_moment_and_never_holds_its_ow
                 tokio::select! {
                     biased;
                     () = &mut making => false,
-                    () = let_go_at_a_lock_wait(&pool, held) => {
+                    () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => {
                         making.await;
                         true
                     }
@@ -907,10 +909,10 @@ async fn a_copy_of_a_tree_written_under_each_attempt_is_made_three_times_and_ans
 struct ReachingTags;
 
 impl<T: Send> Rules<T> for ReachingTags {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let mut overlays = BTreeSet::new();
         for delta in intent.deltas() {
@@ -1017,7 +1019,7 @@ async fn a_target_that_closes_or_dies_before_it_is_locked_is_refused_as_one_that
                     tokio::select! {
                         biased;
                         () = &mut acts => "",
-                        () = let_go_at_a_lock_wait(&pool, held) => {
+                        () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => {
                             acts.await;
                             ", and the change waits,"
                         }
@@ -1039,7 +1041,7 @@ async fn a_target_that_closes_or_dies_before_it_is_locked_is_refused_as_one_that
                 "Jane closes it: not-found from write 1",
                 "Jane closes it: ok from scopes.lock 3",
                 "he deletes his own: scope-dead from write 1",
-                "he deletes his own: ok, and the change waits, from scopes.lock 3",
+                "he deletes his own: ok, and the change waits, from scopes.find 1",
             ]
         );
     })

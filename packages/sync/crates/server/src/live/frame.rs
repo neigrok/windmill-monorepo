@@ -157,7 +157,7 @@ mod tests {
         let john = AccountId::new("John Doe").unwrap();
         let head = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
         let head = head.with_seq(Seq::new(7).unwrap()).with_digest(Digest::ZERO);
-        let epoch = Epoch::new("Epoch one");
+        let epoch = Epoch::new("Epoch one").unwrap();
         let reference: Arc<str> = Arc::from("tree/\"oak\"");
 
         let frames = [

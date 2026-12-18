@@ -793,6 +793,25 @@ impl Record {
         RecordId::new(register.value()).ok()
     }
 
+    // The id each of its findable refs names, by field, while it is alive: a ref holds a record id or null, and null
+    // names nothing. A dead record names none, so a read by ref finds alive records alone.
+    pub fn refs(&self) -> BTreeMap<FieldId, RecordId> {
+        if !self.is_alive() {
+            return BTreeMap::new();
+        }
+
+        let mut refs = BTreeMap::new();
+        for field in self.type_decl().fields().iter().filter(|field| field.is_findable()) {
+            let Some(register) = self.lattices.register(field) else {
+                continue;
+            };
+            if let Ok(named) = RecordId::new(register.value()) {
+                refs.insert(field.id(), named);
+            }
+        }
+        refs
+    }
+
     // A serial's peer group: the JCS of `{serialNext field: value}`, an absent register left out.
     pub fn serial_next(&self, serial: &FieldDecl) -> Canonical {
         let next: &[FieldId] = match serial.kind() {
@@ -1124,6 +1143,47 @@ mod tests {
                 "born: the type pin has no born identity",
             ]
         );
+    }
+
+    #[test]
+    fn an_alive_record_names_the_ids_of_its_refs_but_its_parent_and_a_null_and_a_dead_one_names_none()
+     {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "list", "scope": "product:p", "identity": "keyed", "idPattern": "^l[0-9]$",
+                     "life": true, "deadRows": "keep", "origins": ["replica"], "fields": {}},
+                    {"type": "task", "scope": "product:p", "identity": "keyed", "idPattern": "^t[0-9]$",
+                     "life": true, "deadRows": "keep", "origins": ["replica"],
+                     "fields": {
+                        "listId": {"kind": "const", "writer": "client", "ref": "list", "parent": true},
+                        "movedTo": {"kind": "lww", "writer": "client", "ref": "list"},
+                        "blockedBy": {"kind": "lww", "writer": "client", "ref": "task",
+                                      "domain": {"type": "string", "nullable": true}},
+                        "title": {"kind": "lww", "writer": "client"}
+                     }}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&document).unwrap();
+        let task = registry.type_decl("task").unwrap();
+        let fields = r#""f":{"blockedBy":[null,"5:0:r_aaaaaaaaaaaa"],"listId":["l1","5:0:r_aaaaaaaaaaaa"],
+            "movedTo":["l2","5:0:r_aaaaaaaaaaaa"],"title":["l3","5:0:r_aaaaaaaaaaaa"]}"#;
+
+        let named = ["alive", "dead"].map(|life| {
+            let record = format!(r#"{{"life":["{life}","5:0:r_aaaaaaaaaaaa"],{fields}}}"#);
+            let record = Record::decode(task, &Json::parse(record.as_bytes()).unwrap()).unwrap();
+            let refs = record.refs().into_iter();
+            refs.map(|(field, id)| {
+                let field = task.field_by_id(field).unwrap().name();
+                format!("{field} {}", id.canonical().as_str())
+            })
+            .collect::<Vec<String>>()
+        });
+
+        assert_eq!(named, [vec![r#"movedTo "l2""#.to_string()], vec![]]);
     }
 
     #[test]

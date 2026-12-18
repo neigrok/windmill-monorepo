@@ -82,7 +82,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     from. `Record::holds_fields` says whether a dead record still keeps any value, and
     `Record::opens` whether it opens its tree through the registry's opener. `Record::peer_serials`
     is the one rule of a serial peer: an alive record's set serials, each a `PeerSerial` with its
-    group's `serial_next`; `TypeDecl::serial_fields` names the fields step 11 numbers.
+    group's `serial_next`; `TypeDecl::serial_fields` names the fields step 11 numbers. `Record::refs` is the
+    one rule of a read by ref: the id each findable ref (`FieldDecl::is_findable`: a declared ref on an lww,
+    fww or const field, the kinds `FieldKind::holds_ids` names, but a parent) of an alive record names, by field;
+    null names nothing, and a dead record names none.
     `LifeState::new` is the one alive rule: a record without a life is alive. `Record::is_visible` follows its
     type's `Visibility` (`TypeDecl::visibility`: always, while alive, while one of some fields is set, while it
     holds any register or text, declared or not), and `Record::undeclared_fields` names what it keeps of fields
@@ -131,14 +134,18 @@ links it yet: the C++ server in `backend/platform` serves every product.
     40 bytes of JCS, past that by its kind. Only a stored scope key that does not read back prints whole.
 - **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, the live hub,
   and the actions built so far; the other doors' actions come with their nodes.
-  - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction` or
-    a `ReadTransaction`, each over one snapshot
+  - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction`, an
+    account's proving the epoch it is given and a maintenance one proving none, or a `ReadTransaction`, each
+    over one snapshot
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
-    engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (meta, scopes, rows, revisions, replicas,
+    engine's bounds name `S::ProductStorage` with no higher-ranked lifetime. A write transaction hands out one repository per table (scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
-    its queries are verbs (`find`, `find_children`, `find_alive`, `find_holders`, `find_max_serials`,
-    `lock`, `lock_ids`, `lock_governed`). Rows read without a lock are `FoundRows`, with the heads of the
-    scopes asked as of the same moment, and come out only through a `Reader`. A sweep's queries are
+    its queries are verbs (`find`, `find_children`, `find_alive`, `find_by_ref`, `find_by_ref_in_overlays`,
+    `find_by_type`, `find_in_overlays`, `find_holders`, `find_max_serials`, `lock`, `lock_ids`,
+    `lock_governed`). It lends the product its `ProductStorage` (`product_storage()`), a type apart from the
+    transaction that reaches none of those repositories, which `Store::ProductStorage` names for the engine's
+    bounds. Rows read without a lock are `FoundRows`, with the heads of the scopes asked as of the same moment,
+    and come out only through a `Reader`. A sweep's queries are
     `find_seen_before`, `find_started_before`, `find_dead_before`, `lock_all` and `lock_started`. Two writes happen ahead of the commit,
     insert-then-lock: `ScopeRepository::lock` inserts a `ScopeLocks` entry's head when its scope is
     absent and answers each `HeldScope` with its `LockMode` and whether it did, as
@@ -160,10 +167,14 @@ links it yet: the C++ server in `backend/platform` serves every product.
     erasure's queries are `scopes.find_owned`, `scopes.lock_with_overlays`, `replicas.lock_owned`,
     `requests.lock_owned` and `accounts.lock`.
     A read transaction answers the heads, the accounts a page header names, whether an account is erased,
-    the clock floor, the
+    whether it holds anything of an account (`holds_account_data`: a scope, alive or dead, a replica or a request; the footprint a product reports to the platform), the clock floor, the
     pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
     (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
-    a `Tally` of count and greatest `ru`), and decoded rows by type or id. Its data: `ScopeHead`
+    a `Tally` of count and greatest `ru`), decoded rows by type or id, an account whole: the asked types'
+    rows of every alive scope he owns, as `OwnedRows` by scope and type, the same of the alive scopes asked
+    (`find_rows_in_scopes`), and a field's rows naming some ids in all his overlays (`find_owned_by_ref`), whose
+    field `OwnerWideRef::new` proves first: a `FindableRef` of an overlay type naming ids of global space, any
+    other a fault before any read. Its data: `ScopeHead`
     (one constructor per kind; a tree keeps its governor's `RowAddress`, and every head the greatest
     ms of a `ServerStamp` it stores, as `clock_ms`, so no replica's stamp raises the clock floor),
     `StoredRow` (a row as stored: its declaration, its `wire`, and as `RowState` its hash, `rc` and
@@ -171,7 +182,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     with nothing decoded; it decodes back to a `Row` through its own declaration, so no registry
     meets a stored row), `RowWrite` (a row as a `Batch` writes it: the `StoredRow` of the `Row` its
     writer holds with what that record holds for the store's indexes, its `peer_serials`, whether
-    it is `visible` (engine.md §7.6) and the `parent` its parent field names where what it stores
+    it is `visible` (engine.md §7.6), the ids its `refs` name while it is alive, and the `parent` its
+    parent field names where what it stores
     holds fields (present, or dead with a body), so a thin dead row names none, as a store rebuilt
     from its dump reads it; or a spent id's thin form holding none, not visible and naming no
     parent, so a
@@ -180,23 +192,48 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Request`, and `FeedPage`, the stored wire bytes of one page in feed order up to a byte budget,
     with the mark of its last row and the seq the scan stopped at. A store fills a `FeedPageBuilder`
     row by row and `finish`es it with the last row's key, so a page cannot exist without its mark.
+    `Epoch::new` refuses what D-18 does not allow (`EpochError`), so a store reads an epoch past it as a
+    fault; a client's claim of one is an `ExpectedEpoch`, any text but an empty one, compared with it.
   - `ports::product`: `Binding` composes a product's `Rules`, `Commands`, `Inverses`, `Elsewhere` and
-    `Projection` with its registry. Each is generic over the store's write transaction `T`, which the product
+    `Projection` with its registry. Each is generic over the store's product storage `T`, which the product
     bounds by its own storage trait, so the library never names a product table and a product's
-    writes land in admission's commit. `Locked<T>` is what admission gives a rule, a command or a builder:
-    the heads, rows, stored records, id states and alive rows of the scopes it locked, and `storage()`,
-    the transaction as the product's storage. Each other read takes a `ReadScope`, the proof only this
-    crate can make, for one view alone, that its caller was let into the scope: `own_scope`, a target step 8
-    cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and an
-    absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
-    `Commands` answers a replay whole (`find_replay`, a `Replay` of its declared scopes and its
-    `CommandOutcome`), so `declare` and `run` serve first calls alone. `CommandTable` resolves the
+    writes land in admission's commit. `OwnScope<T>` is what step 7 gives a replay rule: the heads, rows,
+    stored records and alive rows of the intent's own scope (`own_scope`), and `storage()`, the product storage, as
+    every `Projection` method is handed it. `Locked<T>`, an `OwnScope<T>` with the other scopes admission cleared,
+    is what it gives a rule, a command's answer or a builder: id states, and the scopes behind each other
+    `ReadScope`, the proof only this crate can make, for one view alone, that its caller was let into the scope: a
+    target step 8 cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and
+    an absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
+    `find_rows` answers one type's rows of such a scope, dead ones included, and `find_by_ref` its alive rows of a
+    field's type whose field, a ref on an lww, fww or const field but a parent, names one of some ids; asking by any
+    other field is a fault raised before any read (`RefFieldError`'s `Foreign`, `Parent`, `Undeclared`, and `Kind`
+    for a `ref` on a text, serial, ranked or time field, which holds no id), never an empty answer: both reads
+    build sync_core's `FindableRef`, the rule's one proof, before they read.
+    `Discovery<T>`, a `Locked<T>` with the caller's own scopes read unlocked, is what a `declare` alone is handed: a
+    type's rows in his scope of its product or in every overlay he keeps of a tree of his own (`find_own_rows`, one
+    statement), a tree type's rows by id in his alive trees (`find_own_tree_rows`, one statement;
+    `TreeTypeDiscovered` for all of a tree type's rows and `TreelessTypeDiscovered` for a type no tree holds), an
+    overlay type's alive rows by ref in his alive overlays of his trees among those named (`find_own_by_ref`, one
+    statement, the field judged as `find_by_ref` judges it, and `OverlaylessTypeDiscovered` for a type no overlay
+    holds), and his trees' heads (`find_own_trees`). A check, a replay found or answered, a run and an undo are bound by
+    `OwnScope` or `Locked`: an impl of one that asks for a `Discovery` does not compile, as five `compile_fail`
+    doctests beside the trait pin (`discovery_bounds.md`), and a replay rule that asks step 7 for a `Locked`, a
+    tree, a declared scope or id states does not either, as four pin (`own_scope_bounds.md`).
+    `storage()` reaches no engine row: a product written for a store's product storage finds no repository there,
+    and one that bounds its storage by the store's `WriteTransaction` compiles alone but binds into no engine, as four
+    `compile_fail` doctests beside `Projection` pin with a compiling twin (`product_storage_bounds.md`). Product
+    SQL names only the product's own schema: on PostgreSQL the storage runs it in the admitting transaction, where no
+    type can tell `sync.*` from its own.
+    `Commands` finds a replay in the intent's own scope before the guards (`find_replay`, the product's `Replay`),
+    asks every call's `declare`, and answers the replay under step 8's locks (`replay`), so `run` serves first
+    calls alone. `CommandTable` resolves the
     registry's command ids of one port, the commands' or the inverses', into a product's `ProductCommand`
     enum once, so a dispatch is an exhaustive match. The data they exchange: `IntentView` (scope, caller,
     `Origin`, server time, epoch, the parsed `IntentDelta`s and `Guard`s, and the slots its restore may
     write, for a rule to declare their reach), `CommandCall` (its arguments clamped and as sent),
-    `Declared`, `Effects` of a check's `ServerDelta`s or a command's `CommandDelta`s, `CommandOutcome`
-    with its D-20 `WriteEntry` list, `Change`, `Committed` (a projection's input) and `IdState`. Every
+    `Declared` (its targets, and the trees it reaches only where they stand), `Effects` of a check's
+    `ServerDelta`s or a command's `CommandDelta`s, `CommandOutcome` with its D-20 `WriteEntry` list,
+    `Change`, `Committed` (a projection's input) and `IdState`. Every
     stamp a `ServerDelta` or a `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as
     stored, and a command replaces a text head with a `TextReplacement`. A rule's `check` runs after a
     restore or an inverse that skipped as after any command, so it follows the `Change`s it is given and
@@ -206,7 +243,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     (`undo`), an `Undo::Applied` of effects or an `Undo::Skipped` for a condition of the product's own.
     The engine asks `undo` only while the evidence holds, and writes the outcome itself, so an inverse
     neither writes an engine row past broken evidence nor leaves its outcome unsaid. What it writes to the
-    product's own tables through `Locked::storage()` is outside that, and commits beside a `skipped`
+    product's own tables through `OwnScope::storage()` is outside that, and commits beside a `skipped`
     outcome. The inverses are a part of the `Binding`, so a product that forgets them does not compile, and
     `NoInverses`, the part of a product that has none, is made only for a registry that declares none.
   - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with
@@ -247,17 +284,22 @@ links it yet: the C++ server in `backend/platform` serves every product.
     Another's evidence is read in one statement, judged by the heads read beside it and held by the
     working set from then on, so it owes no closing read. So a tree is not locked for being named as an
     argument: step 8 locks one only as a target or as evidence.
-    `Clearance` at step 3 and `Targets` at step 8 judge the heads `scopes().find` read, make the
-    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. Every pass takes one
+    `Clearance` at step 3 and `Declarations` at step 8 judge the heads `scopes().find` read, make the
+    `ScopePasses` to lock of what they cleared, and judge again what the locks hold. `Declarations` hold
+    each declared scope by its `Reach`, a target or a tree only where it stands; `Declarations::settled`
+    then makes the `Targets` the rest of the admission takes, a tree declared where it stands among them
+    where its caller reads it, so no refusal and no receipt names one he does not. Every pass takes one
     order: every tree first, ascending, each once in its one mode, then the other scopes, ascending. Step
     3.5's trees are an overlay's tree, guarded, and its other scope is the intent's. At step 8 every tree is
-    taken in the strongest mode its uses ask: a target overlay's tree `KeyShare`, a target `NoKeyUpdate`,
+    taken in the strongest mode its uses ask: a
+    target overlay's tree `KeyShare`, a target `NoKeyUpdate`,
     kept evidence `Share`, and a tree an inverse's `Evidence` names as created and its caller may write
     `Update`, as its death would hold it; then the other scopes. The `Evidence`'s scopes take in
     the caller's overlay of each such tree, so the step holds it after the tree, and an inverse reads its head
     through `Locked::declared`.
-    `gates` holds the owner gates and the scope mutexes in stripes, each key's by the `KeyHash` it is given,
-    `RandomKeyHash` in a service.
+    `gates` holds the owner gates in stripes, each account's by the `KeyHash` it is given, `RandomKeyHash` in a
+    service; no scope has a gate of its own. `Attempts` is step 15's reruns, an admission's or an erasure's
+    death of a tree: the owners each one learned, held from the next one's start, and their bound.
     `scoped_receipt` builds the receipt of a `scopedEffects` command from the rows as locked and as
     applied and holds it to its two bounds. `bounds` is the admission's four byte bounds, which a test
     can only shrink (`Engine::with_bounds`).
@@ -274,8 +316,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `access`: the one access rule. `Reader`, for any principal, anonymous included, and the `Access` it
     answers: readable, `gone` to a dead tree's owner, or `not-found`. A pull answers an `Access` as a
     page kind, and admission through `Access::admitted` as a `Refusal` (`scope-dead`, `not-found`). It alone
-    makes `Readable`, a tree the reader reads, and `Writable`, a scope he may write, and a `ScopeLocks` entry is
-    made of nothing else, so no scope is locked before it is judged.
+    makes `Readable`, a tree the reader reads, and `Writable`, a scope he may write, and outside this crate a
+    `ScopeLocks` entry is made of nothing else, so no admission locks a scope before it is judged. Two
+    maintenances lock with nobody to judge: a sweep's `ScopeLocks::purge`, `pub(crate)`, a dead scope, and an
+    erasure's `ScopeRepository::lock_with_overlays`, a scope of the erased account with every overlay of it.
   - `pages`: engine.md §6.7's decisions, pure: `PullRequest` (the body's shape and count), `Target`
     (the scope a reference names, the heads it loads and what its reader reads, for a pull and a live
     `sub` alike), `Resume` (a cursor
@@ -285,8 +329,14 @@ links it yet: the C++ server in `backend/platform` serves every product.
     in ascending `n`), the `PushBatch` one push takes of it, ordinary intents or a lone scoped one, each `n`
     a `PushTurn` with its copies, and `PushAnswer`, which each turn's result or stop adds to: the results,
     the durable `last_n` and the `Retry` the replica goes on from, or the `409` the push ends in.
+  - `hello`: engine.md §9.2's answer, pure: `HelloAnswer` written for an account from the `Holding` of each
+    product the registry declares, taken by its `ProductId`, or for no one (`anonymous`), and
+    `HelloAnswer::widest`, the longest a registry answers (§9.7).
   - `engine`: `Engine` joins a store, a binding and the runtime parts, and refuses a store and a binding
-    over two loads of a registry (`BindingError::ForeignRegistry`), whose records would join nothing.
+    over two loads of a registry (`BindingError::ForeignRegistry`), whose records would join nothing, and a
+    registry whose widest hello passes `HELLO_RESPONSE_MAX_BYTES` (`BindingError::WideHello`).
+    `Engine::new` takes a `ServedStore`, the store with the epoch its composition read once it had the
+    store's claim, and `Engine::write` opens every account's write under that epoch, which the store proves.
   - `admission`: sync-server.md §7's stages, one file each. `sender` holds who sends an intent, a
     replica under its `n` or a call's part, and both go through one path, `Engine::admit_built`.
     `requests` holds engine.md §6.3's decisions, pure: `CallRequest::look_up` over a request's locked
@@ -305,15 +355,16 @@ links it yet: the C++ server in `backend/platform` serves every product.
     that lock for as long as the socket is open.
     `frame` writes and reads the texts: `LiveFrame`, whose change is shared by every socket that hears it,
     and `ClientFrame`, a `ping` or a `LiveRequest`.
-  - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull` reads the epoch in a snapshot of its own, checks the
-    envelope, then per scope reads access in one snapshot, runs `beforePull` with none open, logging a
-    refused or failed run, and reads the head and the page in a fresh one; `hello` reads one snapshot. Each loads through the read
-    ports and hands what it read to `pages` or the store's tallies. `push` binds the replica, hands each
-    turn of its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads the row a turn it left
-    is measured against, and once that answers `200` prunes and records the session's replica; its
-    `PushLimits` are the only bounds it reads. `open_live` registers a live socket between two proofs of
-    its credentials, and answers its three parts or a refusal (`Upgrade`). `before_pull`
-    is the engine's side of `BeforePull`: the command called as the scope owner's, with no request.
+  - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull`
+    reads the epoch in a snapshot of its own, checks the envelope, then per scope reads access in one
+    snapshot, runs `beforePull` with none open, logging a refused or failed run, and reads the head and the
+    page in a fresh one; `hello` reads one snapshot. Each loads through the read ports and hands what it read
+    to `pages` or `hello`. `push` answers in the epoch its engine holds, binds the replica, hands each turn of
+    its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads the row a turn it left is measured
+    against, and once that answers `200` prunes and records the session's replica; its `PushLimits` are the
+    only bounds it reads. `open_live` registers a live socket between two proofs of its credentials, and
+    answers its three parts or a refusal (`Upgrade`). `before_pull` is the engine's side of `BeforePull`: the
+    command called as the scope owner's, with no request.
   - `client`: who the doors and the hub count a request or a socket as, `Client`: its account, or the
     `ClientAddress` of an anonymous one, an IPv4 address or an IPv6 /64.
   - `retention`: what expires and how it goes (sync-server.md §9.3). A `Retention` is one kind: its name,
@@ -333,7 +384,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     tree and every overlay of it that die with it; `deaths` their frames, overlays first; and
     `ClosedAccount::purge` one scope's batch, a tree with every overlay of it, each `PurgeEnd::Goes`, which
     only the closed account's proof makes. `actions::erase_account` runs the three acts over it, each tree in
-    a transaction of its own, and `actions::put_account` names an account.
+    a transaction of its own, act 2's under the gates of the owners whose overlays die, and
+    `actions::put_account` names an account.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
@@ -347,18 +399,20 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `Arc`, with the ordered maps and indexes its reads need: rows by scope, type and id, each kept as
   its `RowWrite` with the peer serials `find_max_serials` reads, each scope's live feed by seq, type
   and id, its boot feed of the rows a boot keeps, its visible rows per type with their `ru`, its
-  child ids per type and the parent their writes named, its alive rows, where each id is held, each tree's overlays,
+  child ids per type and the parent their writes named, its alive ids per type, field and the id their refs
+  named, its alive rows, where each id is held, each tree's overlays,
   the clock floor, and the order a sweep finds its keys in: replicas by when they were seen, requests by when
   they started, and dead scopes by their death. A read walks only the rows it answers
   with, so dead and spent rows cost a boot and a hello nothing. The
   product's table is one more `Arc` of the product's own type, opaque to the store. `store` holds
   `CommittedTables`, the tables as last committed, which the store and each `MemoryWrite` share
-  through an `Arc`, so a write transaction is owned. A transaction's snapshot copies the pointers,
+  through an `Arc`, so a write transaction is owned. A write lends the product `MemoryProductStorage`, its
+  copy-on-write `Arc` of the product's table with whether it was written, which the commit installs. A transaction's snapshot copies the pointers,
   and its lock passes' inserts stay its own, overlays indexed by tree as the store's are; a commit copies a table only while an open snapshot
   still shares it, and the first of two overlapping writers wins, the other failing transient
   (`Serialization`); a transaction that wrote nothing commits without moving the store on. The
-  store names its registry and reads no row by it. `gates` holds `MemoryKeyHash`, which gives each key its
-  own number, so no two owners of a test share a stripe. `state` is the codec with the corpus's server
+  store names its registry and reads no row by it. `gates` holds `MemoryKeyHash`, which gives each owner
+  its own number, so no two owners of a test share a stripe. `state` is the codec with the corpus's server
   state: `ServerState` seeds a store and the engine's clock from it and dumps them back,
   delegating the product section to the product's `ProductSection`, which reads the section, the
   registry and the state's rows as `Change`s, so a product projects its read models from them;
@@ -372,7 +426,15 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `store` holds `PgStore`, which builds its own lazy pool from the connect and pool options it is
   given, never pinging before use, with the registry; `PgWrite` (read committed, its lock and statement timeouts
   set with its BEGIN) and `PgRead` (one repeatable-read snapshot, lending no repository) each own a
-  `Transaction<'static, Postgres>`, and `connection()` lends it to a product's storage. One module
+  `Transaction<'static, Postgres>`. `PgWrite` holds its own in `PgProductStorage`, the product's storage, which
+  lends the product its `connection()` alone and leaves the commit and the rollback to the write; each repository
+  works on that connection too. Every repository's constructor, `PgWrite::new` and `PgRead::new` are `pub(crate)`,
+  so no code outside the crate builds one on a connection it holds: it reaches the tables through the ports, a
+  write's `meta()` and `erased_accounts()`, `PgStore::create()`, which draws a migrated store's epoch, or the
+  tools, as two `compile_fail` doctests beside `PgProductStorage` pin (`constructor_bounds.md`). `PgClaims`
+  stays public: it holds the store's advisory claim and reads no table, and two users outside the crate take it as
+  a tool would, `tests/store/visibility.rs` and roadmap's `services/roadmap/tests/api/internal/health.rs`. `PgRead::connection()` lends a product its snapshot to read its own tables, and
+  `PgWrite::connection()` the transaction to a tool, an import or a test. One module
   per table (`meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`)
   holds that table's repository and its columns type, which pushes values into one array per column
   to bind and decodes a row read back: every port call is one statement taking all its keys as
@@ -383,13 +445,28 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `serialNext` JCS, in a data-modifying CTE, so `find_max_serials` is one probe of
   `row_serials_groups` per group, and writes each row's `parent` (the `RowWrite`'s), which
   `rows_children` holds per scope, type and parent so `find_children` is one probe per parent, and
-  `rows_alive` holds a scope's present rows, which `find_alive` walks; it also writes
+  `rows_alive` holds a scope's present rows, which `find_alive` walks; it writes each alive row's `refs`
+  (`RefColumns`: the JCS of `[scope key, type, field, id]` for each id the `RowWrite`'s refs name, and for an
+  overlay row's ref that `OwnerWideRef::new` allows that of `[owner, "overlays", type, field, id]` besides, each
+  row a slice of one bound array, so the commit sends no statement more), which the GIN index `rows_refs`
+  holds, and the check `rows_refs_present` keeps to alive rows naming at least one id, so `find_by_ref`
+  asks it alone and reads the rows that name its ids, whatever its scope holds, `find_by_ref_in_overlays`
+  probes each overlay asked and its tree by key, then asks it for each overlay found with that overlay's own
+  slice of the entries, so no plan walks `sync.rows` however many trees are named, and answers the heads of
+  the overlays that hold a row it found alone, `find_owned_by_ref` probes the owner's entry of each id and
+  keeps each row whose overlay stands and whose tree he owns, and the audit finds a
+  `refs` its record would not write; it also writes
   its `boot` (`Feed::Boot.keeps`) and `visible` (the `RowWrite`'s) flags, which the partial indexes
   `rows_boot` and `rows_visible` hold: a boot's
   page and `count_boot_rows` walk `rows_boot`, `holds_visible` probes `rows_visible` once per type
   inside one `exists`, and `tally_visible` counts a type's entries and probes its greatest `ru`, so
   no read walks a dead or spent row it does not answer with; the revisions statement cuts each
-  pruned field to its latest n, counting the batch's own puts and drops. The two insert-then-lock
+  pruned field to its latest n, counting the batch's own puts and drops. `find_by_type` is a range of
+  the primary key, and `find_in_overlays` finds an owner's overlays and their trees through
+  `scopes_owned`, then reads one range of the primary key per overlay; `find_owned_rows` finds the alive scopes of
+  that range, and `find_rows_in_scopes` the alive ones of the keys asked, each key probed in a fenced lateral of its
+  own, then, each, `OWNED_SLICE_SCOPES` of them a statement, each scope probed by id so too and one range of the
+  primary key per scope and asked type of its kind, decoding each row into `OwnedRows` as the statement's stream answers it. The two insert-then-lock
   writes and the walks one statement cannot make are PL/pgSQL functions of the migrations:
   `sync.lock_scopes` (keys in byte order, each absent head inserted, then locked in its mode, and
   answered with its insert's own `found`), `sync.bind_replica` (which dates a replica whose date is
@@ -405,9 +482,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   alone (`RowColumns::decode_wire`), so it costs no body. Digests are taken as stored, and a record id,
   which places a row, is proven canonical. A read
   decodes no record it doesn't answer, and whoever decodes one (`StoredRow::stored`) refuses a text that
-  is no JSON, no record of its type, or another record than its address names. `find_rows` and
-  `find_rows_by_ids` decode the rows they return, and the corpus dump's `find_all` decodes each row
-  once, for its `RowWrite`'s peers, visibility and parent. `columns` reads one column into its domain type
+  is no JSON, no record of its type, or another record than its address names. `find_rows`,
+  `find_rows_by_ids` and `find_owned_rows` decode the rows they return, and the corpus dump's `find_all` decodes
+  each row once, for its `RowWrite`'s peers, visibility and parent. `columns` reads one column into its domain type
   and names the column in its `ColumnError`; `errors` holds `store_fault`, the one SQLSTATE-to-class
   map product storage reuses, `lock_fault`, the same of a statement that only waits for locks, and
   `MigrateError`. `migrate` is a forward-only `Migrator` per schema
@@ -425,9 +502,16 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `0008_erased_accounts.sql` adds `sync.erased_accounts`, the mark each erased account keeps, which
   `PgErasedAccounts` writes and reads, an import's checks among its readers,
   `sync.refuse_erased`, which a write's BEGIN calls last, and the indexes an erasure finds an account's
-  scopes and replicas by. `PgStore::write(account)` and `maintain()` write the one BEGIN query, so its bounds
-  live in one place. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's
-  timeouts. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
+  scopes and replicas by. `0009_held_epoch.sql` adds `sync.refuse_other_epoch`, which a write's BEGIN calls
+  once it shares the store, refusing a write whose engine holds another epoch than the store
+  (sync-server.md §9.2). `0010_refs.sql` adds `refs` and `rows_refs`, and refuses a store holding alive rows,
+  whose refs SQL cannot read out of a record; `0011_owned_refs.sql` adds no column but those owners' entries,
+  and refuses a store whose overlays already hold rows with entries. `PgStore::write(account, epoch)` and
+  `maintain()` write the one BEGIN query, so its
+  bounds live in one place; a write's then takes its account's key whole (`AccountMark::lock_key`), as its
+  erasure's first statement does, so an account's writes take turns in the database as its admissions do at
+  its gate. `PgWrite::claim_sweep` is a transaction advisory lock, under the maintenance's timeouts.
+  `PgWrite::rollback` sends `ROLLBACK` and awaits it.
 
   The store's tools stand beside the store and reach its tables through the same repositories:
   - `claims` says who has the store (sync-server.md §9.2). `ServiceClaim` is a service's share of it, on a
@@ -455,8 +539,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     the checks let through, a slice at a time, in the caller's transaction.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
-  implements for the memory store's transaction over `MemoryProbeTables`, the probe's part of the
-  codec, its books named by `ProbeBook`, and `postgres` for `PgWrite` over `PgProbeTables`, in the
+  implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
+  codec, its books named by `ProbeBook`, and `postgres` for `PgProductStorage` over `PgProbeTables`, in the
   `probe` schema its own `MIGRATOR` creates. `rules`, `elsewhere` and `projection` each hold one port's
   implementation, and `commands` one file per command behind `dispatch`'s `ProbeCommands`;
   `unbranch` is its one inverse, behind `ProbeInverses`: it asks its evidence for the board and the
@@ -534,7 +618,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `differential` runs the JS reference server and a `ProbeServer` side by side over the same steps. The
   reference runs as a Node process, `api-contract/sync/reference/server/oracle.js`, that reads one JSON
   line per request on stdin, `seed`, `push`, `call`, `pull`, `hello`, `dump` or `digests`, and answers each
-  with one line on stdout, `{op, error}` where it fails. `step` holds `Step`, a line of that protocol, and
+  with one line on stdout, `{op, error}` where it fails. Both start under one `PUSH_RESPONSE_MAX_BYTES`,
+  the oracle's argument and the Rust server's `Bounds`. `step` holds `Step`, a line of that protocol, and
   `Served`, who sends it and when; `server` holds `DifferentialServer`, which `ReferenceServer`
   (`reference`) and `RustServer` (`rust_server`, over a `CorpusStore`) answer through. `generator` draws a
   seed's steps from a SplitMix64 `Draws` over what the reference holds (`held`): three replicas of two
@@ -549,16 +634,21 @@ links it yet: the C++ server in `backend/platform` serves every product.
   stay in the Rust engine's. The first step answered otherwise ends the run as a `Disagreement`: the
   seed, the step, what was compared, every line sent up to it, each a line of the protocol, and both
   answers. The corpus test `differential` runs a fixed list of seeds over the memory store and over
-  PostgreSQL, and plants a clock one tick on to show it is caught.
+  PostgreSQL, a few more under a push response of 260 bytes, where batches stop, resends replay to the
+  stop and wide results are refused alone, and plants a clock one tick on to show it is caught.
   The `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
   memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
-  every step a product may ask, with rules, commands and a builder of its own. `sweep_races` runs a sweep
+  every step a product may ask, with rules, commands and a builder of its own. `standing_trees` declares
+  the trees an undo names only where they stand, on both stores, and races another's create, opening and
+  death of such a tree against its read and its locks. `sweep_races` runs a sweep
   against a push, a replay, a restore, a pull and another sweeper, and cuts one at every store call;
   `sweep_failures` fails one kind at a time. `erasures` runs two erasures against an account's first push,
-  call and its resumption, pull, another's overlay write and claim of its global id, and a sweep, and cuts
-  one at every store call; the corpus test `erasures` holds what is left on both stores, what is listed once
-  the account is closed, and breaks each statement of an erasure. The corpus test `sweeps` holds each horizon and the batch's bound
-  on both stores, and breaks each statement of a turn. `imports` fills a store with random admissions, exports
+  call and its resumption, pull, another's overlay write and claim of its global id, and a sweep,
+  cuts one at every store call, and holds an overlay owner's publication, and then her wait for
+  the tree row, as the erasure's second act meets her gate; the corpus test `erasures` holds what
+  is left on both stores, what is listed once the account is closed, and breaks each statement of
+  an erasure. The corpus test `sweeps` holds each horizon and the batch's bound on both stores,
+  and breaks each statement of a turn. `imports` fills a store with random admissions, exports
   it through `ImportWriter`, imports it beside, and compares the two, columns, pages and answers to more
   admissions alike. `tests/support/database.rs` gives each test binary its `sync_pg_test_*` database.
   The `live` tests race two threads at a live socket over an engine of either store (`LiveServer`), the
@@ -566,19 +656,44 @@ links it yet: the C++ server in `backend/platform` serves every product.
   publication against a full queue and a revocation, two commits into one scope, and a read or a write against a
   revocation. `sync_postgres`'s `tests/support/measured.rs`
   counts a transaction's index entries for its own tests and these, and its tests count their round trips
-  through the `Relay`.
+  through the `Relay`. The checks that need an engine repository itself, which no code outside the crate can
+  build, run inside it: the tools' slices in `rows`, and a write that waited for a rotation in `store`. They share
+  its `tests/support/database.rs` (`with_store`, `wait_for_lock_waiters`) and `measured.rs` with the crate's
+  integration tests, path-included under `#[cfg(test)]`, where `extern crate self as sync_postgres` lets the
+  support name the crate as those tests do.
+  `latency` holds sync-server.md §12.5's latency budgets, each a `Scenario`: one run of it timed alone, and
+  what it made closed after. John Doe's `Phone` sends one intent of 16 deltas after another: `DecisionStages`
+  admits them through the engine over the memory store, `PostgresPush` pushes them over PostgreSQL. `BootPage`
+  pulls the first page of a vacuumed tree of 10 000 tags from no cursor, and `FanOut` publishes one change to a
+  thousand `LiveDevice`s following a tree and takes it from every socket. The two over PostgreSQL each own a
+  `ScratchDatabase`, a `sync_pg_test_*` database beside the one `SYNC_TEST_DATABASE_URL` names, dropped when
+  the scenario closes. A `Contender` answers one round's p99: `Local` runs a scenario in this process, a `Worker`
+  asks a build of `latencies` running it in another, started in a process group of its own so a Ctrl-C reaches
+  only the driver, and closing its scenario when its stdin closes. The worker protocol is a contract with the
+  builds of other commits: a worker's first line is `ready <protocol> <scenario>`, or `unknown <scenario>` where
+  its build has no such scenario; a change to what the driver and its workers say changes `Worker::PROTOCOL`.
+  A `Rival` is a build named beside the head, the base or the anchor (`Role`), with its commit and its `Entry`:
+  a contender running the scenario, or the `Absence` that keeps it out, which `Role` allows a base and not the
+  anchor. `Rounds` runs nine rounds, the head and every running rival back to back in each, each first in turn,
+  and keeps the head's least p99 and a `Comparison` with each rival: its least p99 and the median of the rounds'
+  ratios of the head's p99 to its own, or its absence. `check_rivals` fails the first comparison past 1.5 or
+  with the anchor absent, and `check_budget`, the reference check, the head's least p99 past twice its budget.
+  `Builds` runs each scenario as workers of this build and of each `Build` named beside it. The binary
+  `latencies` is the load test of CI and of the reference machine, asked through an `Invocation`: to serve one
+  scenario as a worker, to hold the budgets, or to compare with the builds named; `benches/latencies.rs` runs
+  the same scenarios under `criterion`.
 
 ## Crates
 
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `live`, `retention`, `erasure`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, and the `differential` run against the reference |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule
 
@@ -586,9 +701,14 @@ sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and f
 offence, on a crate outside the table, an edge between the crates outside `ALLOWED_EDGES`, a normal
 dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and
 `OUTSIDE_ALLOWED_EDGES` (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose
-binaries start a runtime, `tokio` and `tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on
-tokio for `sync_http`, `sqlx` and `tokio` for the test-only `sync_conformance`, whose relay stands between a
-store and its server).
+binaries start a runtime, and `futures-util`, whose stream an account read decodes row by row, `tokio` and
+`tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on tokio for `sync_http`, `sqlx` and `tokio`
+for the test-only `sync_conformance`, whose relay stands between a store and its server). It reads each product crate's source in `PRODUCT_SOURCES` too, today `crates/probe/src`
+alone and its migrations aside, whole, through `check-product-source.pl`. That perl pass fails at the file and line
+that names a `sync.*` table in any case, an advisory lock, or one of the engine modules of `sync_postgres` it lists,
+by a path or a `use`, across lines and nested braces, a glob included. It also fails where a source is no directory,
+cannot be read whole or holds no `.rs` file. A product crate outside the workspace, as roadmap's is, runs the same
+file from its service's script (sync-server.md §5.3).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.
@@ -625,6 +745,8 @@ From `packages/sync`, as `.github/workflows/sync.yml` runs them:
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+cargo run --release --locked -p sync_conformance --bin latencies -- \
+  --base <commit> <its latencies> --anchor <commit> <its latencies>
 ```
 
 The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus, budgets, statement faults,
@@ -646,6 +768,52 @@ SYNC_WRITE_BUDGETS=1 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
 ```
 
 The differential run needs `node` on the path, the version `.github/workflows/sync.yml` sets up.
+
+The latency load test needs `SYNC_TEST_DATABASE_URL` as well. It holds each scenario in one of two ways, and
+fails naming the scenario, the limit it passed and what passed it, or the anchor that ran none of it:
+- **Against builds of other commits,** as CI runs it. `--base <commit> <latencies>` names the build of the tree
+  this one merges into, and `--anchor <commit> <latencies>` the build of the commit
+  `crates/conformance/latency-anchor` names; either, both or neither may be given. Each is run on the same machine
+  in the same rounds, and the median ratio to its p99 is held to 1.5. A base may lack a scenario or speak another
+  worker protocol and is then left out; an anchor may not. No absolute time is held: CI's runners differ too
+  much.
+- **Against the budgets,** with `--reference` on the reference machine, an Apple M-series Mac read quiet. The head
+  runs alone, and each scenario's least p99 is held to twice its budget in sync-server.md §12.5.
+
+CI builds the base and the anchor each in a target of its own, as here:
+
+```sh
+git worktree add --detach /tmp/sync-base main
+cargo build --release --locked -p sync_conformance --bin latencies \
+  --manifest-path /tmp/sync-base/packages/sync/Cargo.toml --target-dir /tmp/sync-base-target
+cp /tmp/sync-base-target/release/latencies /tmp/latencies-base
+anchor=$(sed -n 1p crates/conformance/latency-anchor)
+git worktree add --detach /tmp/sync-anchor "$anchor"
+cargo build --release --locked -p sync_conformance --bin latencies \
+  --manifest-path /tmp/sync-anchor/packages/sync/Cargo.toml --target-dir /tmp/sync-anchor-target
+cp /tmp/sync-anchor-target/release/latencies /tmp/latencies-anchor
+cargo build --release --locked -p sync_conformance --bin latencies
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' target/release/latencies \
+  --base "$(git rev-parse --short main)" /tmp/latencies-base --anchor "${anchor:0:9}" /tmp/latencies-anchor
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' target/release/latencies --reference
+```
+
+`crates/conformance/latency-anchor` holds the anchor's full SHA on its first line, and what that commit is on its
+second. CI fails without the file, unless its first line is 40 lowercase hex characters, and unless GitHub finds
+that commit on the head's history. To move the anchor, end the pull request with a commit that changes only that
+file and names the commit before it; merges keep that commit on main. The pull request's CI then measures the
+change against its base, and its body carries a `--reference` run of the new anchor; any budget in
+sync-server.md §12.5 that run passes twice moves in the same review. The anchor moves after an improvement; with
+a change that adds or renames a scenario or changes the worker protocol, which no earlier anchor would run; and
+with a change meant to cost more than 1.5 times its base, which fails its base check in its own pull request: say
+why there, and land it by review. No flag skips either check.
+
+To read one scenario closely under `criterion`, or compare it between trees:
+
+```sh
+SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
+  cargo bench -p sync_conformance --bench latencies -- --save-baseline main
+```
 
 Mutants of `sync_core` and of `sync_server`'s admission are not run in CI: there are over two thousand
 and they take hours. The crates' tests read the probe registry from `../api-contract`, so the mutants' copies

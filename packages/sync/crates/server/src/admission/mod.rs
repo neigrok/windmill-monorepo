@@ -26,4 +26,5 @@ pub mod scopes;
 pub mod sender;
 pub mod serial;
 pub mod shape;
+pub mod widest_answer;
 pub mod working;

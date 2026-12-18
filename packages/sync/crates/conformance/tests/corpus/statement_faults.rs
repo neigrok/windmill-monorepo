@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use sync_conformance::budgets::{BUDGETS, Budgets, OperationBudget};
 use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
-use sync_conformance::families::admit::AdmitVector;
+use sync_conformance::families::admit::{AdmitVector, ProbeAdmission};
 use sync_conformance::families::corpus_engine::CorpusEngine;
 use sync_conformance::families::cut_store::Cuts;
 use sync_conformance::families::effect_plan::{PlannedCommands, PlannedInverses, PlannedRules};
@@ -95,19 +95,20 @@ async fn endings(stores: &InPostgres, operation: &OperationBudget, broken: Break
     let file = corpus.read(operation.file()).unwrap();
     let mut vectors = file.vectors().unwrap().iter();
     let vector = vectors.find(|vector| vector.name() == operation.entry()).unwrap();
+    let probe = ProbeAdmission::new(&file, vector).unwrap();
     let vector = AdmitVector::new(&file, vector).unwrap();
 
-    let engine = vector.engine(stores).await.unwrap();
+    let engine = vector.engine(&probe, stores).await.unwrap();
     let seeded = engine.state(ServerClock::new(0, 0).unwrap()).await.unwrap().to_json().unwrap();
     let unbroken = Admission::new(&vector, &engine, 0).await;
     let faulted = unbroken.faulted(&seeded);
 
-    let engine = vector.engine(stores).await.unwrap();
+    let engine = vector.engine(&probe, stores).await.unwrap();
     let later = Admission::new(&vector, &engine, 1_000_000).await;
 
     let mut endings: Vec<String> = Vec::new();
     for k in 1..=operation.statements() {
-        let engine = vector.engine(stores).await.unwrap();
+        let engine = vector.engine(&probe, stores).await.unwrap();
         stores.relay().break_at(k, broken);
         let first = Admission::new(&vector, &engine, 0).await;
         let next = Admission::new(&vector, &engine, 1_000_000).await;
@@ -280,8 +281,8 @@ async fn a_statement_broken_anywhere_in_a_push_of_three_more_days_costs_one_more
             unheard.push(answered_alike);
         }
 
-        // Unheard: the end of the read that opens a push, and the three that prune what it acknowledges.
-        assert_eq!(unheard, [4, 4, 4, 4]);
+        // Unheard: the three that prune what it acknowledges.
+        assert_eq!(unheard, [3, 3, 3, 3]);
         stores.close().await;
     })
     .await;
@@ -371,29 +372,29 @@ async fn a_call_broken_at_any_statement_ends_past_its_lease_with_each_part_once_
         assert_eq!(
             transient,
             [
-                "1..=11: transient, 0 cards, no request, 0 published, then ok, 2 cards, a done request, 2 published",
-                "12..=22: transient, 1 cards, a running request, 1 published, then ok, 2 cards, a done request, 2 published",
-                "23..=26: ok, 2 cards, a running request, 2 published, then ok, 2 cards, a done request, 2 published",
+                "1..=10: transient, 0 cards, no request, 0 published, then ok, 2 cards, a done request, 2 published",
+                "11..=20: transient, 1 cards, a running request, 1 published, then ok, 2 cards, a done request, 2 published",
+                "21..=24: ok, 2 cards, a running request, 2 published, then ok, 2 cards, a done request, 2 published",
             ]
         );
         assert_eq!(
             faulted,
             [
-                "1..=11: refused, 0 cards, a done request, 0 published, then refused, 0 cards, a done request, 0 published",
-                "12..=22: refused, 1 cards, a done request, 1 published, then refused, 1 cards, a done request, 1 published",
-                "23..=26: ok, 2 cards, a running request, 2 published, then ok, 2 cards, a done request, 2 published",
+                "1..=10: refused, 0 cards, a done request, 0 published, then refused, 0 cards, a done request, 0 published",
+                "11..=20: refused, 1 cards, a done request, 1 published, then refused, 1 cards, a done request, 1 published",
+                "21..=24: ok, 2 cards, a running request, 2 published, then ok, 2 cards, a done request, 2 published",
             ]
         );
         assert_eq!(lost, transient);
         assert_eq!(
             unanswered,
             [
-                "1..=10: transient, 0 cards, no request, 0 published, then ok, 2 cards, a done request, 2 published",
-                "11..=11: transient, 1 cards, a running request, 0 published, then ok, 2 cards, a done request, 1 published",
-                "12..=21: transient, 1 cards, a running request, 1 published, then ok, 2 cards, a done request, 2 published",
-                "22..=22: transient, 2 cards, a running request, 1 published, then ok, 2 cards, a done request, 1 published",
-                "23..=25: ok, 2 cards, a running request, 2 published, then ok, 2 cards, a done request, 2 published",
-                "26..=26: ok, 2 cards, a done request, 2 published, then ok, 2 cards, a done request, 2 published",
+                "1..=9: transient, 0 cards, no request, 0 published, then ok, 2 cards, a done request, 2 published",
+                "10..=10: transient, 1 cards, a running request, 0 published, then ok, 2 cards, a done request, 1 published",
+                "11..=19: transient, 1 cards, a running request, 1 published, then ok, 2 cards, a done request, 2 published",
+                "20..=20: transient, 2 cards, a running request, 1 published, then ok, 2 cards, a done request, 1 published",
+                "21..=23: ok, 2 cards, a running request, 2 published, then ok, 2 cards, a done request, 2 published",
+                "24..=24: ok, 2 cards, a done request, 2 published, then ok, 2 cards, a done request, 2 published",
             ]
         );
         stores.close().await;

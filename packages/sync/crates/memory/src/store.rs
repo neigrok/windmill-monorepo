@@ -1,25 +1,26 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, ready};
 use std::ops;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, ReadTransaction, Removals,
-    RowAddress, ScopeHead, Store, Tally, WriteTransaction,
+    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, OwnerWideRef,
+    ReadTransaction, Removals, RowAddress, ScopeHead, Store, Tally, WriteTransaction,
 };
 
 use crate::tables::{
-    AccountTable, EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes, MetaTable, RequestTable,
-    ResultTable, RevisionTable, Tables,
+    AccountTable, EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes, RequestTable, ResultTable,
+    RevisionTable, Tables,
 };
 
 // A memory future's output: every future over the memory store and its credentials is ready when
@@ -52,6 +53,7 @@ impl<P: Clone + Send + Sync + 'static> MemoryStore<P> {
 }
 
 impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
+    type ProductStorage = MemoryProductStorage<P>;
     type Write = MemoryWrite<P>;
     type Read = MemoryRead<P>;
 
@@ -59,13 +61,21 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
         &self.registry
     }
 
-    // Refused on a snapshot that holds the account's mark; one begun before it loses at its commit.
+    // Refused on a snapshot holding another epoch or the account's mark; one begun before the mark loses at commit.
     fn write(
         &self,
         account: &AccountId,
+        epoch: &Epoch,
     ) -> impl Future<Output = Result<Self::Write, OpenError>> + Send {
         let committed = Arc::clone(&self.committed);
         let began = match self.snapshot() {
+            Ok(tables) if tables.meta().epoch() != epoch => {
+                let changed = TransientCause::EpochChanged {
+                    held: epoch.clone(),
+                    stored: tables.meta().epoch().clone(),
+                };
+                Err(OpenError::Store(StoreFault::Transient(changed)))
+            }
             Ok(tables) if tables.erased_accounts().is_erased(account) => Err(OpenError::Erased),
             Ok(tables) => Ok(MemoryWrite::new(committed, tables)),
             Err(fault) => Err(OpenError::Store(fault)),
@@ -80,7 +90,8 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
     }
 
     fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send {
-        let began = self.snapshot().map(MemoryRead::new);
+        let registry = Arc::clone(&self.registry);
+        let began = self.snapshot().map(|tables| MemoryRead::new(registry, tables));
         ready(began)
     }
 }
@@ -149,44 +160,31 @@ impl<P: Clone + Send + Sync + 'static> CommittedTables<P> {
     }
 }
 
-// A write transaction over the snapshot it began on, what it wrote ahead, and the product's table. A batch it
+// A write transaction over the snapshot it began on, what it wrote ahead, and the product's storage. A batch it
 // applied waits for the commit, as the others' do: no read of this transaction sees it.
 pub struct MemoryWrite<P> {
     committed: Arc<CommittedTables<P>>,
     tables: Tables<P>,
     early: EarlyWrites,
     applied: Vec<Batch>,
-    product_written: bool,
+    storage: MemoryProductStorage<P>,
 }
 
 impl<P: Clone + Send + Sync + 'static> MemoryWrite<P> {
     pub fn new(committed: Arc<CommittedTables<P>>, tables: Tables<P>) -> Self {
+        let storage = MemoryProductStorage::new(Arc::clone(tables.shared_product()));
         Self {
             committed,
             tables,
             early: EarlyWrites::default(),
             applied: Vec::new(),
-            product_written: false,
+            storage,
         }
-    }
-
-    // The product's table as this transaction sees it, its own writes included.
-    pub fn product(&self) -> &P {
-        self.tables.product()
-    }
-
-    // The product's table for a write, which the commit installs whole.
-    pub fn product_mut(&mut self) -> &mut P {
-        self.product_written = true;
-        self.tables.product_mut()
     }
 }
 
 impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
-    type Meta<'t>
-        = &'t MetaTable
-    where
-        Self: 't;
+    type ProductStorage = MemoryProductStorage<P>;
     type Accounts<'t>
         = &'t AccountTable
     where
@@ -215,10 +213,6 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         = &'t RequestTable
     where
         Self: 't;
-
-    fn meta(&mut self) -> Self::Meta<'_> {
-        self.tables.meta()
-    }
 
     fn accounts(&mut self) -> Self::Accounts<'_> {
         self.tables.accounts()
@@ -249,6 +243,10 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         self.tables.requests()
     }
 
+    fn product_storage(&mut self) -> &mut MemoryProductStorage<P> {
+        &mut self.storage
+    }
+
     // Two sweeps that overlap meet at commit, where the first of any two writers wins.
     fn claim_sweep(&mut self) -> impl Future<Output = Result<bool, StoreFault>> + Send {
         ready(Ok(true))
@@ -269,17 +267,17 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
     // The snapshot goes before the batches apply, so no table is copied for this transaction.
     fn commit(self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send {
         let began_at = self.tables.commit();
-        let product = self.product_written.then(|| Arc::clone(self.tables.shared_product()));
         let Self {
             committed,
             tables,
             early,
             mut applied,
-            ..
+            storage,
         } = self;
         drop(tables);
 
         applied.push(batch);
+        let product = storage.into_written();
         ready(committed.commit(began_at, &early, &applied, product))
     }
 
@@ -289,14 +287,46 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
     }
 }
 
+// The product's table in a memory write, as the transaction sees it: the commit installs it whole once written.
+pub struct MemoryProductStorage<P> {
+    product: Arc<P>,
+    written: bool,
+}
+
+impl<P: Clone> MemoryProductStorage<P> {
+    pub(crate) fn new(product: Arc<P>) -> Self {
+        Self {
+            product,
+            written: false,
+        }
+    }
+
+    // The product's table, its own writes included.
+    pub fn product(&self) -> &P {
+        &self.product
+    }
+
+    // The product's table for a write, copied first while a snapshot or the store still shares it.
+    pub fn product_mut(&mut self) -> &mut P {
+        self.written = true;
+        Arc::make_mut(&mut self.product)
+    }
+
+    // The table the commit installs, none where nothing was written.
+    pub(crate) fn into_written(self) -> Option<Arc<P>> {
+        self.written.then_some(self.product)
+    }
+}
+
 // A read transaction over the snapshot it began on.
 pub struct MemoryRead<P> {
+    registry: Arc<Registry>,
     tables: Tables<P>,
 }
 
 impl<P: Clone + Send + Sync + 'static> MemoryRead<P> {
-    pub fn new(tables: Tables<P>) -> Self {
-        Self { tables }
+    pub fn new(registry: Arc<Registry>, tables: Tables<P>) -> Self {
+        Self { registry, tables }
     }
 
     pub fn tables(&self) -> &Tables<P> {
@@ -332,6 +362,17 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         keys: &[ScopeKey],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
         ready(Ok(self.tables.scopes().find(keys)))
+    }
+
+    fn holds_account_data(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        let holds = self.tables.scopes().holds_owned(account)
+            || self.tables.replicas().holds_owned(account)
+            || self.tables.requests().holds_owned(account);
+
+        ready(Ok(holds))
     }
 
     fn find_clock_floor(&mut self) -> impl Future<Output = Result<ClockFloor, StoreFault>> + Send {
@@ -413,6 +454,85 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
 
         ready(decoded.map(|rows| rows.into_iter().flatten().collect()))
     }
+
+    fn find_owned_rows(
+        &mut self,
+        owner: &AccountId,
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send {
+        let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
+        let tables = &self.tables;
+        let owned = tables.scopes().find_owned(owner);
+
+        let mut rows = OwnedRows::new();
+        let added = owned
+            .iter()
+            .filter(|head| head.is_alive())
+            .flat_map(|head| {
+                wanted
+                    .iter()
+                    .flat_map(move |type_id| tables.rows().find_by_type(head.key(), *type_id))
+            })
+            .try_for_each(|stored| rows.add(&stored));
+
+        ready(added.map(|()| rows))
+    }
+
+    fn find_rows_in_scopes(
+        &mut self,
+        scopes: &[ScopeKey],
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send {
+        let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
+        let tables = &self.tables;
+        let asked: BTreeSet<&ScopeKey> = scopes.iter().collect();
+
+        let mut rows = OwnedRows::new();
+        let added = asked
+            .into_iter()
+            .filter_map(|scope| tables.scopes().head(scope))
+            .filter(|head| head.is_alive())
+            .flat_map(|head| {
+                wanted
+                    .iter()
+                    .flat_map(move |type_id| tables.rows().find_by_type(head.key(), *type_id))
+            })
+            .try_for_each(|stored| rows.add(&stored));
+
+        ready(added.map(|()| rows))
+    }
+
+    fn find_owned_by_ref(
+        &mut self,
+        owner: &AccountId,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send {
+        let owner_wide = match OwnerWideRef::new(&self.registry, field) {
+            Ok(owner_wide) => owner_wide,
+            Err(fault) => return ready(Err(fault)),
+        };
+        let field = owner_wide.field();
+        let scopes = self.tables.scopes();
+        let rows = self.tables.rows();
+        let own_overlays = scopes.find_owned(owner).into_iter().filter(|head| {
+            let ScopePlace::Overlay { tree, .. } = head.key().place() else {
+                return false;
+            };
+            let tree_owner = scopes.head(&ScopeKey::tree(&tree)).map(ScopeHead::owner);
+            head.is_alive() && tree_owner == Some(owner)
+        });
+
+        let found = own_overlays
+            .flat_map(|overlay| rows.find_by_ref(overlay.key(), field, ids))
+            .filter_map(|stored| {
+                let address = stored.address().clone();
+                stored.row().transpose().map(|row| row.map(|row| (address, row)))
+            })
+            .collect();
+
+        ready(found)
+    }
 }
 
 #[cfg(test)]
@@ -447,7 +567,7 @@ mod tests {
 
     fn empty_store() -> MemoryStore<KeptSection> {
         let tables = Tables::new(
-            Epoch::new("ep-1"),
+            Epoch::new("ep-1").unwrap(),
             AccountTable::default(),
             KeptSection::default(),
         );
@@ -502,6 +622,25 @@ mod tests {
         );
         assert_eq!(before_sees, []);
         assert_eq!(after_seqs, [1]);
+    }
+
+    #[test]
+    fn a_write_opened_under_another_epoch_than_the_store_holds_is_refused_naming_both() {
+        let store = empty_store();
+        let john = AccountId::new("John Doe").unwrap();
+
+        let refused = finished(store.write(&john, &Epoch::new("ep-0").unwrap())).map(|_| "opens");
+        let opened = finished(store.write(&john, &Epoch::new("ep-1").unwrap())).map(|_| "opens");
+
+        let changed = TransientCause::EpochChanged {
+            held: Epoch::new("ep-0").unwrap(),
+            stored: Epoch::new("ep-1").unwrap(),
+        };
+        assert_eq!(
+            refused,
+            Err(OpenError::Store(StoreFault::Transient(changed)))
+        );
+        assert_eq!(opened, Ok("opens"));
     }
 
     #[test]

@@ -15,6 +15,7 @@ use sync_probe::tables::ProbeTables;
 use sync_server::actions::hello::Hello;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::actions::push::{Push, PushLimits};
+use sync_server::admission::bounds::Bounds;
 use sync_server::envelope::Received;
 use sync_server::live::frame::LiveFrame;
 use sync_server::ports::publisher::Frame;
@@ -35,12 +36,20 @@ pub struct ProbeServer<'c, C: CorpusStore<MemoryProbeTables>> {
 
 impl<'c, C> ProbeServer<'c, C>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     pub async fn new(stores: &'c C, state: &Json) -> Result<Self, StateError> {
         let started = CorpusEngine::probe(stores, state, EpochMs::ZERO).await?;
         let version = started.engine().binding().registry().version().to_string();
         Ok(Self { started, version })
+    }
+
+    // The bounds a vector shrinks, for every request from here on.
+    pub fn with_bounds(self, bounds: Bounds) -> Self {
+        Self {
+            started: self.started.with_bounds(bounds),
+            ..self
+        }
     }
 
     // The state its requests left, as the corpus writes one, once it has seeded its store again.

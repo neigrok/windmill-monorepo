@@ -283,6 +283,56 @@ impl fmt::Display for AccountNameError {
 
 impl Error for AccountNameError {}
 
+// Why rows are not found by a field: another registry's, their parent, no `ref`, or a kind whose `ref` holds no id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefFieldError {
+    Foreign {
+        field: Box<str>,
+    },
+    Parent {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
+    Undeclared {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
+    Kind {
+        type_name: Box<str>,
+        field: Box<str>,
+        kind: &'static str,
+    },
+}
+
+impl fmt::Display for RefFieldError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Foreign { field } => write!(
+                formatter,
+                "the product asked for rows by their {field}, a field of another registry than the engine's"
+            ),
+            Self::Parent { type_name, field } => write!(
+                formatter,
+                "the product asked for {type_name} rows by their {field}, their parent, which a read of children answers"
+            ),
+            Self::Undeclared { type_name, field } => write!(
+                formatter,
+                "the product asked for {type_name} rows by their {field}, which declares no `ref`"
+            ),
+            Self::Kind {
+                type_name,
+                field,
+                kind,
+            } => write!(
+                formatter,
+                "the product asked for {type_name} rows by their {field}, a {kind} field, whose `ref` holds no id: only an lww, fww or const one does"
+            ),
+        }
+    }
+}
+
+impl Error for RefFieldError {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdError {
     NotAnId(Box<str>),
@@ -1459,6 +1509,11 @@ impl RecordError {
 
         let place = format!("{outer}.{}", self.place);
         Self::new(&place, self.fault)
+    }
+
+    // Where in the record it was refused, which names a field without its value.
+    pub fn place(&self) -> &str {
+        &self.place
     }
 
     pub fn fault(&self) -> &RecordFault {

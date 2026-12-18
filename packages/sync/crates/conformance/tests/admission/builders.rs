@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -18,8 +19,8 @@ use sync_server::ports::call::{
     Built, BuiltDeltas, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder,
 };
 use sync_server::ports::product::{
-    Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Effects, IdState, Locked,
-    Projection, Replay,
+    Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Discovery, Effects,
+    IdState, Locked, OwnScope, Projection,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -159,20 +160,31 @@ impl<T> CallAdmits<T> for TwoCards<'_> {
 struct SilentCommands;
 
 impl<T: Send> Commands<T> for SilentCommands {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = Infallible;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        _own: &mut O,
+    ) -> Result<Option<Infallible>, RuleError> {
         Ok(None)
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: Infallible,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        match replay {}
     }
 
     async fn run<L: Locked<T>>(

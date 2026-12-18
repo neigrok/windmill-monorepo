@@ -7,12 +7,12 @@ import { replaceRow } from '../core/digest.js';
 import { jcs, sameJson } from '../core/jcs.js';
 import { joinRecord } from '../core/merge.js';
 import { Registry } from '../core/registry.js';
-import { orderedScopes, receiptRow, scopedResponseBytes } from '../core/receipts.js';
+import { orderedScopes, receiptRow } from '../core/receipts.js';
 import { compactRow, compareRecords, isAlive, latticeOf, recordKey, stampsOf, thinRow } from '../core/rows.js';
 import { Stamp } from '../core/stamp.js';
 import { evaluateRestore, evidenceFault, evidenceSkip, InverseOutcomesError, inverseOutcomes, restoreArgumentsFault } from '../core/restore.js';
 import { checkArgument, checkFieldValue, checkId, lengthIn } from '../core/values.js';
-import { holdsNul } from '../core/wire.js';
+import { aloneResponseBytes, holdsNul } from '../core/wire.js';
 import { accessOf, scopeKeyOf } from './access.js';
 import { decide, opOf } from './identity.js';
 import { mergeText, mergedFlag } from './textmerge.js';
@@ -747,7 +747,9 @@ class Admission {
       result.detail = { windmillKit: { v: 1, effects } };
       if (this.detail !== undefined) result.detail.command = this.detail;
       if (Buffer.byteLength(jcs(result.detail.windmillKit)) > Math.min(this.limits.RECEIPT_MAX_BYTES, CONSTANTS.RECEIPT_MAX_BYTES)
-        || scopedResponseBytes(result, this.work.epoch, this.origin.account) > Math.min(this.limits.SCOPED_RESPONSE_MAX_BYTES, CONSTANTS.SCOPED_RESPONSE_MAX_BYTES)) throw new Refusal('too-large');
+        || aloneResponseBytes(result, this.work.epoch, this.origin.account) > Math.min(this.limits.SCOPED_RESPONSE_MAX_BYTES, CONSTANTS.SCOPED_RESPONSE_MAX_BYTES)) throw new Refusal('too-large');
+    } else if (aloneResponseBytes(result, this.work.epoch, this.origin.account) > Math.min(this.limits.PUSH_RESPONSE_MAX_BYTES, CONSTANTS.PUSH_RESPONSE_MAX_BYTES)) {
+      throw new Refusal('too-large');
     }
     return result;
   }

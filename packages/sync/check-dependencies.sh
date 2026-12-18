@@ -30,10 +30,11 @@ sync_http -> sync_server
 sync_http -> sync_core'
 
 # Crates outside the workspace each crate but sync_core may depend on, one `crate -> dependency`
-# per line. The design allows sync_server tokio and tracing, sync_http what serves HTTP/1.1 and its
-# WebSocket on tokio, and the test-only sync_conformance what its relay between a store and its PostgreSQL
-# server needs.
+# per line. The design allows sync_postgres the stream a statement answers in (futures-util), sync_server
+# tokio and tracing, sync_http what serves HTTP/1.1 and its WebSocket on tokio, and the test-only
+# sync_conformance what its relay between a store and its PostgreSQL server needs.
 OUTSIDE_ALLOWED_EDGES='sync_postgres -> sqlx
+sync_postgres -> futures-util
 sync_postgres -> tokio
 sync_probe -> sqlx
 sync_server -> tokio
@@ -57,6 +58,11 @@ sync_http -> tracing'
 CORE_ALLOWED_CRATES='ryu-js
 sha2
 base64'
+
+# Each product crate's source in this workspace, one per line, read by check-product-source.pl (sync-server.md §5.3); a
+# product crate outside it runs that file from its own service's script. Its migrations, which run on the pool before
+# a service serves, are not read.
+PRODUCT_SOURCES='crates/probe/src'
 
 # Run from the workspace so rustup picks the pinned toolchain and cargo finds the manifest.
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -121,6 +127,10 @@ while IFS= read -r edge; do
     broken=1
   fi
 done <<<"$outside_edges"
+
+while IFS= read -r source; do
+  perl check-product-source.pl "$source" || broken=1
+done <<<"$PRODUCT_SOURCES"
 
 if (( broken )); then
   exit 1

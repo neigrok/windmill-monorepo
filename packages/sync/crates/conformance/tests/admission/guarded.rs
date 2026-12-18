@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::convert::Infallible;
 use std::pin::pin;
 use std::slice;
 use std::sync::Arc;
@@ -17,8 +18,8 @@ use sync_probe::projection::ProbeProjection;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
-    Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Effects, IntentView, Locked,
-    Origin, Replay, RevisionsKept, Rules, ServerDelta,
+    Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
+    IntentView, Locked, Origin, OwnScope, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::ports::store::Stored;
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -155,24 +156,35 @@ impl<T> IntentBuilder<T> for Reading {
 }
 
 impl<T: Send> Commands<T> for Reading {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = Infallible;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        _own: &mut O,
+    ) -> Result<Option<Infallible>, RuleError> {
         Ok(None)
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let overlay = ScopeKey::named(&ScopePlace::Overlay {
             account: call.intent().caller().clone(),
             tree: self.tree.clone(),
         });
         Ok(Declared::new(BTreeSet::from([overlay])))
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: Infallible,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        match replay {}
     }
 
     async fn run<L: Locked<T>>(
@@ -186,10 +198,10 @@ impl<T: Send> Commands<T> for Reading {
 }
 
 impl<T: Send> Rules<T> for Reading {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
     }
@@ -677,7 +689,7 @@ async fn an_owners_write_passes_a_stranger_between_two_reads_of_her_tree_through
             tokio::select! {
                 biased;
                 answer = &mut push => (answer, "at once"),
-                () = let_go_at_a_lock_wait(&pool, held) => (push.await, "after a wait for a lock"),
+                () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => (push.await, "after a wait for a lock"),
             }
         };
         let (johns_answer, (janes_answer, when)) = tokio::join!(johns_call, janes_push);

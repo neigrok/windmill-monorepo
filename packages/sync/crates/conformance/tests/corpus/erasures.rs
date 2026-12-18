@@ -177,7 +177,7 @@ struct Erased<'c, C: CorpusStore<MemoryProbeTables>> {
 impl<'c, C> Erased<'c, C>
 where
     C: CorpusStore<MemoryProbeTables>,
-    <C::Store as Store>::Write: ProbeTables,
+    <C::Store as Store>::ProductStorage: ProbeTables,
 {
     async fn new(stores: &'c C) -> Self {
         let engine = CorpusEngine::probe(stores, &before(), at(40_000_000_000)).await.unwrap();
@@ -203,8 +203,9 @@ where
         let elm = Json::String("Elm".into());
 
         let mut write = self.engine.engine().store().maintain().await.unwrap();
-        let board = write.find_by_value(&johns_product, "board", &Canonical::new(&step)).await;
-        let tag = write.find_by_value(&janes_tree, "tag", &Canonical::new(&elm)).await;
+        let storage = write.product_storage();
+        let board = storage.find_by_value(&johns_product, "board", &Canonical::new(&step)).await;
+        let tag = storage.find_by_value(&janes_tree, "tag", &Canonical::new(&elm)).await;
         write.rollback().await.unwrap();
 
         [board, tag].map(|found| match found.unwrap() {
@@ -220,7 +221,7 @@ where
         let jane = AccountId::new("Jane Doe").unwrap();
         EraseAccount::new(engine).close(&john).await.unwrap();
 
-        let johns = match engine.store().write(&john).await {
+        let johns = match engine.write(&john).await {
             Ok(_) => "opens".to_string(),
             Err(OpenError::Erased) => "refused as erased".to_string(),
             Err(OpenError::Store(fault)) => fault.to_string(),
@@ -230,7 +231,7 @@ where
             Err(PutAccountError::Erased) => "refused as erased".to_string(),
             Err(error) => error.to_string(),
         };
-        let janes = match engine.store().write(&jane).await {
+        let janes = match engine.write(&jane).await {
             Ok(write) => {
                 write.rollback().await.unwrap();
                 "opens".to_string()
@@ -246,7 +247,7 @@ where
 async fn erased_twice<C>(stores: &C) -> Erased<'_, C>
 where
     C: CorpusStore<MemoryProbeTables>,
-    <C::Store as Store>::Write: ProbeTables,
+    <C::Store as Store>::ProductStorage: ProbeTables,
 {
     let erased = Erased::new(stores).await;
 
@@ -344,7 +345,7 @@ async fn naming(pool: &PgPool, text: &str) -> Vec<String> {
 async fn closed<C>(stores: &C)
 where
     C: CorpusStore<MemoryProbeTables>,
-    <C::Store as Store>::Write: ProbeTables,
+    <C::Store as Store>::ProductStorage: ProbeTables,
 {
     let erased = Erased::new(stores).await;
 

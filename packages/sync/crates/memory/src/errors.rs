@@ -6,7 +6,7 @@ use sync_core::errors::{
 };
 use sync_core::id::{AccountId, ScopeKey, TreeId};
 use sync_core::json::Json;
-use sync_server::errors::StoreFault;
+use sync_server::errors::{EpochError, StoreFault};
 
 // A server state the memory store cannot be seeded from, or cannot write back: where, and why.
 #[derive(Debug, PartialEq)]
@@ -25,6 +25,7 @@ pub enum StateFault {
     MissingMember(Box<str>),
     Id(IdError),
     AccountName(AccountNameError),
+    Epoch(EpochError),
     Record(RecordError),
     Digest(DigestError),
     Stamp(StampError),
@@ -100,6 +101,7 @@ impl fmt::Display for StateError {
             StateFault::MissingMember(name) => write!(formatter, "{place} lacks {name:?}"),
             StateFault::Id(error) => write!(formatter, "{place}: {error}"),
             StateFault::AccountName(error) => write!(formatter, "{place}: {error}"),
+            StateFault::Epoch(error) => write!(formatter, "{place}: {error}"),
             StateFault::Record(error) => {
                 write!(formatter, "{place} is no row of its type: {error}")
             }

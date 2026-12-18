@@ -5,7 +5,7 @@ use std::time::Duration;
 use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
 use sync_core::errors::JsonError;
-use sync_core::id::{AccountId, ReplicaId, ScopeKey, ScopeRef};
+use sync_core::id::{AccountId, ReplicaId};
 use sync_core::json::Json;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_probe::binding::ProbeBinding;
@@ -54,6 +54,27 @@ pub(crate) fn state() -> &'static str {
         "tree:b_00000002": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "2500:0:srv"]}, "seq": 1, "rc": 1000, "ru": 1000}]}}"#
 }
 
+// John's board with Jane's overlay, and Kate, Lee and Mia to overlay it too.
+pub(crate) fn four_owners_state() -> &'static str {
+    r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
+    "accounts": {"John Doe": {"name": "John Doe"}, "Jane Doe": {"name": "Jane Doe"},
+        "Kate Roe": {"name": "Kate Roe"}, "Lee Roe": {"name": "Lee Roe"}, "Mia Roe": {"name": "Mia Roe"}},
+    "scopes": {
+        "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+            "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
+        "tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+            "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "governedBy": "acct:John Doe/probe#board#b_00000001"},
+        "acct:Jane Doe/overlay/b_00000001": {"kind": "overlay", "owner": "Jane Doe", "state": "alive", "seq": 1,
+            "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "governedBy": "tree:b_00000001"}},
+    "rows": {
+        "acct:John Doe/probe": [{"t": "board", "id": "b_00000001", "life": ["alive", "2000:0:r_aaaaaaaaaaaa"],
+            "born": "2000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 1000, "ru": 1000}],
+        "tree:b_00000001": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "2500:0:srv"]},
+            "seq": 1, "rc": 1000, "ru": 1000}]}}"#
+}
+
 pub(crate) fn board_death(board: &str, actor: &str) -> Result<Json, JsonError> {
     let intent = format!(
         r#"{{"scope": "self/probe", "d": [
@@ -62,12 +83,13 @@ pub(crate) fn board_death(board: &str, actor: &str) -> Result<Json, JsonError> {
     Json::parse(intent.as_bytes())
 }
 
-fn described(frames: &[Frame]) -> Vec<String> {
+// Each frame by its kind and scope, a change with its seq, in the order they were published.
+pub(crate) fn described(frames: &[Frame]) -> Vec<String> {
     frames
         .iter()
         .map(|frame| match frame {
             Frame::Birth { head } => format!("birth {}", head.key()),
-            Frame::Change { head, .. } => format!("change {}", head.key()),
+            Frame::Change { head, .. } => format!("change {} at {}", head.key(), head.seq().get()),
             Frame::Death { head } => format!("death {}", head.key()),
             Frame::Erased { account } => format!("erasure of {}", account.as_str()),
         })
@@ -75,7 +97,7 @@ fn described(frames: &[Frame]) -> Vec<String> {
 }
 
 // The other tasks run until each waits, the paused clock held still while this one keeps yielding.
-fn settle(runtime: &Runtime) {
+pub(crate) fn settle(runtime: &Runtime) {
     runtime.block_on(async {
         for _ in 0..1_000 {
             task::yield_now().await;
@@ -140,11 +162,11 @@ fn two_crossing_deaths_each_reaching_the_others_overlay_both_commit_with_no_lock
     assert_eq!(
         described(&engine.frames()),
         [
-            "change acct:John Doe/probe",
+            "change acct:John Doe/probe at 2",
             "death acct:Jane Doe/overlay/b_00000001",
             "death acct:Kate Roe/overlay/b_00000001",
             "death tree:b_00000001",
-            "change acct:Jane Doe/probe",
+            "change acct:Jane Doe/probe at 2",
             "death acct:John Doe/overlay/b_00000002",
             "death tree:b_00000002",
         ]
@@ -209,7 +231,6 @@ fn a_death_finding_an_overlay_whose_owner_waits_for_the_tree_rolls_back_and_comm
             "write",
             "scopes.lock",
             "rows.lock",
-            "meta.find_epoch",
             "scopes.lock",
             "scopes.lock_governed",
             "rollback",
@@ -223,8 +244,8 @@ fn a_death_finding_an_overlay_whose_owner_waits_for_the_tree_rolls_back_and_comm
     assert_eq!(
         described(&engine.frames()),
         [
-            "change acct:Kate Roe/overlay/b_00000001",
-            "change acct:John Doe/probe",
+            "change acct:Kate Roe/overlay/b_00000001 at 2",
+            "change acct:John Doe/probe at 2",
             "death acct:Jane Doe/overlay/b_00000001",
             "death acct:Kate Roe/overlay/b_00000001",
             "death tree:b_00000001",
@@ -293,7 +314,6 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
                 "write",
                 "scopes.lock",
                 "rows.lock",
-                "meta.find_epoch",
                 "scopes.lock",
                 "scopes.lock_governed",
                 "write",
@@ -303,7 +323,6 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
                 "rollback",
                 "scopes.lock",
                 "rows.lock",
-                "meta.find_epoch",
                 "product.write",
                 "commit",
             ]
@@ -315,8 +334,8 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
         assert_eq!(
             described(&engine.frames()),
             [
-                "change acct:Kate Roe/overlay/b_00000001",
-                "change acct:John Doe/probe",
+                "change acct:Kate Roe/overlay/b_00000001 at 2",
+                "change acct:John Doe/probe at 2",
                 "death acct:Jane Doe/overlay/b_00000001",
                 "death acct:Kate Roe/overlay/b_00000001",
                 "death tree:b_00000001",
@@ -381,7 +400,7 @@ async fn over_postgres_an_overlays_write_and_its_trees_death_on_two_servers_each
             second_server.admit(&john, &server, &death).await
         };
         let (written, died, ()) =
-            tokio::join!(write_first, death_after, let_go_at_a_lock_wait(&pool, held));
+            tokio::join!(write_first, death_after, let_go_at_a_lock_wait(&pool, &["transactionid", "tuple"], held));
         assert_eq!([written, died], [ok(Seq::new(2).unwrap()), ok(Seq::new(2).unwrap())]);
 
         let before_commit = Arc::new(tokio::sync::Mutex::new(()));
@@ -394,7 +413,7 @@ async fn over_postgres_an_overlays_write_and_its_trees_death_on_two_servers_each
             second_server.admit(&kate, &kates_phone(2), &mark("b_00000002")).await
         };
         let (died, refused, ()) =
-            tokio::join!(death_first, write_after, let_go_at_a_lock_wait(&pool, held));
+            tokio::join!(death_first, write_after, let_go_at_a_lock_wait(&pool, &["transactionid", "tuple"], held));
         let not_found = IntentResult::Refused(Refusal::new(RefusalCode::NotFound));
         assert_eq!([died, refused], [ok(Seq::new(2).unwrap()), Ok(Admitted::Answered(not_found))]);
 
@@ -537,75 +556,6 @@ async fn over_postgres_overlay_writes_racing_the_deaths_of_their_trees_never_dea
 }
 
 #[test]
-fn a_death_reaching_an_owner_whose_admission_waits_for_its_scope_mutex_lets_go_of_the_mutex_and_commits_after_it()
- {
-    let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
-    let watch = Arc::new(Watch::default());
-    let engine = Arc::new(
-        ProbeEngine::new(
-            state(),
-            EpochMs::new(1_000_000).unwrap(),
-            &watch,
-            ProbeBinding::new().unwrap().into_binding(),
-            TokioRuntime::new(),
-        )
-        .unwrap(),
-    );
-    let gates = engine.engine().gates();
-    let john = AccountId::new("John Doe").unwrap();
-    let jane = AccountId::new("Jane Doe").unwrap();
-    let server = Origin::Server { request: None };
-    let johns_product = ScopeKey::new(&ScopeRef::new("self/probe").unwrap(), Some(&john)).unwrap();
-    let sharing_johns_stripe = (0..1_000_000_u32).map(|n| format!("b_{n:08x}")).find(|tree| {
-        let key = ScopeKey::new(&ScopeRef::new(&format!("tree/{tree}")).unwrap(), None).unwrap();
-        gates.stripe(key.as_str()) == gates.stripe(johns_product.as_str())
-    });
-    let sharing_johns_stripe = sharing_johns_stripe.unwrap();
-    let started = runtime.block_on(async { Instant::now() });
-
-    let valve = Arc::new(tokio::sync::Mutex::new(()));
-    let held = runtime.block_on(Arc::clone(&valve).lock_owned());
-    watch.pause("write", Arc::clone(&valve));
-    let johns = {
-        let engine = Arc::clone(&engine);
-        let server = server.clone();
-        let death = board_death("b_00000001", "r_aaaaaaaaaaaa").unwrap();
-        runtime.spawn(async move { engine.admit(&john, &server, &death).await })
-    };
-    settle(&runtime);
-
-    let janes = {
-        let engine = Arc::clone(&engine);
-        let write = format!(
-            r#"{{"scope": "tree/{sharing_johns_stripe}", "d": [
-                {{"t": "meta", "id": "meta", "f": {{"title": ["Plan", null]}}}}]}}"#
-        );
-        let write = Json::parse(write.as_bytes()).unwrap();
-        runtime.spawn(async move { engine.admit(&jane, &server, &write).await })
-    };
-    settle(&runtime);
-    drop(held);
-
-    let answers = [johns, janes].map(|admission| runtime.block_on(admission).unwrap());
-    let elapsed = runtime.block_on(async { started.elapsed() });
-
-    let not_found = Ok(Admitted::Answered(IntentResult::Refused(Refusal::new(
-        RefusalCode::NotFound,
-    ))));
-    assert_eq!(answers, [ok(Seq::new(2).unwrap()), not_found]);
-    assert_eq!(elapsed, Duration::ZERO);
-    assert_eq!(
-        described(&engine.frames()),
-        [
-            "change acct:John Doe/probe",
-            "death acct:Jane Doe/overlay/b_00000001",
-            "death acct:Kate Roe/overlay/b_00000001",
-            "death tree:b_00000001",
-        ]
-    );
-}
-
-#[test]
 fn a_death_rerunning_takes_every_owner_gate_it_learned_first_so_it_waits_there_for_their_next_admission()
  {
     let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
@@ -692,9 +642,104 @@ fn a_death_rerunning_takes_every_owner_gate_it_learned_first_so_it_waits_there_f
     assert_eq!(
         described(&engine.frames()),
         [
-            "change acct:Jane Doe/overlay/b_00000001",
-            "change acct:Kate Roe/overlay/b_00000001",
-            "change acct:John Doe/probe",
+            "change acct:Jane Doe/overlay/b_00000001 at 2",
+            "change acct:Kate Roe/overlay/b_00000001 at 2",
+            "change acct:John Doe/probe at 2",
+            "death acct:Jane Doe/overlay/b_00000001",
+            "death acct:Kate Roe/overlay/b_00000001",
+            "death tree:b_00000001",
+        ]
+    );
+}
+
+// John's death waits out Kate's gate, held by her publishing mark, without Jane's, learned and on a lower stripe.
+#[test]
+fn a_death_waits_for_a_contended_gate_holding_nothing_so_an_owner_it_learned_goes_on_meanwhile() {
+    let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+    let watch = Arc::new(Watch::default());
+    let engine = Arc::new(
+        ProbeEngine::new(
+            state(),
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .unwrap(),
+    );
+    let started = runtime.block_on(async { Instant::now() });
+    let janes_card = |id: &str| {
+        let engine = Arc::clone(&engine);
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let card = format!(
+            r#"{{"scope": "self/probe", "d": [{{"t": "card", "id": "{id}", "born": null,
+                "life": ["alive", null], "f": {{"title": ["Big task", null]}}}}]}}"#
+        );
+        let card = Json::parse(card.as_bytes()).unwrap();
+        runtime.spawn(
+            async move { engine.admit(&jane, &Origin::Server { request: None }, &card).await },
+        )
+    };
+
+    // The stripes are numbered as owners are first asked for: Jane's first card puts hers below Kate's and John's.
+    let first_card = runtime.block_on(janes_card("card0001")).unwrap();
+
+    let valve = Arc::new(tokio::sync::Mutex::new(()));
+    let kates_publication = runtime.block_on(Arc::clone(&valve).lock_owned());
+    watch.pause("committed", valve);
+
+    let kates = {
+        let engine = Arc::clone(&engine);
+        let kate = AccountId::new("Kate Roe").unwrap();
+        let replica = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000c").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let mark = Json::parse(
+            br#"{"scope": "self/overlay/b_00000001", "d": [
+                {"t": "mark", "id": "oak", "f": {"done": [true, "3000:0:r_cccccccccccc"]}}]}"#,
+        )
+        .unwrap();
+        runtime.spawn(async move { engine.admit(&kate, &replica, &mark).await })
+    };
+    settle(&runtime);
+
+    let johns = {
+        let engine = Arc::clone(&engine);
+        let john = AccountId::new("John Doe").unwrap();
+        let death = board_death("b_00000001", "r_aaaaaaaaaaaa").unwrap();
+        runtime.spawn(async move {
+            engine.admit(&john, &Origin::Server { request: None }, &death).await
+        })
+    };
+    settle(&runtime);
+
+    let second_card = janes_card("card0002");
+    settle(&runtime);
+    let finished_while_kate_publishes = second_card.is_finished();
+    drop(kates_publication);
+
+    let second_card = runtime.block_on(second_card).unwrap();
+    let answers = [kates, johns].map(|admission| runtime.block_on(admission).unwrap());
+    let elapsed = runtime.block_on(async { started.elapsed() });
+
+    assert!(finished_while_kate_publishes);
+    assert_eq!(
+        [first_card, second_card],
+        [ok(Seq::new(2).unwrap()), ok(Seq::new(3).unwrap())]
+    );
+    assert_eq!(
+        answers,
+        [ok(Seq::new(2).unwrap()), ok(Seq::new(2).unwrap())]
+    );
+    assert_eq!(elapsed, Duration::ZERO);
+    assert_eq!(
+        described(&engine.frames()),
+        [
+            "change acct:Jane Doe/probe at 2",
+            "change acct:Jane Doe/probe at 3",
+            "change acct:Kate Roe/overlay/b_00000001 at 2",
+            "change acct:John Doe/probe at 2",
             "death acct:Jane Doe/overlay/b_00000001",
             "death acct:Kate Roe/overlay/b_00000001",
             "death tree:b_00000001",
@@ -708,23 +753,7 @@ fn a_death_meeting_a_new_overlay_owner_at_each_attempt_answers_transient_past_th
     let watch = Arc::new(Watch::default());
     let engine = Arc::new(
         ProbeEngine::new(
-            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
-            "accounts": {"John Doe": {"name": "John Doe"}, "Jane Doe": {"name": "Jane Doe"},
-                "Kate Roe": {"name": "Kate Roe"}, "Lee Roe": {"name": "Lee Roe"}, "Mia Roe": {"name": "Mia Roe"}},
-            "scopes": {
-                "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
-                    "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
-                "tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
-                    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
-                    "governedBy": "acct:John Doe/probe#board#b_00000001"},
-                "acct:Jane Doe/overlay/b_00000001": {"kind": "overlay", "owner": "Jane Doe", "state": "alive", "seq": 1,
-                    "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
-                    "governedBy": "tree:b_00000001"}},
-            "rows": {
-                "acct:John Doe/probe": [{"t": "board", "id": "b_00000001", "life": ["alive", "2000:0:r_aaaaaaaaaaaa"],
-                    "born": "2000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 1000, "ru": 1000}],
-                "tree:b_00000001": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "2500:0:srv"]},
-                    "seq": 1, "rc": 1000, "ru": 1000}]}}"#,
+            four_owners_state(),
             EpochMs::new(1_000_000).unwrap(),
             &watch,
             ProbeBinding::new().unwrap().into_binding(),

@@ -3,13 +3,15 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CONSTANTS } from '../../core/constants.js';
 import { scopeDigest } from '../../core/digest.js';
+import { utf8 } from '../../core/encoding.js';
 import { jcs } from '../../core/jcs.js';
 import { compareRecords, isAlive, recordKey } from '../../core/rows.js';
 import { admit } from '../../server/admit.js';
 import { scopeKeyOf } from '../../server/access.js';
-import { deathFrameFor, hello, pull } from '../../server/pull.js';
+import { deathFrameFor, hello, pull, widestHello } from '../../server/pull.js';
 import { ServerState } from '../../server/state.js';
 import { Rng, product, registry, registryAt, serverState, windmill } from '../../vectors/fixtures.js';
+import { railsRegistry } from '../../vectors/roadmap.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../../../corpus/${path}`, import.meta.url), 'utf8'));
 
@@ -35,6 +37,17 @@ test('pull/hello.json replays through hello', () => {
     const composed = input.composition === 'windmill' ? windmill : probe;
     assert.equal(jcs(hello({ state: new ServerState(input.state), registry: composed, account: input.account, credential: input.credential, serverTime: input.serverTime })), jcs(expect.response), name);
   }
+});
+
+test('the widest hello each composition answers is a few hundred bytes, far within HELLO_RESPONSE_MAX_BYTES', () => {
+  const widest = '9007199254740991';
+  assert.equal(jcs(widestHello(windmill)), `{"as":"${'a'.repeat(64)}","epoch":"${'e'.repeat(64)}","holdings":{`
+    + `"gym":{"count":${widest},"lastWrittenAt":${widest}},"journal":{"count":${widest},"lastWrittenAt":${widest}}},`
+    + `"holdsRecords":{"gym":false,"journal":false,"roadmap":false},"minSchema":16,"schema":16,"serverTime":${widest}}`);
+
+  const measured = [windmill, railsRegistry, registry].map((served) => [served.name, utf8(jcs(widestHello(served))).length]);
+  assert.deepEqual(measured, [['windmill', 415], ['roadmap', 276], ['probe', 315]]);
+  assert.ok(measured.every(([, bytes]) => bytes <= CONSTANTS.HELLO_RESPONSE_MAX_BYTES));
 });
 
 // A random history of writes to A's product scope: cards (capped, spent when dead), boards (kept thin

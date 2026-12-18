@@ -21,11 +21,12 @@ pub enum Break {
     Unanswered,
 }
 
-// A statement is a query, simple or prepared; a trip is any wait for the server, a prepare included.
+// A statement is a query, simple or prepared; a trip, any wait for the server, a prepare included; a row, one answered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sent {
     statements: usize,
     trips: usize,
+    rows: usize,
 }
 
 impl Sent {
@@ -37,10 +38,18 @@ impl Sent {
         self.trips
     }
 
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
     // One trip more, carrying so many statements.
     fn add_trip(&mut self, statements: usize) {
         self.trips += 1;
         self.statements += statements;
+    }
+
+    fn add_row(&mut self) {
+        self.rows += 1;
     }
 }
 
@@ -64,6 +73,11 @@ impl Passage {
 
     fn sent(&self) -> Sent {
         self.sent
+    }
+
+    // One row more that the server answered.
+    fn answer_row(&mut self) {
+        self.sent.add_row();
     }
 
     fn is_silent(&self) -> bool {
@@ -190,6 +204,7 @@ impl Session {
     // PostgreSQL's message types: those of the server.
     const PROCESS: u8 = b'K';
     const READY: u8 = b'Z';
+    const DATA_ROW: u8 = b'D';
 
     fn new(
         upstream: PgConnectOptions,
@@ -307,6 +322,9 @@ impl Session {
                 && let Some(process) = message.body.first_chunk()
             {
                 self.process.store(i32::from_be_bytes(*process), Ordering::SeqCst);
+            }
+            if message.kind == Self::DATA_ROW {
+                self.passage.lock().unwrap_or_else(PoisonError::into_inner).answer_row();
             }
             if self.silent.load(Ordering::SeqCst) {
                 if message.kind == Self::READY {

@@ -7,7 +7,7 @@ use sync_core::declarations::types::TypeDecl;
 use sync_core::id::{RecordKey, ScopeKey, ScopePlace, TreeId};
 use sync_core::record::{Born, LifeState};
 
-use crate::admission::working::{Appended, Effect, HeldRow, JoinedRecord, ScopedEffects, Working};
+use crate::admission::working::{Appended, Effect, HeldRow, ScopedEffects, Working};
 use crate::errors::{FaultCause, StoreFault};
 use crate::ports::product::{IdState, IntentDelta, Stamped, WriteStamp};
 use crate::ports::store::{RowAddress, ScopeHead};
@@ -192,7 +192,7 @@ pub fn created_trees(working: &Working) -> Result<Vec<ScopeHead>, StoreFault> {
     let mut created = Vec::new();
     for record in working.records().in_order() {
         let type_decl = record.after().type_decl();
-        if !type_decl.governs() || !record.is_new() || !record.after().is_alive() {
+        if !type_decl.governs() || !record.is_new() || !record.after().record().is_alive() {
             continue;
         }
 
@@ -282,7 +282,7 @@ pub fn apply_effects(working: &Working, effects: &ScopedEffects) -> Result<Vec<A
             let key = RecordKey::new(type_decl.id(), delta.id().clone());
             let address = RowAddress::new(scope.clone(), key);
 
-            let joined = working.records().get(&address).map(JoinedRecord::after);
+            let joined = working.records().get(&address).map(|joined| joined.after().record());
             let state = match (joined, effect) {
                 (Some(joined), Effect::Check(_)) if joined.is_alive() => IdState::Alive {
                     born: joined.lattices().born().copied(),

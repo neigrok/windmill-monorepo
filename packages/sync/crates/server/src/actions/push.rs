@@ -1,3 +1,4 @@
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
@@ -5,6 +6,7 @@ use sync_core::id::{AccountId, ReplicaId};
 use sync_core::limits::{ByteCount, PUSH_MAX_BYTES, PUSH_MAX_INTENTS, PUSH_WORK};
 use sync_core::seq::IntentNumber;
 
+use crate::admission::widest_answer::NumberedResult;
 use crate::engine::Engine;
 use crate::envelope::{Answer, ErrorCode, Received};
 use crate::errors::{ActionFault, AdmitError, OpenError, Panic, StoreFault};
@@ -13,7 +15,7 @@ use crate::ports::principal::{Credentials, Session, SessionReplicas};
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
 use crate::ports::store::{
-    Batch, Bound, ReadTransaction, Replica, ReplicaRepository, ResultKey, ResultRepository, Store,
+    Batch, Bound, Epoch, Replica, ReplicaRepository, ResultKey, ResultRepository, Store,
     WriteTransaction,
 };
 use crate::push::{PushAnswer, PushIntent, PushRequest, Retry};
@@ -77,11 +79,11 @@ pub struct Push<'a, E, C, V> {
 impl<'a, S, R, C, I, E, P, Rt, Cr, V> Push<'a, Engine<S, R, C, I, E, P, Rt>, Cr, V>
 where
     S: Store,
-    R: Rules<S::Write>,
-    C: Commands<S::Write>,
-    I: Inverses<S::Write>,
-    E: Elsewhere<S::Write>,
-    P: Projection<S::Write>,
+    R: Rules<S::ProductStorage>,
+    C: Commands<S::ProductStorage>,
+    I: Inverses<S::ProductStorage>,
+    E: Elsewhere<S::ProductStorage>,
+    P: Projection<S::ProductStorage>,
     Rt: Runtime,
     Cr: Credentials,
     V: SessionReplicas,
@@ -109,14 +111,14 @@ where
     ) -> Result<Answer, ActionFault> {
         let registry = self.engine.store().registry();
         let envelope = received.envelope(registry, self.credentials).await?;
-        let epoch = self.engine.store().read().await?.find_epoch().await?;
+        let epoch = self.engine.epoch();
 
         let sessions = match envelope.sessions() {
             Ok(sessions) => sessions,
-            Err(code) => return Ok(Answer::refused(code, &epoch, server_now)),
+            Err(code) => return Ok(Answer::refused(code, epoch, server_now)),
         };
         let served = sessions.account();
-        let refused = |code| Ok(Answer::error(code, Some(served), &epoch, server_now));
+        let refused = |code| Ok(Answer::error(code, Some(served), epoch, server_now));
 
         if received.body().len() > self.limits.max_bytes().get() {
             return refused(ErrorCode::RequestTooLarge);
@@ -137,7 +139,7 @@ where
             tracing::info!("a push is refused: its account is erased");
             Ok(Answer::refused(
                 ErrorCode::Unauthenticated,
-                &epoch,
+                epoch,
                 server_now,
             ))
         };
@@ -158,7 +160,7 @@ where
             return refused(ErrorCode::ReplicaForeign);
         }
 
-        let answer = match self.take(&request, bound.replica(), server_now).await {
+        let answer = match self.take(&request, bound.replica(), epoch, server_now).await {
             Ok(answer) => answer,
             Err(ErrorCode::Unauthenticated) => return erased(),
             Err(conflict) => {
@@ -171,22 +173,22 @@ where
 
         self.prune(answer.replica(), request.ack_through()).await;
         self.record(sessions.served(), request.replica()).await;
-        Ok(Answer::ok(answer.body(&epoch, server_now)))
+        Ok(Answer::ok(answer.body(server_now)))
     }
 
-    // Steps 4 and 5: the batch's turns admitted in ascending `n`, each against `last_n` as its own
-    // admission reads it, until one has no answer or the work bound is spent. The replica goes on from
-    // the first intent the push leaves, unless a gap stands before it.
+    // Steps 4 and 5: the turns in ascending `n` until one stops the push, then the intent left.
     async fn take(
         &self,
         request: &PushRequest,
         bound: &Replica,
+        epoch: &Epoch,
         server_now: EpochMs,
     ) -> Result<PushAnswer, ErrorCode> {
         let (batch, left) = request.split_batch(self.engine.store().registry());
         let mut left = left.map(PushIntent::n);
 
-        let mut answer = PushAnswer::new(bound.clone());
+        let push_response = self.engine.bounds().push_response();
+        let mut answer = PushAnswer::new(bound.clone(), epoch.clone(), push_response);
         let mut has_admitted = false;
         for turn in batch.turns() {
             if has_admitted && self.limits.is_spent(server_now, self.engine.clock().server_now()) {
@@ -206,7 +208,12 @@ where
                 Err(error) => return answer.stopped(turn.n(), &error),
             };
             has_admitted |= !admitted.is_stored();
-            answer = answer.answered(turn, admitted)?;
+
+            let result = NumberedResult::new(turn.n(), &admitted.into_json());
+            answer = match answer.answered(turn, result)? {
+                ControlFlow::Continue(answer) => answer,
+                ControlFlow::Break(stopped) => return Ok(stopped),
+            };
         }
 
         let Some(n) = left else {
@@ -233,7 +240,7 @@ where
         replica: &ReplicaId,
         server_now: EpochMs,
     ) -> Result<Bound, OpenError> {
-        let mut transaction = self.engine.store().write(account).await?;
+        let mut transaction = self.engine.write(account).await?;
         let bound = transaction.replicas().bind(replica, account, server_now).await?;
         transaction.commit(Batch::new()).await?;
         Ok(bound)
@@ -242,7 +249,7 @@ where
     // The replica as its lock reads it by now. One whose binding is gone stands as it did before a push
     // bound it: the next admission binds it to this account again.
     async fn lock(&self, bound: &Replica) -> Result<Replica, OpenError> {
-        let mut transaction = self.engine.store().write(bound.account()).await?;
+        let mut transaction = self.engine.write(bound.account()).await?;
         let locked = transaction.replicas().lock(bound.id()).await?;
         transaction.rollback().await?;
 
@@ -253,7 +260,7 @@ where
     // counted under it. One that stays by a failure serves its account's next push.
     async fn unbind(&self, bound: &Replica) {
         let unbound = async {
-            let mut transaction = match self.engine.store().write(bound.account()).await {
+            let mut transaction = match self.engine.write(bound.account()).await {
                 Ok(transaction) => transaction,
                 Err(OpenError::Erased) => return Ok(()),
                 Err(OpenError::Store(fault)) => return Err(fault),
@@ -289,7 +296,7 @@ where
         }
 
         let pruned = async {
-            let transaction = match self.engine.store().write(replica.account()).await {
+            let transaction = match self.engine.write(replica.account()).await {
                 Ok(transaction) => transaction,
                 Err(OpenError::Erased) => return Ok(()),
                 Err(OpenError::Store(fault)) => return Err(fault),

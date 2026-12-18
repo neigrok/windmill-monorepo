@@ -44,8 +44,10 @@ public:
   // False when no such key is owned by the user.
   bool revoke(const UserId& user, const std::string& id);
 
-  // The account a presented key authenticates as and the grant it carries, or nullopt. A resolved
-  // key advances its last-used stamp (throttled); a soft-closed account resolves to nullopt.
+  // The active key `secret` is, or nullopt; a soft-closed account's is none. A key used advances its last-used stamp
+  // (throttled).
+  std::optional<ActiveKey> useKey(const std::string& secret);
+  // useKey as the account the key authenticates as, with the grant it carries.
   std::optional<ToolCaller> resolveKey(const std::string& secret);
 
 private:

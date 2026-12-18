@@ -7,7 +7,7 @@ use crate::declarations::leaves::Leaf;
 use crate::declarations::names::{FieldNames, Name, Names};
 use crate::declarations::reader::Members;
 use crate::errors::{IdError, RecordError, RecordFault, RegistryError, Violation};
-use crate::id::{FieldId, ProductId, SeededId, TypeId};
+use crate::id::{FieldId, ProductId, ScopePlace, SeededId, TypeId};
 use crate::json::Json;
 
 // One record type: where its records live, how their ids are made and checked, and its fields.
@@ -500,6 +500,15 @@ impl ScopeKind {
         match self {
             Self::Product(product) => Some(product),
             Self::Tree | Self::Overlay => None,
+        }
+    }
+
+    // The kind of the scopes it lives in, by the name `ScopePlace::kind_name` gives a scope's.
+    pub fn kind_name(self) -> &'static str {
+        match self {
+            Self::Product(_) => ScopePlace::PRODUCT_KIND,
+            Self::Tree => ScopePlace::TREE_KIND,
+            Self::Overlay => ScopePlace::OVERLAY_KIND,
         }
     }
 }

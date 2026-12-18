@@ -224,21 +224,51 @@ impl Listing {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// A fork as the store keeps it: the copy, the roadmap it was forked from, and the account that forked it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fork {
+    fork: TreeId,
+    source: TreeId,
+    owner: AccountId,
+}
+
+impl Fork {
+    pub fn new(fork: TreeId, source: TreeId, owner: AccountId) -> Fork {
+        Fork {
+            fork,
+            source,
+            owner,
+        }
+    }
+
+    pub fn fork(&self) -> TreeId {
+        self.fork
+    }
+
+    pub fn source(&self) -> TreeId {
+        self.source
+    }
+
+    pub fn owner(&self) -> &AccountId {
+        &self.owner
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ForkChange {
-    Came { fork: TreeId, source: TreeId },
+    Came(Fork),
     Went { fork: TreeId },
 }
 
 impl ForkChange {
-    pub fn came(fork: TreeId, meta: &Touched<Meta>) -> Option<ForkChange> {
+    pub fn came(owner: &AccountId, fork: TreeId, meta: &Touched<Meta>) -> Option<ForkChange> {
         if meta.before().is_some() {
             return None;
         }
 
         let source = meta.after()?.forked_from()?;
 
-        Some(ForkChange::Came { fork, source })
+        Some(ForkChange::Came(Fork::new(fork, source, owner.clone())))
     }
 
     pub fn went(tree: &Touched<Tree>) -> Option<ForkChange> {
@@ -383,12 +413,9 @@ mod tests {
     }
 
     fn step(id: &str, hue: Hue) -> Step {
-        Step::new(
-            StepId::new(id).unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new(id),
-        )
-        .with_color(hue)
+        Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new(id))
+            .with_color(hue)
     }
 
     fn listing(tree: u64, owner: &str, ranking: Ranking, source: Option<u64>) -> Listing {
@@ -588,10 +615,16 @@ mod tests {
         let alive = Tree::new(fork, None);
         let dead = alive.clone().with_present(false);
 
+        let john = AccountId::new("John Doe");
         let came = [
-            ForkChange::came(fork, &Touched::new(None, Some(forked.clone()))),
-            ForkChange::came(fork, &Touched::new(Some(forked.clone()), Some(forked))),
+            ForkChange::came(&john, fork, &Touched::new(None, Some(forked.clone()))),
             ForkChange::came(
+                &john,
+                fork,
+                &Touched::new(Some(forked.clone()), Some(forked)),
+            ),
+            ForkChange::came(
+                &john,
                 fork,
                 &Touched::new(None, Some(Meta::new("Big plan".to_owned()))),
             ),
@@ -601,7 +634,14 @@ mod tests {
             ForkChange::went(&Touched::new(None, Some(alive))),
         ];
 
-        assert_eq!(came, [Some(ForkChange::Came { fork, source }), None, None]);
+        assert_eq!(
+            came,
+            [
+                Some(ForkChange::Came(Fork::new(fork, source, john))),
+                None,
+                None
+            ]
+        );
         assert_eq!(went, [Some(ForkChange::Went { fork }), None]);
     }
 

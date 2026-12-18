@@ -28,7 +28,7 @@ pub fn run(
     epoch: &Epoch,
 ) -> Result<CommandOutcome, RuleError> {
     let operations = restore.operations();
-    if restore.expected_epoch() != epoch {
+    if !restore.expected_epoch().names(epoch) {
         let skipped = vec![OperationOutcome::Skipped(SkipCode::EpochChanged); operations.len()];
         let detail = InverseDetail::new(skipped).to_json();
         return Ok(CommandOutcome::new(
@@ -240,7 +240,7 @@ mod tests {
             .unwrap();
 
         let restore = working.intent().restore().unwrap();
-        let outcome = run(restore, &working, &Epoch::new("ep-1")).unwrap();
+        let outcome = run(restore, &working, &Epoch::new("ep-1").unwrap()).unwrap();
 
         let deltas = outcome.effects().deltas().get(&key).into_iter().flatten();
         deltas.map(|delta| Canonical::new(&delta.to_json()).as_str().to_string()).collect()
@@ -351,6 +351,47 @@ mod tests {
             [
                 r#"{"id":"oak","life":["alive",null],"t":"mark","x":{"memo":{"base":{"rev":0},"text":"Earlier memo"}}}"#,
                 r#"{"id":"ash","life":["alive",null],"t":"mark","x":{"memo":{"base":{"rev":0},"text":"New memo"}}}"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_restore_expecting_an_epoch_no_store_could_hold_skips_every_operation_epoch_changed() {
+        let registry = probe();
+        let john = AccountId::new("John Doe").unwrap();
+        let product = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
+        let server_now = EpochMs::new(1_000_000).unwrap();
+        let epoch = Epoch::new("ep-1").unwrap();
+
+        let detail = |claim: &str| {
+            let intent = format!(
+                r#"{{"scope": "self/probe", "cmd": {{"name": "probe.restore", "args": {{"expectedEpoch": "{claim}", "operations": [
+                    {{"kind": "createRecord", "t": "card", "id": "card0002", "values": {{"f": {{"title": "New task"}}}}}},
+                    {{"kind": "createRecord", "t": "card", "id": "card0003", "values": {{"f": {{"title": "Small task"}}}}}}]}}}}}}"#
+            );
+            let intent = Json::parse(intent.as_bytes()).unwrap();
+            let server = Origin::Server { request: None };
+            let intent = shape::check(&registry, &john, &server, &intent, server_now).unwrap();
+
+            let held = HeldScope::new(product.clone(), LockMode::NoKeyUpdate, false);
+            let working = Working::new(&john, intent, server_now)
+                .with_locked(vec![held])
+                .with_rows(Vec::new())
+                .unwrap();
+
+            let restore = working.intent().restore().unwrap();
+            let outcome = run(restore, &working, &epoch).unwrap();
+            Canonical::new(outcome.detail().unwrap()).into_string()
+        };
+
+        let current = detail("ep-1");
+        let past_d18 = detail("Epoch one, written sixty-five bytes long: one past what D-18 lets");
+
+        assert_eq!(
+            [current, past_d18],
+            [
+                r#"{"inverse":{"outcomes":[{"index":0,"s":"applied"},{"index":1,"s":"applied"}]}}"#,
+                r#"{"inverse":{"outcomes":[{"code":"epoch-changed","index":0,"s":"skipped"},{"code":"epoch-changed","index":1,"s":"skipped"}]}}"#,
             ]
         );
     }

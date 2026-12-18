@@ -1,4 +1,5 @@
-use sync_core::id::{ScopeKey, TypeId};
+use sync_core::declarations::fields::FieldDecl;
+use sync_core::id::{RecordId, ScopeKey, TypeId};
 
 use crate::admission::scopes::KnownScopes;
 use crate::errors::StoreFault;
@@ -64,5 +65,32 @@ impl<'a, W: WriteTransaction> KnownRows<'a, W> {
         }
 
         self.transaction.rows().find_alive(scope).await
+    }
+
+    // The alive rows of the field's type in one scope whose field names one of the ids.
+    pub async fn find_by_ref(
+        self,
+        scope: &ScopeKey,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<FoundRows, StoreFault> {
+        if !self.scopes.reads(scope) || ids.is_empty() {
+            return Ok(FoundRows::default());
+        }
+
+        self.transaction.rows().find_by_ref(scope, field, ids).await
+    }
+
+    // Every row of one type in one scope, dead ones included, by id.
+    pub async fn find_by_type(
+        self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        if !self.scopes.reads(scope) {
+            return Ok(FoundRows::default());
+        }
+
+        self.transaction.rows().find_by_type(scope, type_id).await
     }
 }

@@ -69,7 +69,7 @@ impl AccountMark {
         &self.0
     }
 
-    // The key the account's writes share and its erasure takes whole: the mark's first eight bytes.
+    // The key each write of the account and its erasure hold whole, one at a time: the mark's first eight bytes.
     pub fn lock_key(&self) -> i64 {
         let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = self.0;
         i64::from_be_bytes([b0, b1, b2, b3, b4, b5, b6, b7])

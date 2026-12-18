@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, CommandId, RecordId, ScopeKey, ScopeRef, TypeId};
 use sync_core::limits::ByteCount;
@@ -20,7 +22,7 @@ use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::gates::Gates;
 use sync_server::admission::result::{Admitted, IntentResult};
-use sync_server::engine::{Engine, EngineClock};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::errors::{
     AdapterReport, CallError, FaultCause, OpenError, StoreFault, TransientCause,
 };
@@ -28,7 +30,8 @@ use sync_server::ports::before_pull::BeforePull;
 use sync_server::ports::clock::{Clock, ClockFloor};
 use sync_server::ports::publisher::Publisher;
 use sync_server::ports::store::{
-    Account, BootPosition, Epoch, FeedMark, FeedPage, ReadTransaction, ScopeHead, Store, Tally,
+    Account, BootPosition, Epoch, FeedMark, FeedPage, OwnedRows, ReadTransaction, RowAddress,
+    ScopeHead, Store, Tally,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::InlineRuntime;
@@ -130,6 +133,7 @@ impl<S> RecordedStore<S> {
 }
 
 impl<S: Store> Store for RecordedStore<S> {
+    type ProductStorage = S::ProductStorage;
     type Write = S::Write;
     type Read = RecordedRead<S::Read>;
 
@@ -137,9 +141,9 @@ impl<S: Store> Store for RecordedStore<S> {
         self.store.registry()
     }
 
-    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
+    async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<Self::Write, OpenError> {
         self.open_write()?;
-        self.store.write(account).await
+        self.store.write(account, epoch).await
     }
 
     async fn maintain(&self) -> Result<Self::Write, StoreFault> {
@@ -192,7 +196,7 @@ impl RecordedProbe {
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1_000_000).unwrap()));
 
         let engine = Engine::new(
-            store,
+            ServedStore::new(store, Epoch::new("Epoch one").unwrap()),
             binding,
             EngineClock::new(
                 ServerClock::new(0, 0).unwrap(),
@@ -272,6 +276,11 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
         self.read.find_scopes(keys).await
     }
 
+    async fn holds_account_data(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        self.log.record("holds_account_data");
+        self.read.holds_account_data(account).await
+    }
+
     async fn find_clock_floor(&mut self) -> Result<ClockFloor, StoreFault> {
         self.log.record("find_clock_floor");
         self.read.find_clock_floor().await
@@ -337,6 +346,34 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     ) -> Result<Vec<Row>, StoreFault> {
         self.log.record("find_rows_by_ids");
         self.read.find_rows_by_ids(scope, type_id, ids).await
+    }
+
+    async fn find_owned_rows(
+        &mut self,
+        owner: &AccountId,
+        types: &[TypeId],
+    ) -> Result<OwnedRows, StoreFault> {
+        self.log.record("find_owned_rows");
+        self.read.find_owned_rows(owner, types).await
+    }
+
+    async fn find_rows_in_scopes(
+        &mut self,
+        scopes: &[ScopeKey],
+        types: &[TypeId],
+    ) -> Result<OwnedRows, StoreFault> {
+        self.log.record("find_rows_in_scopes");
+        self.read.find_rows_in_scopes(scopes, types).await
+    }
+
+    async fn find_owned_by_ref(
+        &mut self,
+        owner: &AccountId,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<BTreeMap<RowAddress, Row>, StoreFault> {
+        self.log.record("find_owned_by_ref");
+        self.read.find_owned_by_ref(owner, field, ids).await
     }
 }
 

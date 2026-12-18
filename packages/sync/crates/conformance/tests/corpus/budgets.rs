@@ -38,7 +38,7 @@ pub(crate) fn sent_days(intents: usize, ack_through: usize) -> Json {
     Json::parse(sent.as_bytes()).unwrap()
 }
 
-// A push's statements at 1, 8 and 64 intents: admitted, resent, then acknowledged by an empty push.
+// A push's statements at 1, 8 and 64 intents on a server holding its epoch: admitted, resent, then acknowledged.
 async fn counted_pushes(stores: &InPostgres) -> Vec<PushBudget> {
     let state = Json::parse(
         br#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,

@@ -401,7 +401,7 @@ mod tests {
 
         hub.publish(&[Frame::Change {
             head: head.with_seq(Seq::new(1).unwrap()),
-            epoch: Epoch::new("Epoch one"),
+            epoch: Epoch::new("Epoch one").unwrap(),
             rows: None,
         }]);
         let heard: Vec<Arc<_>> = sockets
@@ -535,7 +535,7 @@ mod tests {
 
         hub.leave(left.key(), &socket);
         let private = closed.with_open(false).with_seq(Seq::new(1).unwrap());
-        let epoch = Epoch::new("Epoch one");
+        let epoch = Epoch::new("Epoch one").unwrap();
         hub.publish(&[
             Frame::Change {
                 head: private,

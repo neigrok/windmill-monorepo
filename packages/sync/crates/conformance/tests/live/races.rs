@@ -20,7 +20,7 @@ use crate::{Connection, LiveServer, Race};
 // hears no change but the one made while it was open.
 async fn a_tree_closes_under_a_sub<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
-    S: Store<Write: ProbeTables> + 'static,
+    S: Store<ProductStorage: ProbeTables> + 'static,
 {
     let mut race = Race::new();
     let mut seen = BTreeSet::new();
@@ -57,7 +57,7 @@ where
 // end comes first only to one whose `sub` was answered for the overlay before the death and for the tree after.
 async fn a_tree_dies_under_a_sub<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
-    S: Store<Write: ProbeTables> + 'static,
+    S: Store<ProductStorage: ProbeTables> + 'static,
 {
     let mut race = Race::new();
     let mut seen = BTreeSet::new();
@@ -108,7 +108,7 @@ where
 // its first change; Jane never is, for it is private.
 async fn a_tree_is_created_under_a_sub<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
-    S: Store<Write: ProbeTables> + 'static,
+    S: Store<ProductStorage: ProbeTables> + 'static,
 {
     let mut race = Race::new();
     let mut seen = BTreeSet::new();
@@ -146,7 +146,7 @@ where
 // change in turn, from the first one, until it closes, and nothing after that.
 async fn a_queue_overflows_under_its_reader<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
-    S: Store<Write: ProbeTables> + 'static,
+    S: Store<ProductStorage: ProbeTables> + 'static,
 {
     let mut race = Race::new();
     let mut heard = BTreeSet::new();
@@ -195,7 +195,7 @@ where
 // the socket gives no frame, whoever is in the middle of sending it one.
 async fn a_session_is_revoked_under_its_socket<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
-    S: Store<Write: ProbeTables> + 'static,
+    S: Store<ProductStorage: ProbeTables> + 'static,
 {
     let mut race = Race::new();
     let mut heard = BTreeSet::new();
@@ -261,7 +261,7 @@ async fn a_session_is_revoked_under_a_poll_of_its_connection<S>(
     server: &Arc<LiveServer<S>>,
     rounds: u64,
 ) where
-    S: Store<Write: ProbeTables> + 'static,
+    S: Store<ProductStorage: ProbeTables> + 'static,
 {
     for round in 0..rounds {
         let mut john = server.connect("John Doe").await;
@@ -303,7 +303,7 @@ async fn a_session_is_revoked_under_a_poll_of_its_connection<S>(
 // after the last.
 async fn two_requests_commit_into_one_scope<S>(server: &Arc<LiveServer<S>>, rounds: u32)
 where
-    S: Store<Write: ProbeTables> + 'static,
+    S: Store<ProductStorage: ProbeTables> + 'static,
 {
     let mut race = Race::new();
     let mut john = server.connect("John Doe").await;

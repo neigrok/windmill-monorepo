@@ -8,7 +8,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::{ProductSection, StateObject};
-use sync_memory::store::MemoryWrite;
+use sync_memory::store::MemoryProductStorage;
 use sync_server::errors::StoreFault;
 use sync_server::ports::product::Change;
 
@@ -345,8 +345,8 @@ impl ProductSection for MemoryProbeTables {
     }
 }
 
-// The memory transaction reads the probe's table with its own writes; its commit installs it.
-impl ProbeTables for MemoryWrite<MemoryProbeTables> {
+// A memory write's product storage reads the probe's table with its own writes; its commit installs it.
+impl ProbeTables for MemoryProductStorage<MemoryProbeTables> {
     fn find_receipt(
         &mut self,
         scope: &ScopeKey,
@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn a_probe_write_commits_with_the_engines_writes_or_not_at_all() {
         let tables = Tables::new(
-            Epoch::new("ep-1"),
+            Epoch::new("ep-1").unwrap(),
             AccountTable::default(),
             MemoryProbeTables::default(),
         );
@@ -494,12 +494,14 @@ mod tests {
         let mut second = finished(store.maintain()).unwrap();
         let mut idle = finished(store.maintain()).unwrap();
 
-        finished(projection.write(vec![receipt.clone()], &mut first)).unwrap();
-        finished(projection.write(Vec::new(), &mut idle)).unwrap();
-        finished(second.write(&[copy])).unwrap();
+        finished(projection.write(vec![receipt.clone()], first.product_storage())).unwrap();
+        finished(projection.write(Vec::new(), idle.product_storage())).unwrap();
+        finished(second.product_storage().write(&[copy])).unwrap();
 
-        let first_reads = finished(first.find_receipt(&scope, "run00001")).unwrap();
-        let second_reads = finished(second.find_receipt(&scope, "run00001")).unwrap();
+        let first_reads =
+            finished(first.product_storage().find_receipt(&scope, "run00001")).unwrap();
+        let second_reads =
+            finished(second.product_storage().find_receipt(&scope, "run00001")).unwrap();
 
         let mut batch = Batch::new();
         batch.put_scope(created.clone());

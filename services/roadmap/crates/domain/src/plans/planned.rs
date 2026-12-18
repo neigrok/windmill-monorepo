@@ -8,7 +8,7 @@ use crate::ids::{AccountId, FolderId, FracKey, KindId, StepId, TreeId};
 use crate::intent::{KindRegister, OverlayWrites, RoadmapWrites, TreeRegister, Write, Writes};
 use crate::reads::diagnostics::{GraphFaults, Listed, PointerDiagnostics, TreeLoop};
 use crate::reads::graph::FollowGraph;
-use crate::records::{Edge, EdgeKey, Hue, Kind, Life, Step, Tree, Visibility};
+use crate::records::{Edge, EdgeKey, Hue, Kind, Life, Meta, Step, Tree, Visibility};
 use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
 use crate::values::{KindDescription, KindLabel};
@@ -41,11 +41,28 @@ pub enum Grant {
 }
 
 impl Grant {
+    pub fn all() -> [Grant; 3] {
+        [Grant::Read, Grant::Write, Grant::Delete]
+    }
+
+    // The grant an OAuth scope carries; another product's scope carries none here.
+    pub fn scoped(scope: &str) -> Option<Grant> {
+        Grant::all().into_iter().find(|grant| grant.scope() == scope)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Grant::Read => "read",
             Grant::Write => "write",
             Grant::Delete => "delete",
+        }
+    }
+
+    pub fn scope(self) -> &'static str {
+        match self {
+            Grant::Read => "roadmap:read",
+            Grant::Write => "roadmap:write",
+            Grant::Delete => "roadmap:delete",
         }
     }
 }
@@ -86,12 +103,18 @@ impl Caller {
             return Err(PlanError::NoSuchTree { tree });
         };
 
-        let public = roadmap.meta().is_some_and(|meta| meta.reach() == Visibility::Public);
-        if !public && self.account != *account.owner() {
+        if !self.may_read(account.owner(), roadmap.meta()) {
             return Err(PlanError::NoSuchTree { tree });
         }
 
         Ok(roadmap)
+    }
+
+    // A roadmap is its owner's to read, and anyone's once its meta reaches the public.
+    pub fn may_read(&self, owner: &AccountId, meta: Option<&Meta>) -> bool {
+        let public = meta.is_some_and(|meta| meta.reach() == Visibility::Public);
+
+        public || self.account == *owner
     }
 
     pub fn refuse_reader(&self, account: &Account, tree: TreeId) -> Result<(), PlanError> {
@@ -284,11 +307,8 @@ impl SentKind {
         let mut registers = Vec::new();
         let mut written = match held {
             Some(held) => held.clone(),
-            None => Kind::new(
-                self.kind.clone(),
-                RecordStamp::Unstamped,
-                FracKey::new(FracKey::FIRST),
-            ),
+            None => Kind::new(self.kind.clone(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new(FracKey::FIRST)),
         };
 
         if let Some(ord) = new_ord {
@@ -409,8 +429,8 @@ impl BornLegend {
 
         let mut writes = RoadmapWrites::default();
         for (sent, ord) in self.kinds.iter().zip(ords) {
-            let planted =
-                sent.landed_on(Kind::new(sent.kind().clone(), RecordStamp::Unstamped, ord));
+            let planted = sent
+                .landed_on(Kind::new(sent.kind().clone(), RecordStamp::Unstamped).with_ord(ord));
             writes.add_kind(Write::new(
                 planted,
                 &[
@@ -446,7 +466,7 @@ impl Filing {
         account: &Account,
         tree: &Tree,
     ) -> Result<Option<Write<Tree>>, PlanError> {
-        account.branches().refuse_subtree(tree, RootWrite::Folder).map_err(PlanError::Refused)?;
+        account.branches().refuse_subtree(tree, RootWrite::Folder).map_err(PlanError::from)?;
 
         match self {
             Filing::Into(folder) if account.folders().read_as(folder).is_none() => {
@@ -588,7 +608,6 @@ mod tests {
     use crate::plans::create_node::{self, NewNode};
     use crate::plans::create_subtree::{self, NewSubtree};
     use crate::plans::delete_node::{self, Deletion};
-    use crate::plans::fork::{self, ForkRequest};
     use crate::plans::import_subgraph::{self, Graft, GraftNode, PrerequisiteMode};
     use crate::plans::update_kind::{self, KindEdit};
     use crate::plans::update_nodes::{self, NodeEdit, NodeEdits};
@@ -605,18 +624,15 @@ mod tests {
     }
 
     fn kind(id: &str, hue: Hue) -> Kind {
-        Kind::new(
-            KindId::new(id).unwrap(),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )
-        .with_hue(hue)
+        Kind::new(KindId::new(id).unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
+            .with_hue(hue)
     }
 
     fn jane_does_private_tree() -> Account {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let steps = ["Big task", "Small task"]
-            .map(|id| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0")))
+            .map(|id| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0")))
             .to_vec();
         let kinds = vec![kind("build", Hue::Olive)];
         let meta = Some(Meta::new("Original".to_owned()));
@@ -668,7 +684,6 @@ mod tests {
         let tree_edit =
             TreeEdit::new(Some(TreeTitle::new("Renamed").unwrap()), None, None).unwrap();
         let seed = IdSeed::new(reader, None, Entropy::new([0; 16]));
-        let forker = Account::new(reader.clone(), vec![], vec![]).unwrap();
 
         let account = jane_does_private_tree;
         vec![
@@ -689,7 +704,6 @@ mod tests {
             )
             .map(|_| ()),
             update_tree::plan(account(), caller, tree, &tree_edit).map(|_| ()),
-            fork::plan(&account(), &forker, grants, &seed, &ForkRequest::new(tree)).map(|_| ()),
             delete_tree::plan(account(), caller, tree).map(|_| ()),
         ]
     }
@@ -719,7 +733,6 @@ mod tests {
                 delete.clone(),
                 delete.clone(),
                 write.clone(),
-                write.clone(),
                 write,
                 delete,
             ]
@@ -735,17 +748,18 @@ mod tests {
         let private = every_plan(&AccountId::new("john-doe"), &grants, tree);
         let missing = every_plan(&AccountId::new("jane-doe"), &grants, absent);
 
-        assert_eq!(private, vec![Err(PlanError::NoSuchTree { tree }); 12]);
+        assert_eq!(private, vec![Err(PlanError::NoSuchTree { tree }); 11]);
         assert_eq!(
             missing,
-            vec![Err(PlanError::NoSuchTree { tree: absent }); 12]
+            vec![Err(PlanError::NoSuchTree { tree: absent }); 11]
         );
     }
 
     #[test]
     fn a_kind_choice_lands_the_hue_its_kind_wears_and_forgives_a_colour_the_step_already_wears() {
         let build = kind("build", Hue::Olive);
-        let gold_step = Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+        let gold_step = Step::new(step("Big task"), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
             .with_color(Hue::Gold);
         let choice = HueChoice::new(Some(Hue::Gold), Some(build.id().clone()));
 
@@ -790,7 +804,7 @@ mod tests {
     fn problems_introduced_are_the_cycles_the_tree_did_not_hold_before() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let steps: Vec<Step> = ["A task", "B task", "C task", "D task"]
-            .map(|id| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0")))
+            .map(|id| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0")))
             .to_vec();
         let edges = |pairs: &[(&str, &str)]| {
             pairs.iter().map(|&(from, to)| Edge::new(step(from), step(to))).collect()

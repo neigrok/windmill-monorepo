@@ -23,7 +23,8 @@ use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    Binding, Change, Declared, Effects, IntentView, Locked, Origin, Rules, ServerDelta, WriteStamp,
+    Binding, Change, Declared, Discovery, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
+    WriteStamp,
 };
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 use tokio::sync::Mutex;
@@ -235,10 +236,10 @@ struct Rummaging {
 }
 
 impl<T: Send> Inverses<T> for Rummaging {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::new(BTreeSet::from([ScopeKey::tree(&self.tree)])))
     }
@@ -387,8 +388,7 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
                     "unchangedCreatedRecords": [], "unchangedCreatedScopes": []}}}}}}}}"#
         ));
         let admitted = finished(engine.admit(&john, &replica('a', 1), &unbranch)).unwrap();
-        let calls = watch.calls().into_iter().skip_while(|call| *call != "meta.find_epoch");
-        (outcomes(&admitted), calls.collect::<Vec<&str>>())
+        (outcomes(&admitted), watch.calls())
     };
 
     let johns_own = "b_00000004";
@@ -399,7 +399,11 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
             (
                 "applied".to_string(),
                 vec![
-                    "meta.find_epoch",
+                    "write",
+                    "replicas.bind",
+                    "scopes.find",
+                    "scopes.lock",
+                    "scopes.lock",
                     "scopes.find",
                     "rows.lock_ids",
                     "scopes.find",
@@ -412,7 +416,11 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
             (
                 "applied".to_string(),
                 vec![
-                    "meta.find_epoch",
+                    "write",
+                    "replicas.bind",
+                    "scopes.find",
+                    "scopes.lock",
+                    "scopes.lock",
                     "scopes.find",
                     "rows.lock_ids",
                     "scopes.find",
@@ -462,7 +470,6 @@ fn a_restore_reads_its_records_in_the_one_call_of_step_5_and_an_inverse_its_scop
             "replicas.bind",
             "scopes.lock",
             "rows.lock",
-            "meta.find_epoch",
             "product.write",
             "commit",
         ]
@@ -473,7 +480,6 @@ fn a_restore_reads_its_records_in_the_one_call_of_step_5_and_an_inverse_its_scop
             "write",
             "replicas.bind",
             "scopes.lock",
-            "meta.find_epoch",
             "scopes.find",
             "scopes.lock",
             "scopes.lock",
@@ -493,10 +499,10 @@ struct Following {
 }
 
 impl<T: Send> Rules<T> for Following {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let card = self.binding.registry().type_decl("card").unwrap().id();
         let title = Slot::Field("title".into());
@@ -694,7 +700,11 @@ async fn raced(
             first_watch.reach_pause().await;
             second_server.admit(&john, &replica('b', 1), &laptops_call).await
         };
-        let (phone, laptop, ()) = tokio::join!(phone, laptop, let_go_at_a_lock_wait(&pool, held));
+        let (phone, laptop, ()) = tokio::join!(
+            phone,
+            laptop,
+            let_go_at_a_lock_wait(&pool, &["advisory"], held)
+        );
 
         let state = json(&second_server.dumped().await.unwrap());
         left = Some(([phone, laptop], state));
@@ -928,7 +938,6 @@ async fn a_strangers_branch_naming_the_trees_an_unbranch_holds_is_answered_witho
             "write",
             "replicas.bind",
             "scopes.lock",
-            "meta.find_epoch",
             "scopes.find",
             "scopes.lock",
             "scopes.lock",
@@ -1034,7 +1043,7 @@ async fn an_inverse_holds_the_evidence_its_caller_owns_alone_and_waits_for_no_tr
             first_watch.reach_pause().await;
             second_server.admit(&john, &replica('b', 1), &relabels("b_00000004")).await
         };
-        let (phone, laptop, ()) = tokio::join!(phone, laptop, let_go_at_a_lock_wait(&pool, held));
+        let (phone, laptop, ()) = tokio::join!(phone, laptop, let_go_at_a_lock_wait(&pool, &["advisory"], held));
         assert_eq!(outcomes(&phone.unwrap()), "record-changed");
         assert_eq!(laptop.unwrap().code(), "ok");
 
@@ -1156,10 +1165,10 @@ struct Rereading {
 }
 
 impl<T: Send> Inverses<T> for Rereading {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::new(BTreeSet::new()))
     }

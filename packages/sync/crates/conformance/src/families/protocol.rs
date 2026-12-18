@@ -21,7 +21,7 @@ use crate::stores::CorpusStore;
 // one state with no frame left over. The other lines are a client's.
 pub async fn transcript<C>(file: &CorpusFile, stores: &C) -> Result<Run, CorpusError>
 where
-    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+    C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
 {
     let mut lines = file.lines()?;
     let header = lines.next().map(|(_, header)| header);

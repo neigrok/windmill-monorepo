@@ -1,6 +1,7 @@
 #include "platform/application/sync/SyncService.h"
 
 #include "platform/application/WriteObservation.h"
+#include "platform/domain/Ids.h"
 #include "platform/domain/sync/Jcs.h"
 #include "platform/domain/sync/Record.h"
 #include "platform/domain/sync/Registry.h"
@@ -32,12 +33,9 @@ std::string epochOf(SyncStore& store) {
   return store.epoch(*txn);
 }
 
-// D-3: `rp_` and 32 lowercase hex characters.
+// D-3, of a JSON value: a string that is a replica's id.
 bool isReplicaId(const Json::Value& replica) {
-  if (!replica.isString()) return false;
-  const std::string id = replica.asString();
-  return id.size() == 35 && id.starts_with("rp_") &&
-         std::all_of(id.begin() + 3, id.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+  return replica.isString() && wm::isReplicaId(replica.asString());
 }
 
 // The body as JSON, or none when it is not strict JSON (§9.1 step 4).

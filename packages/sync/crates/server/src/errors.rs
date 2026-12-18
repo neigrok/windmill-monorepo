@@ -7,15 +7,16 @@ use std::pin::pin;
 use std::task::Poll;
 
 use sync_core::errors::{
-    AccountNameError, CanonicalError, CursorError, FoundText, JsonError, RecordError, StampError,
+    AccountNameError, CanonicalError, CursorError, FoundText, JsonError, RecordError,
+    RefFieldError, StampError,
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
-use sync_core::limits::{ADMISSION_READS, ENGINE_QUEUE};
+use sync_core::limits::{ADMISSION_READS, ByteCount, ENGINE_QUEUE, HELLO_RESPONSE_MAX_BYTES};
 use sync_core::seq::{IntentNumber, Seq};
 
 use crate::admission::lifecycle::{ScopeEvent, ScopeLife};
-use crate::ports::store::RowAddress;
+use crate::ports::store::{Epoch, RowAddress};
 use crate::refusal::Refusal;
 
 // A store's failure in the engine's classes: transient, which the caller retries, or a fault.
@@ -36,6 +37,8 @@ pub enum TransientCause {
     Shutdown(AdapterReport),
     Contended { contended: Vec<AccountId> },
     Moved { scopes: Vec<ScopeKey> },
+    // A write of an engine whose epoch the store no longer holds: it was rotated or imported since.
+    EpochChanged { held: Epoch, stored: Epoch },
 }
 
 #[derive(Debug, PartialEq)]
@@ -78,6 +81,26 @@ pub enum FaultCause {
     UnconfinedRead {
         scope: Box<ScopeKey>,
     },
+    TreeTypeDiscovered {
+        type_name: Box<str>,
+    },
+    TreelessTypeDiscovered {
+        type_name: Box<str>,
+    },
+    OverlaylessTypeDiscovered {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
+    OverlaylessTypeOwnerWide {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
+    ScopedRefOwnerWide {
+        type_name: Box<str>,
+        field: Box<str>,
+        named: Box<str>,
+    },
+    RefField(RefFieldError),
     MisbuiltEffect(RecordError),
     ForeignEffect {
         type_name: Box<str>,
@@ -225,6 +248,12 @@ impl fmt::Display for StoreFault {
                     scopes.join(", ")
                 )
             }
+            Self::Transient(TransientCause::EpochChanged { held, stored }) => write!(
+                formatter,
+                "transient epoch change (the engine serves under epoch {}, the store holds {})",
+                held.as_str(),
+                stored.as_str()
+            ),
             Self::Fault(FaultCause::StatementTimeout(report)) => {
                 write!(formatter, "fault: statement timeout ({report})")
             }
@@ -298,6 +327,31 @@ impl fmt::Display for StoreFault {
                 formatter,
                 "fault: the product asked to read {scope}, which its intent neither names nor declared"
             ),
+            Self::Fault(FaultCause::TreeTypeDiscovered { type_name }) => write!(
+                formatter,
+                "fault: discovery asked for every one of the caller's own {type_name} rows, a type of trees, which it reads only by id"
+            ),
+            Self::Fault(FaultCause::TreelessTypeDiscovered { type_name }) => write!(
+                formatter,
+                "fault: discovery asked for the caller's own {type_name} rows in his trees, a type no tree holds"
+            ),
+            Self::Fault(FaultCause::OverlaylessTypeDiscovered { type_name, field }) => write!(
+                formatter,
+                "fault: discovery asked for the caller's own {type_name} rows by their {field} in his overlays, a type no overlay holds"
+            ),
+            Self::Fault(FaultCause::OverlaylessTypeOwnerWide { type_name, field }) => write!(
+                formatter,
+                "fault: a read across an owner's overlays asked for {type_name} rows by their {field}, a type no overlay holds"
+            ),
+            Self::Fault(FaultCause::ScopedRefOwnerWide {
+                type_name,
+                field,
+                named,
+            }) => write!(
+                formatter,
+                "fault: a read across an owner's overlays asked for {type_name} rows by their {field}, whose {named} ids name a record within one scope only"
+            ),
+            Self::Fault(FaultCause::RefField(error)) => write!(formatter, "fault: {error}"),
             Self::Fault(FaultCause::MisbuiltEffect(error)) => write!(
                 formatter,
                 "fault: the product built an effect its record's type cannot hold: {error}"
@@ -394,6 +448,34 @@ impl fmt::Display for SessionReplicaFault {
 }
 
 impl Error for SessionReplicaFault {}
+
+// Why a text is no store's epoch: D-18 bounds it to 1 to `Epoch::MAX_BYTES` that `jcs` prints unescaped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EpochError {
+    Empty,
+    TooLong { bytes: usize },
+    Escaped { character: char },
+}
+
+impl fmt::Display for EpochError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => formatter.write_str("an empty text is no epoch"),
+            Self::TooLong { bytes } => write!(
+                formatter,
+                "an epoch of {bytes} bytes is longer than {}",
+                Epoch::MAX_BYTES
+            ),
+            Self::Escaped { character } => write!(
+                formatter,
+                "an epoch holds U+{:04X}, which jcs escapes",
+                u32::from(*character)
+            ),
+        }
+    }
+}
+
+impl Error for EpochError {}
 
 // A boot read whose resume mark lies past the seq the boot reads as of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -662,12 +744,19 @@ impl fmt::Display for EngineRefusal {
 
 impl Error for EngineRefusal {}
 
-// A product whose commands and registry disagree, found when its binding is built.
+// Why an engine does not start: its commands and registry disagree, it holds two loads, or its hello is too wide.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingError {
     UnboundCommand(Box<str>),
     UndeclaredCommand(Box<str>),
-    ForeignRegistry { store: Box<str>, binding: Box<str> },
+    ForeignRegistry {
+        store: Box<str>,
+        binding: Box<str>,
+    },
+    WideHello {
+        registry: Box<str>,
+        widest: ByteCount,
+    },
 }
 
 impl fmt::Display for BindingError {
@@ -685,6 +774,13 @@ impl fmt::Display for BindingError {
                 formatter,
                 "the store reads rows under one load of a registry ({store:?}) and the binding under \
                  another ({binding:?}): one load is shared by both"
+            ),
+            Self::WideHello { registry, widest } => write!(
+                formatter,
+                "the registry {registry:?} answers a hello of {} bytes at its widest, past \
+                 HELLO_RESPONSE_MAX_BYTES ({})",
+                widest.get(),
+                HELLO_RESPONSE_MAX_BYTES.get()
             ),
         }
     }
@@ -732,6 +828,13 @@ impl From<StoreFault> for RuleError {
 impl From<Refusal> for RuleError {
     fn from(refusal: Refusal) -> Self {
         Self::Refused(refusal)
+    }
+}
+
+// A field no rows are found by is the product's failure, never the intent's.
+impl From<RefFieldError> for RuleError {
+    fn from(error: RefFieldError) -> Self {
+        Self::Store(StoreFault::Fault(FaultCause::RefField(error)))
     }
 }
 

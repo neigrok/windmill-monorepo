@@ -73,7 +73,7 @@ pub fn plan(
     caller.require(Grant::Delete)?;
     let record = caller.owned_tree(&account, tree)?;
 
-    account.branches().refuse_subtree(record, RootWrite::Deletion).map_err(PlanError::Refused)?;
+    account.branches().refuse_subtree(record, RootWrite::Deletion).map_err(PlanError::from)?;
 
     let mut account_writes = AccountWrites::default();
     account_writes.add_tree(Write::new(
@@ -90,7 +90,7 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests {
-    use crate::errors::Refusal;
+    use crate::errors::{PlanRefusal, Refusal};
     use crate::ids::{AccountId, FracKey};
     use crate::records::{Branch, Life, Meta, Parent, Pointer, Step, Tree, Visibility};
     use crate::time::RecordStamp;
@@ -110,7 +110,8 @@ mod tests {
         let subtree = tree("t_0000000000000002");
         let other = tree("t_0000000000000003");
         let hidden = tree("t_0000000000000004");
-        let new_step = |id: &str| Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0"));
+        let new_step =
+            |id: &str| Step::new(step(id), RecordStamp::Unstamped).with_ord(FracKey::new("a0"));
         let opening =
             |id: &str, opens: TreeId| Pointer::new(step(id), opens, RecordStamp::Unstamped);
 
@@ -137,12 +138,9 @@ mod tests {
             vec![opening("Inner task", root)],
         );
 
-        let lost = Step::new(
-            step("Lost task"),
-            RecordStamp::Unstamped,
-            FracKey::new("a0"),
-        )
-        .with_present(false);
+        let lost = Step::new(step("Lost task"), RecordStamp::Unstamped)
+            .with_ord(FracKey::new("a0"))
+            .with_present(false);
         let opener = Roadmap::new(
             other,
             Some(Meta::new("Other".to_owned())),
@@ -253,12 +251,12 @@ mod tests {
                 Err(PlanError::NotGranted {
                     grant: Grant::Delete
                 }),
-                Err(PlanError::Refused(Refusal::NotARoot {
+                Err(PlanError::Refused(PlanRefusal::Rule(Refusal::NotARoot {
                     tree: subtree,
                     place: Parent::new(root, step("Big task")),
                     root,
                     write: RootWrite::Deletion,
-                })),
+                }))),
                 Err(PlanError::Forbidden {
                     tree: root,
                     owner: AccountId::new("John Doe"),

@@ -411,7 +411,9 @@ mod tests {
                 .enumerate()
                 .map(|(index, &(present, _))| {
                     let ord = FracKey::new(&format!("{index:03}"));
-                    Step::new(ids[index].clone(), RecordStamp::Unstamped, ord).with_present(present)
+                    Step::new(ids[index].clone(), RecordStamp::Unstamped)
+                        .with_ord(ord)
+                        .with_present(present)
                 })
                 .collect();
             let marks: Vec<Mark> = steps

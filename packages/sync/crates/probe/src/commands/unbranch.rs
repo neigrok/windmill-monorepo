@@ -12,7 +12,7 @@ use sync_core::versions::Slot;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, SkipCode, Undo};
 use sync_server::ports::product::{
-    CommandDelta, Declared, Effects, Locked, ServerDelta, WriteStamp,
+    CommandDelta, Declared, Discovery, Effects, Locked, ServerDelta, WriteStamp,
 };
 use sync_server::ports::store::{RowAddress, Stored};
 
@@ -41,10 +41,10 @@ impl UnbranchBoard {
 }
 
 impl<T: ProbeTables> Inverses<T> for UnbranchBoard {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let input = Arguments::new(call.args()).within("input")?;
         let parent = ScopeKey::tree(&input.tree("parent")?);
@@ -122,7 +122,7 @@ impl<T: ProbeTables> Inverses<T> for UnbranchBoard {
 mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::id::{AccountId, ScopeRef};
-    use sync_memory::store::MemoryWrite;
+    use sync_memory::store::MemoryProductStorage;
     use sync_server::ports::inverse::Evidence;
     use sync_server::ports::product::{IntentView, Origin};
     use sync_server::ports::store::Epoch;
@@ -156,11 +156,11 @@ mod tests {
 
             let origin = Origin::Server { request: None };
             let now = EpochMs::new(1_000_000).unwrap();
-            let epoch = Epoch::new("ep-1");
+            let epoch = Epoch::new("ep-1").unwrap();
             let view = IntentView::new(&scope, &john, &origin, now, &epoch, &[], &[]);
             let command = registry.command_id("probe.unbranch").unwrap();
             let call = InverseCall::new(view, command, &args, &evidence);
-            Inverses::<MemoryWrite<MemoryProbeTables>>::proves(&unbranch, &call)
+            Inverses::<MemoryProductStorage<MemoryProbeTables>>::proves(&unbranch, &call)
         };
 
         assert_eq!(

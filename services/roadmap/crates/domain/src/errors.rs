@@ -10,6 +10,8 @@ use crate::ids::{
 use crate::intent::{MessageRegister, OverlayRecord};
 use crate::plans::planned::Grant;
 use crate::records::{Hue, Kind, Parent};
+use crate::refresh::Version;
+use crate::time::EpochMillis;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdError {
@@ -44,6 +46,14 @@ pub enum IdError {
         length: RangeInclusive<usize>,
     },
     WriteFate {
+        value: String,
+        length: RangeInclusive<usize>,
+    },
+    Subtask {
+        value: String,
+        length: RangeInclusive<usize>,
+    },
+    StepLink {
         value: String,
         length: RangeInclusive<usize>,
     },
@@ -107,6 +117,18 @@ impl fmt::Display for IdError {
             IdError::WriteFate { value, length } => write!(
                 formatter,
                 "a write fate id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
+                length.start(),
+                length.end()
+            ),
+            IdError::Subtask { value, length } => write!(
+                formatter,
+                "a subtask id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
+                length.start(),
+                length.end()
+            ),
+            IdError::StepLink { value, length } => write!(
+                formatter,
+                "a step link id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
                 length.start(),
                 length.end()
             ),
@@ -299,6 +321,85 @@ impl fmt::Display for ActivityError {
 
 impl Error for ActivityError {}
 
+// A versioned write that met another version, so the action that loaded the entity runs again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptimisticLockingError {
+    tree: TreeId,
+    loaded: Version,
+}
+
+impl OptimisticLockingError {
+    pub fn new(tree: TreeId, loaded: Version) -> OptimisticLockingError {
+        OptimisticLockingError { tree, loaded }
+    }
+
+    pub fn tree(&self) -> TreeId {
+        self.tree
+    }
+
+    pub fn loaded(&self) -> Version {
+        self.loaded
+    }
+}
+
+impl fmt::Display for OptimisticLockingError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the refresh of {} was loaded at version {}, and another write has moved it since",
+            self.tree.text(),
+            self.loaded.value()
+        )
+    }
+}
+
+impl Error for OptimisticLockingError {}
+
+// Why a batch was not written: a versioned entity moved since it was loaded, or the store failed.
+#[derive(Debug, PartialEq)]
+pub enum BatchError<F> {
+    Conflict(OptimisticLockingError),
+    Fault(F),
+}
+
+impl<F: fmt::Display> fmt::Display for BatchError<F> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BatchError::Conflict(conflict) => write!(formatter, "{conflict}"),
+            BatchError::Fault(fault) => write!(formatter, "{fault}"),
+        }
+    }
+}
+
+impl<F: fmt::Debug + fmt::Display> Error for BatchError<F> {}
+
+// Why a listing's refresh cannot be claimed: it is fresh, or another worker holds it until its claim lapses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefreshError {
+    Fresh { tree: TreeId },
+    Held { tree: TreeId, until: EpochMillis },
+}
+
+impl fmt::Display for RefreshError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RefreshError::Fresh { tree } => write!(
+                formatter,
+                "the listing of {} is fresh, so there is nothing to claim",
+                tree.text()
+            ),
+            RefreshError::Held { tree, until } => write!(
+                formatter,
+                "the listing of {} is claimed until {} ms",
+                tree.text(),
+                until.millis()
+            ),
+        }
+    }
+}
+
+impl Error for RefreshError {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootWrite {
     Deletion,
@@ -356,30 +457,6 @@ pub enum Refusal {
         step: StepId,
         opens: TreeId,
     },
-    StepGone {
-        tree: TreeId,
-        step: StepId,
-    },
-    BranchUnconfirmed {
-        tree: TreeId,
-        unconfirmed: Vec<UnconfirmedBranch>,
-    },
-    OwnsASubtree {
-        tree: TreeId,
-        step: StepId,
-        subtree: TreeId,
-        opens: Option<TreeId>,
-    },
-    OpensATree {
-        tree: TreeId,
-        step: StepId,
-        opens: TreeId,
-    },
-    ShowsOwnersProgress {
-        tree: TreeId,
-        step: StepId,
-        subtree: TreeId,
-    },
     Forbidden {
         tree: TreeId,
         record: OverlayRecord,
@@ -399,10 +476,6 @@ impl Refusal {
             Refusal::NotARoot { .. } => "not-a-root",
             Refusal::DepthLimit { .. } => "depth-limit",
             Refusal::StepOpensATree { .. } => "step-opens-a-tree",
-            Refusal::StepGone { .. } => "step-gone",
-            Refusal::BranchUnconfirmed { .. } => "branch-unconfirmed",
-            Refusal::OwnsASubtree { .. } => "owns-a-subtree",
-            Refusal::OpensATree { .. } | Refusal::ShowsOwnersProgress { .. } => "opens-a-tree",
             Refusal::Forbidden { .. } => "forbidden",
             Refusal::TurnFinal { .. } => "turn-final",
         }
@@ -442,73 +515,6 @@ impl fmt::Display for Refusal {
                 tree.text(),
                 opens.text()
             ),
-            Refusal::StepGone { tree, step } => write!(
-                formatter,
-                "{} holds no present step {:?}",
-                tree.text(),
-                step.as_str()
-            ),
-            Refusal::BranchUnconfirmed { tree, unconfirmed } => {
-                let owned: Vec<String> = unconfirmed
-                    .iter()
-                    .map(|branch| {
-                        format!(
-                            "{:?} owns {}",
-                            branch.step().as_str(),
-                            branch.subtree().text()
-                        )
-                    })
-                    .collect();
-                write!(
-                    formatter,
-                    "a delete of steps of {} does not name the subtrees these steps own: {}",
-                    tree.text(),
-                    owned.join(", ")
-                )
-            }
-            Refusal::OwnsASubtree {
-                tree,
-                step,
-                subtree,
-                opens: Some(opens),
-            } => write!(
-                formatter,
-                "the step {:?} of {} owns the subtree {}, so its pointer takes no {}",
-                step.as_str(),
-                tree.text(),
-                subtree.text(),
-                opens.text()
-            ),
-            Refusal::OwnsASubtree {
-                tree,
-                step,
-                subtree,
-                opens: None,
-            } => write!(
-                formatter,
-                "the step {:?} of {} owns the subtree {}, so its pointer is not cleared",
-                step.as_str(),
-                tree.text(),
-                subtree.text()
-            ),
-            Refusal::OpensATree { tree, step, opens } => write!(
-                formatter,
-                "the step {:?} of {} opens {}: it is complete when that roadmap is, and takes no mark",
-                step.as_str(),
-                tree.text(),
-                opens.text()
-            ),
-            Refusal::ShowsOwnersProgress {
-                tree,
-                step,
-                subtree,
-            } => write!(
-                formatter,
-                "the step {:?} of {} owns the subtree {}: it shows its owner's progress on that subtree and takes no mark of its own",
-                step.as_str(),
-                tree.text(),
-                subtree.text()
-            ),
             Refusal::Forbidden {
                 tree,
                 record,
@@ -531,13 +537,250 @@ impl fmt::Display for Refusal {
                 "the message {:?} ended its turn {}, so its {} is final",
                 message.as_str(),
                 state.name(),
-                register.name()
+                register.noun()
             ),
         }
     }
 }
 
 impl Error for Refusal {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlanRefusal {
+    Rule(Refusal),
+    StepGone {
+        tree: TreeId,
+        step: StepId,
+    },
+    BranchUnconfirmed {
+        tree: TreeId,
+        unconfirmed: Vec<UnconfirmedBranch>,
+    },
+    OwnsASubtree {
+        tree: TreeId,
+        step: StepId,
+        subtree: TreeId,
+        opens: Option<TreeId>,
+    },
+    OpensATree {
+        tree: TreeId,
+        step: StepId,
+        opens: TreeId,
+    },
+    ShowsOwnersProgress {
+        tree: TreeId,
+        step: StepId,
+        subtree: TreeId,
+    },
+}
+
+impl PlanRefusal {
+    pub fn code(&self) -> &'static str {
+        match self {
+            PlanRefusal::Rule(refusal) => refusal.code(),
+            PlanRefusal::StepGone { .. } => "step-gone",
+            PlanRefusal::BranchUnconfirmed { .. } => "branch-unconfirmed",
+            PlanRefusal::OwnsASubtree { .. } => "owns-a-subtree",
+            PlanRefusal::OpensATree { .. } | PlanRefusal::ShowsOwnersProgress { .. } => {
+                "opens-a-tree"
+            }
+        }
+    }
+}
+
+impl From<Refusal> for PlanRefusal {
+    fn from(refusal: Refusal) -> Self {
+        PlanRefusal::Rule(refusal)
+    }
+}
+
+impl fmt::Display for PlanRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PlanRefusal::Rule(refusal) => refusal.fmt(formatter),
+            PlanRefusal::StepGone { tree, step } => write!(
+                formatter,
+                "{} holds no present step {:?}",
+                tree.text(),
+                step.as_str()
+            ),
+            PlanRefusal::BranchUnconfirmed { tree, unconfirmed } => {
+                let owned: Vec<String> = unconfirmed
+                    .iter()
+                    .map(|branch| {
+                        format!(
+                            "{:?} owns {}",
+                            branch.step().as_str(),
+                            branch.subtree().text()
+                        )
+                    })
+                    .collect();
+                write!(
+                    formatter,
+                    "a delete of steps of {} does not name the subtrees these steps own: {}",
+                    tree.text(),
+                    owned.join(", ")
+                )
+            }
+            PlanRefusal::OwnsASubtree {
+                tree,
+                step,
+                subtree,
+                opens: Some(opens),
+            } => write!(
+                formatter,
+                "the step {:?} of {} owns the subtree {}, so its pointer takes no {}",
+                step.as_str(),
+                tree.text(),
+                subtree.text(),
+                opens.text()
+            ),
+            PlanRefusal::OwnsASubtree {
+                tree,
+                step,
+                subtree,
+                opens: None,
+            } => write!(
+                formatter,
+                "the step {:?} of {} owns the subtree {}, so its pointer is not cleared",
+                step.as_str(),
+                tree.text(),
+                subtree.text()
+            ),
+            PlanRefusal::OpensATree { tree, step, opens } => write!(
+                formatter,
+                "the step {:?} of {} opens {}: it is complete when that roadmap is, and takes no mark",
+                step.as_str(),
+                tree.text(),
+                opens.text()
+            ),
+            PlanRefusal::ShowsOwnersProgress {
+                tree,
+                step,
+                subtree,
+            } => write!(
+                formatter,
+                "the step {:?} of {} owns the subtree {}: it shows its owner's progress on that subtree and takes no mark of its own",
+                step.as_str(),
+                tree.text(),
+                subtree.text()
+            ),
+        }
+    }
+}
+
+impl Error for PlanRefusal {}
+
+impl From<PlanRefusal> for PlanError {
+    fn from(refusal: PlanRefusal) -> Self {
+        PlanError::Refused(refusal)
+    }
+}
+
+impl From<Refusal> for PlanError {
+    fn from(refusal: Refusal) -> Self {
+        PlanError::Refused(PlanRefusal::Rule(refusal))
+    }
+}
+
+// Why a roadmap command answers no change: a rule's refusal, or one of the engine's codes the command decides.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandRefusal {
+    Rule(Refusal),
+    UnknownStep {
+        tree: TreeId,
+        step: StepId,
+    },
+    UnknownKind {
+        tree: TreeId,
+        kind: KindId,
+    },
+    RootMismatch {
+        tree: TreeId,
+        named: TreeId,
+        root: TreeId,
+    },
+    TreeIdTaken {
+        subtree: TreeId,
+    },
+    UncreatedTree {
+        tree: TreeId,
+    },
+    SubtreeMisplaced {
+        subtree: TreeId,
+        named: Parent,
+        place: Option<Parent>,
+    },
+}
+
+impl From<Refusal> for CommandRefusal {
+    fn from(refusal: Refusal) -> Self {
+        CommandRefusal::Rule(refusal)
+    }
+}
+
+impl fmt::Display for CommandRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CommandRefusal::Rule(refusal) => refusal.fmt(formatter),
+            CommandRefusal::UnknownStep { tree, step } => write!(
+                formatter,
+                "{} holds no step {:?}, alive or dead",
+                tree.text(),
+                step.as_str()
+            ),
+            CommandRefusal::UnknownKind { tree, kind } => write!(
+                formatter,
+                "{} holds no kind {:?}, alive or dead",
+                tree.text(),
+                kind.as_str()
+            ),
+            CommandRefusal::RootMismatch { tree, named, root } => write!(
+                formatter,
+                "{} sits under the root {}, not the {} the call names",
+                tree.text(),
+                root.text(),
+                named.text()
+            ),
+            CommandRefusal::TreeIdTaken { subtree } => {
+                write!(formatter, "the tree id {} is taken", subtree.text())
+            }
+            CommandRefusal::UncreatedTree { tree } => {
+                write!(
+                    formatter,
+                    "the account holds no tree record {}",
+                    tree.text()
+                )
+            }
+            CommandRefusal::SubtreeMisplaced {
+                subtree,
+                named,
+                place: Some(place),
+            } => write!(
+                formatter,
+                "{} hangs from the step {:?} of {}, not the step {:?} of {} the call names",
+                subtree.text(),
+                place.step().as_str(),
+                place.tree().text(),
+                named.step().as_str(),
+                named.tree().text()
+            ),
+            CommandRefusal::SubtreeMisplaced {
+                subtree,
+                named,
+                place: None,
+            } => write!(
+                formatter,
+                "{} is a root, not the subtree of the step {:?} of {} the call names",
+                subtree.text(),
+                named.step().as_str(),
+                named.tree().text()
+            ),
+        }
+    }
+}
+
+impl Error for CommandRefusal {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TextError {
@@ -698,7 +941,7 @@ pub enum PlanError {
     NotGranted {
         grant: Grant,
     },
-    Refused(Refusal),
+    Refused(PlanRefusal),
     RowCount {
         list: RowList,
         rows: usize,
@@ -1009,11 +1252,7 @@ impl fmt::Display for PlanError {
                 )
             }
             PlanError::TreeIdTaken { tree } => {
-                write!(
-                    formatter,
-                    "the account holds the tree {} already",
-                    tree.text()
-                )
+                write!(formatter, "the tree id {} is taken", tree.text())
             }
             PlanError::TreeEditEmpty => write!(
                 formatter,
@@ -1059,3 +1298,103 @@ impl fmt::Display for PlanError {
 }
 
 impl Error for PlanError {}
+
+// Where a copy's tree id came from: the request asked for it, or the fork derived it from its request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyId {
+    Asked,
+    Derived,
+}
+
+// Why a fork stands nowhere: refused before its first write, or a cut fork's moved source or deleted copy (§5.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ForkError {
+    NotGranted,
+    NoSuchTree {
+        tree: TreeId,
+    },
+    NotARoot {
+        tree: TreeId,
+        place: Parent,
+        root: TreeId,
+    },
+    TreeIdTaken {
+        tree: TreeId,
+        id: CopyId,
+    },
+    OverCapacity {
+        source: TreeId,
+        capacity: Capacity,
+        count: usize,
+        max: usize,
+    },
+    SourceMoved {
+        tree: TreeId,
+    },
+    CopyGone {
+        tree: TreeId,
+    },
+}
+
+impl fmt::Display for ForkError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ForkError::NotGranted => write!(
+                formatter,
+                "a fork writes a copy, and the caller holds no write grant: connect with roadmap:write"
+            ),
+            ForkError::NoSuchTree { tree } => write!(
+                formatter,
+                "the caller reads no roadmap {}: fork a public roadmap or one of the caller's own",
+                tree.text()
+            ),
+            ForkError::NotARoot { tree, place, root } => write!(
+                formatter,
+                "{} hangs from step {} of {}: fork its root {}, which copies it too",
+                tree.text(),
+                place.step().as_str(),
+                place.tree().text(),
+                root.text()
+            ),
+            ForkError::TreeIdTaken {
+                tree,
+                id: CopyId::Asked,
+            } => write!(
+                formatter,
+                "the copy's tree id {} is taken: ask for another id, or for none",
+                tree.text()
+            ),
+            ForkError::TreeIdTaken {
+                tree,
+                id: CopyId::Derived,
+            } => write!(
+                formatter,
+                "the copy's tree id {} is taken: send the fork under a new request id",
+                tree.text()
+            ),
+            ForkError::OverCapacity {
+                source,
+                capacity,
+                count,
+                max,
+            } => write!(
+                formatter,
+                "{} holds {count} {}, past the {max} a copy may hold: fork a roadmap within it",
+                source.text(),
+                capacity.noun()
+            ),
+            ForkError::SourceMoved { tree } => write!(
+                formatter,
+                "{} changed while the fork was cut short, so its copies were removed: fork again under a new request id",
+                tree.text()
+            ),
+            ForkError::CopyGone { tree } => write!(
+                formatter,
+                "the copy {}, or one beneath it, was deleted before the fork landed: fork again under a new request id",
+                tree.text()
+            ),
+        }
+    }
+}
+
+impl Error for ForkError {}

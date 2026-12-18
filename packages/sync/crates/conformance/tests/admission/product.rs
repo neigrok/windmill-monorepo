@@ -1,11 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
-use sync_core::json::Json;
+use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_core::stamp::Stamp;
@@ -19,14 +20,15 @@ use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::bounds::Bounds;
 use sync_server::admission::result::{Admitted, IntentResult};
+use sync_server::engine::ServedStore;
 use sync_server::errors::{
     AdmitError, BindingError, FaultCause, FaultCount, RuleError, StoreFault,
 };
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed, Declared,
-    Effects, Elsewhere, IntentView, Locked, Origin, Projection, Replay, RevisionsKept, Rules,
-    ServerDelta, WriteEntry, WriteStamp,
+    Discovery, Effects, Elsewhere, IntentView, Locked, Origin, OwnScope, Projection, RevisionsKept,
+    Rules, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Epoch;
@@ -123,13 +125,13 @@ impl ScriptedRules {
 }
 
 impl<T: Send> Rules<T> for ScriptedRules {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _intent: &IntentView<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         for scope in &self.read {
-            locked.declared(scope)?;
+            discovery.declared(scope)?;
         }
         Ok(Declared::new(self.declared.clone()))
     }
@@ -181,10 +183,10 @@ impl CardTitling {
 }
 
 impl<T: Send> Rules<T> for CardTitling {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
     }
@@ -505,20 +507,31 @@ struct CarriedEdit {
 }
 
 impl<T: Send> Commands<T> for CarriedEdit {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = Infallible;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        _own: &mut O,
+    ) -> Result<Option<Infallible>, RuleError> {
         Ok(None)
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: Infallible,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        match replay {}
     }
 
     async fn run<L: Locked<T>>(
@@ -726,14 +739,15 @@ fn a_rule_building_a_delta_under_another_load_of_the_registry_is_a_fault_naming_
 fn an_engine_whose_store_reads_under_another_load_of_the_registry_does_not_start() {
     let other_load = Arc::clone(ProbeBinding::new().unwrap().registry());
     let tables = Tables::new(
-        Epoch::new("ep-1"),
+        Epoch::new("ep-1").unwrap(),
         AccountTable::default(),
         MemoryProbeTables::default(),
     );
     let store = MemoryStore::new(other_load, tables);
 
+    let store = WatchedStore::new(store, Arc::new(Watch::default()));
     let engine = ProbeEngine::over(
-        WatchedStore::new(store, Arc::new(Watch::default())),
+        ServedStore::new(store, Epoch::new("ep-1").unwrap()),
         ServerClock::new(0, 0).unwrap(),
         EpochMs::new(1_000_000).unwrap(),
         ProbeBinding::new().unwrap().into_binding(),
@@ -745,6 +759,58 @@ fn an_engine_whose_store_reads_under_another_load_of_the_registry_does_not_start
         binding: "probe".into(),
     };
     assert_eq!(engine.err(), Some(foreign));
+}
+
+#[test]
+fn an_engine_starts_while_its_registrys_widest_hello_is_within_hello_response_max_bytes_and_not_one_byte_past()
+ {
+    let probe = Json::parse(ProbeBinding::REGISTRY).unwrap();
+    let probe: BTreeMap<Box<str>, Json> =
+        probe.as_object().unwrap().members().iter().cloned().collect();
+
+    let refusal = |name_bytes: usize| {
+        let mut products: BTreeMap<Box<str>, Json> =
+            probe["products"].as_object().unwrap().members().iter().cloned().collect();
+        products.insert(
+            "n".repeat(name_bytes).into(),
+            Json::parse(br#"{"surfaces": ["web"]}"#).unwrap(),
+        );
+
+        let mut members = probe.clone();
+        members.insert("products".into(), Json::Object(Object::new(products)));
+
+        let registry = Arc::new(Registry::load(&Json::Object(Object::new(members))).unwrap());
+        let binding = Binding::new(
+            Arc::clone(&registry),
+            ProbeRules::new(&registry).unwrap(),
+            ProbeCommands::new(&registry).unwrap(),
+            ProbeInverses::new(&registry).unwrap(),
+            ProbeElsewhere::new(),
+            ProbeProjection::new(&registry).unwrap(),
+            RevisionsKept::Latest(1),
+        );
+
+        let engine = ProbeEngine::new(
+            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {}}"#,
+            EpochMs::new(1_000_000).unwrap(),
+            &Arc::new(Watch::default()),
+            binding,
+            InlineRuntime::new(),
+        );
+        engine.err().map(|error| error.to_string())
+    };
+
+    assert_eq!(
+        [refusal(65_212), refusal(65_213)],
+        [
+            None,
+            Some(
+                "the registry \"probe\" answers a hello of 65537 bytes at its widest, past \
+                 HELLO_RESPONSE_MAX_BYTES (65536)"
+                    .to_string()
+            ),
+        ]
+    );
 }
 
 #[test]
@@ -845,25 +911,36 @@ struct RunOnce {
 }
 
 impl<T: Send> Commands<T> for RunOnce {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = CommandOutcome;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
+        _own: &mut O,
+    ) -> Result<Option<CommandOutcome>, RuleError> {
         let ran = self.ran.lock().unwrap_or_else(PoisonError::into_inner);
         let replays = ran.as_ref() == Some(call.sent_args());
 
         let replayed = Json::String("replayed".into());
         let outcome = CommandOutcome::new(Effects::new(), Vec::new(), Some(replayed));
-        Ok(replays.then(|| Replay::new(Declared::default(), outcome)))
+        Ok(replays.then_some(outcome))
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        Ok(replay)
     }
 
     async fn run<L: Locked<T>>(
@@ -953,22 +1030,31 @@ impl Retitling {
 }
 
 impl<T: Send> Commands<T> for Retitling {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = ();
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
-        let declared = Declared::new(BTreeSet::from([self.tree.clone()]));
-        let outcome = CommandOutcome::new(self.titled(), self.write(), None);
-        Ok(Some(Replay::new(declared, outcome)))
+        _own: &mut O,
+    ) -> Result<Option<()>, RuleError> {
+        Ok(Some(()))
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
-        unreachable!("a replay declares its own scopes")
+        Ok(Declared::new(BTreeSet::from([self.tree.clone()])))
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _replay: (),
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        Ok(CommandOutcome::new(self.titled(), self.write(), None))
     }
 
     async fn run<L: Locked<T>>(
@@ -976,15 +1062,15 @@ impl<T: Send> Commands<T> for Retitling {
         _call: &CommandCall<'_>,
         _locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
-        unreachable!("a replay holds its outcome")
+        unreachable!("every call is a replay")
     }
 }
 
 impl<T: Send> Inverses<T> for Retitling {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::new(BTreeSet::from([self.tree.clone()])))
     }

@@ -122,7 +122,7 @@ services/roadmap/
 | `actions` | `domain`, `binding`, `sync_server` |
 | `mcp` | `domain`, `actions` |
 | `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `binding`, `storage`, `sync_core`, `sync_postgres` |
+| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
 `ActivityRepository`, `ForkRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
@@ -193,6 +193,33 @@ Ids a plan mints derive as today:
 
 A plan never stamps: admission mints every stamp.
 
+A fork is a call of several admits (engine.md §6.3), planned whole by `domain::plans::fork` from one read of its
+source:
+- **Opening.** It stores the receipt, the copies and the head each source tree was read at, with the head of the
+  owner's overlay of each where the owner forks her own and so copies her pointers, and plants the copies' `tree`
+  records. A fork is always sent under a request id, since only its stored parts resume it. A read that refuses opens nothing, and a branch that moved or turned unreadable since the read
+  is read again, so the only refusal an opening stores is `id-taken`, for a copy id the caller holds in any state.
+- **Stages.** Each copy's content, the subtrees' metas deepest first, the owner's pointers, and the root's meta
+  last, so nothing of the copy stands until all of it has landed. Each stage plans against the receipt the
+  opening stored, never a fresh copy map.
+- **A resume never mixes two reads.** A resend reads the source again. Where every head equals the one the receipt
+  stored, the read plans that very receipt and the call goes on from what landed. Where any head moved, the call
+  kills every copy the opening planted and ends with the stored refusal `source-moved`, worded from the tree that
+  moved. It is final and leaves no hidden tree row; the caller may fork again under a new request id.
+- **Any workspace edit moves a self-fork's source.** The overlay's head moves on every write to it: a mark, a
+  pointer, a subtask, a step link or a step note. So any such edit by the owner ends her cut self-fork with
+  `source-moved`, not only a pointer's. That is conservative; a digest of the copied pointers would be precise, and
+  is the fix if it is ever met in practice.
+- **Stored deaths decide the rest.** Once a part holds those deaths, every later send ends `source-moved` whatever
+  its own read plans, so a sleeper past its lease (engine.md §6.3) that wakes after a resend killed the copies
+  writes none of them again.
+- **A deleted copy ends the fork.** Where the caller deleted a copy before the fork landed, the next stage's scope
+  is dead and the call ends with the stored refusal `copy-gone`, worded from the root's copy: final as well.
+- **A stored answer that is no fork outcome** is a bug of ours, final as stored: the service reports it once,
+  naming the request and the code it stored, and answers it as `fork-failed`.
+- **`copy-gone` and `fork-failed` write no deaths**, since the refusal that ends them reaches no builder. They may
+  leave the opening's copies alive and hidden: never standing, never listed, and counted toward no cap.
+
 ### §5.5 Folders
 
 `folder` is a record in the owner's product scope (`self/roadmap`):
@@ -252,6 +279,25 @@ and roadmap death. Nothing else of the Coach is a server concern.
   into deltas. It is the only code that knows both shapes.
 - **Rules.** `RoadmapRules` implements the library's `Rules`: `declare` names the effect scopes of
   reach, deaths and openers; `check` calls the domain rules (§5.3).
+- **What the account check reads.** No read walks his scope; each is bounded by what the intent ends
+  (sync-server.md §6.4):
+  - his `tree` records by type, dead ones included, only when a tree dies or the intent writes a tree
+    that hangs from a step, since his branches decide the subtrees that die and the root a subtree's
+    refusal names. This costs his roadmaps, deleted ones included. A planted subtree is the command's
+    write, not the intent's, so the account check of a planting reads none of them; discovery and the
+    command have read them already;
+  - a lost roadmap's openers: its overlays' pointers by `opens`, and the steps they sit on by id;
+  - the Coach rows a death ends: threads and proposals by `treeId`, an ending thread's proposals by
+    `threadId`, its messages and their write fates as children. This costs the conversations that end,
+    never his Coach history.
+
+  The codec refuses a registry whose `treeId`, `threadId` or `opens` is no ref the store finds records
+  by, whose message `threadId` or write fate `messageId` is not its type's parent, or whose link names
+  another type than roadmap reads it as naming. Discovery reads the same way, unlocked: the pointers by
+  `opens` in his overlays of the roadmaps that stay (`find_own_by_ref`), then, by id in his trees, the steps
+  they sit on (`find_own_tree_rows`), so a death costs the pointers that open what it loses and two key
+  probes for each roadmap that stays, never every pointer he keeps, and it declares the openers' overlays
+  alone.
 - **Product commands:** `roadmap.createSubtree`, `roadmap.recolourKind`, `roadmap.undoCreateRoadmap`,
   `roadmap.undoCreateSubtree` and `roadmap.redoCreateSubtree`. The capture and restore commands are the
   library's.
@@ -281,11 +327,13 @@ and a fork's death does not carry its meta.
     `updatedAt`, source and reach. `updatedAt` is the later of the root's `editedAt` (the newest `ru`
     of the root's own tree scope, not its subtrees' or overlays') and the latest mark the gallery
     shows of the owner's.
-  - **Marked stale** in the admitting transaction, for each tree the commit touched:
-    - its tree scopes;
-    - the trees of its overlays;
-    - the tree records it changed;
-    - the source of a fork that came or went. `Went` reads the source from the row it deletes.
+  - **Marked stale** in the admitting transaction, for each tree the commit touched. A mark is
+    `Counted` where the tree's own counts may have moved, and `Shown` where only what its listing shows
+    did; a stale row keeps the stronger of its marks until a refresh finishes it.
+    - `Counted`: its tree scopes, the trees of its overlays and the tree records it changed;
+    - `Shown`: the source of a fork that came or went. `Went` reads the source from the row it deletes.
+    - An erasure deletes the account's listings and its forks, read through `ForkRepository`, and marks
+      each fork's source `Shown`.
   - **Refreshed** by a worker. It claims a stale tree, reads the root's branch and the owner's overlay
     through the store, and calls `domain::Exhibit::new(&Account, root, forks, editedAt)`. The
     `Exhibit` is either the `Listing`, the row written whole, or the reason the root is unlisted,
@@ -294,10 +342,32 @@ and a fork's death does not carry its meta.
     no roadmap for is absent, and unlisted for that reason. The worker writes a listing under
     `Store::write(owner)` or the tree's lock, so none is written of an erased account's tree once its
     erasure has closed it (sync-server.md §9.4).
+  - **Claimed** longest stale first. A row keeps the version it turned stale at, `stale_since`, through
+    every later mark until a refresh finishes it, and the claim takes the lowest. A claim and a refresh
+    are versioned saves: one that moved since it was read is refused whole, and the worker reads again.
+  - **Cost:** one refresh reads in one repeatable-read snapshot: its row, the epoch, the root's head, what decides
+    it and the fork count, never the owner's whole roadmaps. What decides it is read wave by wave as
+    `domain::Neighbourhood` asks (`StoredNeighbourhood`), each wave in a fixed number of statements: tree records,
+    by id, or for a `Counted` refresh every one he keeps, dead ones included, one small row a tree and never its
+    steps; the roadmaps of a wave's present trees together, a statement for their scopes and one for each 128 of
+    them (`find_rows_in_scopes`, sync-server.md §6.1); and the trees whose pointers open a wave's trees, by
+    `opens` in his overlays (`find_owned_by_ref`), in one. A `Shown` refresh reads the tree, what it opens in turn
+    and every tree above. A `Counted` one reads besides each root its counts may reach, the tree's own and that of
+    each tree whose pointer opens one it holds, with the trees under each by their records' `parent`, as
+    `Account::roots_counting` walks them, and the trees above. So it reads a row for each of his tree records and
+    the roadmaps that open or are opened by its tree; its waves follow how far those openings chain, not how many
+    roadmaps open it. Its write marks each root a statement of its own. `tests/postgres` pins 14 statements and 17
+    rows for an owner of one roadmap, 117 rows beside 100 more that open nothing, and 117 statements and 5,817
+    rows where those 100 open it: three reads more, their roadmaps' rows, and a write for each root marked.
   - **Passed up** by the same worker. An opening counts toward its holder, a pointer's as much as a
-    subtree's: a mark that completes Q's last step also completes R's step that points at Q. So once
-    it refreshes a tree, the worker marks stale the root of every roadmap that opens it, which
-    `Account::opened_by` reads up the chain.
+    subtree's: a mark that completes Q's last step also completes R's step that points at Q. So a
+    `Counted` refresh of T marks `Shown` the root of every standing roadmap with an opening of T or of a tree
+    under T, hidden ones included, in any state: loaded, unread or dangling, so an opening the change
+    itself ended is among them. It marks up the whole chain at once: each root it reaches passes on to
+    the roots of every standing roadmap with an opening of that root or of any tree under it
+    (`Account::roots_counting`). That can mark a root whose counts did not move, which costs one
+    refresh and never a wrong count. A `Counted` refresh does not mark its own tree, and a `Shown`
+    refresh passes nothing up.
   - **Read:** the gallery reads one page of the public rows from the index, in `Listing::rank` order
     (forks, then `updatedAt` newest first, then id), with the total `count`. At read time it adds what
     depends on who asks: `mine`, `forked`, and `sourceTitle`, which names a source only while that
@@ -311,12 +381,33 @@ and a fork's death does not carry its meta.
 
 - **Transport.** Streamable HTTP at `/roadmap/mcp`, with JSON-RPC 2.0.
 - **Version negotiation.** `initialize` agrees a protocol version: the client's when the service
-  supports it, else the newest the service supports. Later requests carry `MCP-Protocol-Version` and
-  are refused `400` on an unsupported version. The supported versions are one constant, pinned by a
-  test.
-- **Sessions.** A session id is issued at `initialize` and bound to the principal. `DELETE` ends a
-  session only with that principal's credential: another principal's answers `404`, and an absent
+  supports it, else the newest the service supports; a `protocolVersion` that is not a string is refused
+  `-32602`, as C++ refuses it. Requests of every method carry `MCP-Protocol-Version` and are refused `400`
+  on an unsupported version, and a version or session header that is empty or not visible ASCII is refused
+  `400`, never read as absent. The supported versions are one enum, pinned by a test. On a session the
+  header names the version that session agreed, or is absent: another supported version is refused `400`,
+  "MCP-Protocol-Version 2025-06-18 is not this session's: it agreed 2025-03-26", on `POST` and `DELETE`.
+- **Messages.** A notification or a client's own JSON-RPC response answers `202`. Valid JSON that is not an
+  object or an array answers `-32600`, not a parse error. A session negotiated at `2025-03-26` takes
+  batches, as that version requires: each element in order, one array of answers, `202` where none asks
+  for one, and an `initialize` inside answered `-32600`; under any other version a batch answers `-32600`
+  "batches are not supported". A batch holds at most 16 messages (`Endpoint::MAX_BATCH`): a longer one is
+  refused `400` whole, before any message runs, `-32600` "a batch holds at most 16 messages, got 17", so
+  one POST costs at most 16 reads, which with the layer's 25 a second per address keeps the door pool's
+  load bounded. An `initialize` sent as a notification is refused `400` and opens nothing; inside a batch
+  it is refused by the same `-32600` error as that batch's element, with a null id, since it names no id to
+  answer and JSON-RPC answers an invalid element of a batch in place while the rest run.
+- **Sessions.** A session id is issued at `initialize` and bound to the principal, the credential that
+  opened it, and keeps its negotiated version. A credential holds at most 100 sessions: past that its own
+  idlest session goes, never another's, and past 10 000 in all, the idlest of all; each eviction is
+  O(log n) through idle-ordered indexes. `DELETE` ends a session only with that principal's credential:
+  another principal's answers `404`, one without `Mcp-Session-Id` answers `400`, and an absent
   credential answers `401`.
+- **Origins.** A browser origin the policy refuses answers `403` with C++'s JSON-RPC body,
+  `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"origin not allowed"}}`.
+- **Departures kept.** Each tool has its `roadmap_` name alone: C++'s unprefixed aliases are dropped.
+  `serverInfo.name` is `windmill-roadmap`, since this endpoint serves roadmap alone, where C++'s
+  `windmill` names the combined server. `DELETE` answers `204` where C++ answers `200`.
 - **Tools.** Every tool declares an input schema and an output schema, answers `structuredContent`, and
   carries annotations: read-only, destructive, idempotent.
 - **Discovery.** `/.well-known/oauth-protected-resource/roadmap/mcp` names the C++ backend as the
@@ -330,6 +421,16 @@ There are 19 tools, keeping today's names with the `roadmap_` prefix, arguments,
 - **Write:** `update_nodes`, `change_edges`, `create_tree`, `create_subtree`, `update_tree`,
   `create_node`, `add_kind`, `update_kind`, `import_subgraph`, `update_folders`.
 - **Delete:** `delete_tree`, `delete_node`, `remove_kind`.
+
+A read of one tree decides from reads keyed by its id alone, its scope's head and its meta, whether its caller
+reads on: a tree closed to him answers `no such tree` as one nobody holds does, after the same two statements,
+whatever the owner's account holds. It then loads the roadmaps around the tree, as C++'s `Around::tree` does: the
+tree, what its steps open in turn and every roadmap above those, through the listing worker's
+`StoredNeighbourhood` in a fixed number of statements a wave, so its cost follows the tree's neighbourhood, not
+the account. Only the owner's `get_tree` loads his whole account, since his guides come from every roadmap that
+opens the tree, a pointer anywhere in it among them. It and `list_trees` read the whole account
+(`StoredAccount::find`), in statements that do not grow with the trees he holds, each tree record once with its
+dates.
 
 A grant is `roadmap:read`, `roadmap:write` or `roadmap:delete`, and none implies another. Every write
 is a server-origin call (sync-server.md §9.1), deduplicated when it carries a `requestId`, with its
@@ -372,8 +473,9 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
 - **Two pools:** 8 connections for the engine, which makes 8 workers, and 4 for hello and the doors' own
   reads. PostgreSQL allows 100 connections (the compose file sets no other number), 3 of them kept for a
   superuser. In use at most: the C++ backend 20, subscriptions 9 (its pool of 8 and its health check), AI 8,
-  analytics 8 (one for each loop that asks the database, and one that reads the backend's). With this
-  service's 12 that is 57 of 97.
+  analytics 8 (one for each loop that asks the database, and one that reads the backend's). This service
+  holds 13: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
+  no pool lends since the claim lives as long as that session. That is 58 of 97.
 - **What they may hold:** 256 MiB to start with, set by the container's memory. Beside it the container
   needs room for the answers being made (at worst one of 68 MiB for each of 8 workers) and for
   the connections' buffers (128 MiB at worst). The worst of it measured 934 MiB for the whole container
@@ -405,32 +507,60 @@ backend's does today:
   answer carries `Vary: Origin`. One to a listed origin, a `429` among them, also carries
   `Access-Control-Allow-Origin` and `Access-Control-Allow-Credentials: true`. A preflight answers `204` with
   the methods `GET, PUT, PATCH, POST, DELETE, OPTIONS`, the headers `content-type, authorization, sync-schema,
-  x-windmill-installation` and a max age of 600 s. `/roadmap/mcp` answers its own preflight.
+  x-windmill-installation` and a max age of 600 s.
+- **MCP's own CORS:** `/roadmap/mcp` keeps a policy of its own, as the C++ backend's MCP does
+  (`backend/platform/infra/main.cpp`). To an origin `WINDMILL_MCP_ALLOWED_ORIGINS` lists, or to any where it
+  lists `*`, it answers `Access-Control-Allow-Origin` (`*` or that origin), `Access-Control-Expose-Headers:
+  Mcp-Session-Id` and `Vary: Origin`, never `Access-Control-Allow-Credentials`: its credentials are tokens,
+  not cookies. It answers its own preflight. The layer's own answer there, a `429`, wears this policy too, and the
+  layer counts none of its preflights; `Cors::OWN_POLICY` names the route.
 
 ### §8.2 Credentials
 
 The service accepts exactly engine.md §9.1's credentials, the `wm_session` cookie and `Authorization:
 Bearer`, with its rules on how many a request may send and which combinations answer `401`. The C++
 backend owns sessions, so the service resolves each token through it:
-- **Resolution.** `POST /internal/credentials/resolve` on the C++ internal listener takes a token and
-  answers its account, its session and the session's expiry, or unknown.
-  - It resolves session tokens.
-  - For `/roadmap/mcp`, it also resolves OAuth access tokens bound to that resource and personal MCP
-    keys, with their grants.
-  - The service caches each answer for `CREDENTIAL_CACHE_MS` (30 s), keyed by the token's hash, and never
-    serves it past the session's expiry.
+- **Resolution.** The service asks `POST /internal/credentials/resolve` on the C++ internal listener about
+  each token, naming who asks (the wire is §8.5's): `app` for the sync doors and the REST routes, `mcp` for
+  `/roadmap/mcp`.
+  - A session token resolves for either audience. The resolve door answers it, but `/roadmap/mcp` admits
+    only a credential that carries grants: it reads the `Authorization: Bearer` header alone, never the
+    cookie, and answers a session, or a request with only a cookie, `401` with `resource_metadata`, as it
+    answers an absent credential. Each `401` says what was sent: no `Authorization`, one sent twice or not
+    as `Bearer <token>`, a cookie it does not read, a session, or a token it does not know. A cookie it read would let any page call MCP as its visitor, since a simple
+    form POST carries a Lax cookie.
+  - A personal MCP key, or an OAuth access token bound to `/roadmap/mcp`, resolves for `mcp` alone and is
+    unknown to `app`. So an MCP credential never opens a sync session (engine.md §9.1).
+  - The answer names the credential's kind, its id, its account, its grants where the kind carries them, and
+    its expiry where it has one.
+  - The service caches each answer for `CredentialCache::KEEP` (30 s), keyed by the audience and the token's
+    SHA-256, and never serves it past the credential's expiry. A failed resolution is never cached.
+  - Credentials and unknown tokens are cached under bounds of their own, 16 384 each, and past its bound the
+    oldest answer goes. So a flood of tokens no one holds pushes out only other unknown tokens.
 - **Revocation.** Every deletion of a session or MCP credential in the C++ backend, whatever its cause,
   goes through one path:
   1. In one transaction it marks the credential unusable, so resolution answers unknown at once, and
      records durably the revocation it owes the service. It answers the deleting request then.
-  2. It calls `POST /internal/sessions/{sid}/revoke` on the service, which drops the cached answer and
-     closes the session's sockets before it answers (sync-server.md §8.4). It retries the owed revocation,
-     across restarts, until the service acknowledges it.
-  3. It deletes the session only after that acknowledgement.
+  2. It calls `POST /internal/credentials/{id}/revoke` on the service, with the id resolution named. The
+     service drops every cached answer naming that credential and, for a session, closes its sockets before
+     it answers (sync-server.md §8.4). An answer already on its way when the door is called is served to the
+     request that asked for it, never cached; the credential was marked unusable before the call, and a live
+     socket it opened is closed by the same revocation. The backend retries the owed revocation, across
+     restarts, until the service acknowledges it.
+  3. It deletes the credential only after that acknowledgement.
 
-  So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 Product rails).
+  Raising `users.oauth_generation`, which ends every OAuth token of an account at once, is such a deletion
+  for each of the account's grants: the transaction that raises it also records a revocation owed for each,
+  and the backend calls the revoke door by each grant's id (§8.5) until it is acknowledged, as in step 2.
+
+  So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 Product rails). The door took a
+  session's id, `{sid}`, until MCP credentials came through resolution; it takes any credential's id now, the
+  platform keeping one id space across kinds.
 - **The session's replica.** For engine.md §6.2 step 7, a push answered `200` reports its replica to
-  `PUT /internal/sessions/{sid}/replicas/roadmap`. A failure is reported and changes no answer.
+  `PUT /internal/sessions/{sid}/replicas/roadmap` (§8.5), off the answer's path: the push hands `(sid, replica)`
+  to one reporter task through a bounded queue of 1,024 and answers. A full queue drops the pair and reports the
+  drop. The reporter skips a pair it last recorded for that session, remembering at most 10,000 sessions, the
+  oldest forgotten first, as the credential cache forgets. A failure is reported and changes no answer.
 
 Before resolution, a request whose credentials break §9.1's rules answers `401`. A request with none is
 anonymous and reads what is open to readers.
@@ -458,7 +588,14 @@ mounted read-only. `GET /og/{id}.png` answers `302` to the site's card.
 ### §8.5 Internal doors
 
 Both services' internal listeners sit on the `internal-doors` network only, and each request carries
-the shared secret of the service it calls.
+the shared secret of the service it calls. This service's is `ROADMAP_INTERNAL_SECRET`, which the C++ backend sends
+as `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>` to every door below but `/health`; the service compares it in
+constant time, and answers a request without it, or with another, `401` before the door reads it, changing nothing.
+Every failure of a door behind the secret, that `401` included, answers `{"code": "…", "error": "<a sentence>"}`
+beside its status. The platform reads `code` only where one status holds several outcomes, the sign-up fork doors'
+`409`; everywhere else it reads the status alone and ignores the body. The sentence is for a person reading the
+platform's line: a refusal says what was refused, a `503` only that the service is busy and a `500` only that it
+failed, never what failed, which the service reports itself.
 
 The C++ backend calls these doors on the roadmap service:
 
@@ -469,40 +606,265 @@ The C++ backend calls these doors on the roadmap service:
 | `GET /internal/accounts/{id}/footprint` | whether the account holds roadmap data, for the account's footprint |
 | `POST /internal/signup-forks/describe` | the words the magic-link mail uses for a fork at sign-up |
 | `POST /internal/signup-forks` | plants the fork in the new account, keyed `signup-<source>`, idempotent |
-| `POST /internal/sessions/{sid}/revoke` | drops the cached resolution and closes the session's sockets, then answers |
+| `POST /internal/credentials/{id}/revoke` | drops every cached answer naming the credential and, for a session, closes its sockets, then answers `204`; idempotent (§8.2) |
 
 The roadmap service calls these doors on the C++ backend:
 
 | Door | Does |
 |---|---|
-| `POST /internal/credentials/resolve` | a token's account, session, the session's expiry and grants, or unknown (§8.2) |
+| `POST /internal/credentials/resolve` | what a token is for the audience that asks: a session, an MCP key or an OAuth token, or unknown (§8.2, below) |
 | `PUT /internal/sessions/{sid}/replicas/roadmap` | records the session's roadmap replica (§8.2) |
+
+**The resolve door's wire.** `cpp-doors` builds the C++ side from this text, and `credentials/platform.rs` is
+the service's.
+- **Request.** `POST /internal/credentials/resolve` with `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>` and
+  `Content-Type: application/json`:
+
+  ```json
+  {"token": "<the token as the request carried it>", "audience": "app"}
+  ```
+
+  `audience` is `app` for the sync doors and the REST routes, `mcp` for `/roadmap/mcp`.
+- **Answers.** `200` with one JSON object, whose `kind` names what the token is:
+
+  | `kind` | Fields | Answered to |
+  |---|---|---|
+  | `session` | `id`, `account`, `expiresAt` | either audience |
+  | `mcpKey` | `id`, `account`, `grants`, and `expiresAt` where the key expires | `mcp` alone |
+  | `oauthToken` | `id`, `account`, `grants`, and `expiresAt` where the token expires | `mcp` alone |
+  | `unknown` | none | either audience: no such token, or one revoked or expired, or an MCP credential asked about for `app` |
+
+  - `id` is the credential's, as `POST /internal/credentials/{id}/revoke` later names it, unique across
+    kinds: a session's `sessions.id`, an MCP key's `mcp_keys.id`.
+  - An OAuth token's `id` is its grant's, `oauth_grants.id`, a `uuid` column `cpp-resolve` added to the table,
+    which is keyed by `(user_id, client_id)`. A token no grant row stands behind, as one issued before grants
+    were kept, has no such id and is unknown here, though it still serves C++'s `/mcp`. A token's rotation keeps its grant's row, so the id
+    outlives the rotation and one revocation drops every token of the grant. The client's id is no grant's:
+    every account that connected that client shares it.
+  - An OAuth token is bound to `/roadmap/mcp` as the authorization server binds every audience (RFC 8707): its
+    resource is `<WINDMILL_API_URL>/roadmap/mcp`, its scheme and host in any case and a trailing `/` dropped, or that
+    URI's bare origin. A token bound to C++'s `/mcp` is unknown here.
+  - `account` is the account's id, in engine.md §9.1's form.
+  - `expiresAt` is epoch ms. A session always carries it; a key or a token without it does not expire.
+  - `grants` lists those of `roadmap:read`, `roadmap:write` and `roadmap:delete` the credential holds (§7.2).
+    An account-wide key lists all three. A grant the service does not know grants nothing here.
+  - A field the service does not know is ignored, never refused, so the platform can add one first.
+
+  ```json
+  {"kind": "session", "id": "s-7f3a", "account": "u-42", "expiresAt": 1798761600000}
+  {"kind": "mcpKey", "id": "k-91c0", "account": "u-42", "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"]}
+  {"kind": "oauthToken", "id": "g-1d2e", "account": "u-42", "grants": ["roadmap:read"], "expiresAt": 1798761600000}
+  {"kind": "unknown"}
+  ```
+- **Status classes.**
+  - `200` with an answer above.
+  - Transient: `502`, `503` or `504`, no connection, a body broken off, or no whole answer within the
+    deadline. The request answers `503`, nothing is cached, and the next request asks again.
+  - A fault: any other status (`401` for a wrong secret, `400` for a malformed request), a `200` whose body is
+    none of the answers above, or an MCP kind answered to `app`. The request answers `503` too, nothing is
+    cached, and the fault is reported.
+- **Deadline.** 2 s for the whole exchange, the body included.
+- **A resolution is a use.** A session resolved for `app` rolls forward as the platform's own requests roll it, and
+  a resolved key or OAuth grant stamps its last use under its 60 s throttle, so an account active in roadmap alone
+  stays signed in, all within the deadline. A session asked about for `mcp` is only read: MCP refuses it.
+
+**The session-replica door's wire.** `cpp-doors` builds the C++ side from this text, and
+`credentials/session_replicas.rs` is the service's.
+- **Request.** `PUT /internal/sessions/{sid}/replicas/roadmap` with
+  `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>` and `Content-Type: application/json`:
+
+  ```json
+  {"replica": "rp_0123456789abcdef0123456789abcdef"}
+  ```
+- **Answers.** `204` when the replica is recorded, the same replica again included. `404` when the session is
+  gone: there is nothing to record, and it is no fault. Anything else, no connection, or no answer within the
+  deadline is reported and changes no answer of the push.
+- **Deadline.** 2 s for the whole exchange.
+- A platform URL that cannot name these doors under it stops the service at its start.
+
+**The account doors' wire.** `cpp-doors` builds the C++ side from this text, and `internal/routes/` is the
+service's.
+- **Requests.** Each carries `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>`. `{id}` is the account's id in
+  engine.md §9.1's form, as resolution names it, percent-encoded as one path segment (`/` as `%2F`):
+  - `PUT /internal/accounts/{id}` with `Content-Type: application/json`, on sign-up and on each rename. A field the
+    service does not know is ignored, so the platform can add one first:
+
+    ```json
+    {"name": "John Doe"}
+    ```
+  - `DELETE /internal/accounts/{id}`, with no body, inside the account's deletion before the platform's own rows go.
+  - `GET /internal/accounts/{id}/footprint`, for the account's `AccountFootprint::anyData`.
+- **Answers.** A success carries what follows; a failure's reason is in the service's line.
+  - `PUT`: `204` once the name is kept, the same name again included.
+  - `DELETE`: `204` once no table the service owns, the engine's or roadmap's, holds a row of the account, and
+    every live socket of the account is closed (sync-server.md §9.4). An account erased before, or never known,
+    answers `204` too, and nothing is written. Another account's rows stay whole: Jane's fork of the account's
+    roadmap is hers, and its `source` keeps naming the erased tree, so its lineage reads "from a removed roadmap".
+  - `GET`: `200` with `{"holds": true}` while the engine holds anything of the account: a scope it owns, alive or
+    dead (a roadmap of its own, or its overlay of another's), a replica or a request. These are what the C++
+    backend's own footprint counts of `sync_scopes`, `sync_replicas` and `sync_requests` today, so an account that
+    once held a roadmap and deleted it still holds data. `{"holds": false}` for an account only named, never known,
+    or erased. A field of the answer the platform does not know is ignored.
+- **Status classes.** These are all; any other status (a `404` of a service without these doors yet, a `405`, a
+  `413`, a proxy's `502` or `504`) is a fault.
+  - `204` or `200`: done, as above.
+  - `400`: an `{id}` that is no account id, a body that is no object with a `name` string, or a name no store keeps
+    (one holding U+0000, or longer than 320 bytes). The platform's to mend: a retry answers the same.
+  - `410`: a `PUT` of an erased account, which is named no more. Nothing to retry.
+  - `401`: the secret is missing or wrong.
+  - Transient: `503`, the store or the engine's threads busy or stopping, no connection, or no whole answer within
+    the deadline.
+  - A fault: `500`, a store failure a retry may not mend, or any status not named here. It is reported on both
+    sides.
+- **What the platform does with them.**
+  - A `PUT` and a `DELETE` are owed: recorded durably in the transaction that makes them, and called again across
+    restarts, from 1 s doubling to at most 5 min, until a `PUT` answers `204` or `410` and a `DELETE` answers `204`.
+    A `400` stops the retries and is reported.
+  - An account has at most one owed `PUT`: a later name replaces one not yet acknowledged, so two renames never land
+    in reverse order and the name kept is the latest.
+  - A footprint is asked inside the link door's request and never owed. Anything but a `200` fails the link:
+    a footprint that did not answer is never read as `{"holds": false}`.
+- **Deadline.** 2 s for a `PUT` or a footprint, each one row. 30 s for a `DELETE`, whose three acts take a
+  transaction a tree. The service runs one erasure of an account at a time: a call the deadline cut off runs to its
+  end, and the next call waits for it outside the engine's threads, then finds the account erased and answers `204`
+  at once. No two calls ever hold two of the engine's threads for one account. Accounts share 64 such turns by a
+  hash of their id, so a call may also wait out another account's erasure that shares its turn.
+
+**The revoke door's wire.** `cpp-doors` builds the C++ side from this text, and
+`internal/routes/revoke_credential.rs` is the service's.
+- **Request.** `POST /internal/credentials/{id}/revoke` with `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>` and
+  no body. `{id}` is the credential's as resolution named it, a session's, an MCP key's or an OAuth grant's,
+  percent-encoded as one path segment.
+- **Answers.** `204` once no cached answer names the credential, so the next request asks the platform again,
+  and every live socket a session of that id opened is closed (§8.2). An id that names nothing here answers `204`
+  too, so a revocation retried after a lost answer is acknowledged.
+- **Status classes.** These are all. `204` acknowledges the revocation, and the platform may then delete the
+  credential. `401` is the secret. Any other status, no connection, or no answer within the deadline leaves it owed,
+  called again across restarts, from 1 s doubling to at most 5 min, until a `204`.
+- **Deadline.** 2 s: the door clears memory alone, waiting at most for a socket's one write already under way.
+
+**The sign-up fork doors' wire.** `cpp-doors` builds the C++ side from this text, and
+`internal/routes/signup_forks_describe.rs` and `internal/routes/signup_forks.rs` are the service's. Each failure's
+`code` is named beside its status below.
+- **Describe.** `POST /internal/signup-forks/describe` with `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>`
+  and `Content-Type: application/json`:
+
+  ```json
+  {"source": "t_0123456789abcdef"}
+  ```
+
+  - `200` with the words the magic-link mail shows, `meta` counting the root's present steps, `1 step` or
+    `N steps`:
+
+    ```json
+    {"title": "Reading", "meta": "2 steps"}
+    ```
+  - `404` `no-source` when the source is no open root that stands: absent, private, dead, or a subtree.
+  - `400` `invalid` for a body that is no such object or a source that is no tree id; `503` `busy` for a store
+    busy for now; `500` `internal` for one that failed.
+- **Plant.** `POST /internal/signup-forks` with the same headers:
+
+  ```json
+  {"source": "t_0123456789abcdef", "account": "u-42"}
+  ```
+
+  The fork is the account's call keyed `signup-<source>`, its copies' ids `sha256(account\nsignup-<source>\nsource)`
+  (§5.4), so a plant that ended answers the same again and writes nothing, whatever became of the copy or the
+  source since: its stored answer is replayed without reading either.
+  - **How it lands.** The service reads the source once and plans the copy from that read. The call's first
+    admit checks the read under its lock, stores the receipt with each source tree's head as read, and plants the
+    copies' `tree` records; each later admit writes, under its own lock, what one copy still lacks, an intent of at
+    most `PUSH_MAX_BYTES` at a time. The copies' content comes first, then the subtrees' metas deepest first, and
+    the root's meta last. Until that last admit no copy is listed or opened anywhere, though the account holds the
+    copies' `tree` records. The same plant sent again reads the source again: where every head is the one stored,
+    it finishes from what landed; where any moved, it ends `source-moved` (below).
+  - `200` with the root's copy:
+
+    ```json
+    {"tree": "t_014ad5469e7e3a35"}
+    ```
+  - Refused before anything is written: the account holds nothing of the fork.
+    - `404` `no-source`: the account reads no such roadmap: absent, private, dead, or none at all. A root that turned
+      unreadable under the first admit's lock is read again, so this too comes from a read.
+    - `409` `not-a-root`, or `cap` where a copy would hold more steps, links or kinds than a roadmap may.
+    - These are judged from the read and stored nowhere, so a plant again judges the source as it then is.
+    - `409` `id-taken`, naming the copy whose id the account already holds, alive or deleted, and saying to send
+      the fork under a new request id, since the plant derives it: stored, so the same plant again answers the same.
+    - `409` `request-conflict`: `signup-<source>` was sent before with other arguments.
+  - `409` `source-moved`: a plant cut short whose source changed before it was sent again. The resend killed every
+    copy the plant had planted, so the account holds none; stored, so the same plant again answers the same. The
+    sentence names the tree that moved.
+  - `409` `copy-gone`: a plant cut short whose copy the account deleted before it was sent again. Nothing more of
+    the fork lands; stored, so the same plant again answers the same. The sentence names the root's copy.
+  - `409` `fork-failed`: the plant stored an answer that is no plant outcome, such as a later admit the rules
+    refuse, whose root's meta never lands, so no copy stands. A bug of ours, reported once as an error naming the
+    request and the code it stored, never its values; final, since a stored answer never changes.
+  - `403` `not-granted` is one of the internal doors' codes, but the plant never answers it: it always holds the
+    write grant.
+  - `503` `busy`: the engine took no more work; the source moved under each of `ForkTree::ATTEMPTS` reads; or
+    the same plant is still running, one the platform's deadline cut short among them. A later admit that fails
+    leaves its request running until the request's lease passes, 60 s (`REQUEST_LEASE_MS`, engine.md §6.3), as
+    does a plant whose service stopped under it. Until then the same plant sent again answers `503` `busy`; once
+    the lease passes, it goes on from what landed or ends `source-moved`.
+  - `400` `invalid` for a body that is no such object, a source that is no tree id, or an account id the engine
+    takes none of.
+  - `409` `too-large` should never be answered, since no admit outgrows `PUSH_MAX_BYTES`; it is typed all the
+    same. `500` `internal` stays owed only for a failure that stores nothing, reported: a store fault, or a call
+    the engine left unrecorded.
+- **Status classes.** `200` (the receipt) and the refusals (`404`, `409`, `400`) end a plant. `503`, `500`, any
+  status not named here, no connection and no whole answer within the deadline leave it owed.
+- **What the platform does with them.** The platform owns the plant's retry, as it owns a `PUT`'s: an owed plant is
+  recorded durably and called again across restarts, from 1 s doubling to at most 5 min, until it ends. The sign-in
+  answer never waits past its own deadline: it answers as a plain sign-in, and the copy arrives by sync once the
+  plant lands.
+- **Deadline.** The C++ backend waits 5 s. A plant the deadline cut short runs on to its end on the engine's
+  threads; the same plant sent again answers `503` `busy` while it runs, then what it stored.
 
 ## §9 The copy
 
 `tools/copy` moves roadmap's data from the C++ database into the service's, once, at the cut-over:
-1. **Refuse** unless the target's `sync` schema holds no scope.
+1. **Refuse** unless the target's `sync` schema holds no scope and roadmap's own tables no row, read in a snapshot
+   that closes before the source is read.
 2. **Read** the source in one `REPEATABLE READ` snapshot:
-   - every roadmap scope (`acct:*/roadmap`, `tree:*` and the overlays of roadmap trees);
+   - every roadmap scope (`acct:*/roadmap`, `tree:*` and the overlays of roadmap trees), with its stored digest,
+     counters, `open` and death;
    - each type's rows from its typed table, rebuilt as the C++ `feed` returns them;
    - `sync_spent`, the step-note revisions, `tree_ops`;
-   - the owners' names.
+   - the owners' names;
+   - and, from a directory, the C++ server's answers its generator captured: each alive tree's `get_tree` pages
+     and activity, each owner's `list_trees`, and the gallery as each account and nobody saw it.
 3. **Prove the rebuild.** Each scope's digest, recomputed from the rebuilt rows, MUST equal the digest
    the C++ server stored, or the copy stops and names the scope.
-4. **Map** each row into the rails registry: retired fields dropped, `seq`, `rc` and `ru` kept, the
-   digest recomputed. Ids are kept, so links, MCP clients and notes still resolve. `tree_ops` becomes
-   activity deeds, `roadmap.forks` is built from the records, and every root's listing is refreshed.
-5. **Write** the engine's part through `sync_postgres::import` (sync-server.md §9.6), under a fresh
-   epoch, and the product's tables through `storage`'s repositories, in one transaction. No replica,
-   result or request is copied: the devices start new replicas.
-6. **Verify:**
-   - `sync-digest audit` is clean: each head's digest, counts, `open`, clock and owner are what its rows and
-     its key say, and each row is what the engine would write. It says nothing of dead rows, spent ids,
-     revisions, dates of death or a tree's overlays (sync-server.md §9.5); those rest on the import's checks and
-     on the counts below;
-   - each scope's row counts by type equal the source's;
-   - for every roadmap, the service's `get_tree` with all fields equals the C++ server's, after the
-     documented changes are applied to the C++ answer.
+4. **Map** each row into the rails registry: a field it retires dropped, any other field it does not declare
+   refused, `seq`, `rc` and `ru` kept, the digest recomputed. Ids are kept, so links, MCP clients and notes still
+   resolve.
+5. **Write** in one transaction, opened only now: the engine's part through `sync_postgres::import`
+   (sync-server.md §9.6), which refuses a store it finds a scope in under its exclusive claim, under a fresh epoch;
+   then the product's tables through `storage`'s repositories, as the imported roadmaps project them:
+   - `tree_ops` become activity rows, read as leniently as the C++ server read them: a row it skipped (a colour or
+     hue off the palette, in a batch's member too) is skipped and counted by reason, a missing label reads empty,
+     a burned verb or an unset kind description tells nothing, an unknown verb stops the copy;
+   - `roadmap.forks` is built from the metas, and each root the gallery lists gets its listing written, with no
+     refresh queued.
+
+   No replica, result or request is copied: the devices start new replicas.
+6. **Verify,** in the same transaction, against the source and the C++ server's answers, never against what the
+   copy made of them:
+   - `sync-digest audit` is clean, its first findings named by scope, type, id and rule;
+   - every head, row, spent id and revision equals the C++ server's: each row its rebuilt row less retired fields,
+     each head the C++ columns (digest, counters, `open`, owner, seq, state and death), each count by type;
+   - every account's name equals the source's;
+   - roadmap's own tables equal an expectation built apart: activity from `tree_ops` through a verb table, forks
+     from the metas, listings from the C++ `list_trees` and the forks, each dominant kind by the tie rule;
+   - the service's own reads equal the C++ answers: `get_tree` page by page and `list_trees` through the read
+     actions and the MCP tools, the gallery as the domain shows the public listings, and each tree's C++ activity
+     against the rows written, since the service has no activity read yet. The C++ feed still shows the verbs the
+     service burned (`rerouted`, `tidied`, `reordered-kinds`); those events alone have no row. Where a C++ answer
+     breaks the C++ server's own rule (its `list_trees` breaks a dominant-kind tie without the links), the
+     departure is accepted only where its other answers show it, and the report names it. Each read needs an
+     answer for every key it holds and none other (each alive tree, each owner of one, the gallery for nobody and
+     for each owner), and a read that compared no answer stops the copy.
+7. **Commit,** or roll back when rehearsing.
 
 It runs as a CI workflow, the only route to production, and its report is encrypted to the ops key,
 because the repository's logs are public.
@@ -558,7 +920,9 @@ socket. Both replicas send the same session credential. Sign-in, sign-out and ac
 - **`tests/api`.** One functional crate laid out as the routes are: sync through HTTP and the socket,
   each REST route, the pages and the internal doors, on a real PostgreSQL, happy paths only.
 - **The copy.** It runs against a dump of synthetic accounts taken from a C++ server seeded through
-  its own doors.
+  its own doors, legacy `tree_ops` and the adopted demo included, beside that server's own answers to
+  `get_tree`, `list_trees`, activity and the gallery (`tools/copy/fixture/generate.py`). Its tests stop it on an
+  edited answer, a tampered row and a death the target re-dates, each leaving the target empty.
 
 ## §14 Rulings
 

@@ -1,21 +1,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use futures_util::TryStreamExt;
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{AssertSqlSafe, PgConnection, Postgres, Row};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::RowHash;
-use sync_core::id::{RecordId, RecordKey, ScopeKey, TypeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId, TypeId};
 use sync_core::jcs::Canonical;
-use sync_core::limits::{ByteCount, TOOL_SLICE_BYTES, TOOL_SLICE_ROWS};
+use sync_core::json::Json;
+use sync_core::limits::{ByteCount, OWNED_SLICE_SCOPES, TOOL_SLICE_BYTES, TOOL_SLICE_ROWS};
 use sync_core::row::Row as SyncRow;
 use sync_core::seq::{Seq, Serial};
 use sync_server::errors::{FaultCause, StoreFault};
 use sync_server::ports::store::{
-    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows, RowAddress, RowRepository,
-    RowState, RowWrite, SerialGroup, StoredRow, Tally,
+    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, FoundRows, OwnedRows, OwnerWideRef,
+    RowAddress, RowRepository, RowState, RowWrite, SerialGroup, StoredRow, Tally,
 };
 
 use crate::columns::Column;
@@ -29,7 +32,7 @@ pub struct PgRows<'t> {
 }
 
 impl<'t> PgRows<'t> {
-    pub fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
+    pub(crate) fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
         Self {
             connection,
             registry,
@@ -202,6 +205,99 @@ impl<'t> PgRows<'t> {
         Ok(decoded)
     }
 
+    // Slice by slice of scopes, each probed by id alone, its rows of each asked type of its kind in id order.
+    pub async fn find_in_scopes(
+        &mut self,
+        scope_ids: &[i64],
+        types: &[TypeId],
+    ) -> Result<OwnedRows, StoreFault> {
+        let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
+        let mut type_names = Vec::new();
+        let mut scope_kinds = Vec::new();
+        for type_id in wanted {
+            let type_decl = self.registry.type_decl_by_id(type_id);
+            type_names.push(type_decl.name());
+            scope_kinds.push(type_decl.scope().kind_name());
+        }
+
+        let mut owned = OwnedRows::new();
+        for slice in scope_ids.chunks(OWNED_SLICE_SCOPES) {
+            let mut lines = sqlx::query(
+                "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                        r.hash, r.body_hash, r.rc, r.ru
+                 from unnest($1::bigint[]) as i(id)
+                 cross join lateral (select * from sync.scopes s where s.id = i.id offset 0) as o
+                 join unnest($2::text[], $3::sync.scope_kind[]) as k(type, kind) on k.kind = o.kind
+                 cross join lateral (
+                   select * from sync.rows r
+                   where r.scope_id = o.id and r.type = k.type and r.state <> 'spent'
+                   order by r.id
+                 ) as r",
+            )
+            .bind(slice)
+            .bind(type_names.as_slice())
+            .bind(scope_kinds.as_slice())
+            .fetch(&mut *self.connection);
+
+            while let Some(line) = lines.try_next().await.map_err(store_fault)? {
+                let stored = RowColumns::decode(self.registry, &line)?;
+                owned.add(&stored)?;
+            }
+        }
+
+        Ok(owned)
+    }
+
+    // Each owner-wide entry probed alone, then each overlay found and its tree by key: no plan walks his scopes.
+    pub async fn find_owned_by_ref(
+        &mut self,
+        owner: &AccountId,
+        owner_wide: &OwnerWideRef<'_>,
+        ids: &[RecordId],
+    ) -> Result<BTreeMap<RowAddress, SyncRow>, StoreFault> {
+        let type_decl = owner_wide.type_decl();
+        let field = owner_wide.field();
+        let wanted: BTreeSet<&RecordId> = ids.iter().collect();
+        let owned_entries: Vec<Canonical> = wanted
+            .into_iter()
+            .map(|named| RefColumns::owned_entry(owner, type_decl, field, named))
+            .collect();
+        let entries: Vec<&[u8]> =
+            owned_entries.iter().map(|entry| entry.as_str().as_bytes()).collect();
+
+        let lines = sqlx::query(
+            "with found as materialized (
+               select r.* from unnest($2::bytea[]) as e(entry)
+               cross join lateral (select * from sync.rows r where r.refs && array[e.entry] offset 0) as r
+             ),
+             overlays as materialized (
+               select o.id, o.key from (select distinct f.scope_id from found f) as f
+               cross join lateral (select * from sync.scopes s where s.id = f.scope_id offset 0) as o
+               where o.state = 'alive'
+                 and (select t.owner from sync.scopes t where t.key = 'tree:' || o.tree) = $1
+             )
+             select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    r.hash, r.body_hash, r.rc, r.ru
+             from found r
+             join overlays o on o.id = r.scope_id",
+        )
+        .bind(owner.as_str())
+        .bind(entries)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut found = BTreeMap::new();
+        for line in &lines {
+            let stored = RowColumns::decode(self.registry, line)?;
+            if let Some(row) = stored.row()? {
+                found.insert(stored.address().clone(), row);
+            }
+        }
+
+        Ok(found)
+    }
+
     // Every row, by scope, type and id, as a server state writes them: each decoded for its peers.
     pub async fn find_all(&mut self) -> Result<Vec<RowWrite>, StoreFault> {
         let rows = sqlx::query(
@@ -224,7 +320,8 @@ impl<'t> PgRows<'t> {
         Ok(writes)
     }
 
-    // The batch's rows, each over its stored one in a scope stored or written, and its serials.
+    // The batch's rows, each over its stored one in a scope stored or written, its serials, and its refs: each row
+    // takes its slice of one array of entries, and one that names none no slice.
     pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
         if batch.rows().is_empty() {
             return Ok(());
@@ -232,9 +329,11 @@ impl<'t> PgRows<'t> {
 
         let mut columns = RowColumns::new();
         let mut serials = SerialColumns::new();
+        let mut refs = RefColumns::new(self.registry);
         for write in batch.rows().values() {
             columns.push(write);
             serials.push(write);
+            refs.push(write);
         }
 
         let write = sqlx::query(
@@ -242,9 +341,9 @@ impl<'t> PgRows<'t> {
                select * from unnest($1::text[], $2::text[], $3::bytea[], $4::bigint[], $5::text[],
                                     $6::bytea[], $7::bytea[], $8::bytea[], $9::bytea[],
                                     $10::bigint[], $11::bigint[], $12::boolean[], $13::boolean[],
-                                    $14::bytea[])
+                                    $14::bytea[], $22::integer[], $23::integer[])
                  as w(scope, type, id, seq, state, wire, hash, body, body_hash, rc, ru, boot,
-                      visible, parent)
+                      visible, parent, refs_first, refs_last)
              ),
              numbered as (
                select * from unnest($15::text[], $16::text[], $17::bytea[], $18::text[],
@@ -271,19 +370,20 @@ impl<'t> PgRows<'t> {
                  grp = excluded.grp, serial = excluded.serial
              )
              insert into sync.rows (scope_id, type, id, seq, state, wire, hash, body, body_hash, rc,
-                                    ru, boot, visible, parent)
+                                    ru, boot, visible, parent, refs)
              select (select s.id from sync.scopes s where s.key = w.scope), w.type, w.id, w.seq,
                     w.state::sync.row_state, w.wire, w.hash, w.body, w.body_hash, w.rc, w.ru, w.boot,
-                    w.visible, w.parent
+                    w.visible, w.parent, ($21::bytea[])[w.refs_first:w.refs_last]
              from written w
              on conflict (scope_id, type, id) do update set
                seq = excluded.seq, state = excluded.state, wire = excluded.wire,
                hash = excluded.hash, body = excluded.body, body_hash = excluded.body_hash,
                rc = excluded.rc, ru = excluded.ru, boot = excluded.boot,
-               visible = excluded.visible, parent = excluded.parent",
+               visible = excluded.visible, parent = excluded.parent, refs = excluded.refs",
         );
         let write = columns.bind(write);
-        serials.bind(write).execute(&mut *self.connection).await.map_err(store_fault)?;
+        let write = serials.bind(write);
+        refs.bind(write).execute(&mut *self.connection).await.map_err(store_fault)?;
 
         Ok(())
     }
@@ -310,7 +410,9 @@ impl<'t> PgRows<'t> {
 
     // The next rows of the whole store after the mark, in primary key order: at most `TOOL_SLICE_ROWS`, and
     // none past the first that fills `TOOL_SLICE_BYTES`. Of every type, since a planner given some of them
-    // may look them up by type alone, through the whole table for each slice.
+    // may look them up by type alone, through the whole table for each slice. The last scope bounds them after
+    // the limit: as a second condition of the walk, a planner without statistics may sort every row after the
+    // mark for a slice.
     pub async fn read_slice(
         &mut self,
         after: &RowMark,
@@ -321,15 +423,15 @@ impl<'t> PgRows<'t> {
                select n.*, sum(n.bytes) over (order by n.scope_id, n.type, n.id) as through_bytes
                from (
                  select r.scope_id, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
-                        r.hash, r.body_hash, r.rc, r.ru, r.boot, r.visible, r.parent,
+                        r.hash, r.body_hash, r.rc, r.ru, r.boot, r.visible, r.parent, r.refs,
                         octet_length(r.wire) + coalesce(octet_length(r.body), 0) as bytes
                  from sync.rows r
-                 where (r.scope_id, r.type, r.id) > ($1, $2, $3) and r.scope_id <= $4
+                 where (r.scope_id, r.type, r.id) > ($1, $2, $3)
                  order by r.scope_id, r.type, r.id
                  limit $5
                ) as n
              ) as w
-             where w.through_bytes - w.bytes < $6
+             where w.scope_id <= $4 and w.through_bytes - w.bytes < $6
              order by w.scope_id, w.type, w.id",
         )
         .bind(after.scope_id())
@@ -592,6 +694,39 @@ impl RowRepository for PgRows<'_> {
         found.decode(self.registry, &lines)
     }
 
+    // Through `rows_refs` alone: its entries name the scope and the type, so the read asks for nothing else.
+    async fn find_by_ref(
+        &mut self,
+        scope: &ScopeKey,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<FoundRows, StoreFault> {
+        let type_decl = self.registry.type_decl_by_id(field.owner());
+        let wanted: BTreeSet<&RecordId> = ids.iter().collect();
+        let entries: Vec<Canonical> = wanted
+            .into_iter()
+            .map(|named| RefColumns::entry(scope, type_decl, field, named))
+            .collect();
+        let entries: Vec<&[u8]> = entries.iter().map(|entry| entry.as_str().as_bytes()).collect();
+
+        let found = FoundColumns::new(BTreeSet::from([scope]));
+        let find = FoundColumns::select(
+            "select $2 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    r.hash, r.body_hash, r.rc, r.ru
+             from sync.rows r
+             where r.refs && $3::bytea[]",
+        );
+        let lines = found
+            .bind(sqlx::query(AssertSqlSafe(find)))
+            .bind(scope.as_str())
+            .bind(entries)
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        found.decode(self.registry, &lines)
+    }
+
     // Through `rows_alive`, which holds no dead or spent row.
     async fn find_alive(&mut self, scope: &ScopeKey) -> Result<FoundRows, StoreFault> {
         let found = FoundColumns::new(BTreeSet::from([scope]));
@@ -606,6 +741,138 @@ impl RowRepository for PgRows<'_> {
         let lines = found
             .bind(sqlx::query(AssertSqlSafe(find)))
             .bind(scope.as_str())
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        found.decode(self.registry, &lines)
+    }
+
+    // A range of the primary key.
+    async fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        let found = FoundColumns::new(BTreeSet::from([scope]));
+
+        let find = FoundColumns::select(
+            "select $2 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    r.hash, r.body_hash, r.rc, r.ru
+             from sync.rows r
+             where r.scope_id = (select s.id from sync.scopes s where s.key = $2)
+               and r.type = $3",
+        );
+        let lines = found
+            .bind(sqlx::query(AssertSqlSafe(find)))
+            .bind(scope.as_str())
+            .bind(self.registry.type_decl_by_id(type_id).name())
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        found.decode(self.registry, &lines)
+    }
+
+    // The owner's overlays are one range of `scopes_owned`, their keys `acct:<owner>/overlay/<tree>`, and each one's
+    // tree one probe of its key. Each overlay's rows of the type are then a range of the primary key, in a subquery of
+    // its own that `offset 0` keeps whole, so whatever the plan, the rows table is read overlay by overlay.
+    async fn find_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        let found = FoundColumns::new(BTreeSet::new());
+
+        let find = FoundColumns::select_beside(
+            "overlays",
+            "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    r.hash, r.body_hash, r.rc, r.ru
+             from overlays o
+             cross join lateral (
+               select * from sync.rows r where r.scope_id = o.id and r.type = $2 offset 0
+             ) as r",
+        );
+        let find = format!(
+            "with overlays as (
+               select o.* from sync.scopes o
+               where o.owner = $1
+                 and o.key >= 'acct:' || $1 || '/overlay/' and o.key < 'acct:' || $1 || '/overlay0'
+                 and o.kind = 'overlay' and o.state = 'alive'
+                 and (select t.owner from sync.scopes t where t.key = 'tree:' || o.tree) = $1
+             )
+             {find}"
+        );
+        let lines = sqlx::query(AssertSqlSafe(find))
+            .bind(owner.as_str())
+            .bind(self.registry.type_decl_by_id(type_id).name())
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        found.decode(self.registry, &lines)
+    }
+
+    // Each overlay and its tree a probe of a key, then `rows_refs` for its own entries; heads where rows stand.
+    async fn find_by_ref_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<FoundRows, StoreFault> {
+        let type_decl = self.registry.type_decl_by_id(field.owner());
+        let named_trees: BTreeSet<&TreeId> = trees.iter().collect();
+        let overlays: Vec<ScopeKey> = named_trees
+            .into_iter()
+            .map(|tree| {
+                let account = owner.clone();
+                let tree = tree.clone();
+                ScopeKey::named(&ScopePlace::Overlay { account, tree })
+            })
+            .collect();
+
+        let wanted: BTreeSet<&RecordId> = ids.iter().collect();
+        let mut entries: Vec<Canonical> = Vec::new();
+        for overlay in &overlays {
+            entries.extend(
+                wanted.iter().map(|named| RefColumns::entry(overlay, type_decl, field, named)),
+            );
+        }
+        let entries: Vec<&[u8]> = entries.iter().map(|entry| entry.as_str().as_bytes()).collect();
+        let keys: Vec<&str> = overlays.iter().map(ScopeKey::as_str).collect();
+        let Ok(each) = i32::try_from(wanted.len()) else {
+            unreachable!("a read names fewer ids than an array's subscripts reach");
+        };
+
+        let found = FoundColumns::new(BTreeSet::new());
+        let find = FoundColumns::select_beside(
+            "overlays o where o.key in (select f.scope from found f)",
+            "select * from found",
+        );
+        let find = format!(
+            "with overlays as (
+               select o.*, k.place from unnest($2::text[]) with ordinality as k(key, place)
+               cross join lateral (select * from sync.scopes s where s.key = k.key offset 0) as o
+               where o.state = 'alive'
+                 and (select t.owner from sync.scopes t where t.key = 'tree:' || o.tree) = $1
+             ),
+             found as (
+               select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                      r.hash, r.body_hash, r.rc, r.ru
+               from overlays o
+               cross join lateral (
+                 select * from sync.rows r
+                 where r.refs && ($3::bytea[])[(o.place - 1) * $4 + 1 : o.place * $4] offset 0
+               ) as r
+             )
+             {find}"
+        );
+        let lines = sqlx::query(AssertSqlSafe(find))
+            .bind(owner.as_str())
+            .bind(keys)
+            .bind(entries)
+            .bind(each)
             .fetch_all(&mut *self.connection)
             .await
             .map_err(store_fault)?;
@@ -627,14 +894,18 @@ impl<'r> FoundColumns<'r> {
 
     // Its first parameter is the scopes asked; `rows` selects the rows, with its own parameters from the second on.
     pub fn select(rows: &str) -> String {
+        Self::select_beside("sync.scopes where key = any($1::text[])", rows)
+    }
+
+    // The heads `heads` names, of `sync.scopes` or of a relation of its columns, beside the rows `rows` selects.
+    pub fn select_beside(heads: &str, rows: &str) -> String {
         format!(
             "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
                     state::text as state, counters::text as counters,
                     encode(digest, 'hex') as digest, open, clock_ms, dead_at, null as scope,
                     null as type, null as id, null as wire, null as body, null as hash,
                     null as body_hash, null as rc, null as ru
-             from sync.scopes
-             where key = any($1::text[])
+             from {heads}
              union all
              select null, null, null, null, null, found.seq, found.state, null, null, null, null, null,
                     found.scope, found.type, found.id, found.wire, found.body, found.hash,
@@ -707,6 +978,7 @@ pub struct SlicedRow<'r> {
     boot: bool,
     visible: bool,
     parent: Option<Vec<u8>>,
+    refs: Option<Vec<Vec<u8>>>,
 }
 
 impl<'r> SlicedRow<'r> {
@@ -726,6 +998,7 @@ impl<'r> SlicedRow<'r> {
             boot: columns.try_get("boot").map_err(store_fault)?,
             visible: columns.try_get("visible").map_err(store_fault)?,
             parent: columns.try_get("parent").map_err(store_fault)?,
+            refs: columns.try_get("refs").map_err(store_fault)?,
             columns,
         })
     }
@@ -761,7 +1034,14 @@ impl<'r> SlicedRow<'r> {
         }
 
         let parent = written.parent().map(|parent| parent.canonical().as_str().as_bytes());
-        (self.parent.as_deref() != parent).then_some("parent")
+        if self.parent.as_deref() != parent {
+            return Some("parent");
+        }
+
+        let refs = RefColumns::entries(self.registry, written);
+        let refs = refs.iter().map(|entry| entry.as_str().as_bytes());
+        let stored = self.refs.iter().flatten().map(Vec::as_slice);
+        (!stored.eq(refs)).then_some("refs")
     }
 }
 
@@ -985,6 +1265,110 @@ impl<'r> RowColumns<'r> {
     }
 }
 
+// Row writes' refs as one array of the entries `rows_refs` finds alive rows by, and each row's first and last place in
+// it: none for a row that names none, whose `refs` stays null and out of the index.
+pub struct RefColumns<'r> {
+    registry: &'r Registry,
+    entries: Vec<Vec<u8>>,
+    firsts: Vec<Option<i32>>,
+    lasts: Vec<Option<i32>>,
+}
+
+impl<'r> RefColumns<'r> {
+    pub fn new(registry: &'r Registry) -> Self {
+        Self {
+            registry,
+            entries: Vec::new(),
+            firsts: Vec::new(),
+            lasts: Vec::new(),
+        }
+    }
+
+    // What a scope's row of the type is found by where the field names the id: the JCS of `[scope, type, field, id]`.
+    pub fn entry(
+        scope: &ScopeKey,
+        type_decl: &TypeDecl,
+        field: &FieldDecl,
+        named: &RecordId,
+    ) -> Canonical {
+        let entry = [
+            Json::String(scope.as_str().into()),
+            Json::String(type_decl.name().into()),
+            Json::String(field.name().into()),
+            named.to_json(),
+        ];
+        Canonical::new(&Json::Array(Box::new(entry)))
+    }
+
+    // A row found in any overlay of the owner's where the field names the id: `[owner, "overlays", type, field, id]`.
+    pub fn owned_entry(
+        owner: &AccountId,
+        type_decl: &TypeDecl,
+        field: &FieldDecl,
+        named: &RecordId,
+    ) -> Canonical {
+        let entry = [
+            Json::String(owner.as_str().into()),
+            Json::String("overlays".into()),
+            Json::String(type_decl.name().into()),
+            Json::String(field.name().into()),
+            named.to_json(),
+        ];
+        Canonical::new(&Json::Array(Box::new(entry)))
+    }
+
+    // A row write's entries, in the order of its fields: each by its scope, and by its owner's where read owner-wide.
+    pub fn entries(registry: &Registry, write: &RowWrite) -> Vec<Canonical> {
+        let row = write.stored_row();
+        let type_decl = row.type_decl();
+        let scope = row.address().scope();
+
+        let mut entries = Vec::new();
+        for (field, named) in write.refs() {
+            let Some(field) = type_decl.field_by_id(*field) else {
+                unreachable!("a row's refs are fields of its type");
+            };
+            entries.push(Self::entry(scope, type_decl, field, named));
+
+            let owner_wide = OwnerWideRef::new(registry, field).is_ok();
+            match scope.place() {
+                ScopePlace::Overlay { account, .. } if owner_wide => {
+                    entries.push(Self::owned_entry(&account, type_decl, field, named));
+                }
+                ScopePlace::Overlay { .. } | ScopePlace::Product { .. } | ScopePlace::Tree(_) => {}
+            }
+        }
+        entries
+    }
+
+    pub fn push(&mut self, write: &RowWrite) {
+        let entries = Self::entries(self.registry, write);
+        if entries.is_empty() {
+            self.firsts.push(None);
+            self.lasts.push(None);
+            return;
+        }
+
+        let Ok(first) = i32::try_from(self.entries.len() + 1) else {
+            unreachable!("a batch's rows name fewer refs than an array's subscripts reach");
+        };
+        self.entries.extend(entries.into_iter().map(|entry| entry.into_string().into_bytes()));
+        let Ok(last) = i32::try_from(self.entries.len()) else {
+            unreachable!("a batch's rows name fewer refs than an array's subscripts reach");
+        };
+        self.firsts.push(Some(first));
+        self.lasts.push(Some(last));
+    }
+
+    // The entries, then each row's first and last place, after the serials' six arrays.
+    pub fn bind<'q>(
+        self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        query.bind(self.entries).bind(self.firsts).bind(self.lasts)
+    }
+}
+
 // Row writes' peer serials as `sync.row_serials`' columns, each with its group's next to digest.
 #[derive(Default)]
 pub struct SerialColumns<'r> {
@@ -1030,5 +1414,90 @@ impl<'r> SerialColumns<'r> {
             .bind(self.fields)
             .bind(self.nexts)
             .bind(self.serials)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::Executor;
+    use sync_server::ports::store::Store;
+
+    use super::*;
+    use crate::measured::IndexReads;
+    use crate::scopes::PgScopes;
+    use crate::test_database::with_store;
+
+    // A slice of the tools' walks among 6,000 scopes and 60,000 rows, its rows without statistics too, as an
+    // import leaves a store: the planner reads an entry or two more, at the ends of the index, and the last
+    // scope's rows end at the fourth of 1 MiB. A slice bounded to one scope answers that scope's rows alone, and
+    // reads a limit's worth after the mark for them: the bound applies after the limit.
+    #[tokio::test(flavor = "current_thread")]
+    #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+    async fn a_slice_reads_no_more_than_its_bounds_whatever_the_store_holds() {
+        with_store("tool_reads", async |store, pool| {
+            let fill = "
+                insert into sync.scopes (key, kind, owner, state, seq, counters, digest, open, clock_ms)
+                select 'acct:Account ' || i || '/probe', 'product', 'Account ' || i, 'alive', 1, '{}', sha256(''), false, 0
+                from generate_series(1, 6000) i;
+                insert into sync.rows (scope_id, type, id, seq, state, wire, hash, rc, ru, boot, visible)
+                select s.id, 'lap', convert_to(to_json('lap' || n)::text, 'UTF8'), n, 'present',
+                       case when s.id = 6000 and n <= 6 then convert_to(repeat('a', 1048576), 'UTF8') else '{}' end,
+                       sha256('{}'), 1, 1, true, true
+                from sync.scopes s, generate_series(1, 10) n";
+            pool.execute(fill).await.unwrap();
+
+            let mut reads = Vec::new();
+            for statistics in ["", "analyze"] {
+                pool.execute(statistics).await.unwrap();
+                let mut session = pool.begin().await.unwrap();
+
+                let slices = [
+                    (RowMark::new(0, "", &[]), i64::MAX),
+                    (RowMark::new(3000, "lap", b"\"lap5\""), i64::MAX),
+                    (RowMark::new(5999, "lap", b"\"lap9\""), i64::MAX),
+                    (RowMark::new(2999, "lap", b"\"lap9\""), 3000),
+                ];
+                for (after, through_scope) in slices {
+                    let before = IndexReads::new(&mut session, "sync", &["rows"]).await;
+                    let mut rows = PgRows::new(&mut session, store.registry());
+                    let slice = rows.read_slice(&after, through_scope).await.unwrap().len();
+                    let read = IndexReads::new(&mut session, "sync", &["rows"]).await;
+                    reads.push(format!("{slice} rows of {}", read.since(&before)));
+                }
+
+                let before = IndexReads::new(&mut session, "sync", &["rows"]).await;
+                let mut rows = PgRows::new(&mut session, store.registry());
+                let held = rows.find_held_types(&["card", "day", "lap"]).await.unwrap();
+                let read = IndexReads::new(&mut session, "sync", &["rows"]).await;
+                reads.push(format!("{held:?} of {}", read.since(&before)));
+
+                session.rollback().await.unwrap();
+            }
+
+            let mut session = pool.begin().await.unwrap();
+            let before = IndexReads::new(&mut session, "sync", &["scopes"]).await;
+            let mut scopes = PgScopes::new(&mut session, store.registry());
+            let heads = scopes.read_slice(0).await.unwrap();
+            let read = IndexReads::new(&mut session, "sync", &["scopes"]).await;
+            reads.push(format!("{} heads of {}", heads.len(), read.since(&before)));
+
+            assert_eq!(
+                reads,
+                [
+                    "1000 rows of rows 1000",
+                    "1000 rows of rows 1000",
+                    "5 rows of rows 10",
+                    "10 rows of rows 1000",
+                    r#"{"lap"} of rows 1"#,
+                    "1000 rows of rows 1001",
+                    "1000 rows of rows 1000",
+                    "5 rows of rows 11",
+                    "10 rows of rows 1000",
+                    r#"{"lap"} of rows 1"#,
+                    "500 heads of scopes 501",
+                ]
+            );
+        })
+        .await;
     }
 }

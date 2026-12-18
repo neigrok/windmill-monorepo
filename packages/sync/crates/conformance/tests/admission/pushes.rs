@@ -10,7 +10,7 @@ use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
 use sync_memory::session_replicas::MemorySessionReplicas;
 use sync_server::actions::push::{Push, PushLimits};
-use sync_server::envelope::Received;
+use sync_server::envelope::{Answer, Received};
 use sync_server::ports::inverse::Inverses;
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::{Commands, Elsewhere, Projection, Rules};
@@ -18,7 +18,7 @@ use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
 
 use crate::ProbeEngine;
-use crate::watched::WatchedWrite;
+use crate::watched::WatchedProductStorage;
 
 // A push of John Doe's phone as one of its replicas: an intent for each of its numbers, all writing the
 // same kind of row.
@@ -84,18 +84,52 @@ pub(crate) fn scored_day(replica: u64, n: u64) -> String {
     )
 }
 
-// What a push was answered, as `<status> lastN <n>: <n> <result>, …; retry <n> in <ms>` or its error.
+// What a push John Doe's phone sends was answered, told whole.
 pub(crate) async fn push<S, R, C, I, E, P, Rt>(
     engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
     body: &str,
 ) -> String
 where
     S: Store,
-    R: Rules<WatchedWrite<S::Write>>,
-    C: Commands<WatchedWrite<S::Write>>,
-    I: Inverses<WatchedWrite<S::Write>>,
-    E: Elsewhere<WatchedWrite<S::Write>>,
-    P: Projection<WatchedWrite<S::Write>>,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
+    Rt: Runtime,
+{
+    let answer = answered(engine, body).await;
+    told_answer(&answer)
+}
+
+// A push's whole answer, as `<status> lastN <n>: <n> <result>, …; retry <n> in <ms>` or `<status> <error>`.
+pub(crate) fn told_answer(answer: &Answer) -> String {
+    let status = answer.status().get();
+    let body = Json::parse(answer.body().as_str().as_bytes()).unwrap();
+    let Some(results) = body.get("results") else {
+        return format!("{status} {}", body.get("error").unwrap().as_str().unwrap());
+    };
+    let last_n = Canonical::new(body.get("lastN").unwrap());
+    let mut told = format!("{status} lastN {}: {}", last_n.as_str(), told(results));
+    if let Some(retry) = body.get("retry") {
+        let [n, after] = ["n", "retryAfterMs"].map(|name| Canonical::new(retry.get(name).unwrap()));
+        write!(told, "; retry {} in {}", n.as_str(), after.as_str()).unwrap();
+    }
+    told
+}
+
+// The whole answer to a push John Doe's phone sends, under a session that outlives it.
+pub(crate) async fn answered<S, R, C, I, E, P, Rt>(
+    engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
+    body: &str,
+) -> Answer
+where
+    S: Store,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
     Rt: Runtime,
 {
     let engine = engine.engine();
@@ -111,20 +145,7 @@ where
     let version = engine.binding().registry().version().to_string();
     let received = Received::new(Some(&version), &headers, body.as_bytes());
     let push = Push::new(engine, &credentials, &session_replicas, PushLimits::new());
-    let answer = push.run(&received, server_now).await.unwrap();
-
-    let status = answer.status().get();
-    let body = Json::parse(answer.body().as_str().as_bytes()).unwrap();
-    let Some(results) = body.get("results") else {
-        return format!("{status} {}", body.get("error").unwrap().as_str().unwrap());
-    };
-    let last_n = Canonical::new(body.get("lastN").unwrap());
-    let mut told = format!("{status} lastN {}: {}", last_n.as_str(), told(results));
-    if let Some(retry) = body.get("retry") {
-        let [n, after] = ["n", "retryAfterMs"].map(|name| Canonical::new(retry.get(name).unwrap()));
-        write!(told, "; retry {} in {}", n.as_str(), after.as_str()).unwrap();
-    }
-    told
+    push.run(&received, server_now).await.unwrap()
 }
 
 // Results as `<n> ok <seq>`, `<n> <code>` or, for an intent only its faults are counted of, `<n> faults`.

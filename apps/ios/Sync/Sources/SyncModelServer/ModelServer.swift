@@ -81,7 +81,8 @@ public struct ModelServer: Sendable {
     }
     let bound = state.replicas[request.replica] == nil
     if bound { state.replicas[request.replica] = ReplicaBinding(account: request.account, lastN: 0) }
-    var answer = PushAnswer()
+    let copies = Dictionary(request.intents.map { ($0.n, 1) }, uniquingKeysWith: +)
+    var answer = PushAnswer(epoch: state.epoch, account: account, bound: limits.pushResponseMaxBytes, copies: copies)
     for (n, intent) in request.intents {
       if n > state.replicas[request.replica]!.lastN + 1 { _ = answer.stop(conflict: "gap"); break }
       if let alone = answer.scoped {
@@ -131,8 +132,7 @@ public struct ModelServer: Sendable {
       guard let stored = state.results[replica]?[n], stored.digest == digest, let result = stored.result else {
         return answer.stop(conflict: "replica-forked")
       }
-      answer.append(result, n: n)
-      return true
+      return answer.carry(result, n: n)
     }
     guard n == lastN + 1 else { return answer.stop(conflict: "gap") }
     if let budget = faults.budget, answer.admissions >= budget { return answer.stop(retryAt: n, after: 0) }
@@ -143,12 +143,10 @@ public struct ModelServer: Sendable {
       let admitted = try admitNumbered(intent, n: n, digest: digest, replica: replica, account: account, at: serverNow)
       publish(admitted.events)
       answer.events += admitted.events
-      answer.append(admitted.result.json, n: n)
-      return true
+      return answer.carry(admitted.result.json, n: n)
     } catch {
       guard countFault(n: n, digest: digest, replica: replica) else { return answer.stop(retryAt: n, after: 0) }
-      answer.append(state.results[replica]![n]!.result!, n: n)
-      return true
+      return answer.carry(state.results[replica]![n]!.result!, n: n)
     }
   }
 
@@ -508,8 +506,13 @@ struct PullBody {
   }
 }
 
-// What one push answers so far: the results in order, the live events of its admissions, and how it stopped.
+// What one push answers so far: the results in order, the live events of its admissions, and how it stopped. Its results
+// stay within `bound` measured as §9.3 does, as `account` in `epoch`; `copies` counts the request's intents under each n.
 struct PushAnswer {
+  let epoch: String
+  let account: String
+  let bound: Int
+  let copies: [Int64: Int]
   var results: [JSON] = []
   // The n of the opted result this answer holds alone.
   var scoped: Int64?
@@ -518,10 +521,19 @@ struct PushAnswer {
   var retry: JSON?
   var conflict: String?
 
-  mutating func append(_ result: JSON, n: Int64) {
+  // §6.2 step 5: a result goes in under its n, the first of a batch whatever its size, a copy behind its first, and any
+  // other only while it and every copy of its n keep the answer within the bound. A stored result that does not fit stops
+  // the push before n (false), which the next push answers first.
+  mutating func carry(_ result: JSON, n: Int64) -> Bool {
     var numbered = (try? result.asObject()) ?? JSON.Object()
     numbered["n"] = JSON(n)
+    let follows = results.isEmpty || results.last?["n"] == JSON(n)
+    let carried = results + Array(repeating: JSON.object(numbered), count: copies[n] ?? 1)
+    guard follows || PushResponse.widestBytes(of: carried, epoch: epoch, account: account) <= bound else {
+      return stop(retryAt: n, after: 0)
+    }
     results.append(.object(numbered))
+    return true
   }
 
   mutating func stop(retryAt n: Int64, after retryAfterMs: Int64) -> Bool {

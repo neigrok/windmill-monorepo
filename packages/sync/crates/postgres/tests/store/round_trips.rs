@@ -12,11 +12,10 @@ use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_postgres::store::PgStore;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, FeedMark, LockMode, MetaRepository, ReadTransaction,
-    Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
-    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
-    RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredResult, TextField,
-    WriteTransaction,
+    Account, Batch, BootPosition, Epoch, FeedMark, LockMode, ReadTransaction, Replica,
+    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
+    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite, ScopeHead,
+    ScopeLocks, ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, row_write, with_store, writable};
@@ -28,6 +27,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let registry = probe_registry();
         let card = registry.type_decl("card").unwrap();
         let board = registry.type_id("board").unwrap();
+        let mark = registry.type_id("mark").unwrap();
 
         let john = AccountId::new("John Doe").unwrap();
         let jane = AccountId::new("Jane Doe").unwrap();
@@ -43,7 +43,12 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let tree = ScopeHead::tree(tree_id.clone(), john.clone(), scope.clone(), board).unwrap();
         let tree_key = tree.key().clone();
         let johns_tree = writable(&tree);
-        let overlay = ScopeHead::overlay(jane, tree_id);
+        let overlay = ScopeHead::overlay(jane.clone(), tree_id.clone());
+        let overlay_key = overlay.key().clone();
+        let opens = registry.type_decl("mark").unwrap().field("opens").unwrap();
+        let opened = RecordId::new(&Json::String("b_00000001".into())).unwrap();
+        let oak = r#"{"t": "mark", "id": "oak", "f": {"opens": ["b_00000001", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1,
+            "rc": 1000, "ru": 1000}"#;
 
         let big_task = r#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
             "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
@@ -76,6 +81,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let run_id = RecordId::new(&Json::String("run00001".into())).unwrap();
         let first_run = RecordKey::new(registry.type_id("run").unwrap(), run_id);
         let first_run = RowAddress::new(scope.clone(), first_run);
+        let oak_tag = RecordKey::new(registry.type_id("tag").unwrap(), RecordId::named("oak"));
+        let card_and_tag = [address.clone(), RowAddress::new(tree_key.clone(), oak_tag)];
 
         let result_key = ResultKey::new(replica, IntentNumber::new(1).unwrap());
         let request_key = RequestKey::new(john.clone(), RequestId::new("Big request").unwrap());
@@ -88,6 +95,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         batch.put_row(row_write(&registry, &scope, big_task));
         batch.put_row(RowWrite::new(scope.clone(), &first_lap));
         batch.put_row(RowWrite::new(scope.clone(), &second_lap));
+        batch.put_row(row_write(&registry, &overlay_key, oak));
         batch.keep_revision(Revision::new(first_title.clone(), "Big task", Object::default()));
         batch.keep_revision(Revision::new(first_body.clone(), "Big body", Object::default()));
         batch.put_replica(Replica::new(replica, john.clone(), started_at));
@@ -95,7 +103,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         batch.put_request(Request::new(request_key.clone(), digest, started_at));
 
         let mut seeding = store.maintain().await.unwrap();
-        seeding.meta().insert(&Epoch::new("ep-1")).await.unwrap();
+        seeding.meta().insert(&Epoch::new("ep-1").unwrap()).await.unwrap();
         seeding.accounts().put(&[Account::new(john.clone(), AccountName::new("John Doe").unwrap())]).await.unwrap();
         seeding.commit(batch).await.unwrap();
 
@@ -143,11 +151,27 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             write.rows().lock(slice::from_ref(&address)).await.unwrap();
             counted.push(format!("lock rows: {}", relay.take().trips()));
 
+            write.rows().find(&card_and_tag).await.unwrap();
+            counted.push(format!("find rows of two scopes by id: {}", relay.take().trips()));
+
             write.rows().find_children(slice::from_ref(&first_run), lap_type).await.unwrap();
             counted.push(format!("find a run's laps: {}", relay.take().trips()));
 
             write.rows().find_alive(&scope).await.unwrap();
             counted.push(format!("find a scope's alive rows: {}", relay.take().trips()));
+
+            write.rows().find_by_ref(&overlay_key, opens, slice::from_ref(&opened)).await.unwrap();
+            counted.push(format!("find the marks that open a board: {}", relay.take().trips()));
+
+            write.rows().find_by_type(&scope, lap_type).await.unwrap();
+            counted.push(format!("find a scope's rows of a type: {}", relay.take().trips()));
+
+            write.rows().find_in_overlays(&john, mark).await.unwrap();
+            counted.push(format!("find a type's rows in an owner's overlays: {}", relay.take().trips()));
+
+            let trees = slice::from_ref(&tree_id);
+            write.rows().find_by_ref_in_overlays(&jane, trees, opens, slice::from_ref(&opened)).await.unwrap();
+            counted.push(format!("find the marks in an owner's overlays that open a board: {}", relay.take().trips()));
 
             write.revisions().find(&[first_title.clone(), first_body.clone()]).await.unwrap();
             counted.push(format!("find two fields' revisions: {}", relay.take().trips()));
@@ -164,15 +188,13 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             write.requests().lock(&request_key).await.unwrap();
             counted.push(format!("lock a request: {}", relay.take().trips()));
 
-            write.meta().find_epoch().await.unwrap();
-            counted.push(format!("find the epoch: {}", relay.take().trips()));
-
             let done = Request::new(request_key.clone(), digest, started_at).done(Json::Null);
             let mut batch = Batch::new();
             batch.put_scope(product.clone().with_seq(Seq::new(2).unwrap()));
             batch.put_row(row_write(&registry, &scope, big_task));
             batch.put_row(RowWrite::new(scope.clone(), &first_lap));
             batch.put_row(RowWrite::new(scope.clone(), &second_lap));
+            batch.put_row(row_write(&registry, &overlay_key, oak));
             batch.drop_revision(first_title.clone());
             batch.prune_revisions(title.clone(), 1);
             batch.prune_revisions(body.clone(), 1);
@@ -255,6 +277,13 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             read.find_rows_by_ids(&scope, card.id(), slice::from_ref(&card_id)).await.unwrap();
             counted.push(format!("read rows by id: {}", relay.take().trips()));
 
+            read.find_owned_by_ref(&jane, opens, slice::from_ref(&opened)).await.unwrap();
+            counted.push(format!("read the marks in an owner's overlays that open a board: {}", relay.take().trips()));
+
+            let both_scopes = [scope.clone(), overlay_key.clone()];
+            read.find_rows_in_scopes(&both_scopes, &[card.id(), mark]).await.unwrap();
+            counted.push(format!("read two types' rows in two scopes: {}", relay.take().trips()));
+
             drop(read);
             let released = relay.take_once_idle(&counted_pool).await.unwrap().trips();
             counted.push(format!("end the read and return the connection: {released}"));
@@ -275,14 +304,18 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find three ids' holders: 2",
                     "find two groups' greatest serials: 2",
                     "lock rows: 2",
+                    "find rows of two scopes by id: 2",
                     "find a run's laps: 2",
                     "find a scope's alive rows: 2",
+                    "find the marks that open a board: 2",
+                    "find a scope's rows of a type: 2",
+                    "find a type's rows in an owner's overlays: 2",
+                    "find the marks in an owner's overlays that open a board: 2",
                     "find two fields' revisions: 2",
                     "bind a replica: 2",
                     "lock a replica: 2",
                     "find results: 2",
                     "lock a request: 2",
-                    "find the epoch: 2",
                     "commit six tables with serials and prunes: 13",
                     "return the connection: 1",
                     "begin and commit nothing: 2",
@@ -296,7 +329,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "lock requests: 2",
                     "find a dead scope: 2",
                     "begin a read: 1",
-                    "read the epoch: 1",
+                    "read the epoch: 2",
                     "read accounts: 2",
                     "read scopes: 1",
                     "read the clock floor: 2",
@@ -307,6 +340,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "read a live page: 1",
                     "read a type's rows: 2",
                     "read rows by id: 1",
+                    "read the marks in an owner's overlays that open a board: 2",
+                    "read two types' rows in two scopes: 4",
                     "end the read and return the connection: 2",
                 ],
                 [
@@ -318,14 +353,18 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find three ids' holders: 1",
                     "find two groups' greatest serials: 1",
                     "lock rows: 1",
+                    "find rows of two scopes by id: 1",
                     "find a run's laps: 1",
                     "find a scope's alive rows: 1",
+                    "find the marks that open a board: 1",
+                    "find a scope's rows of a type: 1",
+                    "find a type's rows in an owner's overlays: 1",
+                    "find the marks in an owner's overlays that open a board: 1",
                     "find two fields' revisions: 1",
                     "bind a replica: 1",
                     "lock a replica: 1",
                     "find results: 1",
                     "lock a request: 1",
-                    "find the epoch: 1",
                     "commit six tables with serials and prunes: 7",
                     "return the connection: 1",
                     "begin and commit nothing: 2",
@@ -350,6 +389,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "read a live page: 1",
                     "read a type's rows: 1",
                     "read rows by id: 1",
+                    "read the marks in an owner's overlays that open a board: 1",
+                    "read two types' rows in two scopes: 2",
                     "end the read and return the connection: 2",
                 ],
             ]

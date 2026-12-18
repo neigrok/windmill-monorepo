@@ -5,6 +5,7 @@ use std::vec;
 
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
+use sync_core::number::Number;
 
 use crate::differential::generator::Generator;
 use crate::differential::server::DifferentialServer;
@@ -416,8 +417,7 @@ impl fmt::Display for Disagreement {
 }
 
 impl Ran {
-    // A step's outcomes: its status or its result, each result of a push, each page of a pull, each live event,
-    // and each text a change frame carries merged.
+    // A step's outcomes: status, results and retries, pages, live events, merged texts, runs ended with no start.
     pub fn count(&mut self, step: &Step, answer: &Json) {
         let response = answer.get("response");
         let body = response.and_then(|response| response.get("body"));
@@ -425,6 +425,15 @@ impl Ran {
         let results = body.and_then(|body| body.get("results")).and_then(Json::as_array);
         let pages = body.and_then(|body| body.get("pages")).and_then(Json::as_array);
         let error = body.and_then(|body| body.get("error")).and_then(Json::as_str);
+        let retry = body.and_then(|body| body.get("retry"));
+        let retry_n = retry
+            .and_then(|retry| retry.get("n"))
+            .and_then(Json::as_number)
+            .and_then(Number::safe_count);
+        let last_n = body
+            .and_then(|body| body.get("lastN"))
+            .and_then(Json::as_number)
+            .and_then(Number::safe_count);
         let live = answer.get("live").and_then(Json::as_array).unwrap_or_default();
 
         let mut outcomes = Vec::new();
@@ -433,6 +442,12 @@ impl Ran {
         }
         if let Some(error) = error {
             outcomes.push(format!("{} {error}", step.op()));
+        }
+        if retry.is_some() {
+            outcomes.push(format!("{} retry", step.op()));
+        }
+        if retry_n.zip(last_n).is_some_and(|(retry_n, last_n)| retry_n <= last_n) {
+            outcomes.push(format!("{} retry of a stored n", step.op()));
         }
         let result = answer.get("result").into_iter();
         for result in results.unwrap_or_default().iter().chain(result) {
@@ -462,6 +477,14 @@ impl Ran {
             for (_, text) in texts.flat_map(Object::members) {
                 if text.get("merged").and_then(Json::as_bool) == Some(true) {
                     outcomes.push("text merged".to_string());
+                }
+            }
+
+            // Only a run a restore created, or a push wrote, without `startedAt` ends with no start.
+            let runs = rows.iter().filter(|row| row.get("t").and_then(Json::as_str) == Some("run"));
+            for fields in runs.filter_map(|run| run.get("f")) {
+                if fields.get("endedAt").is_some() && fields.get("startedAt").is_none() {
+                    outcomes.push("live run ended with no start".to_string());
                 }
             }
         }

@@ -18,7 +18,7 @@ impl<'w> Proof<'w> {
 
     // The first condition the evidence breaks, its epoch first, then its fields, records and scopes.
     pub fn broken_condition(&self, evidence: &Evidence) -> Option<SkipCode> {
-        if evidence.expected_epoch() != self.epoch {
+        if !evidence.expected_epoch().names(self.epoch) {
             return Some(SkipCode::EpochChanged);
         }
 
@@ -137,7 +137,7 @@ mod tests {
             )
             .with_rows(vec![card])
             .unwrap();
-        let epoch = Epoch::new("ep-1");
+        let epoch = Epoch::new("ep-1").unwrap();
         let proof = Proof::new(&working, &epoch);
 
         let broken = |epoch: &str, title: &str, life: &str, scope: &str, seq: u64| {
@@ -156,15 +156,19 @@ mod tests {
             let evidence = Evidence::parse(&registry, &john, &evidence).unwrap();
             proof.broken_condition(&evidence).map(SkipCode::name)
         };
+
+        let past_d18 = "Epoch one, written sixty-five bytes long: one past what D-18 lets";
         assert_eq!(
             [
                 broken("ep-2", "900:0:srv", "900:0:srv", "tree/b_00000001", 2),
+                broken(past_d18, "2000:0:srv", "1000:0:srv", "tree/b_00000001", 3),
                 broken("ep-1", "900:0:srv", "900:0:srv", "tree/b_00000001", 2),
                 broken("ep-1", "2000:0:srv", "900:0:srv", "tree/b_00000001", 2),
                 broken("ep-1", "2000:0:srv", "1000:0:srv", "tree/b_00000001", 2),
                 broken("ep-1", "2000:0:srv", "1000:0:srv", "tree/b_00000001", 3),
             ],
             [
+                Some("epoch-changed"),
                 Some("epoch-changed"),
                 Some("version-changed"),
                 Some("record-changed"),

@@ -1,0 +1,406 @@
+use std::net::SocketAddr;
+use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
+use std::time::Duration;
+
+use actions::describe_fork::DescribeFork;
+use actions::fork_tree::ForkTree;
+use actions::reads::StoreReads;
+use axum::Router;
+use axum::http::HeaderName;
+use binding::binding::{RoadmapBinding, RoadmapProjection};
+use futures_util::FutureExt;
+use mcp::protocol::Endpoint;
+use mcp::shapes::AppOrigin;
+use storage::activity::PgActivity;
+use storage::batch::PgBatchWriter;
+use storage::forks::PgForks;
+use storage::schema::MIGRATOR;
+use sync_core::limits::ByteCount;
+use sync_http::actions::EngineActions;
+use sync_http::connections::Connections;
+use sync_http::doors::Doors;
+use sync_http::head::AddressSource;
+use sync_http::live::handshake::Origins;
+use sync_http::routes::router;
+use sync_postgres::claims::ServiceClaim;
+use sync_postgres::migrate::migrate;
+use sync_postgres::store::PgStore;
+use sync_server::admission::gates::{Gates, RandomKeyHash};
+use sync_server::engine::{Engine, EngineClock, ServedStore};
+use sync_server::live::hub::LiveHub;
+use sync_server::ports::store::{ReadTransaction, Store};
+use sync_server::runtimes::TokioRuntime;
+use sync_server::threads::EngineThreads;
+use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::task::JoinSet;
+use tokio::time::MissedTickBehavior;
+use tokio_util::sync::CancellationToken;
+
+use crate::clock::{OsEntropy, WallClock};
+use crate::config::Config;
+use crate::credentials::admission::McpAdmission;
+use crate::credentials::cache::CredentialCache;
+use crate::credentials::platform::PlatformCredentials;
+use crate::credentials::revocation::Revocation;
+use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
+use crate::engine_calls::EngineCalls;
+use crate::errors::{RunError, ServiceError, StartError};
+use crate::internal;
+use crate::internal::accounts::EngineAccounts;
+use crate::internal::routes::InternalDoors;
+use crate::internal::signup_forks::ActionForks;
+use crate::listing_worker::{ListingWorker, PgListingPass};
+use crate::public::cors::Cors;
+use crate::public::layer::PublicLayer;
+use crate::public::rate_limit::RateLimit;
+use crate::public::routes;
+use crate::public::routes::mcp::McpRoute;
+use crate::public::routes::protected_resource::ProtectedResource;
+
+// One of the service's two listeners.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listener {
+    Public,
+    Internal,
+}
+
+impl Listener {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Internal => "internal",
+        }
+    }
+
+    // Serves until `serving` ends, then answers why, named: it stopped by itself, or it panicked.
+    pub async fn serve(self, serving: impl Future<Output = ()>) -> RunError {
+        let served = AssertUnwindSafe(serving).catch_unwind().await;
+
+        match served {
+            Ok(()) => RunError::ListenerEnded(self),
+            Err(_) => RunError::ListenerPanicked(self),
+        }
+    }
+}
+
+// The composition root: what the service holds from its start until it stops.
+pub struct Service {
+    engine: Arc<EngineThreads>,
+    door_store: PgStore,
+    internal_routes: Router,
+    claim: ServiceClaim,
+    listings: ListingWorker<PgListingPass>,
+    sync: Router,
+    public: TcpListener,
+    internal: TcpListener,
+    layer: PublicLayer,
+}
+
+impl Service {
+    // Where the sync doors are mounted: `/roadmap/v1/sync/hello`, `push`, `pull` and `live` (roadmap-service.md §8.1).
+    pub const SYNC_BASE: &str = "/roadmap";
+
+    // What the doors' exchanges may hold in memory at once, their bodies and answers not yet sent.
+    pub const DOORS_HELD: ByteCount = ByteCount::new(268_435_456);
+
+    // Where the edge writes the client's address over whatever the client sent (roadmap-service.md §8.1).
+    pub const CLIENT_ADDRESS: &str = "cf-connecting-ip";
+
+    // How often the store's claim is asked whether it stands (sync-server.md §9.2): a service that lost it stops.
+    pub const CLAIM_CONFIRM: Duration = Duration::from_secs(5);
+
+    // How long the listing worker rests while no listing is stale, and after a pass that failed or panicked.
+    pub const LISTING_REST: Duration = Duration::from_secs(2);
+
+    // Starts and serves until SIGTERM, SIGINT or `stop`, which stop the start too; logs once the failure it ends by.
+    pub async fn run(config: &Config, stop: CancellationToken) -> Result<(), ServiceError> {
+        let mut terminate = signal(SignalKind::terminate()).map_err(ServiceError::Signals)?;
+        let mut interrupt = signal(SignalKind::interrupt()).map_err(ServiceError::Signals)?;
+        let signalled = stop.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = interrupt.recv() => {}
+                () = signalled.cancelled() => return,
+            }
+            tracing::info!("the service is asked to stop");
+            signalled.cancel();
+        });
+
+        let started = tokio::select! {
+            started = Self::start(config) => started,
+            () = stop.cancelled() => {
+                tracing::info!("the service stops before it serves");
+                return Ok(());
+            }
+        };
+        let service = match started {
+            Ok(service) => service,
+            Err(error) => {
+                tracing::error!(%error, "the service did not start");
+                return Err(ServiceError::Start(error));
+            }
+        };
+
+        service.serve(stop).await?;
+        Ok(())
+    }
+
+    pub async fn start(config: &Config) -> Result<Self, StartError> {
+        let database = config.database();
+        let binding = RoadmapBinding::new().map_err(StartError::Binding)?;
+        let codec = Arc::clone(binding.codec());
+        let projection = RoadmapProjection::new(
+            Arc::clone(&codec),
+            PgActivity::new(),
+            PgForks::new(),
+            PgBatchWriter::tables(),
+        );
+        let binding = binding.into_binding(projection);
+        let registry = Arc::clone(binding.registry());
+
+        let platform = PlatformCredentials::new(config.platform()).map_err(StartError::Platform)?;
+        let credentials = Arc::new(CredentialCache::new(platform, Arc::new(WallClock)));
+        let platform_replicas = PlatformSessionReplicas::new(config.platform())?;
+
+        let workers = database.engine_connections().workers();
+        let engine = Arc::new(EngineThreads::new(workers).map_err(StartError::EngineThreads)?);
+
+        let door_store = PgStore::new(
+            database.connect().clone(),
+            database.door_pool(),
+            Arc::clone(&registry),
+        );
+
+        migrate(door_store.pool()).await?;
+        MIGRATOR.run(door_store.pool()).await.map_err(StartError::MigrateRoadmap)?;
+
+        let created = door_store.create().await.map_err(StartError::Create)?;
+        if created {
+            tracing::info!("the store is created under a fresh epoch");
+        }
+
+        let claim = ServiceClaim::new(&door_store).await?;
+        let pass = PgListingPass::new(
+            door_store.with_registry(Arc::clone(door_store.registry())),
+            Arc::clone(&codec),
+            Arc::new(WallClock),
+        );
+        let listings = ListingWorker::new(pass, Self::LISTING_REST);
+
+        let mut read = door_store.read().await.map_err(StartError::ReadOpen)?;
+        let epoch = read.find_epoch().await.map_err(StartError::ReadEpoch)?;
+        let floor = read.find_clock_floor().await.map_err(StartError::ReadClockFloor)?;
+        drop(read);
+        let clock = floor.clock().map_err(StartError::ClockFloor)?;
+
+        let hub = Arc::new(LiveHub::new(Arc::new(WallClock)));
+        let engine_connect = database.connect().clone();
+        let engine_pool = database.engine_pool();
+        let engine_hub = Arc::clone(&hub);
+        let engine_epoch = epoch.clone();
+        let composed = engine
+            .run(async move {
+                let store = PgStore::new(engine_connect, engine_pool, registry);
+                Engine::new(
+                    ServedStore::new(store, engine_epoch),
+                    binding,
+                    EngineClock::new(clock, Arc::new(WallClock)),
+                    Gates::new(Arc::new(RandomKeyHash::new())),
+                    Arc::new(OsEntropy),
+                    engine_hub,
+                    TokioRuntime::new(),
+                )
+            })
+            .await
+            .map_err(StartError::EngineRefused)?;
+        let composed = Arc::new(composed.map_err(StartError::Engine)?);
+
+        // The internal doors act on the engine as the sync doors do; a revocation clears what every door shares.
+        let accounts = EngineAccounts::new(Arc::clone(&engine), Arc::clone(&composed));
+        let revocation = Revocation::new(Arc::clone(&credentials), Arc::clone(&hub));
+        let fork_reads = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
+        let calls = EngineCalls::new(
+            Arc::clone(&engine),
+            Arc::clone(&composed),
+            Arc::clone(&codec),
+        );
+        let forks = ActionForks::new(
+            DescribeFork::new(Arc::clone(&fork_reads), Arc::clone(&codec)),
+            ForkTree::new(fork_reads, calls, Arc::clone(&codec)),
+        );
+        let internal_doors = InternalDoors::new(accounts, forks, revocation);
+        let internal_secret = config.internal_secret().clone();
+        let internal_routes =
+            internal::routes::router(door_store.pool().clone(), internal_secret, internal_doors);
+
+        let (replica_reports, _reporting) = ReplicaReporter::new(platform_replicas).start();
+        // `with_registry` copies the door store, which is not Clone: the doors' reads share its pool.
+        let door_reads = door_store.with_registry(Arc::clone(door_store.registry()));
+        let actions = EngineActions::new(
+            door_reads,
+            composed,
+            Arc::clone(&credentials),
+            replica_reports,
+            Arc::clone(&hub),
+        );
+        let actions = actions.map_err(StartError::Doors)?;
+
+        let addresses = AddressSource::Edge(HeaderName::from_static(Self::CLIENT_ADDRESS));
+        let origins = Origins::new(config.origins().values());
+        let doors = Doors::new(
+            actions,
+            Arc::clone(&engine),
+            Self::DOORS_HELD,
+            addresses.clone(),
+            origins,
+            epoch,
+        );
+        let mcp_config = config.mcp();
+        let reads = StoreReads::new(
+            Arc::new(door_store.with_registry(Arc::clone(door_store.registry()))),
+            codec,
+        );
+        let endpoint = Endpoint::new(reads, AppOrigin::new(mcp_config.app_url()));
+        let protected_resource = ProtectedResource::new(mcp_config.api_url());
+        let admission =
+            McpAdmission::new(Arc::clone(&credentials), &protected_resource.metadata_url());
+        let mcp = McpRoute::new(endpoint, admission, mcp_config.origins().clone());
+        let sync = Router::new()
+            .nest(Self::SYNC_BASE, router(doors))
+            .merge(routes::router(Arc::new(mcp), Arc::new(protected_resource)));
+
+        let public =
+            TcpListener::bind(config.public_address()).await.map_err(|error| StartError::Bind {
+                listener: Listener::Public,
+                address: config.public_address(),
+                error,
+            })?;
+        let internal = TcpListener::bind(config.internal_address()).await.map_err(|error| {
+            StartError::Bind {
+                listener: Listener::Internal,
+                address: config.internal_address(),
+                error,
+            }
+        })?;
+
+        let cors = Cors::new(config.origins().clone(), config.mcp().origins().clone());
+        let layer = PublicLayer::new(cors, RateLimit::new(), addresses);
+
+        Ok(Self {
+            engine,
+            door_store,
+            internal_routes,
+            claim,
+            listings,
+            sync,
+            public,
+            internal,
+            layer,
+        })
+    }
+
+    pub fn public_address(&self) -> Result<SocketAddr, std::io::Error> {
+        self.public.local_addr()
+    }
+
+    pub fn internal_address(&self) -> Result<SocketAddr, std::io::Error> {
+        self.internal.local_addr()
+    }
+
+    // Serves until `stop`, a lost claim or an ended listener, then stops both listeners and gives the claim up.
+    pub async fn serve(self, stop: CancellationToken) -> Result<(), RunError> {
+        let Self {
+            engine,
+            door_store,
+            internal_routes,
+            mut claim,
+            listings,
+            sync,
+            public,
+            internal,
+            layer,
+        } = self;
+
+        let listeners_stop = CancellationToken::new();
+        let mut listeners = JoinSet::new();
+
+        let public_routes = layer.wrap(sync);
+        let public_stop = listeners_stop.clone();
+        let public_serving = Connections::new(engine).serve(public, public_routes, public_stop);
+        listeners.spawn(Listener::Public.serve(public_serving));
+
+        let internal_stop = listeners_stop.clone().cancelled_owned();
+        let internal_serving = async move {
+            let served =
+                axum::serve(internal, internal_routes).with_graceful_shutdown(internal_stop).await;
+            match served {
+                Ok(()) => {}
+                Err(error) => unreachable!("axum's serve never fails: {error}"),
+            }
+        };
+        listeners.spawn(Listener::Internal.serve(internal_serving));
+
+        let worker_stop = listeners_stop.clone();
+        let worker = tokio::spawn(listings.run(worker_stop));
+        tracing::info!("the service serves");
+
+        let mut confirm = tokio::time::interval(Self::CLAIM_CONFIRM);
+        confirm.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let ended = loop {
+            tokio::select! {
+                () = stop.cancelled() => break Ok(()),
+                _ = confirm.tick() => {
+                    if let Err(fault) = claim.confirm().await {
+                        break Err(RunError::ClaimLost(fault));
+                    }
+                }
+                listener = listeners.join_next() => match listener {
+                    Some(Ok(ended)) => break Err(ended),
+                    Some(Err(error)) => unreachable!("a listener's task catches its panic: {error}"),
+                    None => unreachable!("both listeners were spawned"),
+                },
+            }
+        };
+        if let Err(error) = &ended {
+            tracing::error!(%error, "the service stops");
+        }
+
+        listeners_stop.cancel();
+        while listeners.join_next().await.is_some() {}
+        if let Err(error) = worker.await {
+            tracing::error!(%error, "the listing worker panicked");
+        }
+
+        if let Err(fault) = claim.release().await {
+            tracing::warn!(%fault, "the store's claim was not given up: it ends with its session");
+        }
+        door_store.pool().close().await;
+        tracing::info!("the service stopped");
+        ended
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_listener_that_stops_by_itself_or_panics_is_named() {
+        let ended = [
+            Listener::Public.serve(async {}).await,
+            Listener::Internal.serve(async { panic!("Big panic") }).await,
+        ];
+
+        let ended = ended.map(|error| error.to_string());
+        assert_eq!(
+            ended,
+            [
+                "the public listener stopped by itself",
+                "the internal listener panicked"
+            ]
+        );
+    }
+}

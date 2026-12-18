@@ -84,6 +84,7 @@ public:
                       const std::string& userAgent) override;
   void deleteSession(const std::string& digest) override;
   Recorded recordSyncReplica(const std::string& sessionDigest, const UserId& account, const std::string& replica) override;
+  bool recordRoadmapReplica(const std::string& sessionId, const std::string& replica, UnixMs now) override;
 
   std::vector<SessionRow> listSessions(const UserId& userId) override;
   std::optional<std::string> revokeSession(const UserId& userId, const std::string& sessionId) override;

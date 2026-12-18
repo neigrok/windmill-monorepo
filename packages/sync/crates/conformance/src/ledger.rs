@@ -47,6 +47,7 @@ pub const LEDGER: Ledger = {
         ("admit/lifecycle.json", Served(Vectors(Admit))),
         ("admit/record-bound.json", Served(Vectors(Admit))),
         ("admit/references.json", Served(Vectors(Admit))),
+        ("admit/replays.json", Served(Vectors(Admit))),
         ("admit/requests.json", Served(Vectors(Requests))),
         ("admit/restore.json", Served(Vectors(Admit))),
         ("admit/scoped-receipts.json", Served(Vectors(Admit))),
@@ -114,6 +115,7 @@ pub const LEDGER: Ledger = {
         ("pull/pages.json", Client),
         ("pull/serve.json", Served(Vectors(Pull))),
         ("push/conform.json", Client),
+        ("push/response-bound.json", Served(Vectors(Push))),
         ("push/serve.json", Served(Vectors(Push))),
         ("refs/traversal.json", Client),
         ("refusal/base-unknown.json", Client),
@@ -193,7 +195,7 @@ impl Ledger {
     // Every file that holds server states, served over one of the stores.
     pub async fn serve<C>(&self, corpus: &Corpus, stores: &C) -> Result<Service, CorpusError>
     where
-        C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>
+        C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>
             + CorpusStore<KeptSection>,
     {
         let mut service = Service::default();

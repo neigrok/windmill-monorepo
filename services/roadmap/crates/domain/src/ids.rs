@@ -256,6 +256,51 @@ impl WriteFateId {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SubtaskId(MintedId);
+
+impl SubtaskId {
+    pub fn new(value: &str) -> Result<SubtaskId, IdError> {
+        MintedId::new(value).map(SubtaskId).ok_or_else(|| IdError::Subtask {
+            value: value.to_owned(),
+            length: MintedId::LENGTH,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StepLinkId(MintedId);
+
+impl StepLinkId {
+    pub fn new(value: &str) -> Result<StepLinkId, IdError> {
+        MintedId::new(value).map(StepLinkId).ok_or_else(|| IdError::StepLink {
+            value: value.to_owned(),
+            length: MintedId::LENGTH,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ReplicaId(Box<str>);
+
+impl ReplicaId {
+    pub fn new(value: &str) -> ReplicaId {
+        ReplicaId(value.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AccountId(Box<str>);
 
 impl AccountId {

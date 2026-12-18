@@ -5,8 +5,15 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use sync_core::errors::{CompositionError, JoinError, JsonError, RecordError, RegistryError};
+use sync_core::errors::{
+    AccountNameError, CompositionError, IdError, JoinError, JsonError, RecordError, RegistryError,
+    StampError,
+};
+use sync_postgres::errors::MigrateError;
+use sync_probe::errors::ProbeError;
+use sync_server::errors::{ActionFault, BindingError, EpochError, StoreFault};
 
+use crate::latency::rounds::{Absence, Role};
 use crate::names::{CorpusPath, EntryName};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -330,3 +337,233 @@ impl fmt::Display for ServerFault {
 }
 
 impl Error for ServerFault {}
+
+// Why a latency was not measured.
+#[derive(Debug)]
+pub enum LatencyError {
+    Probe(ProbeError),
+    Id(IdError),
+    AccountName(AccountNameError),
+    Json(JsonError),
+    Record(RecordError),
+    Stamp(StampError),
+    Epoch(EpochError),
+    Binding(BindingError),
+    Store(StoreFault),
+    Migrate(MigrateError),
+    Action(ActionFault),
+    Database(sqlx::Error),
+    Undeclared(&'static str),
+    Unopened(&'static str),
+    Unexpected {
+        scenario: &'static str,
+        answer: String,
+    },
+    Unset(&'static str),
+    Unparsed {
+        variable: &'static str,
+        error: sqlx::Error,
+    },
+    Usage(String),
+    Unasked(String),
+    UnknownScenario(&'static str),
+    Process(io::Error),
+    Unspawned {
+        binary: PathBuf,
+        error: io::Error,
+    },
+    Worker {
+        binary: PathBuf,
+        scenario: &'static str,
+        said: String,
+    },
+    PastBudget {
+        scenario: &'static str,
+        p99: Duration,
+        limit: Duration,
+        budget: Duration,
+    },
+    PastRival {
+        scenario: &'static str,
+        rival: Role,
+        commit: String,
+        median_ratio: f64,
+        limit: f64,
+        rounds: usize,
+    },
+    AbsentRival {
+        scenario: &'static str,
+        rival: Role,
+        commit: String,
+        absence: Absence,
+    },
+}
+
+impl fmt::Display for LatencyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Probe(error) => write!(formatter, "the probe is not bound: {error}"),
+            Self::Id(error) => write!(formatter, "an id is refused: {error}"),
+            Self::AccountName(error) => write!(formatter, "a name is refused: {error}"),
+            Self::Json(error) => write!(formatter, "a text is not JSON: {error}"),
+            Self::Record(error) => write!(formatter, "a row is refused: {error}"),
+            Self::Stamp(error) => write!(formatter, "a clock is refused: {error}"),
+            Self::Epoch(error) => write!(formatter, "a scenario's epoch is refused: {error}"),
+            Self::Binding(error) => write!(formatter, "the engine is not built: {error}"),
+            Self::Store(error) => write!(formatter, "the store failed: {error}"),
+            Self::Migrate(error) => write!(formatter, "the store is not migrated: {error}"),
+            Self::Action(error) => write!(formatter, "a request failed: {error}"),
+            Self::Database(error) => write!(formatter, "the database failed: {error}"),
+            Self::Undeclared(name) => write!(formatter, "the probe declares no type {name}"),
+            Self::Unopened(reason) => write!(formatter, "a live socket did not open: {reason}"),
+            Self::Unexpected { scenario, answer } => {
+                write!(formatter, "{scenario} answered otherwise: {answer}")
+            }
+            Self::Unset(variable) => write!(
+                formatter,
+                "{variable} is not set, and the scenarios over PostgreSQL need the database it names"
+            ),
+            Self::Unparsed { variable, error } => {
+                write!(formatter, "{variable} is not a PostgreSQL URL: {error}")
+            }
+            Self::Usage(arguments) => write!(
+                formatter,
+                "latencies takes `--reference`; `--base <commit> <latencies>` and `--anchor <commit> <latencies>`, either or both or neither; or `--worker <scenario>`; not `{arguments}`"
+            ),
+            Self::Unasked(line) => {
+                write!(formatter, "a worker is asked for a `round`, not `{line}`")
+            }
+            Self::UnknownScenario(scenario) => {
+                write!(
+                    formatter,
+                    "this build of latencies has no scenario {scenario}"
+                )
+            }
+            Self::Process(error) => write!(formatter, "a worker's process failed: {error}"),
+            Self::Unspawned { binary, error } => {
+                write!(formatter, "{} did not start: {error}", binary.display())
+            }
+            Self::Worker {
+                binary,
+                scenario,
+                said,
+            } => write!(
+                formatter,
+                "{} failed at {scenario}: {said}",
+                binary.display()
+            ),
+            Self::PastBudget {
+                scenario,
+                p99,
+                limit,
+                budget,
+            } => write!(
+                formatter,
+                "{scenario} takes {p99:.1?} at p99, past {limit:.1?} for its budget of {budget:.1?}"
+            ),
+            Self::PastRival {
+                scenario,
+                rival,
+                commit,
+                median_ratio,
+                limit,
+                rounds,
+            } => write!(
+                formatter,
+                "{scenario} takes {median_ratio:.2} times the {} {commit}'s p99 in the median of {rounds} paired rounds, past {limit}",
+                rival.name()
+            ),
+            Self::AbsentRival {
+                scenario,
+                rival,
+                commit,
+                absence,
+            } => write!(
+                formatter,
+                "{scenario}: the {} {commit} runs none of its rounds, as {}; only a base may run none, and a change that adds or renames a scenario or changes the worker protocol moves the anchor to itself",
+                rival.name(),
+                absence.reason()
+            ),
+        }
+    }
+}
+
+impl Error for LatencyError {}
+
+impl From<ProbeError> for LatencyError {
+    fn from(error: ProbeError) -> Self {
+        Self::Probe(error)
+    }
+}
+
+impl From<IdError> for LatencyError {
+    fn from(error: IdError) -> Self {
+        Self::Id(error)
+    }
+}
+
+impl From<AccountNameError> for LatencyError {
+    fn from(error: AccountNameError) -> Self {
+        Self::AccountName(error)
+    }
+}
+
+impl From<JsonError> for LatencyError {
+    fn from(error: JsonError) -> Self {
+        Self::Json(error)
+    }
+}
+
+impl From<RecordError> for LatencyError {
+    fn from(error: RecordError) -> Self {
+        Self::Record(error)
+    }
+}
+
+impl From<StampError> for LatencyError {
+    fn from(error: StampError) -> Self {
+        Self::Stamp(error)
+    }
+}
+
+impl From<EpochError> for LatencyError {
+    fn from(error: EpochError) -> Self {
+        Self::Epoch(error)
+    }
+}
+
+impl From<BindingError> for LatencyError {
+    fn from(error: BindingError) -> Self {
+        Self::Binding(error)
+    }
+}
+
+impl From<StoreFault> for LatencyError {
+    fn from(error: StoreFault) -> Self {
+        Self::Store(error)
+    }
+}
+
+impl From<MigrateError> for LatencyError {
+    fn from(error: MigrateError) -> Self {
+        Self::Migrate(error)
+    }
+}
+
+impl From<ActionFault> for LatencyError {
+    fn from(error: ActionFault) -> Self {
+        Self::Action(error)
+    }
+}
+
+impl From<io::Error> for LatencyError {
+    fn from(error: io::Error) -> Self {
+        Self::Process(error)
+    }
+}
+
+impl From<sqlx::Error> for LatencyError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}

@@ -1,4 +1,5 @@
 use std::iter;
+use std::ops::ControlFlow;
 use std::slice;
 use std::time::Duration;
 
@@ -6,11 +7,11 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ReplicaId;
 use sync_core::jcs::{Canonical, ObjectWriter};
-use sync_core::json::{Json, Object};
-use sync_core::limits::TRANSIENT_RETRY;
+use sync_core::json::Json;
+use sync_core::limits::{ByteCount, TRANSIENT_RETRY};
 use sync_core::seq::IntentNumber;
 
-use crate::admission::result::Admitted;
+use crate::admission::widest_answer::{NumberedResult, WidestAnswer};
 use crate::envelope::ErrorCode;
 use crate::errors::{AdmitError, FaultCount, PushRequestError};
 use crate::ports::store::{Epoch, Replica};
@@ -198,39 +199,57 @@ impl<'r> PushTurn<'r> {
     }
 }
 
-// What a push answers `200`: its replica at the durable `last_n`, each result under its `n`, and the
-// intent the replica goes on from when the push stopped short of it.
+// A push's `200`: the replica at its durable `last_n`, the results its bound holds, and the retry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PushAnswer {
     replica: Replica,
-    results: Vec<(IntentNumber, Json)>,
+    epoch: Epoch,
+    results: Vec<NumberedResult>,
+    widest: WidestAnswer,
+    bound: ByteCount,
     retry: Option<Retry>,
 }
 
 impl PushAnswer {
-    // Nothing answered yet, by the replica as the push bound it.
-    pub fn new(replica: Replica) -> Self {
+    // Nothing answered yet, by the replica as the push bound it, within `bound`.
+    pub fn new(replica: Replica, epoch: Epoch, bound: ByteCount) -> Self {
+        let widest = WidestAnswer::new(&epoch, replica.account());
         Self {
             replica,
+            epoch,
             results: Vec::new(),
+            widest,
+            bound,
             retry: None,
         }
     }
 
-    // With a turn's result, once for each of its answers, which makes its `n` durable; a `409` when the
-    // request gave that `n` to another intent too.
-    pub fn answered(mut self, turn: &PushTurn<'_>, admitted: Admitted) -> Result<Self, ErrorCode> {
+    // A turn's stored result, once per answer: carried while it fits or comes first, else a stop.
+    pub fn answered(
+        mut self,
+        turn: &PushTurn<'_>,
+        result: NumberedResult,
+    ) -> Result<ControlFlow<Self, Self>, ErrorCode> {
+        let n = turn.n();
+        let answers = iter::repeat_n(&result, turn.answers());
+        let widest = answers.fold(self.widest, WidestAnswer::with_result);
+        if !self.results.is_empty() && widest.bytes() > self.bound {
+            let full = self.with_last_n(n).with_retry(Retry::at_once(n));
+            return Ok(ControlFlow::Break(full));
+        }
+
         if turn.is_forked() {
             let forked = AdmitError::Forked {
                 replica: *self.replica.id(),
-                n: turn.n(),
+                n,
             };
-            return self.stopped(turn.n(), &forked);
+            tracing::warn!(n = n.get(), error = %forked, "a push stopped at an intent");
+            return Err(ErrorCode::ReplicaForked);
         }
 
-        let result = (turn.n(), admitted.into_json());
+        self.widest = widest;
         self.results.extend(iter::repeat_n(result, turn.answers()));
-        Ok(self.with_last_n(turn.n()))
+        Ok(ControlFlow::Continue(self.with_last_n(n)))
     }
 
     // Stopped at an intent without an answer: a `409`, or the results so far and when to send it again.
@@ -280,26 +299,15 @@ impl PushAnswer {
     }
 
     // `{as, epoch, lastN, results: [{n, s, …}], retry?, serverTime}`.
-    pub fn body(&self, epoch: &Epoch, server_time: EpochMs) -> Canonical {
+    pub fn body(&self, server_time: EpochMs) -> Canonical {
         let mut body = ObjectWriter::new();
         body.str("as", self.replica.account().as_str());
-        body.str("epoch", epoch.as_str());
+        body.str("epoch", self.epoch.as_str());
         body.count("lastN", self.replica.last_n().get());
 
         let mut results = body.array("results");
-        for (n, result) in &self.results {
-            let members = result.as_object().map_or(&[][..], Object::members);
-            let before_n = members.partition_point(|(name, _)| &**name < "n");
-            let (before_n, after_n) = members.split_at(before_n);
-
-            let mut numbered = results.object();
-            for (name, member) in before_n {
-                numbered.json(name, member);
-            }
-            numbered.count("n", n.get());
-            for (name, member) in after_n {
-                numbered.json(name, member);
-            }
+        for result in &self.results {
+            results.canonical(result.canonical());
         }
 
         if let Some(retry) = &self.retry {
@@ -339,10 +347,11 @@ impl Retry {
 #[cfg(test)]
 mod tests {
     use sync_core::id::AccountId;
+    use sync_core::json::Object;
     use sync_core::seq::Seq;
 
     use super::*;
-    use crate::admission::result::IntentResult;
+    use crate::admission::result::{Admitted, IntentResult};
     use crate::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 
     fn request(intents: &str) -> PushRequest {
@@ -352,12 +361,18 @@ mod tests {
         PushRequest::new(body.as_bytes(), 10).unwrap()
     }
 
-    fn johns_answer() -> PushAnswer {
-        PushAnswer::new(Replica::new(
+    // John's replica answering in epoch one within `bound`, which each test sets as its case needs.
+    fn johns_answer(bound: usize) -> PushAnswer {
+        let replica = Replica::new(
             ReplicaId::new("rp_0000000000000000000000000000000a").unwrap(),
             AccountId::new("John Doe").unwrap(),
             EpochMs::ZERO,
-        ))
+        );
+        PushAnswer::new(
+            replica,
+            Epoch::new("Epoch one").unwrap(),
+            ByteCount::new(bound),
+        )
     }
 
     #[test]
@@ -461,11 +476,13 @@ mod tests {
     fn an_answer_writes_each_result_under_its_n_and_the_greatest_last_n_it_learned() {
         let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+
         let request = request(r#"{"n": 1}, {"n": 2}, {"n": 2}"#);
         let (batch, _) = request.split_batch(&registry);
         let [first, second] = batch.turns() else {
             panic!("two numbers are two turns");
         };
+
         let stored = br#"{"code": "invalid", "detail": {"n": 7}, "s": "refused"}"#;
         let stored = Admitted::Stored(Json::parse(stored).unwrap());
         let created = IntentResult::Ok {
@@ -473,20 +490,24 @@ mod tests {
             write: None,
             detail: None,
         };
+        let numbered = |turn: &PushTurn<'_>, admitted: Admitted| {
+            NumberedResult::new(turn.n(), &admitted.into_json())
+        };
 
-        let answer = johns_answer().answered(first, stored).unwrap();
-        let answer = answer.answered(second, Admitted::Answered(created)).unwrap();
+        let answer = johns_answer(4_000).answered(first, numbered(first, stored));
+        let answer = answer.unwrap().continue_value().unwrap();
+        let created = numbered(second, Admitted::Answered(created));
+        let answer = answer.answered(second, created).unwrap().continue_value().unwrap();
         let left =
             answer.clone().left(IntentNumber::new(3).unwrap(), IntentNumber::new(4).unwrap());
 
-        let resent = johns_answer().with_last_n(IntentNumber::new(9).unwrap());
-        let resent = resent.answered(first, Admitted::Stored(Json::Object(Object::default())));
+        let resent = johns_answer(4_000).with_last_n(IntentNumber::new(9).unwrap());
+        let empty = numbered(first, Admitted::Stored(Json::Object(Object::default())));
+        let resent = resent.answered(first, empty).unwrap().continue_value().unwrap();
 
         let server_time = EpochMs::new(1_000_000).unwrap();
-        let epoch = Epoch::new("Epoch one");
         assert_eq!(
-            [answer, left, resent.unwrap()]
-                .map(|answer| answer.body(&epoch, server_time).as_str().to_string()),
+            [answer, left, resent].map(|answer| answer.body(server_time).as_str().to_string()),
             [
                 r#"{"as":"John Doe","epoch":"Epoch one","lastN":2,"results":[{"code":"invalid","detail":{"n":7},"n":1,"s":"refused"},{"n":2,"s":"ok","seq":1},{"n":2,"s":"ok","seq":1}],"serverTime":1000000}"#,
                 r#"{"as":"John Doe","epoch":"Epoch one","lastN":4,"results":[{"code":"invalid","detail":{"n":7},"n":1,"s":"refused"},{"n":2,"s":"ok","seq":1},{"n":2,"s":"ok","seq":1}],"retry":{"n":3,"retryAfterMs":0},"serverTime":1000000}"#,
@@ -524,7 +545,7 @@ mod tests {
             },
         ];
 
-        let stopped = errors.map(|error| johns_answer().stopped(n, &error));
+        let stopped = errors.map(|error| johns_answer(4_000).stopped(n, &error));
 
         assert_eq!(
             stopped,
@@ -532,9 +553,100 @@ mod tests {
                 Err(ErrorCode::ReplicaForeign),
                 Err(ErrorCode::ReplicaForked),
                 Err(ErrorCode::Gap),
-                Ok(johns_answer().with_retry(Retry::later(n))),
-                Ok(johns_answer().with_retry(Retry::at_once(n))),
-                Ok(johns_answer().with_retry(Retry::later(n))),
+                Ok(johns_answer(4_000).with_retry(Retry::later(n))),
+                Ok(johns_answer(4_000).with_retry(Retry::at_once(n))),
+                Ok(johns_answer(4_000).with_retry(Retry::later(n))),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_answer_takes_each_n_with_its_copies_while_they_fit_and_its_first_whatever_its_size() {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+
+        let request = request(r#"{"n": 1}, {"n": 2}, {"n": 3}, {"n": 3}"#);
+        let (batch, _) = request.split_batch(&registry);
+        let [first, second, third] = batch.turns() else {
+            panic!("three numbers are three turns");
+        };
+
+        let created = Json::parse(br#"{"s": "ok", "seq": 10}"#).unwrap();
+        let numbered = |turn: &PushTurn<'_>| NumberedResult::new(turn.n(), &created);
+
+        let epoch = Epoch::new("Epoch one").unwrap();
+        let account = AccountId::new("John Doe").unwrap();
+
+        let one = WidestAnswer::new(&epoch, &account).with_result(&numbered(first));
+        let two = one.with_result(&numbered(second));
+        let four = two.with_result(&numbered(third)).with_result(&numbered(third));
+        let [one, two, four] = [one, two, four].map(|widest| widest.bytes().get());
+
+        let answer_all = |bound: usize| {
+            let mut answer = johns_answer(bound);
+            for turn in [first, second, third] {
+                answer = match answer.answered(turn, numbered(turn)).unwrap() {
+                    ControlFlow::Continue(answer) => answer,
+                    ControlFlow::Break(full) => return full,
+                };
+            }
+            answer
+        };
+
+        let carried = [one - 1, two, four - 1, four].map(|bound| {
+            let answer = answer_all(bound);
+            (
+                answer.results.len(),
+                answer.replica.last_n().get(),
+                answer.retry,
+            )
+        });
+
+        let at_once = |n: u64| Some(Retry::at_once(IntentNumber::new(n).unwrap()));
+        assert_eq!(
+            carried,
+            [
+                (1, 2, at_once(2)),
+                (2, 3, at_once(3)),
+                (2, 3, at_once(3)),
+                (4, 3, None)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_forked_turn_waits_for_a_retry_behind_a_full_answer_and_is_a_conflict_where_it_has_room() {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+
+        let request = request(r#"{"n": 1}, {"n": 2}, {"n": 2, "x": 1}"#);
+        let (batch, _) = request.split_batch(&registry);
+        let [first, second] = batch.turns() else {
+            panic!("two numbers are two turns");
+        };
+
+        let created = Json::parse(br#"{"s": "ok", "seq": 10}"#).unwrap();
+        let numbered = |turn: &PushTurn<'_>| NumberedResult::new(turn.n(), &created);
+
+        let epoch = Epoch::new("Epoch one").unwrap();
+        let account = AccountId::new("John Doe").unwrap();
+        let one = WidestAnswer::new(&epoch, &account).with_result(&numbered(first));
+
+        let server_time = EpochMs::new(1_000_000).unwrap();
+        let answer_both = |bound: usize| {
+            let answer = johns_answer(bound).answered(first, numbered(first));
+            let answer = answer.unwrap().continue_value().unwrap();
+            let answered = answer.answered(second, numbered(second));
+            answered.map(|flow| flow.map_break(|full| full.body(server_time).as_str().to_string()))
+        };
+
+        assert_eq!(
+            [answer_both(one.bytes().get()), answer_both(4_000)],
+            [
+                Ok(ControlFlow::Break(
+                    r#"{"as":"John Doe","epoch":"Epoch one","lastN":2,"results":[{"n":1,"s":"ok","seq":10}],"retry":{"n":2,"retryAfterMs":0},"serverTime":1000000}"#.to_string()
+                )),
+                Err(ErrorCode::ReplicaForked),
             ]
         );
     }

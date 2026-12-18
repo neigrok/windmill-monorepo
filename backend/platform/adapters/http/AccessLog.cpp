@@ -14,15 +14,20 @@ namespace {
 constexpr char kStartAttribute[] = "wm.received";
 constexpr char kRouteAttribute[] = "wm.route";
 
-// The probe fires every few seconds forever and says nothing when it is healthy, so it stays at debug.
+// A probe fires every few seconds forever and says nothing when it is healthy, so it stays at debug: the public
+// listener's routes, and the internal listener's `/health`. `path` is the route a request matched.
 bool isProbe(const std::string& path) {
-  return path == "/healthz" || path == "/v1/health" || path == "/";
+  return path == "/healthz" || path == "/v1/health" || path == "/" || path == "/health";
 }
 }
 
 Severity accessSeverity(const drogon::HttpRequestPtr& request, const drogon::HttpResponsePtr& response) {
   if (writeFailureReported(request)) return Severity::error;
-  const Severity severity = severityForStatus(static_cast<int>(response->getStatusCode()));
+  const int status = static_cast<int>(response->getStatusCode());
+  // A write that settled as an expected outcome before its answer, as a report finding nothing to record, is no refusal
+  // whatever 4xx it answered; a server failure after it stays one.
+  if (status < 500 && writeFinishedQuietly(request)) return Severity::info;
+  const Severity severity = severityForStatus(status);
   if (severity == Severity::error && writeHttpOutcome(response, httpOperation(request), writeRoutePolicy(request)) != "failed")
     return Severity::warn;
   return severity;

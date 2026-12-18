@@ -63,9 +63,9 @@ store on a hello naming another or none (engine.md §2.4 Product rails): roadmap
 
 The reference is a pure, single-threaded model of the deterministic core. It does not model what no
 single-threaded run can observe, nor the HTTP envelope:
-- the global lock order, the per-scope mutex and the Postgres lock modes of §6.1 step 3, and two
+- the global lock order, the owner gates and the Postgres lock modes of §6.1 step 3, and two
   pushes of one replica that overlap, over its binding or its `last_n` (§6.2 steps 3 and 4);
-- publishing frames before the mutex is released (§6.8);
+- publishing frames before the owner gates are released (§6.8);
 - the server's clock source (§10.2 `physNow()`, which callers pass as `serverNow`);
 - the registry version's carriers, the `Sync-Schema` header and the live upgrade's `schema` parameter
   (§9.1); the transport's own 413 and number-literal syntax (§9.1): the reference push and pull take

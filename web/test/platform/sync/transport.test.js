@@ -161,10 +161,44 @@ test('scoped push and saved-result replay select the bounded UTF-8 response allo
     const { response } = await transport.request('push', { ackThrough, intents: [{ n: 9, cmd: { name: 'probe.capture', args: {} } }] });
     assert.deepEqual(response.body, { value: '界' });
   }
-  for (const [endpoint, body] of [['hello', undefined], ['push', { intents: [] }], ['push', { intents: [{ cmd: { name: 'legacy' } }] }]]) {
-    await assert.rejects(transport.request(endpoint, body), { message: 'sync response too large' });
-  }
   transport.limits.SCOPED_RESPONSE_MAX_BYTES = 14;
   await assert.rejects(transport.request('push', { intents: [{ cmd: { name: 'probe.capture' } }] }), { message: 'sync response too large' });
   assert.equal(timers.tasks.size, 0);
+});
+
+test('an ordinary push answer at PUSH_RESPONSE_MAX_BYTES is read and one byte over it fails as transport, as a test may only shrink it', async () => {
+  const answer = '{"as":"John Doe","epoch":"e","lastN":1,"results":[{"n":1,"s":"ok","seq":10}],"serverTime":1000}';
+  const bytes = new TextEncoder().encode(answer).length;
+  let text = answer;
+  const transport = new HttpTransport({ schema: 4, timers: new FakeTimers(), scopedCommands: ['probe.capture'],
+    limits: { REQUEST_TIMEOUT_MS: 1000, PULL_PAGE_BYTES: 1, PULL_MAX_SCOPES: 1, PUSH_RESPONSE_MAX_BYTES: bytes },
+    reading: () => ({ wall: 1, mono: 1, boot: 'test' }), fetch: async () => new Response(text) });
+  const push = { ackThrough: 0, intents: [{ n: 1, cmd: { name: 'probe.sprout', args: {} } }] };
+
+  const { response } = await transport.request('push', push);
+  assert.equal(response.body.lastN, 1);
+
+  text = `${answer} `;
+  await assert.rejects(transport.request('push', push), { message: 'sync response too large' });
+  await assert.rejects(transport.request('push', { ackThrough: 0, intents: [] }), { message: 'sync response too large' });
+
+  transport.limits.PUSH_RESPONSE_MAX_BYTES = 128 * 1024 * 1024;
+  assert.equal(transport.responseMaxBytes('push', push), 4_194_304);
+});
+
+test('a hello answer at HELLO_RESPONSE_MAX_BYTES is read and one byte over it fails as transport', async () => {
+  const answer = '{"as":"John Doe","epoch":"e","minSchema":2,"schema":6,"serverTime":1000}';
+  const padded = `${answer}${' '.repeat(65_536 - new TextEncoder().encode(answer).length)}`;
+  let text = padded;
+  const transport = new HttpTransport({ schema: 6, timers: new FakeTimers(), limits: { REQUEST_TIMEOUT_MS: 1000, PULL_PAGE_BYTES: 1, PULL_MAX_SCOPES: 1 },
+    reading: () => ({ wall: 1, mono: 1, boot: 'test' }), fetch: async () => new Response(text) });
+
+  const { response } = await transport.request('hello');
+  assert.deepEqual(response.body, { as: 'John Doe', epoch: 'e', minSchema: 2, schema: 6, serverTime: 1000 });
+
+  text = `${padded} `;
+  await assert.rejects(transport.request('hello'), { message: 'sync response too large' });
+
+  transport.limits.HELLO_RESPONSE_MAX_BYTES = 128 * 1024 * 1024;
+  assert.equal(transport.responseMaxBytes('hello'), 65_536);
 });

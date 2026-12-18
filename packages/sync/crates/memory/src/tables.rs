@@ -6,7 +6,9 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::digest::AccountMark;
-use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePlace, TypeId};
+use sync_core::id::{
+    AccountId, FieldId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePlace, TreeId, TypeId,
+};
 use sync_core::limits::ByteCount;
 use sync_core::record::PeerSerial;
 use sync_core::seq::{IntentNumber, Seq, Serial};
@@ -15,8 +17,8 @@ use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
     Account, AccountRepository, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage,
-    FeedPageBuilder, FoundRows, HeldScope, MetaRepository, Removals, Replica, ReplicaRepository,
-    Request, RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
+    FeedPageBuilder, FoundRows, HeldScope, Removals, Replica, ReplicaRepository, Request,
+    RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
     RevisionRepository, RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks,
     ScopeRepository, ScopeState, SerialGroup, StoredResult, StoredRow, TableWrite, Tally,
     TextField,
@@ -167,11 +169,6 @@ impl<P: Clone> Tables<P> {
         &self.product
     }
 
-    // The product's table for a write, copied first while a snapshot or the store still shares it.
-    pub fn product_mut(&mut self) -> &mut P {
-        Arc::make_mut(&mut self.product)
-    }
-
     pub fn shared_product(&self) -> &Arc<P> {
         &self.product
     }
@@ -218,12 +215,6 @@ impl MetaTable {
 
     pub fn epoch(&self) -> &Epoch {
         &self.epoch
-    }
-}
-
-impl MetaRepository for &MetaTable {
-    fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send {
-        ready(Ok(self.epoch.clone()))
     }
 }
 
@@ -343,6 +334,10 @@ impl ScopeTable {
         self.heads.get(key)
     }
 
+    pub fn holds_owned(&self, owner: &AccountId) -> bool {
+        self.owned.get(owner).is_some_and(|owned| !owned.is_empty())
+    }
+
     // Every scope the account owns, in ascending key order.
     pub fn find_owned(&self, owner: &AccountId) -> Vec<ScopeHead> {
         let owned: Vec<ScopeKey> = self.owned.get(owner).into_iter().flatten().cloned().collect();
@@ -403,6 +398,28 @@ impl<'t> MemoryScopes<'t> {
     // A head as this transaction sees it: stored, or inserted by one of its lock passes.
     pub fn head(&self, key: &ScopeKey) -> Option<&ScopeHead> {
         self.table.head(key).or_else(|| self.early.scopes().head(key))
+    }
+
+    // The alive overlays the account keeps of the trees it owns, stored or inserted by this transaction's lock passes,
+    // in ascending key order. No overlay outlives its tree, so their trees are alive too.
+    pub fn own_overlays(&self, owner: &AccountId) -> Vec<ScopeHead> {
+        let stored = self.table.find_owned(owner);
+        let inserted = self.early.scopes().find_owned(owner);
+
+        let mut overlays: Vec<ScopeHead> = stored
+            .into_iter()
+            .chain(inserted)
+            .filter(|head| head.is_alive())
+            .filter(|head| match head.key().place() {
+                ScopePlace::Overlay { tree, .. } => {
+                    let tree = self.head(&ScopeKey::tree(&tree));
+                    tree.is_some_and(|tree| tree.owner() == owner)
+                }
+                ScopePlace::Product { .. } | ScopePlace::Tree(_) => false,
+            })
+            .collect();
+        overlays.sort_by(|left, right| left.key().cmp(right.key()));
+        overlays
     }
 
     // The overlays stored and those this transaction's lock passes inserted, as one key order.
@@ -493,7 +510,8 @@ impl ScopeRepository for MemoryScopes<'_> {
 // One scope's rows by type and id as last written, and the indexes its reads walk: the live feed
 // holds every row and the boot feed the rows a boot keeps, each seq's rows by type, then by id bytes;
 // the visible index holds each type's visible rows with their ru, the children index each type's ids by
-// the parent their writes name, and the alive index every alive row. A read walks only its answer.
+// the parent their writes name, the refs index each type's alive ids by the field and the id each of their
+// refs names, and the alive index every alive row. A read walks only its answer.
 #[derive(Clone, Default)]
 pub struct ScopeRows {
     by_type: BTreeMap<TypeId, BTreeMap<RecordId, RowWrite>>,
@@ -501,12 +519,14 @@ pub struct ScopeRows {
     boot: BTreeMap<Seq, BTreeSet<RecordKey>>,
     visible: BTreeMap<TypeId, BTreeMap<RecordId, EpochMs>>,
     children: BTreeMap<TypeId, BTreeMap<RecordId, BTreeSet<RecordId>>>,
+    refs: BTreeMap<TypeId, BTreeMap<(FieldId, RecordId), BTreeSet<RecordId>>>,
     alive: BTreeSet<RecordKey>,
 }
 
 impl ScopeRows {
     // A row takes its place in each feed that keeps it at its seq, in the visible index while its write
-    // says it is visible and under the parent its write names, leaving the places its earlier write held.
+    // says it is visible, under the parent and the refs its write names, leaving the places its earlier
+    // write held.
     pub fn insert(&mut self, write: RowWrite) {
         let row = write.stored_row();
         let key = row.address().key().clone();
@@ -530,6 +550,21 @@ impl ScopeRows {
                 siblings.remove(key.id());
                 if siblings.is_empty() {
                     by_parent.remove(parent);
+                }
+            }
+
+            if !earlier.refs().is_empty() {
+                let by_ref = self.refs.entry(key.type_id()).or_default();
+                for (field, named) in earlier.refs() {
+                    let place = (*field, named.clone());
+                    let referrers = by_ref.entry(place.clone()).or_default();
+                    referrers.remove(key.id());
+                    if referrers.is_empty() {
+                        by_ref.remove(&place);
+                    }
+                }
+                if by_ref.is_empty() {
+                    self.refs.remove(&key.type_id());
                 }
             }
         }
@@ -556,6 +591,13 @@ impl ScopeRows {
         if let Some(parent) = write.parent() {
             let by_parent = self.children.entry(key.type_id()).or_default();
             by_parent.entry(parent.clone()).or_default().insert(key.id().clone());
+        }
+
+        if !write.refs().is_empty() {
+            let by_ref = self.refs.entry(key.type_id()).or_default();
+            for (field, named) in write.refs() {
+                by_ref.entry((*field, named.clone())).or_default().insert(key.id().clone());
+            }
         }
 
         match row.state() {
@@ -586,6 +628,28 @@ impl ScopeRows {
                 let target = row.type_decl().parent().and_then(FieldDecl::target);
                 target == Some(parent.type_id())
             })
+            .cloned()
+            .collect()
+    }
+
+    // The field's type's alive rows whose field names one of the ids; in id order.
+    pub fn find_by_ref(&self, field: &FieldDecl, ids: &[RecordId]) -> Vec<StoredRow> {
+        let Some(typed) = self.by_type.get(&field.owner()) else {
+            return Vec::new();
+        };
+        let Some(by_ref) = self.refs.get(&field.owner()) else {
+            return Vec::new();
+        };
+
+        let found_ids: BTreeSet<&RecordId> = ids
+            .iter()
+            .filter_map(|named| by_ref.get(&(field.id(), named.clone())))
+            .flatten()
+            .collect();
+        found_ids
+            .into_iter()
+            .filter_map(|id| typed.get(id))
+            .map(RowWrite::stored_row)
             .cloned()
             .collect()
     }
@@ -745,6 +809,16 @@ impl RowTable {
         self.scopes.get(scope).map_or_else(Vec::new, ScopeRows::find_alive)
     }
 
+    pub fn find_by_ref(
+        &self,
+        scope: &ScopeKey,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Vec<StoredRow> {
+        let rows = self.scopes.get(scope);
+        rows.map(|rows| rows.find_by_ref(field, ids)).unwrap_or_default()
+    }
+
     // Where a global id is held: every scope with a row of it, present, dead or spent.
     pub fn find_key_holders(&self, key: &RecordKey) -> Vec<RowAddress> {
         let scopes = self.holders.get(key).into_iter().flatten();
@@ -891,6 +965,69 @@ impl RowRepository for MemoryRows<'_> {
 
         ready(Ok(self.under_heads(&BTreeSet::from([scope]), alive)))
     }
+
+    fn find_by_ref(
+        &mut self,
+        scope: &ScopeKey,
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let stored = self.table.find_by_ref(scope, field, ids);
+
+        ready(Ok(self.under_heads(&BTreeSet::from([scope]), stored)))
+    }
+
+    fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let typed = self.table.find_by_type(scope, type_id);
+
+        ready(Ok(self.under_heads(&BTreeSet::from([scope]), typed)))
+    }
+
+    fn find_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let overlays = self.scopes.own_overlays(owner);
+        let typed = overlays
+            .iter()
+            .flat_map(|overlay| self.table.find_by_type(overlay.key(), type_id))
+            .collect();
+
+        let asked = overlays.iter().map(ScopeHead::key).collect();
+        ready(Ok(self.under_heads(&asked, typed)))
+    }
+
+    fn find_by_ref_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let named_trees: BTreeSet<&TreeId> = trees.iter().collect();
+        let overlays: Vec<ScopeHead> = self
+            .scopes
+            .own_overlays(owner)
+            .into_iter()
+            .filter(|overlay| {
+                overlay.key().place().tree().is_some_and(|tree| named_trees.contains(tree))
+            })
+            .collect();
+        let found: Vec<StoredRow> = overlays
+            .iter()
+            .flat_map(|overlay| self.table.find_by_ref(overlay.key(), field, ids))
+            .collect();
+
+        let answering: BTreeSet<ScopeKey> =
+            found.iter().map(|row| row.address().scope().clone()).collect();
+        let asked = answering.iter().collect();
+        ready(Ok(self.under_heads(&asked, found)))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -1014,6 +1151,10 @@ impl ReplicaTable {
 
     pub fn all(&self) -> impl Iterator<Item = &Replica> {
         self.replicas.values()
+    }
+
+    pub fn holds_owned(&self, account: &AccountId) -> bool {
+        self.replicas.values().any(|replica| replica.account() == account)
     }
 
     pub fn apply(&mut self, batch: &Batch) {
@@ -1184,6 +1325,10 @@ impl RequestTable {
 
     pub fn all(&self) -> impl Iterator<Item = &Request> {
         self.requests.values()
+    }
+
+    pub fn holds_owned(&self, account: &AccountId) -> bool {
+        self.requests.keys().any(|key| key.account() == account)
     }
 
     pub fn apply(&mut self, batch: &Batch) {
@@ -1397,5 +1542,82 @@ mod tests {
         assert_eq!(under_the_second_run, [r#""cccccccc""#]);
         assert_eq!(under_a_lap, Vec::<String>::new());
         assert_eq!(greatest, BTreeMap::from([(group, Serial::new(1).unwrap())]));
+    }
+
+    #[test]
+    fn a_read_by_ref_walks_only_the_alive_rows_naming_its_ids_beside_ten_thousand_and_a_moved_cleared_or_dead_ref_leaves_its_place()
+     {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "list", "scope": "product:p", "identity": "minted", "idSpace": "global",
+                     "idPattern": "^l[0-9]{4}$", "mint": {"prefix": "l", "alphabet": "0123456789", "length": 4},
+                     "life": true, "revivable": false, "deadRows": "spent", "origins": ["replica"], "fields": {}},
+                    {"type": "task", "scope": "product:p", "identity": "minted", "idSpace": "global",
+                     "idPattern": "^t[0-9]{5}$", "mint": {"prefix": "t", "alphabet": "0123456789", "length": 5},
+                     "life": true, "revivable": true, "deadRows": "keep", "origins": ["replica"],
+                     "fields": {
+                        "listId": {"kind": "const", "writer": "client", "ref": "list", "parent": true},
+                        "movedTo": {"kind": "lww", "writer": "client", "ref": "list",
+                                    "domain": {"type": "string", "nullable": true}}
+                     }}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&document).unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let scope = ScopeKey::new(&ScopeRef::new("self/p").unwrap(), Some(&john)).unwrap();
+        let task = |n: u64, moved_to: &str, life: &str| {
+            let wire = format!(
+                r#"{{"t": "task", "id": "t{n:05}", "born": "1000:0:r_aaaaaaaaaaaa",
+                    "life": ["{life}", "2000:0:r_aaaaaaaaaaaa"],
+                    "f": {{"listId": ["l0000", "1000:0:r_aaaaaaaaaaaa"],
+                           "movedTo": [{moved_to}, "2000:0:r_aaaaaaaaaaaa"]}},
+                    "seq": {n}, "rc": 1000, "ru": 2000}}"#
+            );
+            let row = Row::decode(&registry, &Json::parse(wire.as_bytes()).unwrap()).unwrap();
+            RowWrite::new(scope.clone(), &row)
+        };
+
+        let mut rows = ScopeRows::default();
+        for n in 1..=10_000 {
+            rows.insert(task(n, &format!(r#""l{:04}""#, n % 1000), "alive"));
+        }
+
+        rows.insert(task(1007, r#""l0009""#, "alive"));
+        rows.insert(task(2007, "null", "alive"));
+        rows.insert(task(3007, r#""l0007""#, "dead"));
+
+        let list = br#"{"t": "list", "id": "l0007", "born": "1000:0:r_aaaaaaaaaaaa",
+            "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "seq": 10001, "rc": 1000, "ru": 1000}"#;
+        let list = Row::decode(&registry, &Json::parse(list).unwrap()).unwrap();
+        rows.insert(RowWrite::new(scope.clone(), &list));
+
+        let task_type = registry.type_decl("task").unwrap();
+        let moved_to = task_type.field("movedTo").unwrap();
+        let list_id = |id: &str| RecordId::new(&Json::String(id.into())).unwrap();
+        let asked = [list_id("l0007"), list_id("l0008")];
+
+        let walked: usize = asked
+            .iter()
+            .filter_map(|named| rows.refs[&task_type.id()].get(&(moved_to.id(), named.clone())))
+            .map(BTreeSet::len)
+            .sum();
+        let found = rows.find_by_ref(moved_to, &asked);
+        let found: Vec<&str> =
+            found.iter().map(|row| row.address().key().id().canonical().as_str()).collect();
+        let indexed_types: Vec<&TypeId> = rows.refs.keys().collect();
+
+        let moved_away = [r#""t01007""#, r#""t02007""#, r#""t03007""#];
+        let expected_ids: Vec<String> = (1..=10_000)
+            .filter(|n| n % 1000 == 7 || n % 1000 == 8)
+            .map(|n| format!(r#""t{n:05}""#))
+            .filter(|id| !moved_away.contains(&id.as_str()))
+            .collect();
+        assert_eq!(walked, 17);
+        assert_eq!(found, expected_ids);
+        assert_eq!(indexed_types, [&task_type.id()]);
     }
 }

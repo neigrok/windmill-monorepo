@@ -1,6 +1,6 @@
 use sqlx::PgConnection;
 use sync_server::errors::StoreFault;
-use sync_server::ports::store::{Epoch, MetaRepository};
+use sync_server::ports::store::Epoch;
 
 use crate::columns::Column;
 use crate::errors::store_fault;
@@ -12,8 +12,22 @@ pub struct PgMeta<'t> {
 }
 
 impl<'t> PgMeta<'t> {
-    pub fn new(connection: &'t mut PgConnection) -> Self {
+    pub(crate) fn new(connection: &'t mut PgConnection) -> Self {
         Self { connection }
+    }
+
+    // The epoch the store holds; a store without its row is no store an engine serves.
+    pub async fn find_epoch(&mut self) -> Result<Epoch, StoreFault> {
+        let epoch: Option<String> = sqlx::query_scalar("select epoch from sync.meta")
+            .fetch_optional(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        let column = Column::new("sync.meta.epoch");
+        let Some(epoch) = epoch else {
+            return Err(column.unexpected("no row".into(), "the store's epoch").into());
+        };
+        Ok(column.epoch(&epoch)?)
     }
 
     // The epoch a new store is created with; a store holds one, so a second is refused.
@@ -25,6 +39,19 @@ impl<'t> PgMeta<'t> {
             .map_err(store_fault)?;
 
         Ok(())
+    }
+
+    // A new store's epoch, drawn as `rotate` draws one, and whether this created it; a created store keeps its own.
+    pub async fn create(&mut self) -> Result<bool, StoreFault> {
+        let created = sqlx::query(
+            "insert into sync.meta (epoch) values (replace(gen_random_uuid()::text, '-', ''))
+             on conflict (singleton) do nothing",
+        )
+        .execute(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(created.rows_affected() == 1)
     }
 
     // A fresh epoch in place of the one expected; none, and nothing written, where the store holds another.
@@ -40,7 +67,9 @@ impl<'t> PgMeta<'t> {
         .await
         .map_err(store_fault)?;
 
-        Ok(epoch.map(|epoch| Epoch::new(&epoch)))
+        let column = Column::new("sync.meta.epoch");
+        let epoch = epoch.map(|epoch| column.epoch(&epoch)).transpose()?;
+        Ok(epoch)
     }
 
     // A fresh epoch for a store filled from elsewhere, whatever it held before, and the rules its flags follow.
@@ -57,7 +86,8 @@ impl<'t> PgMeta<'t> {
         .await
         .map_err(store_fault)?;
 
-        Ok(Epoch::new(&epoch))
+        let column = Column::new("sync.meta.epoch");
+        Ok(column.epoch(&epoch)?)
     }
 
     // Locked until the transaction ends, so that two services never write theirs over one reading.
@@ -83,20 +113,5 @@ impl<'t> PgMeta<'t> {
             .map_err(store_fault)?;
 
         Ok(())
-    }
-}
-
-impl MetaRepository for PgMeta<'_> {
-    async fn find_epoch(&mut self) -> Result<Epoch, StoreFault> {
-        let epoch: Option<String> = sqlx::query_scalar("select epoch from sync.meta")
-            .fetch_optional(&mut *self.connection)
-            .await
-            .map_err(store_fault)?;
-
-        let Some(epoch) = epoch else {
-            let column = Column::new("sync.meta.epoch");
-            return Err(column.unexpected("no row".into(), "the store's epoch").into());
-        };
-        Ok(Epoch::new(&epoch))
     }
 }

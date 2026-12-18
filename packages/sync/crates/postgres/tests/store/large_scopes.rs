@@ -1,25 +1,25 @@
 use std::slice;
 use std::sync::Arc;
 
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TreeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq};
-use sync_postgres::store::PgStore;
+use sync_postgres::store::{PgStore, PgWrite};
 use sync_server::access::Reader;
 use sync_server::ports::store::{
-    Batch, BootPosition, ReadTransaction, Replica, ReplicaRepository, ResultKey, Revision,
-    RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite, ScopeHead,
-    ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
+    Batch, BootPosition, ReadTransaction, Replica, ReplicaRepository, Request, RequestKey,
+    ResultKey, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite,
+    ScopeHead, ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
 };
 
-use crate::database::{probe_registry, probe_scope, probe_tree, with_store, writable};
+use crate::database::{probe_registry, probe_scope, probe_tree, row_write, with_store, writable};
 use crate::measured::IndexReads;
 
 #[tokio::test(flavor = "current_thread")]
@@ -40,8 +40,10 @@ async fn keyed_statements_read_only_their_keys_beside_few_large_scopes_or_thousa
 
     let only_their_keys = [
         "rows.lock of two laps: rows 2",
+        "rows.find of two laps: rows 2",
         "find_rows of two laps: rows 2",
         "find_children of a run's two laps: rows 2",
+        "find_by_type of two cards: rows 2",
         "find_holders of a lap and a card: rows 2",
         "find_max_serials of two groups, one asked twice: row_serials 2",
         "revisions.find of two titles: text_revisions 2",
@@ -70,6 +72,184 @@ async fn a_dying_tree_locks_only_its_overlays_beside_few_large_trees_or_many_sma
     let only_its_overlays = "lock_governed of a tree with two overlays, 2 locked: scopes 2";
     assert_eq!(beside_few_large, only_its_overlays);
     assert_eq!(beside_thousands_small, only_its_overlays);
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_owners_overlay_rows_read_only_his_scopes_and_the_asked_type_beside_large_or_many_accounts()
+ {
+    let mut beside_few_large = Vec::new();
+    with_store("owned_overlays_few_large", async |store, pool| {
+        beside_few_large = owned_overlay_reads_beside(&store, &pool, 4, 500).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = Vec::new();
+    with_store("owned_overlays_thousands_small", async |store, pool| {
+        beside_thousands_small = owned_overlay_reads_beside(&store, &pool, 2000, 1).await;
+    })
+    .await;
+
+    let only_his = [
+        "force_custom_plan: his two trees' marks beside 20,000 cards, 4 rows: rows 4, scopes 6",
+        "force_generic_plan: his two trees' marks beside 20,000 cards, 4 rows: rows 4, scopes 6",
+    ];
+    assert_eq!(beside_few_large, only_his);
+    assert_eq!(beside_thousands_small, only_his);
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_accounts_rows_read_only_his_alive_scopes_and_the_asked_types_beside_large_or_many_accounts()
+ {
+    let mut beside_few_large = Vec::new();
+    with_store("owned_rows_few_large", async |store, pool| {
+        beside_few_large = owned_rows_reads_beside(&store, &pool, 4, 500).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = Vec::new();
+    with_store("owned_rows_thousands_small", async |store, pool| {
+        beside_thousands_small = owned_rows_reads_beside(&store, &pool, 2000, 1).await;
+    })
+    .await;
+
+    let only_his = [
+        "force_custom_plan: his boards, tags and marks beside 20,000 cards and a closed tree's 1,000 tags, 8 rows: rows 8, rows_pkey scanned 5, scopes 11",
+        "force_generic_plan: his boards, tags and marks beside 20,000 cards and a closed tree's 1,000 tags, 8 rows: rows 8, rows_pkey scanned 5, scopes 11",
+    ];
+    assert_eq!(beside_few_large, only_his);
+    assert_eq!(beside_thousands_small, only_his);
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_by_ref_walks_only_the_rows_naming_its_ids_beside_ten_thousand_of_their_type_and_large_or_many_scopes()
+ {
+    let mut beside_few_large = Vec::new();
+    with_store("by_ref_few_large", async |store, pool| {
+        beside_few_large = by_ref_reads_beside(&store, &pool, 4, 1000).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = Vec::new();
+    with_store("by_ref_thousands_small", async |store, pool| {
+        beside_thousands_small = by_ref_reads_beside(&store, &pool, 2000, 5).await;
+    })
+    .await;
+
+    let opened: Vec<String> = (1..=10_000)
+        .filter(|n| n % 1000 == 7 || n % 1000 == 8)
+        .map(|n| format!(r#""tag{n:05}""#))
+        .collect();
+    let opened_in_his: Vec<String> = opened
+        .iter()
+        .map(|id| format!("b_ffff0001/{id}"))
+        .chain([
+            r#"b_ffff0002/"tag00007""#.to_string(),
+            r#"b_ffff0002/"tag00008""#.to_string(),
+        ])
+        .collect();
+    let rarely_opened_in_his: Vec<String> = (1..=10_000)
+        .filter(|n| n % 1000 == 8 || n % 1000 == 9)
+        .map(|n| format!(r#"b_ffff0001/"tag{n:05}""#))
+        .chain([
+            r#"b_ffff0002/"tag00008""#.to_string(),
+            r#"b_ffff0002/"tag00009""#.to_string(),
+        ])
+        .collect();
+    let opened = opened.join(" ");
+    let opened_in_his = opened_in_his.join(" ");
+    let rarely_opened_in_his = rarely_opened_in_his.join(" ");
+    let in_all_his = format!("22 marks, rows 22, scopes 4004, heads 2: {rarely_opened_in_his}");
+    let only_its_answer = [
+        format!(
+            "force_custom_plan, before analyze: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {in_all_his}"
+        ),
+        format!(
+            "force_generic_plan, before analyze: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {in_all_his}"
+        ),
+        format!("force_custom_plan: 20 of 10,000 marks open the two boards, rows 20: {opened}"),
+        format!(
+            "force_custom_plan: boards 7 and 8 in his overlays of three trees: 22 marks, rows 22, scopes 4, heads 2: {opened_in_his}"
+        ),
+        format!("force_custom_plan: boards 8 and 9 in his overlays of all his trees: {in_all_his}"),
+        format!(
+            "force_custom_plan: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {in_all_his}"
+        ),
+        format!("force_generic_plan: 20 of 10,000 marks open the two boards, rows 20: {opened}"),
+        format!(
+            "force_generic_plan: boards 7 and 8 in his overlays of three trees: 22 marks, rows 22, scopes 4, heads 2: {opened_in_his}"
+        ),
+        format!(
+            "force_generic_plan: boards 8 and 9 in his overlays of all his trees: {in_all_his}"
+        ),
+        format!(
+            "force_generic_plan: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {in_all_his}"
+        ),
+    ];
+    assert_eq!(beside_few_large, only_its_answer);
+    assert_eq!(beside_thousands_small, only_its_answer);
+}
+
+// Each key and each scope it finds is one probe under either plan, before an `analyze` and after it, past two slices.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_of_some_scopes_probes_each_key_alone_beside_thousands_of_others_under_either_plan()
+{
+    let mut reads = Vec::new();
+    with_store("rows_in_scopes_thousands", async |store, pool| {
+        reads = rows_in_scopes_reads_beside(&store, &pool, 2000).await;
+    })
+    .await;
+
+    assert_eq!(
+        reads,
+        [
+            "force_custom_plan, before analyze: 6 keys, 6 rows: rows 6, rows_pkey scanned 4, scopes 9",
+            "force_custom_plan, before analyze: 602 keys, 900 rows: rows 900, rows_pkey scanned 600, scopes 1201",
+            "force_generic_plan, before analyze: 6 keys, 6 rows: rows 6, rows_pkey scanned 4, scopes 9",
+            "force_generic_plan, before analyze: 602 keys, 900 rows: rows 900, rows_pkey scanned 600, scopes 1201",
+            "force_custom_plan, after analyze: 6 keys, 6 rows: rows 6, rows_pkey scanned 4, scopes 9",
+            "force_custom_plan, after analyze: 602 keys, 900 rows: rows 900, rows_pkey scanned 600, scopes 1201",
+            "force_generic_plan, after analyze: 6 keys, 6 rows: rows 6, rows_pkey scanned 4, scopes 9",
+            "force_generic_plan, after analyze: 602 keys, 900 rows: rows 900, rows_pkey scanned 600, scopes 1201",
+        ]
+    );
+}
+
+// The read probes one owner-wide entry for each id and reads no row naming none, however many overlays he keeps.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_read_by_ref_in_all_an_owners_overlays_walks_only_the_rows_naming_its_ids_beside_two_thousand_overlays()
+ {
+    let mut beside_few_large = Vec::new();
+    with_store("owned_by_ref_few_large", async |store, pool| {
+        beside_few_large = owned_by_ref_reads_beside(&store, &pool, 4, 1000).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = Vec::new();
+    with_store("owned_by_ref_thousands_small", async |store, pool| {
+        beside_thousands_small = owned_by_ref_reads_beside(&store, &pool, 2000, 5).await;
+    })
+    .await;
+
+    let opened: Vec<String> = (1..=10_000)
+        .filter(|n| n % 1000 == 8 || n % 1000 == 9)
+        .map(|n| format!(r#"b_ffff0001/"tag{n:05}""#))
+        .collect();
+    let opened = opened.join(" ");
+    assert_eq!(
+        beside_few_large,
+        [
+            format!("force_custom_plan, before analyze: 20 marks, rows 20, scopes 2: {opened}"),
+            format!("force_generic_plan, before analyze: 20 marks, rows 20, scopes 2: {opened}"),
+            format!("force_custom_plan: 20 marks, rows 20, scopes 2: {opened}"),
+            format!("force_generic_plan: 20 marks, rows 20, scopes 2: {opened}"),
+        ]
+    );
+    assert_eq!(beside_thousands_small, beside_few_large);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -158,6 +338,67 @@ async fn a_pushs_bind_and_prune_read_their_replica_alone_among_thousands_of_stor
             [
                 "bind of a replica at 2000: replicas 2",
                 "prune of three results of 2000: results 3",
+            ]
+        );
+    })
+    .await;
+}
+
+// Each account's data probe beside 2000 others' trees, replicas and requests: one index entry at most of each.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_accounts_data_probe_reads_one_entry_of_what_it_holds_beside_thousands_of_others() {
+    with_store("account_data_probe", async |store, pool| {
+        let seen_at = EpochMs::new(1_000).unwrap();
+        let digest = PayloadDigest::new(&Canonical::new(&Json::Null));
+        let phone = |n: u64| ReplicaId::new(&format!("rp_{n:032x}")).unwrap();
+        let call = |account: &AccountId| {
+            RequestKey::new(account.clone(), RequestId::new("Big request").unwrap())
+        };
+
+        let mut batch = Batch::new();
+        for n in 1..=2000 {
+            let other = AccountId::new(&format!("Other {n}")).unwrap();
+            batch.put_scope(probe_tree(other.as_str(), &format!("b_{n:08x}")));
+            batch.put_replica(Replica::new(phone(n), other.clone(), seen_at));
+            batch.put_request(Request::new(call(&other), digest, seen_at));
+        }
+        let john = AccountId::new("John Doe").unwrap();
+        let mary = AccountId::new("Mary Doe").unwrap();
+        let mark = AccountId::new("Mark Doe").unwrap();
+        let jim = AccountId::new("Jim Doe").unwrap();
+        batch.put_scope(probe_tree(john.as_str(), "b_ffffffff"));
+        batch.put_replica(Replica::new(phone(0xffff), mary.clone(), seen_at));
+        batch.put_request(Request::new(call(&mark), digest, seen_at));
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+        sqlx::query("analyze").execute(&pool).await.unwrap();
+
+        let tables = ["scopes", "replicas", "requests"];
+        let mut read = store.read().await.unwrap();
+        let mut reads = Vec::new();
+        for (holder, account) in [
+            ("a tree's", &john),
+            ("a replica's", &mary),
+            ("a request's", &mark),
+            ("nothing's", &jim),
+        ] {
+            let before = IndexReads::new(read.connection(), "sync", &tables).await;
+            let holds = read.holds_account_data(account).await.unwrap();
+            let after = IndexReads::new(read.connection(), "sync", &tables).await;
+            reads.push(format!(
+                "{} {holder}, {holds}: {}",
+                account.as_str(),
+                after.since(&before)
+            ));
+        }
+
+        assert_eq!(
+            reads,
+            [
+                "John Doe a tree's, true: scopes 1",
+                "Mary Doe a replica's, true: replicas 1",
+                "Mark Doe a request's, true: requests 1",
+                "Jim Doe nothing's, false: nothing",
             ]
         );
     })
@@ -295,6 +536,533 @@ async fn answered_reads_beside(
     let alive = alive.read_by(Reader::new(Some(john.owner()))).len();
     reads.push(format!("find_alive, {alive} rows: {walked}"));
 
+    reads
+}
+
+// John's two trees, each with his overlay of two marks, the first beside 20,000 rows of another type, cards, and his
+// overlay of Jane's tree, beside other accounts of `each` trees with an overlay of two marks each, analyzed, then the
+// marks of John's own overlays under a custom plan and a generic one.
+async fn owned_overlay_reads_beside(
+    store: &PgStore,
+    pool: &PgPool,
+    others: u64,
+    each: u64,
+) -> Vec<String> {
+    let registry = probe_registry();
+    let mark = |overlay: &ScopeHead, tag: &str| {
+        row_write(
+            &registry,
+            overlay.key(),
+            &format!(
+                r#"{{"t": "mark", "id": "{tag}", "f": {{"opens": ["b_00000001", "1000:0:r_aaaaaaaaaaaa"]}}, "seq": 1,
+                    "rc": 1000, "ru": 1000}}"#
+            ),
+        )
+    };
+    let owned = |owner: &str, tree: &str, batch: &mut Batch| {
+        let tree = probe_tree(owner, tree);
+        let account = AccountId::new(owner).unwrap();
+        let Some(id) = tree.key().place().tree().cloned() else {
+            unreachable!("a tree's key names it");
+        };
+        let overlay = ScopeHead::overlay(account, id);
+        batch.put_row(mark(&overlay, "oak"));
+        batch.put_row(mark(&overlay, "elm"));
+        batch.put_scope(tree);
+        batch.put_scope(overlay);
+    };
+
+    let mut batch = Batch::new();
+    owned("John Doe", "b_ffff0001", &mut batch);
+    owned("John Doe", "b_ffff0002", &mut batch);
+    owned("Jane Doe", "b_ffff0003", &mut batch);
+    let johns_of_janes = ScopeHead::overlay(
+        AccountId::new("John Doe").unwrap(),
+        TreeId::new("b_ffff0003").unwrap(),
+    );
+    batch.put_row(mark(&johns_of_janes, "ash"));
+    batch.put_scope(johns_of_janes);
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let johns_first = ScopeHead::overlay(
+        AccountId::new("John Doe").unwrap(),
+        TreeId::new("b_ffff0001").unwrap(),
+    );
+    let cards: Vec<u64> = (1..=20_000).collect();
+    for thousand in cards.chunks(1000) {
+        let mut batch = Batch::new();
+        for card in thousand {
+            let card = format!(
+                r#"{{"t": "card", "id": "card{card:05}", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"],
+                    "born": "1000:0:r_aaaaaaaaaaaa", "f": {{"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}},
+                    "seq": {card}, "rc": 1000, "ru": 1000}}"#
+            );
+            batch.put_row(row_write(&registry, johns_first.key(), &card));
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            for tree in 1..=each {
+                owned(
+                    &format!("Jane Doe {user:04}"),
+                    &format!("b_{user:04x}{tree:04x}"),
+                    &mut batch,
+                );
+            }
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+    sqlx::query("analyze").execute(pool).await.unwrap();
+
+    let john = AccountId::new("John Doe").unwrap();
+    let mark_type = registry.type_id("mark").unwrap();
+    let mut write = store.maintain().await.unwrap();
+    let mut reads = Vec::new();
+    for plan in ["force_custom_plan", "force_generic_plan"] {
+        let set_plan = format!("set local plan_cache_mode = {plan}");
+        sqlx::query(AssertSqlSafe(set_plan)).execute(write.connection()).await.unwrap();
+
+        let before = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let found = write.rows().find_in_overlays(&john, mark_type).await.unwrap();
+        let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let read = after.since(&before);
+        let marks = found.read_by(Reader::new(Some(&john))).len();
+        reads.push(format!(
+            "{plan}: his two trees' marks beside 20,000 cards, {marks} rows: {read}"
+        ));
+    }
+    reads
+}
+
+// John's 300 trees, a closed tree's 1,000 tags and others' trees; some keys and all, with a closed and a missing one.
+async fn rows_in_scopes_reads_beside(store: &PgStore, pool: &PgPool, others: u64) -> Vec<String> {
+    let registry = probe_registry();
+    let stamp = "1000:0:r_aaaaaaaaaaaa";
+    let tag = |scope: &ScopeHead, id: &str| {
+        let tag = format!(
+            r#"{{"t": "tag", "id": "{id}", "life": ["alive", "{stamp}"], "born": "{stamp}",
+                "f": {{"label": ["Big task", "{stamp}"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#
+        );
+        row_write(&registry, scope.key(), &tag)
+    };
+    let mark = |scope: &ScopeHead, id: &str| {
+        let mark = format!(
+            r#"{{"t": "mark", "id": "{id}", "f": {{"opens": ["b_00000001", "{stamp}"]}}, "seq": 1, "rc": 1000,
+                "ru": 1000}}"#
+        );
+        row_write(&registry, scope.key(), &mark)
+    };
+    let overlay = |owner: &str, tree: &str| {
+        ScopeHead::overlay(AccountId::new(owner).unwrap(), TreeId::new(tree).unwrap())
+    };
+
+    let johns_trees: Vec<String> = (1..=300).map(|n| format!("b_ffff{n:04x}")).collect();
+    let mut batch = Batch::new();
+    for tree in &johns_trees {
+        let tree_head = probe_tree("John Doe", tree);
+        let overlay_head = overlay("John Doe", tree);
+        batch.put_row(tag(&tree_head, "oak"));
+        batch.put_row(tag(&tree_head, "elm"));
+        batch.put_row(mark(&overlay_head, "oak"));
+        batch.put_scope(tree_head);
+        batch.put_scope(overlay_head);
+    }
+    let johns_closed = probe_tree("John Doe", "b_fffe0001").killed(EpochMs::new(5_000).unwrap());
+    batch.put_scope(johns_closed.clone());
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let mut closed_tags = Batch::new();
+    for n in 1..=1000 {
+        closed_tags.put_row(tag(&johns_closed, &format!("tag{n:05}")));
+    }
+    store.maintain().await.unwrap().commit(closed_tags).await.unwrap();
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let owner = format!("Jane Doe {user:04}");
+            let tree = format!("b_{user:04x}0001");
+            let tree_head = probe_tree(&owner, &tree);
+            let overlay_head = overlay(&owner, &tree);
+            batch.put_row(tag(&tree_head, "oak"));
+            batch.put_row(mark(&overlay_head, "oak"));
+            batch.put_scope(tree_head);
+            batch.put_scope(overlay_head);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let asked = |trees: &[String]| {
+        let mut keys = vec![
+            johns_closed.key().clone(),
+            ScopeKey::tree(&TreeId::new("b_fffe0002").unwrap()),
+        ];
+        for tree in trees {
+            keys.push(ScopeKey::tree(&TreeId::new(tree).unwrap()));
+            keys.push(overlay("John Doe", tree).key().clone());
+        }
+        keys
+    };
+    let some = asked(&johns_trees[..2]);
+    let all = asked(&johns_trees);
+
+    let types = ["tag", "mark"].map(|name| registry.type_id(name).unwrap());
+    let mut reads = Vec::new();
+    for analyzed in ["before analyze", "after analyze"] {
+        if analyzed == "after analyze" {
+            sqlx::query("analyze").execute(pool).await.unwrap();
+        }
+
+        for plan in ["force_custom_plan", "force_generic_plan"] {
+            for keys in [&some, &all] {
+                let mut read = store.read().await.unwrap();
+                let set_plan = format!("set local plan_cache_mode = {plan}");
+                sqlx::query(AssertSqlSafe(set_plan)).execute(read.connection()).await.unwrap();
+
+                let tables = ["rows", "rows_pkey", "scopes"];
+                let before = IndexReads::new(read.connection(), "sync", &tables).await;
+                let found = read.find_rows_in_scopes(keys, &types).await.unwrap();
+                let after = IndexReads::new(read.connection(), "sync", &tables).await;
+
+                let answered: usize = keys
+                    .iter()
+                    .flat_map(|key| types.iter().map(|type_id| found.rows(key, *type_id).len()))
+                    .sum();
+                reads.push(format!(
+                    "{plan}, {analyzed}: {} keys, {answered} rows: {}",
+                    keys.len(),
+                    after.since(&before)
+                ));
+            }
+        }
+    }
+    reads
+}
+
+// John's boards, tags and marks beside his 20,000 cards, a closed tree's 1,000 tags and others' trees of `each` boards.
+async fn owned_rows_reads_beside(
+    store: &PgStore,
+    pool: &PgPool,
+    others: u64,
+    each: u64,
+) -> Vec<String> {
+    let registry = probe_registry();
+    let stamp = "1000:0:r_aaaaaaaaaaaa";
+    let row = |scope: &ScopeHead, row: &str| row_write(&registry, scope.key(), row);
+    let board = |scope: &ScopeHead, id: &str, life: &str| {
+        row(
+            scope,
+            &format!(
+                r#"{{"t": "board", "id": "{id}", "life": ["{life}", "{stamp}"], "born": "{stamp}", "seq": 1,
+                    "rc": 1000, "ru": 1000}}"#
+            ),
+        )
+    };
+    let tag = |scope: &ScopeHead, id: &str| {
+        row(
+            scope,
+            &format!(
+                r#"{{"t": "tag", "id": "{id}", "life": ["alive", "{stamp}"], "born": "{stamp}",
+                    "f": {{"label": ["Big task", "{stamp}"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#
+            ),
+        )
+    };
+    let mark = |scope: &ScopeHead, id: &str| {
+        row(
+            scope,
+            &format!(
+                r#"{{"t": "mark", "id": "{id}", "f": {{"opens": ["b_00000001", "{stamp}"]}}, "seq": 1, "rc": 1000,
+                    "ru": 1000}}"#
+            ),
+        )
+    };
+    let account = |name: &str| AccountId::new(name).unwrap();
+    let overlay =
+        |owner: &str, tree: &str| ScopeHead::overlay(account(owner), TreeId::new(tree).unwrap());
+    let owned = |owner: &str, tree: &str, batch: &mut Batch| {
+        let product = probe_scope(owner);
+        let tree_head = probe_tree(owner, tree);
+        let overlay_head = overlay(owner, tree);
+        batch.put_row(board(&product, tree, "alive"));
+        batch.put_row(tag(&tree_head, "oak"));
+        batch.put_row(mark(&overlay_head, "oak"));
+        batch.put_scope(product);
+        batch.put_scope(tree_head);
+        batch.put_scope(overlay_head);
+    };
+
+    let johns_scope = probe_scope("John Doe");
+    let johns_first = probe_tree("John Doe", "b_ffff0001");
+    let johns_second = probe_tree("John Doe", "b_ffff0002");
+    let johns_closed = probe_tree("John Doe", "b_ffff0009").killed(EpochMs::new(5_000).unwrap());
+    let johns_overlay = overlay("John Doe", "b_ffff0001");
+    let johns_of_janes = overlay("John Doe", "b_ffff0003");
+    let his_alive = [
+        &johns_scope,
+        &johns_first,
+        &johns_second,
+        &johns_overlay,
+        &johns_of_janes,
+    ];
+
+    let mut batch = Batch::new();
+    for scope in his_alive {
+        batch.put_scope(scope.clone());
+    }
+    batch.put_scope(johns_closed.clone());
+
+    batch.put_row(board(&johns_scope, "b_ffff0001", "alive"));
+    batch.put_row(board(&johns_scope, "b_ffff0002", "alive"));
+    batch.put_row(board(&johns_scope, "b_ffff0009", "dead"));
+
+    batch.put_row(tag(&johns_first, "oak"));
+    batch.put_row(tag(&johns_first, "elm"));
+    batch.put_row(tag(&johns_second, "ash"));
+
+    batch.put_row(mark(&johns_overlay, "oak"));
+    batch.put_row(mark(&johns_of_janes, "pine"));
+
+    owned("Jane Doe", "b_ffff0003", &mut batch);
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let cards: Vec<u64> = (1..=20_000).collect();
+    for thousand in cards.chunks(1000) {
+        let mut batch = Batch::new();
+        for card in thousand {
+            let card = format!(
+                r#"{{"t": "card", "id": "card{card:05}", "life": ["alive", "{stamp}"], "born": "{stamp}",
+                    "f": {{"title": ["Big task", "{stamp}"]}}, "seq": {card}, "rc": 1000, "ru": 1000}}"#
+            );
+            batch.put_row(row(&johns_scope, &card));
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+    let mut closed_tags = Batch::new();
+    for n in 1..=1000 {
+        closed_tags.put_row(tag(&johns_closed, &format!("tag{n:05}")));
+    }
+    store.maintain().await.unwrap().commit(closed_tags).await.unwrap();
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            for tree in 1..=each {
+                owned(
+                    &format!("Jane Doe {user:04}"),
+                    &format!("b_{user:04x}{tree:04x}"),
+                    &mut batch,
+                );
+            }
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+    sqlx::query("analyze").execute(pool).await.unwrap();
+
+    let john = account("John Doe");
+    let types = ["board", "tag", "mark"].map(|name| registry.type_id(name).unwrap());
+    let mut read = store.read().await.unwrap();
+    let mut reads = Vec::new();
+    for plan in ["force_custom_plan", "force_generic_plan"] {
+        let set_plan = format!("set local plan_cache_mode = {plan}");
+        sqlx::query(AssertSqlSafe(set_plan)).execute(read.connection()).await.unwrap();
+
+        let tables = ["rows", "rows_pkey", "scopes"];
+        let before = IndexReads::new(read.connection(), "sync", &tables).await;
+        let found = read.find_owned_rows(&john, &types).await.unwrap();
+        let after = IndexReads::new(read.connection(), "sync", &tables).await;
+
+        let read_entries = after.since(&before);
+        let answered: usize = his_alive
+            .iter()
+            .flat_map(|scope| types.iter().map(|type_id| found.rows(scope.key(), *type_id).len()))
+            .sum();
+        reads.push(format!(
+            "{plan}: his boards, tags and marks beside 20,000 cards and a closed tree's 1,000 tags, {answered} rows: \
+             {read_entries}"
+        ));
+    }
+    reads
+}
+
+// John's overlays of 10,000, 1,000 and 2,000 times 1 marks opening 1,000 boards beside others' of `each`; then, under
+// either plan, marks opening two boards in his overlays, before an `analyze` and after it, and in his first overlay.
+async fn by_ref_reads_beside(
+    store: &PgStore,
+    pool: &PgPool,
+    others: u64,
+    each: u64,
+) -> Vec<String> {
+    let registry = probe_registry();
+    let mark = |overlay: &ScopeHead, n: u64| {
+        row_write(
+            &registry,
+            overlay.key(),
+            &format!(
+                r#"{{"t": "mark", "id": "tag{n:05}", "f": {{"opens": ["b_{:08x}", "1000:0:r_aaaaaaaaaaaa"]}},
+                    "seq": 1, "rc": 1000, "ru": 1000}}"#,
+                n % 1000
+            ),
+        )
+    };
+
+    let johns = ScopeHead::overlay(
+        AccountId::new("John Doe").unwrap(),
+        TreeId::new("b_ffff0001").unwrap(),
+    );
+    let mut batch = Batch::new();
+    batch.put_scope(probe_tree("John Doe", "b_ffff0001"));
+    batch.put_scope(johns.clone());
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let marks: Vec<u64> = (1..=10_000).collect();
+    for thousand in marks.chunks(1000) {
+        let mut batch = Batch::new();
+        for n in thousand {
+            batch.put_row(mark(&johns, *n));
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let johns_second = ScopeHead::overlay(
+        AccountId::new("John Doe").unwrap(),
+        TreeId::new("b_ffff0002").unwrap(),
+    );
+    let mut batch = Batch::new();
+    batch.put_scope(probe_tree("John Doe", "b_ffff0002"));
+    batch.put_scope(johns_second.clone());
+    for n in 1..=1000 {
+        batch.put_row(mark(&johns_second, n));
+    }
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let more_trees: Vec<u64> = (1..=2000).collect();
+    for hundreds in more_trees.chunks(500) {
+        let mut batch = Batch::new();
+        for n in hundreds {
+            let tree = format!("b_fffe{n:04x}");
+            let overlay = ScopeHead::overlay(
+                AccountId::new("John Doe").unwrap(),
+                TreeId::new(&tree).unwrap(),
+            );
+            batch.put_row(mark(&overlay, 7));
+            batch.put_scope(probe_tree("John Doe", &tree));
+            batch.put_scope(overlay);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let tree = format!("b_{user:08x}");
+            let overlay = ScopeHead::overlay(
+                AccountId::new(&format!("Jane Doe {user:04}")).unwrap(),
+                TreeId::new(&tree).unwrap(),
+            );
+            for n in 1..=each {
+                batch.put_row(mark(&overlay, n));
+            }
+            batch.put_scope(probe_tree("John Doe", &tree));
+            batch.put_scope(overlay);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+    let opens = registry.type_decl("mark").unwrap().field("opens").unwrap();
+    let boards = [7, 8].map(|n| RecordId::new(&Json::String(format!("b_{n:08x}").into())).unwrap());
+    let rare_boards =
+        [8, 9].map(|n| RecordId::new(&Json::String(format!("b_{n:08x}").into())).unwrap());
+    let john = AccountId::new("John Doe").unwrap();
+    let trees = ["b_ffff0001", "b_ffff0002", "b_00000001"].map(|tree| TreeId::new(tree).unwrap());
+    let his_trees: Vec<TreeId> = ["b_ffff0001".to_string(), "b_ffff0002".to_string()]
+        .into_iter()
+        .chain((1..=2000).map(|n| format!("b_fffe{n:04x}")))
+        .chain((1..=others).map(|user| format!("b_{user:08x}")))
+        .map(|tree| TreeId::new(&tree).unwrap())
+        .collect();
+    let missing: Vec<TreeId> =
+        (1..=6000).map(|n| TreeId::new(&format!("b_fffd{n:04x}")).unwrap()).collect();
+    let his_and_missing: Vec<TreeId> = his_trees.iter().chain(&missing).cloned().collect();
+
+    let read_in_overlays = async |write: &mut PgWrite, trees: &[TreeId], ids: &[RecordId]| {
+        let before = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let found = write.rows().find_by_ref_in_overlays(&john, trees, opens, ids).await;
+        let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let read = after.since(&before);
+
+        let found = found.unwrap();
+        let heads = found.heads().len();
+        let marks = found.owned_by(Reader::new(Some(&john)));
+        let places: Vec<String> = marks
+            .iter()
+            .map(|mark| {
+                let tree = mark.address().scope().place().tree().cloned().unwrap();
+                let id = mark.address().key().id().canonical().as_str();
+                format!("{}/{id}", tree.as_str())
+            })
+            .collect();
+        format!(
+            "{} marks, {read}, heads {heads}: {}",
+            marks.len(),
+            places.join(" ")
+        )
+    };
+
+    let mut reads = Vec::new();
+    let mut stale = store.maintain().await.unwrap();
+    for plan in ["force_custom_plan", "force_generic_plan"] {
+        let set_plan = format!("set local plan_cache_mode = {plan}");
+        sqlx::query(AssertSqlSafe(set_plan)).execute(stale.connection()).await.unwrap();
+
+        let read = read_in_overlays(&mut stale, &his_and_missing, &rare_boards).await;
+        reads.push(format!(
+            "{plan}, before analyze: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {read}"
+        ));
+    }
+    drop(stale);
+
+    sqlx::query("analyze").execute(pool).await.unwrap();
+
+    let mut write = store.maintain().await.unwrap();
+    for plan in ["force_custom_plan", "force_generic_plan"] {
+        let set_plan = format!("set local plan_cache_mode = {plan}");
+        sqlx::query(AssertSqlSafe(set_plan)).execute(write.connection()).await.unwrap();
+
+        let before = IndexReads::new(write.connection(), "sync", &["rows"]).await;
+        let found = write.rows().find_by_ref(johns.key(), opens, &boards).await.unwrap();
+        let after = IndexReads::new(write.connection(), "sync", &["rows"]).await;
+        let read = after.since(&before);
+
+        let marks = found.read_by(Reader::new(Some(&john)));
+        let ids: Vec<&str> =
+            marks.iter().map(|mark| mark.address().key().id().canonical().as_str()).collect();
+        reads.push(format!(
+            "{plan}: {} of 10,000 marks open the two boards, {read}: {}",
+            marks.len(),
+            ids.join(" ")
+        ));
+
+        let read = read_in_overlays(&mut write, &trees, &boards).await;
+        reads.push(format!(
+            "{plan}: boards 7 and 8 in his overlays of three trees: {read}"
+        ));
+
+        let read = read_in_overlays(&mut write, &his_trees, &rare_boards).await;
+        reads.push(format!(
+            "{plan}: boards 8 and 9 in his overlays of all his trees: {read}"
+        ));
+
+        let read = read_in_overlays(&mut write, &his_and_missing, &rare_boards).await;
+        reads.push(format!(
+            "{plan}: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {read}"
+        ));
+    }
     reads
 }
 
@@ -440,6 +1208,12 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     reads.push(format!("rows.lock of two laps: {read}"));
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    write.rows().find(&[lap_address("lap01000"), lap_address("lap01999")]).await.unwrap();
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
+    reads.push(format!("rows.find of two laps: {read}"));
+
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let ids = [id("lap01000"), id("lap01999")];
     write.rows().find_rows(john, lap_type.id(), Some(&ids)).await.unwrap();
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
@@ -452,6 +1226,12 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let read = after.since(&before);
     reads.push(format!("find_children of a run's two laps: {read}"));
+
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    write.rows().find_by_type(john, card.id()).await.unwrap();
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
+    reads.push(format!("find_by_type of two cards: {read}"));
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let card_key = RecordKey::new(card.id(), id("card90001"));
@@ -497,5 +1277,118 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     let read = after.since(&before);
     reads.push(format!("revisions write of one put and its prune: {read}"));
 
+    reads
+}
+
+// John's marks opening boards 8, 9 or 6,000 none opens, among 2,001 overlays of his and others', under either plan.
+async fn owned_by_ref_reads_beside(
+    store: &PgStore,
+    pool: &PgPool,
+    others: u64,
+    each: u64,
+) -> Vec<String> {
+    let registry = Arc::clone(store.registry());
+    let john = AccountId::new("John Doe").unwrap();
+    let mark = |overlay: &ScopeHead, n: u64| {
+        row_write(
+            &registry,
+            overlay.key(),
+            &format!(
+                r#"{{"t": "mark", "id": "tag{n:05}", "f": {{"opens": ["b_{:08x}", "1000:0:r_aaaaaaaaaaaa"]}},
+                    "seq": 1, "rc": 1000, "ru": 1000}}"#,
+                n % 1000
+            ),
+        )
+    };
+
+    let johns = ScopeHead::overlay(john.clone(), TreeId::new("b_ffff0001").unwrap());
+    let mut batch = Batch::new();
+    batch.put_scope(probe_tree("John Doe", "b_ffff0001"));
+    batch.put_scope(johns.clone());
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let marks: Vec<u64> = (1..=10_000).collect();
+    for thousand in marks.chunks(1000) {
+        let mut batch = Batch::new();
+        for n in thousand {
+            batch.put_row(mark(&johns, *n));
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let more_trees: Vec<u64> = (1..=2000).collect();
+    for hundreds in more_trees.chunks(500) {
+        let mut batch = Batch::new();
+        for n in hundreds {
+            let tree = format!("b_fffe{n:04x}");
+            let overlay = ScopeHead::overlay(john.clone(), TreeId::new(&tree).unwrap());
+            batch.put_row(mark(&overlay, 7));
+            batch.put_scope(probe_tree("John Doe", &tree));
+            batch.put_scope(overlay);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let tree = format!("b_{user:08x}");
+            let overlay = ScopeHead::overlay(
+                AccountId::new(&format!("Jane Doe {user:04}")).unwrap(),
+                TreeId::new(&tree).unwrap(),
+            );
+            for n in 1..=each {
+                batch.put_row(mark(&overlay, n));
+            }
+            batch.put_scope(probe_tree("John Doe", &tree));
+            batch.put_scope(overlay);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let opens = registry.type_decl("mark").unwrap().field("opens").unwrap();
+    let asked: Vec<RecordId> = [8, 9]
+        .map(|n| format!("b_{n:08x}"))
+        .into_iter()
+        .chain((1..=6000).map(|n| format!("b_fffd{n:04x}")))
+        .map(|board| RecordId::new(&Json::String(board.into())).unwrap())
+        .collect();
+
+    let mut reads = Vec::new();
+    for analyzed in [false, true] {
+        if analyzed {
+            sqlx::query("analyze").execute(pool).await.unwrap();
+        }
+
+        for plan in ["force_custom_plan", "force_generic_plan"] {
+            let mut read = store.read().await.unwrap();
+            let set_plan = format!("set local plan_cache_mode = {plan}");
+            sqlx::query(AssertSqlSafe(set_plan)).execute(read.connection()).await.unwrap();
+
+            let before = IndexReads::new(read.connection(), "sync", &["rows", "scopes"]).await;
+            let found = read.find_owned_by_ref(&john, opens, &asked).await.unwrap();
+            let after = IndexReads::new(read.connection(), "sync", &["rows", "scopes"]).await;
+            let measured = after.since(&before);
+
+            let places: Vec<String> = found
+                .keys()
+                .map(|address| {
+                    let tree = address.scope().place().tree().cloned().unwrap();
+                    let id = address.key().id().canonical().as_str();
+                    format!("{}/{id}", tree.as_str())
+                })
+                .collect();
+            let phase = match analyzed {
+                false => ", before analyze",
+                true => "",
+            };
+            reads.push(format!(
+                "{plan}{phase}: {} marks, {measured}: {}",
+                found.len(),
+                places.join(" ")
+            ));
+        }
+    }
     reads
 }

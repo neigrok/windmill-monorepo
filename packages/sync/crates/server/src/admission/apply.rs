@@ -18,6 +18,8 @@ pub struct Applied {
     batch: Batch,
     changes: Vec<Change>,
     frames: Vec<Frame>,
+    // The epoch the admission read; none for a builder's answer that admitted no intent.
+    epoch: Option<Epoch>,
 }
 
 impl Applied {
@@ -32,17 +34,19 @@ impl Applied {
         let mut batch = Batch::new();
         let mut changes = Vec::new();
         let mut heads: BTreeMap<ScopeKey, ScopeHead> = BTreeMap::new();
-        let mut written: BTreeMap<ScopeKey, Vec<(&str, RecordId, Canonical)>> = BTreeMap::new();
+        let mut written: BTreeMap<ScopeKey, Vec<(&str, &RecordId, &Canonical)>> = BTreeMap::new();
 
-        for record in working.records().in_order().filter(|record| record.changed()) {
+        for record in working.records().in_order() {
+            let Some(row_write) = record.row_write() else {
+                continue;
+            };
             let scope = record.address().scope();
             let Some(head) = heads.remove(scope).or_else(|| working.head(scope).cloned()) else {
                 unreachable!("a changed record's scope is one the admission locked");
             };
 
             let held = working.row(record.address());
-            let after = working.staged_row(record);
-            let row_write = working.row_write(record, &after);
+            let after = record.after();
             let stored = row_write.stored_row();
             let digest = head.digest().apply(held.and_then(HeldRow::hash), stored.hash());
             let head = head.with_seq(after.seq()).with_digest(digest);
@@ -71,12 +75,12 @@ impl Applied {
 
             let key = record.address().key();
             let type_name = registry.type_decl_by_id(key.type_id()).name();
-            let wire = stored.wire().clone();
-            written.entry(scope.clone()).or_default().push((type_name, key.id().clone(), wire));
-            batch.put_row(row_write);
+            written.entry(scope.clone()).or_default().push((type_name, key.id(), stored.wire()));
+            batch.put_row(row_write.clone());
             let before = held.and_then(HeldRow::row).cloned();
             let created_by = record.created_by().clone();
-            changes.push(Change::new(scope.clone(), before, after, created_by));
+            let change = Change::new(scope.clone(), before, after.clone(), created_by);
+            changes.push(change);
             heads.insert(scope.clone(), head);
         }
 
@@ -91,7 +95,7 @@ impl Applied {
         }
 
         // §6.8: a frame's rows by type name, then id, whatever order the registry numbers types in.
-        let written: BTreeMap<ScopeKey, Vec<Canonical>> = written
+        let written: BTreeMap<ScopeKey, Vec<&Canonical>> = written
             .into_iter()
             .map(|(scope, mut rows)| {
                 rows.sort_by(|(a_type, a_id, _), (b_type, b_id, _)| {
@@ -129,15 +133,17 @@ impl Applied {
             batch,
             changes,
             frames,
+            epoch: Some(epoch.clone()),
         }
     }
 
-    // Nothing written: no head advances and no frame goes out.
+    // A builder's answer, which admitted nothing: no head advances and no frame goes out.
     pub fn nothing() -> Self {
         Self {
             batch: Batch::new(),
             changes: Vec::new(),
             frames: Vec::new(),
+            epoch: None,
         }
     }
 
@@ -150,24 +156,25 @@ impl Applied {
         self
     }
 
-    // `rows` as a frame inlines them: the rows as stored, comma-joined, given up once their jcs array
+    // `rows` as a frame inlines them: the rows as stored, comma-joined, given up when their jcs array
     // is past the bound.
-    pub fn inline_rows(rows: &[Canonical]) -> Option<Box<str>> {
-        let mut joined = String::new();
-        for (index, row) in rows.iter().enumerate() {
-            if index > 0 {
-                joined.push(',');
-            }
-            joined.push_str(row.as_str());
-            if "[]".len() + joined.len() > LIVE_INLINE_BYTES.get() {
-                return None;
-            }
+    pub fn inline_rows(rows: &[&Canonical]) -> Option<Box<str>> {
+        let texts: Vec<&str> = rows.iter().map(|row| row.as_str()).collect();
+        let texts_length: usize = texts.iter().map(|text| text.len()).sum();
+        let commas_length = texts.len().saturating_sub(1);
+        if "[]".len() + texts_length + commas_length > LIVE_INLINE_BYTES.get() {
+            return None;
         }
-        Some(joined.into())
+
+        Some(texts.join(",").into())
     }
 
     pub fn batch(&self) -> &Batch {
         &self.batch
+    }
+
+    pub fn epoch(&self) -> Option<&Epoch> {
+        self.epoch.as_ref()
     }
 
     pub fn changes(&self) -> &[Change] {
@@ -191,6 +198,7 @@ impl Applied {
     // What the commit takes: the batch, what the projection reads, and the frames to publish after.
     pub fn into_parts(self, origin: &Origin, working: &Working) -> (Batch, Committed, Vec<Frame>) {
         let committed = Committed::new(
+            working.caller().clone(),
             origin.clone(),
             working.intent().gesture().cloned(),
             working.server_now(),
@@ -264,7 +272,7 @@ mod tests {
             &counts,
             &registry,
             RevisionsKept::All,
-            &Epoch::new("ep-1"),
+            &Epoch::new("ep-1").unwrap(),
         );
 
         let heads: Vec<(u64, u64)> = applied
@@ -309,7 +317,7 @@ mod tests {
         let inlined = [fitting, fitting + 1].map(|length| {
             let rows = ["Big task".to_string(), "a".repeat(length)];
             let rows = rows.map(|row| Canonical::new(&Json::String(row.into())));
-            Applied::inline_rows(&rows).map(|rows| format!("[{rows}]").len())
+            Applied::inline_rows(&rows.each_ref()).map(|rows| format!("[{rows}]").len())
         });
 
         assert_eq!(inlined, [Some(65_536), None]);

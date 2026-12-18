@@ -16,9 +16,9 @@ use sync_postgres::store::PgStore;
 use sync_server::access::Reader;
 use sync_server::errors::{AdapterReport, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    Batch, HeldScope, LockMode, ReadTransaction, Replica, ReplicaRepository, Request, RequestKey,
-    RequestRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks, ScopeRepository, Store,
-    WriteTransaction,
+    Batch, Epoch, HeldScope, LockMode, ReadTransaction, Replica, ReplicaRepository, Request,
+    RequestKey, RequestRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks,
+    ScopeRepository, Store, WriteTransaction,
 };
 
 use crate::database::{
@@ -335,6 +335,7 @@ async fn a_tree_locks_every_overlay_it_governs_stored_or_inserted_by_its_lock_pa
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn an_erasures_tree_lock_waits_for_an_overlay_writer_holding_nothing_it_takes() {
     with_store("erasure_tree_order", async |store, pool| {
+        sqlx::query("insert into sync.meta (epoch) values ('ep-1')").execute(&pool).await.unwrap();
         let jane = AccountId::new("Jane Doe").unwrap();
         let tree = probe_tree("John Doe", "b_00000001");
         let overlay = ScopeHead::overlay(jane.clone(), TreeId::new("b_00000001").unwrap());
@@ -344,7 +345,7 @@ async fn an_erasures_tree_lock_waits_for_an_overlay_writer_holding_nothing_it_ta
         batch.put_scope(overlay.clone());
         store.maintain().await.unwrap().commit(batch).await.unwrap();
 
-        let mut writer = store.write(&jane).await.unwrap();
+        let mut writer = store.write(&jane, &Epoch::new("ep-1").unwrap()).await.unwrap();
         sqlx::query("select 1 from sync.scopes where key = $1 for share")
             .bind(tree.key().as_str())
             .execute(writer.connection())

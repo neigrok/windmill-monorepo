@@ -1,6 +1,7 @@
 use std::future::{Future, ready};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
@@ -92,6 +93,87 @@ fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_o
     };
     assert_eq!(finished_while_held, [false, true]);
     assert_eq!(results, [ok(2), ok(1), ok(1)]);
+}
+
+// Only its owner writes a scope, so her gate, held until her admission has published, keeps its frames in seq order.
+#[test]
+fn an_owners_next_admission_times_out_at_her_gate_while_her_last_one_waits_to_publish() {
+    let watch = Arc::new(Watch::default());
+    let engine = Arc::new(
+        ProbeEngine::new(
+            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .unwrap(),
+    );
+    let john = AccountId::new("John Doe").unwrap();
+    let admit = |id: &str| {
+        let engine = Arc::clone(&engine);
+        let john = john.clone();
+        let card = format!(
+            r#"{{"scope": "self/probe", "d": [{{"t": "card", "id": "{id}", "born": null,
+                "life": ["alive", null], "f": {{"title": ["Big task", null]}}}}]}}"#
+        );
+        let card = Json::parse(card.as_bytes()).unwrap();
+        async move { engine.admit(&john, &Origin::Server { request: None }, &card).await }
+    };
+
+    let publication = engine.hold_next_publication();
+    let first_admission = admit("card0001");
+    let first_thread = thread::spawn(move || {
+        Builder::new_current_thread().enable_time().build().unwrap().block_on(first_admission)
+    });
+    publication.wait_arrival(Duration::from_secs(5));
+    watch.clear();
+
+    let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+    let second = runtime.block_on(admit("card0002"));
+    let calls_while_held = watch.calls();
+
+    publication.release();
+    let first = first_thread.join().unwrap();
+    let third = runtime.block_on(admit("card0003"));
+
+    let frames: Vec<String> = engine
+        .frames()
+        .iter()
+        .map(|frame| match frame {
+            Frame::Change { head, .. } => format!("change {} at {}", head.key(), head.seq().get()),
+            Frame::Birth { .. } | Frame::Death { .. } | Frame::Erased { .. } => {
+                unreachable!("cards only change their scope")
+            }
+        })
+        .collect();
+
+    let ok = |seq: u64| {
+        Ok(Admitted::Answered(IntentResult::Ok {
+            seq: Seq::new(seq).unwrap(),
+            write: None,
+            detail: None,
+        }))
+    };
+    let report = AdapterReport::new("gates", "the owner gate of John Doe stayed held past 2s");
+    let timeout = StoreFault::Transient(TransientCause::LockTimeout(report));
+
+    assert_eq!(calls_while_held, Vec::<&str>::new());
+    assert_eq!(
+        [first, second, third],
+        [
+            ok(1),
+            Err(Unanswered::Server(CallError::Transient(timeout))),
+            ok(2)
+        ]
+    );
+    assert_eq!(
+        frames,
+        [
+            "change acct:John Doe/probe at 1",
+            "change acct:John Doe/probe at 2"
+        ]
+    );
 }
 
 #[test]
@@ -326,7 +408,6 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
         "write",
         "scopes.lock",
         "rows.lock",
-        "meta.find_epoch",
         "scopes.lock",
         "scopes.lock_governed",
     ];

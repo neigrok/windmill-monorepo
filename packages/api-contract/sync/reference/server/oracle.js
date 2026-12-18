@@ -19,6 +19,7 @@
 
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { CONSTANTS } from '../core/constants.js';
 import { scopeDigest } from '../core/digest.js';
 import { jcs } from '../core/jcs.js';
 import { Registry } from '../core/registry.js';
@@ -31,6 +32,8 @@ import { versionResponse } from './version.js';
 
 const registry = new Registry(JSON.parse(readFileSync(new URL('../../probe.registry.json', import.meta.url), 'utf8')));
 const product = new ProbeProduct();
+// Limits over CONSTANTS for every request, from the one argument: `node oracle.js '{"PUSH_RESPONSE_MAX_BYTES": 400}'`.
+const limits = { ...CONSTANTS, ...JSON.parse(process.argv[2] ?? '{}') };
 
 // The state as a server process holds it, beside the one clock of the process (sync-server.md R-10): every copy an
 // admission works on shares that clock, so the ticks of its passes stay whether the copy commits or is dropped
@@ -68,17 +71,17 @@ function served(request) {
   if (refused !== null) return request.op === 'hello' ? { response: refused } : { response: refused, live: [] };
   switch (request.op) {
     case 'push': {
-      const out = push({ state, registry, product, account: request.account, credential: request.credential, request: request.request, serverNow: request.serverNow });
+      const out = push({ state, registry, product, account: request.account, credential: request.credential, request: request.request, serverNow: request.serverNow, limits });
       state = out.state;
       return { response: out.response, live: out.live };
     }
     case 'call': {
-      const out = serverCall({ state, registry, product, account: request.account, requestId: request.requestId, tool: request.tool, args: request.args, intents: request.intents, serverNow: request.serverNow });
+      const out = serverCall({ state, registry, product, account: request.account, requestId: request.requestId, tool: request.tool, args: request.args, intents: request.intents, serverNow: request.serverNow, limits });
       state = out.state;
       return { result: out.result, live: out.live };
     }
     case 'pull': {
-      const out = pull({ state, registry, product, account: request.account, credential: request.credential, request: request.request, serverNow: request.serverNow });
+      const out = pull({ state, registry, product, account: request.account, credential: request.credential, request: request.request, serverNow: request.serverNow, limits });
       state = out.state;
       return { response: out.response, live: out.live };
     }

@@ -2,18 +2,21 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
-use sync_core::id::{AccountId, ScopeKey, ScopePlace, ScopeRef, TreeId};
+use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::TypeDecl;
+use sync_core::id::{AccountId, RecordId, ScopeKey, ScopePlace, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeInverses;
+use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
+use sync_probe::rules::ProbeRules;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
-    Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Effects, IntentView, Locked,
-    Origin, ReadScope, Replay, RevisionsKept, Rules, ServerDelta,
+    Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
+    IntentView, Locked, Origin, OwnScope, ReadScope, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::runtimes::InlineRuntime;
 
@@ -26,6 +29,7 @@ enum AskedAt {
     Declare,
     Run,
     DeclaredRun,
+    DeclaresRun,
     UndeclaredRun,
     OverlaysRun,
     DeclaredCheck,
@@ -48,36 +52,30 @@ struct Asking {
 }
 
 impl<T: Send> Commands<T> for Asking {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = ();
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         _call: &CommandCall<'_>,
-        locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
-        if self.at != AskedAt::Replay {
-            return Ok(None);
-        }
-
-        let tree = locked.readable(&self.tree)?;
-        let read = read(&tree, locked).await?;
-        let outcome = CommandOutcome::new(Effects::new(), Vec::new(), Some(read));
-        Ok(Some(Replay::new(Declared::default(), outcome)))
+        _own: &mut O,
+    ) -> Result<Option<()>, RuleError> {
+        Ok((self.at == AskedAt::Replay).then_some(()))
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.at {
-            AskedAt::Replay => unreachable!("a replay declares its own scopes"),
-            AskedAt::Run | AskedAt::UndeclaredRun | AskedAt::DeclaredCheck => {
+            AskedAt::Replay | AskedAt::Run | AskedAt::UndeclaredRun | AskedAt::DeclaredCheck => {
                 Ok(Declared::default())
             }
             AskedAt::Declare => {
-                locked.readable(&self.tree)?;
+                discovery.readable(&self.tree)?;
                 Ok(Declared::default())
             }
-            AskedAt::DeclaredRun => {
+            AskedAt::DeclaredRun | AskedAt::DeclaresRun => {
                 let tree = ScopeKey::tree(&self.tree);
                 Ok(Declared::new(BTreeSet::from([tree])))
             }
@@ -91,13 +89,43 @@ impl<T: Send> Commands<T> for Asking {
         }
     }
 
-    async fn run<L: Locked<T>>(
+    async fn replay<L: Locked<T>>(
         &self,
         _call: &CommandCall<'_>,
+        _replay: (),
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
+        let tree = locked.readable(&self.tree)?;
+        let read = read(&tree, locked).await?;
+        Ok(CommandOutcome::new(Effects::new(), Vec::new(), Some(read)))
+    }
+
+    async fn run<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        if self.at == AskedAt::DeclaresRun {
+            let own_scope = locked.own_scope();
+            let declared_tree = ScopeKey::tree(&self.tree);
+            let undeclared_overlay = ScopeKey::named(&ScopePlace::Overlay {
+                account: call.intent().caller().clone(),
+                tree: self.tree.clone(),
+            });
+
+            let scopes = [own_scope.key(), &declared_tree, &undeclared_overlay];
+            let answers = scopes.map(|scope| Json::Bool(locked.declares(scope)));
+            let detail = Json::Array(Box::new(answers));
+            return Ok(CommandOutcome::new(
+                Effects::new(),
+                Vec::new(),
+                Some(detail),
+            ));
+        }
+
         let tree = match self.at {
-            AskedAt::Replay => unreachable!("a replay holds its outcome"),
+            AskedAt::Replay => unreachable!("a replay is answered, never run"),
+            AskedAt::DeclaresRun => unreachable!("what is declared is its whole answer"),
             AskedAt::Declare | AskedAt::DeclaredCheck => locked.own_scope(),
             AskedAt::Run | AskedAt::OverlaysRun => locked.readable(&self.tree)?,
             AskedAt::DeclaredRun | AskedAt::UndeclaredRun => {
@@ -110,10 +138,10 @@ impl<T: Send> Commands<T> for Asking {
 }
 
 impl<T: Send> Rules<T> for Asking {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         if self.at != AskedAt::DeclaredCheck {
             return Ok(Declared::default());
@@ -161,6 +189,46 @@ impl<T> IntentBuilder<T> for AskingBuilder {
         let tree = locked.readable(&self.tree)?;
         let read = read(&tree, locked).await?;
         Ok(Built::Nothing { detail: Some(read) })
+    }
+}
+
+// A builder in its scope that answers the ids of the rows whose field names one of the ids, or the fault the read is.
+#[derive(Clone)]
+struct ByRefBuilder {
+    scope: ScopeRef,
+    type_decl: Arc<TypeDecl>,
+    field: &'static str,
+    ids: Vec<RecordId>,
+}
+
+impl<T> IntentBuilder<T> for ByRefBuilder {
+    fn initial(&self) -> Initial<'_> {
+        Initial::Scope {
+            scope: &self.scope,
+            trees: &[],
+        }
+    }
+
+    async fn build<L: Locked<T>>(
+        &self,
+        _server_now: EpochMs,
+        locked: &mut L,
+    ) -> Result<Built, RuleError> {
+        let Some(field) = self.type_decl.field(self.field) else {
+            unreachable!("the builder asks by a field of its type");
+        };
+        let scope = locked.own_scope();
+
+        let detail = match locked.find_by_ref(&scope, field, &self.ids).await {
+            Ok(rows) => {
+                let ids: Vec<&str> = rows.iter().map(|row| row.id().canonical().as_str()).collect();
+                ids.join(" ")
+            }
+            Err(fault) => fault.to_string(),
+        };
+        Ok(Built::Nothing {
+            detail: Some(Json::String(detail.into())),
+        })
     }
 }
 
@@ -393,4 +461,109 @@ fn a_tree_the_intent_names_and_nobody_declared_is_not_read_as_a_declared_one() {
     let asked = trees.map(|tree| asked(AskedAt::UndeclaredRun, tree, tree));
 
     assert_eq!(asked, [r#"{"code":"internal","s":"refused"}"#; 5]);
+}
+
+#[test]
+fn a_run_is_told_its_own_scope_and_its_discoverys_are_declared_and_one_nobody_declared_is_not() {
+    let asked = asked(AskedAt::DeclaresRun, "b_00000004", "b_00000004");
+
+    assert_eq!(
+        asked,
+        r#"{"detail":[true,true,false],"s":"ok","seq":1,"write":[]}"#
+    );
+}
+
+#[test]
+fn a_read_by_ref_answers_in_one_store_read_the_alive_rows_naming_the_ids_and_any_other_field_is_a_fault_before_any()
+ {
+    let zero = "0".repeat(64);
+    let mark = |tag: &str, board: &str| {
+        format!(
+            r#"{{"t": "mark", "id": "{tag}", "f": {{"opens": ["{board}", "1000:0:r_bbbbbbbbbbbb"]}}, "seq": 1, "rc": 1000,
+                "ru": 1000}}"#
+        )
+    };
+    let marks = [
+        mark("oak", "b_00000001"),
+        mark("elm", "b_00000002"),
+        mark("ash", "b_00000001"),
+    ];
+    let state = format!(
+        r#"{{"epoch": "ep-1", "clock": {{"ms": 0, "counter": 0}}, "accounts": {{"John Doe": {{"name": "John Doe"}}}},
+            "scopes": {{
+                "acct:John Doe/probe": {{"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1,
+                    "counters": {{}}, "digest": "{zero}"}},
+                "tree:b_00000004": {{"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {{}},
+                    "digest": "{zero}", "governedBy": "acct:John Doe/probe#board#b_00000004"}},
+                "acct:John Doe/overlay/b_00000004": {{"kind": "overlay", "owner": "John Doe", "state": "alive",
+                    "seq": 1, "counters": {{}}, "digest": "{zero}", "governedBy": "tree:b_00000004"}}}},
+            "rows": {{
+                "acct:John Doe/probe": [{{"t": "board", "id": "b_00000004", "life": ["alive", "1000:0:r_bbbbbbbbbbbb"],
+                    "born": "1000:0:r_bbbbbbbbbbbb", "seq": 1, "rc": 1000, "ru": 1000}}],
+                "acct:John Doe/overlay/b_00000004": [{}]}}}}"#,
+        marks.join(", ")
+    );
+    let probe = String::from_utf8(ProbeBinding::REGISTRY.to_vec()).unwrap();
+    let memo = r#""memo": { "kind": "text", "writer": "client", "unit": "bytes", "max": 40 }"#;
+    let memo_ref = r#""memo": { "kind": "text", "writer": "client", "ref": "board", "unit": "bytes", "max": 40 }"#;
+    let document = probe.replacen(memo, memo_ref, 1);
+    assert_ne!(
+        document, probe,
+        "the probe's marks hold a memo as read here"
+    );
+    let registry = Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap());
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        ProbeRules::new(&registry).unwrap(),
+        ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
+        ProbeElsewhere::new(),
+        ProbeProjection::new(&registry).unwrap(),
+        ProbeBinding::REVISIONS_KEPT,
+    );
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        &state,
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        binding,
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let another_registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+
+    let john = AccountId::new("John Doe").unwrap();
+    let first_board = RecordId::new(&Json::String("b_00000001".into())).unwrap();
+    let read = |type_decl: &Arc<TypeDecl>, field: &'static str| {
+        let admits = InOrder::new(ByRefBuilder {
+            scope: ScopeRef::new("self/overlay/b_00000004").unwrap(),
+            type_decl: Arc::clone(type_decl),
+            field,
+            ids: vec![first_board.clone()],
+        });
+        let args = Json::parse(b"{}").unwrap();
+
+        watch.clear();
+        let called = finished(engine.engine().call(&john, None, "read", &args, &admits));
+        let answer = Canonical::new(&called.unwrap().to_json()).as_str().to_string();
+        let reads_by_ref = watch.calls().iter().filter(|call| **call == "rows.find_by_ref").count();
+        format!("{reads_by_ref} reads by ref: {answer}")
+    };
+
+    let by_opens = read(registry.type_decl("mark").unwrap(), "opens");
+    let by_run = read(registry.type_decl("lap").unwrap(), "runId");
+    let by_title = read(registry.type_decl("card").unwrap(), "title");
+    let by_memo = read(registry.type_decl("mark").unwrap(), "memo");
+    let by_anothers_opens = read(another_registry.type_decl("mark").unwrap(), "opens");
+
+    assert_eq!(
+        [by_opens, by_run, by_title, by_memo, by_anothers_opens],
+        [
+            r#"1 reads by ref: {"detail":"\"ash\" \"oak\"","s":"ok","seq":1}"#,
+            r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for lap rows by their runId, their parent, which a read of children answers","s":"ok","seq":1}"#,
+            r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for card rows by their title, which declares no `ref`","s":"ok","seq":1}"#,
+            r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for mark rows by their memo, a text field, whose `ref` holds no id: only an lww, fww or const one does","s":"ok","seq":1}"#,
+            r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for rows by their opens, a field of another registry than the engine's","s":"ok","seq":1}"#,
+        ]
+    );
 }

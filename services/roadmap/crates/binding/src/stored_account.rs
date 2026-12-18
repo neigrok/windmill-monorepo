@@ -1,0 +1,119 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use domain::account::Account;
+use domain::folders::Folders;
+use domain::gallery::OwnScopeEditedAt;
+use domain::ids::{AccountId as DomainAccount, TreeId};
+use domain::reads::summaries::TreeDates;
+use domain::records::Life;
+use domain::time::EpochMillis;
+use sync_core::id::{AccountId, RecordKey, TypeId};
+use sync_core::row::Row;
+use sync_server::ports::store::{ReadTransaction, RowAddress};
+
+use crate::codec::{RecordCodec, RoadmapType};
+use crate::errors::StoredAccountError;
+use crate::stored_roadmap::{RoadmapRows, StoredRoadmap};
+
+// What a read of the owner's whole account takes: his roadmaps, and his folders where its answer files his trees.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountRead {
+    Roadmaps,
+    RoadmapsAndFolders,
+}
+
+// The owner's account as one read of the store holds it, and when each tree was written.
+pub struct StoredAccount {
+    account: Account,
+    edited_at: BTreeMap<TreeId, OwnScopeEditedAt>,
+    dates: BTreeMap<TreeId, TreeDates>,
+}
+
+impl StoredAccount {
+    pub async fn find<R: ReadTransaction>(
+        codec: &Arc<RecordCodec>,
+        read: &mut R,
+        owner: &AccountId,
+        taken: AccountRead,
+    ) -> Result<StoredAccount, StoredAccountError> {
+        let type_id = |roadmap_type: RoadmapType| codec.type_decl(roadmap_type).id();
+        let account_scope = codec.account_scope(owner);
+        let address = |row: &Row| {
+            let key = RecordKey::new(row.record().type_decl().id(), row.id().clone());
+            RowAddress::new(account_scope.clone(), key)
+        };
+
+        let mut types = vec![
+            RoadmapType::Tree,
+            RoadmapType::Meta,
+            RoadmapType::Node,
+            RoadmapType::Edge,
+            RoadmapType::Kind,
+            RoadmapType::Progress,
+            RoadmapType::Pointer,
+        ];
+        match taken {
+            AccountRead::Roadmaps => {}
+            AccountRead::RoadmapsAndFolders => types.push(RoadmapType::Folder),
+        }
+        let type_ids: Vec<TypeId> = types.into_iter().map(type_id).collect();
+        let owned = read.find_owned_rows(owner, &type_ids).await?;
+
+        let mut trees = Vec::new();
+        let mut roadmaps = Vec::new();
+        let mut edited_at = BTreeMap::new();
+        let mut dates = BTreeMap::new();
+        for row in owned.rows(&account_scope, type_id(RoadmapType::Tree)) {
+            let tree = codec.tree(&address(row), row.record())?;
+            let created_at = EpochMillis::new(row.rc().get());
+            let mut written = TreeDates::new(created_at, EpochMillis::new(row.ru().get()));
+
+            if tree.present() {
+                let rows = RoadmapRows::owned(codec, &owned, owner, tree.id());
+                let stored = StoredRoadmap::new(codec, owner, tree.id(), &rows)?;
+                let scope_edited_at = stored.scope_edited_at();
+                edited_at.insert(tree.id(), OwnScopeEditedAt::new(scope_edited_at));
+                written = written.with_edit(scope_edited_at).with_edit(stored.marked_at());
+                roadmaps.push(stored.into_roadmap());
+            }
+            dates.insert(tree.id(), written);
+            trees.push(tree);
+        }
+
+        // A read that takes no folders finds none to decode, so no folder of his can fail it.
+        let mut folders = Vec::new();
+        for row in owned.rows(&account_scope, type_id(RoadmapType::Folder)) {
+            if row.record().is_alive() {
+                folders.push(codec.folder(&address(row), row.record())?);
+            }
+        }
+
+        let account = Account::new(DomainAccount::new(owner.as_str()), trees, roadmaps)?;
+
+        Ok(StoredAccount {
+            account: account.with_folders(Folders::new(folders)?),
+            edited_at,
+            dates,
+        })
+    }
+
+    pub fn account(&self) -> &Account {
+        &self.account
+    }
+
+    pub fn into_account(self) -> Account {
+        self.account
+    }
+
+    // The newest `ru` of the tree's own scope; a tree the account holds no roadmap of was never edited.
+    pub fn edited_at(&self, tree: TreeId) -> OwnScopeEditedAt {
+        let never = OwnScopeEditedAt::new(EpochMillis::new(0));
+        self.edited_at.get(&tree).copied().unwrap_or(never)
+    }
+
+    // Every tree record's dates, its roadmap's scope and the owner's marks on it folded in where it has one.
+    pub fn dates(&self) -> &BTreeMap<TreeId, TreeDates> {
+        &self.dates
+    }
+}

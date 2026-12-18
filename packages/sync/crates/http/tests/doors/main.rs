@@ -48,7 +48,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::{self, JoinHandle};
-use tokio::time::{sleep, timeout};
+use tokio::time::{self, sleep, timeout};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
@@ -252,7 +252,7 @@ impl Server {
             ByteCount::new(100_000_000),
             AddressSource::Edge(HeaderName::from_static("cf-connecting-ip")),
             Origins::new(&[HeaderValue::from_static("https://windmill.works")]),
-            Epoch::new("Epoch one"),
+            Epoch::new("Epoch one").unwrap(),
         );
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -388,6 +388,13 @@ impl Client {
         });
         answers.collect::<Vec<String>>().join("\n")
     }
+}
+
+// Lets this much time pass at once, jumping from timer to timer, so a test calls it with no packet in flight to wait for.
+async fn elapse(duration: Duration) {
+    time::pause();
+    sleep(duration).await;
+    time::resume();
 }
 
 fn hello(lines: &str) -> String {

@@ -4,6 +4,7 @@ pub mod differential;
 pub mod errors;
 pub mod families;
 pub mod findings;
+pub mod latency;
 pub mod ledger;
 pub mod names;
 pub mod postgres;

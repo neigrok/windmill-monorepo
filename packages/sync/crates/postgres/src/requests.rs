@@ -23,8 +23,17 @@ pub struct PgRequests<'t> {
 }
 
 impl<'t> PgRequests<'t> {
-    pub fn new(connection: &'t mut PgConnection) -> Self {
+    pub(crate) fn new(connection: &'t mut PgConnection) -> Self {
         Self { connection }
+    }
+
+    // Whether the account holds a request: one `exists` on the primary key, which leads with the account.
+    pub async fn holds_owned(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        sqlx::query_scalar("select exists (select from sync.requests where account = $1)")
+            .bind(account.as_str())
+            .fetch_one(&mut *self.connection)
+            .await
+            .map_err(store_fault)
     }
 
     // Every request by account and requestId, as a server state writes them.

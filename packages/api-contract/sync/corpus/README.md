@@ -45,8 +45,13 @@ for the `gym/` files, `../journal.registry.json` for the `journal/` files and `.
 | Role | Files |
 |---|---|
 | all | `constants.json`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `jcs/`, `join/`, `derive/`, `registry/`, `identity/seeded.json`, `digest/`, `protocol/` |
-| server | `identity/table.json`, `admit/`, `text/`, `envelope/`, `push/serve.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json`, `gym/admit.json`, `journal/admit.json`, `journal/revisions.json`, `roadmap/admit.json` |
+| server | `identity/table.json`, `admit/`, `text/`, `envelope/`, `push/serve.json`, `push/response-bound.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json`, `gym/admit.json`, `journal/admit.json`, `journal/revisions.json`, `roadmap/admit.json` |
 | client | `hlc/offset.json`, `hlc/jump.json`, `fracindex/`, `view/`, `commit/`, `hold/`, `refusal/`, `write/`, `refs/`, `lineage/`, `pull/pages.json`, `push/conform.json`, `machine/intent.json`, `machine/replica.json`, `journal/client.json`, `journal/content-clock.json`, `journal/claim-edit.json`, `roadmap/client.json`, `undo/` |
+
+A runner claims every file of its role, and runs each one it claims but those it names pending with a reason. A
+server-internal admission rule added after 2026-12-17 is claimed by the Rust library and the JS reference; the C++
+server and the apps' model servers, the server's test doubles for client tests, keep its file pending with a reason,
+as they keep `admit/replays.json`.
 
 ## The probe product
 
@@ -136,10 +141,12 @@ characters; `tag` is 12 of `0-9a-z`.
 - `probe.sprout {board, tag, child}` — replica and server origin; predicts `board`. Each argument is a
   json string and a typed leaf (E-8): `board` an ordinary board in `self/probe`, `tag` an ordinary tag in
   the tree `board` names (`treeFrom [board]`), `child` a proposed board (`role: creation`). Neither
-  `board` nor `tag` need exist.
+  `board` nor `tag` need exist. Its discovery declares `tree:board` while that tree stands as the
+  caller's own, replay or not; where it does and its tag `tag` is a dead row, that tag is revived at the
+  server stamp with its born, beside 1 or 3.
   1. An alive board of the scope whose `parent` is `{board, tag}` (the least id when several): `ok`, no
-     change; write `[{t: "board", id: B, born}]`, with `from: child` when `B ≠ child`. This is the
-     command's replay rule (it skips the guards).
+     change to the scope; write `[{t: "board", id: B, born}]`, with `from: child` when `B ≠ child`. This
+     is the command's replay rule (it skips the guards).
   2. `child`'s board id state is not `none` → `id-taken`.
   3. Otherwise create board `child` with `parent := {board, tag}` at the server stamp, which creates
      `tree:child`; write `[{t: "board", id: child, born, f: {parent}}]`.
@@ -861,6 +868,7 @@ runs the rules of touched types alone.
 | `access.json` | step 3 and D-4: scope insertion, `not-found` / `scope-dead` / `forbidden`, overlays of public and unlisted trees, origin rules |
 | `identity.json` | every §4.3 cell through admission, absent deletes surviving replayed creates (spent, kept, governing and serial-bearing records), keyed puts and singleton writes, §4.4's const and time rule |
 | `guards.json` | step 7, the replay rule, a command replay skipping guards |
+| `replays.json` | steps 7 and 8: a guarded `probe.sprout` resent past a guard that no longer holds answers its first call and revives its step in the tree it reads, while one that is no replay is `stale`; a dead step revived by a first sprout; once the step's tree has died, a sprout declares it no more, so the replay answers its first call and a first call creates its board, neither reviving anything; a command's effect plan answered on its replay as on its first call; a `probe.branch` replay past a stale guard refused by its parent's tree as a first call would be (`scope-dead`, `not-found`, `forbidden`), and one that is no replay `stale` before them |
 | `commands.json` | the probe commands |
 | `check.json` | the parent rule and the run-delete consequence (laps die only when the run's joined life turns dead) |
 | `serial.json`, `caps.json`, `lifecycle.json` | steps 11, 12 and 15 through admission |
@@ -959,6 +967,15 @@ None of these changes the state. Then an absent binding is inserted, bound to th
 - A subscriber receives a change frame with its socket's `as` added (§9.5), and a death event as
   `live/death.json` gives it.
 
+### push/response-bound.json (server)
+
+`push/serve.json`'s shape, under a shrunk `PUSH_RESPONSE_MAX_BYTES` (engine.md §9.3). Ordinary results fill a
+batch while the response, `serverTime`, `lastN` and `retry` at 2^53 − 1, stays within it: the push stops before
+an `n` whose results, one for each copy of it the request carries, would pass it, and answers
+`retry {n, retryAfterMs: 0}` naming that `n`, admitted and stored; the first `n` of a batch goes whatever its
+size, with every copy of it. A stored result replays under the same rule. An ordinary `ok` that alone, under
+`n` 2^53 − 1, would pass it is refused `too-large` and writes nothing (§6.1 step 16).
+
 ### envelope/credentials.json (server)
 
 `input: {headers: [[name, value], …], sessions: {token: account}}` · `expect: {principal}`: the
@@ -1013,6 +1030,7 @@ A vector may carry `input.limits`, overriding constants for that call only. A ru
 configure a named limit fails those vectors.
 - `pull/serve.json`: `PULL_PAGE_BYTES` and `PULL_MAX_BYTES`.
 - `push/serve.json`: `PUSH_MAX_INTENTS` and `PUSH_MAX_BYTES`.
+- `push/response-bound.json`: `PUSH_RESPONSE_MAX_BYTES`, positive and shrink-only.
 - `admit/record-bound.json`: `MAX_RECORD_BYTES`.
 - `admit/cross-scope.json`: `EFFECT_MAX_BYTES`.
 - `admit/scoped-receipts.json`: `RECEIPT_MAX_BYTES` and `SCOPED_RESPONSE_MAX_BYTES`.

@@ -27,11 +27,15 @@ struct StoredSignInCode {
   std::string forkSource;
 };
 
+// `id` is the session's public handle, which the revoke endpoint and credential resolution name it by.
 struct StoredSession {
+  std::string id;
   UserId user;
   UnixMs expiresAt = 0;
-  // The replica the session last pushed for (SessionReplicas); nullopt before its first accepted push.
+  // The replicas the session last pushed for (SessionReplicas): the platform's sync, and roadmap's as the roadmap service
+  // reports it. Each nullopt before its first.
   std::optional<std::string> syncReplica;
+  std::optional<std::string> roadmapReplica;
 };
 
 // `id` is the public handle the revoke endpoint addresses; `tokenHash` never leaves this layer.

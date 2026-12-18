@@ -145,10 +145,9 @@ private:
       return answerFault(error);
     }
     if (!a_.catalog_.serves(scope().registryScope())) return answerRefusal(Refused{withheldRefusal(scope()), {}});
-    std::unique_lock<std::timed_mutex> stripe;
-    AdmitOutcome outcome = [this, &stripe]() -> AdmitOutcome {
+    AdmitOutcome outcome = [this]() -> AdmitOutcome {
       try {
-        return admitInOrder(stripe);
+        return admitInOrder();
       } catch (const ServerBuildAborted&) {
         txn_.reset();
         throw;
@@ -163,7 +162,7 @@ private:
         return answerFault(error);
       }
     }();
-    txn_.reset();  // an answer that committed nothing rolls back before the scope's mutex is released
+    txn_.reset();  // an answer that committed nothing rolls back before the owner gate is released
     return outcome;
   }
 
@@ -261,13 +260,11 @@ private:
     }
   }
 
-  // `stripe` outlives the transaction: it is released after commit and publication.
-  AdmitOutcome admitInOrder(std::unique_lock<std::timed_mutex>& stripe) {
+  AdmitOutcome admitInOrder() {
     txn_ = store().begin(TxnMode::write);                                 // 3.2
     if (std::optional<OutOfTurn> out = lockOrigin()) return *out;         // 3.3
     seeScopes(namedTrees());                                              // 3.4
     const Writable writes = checkAccess();
-    stripe = a_.takeStripe(writes);
     clock_ = a_.clock_.copy();
     lockScopes(writes);                                                   // 3.5
     checkAccess();                                                        // 3.7
@@ -956,8 +953,7 @@ private:
     if (const CallPart* part = call()) store().putRequest(*txn_, caller_.account, RequestRow{partId(*part), part->digest, false, result, now_});
   }
 
-  // 17: commit, then publish while the owner gate and origin mutex remain held. The
-  // intent is admitted once COMMIT returns: a publish that fails is reported, never answered as a fault.
+  // 17: commit, then publish under the owner gate; admitted once COMMIT returns, so a failed publish is reported, never a fault.
   void commitAndPublish() {
     if (beforeCommit_) beforeCommit_(*txn_);
     if (published_.empty() && killed_.empty()) {
@@ -1004,7 +1000,7 @@ private:
   // that re-checks the origin as step 3.3 does, and ends a server-origin call refused internal: its part k and its
   // row, done, in one transaction, unless the store already holds this admit's answer.
   AdmitOutcome answerFault(const std::exception& error) {
-    const bool transient = dynamic_cast<const ScopeLockTimeout*>(&error) || dynamic_cast<const ScopeMoved*>(&error) ||
+    const bool transient = dynamic_cast<const OwnerGateTimeout*>(&error) || dynamic_cast<const ScopeMoved*>(&error) ||
                            dynamic_cast<const WorkerPoolStopping*>(&error) || a_.store_.classify(error) == FaultClass::transient;
     if (transient) return Retry{Retry::kTransientMs};
     report(error);
@@ -1207,16 +1203,9 @@ AdmitOutcome Admission::admitBuilt(const ServerOrigin& origin, const Json::Value
   return Attempt(*this, server, scopeIntent, serverNow, 1, Attempt::Builder{&builder}).run();
 }
 
-std::unique_lock<std::timed_mutex> Admission::takeStripe(const Writable& writes) {
-  const ScopeKey& scope = writes.scope();
-  std::unique_lock<std::timed_mutex> stripe(catalog_.scopeMutex(scope), std::defer_lock);
-  if (!stripe.try_lock_for(std::chrono::milliseconds(limits_.lockTimeoutMs))) throw ScopeLockTimeout("the scope " + scope.text() + " stayed locked");
-  return stripe;
-}
-
 std::unique_lock<std::timed_mutex> Admission::takeOwner(const UserId& owner) {
   std::unique_lock<std::timed_mutex> gate(catalog_.ownerMutex(owner), std::defer_lock);
-  if (!gate.try_lock_for(std::chrono::milliseconds(limits_.lockTimeoutMs))) throw ScopeLockTimeout("owner admission stayed locked");
+  if (!gate.try_lock_for(std::chrono::milliseconds(limits_.lockTimeoutMs))) throw OwnerGateTimeout("the owner gate of " + owner.str() + " stayed held");
   return gate;
 }
 

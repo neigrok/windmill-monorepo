@@ -20,6 +20,8 @@ pub const PUSH_MAX_BYTES: ByteCount = ByteCount::new(2_097_152);
 pub const EFFECT_MAX_BYTES: ByteCount = ByteCount::new(67_108_864);
 pub const RECEIPT_MAX_BYTES: ByteCount = ByteCount::new(67_108_864);
 pub const SCOPED_RESPONSE_MAX_BYTES: ByteCount = ByteCount::new(71_303_168);
+pub const PUSH_RESPONSE_MAX_BYTES: ByteCount = ByteCount::new(4_194_304);
+pub const HELLO_RESPONSE_MAX_BYTES: ByteCount = ByteCount::new(65_536);
 pub const PUSH_WORK: Duration = Duration::from_millis(50);
 pub const PULL_PAGE_BYTES: ByteCount = ByteCount::new(1_048_576);
 pub const PULL_MAX_SCOPES: usize = 64;
@@ -80,3 +82,5 @@ pub const TOOL_SLICE_ROWS: usize = 1_000;
 pub const TOOL_SLICE_BYTES: ByteCount = ByteCount::new(4_194_304);
 pub const IMPORT_LINE_BYTES: ByteCount = ByteCount::new(8_388_608);
 pub const TOOL_FINDINGS: usize = 100;
+// An account read's scopes per statement: more trees cost statements, not time in one; 127 trees with overlays are one.
+pub const OWNED_SLICE_SCOPES: usize = 256;

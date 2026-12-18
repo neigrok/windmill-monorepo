@@ -5,17 +5,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 
-use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, ScopeKey};
-use sync_core::jcs::Canonical;
+use sync_core::id::AccountId;
 use sync_core::limits::PUSH_WORK;
 use sync_memory::clock::MemoryClock;
-use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::Clock;
 use sync_server::ports::store::{
-    Batch, Removals, RequestPart, RequestState, Store, TableWrite, WriteTransaction,
+    Batch, Epoch, Removals, RequestPart, RequestState, Store, TableWrite, WriteTransaction,
 };
 
 // What becomes of a commit: a crash right after it, a failure in its place, or the whole work of a push.
@@ -118,6 +115,7 @@ impl<S> CutStore<S> {
 }
 
 impl<S: Store> Store for CutStore<S> {
+    type ProductStorage = S::ProductStorage;
     type Write = CutWrite<S::Write>;
     type Read = S::Read;
 
@@ -125,9 +123,9 @@ impl<S: Store> Store for CutStore<S> {
         self.store.registry()
     }
 
-    async fn write(&self, account: &AccountId) -> Result<Self::Write, OpenError> {
+    async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<Self::Write, OpenError> {
         Ok(CutWrite {
-            transaction: self.store.write(account).await?,
+            transaction: self.store.write(account, epoch).await?,
             cuts: Arc::clone(&self.cuts),
             crashed: Arc::clone(&self.crashed),
             wall: Arc::clone(&self.wall),
@@ -156,10 +154,7 @@ pub struct CutWrite<W> {
 }
 
 impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
-    type Meta<'t>
-        = W::Meta<'t>
-    where
-        Self: 't;
+    type ProductStorage = W::ProductStorage;
     type Accounts<'t>
         = W::Accounts<'t>
     where
@@ -189,10 +184,6 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
     where
         Self: 't;
 
-    fn meta(&mut self) -> Self::Meta<'_> {
-        self.transaction.meta()
-    }
-
     fn accounts(&mut self) -> Self::Accounts<'_> {
         self.transaction.accounts()
     }
@@ -219,6 +210,10 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
 
     fn requests(&mut self) -> Self::Requests<'_> {
         self.transaction.requests()
+    }
+
+    fn product_storage(&mut self) -> &mut W::ProductStorage {
+        self.transaction.product_storage()
     }
 
     async fn claim_sweep(&mut self) -> Result<bool, StoreFault> {
@@ -263,64 +258,5 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
 
     async fn rollback(self) -> Result<(), StoreFault> {
         self.transaction.rollback().await
-    }
-}
-
-impl<W: ProbeTables> ProbeTables for CutWrite<W> {
-    async fn find_receipt(
-        &mut self,
-        scope: &ScopeKey,
-        called: &str,
-    ) -> Result<Option<Box<str>>, StoreFault> {
-        self.transaction.find_receipt(scope, called).await
-    }
-
-    async fn find_copy(
-        &mut self,
-        scope: &ScopeKey,
-        dst: &str,
-    ) -> Result<Option<Box<str>>, StoreFault> {
-        self.transaction.find_copy(scope, dst).await
-    }
-
-    async fn find_branch(
-        &mut self,
-        scope: &ScopeKey,
-        child: &str,
-    ) -> Result<Option<Branch>, StoreFault> {
-        self.transaction.find_branch(scope, child).await
-    }
-
-    async fn find_open_run(&mut self, scope: &ScopeKey) -> Result<Option<RecordId>, StoreFault> {
-        self.transaction.find_open_run(scope).await
-    }
-
-    async fn find_runs_started_by(
-        &mut self,
-        scope: &ScopeKey,
-        at: EpochMs,
-    ) -> Result<Vec<RecordId>, StoreFault> {
-        self.transaction.find_runs_started_by(scope, at).await
-    }
-
-    async fn find_by_value(
-        &mut self,
-        scope: &ScopeKey,
-        type_name: &str,
-        value: &Canonical,
-    ) -> Result<Option<RecordId>, StoreFault> {
-        self.transaction.find_by_value(scope, type_name, value).await
-    }
-
-    async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {
-        self.transaction.write(writes).await
-    }
-
-    async fn purge(&mut self, scopes: &[ScopeKey]) -> Result<(), StoreFault> {
-        self.transaction.purge(scopes).await
-    }
-
-    async fn forget(&mut self, account: &AccountId) -> Result<(), StoreFault> {
-        self.transaction.forget(account).await
     }
 }

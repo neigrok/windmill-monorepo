@@ -12,6 +12,7 @@ pub struct EpochMs(u64);
 
 impl EpochMs {
     pub const ZERO: Self = Self(0);
+    pub const LAST: Self = Self(Number::MAX_SAFE_COUNT);
 
     pub fn new(ms: u64) -> Option<Self> {
         if ms > Number::MAX_SAFE_COUNT {

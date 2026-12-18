@@ -9,17 +9,19 @@ use sync_core::seq::Seq;
 use sync_core::versions::{Footprint, Slot, SlotVersion};
 
 use crate::errors::{BindingError, RuleError};
-use crate::ports::product::{CommandDelta, Declared, Effects, IntentView, Locked, WriteEntry};
-use crate::ports::store::{Epoch, RowAddress};
+use crate::ports::product::{
+    CommandDelta, Declared, Discovery, Effects, IntentView, Locked, WriteEntry,
+};
+use crate::ports::store::{ExpectedEpoch, RowAddress};
 
 // The product's inverse commands (K-3). The engine alone reads the evidence and says what became of the
 // call: the product names what the evidence must prove, and what the call writes while it holds.
 pub trait Inverses<T>: Send + Sync {
     // Step 8: the scopes the call writes. Those its evidence names are the engine's to declare.
-    fn declare<L: Locked<T>>(
+    fn declare<D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> impl Future<Output = Result<Declared, RuleError>> + Send;
 
     // Whether the evidence names everything the call undoes. One that does not is `invalid`.
@@ -47,10 +49,10 @@ impl NoInverses {
 }
 
 impl<T> Inverses<T> for NoInverses {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         unreachable!("the registry declares no inverse")
     }
@@ -147,7 +149,7 @@ impl SkipCode {
 // for them, typed at step 2. Whether each still holds is the engine's to say.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Evidence {
-    expected_epoch: Epoch,
+    expected_epoch: ExpectedEpoch,
     owned_fields: Vec<(RowAddress, SlotVersion)>,
     created_records: Vec<(RowAddress, Footprint)>,
     created_scopes: Vec<(ScopeKey, Seq)>,
@@ -164,7 +166,7 @@ impl Evidence {
 
     pub fn parse(registry: &Registry, caller: &AccountId, evidence: &Json) -> Option<Self> {
         let members = ObjectMembers::new(evidence, &Self::MEMBERS).ok()?;
-        let expected_epoch = Epoch::parse(members.get("expectedEpoch")?)?;
+        let expected_epoch = ExpectedEpoch::parse(members.get("expectedEpoch")?)?;
 
         let mut owned_fields = Vec::new();
         for owned in members.get("ownedFields")?.as_array()? {
@@ -238,7 +240,7 @@ impl Evidence {
         ))
     }
 
-    pub fn expected_epoch(&self) -> &Epoch {
+    pub fn expected_epoch(&self) -> &ExpectedEpoch {
         &self.expected_epoch
     }
 

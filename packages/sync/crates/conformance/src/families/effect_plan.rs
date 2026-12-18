@@ -12,8 +12,8 @@ use sync_probe::tables::ProbeTables;
 use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    Change, CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Effects, IntentView,
-    Locked, Replay, Rules, ServerDelta, TextReplacement, WriteStamp,
+    Change, CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects,
+    IntentView, Locked, OwnScope, Rules, ServerDelta, TextReplacement, WriteStamp,
 };
 
 // An admit vector's `effectPlan` (reference/vectors/effect-plan.js): what a fixture's product adds to
@@ -171,22 +171,32 @@ impl PlannedCommands {
 }
 
 impl<T: ProbeTables> Commands<T> for PlannedCommands {
-    async fn find_replay<L: Locked<T>>(
+    type Replay = CommandOutcome;
+
+    async fn find_replay<O: OwnScope<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
-    ) -> Result<Option<Replay>, RuleError> {
-        let replay = self.commands.find_replay(call, locked).await?;
-        Ok(replay
-            .map(|replay| Replay::new(replay.declared().clone(), self.planned(replay.outcome()))))
+        own: &mut O,
+    ) -> Result<Option<CommandOutcome>, RuleError> {
+        self.commands.find_replay(call, own).await
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
-        self.commands.declare(call, locked).await
+        self.commands.declare(call, discovery).await
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        replay: CommandOutcome,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        let outcome = self.commands.replay(call, replay, locked).await?;
+        Ok(self.planned(&outcome))
     }
 
     async fn run<L: Locked<T>>(
@@ -213,12 +223,12 @@ impl PlannedInverses {
 }
 
 impl<T: ProbeTables> Inverses<T> for PlannedInverses {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
-        self.inverses.declare(call, locked).await
+        self.inverses.declare(call, discovery).await
     }
 
     fn proves(&self, call: &InverseCall<'_>) -> bool {
@@ -258,12 +268,12 @@ impl PlannedRules {
 }
 
 impl<T: ProbeTables> Rules<T> for PlannedRules {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         intent: &IntentView<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
-        let probe = Rules::<T>::declare(&self.rules, intent, locked).await?;
+        let probe = Rules::<T>::declare(&self.rules, intent, discovery).await?;
 
         let scopes = probe.scopes().union(&self.plan.declared).cloned().collect();
         Ok(Declared::new(scopes))
