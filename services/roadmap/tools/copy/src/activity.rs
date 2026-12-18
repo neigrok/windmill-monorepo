@@ -180,8 +180,11 @@ impl LegacyOp {
     // A batch tells its members' deeds in order; one member the C++ server skipped skips the whole row.
     pub fn batch_deeds(payload: &LegacyPayload) -> Option<Told> {
         let mut deeds = Vec::new();
-        for (verb, member) in payload.commands()? {
-            match LegacyOp::deeds(verb, member)? {
+        for member in payload.members()? {
+            let verb = member.get("kind")?.as_str()?;
+            let member_payload = member.get("payload")?;
+
+            match LegacyOp::deeds(verb, member_payload)? {
                 Told::Deeds(told) => deeds.extend(told),
                 Told::Skipped(skipped) => return Some(Told::Skipped(skipped)),
             }
@@ -233,12 +236,10 @@ impl<'p> LegacyPayload<'p> {
     }
 
     // A batch's members, each its verb beside its own payload; none where one cannot be read.
-    pub fn commands(&self) -> Option<Vec<(&'p str, &'p Value)>> {
-        let mut commands = Vec::new();
-        for member in self.payload.get("commands")?.as_array()? {
-            commands.push((member.get("kind")?.as_str()?, member.get("payload")?));
-        }
-        Some(commands)
+    pub fn members(&self) -> Option<&'p [Value]> {
+        let members = self.payload.get("commands")?.as_array()?;
+
+        Some(members.as_slice())
     }
 }
 

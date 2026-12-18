@@ -24,7 +24,7 @@ impl<S: Store> ListTrees<S> {
 
     pub async fn run(&self, caller: &Caller) -> Result<TreeSummaries, ReadFailure> {
         if self.codec.engine_account(caller.account()).is_none() {
-            return ListTrees::<S>::run_unheld(caller);
+            return Self::run_unheld(caller);
         }
 
         let mut read = self.store.read().await?;
@@ -41,7 +41,7 @@ impl<S: Store> ListTrees<S> {
         caller: &Caller,
     ) -> Result<TreeSummaries, ReadFailure> {
         let Some(owner) = self.codec.engine_account(caller.account()) else {
-            return ListTrees::<S>::run_unheld(caller);
+            return Self::run_unheld(caller);
         };
 
         let taken = AccountRead::RoadmapsAndFolders;
