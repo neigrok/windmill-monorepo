@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use domain::batch::Batch;
+use domain::batch::{Batch, VersionedBatch};
 use domain::errors::BatchError;
 use domain::refresh::ListingRefresh;
 use domain::repositories::{BatchWriter, RefreshRepository};
@@ -47,7 +47,7 @@ where
             };
             let claimed = refresh.claim(now)?;
 
-            let mut batch = Batch::new();
+            let mut batch = VersionedBatch::new(Batch::new());
             batch.save_refresh(claimed);
 
             let write = self.store.maintain().await?;

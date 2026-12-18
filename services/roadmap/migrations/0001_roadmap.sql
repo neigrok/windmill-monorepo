@@ -40,13 +40,16 @@ create index listings_owner on roadmap.listings (owner);
 -- Every write of a refresh draws its version here, so no version is ever held twice, a purged tree's included.
 create sequence roadmap.refresh_versions;
 
+-- `stale_since` is the version a fresh row turned stale at, kept by every later mark until a refresh finishes.
 create table roadmap.refreshes (
   tree          text collate "C" primary key,
   state         text not null check (state in ('stale', 'claimed', 'fresh')),
   counted       boolean not null,
   claimed_until bigint,
   version       bigint not null,
-  check ((state = 'claimed') = (claimed_until is not null))
+  stale_since   bigint,
+  check ((state = 'claimed') = (claimed_until is not null)),
+  check ((state = 'fresh') = (stale_since is null))
 );
 -- What a worker claims, the longest stale first.
-create index refreshes_claimable on roadmap.refreshes (version) where state <> 'fresh';
+create index refreshes_claimable on roadmap.refreshes (stale_since, tree) where state <> 'fresh';

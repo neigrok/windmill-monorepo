@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::HeaderName;
-use binding::binding::RoadmapBinding;
+use binding::binding::{RoadmapBinding, RoadmapProjection};
 use futures_util::FutureExt;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
@@ -137,8 +137,13 @@ impl Service {
         let database = config.database();
         let binding = RoadmapBinding::new().map_err(StartError::Binding)?;
         let codec = Arc::clone(binding.codec());
-        let binding =
-            binding.into_binding(PgActivity::new(), PgForks::new(), PgBatchWriter::tables());
+        let projection = RoadmapProjection::new(
+            Arc::clone(&codec),
+            PgActivity::new(),
+            PgForks::new(),
+            PgBatchWriter::tables(),
+        );
+        let binding = binding.into_binding(projection);
         let registry = Arc::clone(binding.registry());
 
         let platform = PlatformCredentials::new(config.platform()).map_err(StartError::Platform)?;

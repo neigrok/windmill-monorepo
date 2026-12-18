@@ -20,31 +20,22 @@ pub struct TouchedRoadmap {
 }
 
 impl TouchedRoadmap {
-    pub fn new(tree: TreeId, seq: TreeSeq) -> TouchedRoadmap {
+    pub fn new(
+        tree: TreeId,
+        seq: TreeSeq,
+        meta: Option<Touched<Meta>>,
+        steps: Vec<Touched<Step>>,
+        kinds: Vec<Touched<Kind>>,
+        edges: Vec<Touched<Edge>>,
+    ) -> TouchedRoadmap {
         TouchedRoadmap {
             tree,
             seq,
-            meta: None,
-            steps: Vec::new(),
-            kinds: Vec::new(),
-            edges: Vec::new(),
+            meta,
+            steps,
+            kinds,
+            edges,
         }
-    }
-
-    pub fn add_meta(&mut self, meta: Touched<Meta>) {
-        self.meta = Some(meta);
-    }
-
-    pub fn add_step(&mut self, step: Touched<Step>) {
-        self.steps.push(step);
-    }
-
-    pub fn add_kind(&mut self, kind: Touched<Kind>) {
-        self.kinds.push(kind);
-    }
-
-    pub fn add_edge(&mut self, edge: Touched<Edge>) {
-        self.edges.push(edge);
     }
 
     pub fn tree(&self) -> TreeId {
@@ -77,30 +68,24 @@ pub struct Commit {
 }
 
 impl Commit {
-    pub fn new(actor: AccountId, gesture: Option<GestureId>, at: EpochMillis) -> Commit {
+    pub fn new(
+        actor: AccountId,
+        gesture: Option<GestureId>,
+        at: EpochMillis,
+        trees: Vec<Touched<Tree>>,
+        roadmaps: Vec<TouchedRoadmap>,
+        overlays: BTreeSet<TreeId>,
+    ) -> Commit {
+        let roadmaps = roadmaps.into_iter().map(|roadmap| (roadmap.tree(), roadmap)).collect();
+
         Commit {
             actor,
             gesture,
             at,
-            trees: Vec::new(),
-            roadmaps: BTreeMap::new(),
-            overlays: BTreeSet::new(),
+            trees,
+            roadmaps,
+            overlays,
         }
-    }
-
-    pub fn add_tree(&mut self, tree: Touched<Tree>) {
-        self.trees.push(tree);
-    }
-
-    // The roadmap's records the commit touched, left at the latest seq any of them was written at.
-    pub fn roadmap(&mut self, tree: TreeId, seq: TreeSeq) -> &mut TouchedRoadmap {
-        let roadmap = self.roadmaps.entry(tree).or_insert_with(|| TouchedRoadmap::new(tree, seq));
-        roadmap.seq = roadmap.seq.max(seq);
-        roadmap
-    }
-
-    pub fn add_overlay(&mut self, tree: TreeId) {
-        self.overlays.insert(tree);
     }
 
     pub fn gesture(&self) -> Option<&GestureId> {
@@ -212,6 +197,7 @@ impl Commit {
 
 #[cfg(test)]
 mod tests {
+    use crate::deeds::Deed;
     use crate::ids::{FracKey, StepId};
     use crate::records::Hue;
     use crate::time::RecordStamp;
@@ -239,47 +225,79 @@ mod tests {
         let marked = id(6);
         let john = AccountId::new("John Doe");
         let drag = GestureId::new("drag-1");
+        let big_task = StepId::new("Big task").unwrap();
 
-        let mut commit = Commit::new(john.clone(), Some(drag.clone()), EpochMillis::new(2000));
-        commit.roadmap(edited, TreeSeq::new(8)).add_step(Touched::new(
+        let renamed = Touched::new(
             Some(step("Big task")),
             Some(step("Big task").with_label("Bigger task".to_owned())),
-        ));
+        );
+        let edited_roadmap =
+            TouchedRoadmap::new(edited, TreeSeq::new(8), None, vec![renamed], vec![], vec![]);
         let fork_meta =
             Meta::new("Fork of big plan".to_owned()).with_forked_from(Some(forked_from));
-        let copy = commit.roadmap(forked, TreeSeq::new(1));
-        copy.add_meta(Touched::new(None, Some(fork_meta)));
-        copy.add_step(Touched::new(None, Some(step("Small task"))));
-        let alive = Tree::new(gone, None);
-        commit.add_tree(Touched::new(
-            Some(alive.clone()),
-            Some(alive.with_present(false)),
-        ));
-        commit.add_overlay(marked);
-
-        let added = Deeds::derived(
-            None,
-            &[Touched::new(None, Some(step("Big task")))],
-            &[],
-            &[],
+        let copied_step = Touched::new(None, Some(step("Small task")));
+        let copy = TouchedRoadmap::new(
+            forked,
+            TreeSeq::new(1),
+            Some(Touched::new(None, Some(fork_meta))),
+            vec![copied_step],
+            vec![],
+            vec![],
         );
+        let alive = Tree::new(gone, None);
+        let death = Touched::new(Some(alive.clone()), Some(alive.with_present(false)));
+        let commit = Commit::new(
+            john.clone(),
+            Some(drag.clone()),
+            EpochMillis::new(2000),
+            vec![death],
+            vec![edited_roadmap, copy],
+            BTreeSet::from([marked]),
+        );
+
+        let added = Deed::StepAdded {
+            step: big_task.clone(),
+            label: "Big task".to_owned(),
+        };
         let stored_row = ActivityRow::new(
             edited,
             TreeSeq::new(7),
             Some(drag.clone()),
             john.clone(),
-            added,
+            Deeds::new(vec![added.clone()]),
             EpochMillis::new(1000),
         );
         let stored_fork = Fork::new(gone, gone_from, john.clone());
 
-        let batch = commit.batch(vec![stored_row.clone()], vec![stored_fork]);
+        let batch = commit.batch(vec![stored_row], vec![stored_fork]);
 
-        let rows = commit.activity();
+        let renamed_deed = Deed::StepRenamed {
+            step: big_task,
+            label: "Bigger task".to_owned(),
+        };
+        let folded = ActivityRow::new(
+            edited,
+            TreeSeq::new(8),
+            Some(drag.clone()),
+            john.clone(),
+            Deeds::new(vec![added, renamed_deed]),
+            EpochMillis::new(1000),
+        );
+        let copied = ActivityRow::new(
+            forked,
+            TreeSeq::new(1),
+            Some(drag),
+            john.clone(),
+            Deeds::new(vec![Deed::StepAdded {
+                step: StepId::new("Small task").unwrap(),
+                label: "Small task".to_owned(),
+            }]),
+            EpochMillis::new(2000),
+        );
         let mut expected = Batch::new();
         expected.remove_activity(edited, TreeSeq::new(7));
-        expected.put_activity(stored_row.fold(rows[0].clone()).unwrap());
-        expected.put_activity(rows[1].clone());
+        expected.put_activity(folded);
+        expected.put_activity(copied);
         expected.put_fork(Fork::new(forked, forked_from, john));
         expected.remove_fork(gone);
         for tree in [forked_from, gone_from] {
@@ -288,11 +306,8 @@ mod tests {
         for tree in [edited, forked, gone, marked] {
             expected.mark_stale(tree, Staleness::Counted);
         }
+
         assert_eq!(commit.went(), [gone]);
-        assert_eq!(
-            rows.iter().map(|row| (row.tree(), row.seq())).collect::<Vec<_>>(),
-            [(edited, TreeSeq::new(8)), (forked, TreeSeq::new(1))]
-        );
         assert_eq!(batch, expected);
     }
 }

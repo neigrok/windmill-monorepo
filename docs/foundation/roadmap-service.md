@@ -297,11 +297,13 @@ and a fork's death does not carry its meta.
     `updatedAt`, source and reach. `updatedAt` is the later of the root's `editedAt` (the newest `ru`
     of the root's own tree scope, not its subtrees' or overlays') and the latest mark the gallery
     shows of the owner's.
-  - **Marked stale** in the admitting transaction, for each tree the commit touched:
-    - its tree scopes;
-    - the trees of its overlays;
-    - the tree records it changed;
-    - the source of a fork that came or went. `Went` reads the source from the row it deletes.
+  - **Marked stale** in the admitting transaction, for each tree the commit touched. A mark is
+    `Counted` where the tree's own counts may have moved, and `Shown` where only what its listing shows
+    did; a stale row keeps the stronger of its marks until a refresh finishes it.
+    - `Counted`: its tree scopes, the trees of its overlays and the tree records it changed;
+    - `Shown`: the source of a fork that came or went. `Went` reads the source from the row it deletes.
+    - An erasure deletes the account's listings and its forks, read through `ForkRepository`, and marks
+      each fork's source `Shown`.
   - **Refreshed** by a worker. It claims a stale tree, reads the root's branch and the owner's overlay
     through the store, and calls `domain::Exhibit::new(&Account, root, forks, editedAt)`. The
     `Exhibit` is either the `Listing`, the row written whole, or the reason the root is unlisted,
@@ -310,10 +312,18 @@ and a fork's death does not carry its meta.
     no roadmap for is absent, and unlisted for that reason. The worker writes a listing under
     `Store::write(owner)` or the tree's lock, so none is written of an erased account's tree once its
     erasure has closed it (sync-server.md §9.4).
+  - **Claimed** longest stale first. A row keeps the version it turned stale at, `stale_since`, through
+    every later mark until a refresh finishes it, and the claim takes the lowest. A claim and a refresh
+    are versioned saves: one that moved since it was read is refused whole, and the worker reads again.
+  - **Cost:** one refresh reads in one repeatable-read snapshot: its row, the epoch, the root's head,
+    the owner's trees, six reads per alive tree (meta, steps, edges, kinds, marks and pointers) and the
+    fork count. That is 6N + 5 statements for N alive trees, before the write.
   - **Passed up** by the same worker. An opening counts toward its holder, a pointer's as much as a
-    subtree's: a mark that completes Q's last step also completes R's step that points at Q. So once
-    it refreshes a tree, the worker marks stale the root of every roadmap that opens it, which
-    `Account::opened_by` reads up the chain.
+    subtree's: a mark that completes Q's last step also completes R's step that points at Q. So a
+    `Counted` refresh of T marks `Shown` the root of every standing roadmap with an opening of T or of a tree
+    under T, hidden ones included, in any state: loaded, unread or dangling, so an opening the change
+    itself ended is among them. It marks up the whole chain at once, each root in turn passing to the
+    roots that open it (`Account::roots_counting`). A `Shown` refresh passes nothing up.
   - **Read:** the gallery reads one page of the public rows from the index, in `Listing::rank` order
     (forks, then `updatedAt` newest first, then id), with the total `count`. At read time it adds what
     depends on who asks: `mine`, `forked`, and `sourceTitle`, which names a source only while that

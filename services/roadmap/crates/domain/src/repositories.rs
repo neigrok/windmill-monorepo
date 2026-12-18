@@ -1,10 +1,10 @@
 use std::future::Future;
 
-use crate::batch::Batch;
+use crate::batch::{Batch, VersionedBatch};
 use crate::deeds::ActivityRow;
 use crate::errors::BatchError;
 use crate::gallery::{Fork, Listing};
-use crate::ids::{GestureId, TreeId};
+use crate::ids::{AccountId, GestureId, TreeId};
 use crate::refresh::ListingRefresh;
 use crate::time::EpochMillis;
 
@@ -30,6 +30,13 @@ pub trait ForkRepository<H>: Send + Sync {
         &self,
         handle: &mut H,
         forks: &[TreeId],
+    ) -> impl Future<Output = Result<Vec<Fork>, Self::Fault>> + Send;
+
+    // The forks the account made.
+    fn find_by_owner(
+        &self,
+        handle: &mut H,
+        owner: &AccountId,
     ) -> impl Future<Output = Result<Vec<Fork>, Self::Fault>> + Send;
 
     fn count_by_source(
@@ -69,14 +76,20 @@ pub trait RefreshRepository<H>: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ListingRefresh>, Self::Fault>> + Send;
 }
 
-// Writes a batch table by table, each saved refresh at the version it was loaded at: one the store holds at another
-// refuses the whole batch with an `OptimisticLockingError`.
+// Writes a batch table by table, every refresh row in tree order. A blind batch fails only by a fault; a versioned
+// one is refused whole with an `OptimisticLockingError` where a refresh it saves moved since it was loaded.
 pub trait BatchWriter<H>: Send + Sync {
     type Fault: Send;
 
-    fn apply(
+    fn write(
         &self,
         handle: &mut H,
         batch: &Batch,
+    ) -> impl Future<Output = Result<(), Self::Fault>> + Send;
+
+    fn save(
+        &self,
+        handle: &mut H,
+        batch: &VersionedBatch,
     ) -> impl Future<Output = Result<(), BatchError<Self::Fault>>> + Send;
 }

@@ -52,7 +52,14 @@ impl
         let binding = RoadmapBinding::new().map_err(|error| {
             StateError::new("registry", StateFault::Product(error.to_string().into()))
         })?;
-        Ok(binding.into_binding(PgActivity::new(), PgForks::new(), PgBatchWriter::tables()))
+        let projection = RoadmapProjection::new(
+            Arc::clone(binding.codec()),
+            PgActivity::new(),
+            PgForks::new(),
+            PgBatchWriter::tables(),
+        );
+
+        Ok(binding.into_binding(projection))
     }
 
     fn state_left(&self, after: &ServerState<KeptSection>) -> Result<Json, StateError> {

@@ -1,9 +1,9 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, ready};
 use std::sync::Arc;
 
 use domain::batch::Batch;
-use domain::commit::Commit;
-use domain::errors::BatchError;
+use domain::commit::{Commit, TouchedRoadmap};
 use domain::ids::{AccountId as DomainAccount, GestureId as DomainGesture, TreeId, TreeSeq};
 use domain::records::Touched;
 use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
@@ -13,7 +13,7 @@ use sync_core::id::{AccountId, RecordKey, ScopeKey, ScopePlace};
 use sync_core::json::Json;
 use sync_server::errors::StoreFault;
 use sync_server::ports::product::{
-    Binding, Committed, Elsewhere, Locked, Projection, RevisionsKept,
+    Binding, Change, Committed, Elsewhere, Locked, Projection, RevisionsKept,
 };
 
 use crate::codec::{RecordCodec, RoadmapType};
@@ -84,20 +84,10 @@ impl RoadmapBinding {
         &self.codec
     }
 
-    pub fn into_binding<A, F, W>(
+    pub fn into_binding<P>(
         self,
-        activity: A,
-        forks: F,
-        writer: W,
-    ) -> Binding<
-        RoadmapRules,
-        RoadmapCommands,
-        RoadmapInverses,
-        RoadmapElsewhere,
-        RoadmapProjection<A, F, W>,
-    > {
-        let projection = RoadmapProjection::new(Arc::clone(&self.codec), activity, forks, writer);
-
+        projection: P,
+    ) -> Binding<RoadmapRules, RoadmapCommands, RoadmapInverses, RoadmapElsewhere, P> {
         Binding::new(
             self.registry,
             self.rules,
@@ -123,8 +113,8 @@ impl<T> Elsewhere<T> for RoadmapElsewhere {
     }
 }
 
-// Roadmap's read models: a commit decoded into the domain's `Commit`, whose writes of
-// activity, forks and stale marks go into the admitting transaction through the tables given.
+// Roadmap's read models: a commit decoded into the domain's `Commit`, whose writes of activity, forks and stale marks
+// go into the admitting transaction through the tables given.
 pub struct RoadmapProjection<A, F, W> {
     codec: Arc<RecordCodec>,
     activity: A,
@@ -143,67 +133,31 @@ impl<A, F, W> RoadmapProjection<A, F, W> {
     }
 
     // The records the commit changed, as the domain reads them: the tree records of the caller's product scope,
-    // each roadmap's meta, steps, kinds and edges, and the trees of the overlays it wrote.
+    // each tree scope's meta, steps, kinds and edges at the latest seq it was written at, and the trees of the
+    // overlays it wrote.
     pub fn commit(&self, committed: &Committed) -> Result<Commit, CodecError> {
-        let actor = DomainAccount::new(committed.caller().as_str());
-        let gesture = committed.gesture().map(|gesture| DomainGesture::new(gesture.as_str()));
-        let at = EpochMillis::new(committed.server_now().get());
-        let mut commit = Commit::new(actor, gesture, at);
-
+        let mut trees = Vec::new();
+        let mut tree_scopes: BTreeMap<TreeId, Vec<&Change>> = BTreeMap::new();
+        let mut overlays = BTreeSet::new();
         for change in committed.changes() {
-            let after = change.after();
-            let before = change.before();
-            let roadmap_type = self.codec.roadmap_type(after.type_decl());
-            let address = self.codec.address(change.scope(), roadmap_type, after.id());
-
             match change.scope().place() {
-                ScopePlace::Product { .. } => match roadmap_type {
-                    RoadmapType::Tree => {
-                        let before = before.map(|row| self.codec.tree(&address, row.record()));
-                        let after = self.codec.tree(&address, after.record())?;
-                        commit.add_tree(Touched::new(before.transpose()?, Some(after)));
-                    }
-                    RoadmapType::Folder
-                    | RoadmapType::Meta
-                    | RoadmapType::Node
-                    | RoadmapType::Edge
-                    | RoadmapType::Kind
-                    | RoadmapType::Progress
-                    | RoadmapType::Pointer
-                    | RoadmapType::Subtask
-                    | RoadmapType::StepLink
-                    | RoadmapType::StepNote
-                    | RoadmapType::CoachThread
-                    | RoadmapType::CoachMessage
-                    | RoadmapType::CoachProposal
-                    | RoadmapType::CoachWriteFate => {}
-                },
-                ScopePlace::Tree(tree) => {
-                    let tree = self.codec.domain_tree(&tree);
-                    let roadmap = commit.roadmap(tree, TreeSeq::new(after.seq().get()));
+                ScopePlace::Product { .. } => {
+                    let after = change.after();
+                    let roadmap_type = self.codec.roadmap_type(after.type_decl());
                     match roadmap_type {
-                        RoadmapType::Meta => {
-                            let before = before.map(|row| self.codec.meta(&address, row.record()));
-                            let after = self.codec.meta(&address, after.record())?;
-                            roadmap.add_meta(Touched::new(before.transpose()?, Some(after)));
+                        RoadmapType::Tree => {
+                            let address =
+                                self.codec.address(change.scope(), roadmap_type, after.id());
+                            let before =
+                                change.before().map(|row| self.codec.tree(&address, row.record()));
+                            let after = self.codec.tree(&address, after.record())?;
+                            trees.push(Touched::new(before.transpose()?, Some(after)));
                         }
-                        RoadmapType::Node => {
-                            let before = before.map(|row| self.codec.step(&address, row.record()));
-                            let after = self.codec.step(&address, after.record())?;
-                            roadmap.add_step(Touched::new(before.transpose()?, Some(after)));
-                        }
-                        RoadmapType::Kind => {
-                            let before = before.map(|row| self.codec.kind(&address, row.record()));
-                            let after = self.codec.kind(&address, after.record())?;
-                            roadmap.add_kind(Touched::new(before.transpose()?, Some(after)));
-                        }
-                        RoadmapType::Edge => {
-                            let before = before.map(|row| self.codec.edge(&address, row.record()));
-                            let after = self.codec.edge(&address, after.record())?;
-                            roadmap.add_edge(Touched::new(before.transpose()?, Some(after)));
-                        }
-                        RoadmapType::Tree
-                        | RoadmapType::Folder
+                        RoadmapType::Folder
+                        | RoadmapType::Meta
+                        | RoadmapType::Node
+                        | RoadmapType::Edge
+                        | RoadmapType::Kind
                         | RoadmapType::Progress
                         | RoadmapType::Pointer
                         | RoadmapType::Subtask
@@ -215,13 +169,78 @@ impl<A, F, W> RoadmapProjection<A, F, W> {
                         | RoadmapType::CoachWriteFate => {}
                     }
                 }
+                ScopePlace::Tree(tree) => {
+                    let tree = self.codec.domain_tree(&tree);
+                    tree_scopes.entry(tree).or_default().push(change);
+                }
                 ScopePlace::Overlay { tree, .. } => {
-                    commit.add_overlay(self.codec.domain_tree(&tree))
+                    overlays.insert(self.codec.domain_tree(&tree));
                 }
             }
         }
 
-        Ok(commit)
+        let mut roadmaps = Vec::new();
+        for (tree, changes) in tree_scopes {
+            let seq =
+                changes.iter().map(|change| change.after().seq().get()).max().unwrap_or_default();
+            let mut meta = None;
+            let mut steps = Vec::new();
+            let mut kinds = Vec::new();
+            let mut edges = Vec::new();
+            for change in changes {
+                let after = change.after();
+                let before = change.before();
+                let roadmap_type = self.codec.roadmap_type(after.type_decl());
+                let address = self.codec.address(change.scope(), roadmap_type, after.id());
+                match roadmap_type {
+                    RoadmapType::Meta => {
+                        let before = before.map(|row| self.codec.meta(&address, row.record()));
+                        let after = self.codec.meta(&address, after.record())?;
+                        meta = Some(Touched::new(before.transpose()?, Some(after)));
+                    }
+                    RoadmapType::Node => {
+                        let before = before.map(|row| self.codec.step(&address, row.record()));
+                        let after = self.codec.step(&address, after.record())?;
+                        steps.push(Touched::new(before.transpose()?, Some(after)));
+                    }
+                    RoadmapType::Kind => {
+                        let before = before.map(|row| self.codec.kind(&address, row.record()));
+                        let after = self.codec.kind(&address, after.record())?;
+                        kinds.push(Touched::new(before.transpose()?, Some(after)));
+                    }
+                    RoadmapType::Edge => {
+                        let before = before.map(|row| self.codec.edge(&address, row.record()));
+                        let after = self.codec.edge(&address, after.record())?;
+                        edges.push(Touched::new(before.transpose()?, Some(after)));
+                    }
+                    RoadmapType::Tree
+                    | RoadmapType::Folder
+                    | RoadmapType::Progress
+                    | RoadmapType::Pointer
+                    | RoadmapType::Subtask
+                    | RoadmapType::StepLink
+                    | RoadmapType::StepNote
+                    | RoadmapType::CoachThread
+                    | RoadmapType::CoachMessage
+                    | RoadmapType::CoachProposal
+                    | RoadmapType::CoachWriteFate => {}
+                }
+            }
+            roadmaps.push(TouchedRoadmap::new(
+                tree,
+                TreeSeq::new(seq),
+                meta,
+                steps,
+                kinds,
+                edges,
+            ));
+        }
+
+        let actor = DomainAccount::new(committed.caller().as_str());
+        let gesture = committed.gesture().map(|gesture| DomainGesture::new(gesture.as_str()));
+        let at = EpochMillis::new(committed.server_now().get());
+
+        Ok(Commit::new(actor, gesture, at, trees, roadmaps, overlays))
     }
 }
 
@@ -241,26 +260,23 @@ where
     async fn write(&self, writes: Self::Writes, storage: &mut T) -> Result<(), StoreFault> {
         let commit = writes?;
 
+        let roadmap_trees = commit.roadmap_trees();
         let stored_activity = match commit.gesture() {
-            Some(gesture) => {
-                let trees = commit.roadmap_trees();
-                self.activity.find_by_gesture(storage, gesture, &trees).await?
+            Some(gesture) if !roadmap_trees.is_empty() => {
+                self.activity.find_by_gesture(storage, gesture, &roadmap_trees).await?
             }
-            None => Vec::new(),
+            Some(_) | None => Vec::new(),
         };
-        let stored_forks = self.forks.find(storage, &commit.went()).await?;
+
+        let went = commit.went();
+        let stored_forks = match went.is_empty() {
+            true => Vec::new(),
+            false => self.forks.find(storage, &went).await?,
+        };
 
         let batch = commit.batch(stored_activity, stored_forks);
 
-        match self.writer.apply(storage, &batch).await {
-            Ok(()) => Ok(()),
-            Err(BatchError::Fault(fault)) => Err(fault),
-            Err(BatchError::Conflict(conflict)) => {
-                unreachable!(
-                    "a commit's batch saves no refresh, so no version refuses it: {conflict}"
-                )
-            }
-        }
+        self.writer.write(storage, &batch).await
     }
 
     async fn scopes_purged(&self, scopes: &[ScopeKey], storage: &mut T) -> Result<(), StoreFault> {
@@ -278,25 +294,16 @@ where
         let mut batch = Batch::new();
         batch.purge(&trees);
 
-        match self.writer.apply(storage, &batch).await {
-            Ok(()) => Ok(()),
-            Err(BatchError::Fault(fault)) => Err(fault),
-            Err(BatchError::Conflict(conflict)) => {
-                unreachable!("a purge saves no refresh, so no version refuses it: {conflict}")
-            }
-        }
+        self.writer.write(storage, &batch).await
     }
 
     async fn account_erased(&self, account: &AccountId, storage: &mut T) -> Result<(), StoreFault> {
-        let mut batch = Batch::new();
-        batch.erase(DomainAccount::new(account.as_str()));
+        let owner = DomainAccount::new(account.as_str());
+        let forks = self.forks.find_by_owner(storage, &owner).await?;
 
-        match self.writer.apply(storage, &batch).await {
-            Ok(()) => Ok(()),
-            Err(BatchError::Fault(fault)) => Err(fault),
-            Err(BatchError::Conflict(conflict)) => {
-                unreachable!("an erasure saves no refresh, so no version refuses it: {conflict}")
-            }
-        }
+        let mut batch = Batch::new();
+        batch.erase(owner, &forks);
+
+        self.writer.write(storage, &batch).await
     }
 }

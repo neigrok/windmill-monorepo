@@ -1,7 +1,10 @@
-use domain::batch::Batch;
+use std::collections::BTreeSet;
+
+use domain::batch::{Batch, VersionedBatch};
 use domain::errors::{BatchError, OptimisticLockingError};
 use domain::ids::{AccountId, TreeId, TreeSeq};
 use domain::repositories::BatchWriter;
+use sqlx::PgConnection;
 use sync_server::errors::StoreFault;
 
 use crate::activity::PgActivity;
@@ -10,9 +13,9 @@ use crate::listings::PgListings;
 use crate::refreshes::PgRefreshes;
 use crate::schema::PgHandle;
 
-// Writes a batch through each table's repository: the versioned saves first, so a conflict refuses the batch before
-// anything else is written, then every table's rows, then the marks, which are news to whatever was saved, and last
-// what purges and erasures take.
+// Writes a batch through each table's repository. Every refresh row a batch writes, saved or marked, is written in
+// tree order, so two transactions marking the same trees take their rows in one order and never wait on each other
+// in a circle.
 pub struct PgBatchWriter {
     activity: PgActivity,
     forks: PgForks,
@@ -44,28 +47,18 @@ impl PgBatchWriter {
             PgRefreshes::new(),
         )
     }
-}
 
-impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
-    type Fault = StoreFault;
-
-    async fn apply(&self, handle: &mut H, batch: &Batch) -> Result<(), BatchError<StoreFault>> {
-        let connection = handle.connection();
-
-        for refresh in batch.refreshes().values() {
-            let saved =
-                self.refreshes.save(connection, refresh).await.map_err(BatchError::Fault)?;
-            if !saved {
-                let conflict = OptimisticLockingError::new(refresh.tree(), refresh.version());
-                return Err(BatchError::Conflict(conflict));
-            }
-        }
-
+    // Every table's rows but the refreshes': activity, forks and listings, then what purges and erasures take.
+    pub async fn write_rows(
+        &self,
+        connection: &mut PgConnection,
+        batch: &Batch,
+    ) -> Result<(), StoreFault> {
         let removed_activity: Vec<(TreeId, TreeSeq)> =
             batch.activity().iter().filter(|(_, row)| row.is_none()).map(|(key, _)| *key).collect();
         let put_activity: Vec<_> = batch.activity().values().flatten().collect();
-        self.activity.remove(connection, &removed_activity).await.map_err(BatchError::Fault)?;
-        self.activity.put(connection, &put_activity).await.map_err(BatchError::Fault)?;
+        self.activity.remove(connection, &removed_activity).await?;
+        self.activity.put(connection, &put_activity).await?;
 
         let removed_forks: Vec<TreeId> = batch
             .forks()
@@ -74,8 +67,8 @@ impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
             .map(|(fork, _)| *fork)
             .collect();
         let put_forks: Vec<_> = batch.forks().values().flatten().collect();
-        self.forks.remove(connection, &removed_forks).await.map_err(BatchError::Fault)?;
-        self.forks.put(connection, &put_forks).await.map_err(BatchError::Fault)?;
+        self.forks.remove(connection, &removed_forks).await?;
+        self.forks.put(connection, &put_forks).await?;
 
         let removed_listings: Vec<TreeId> = batch
             .listings()
@@ -84,25 +77,63 @@ impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
             .map(|(tree, _)| *tree)
             .collect();
         let put_listings: Vec<_> = batch.listings().values().flatten().collect();
-        self.listings.remove(connection, &removed_listings).await.map_err(BatchError::Fault)?;
-        self.listings.put(connection, &put_listings).await.map_err(BatchError::Fault)?;
-
-        let marks: Vec<_> =
-            batch.stale().iter().map(|(tree, staleness)| (*tree, *staleness)).collect();
-        self.refreshes.mark_stale(connection, &marks).await.map_err(BatchError::Fault)?;
+        self.listings.remove(connection, &removed_listings).await?;
+        self.listings.put(connection, &put_listings).await?;
 
         let purged: Vec<TreeId> = batch.purged().iter().copied().collect();
         if !purged.is_empty() {
-            self.activity.purge(connection, &purged).await.map_err(BatchError::Fault)?;
-            self.forks.remove(connection, &purged).await.map_err(BatchError::Fault)?;
-            self.listings.remove(connection, &purged).await.map_err(BatchError::Fault)?;
-            self.refreshes.purge(connection, &purged).await.map_err(BatchError::Fault)?;
+            self.activity.purge(connection, &purged).await?;
+            self.forks.remove(connection, &purged).await?;
+            self.listings.remove(connection, &purged).await?;
+            self.refreshes.purge(connection, &purged).await?;
         }
 
         let erased: Vec<&AccountId> = batch.erased().iter().collect();
-        self.listings.erase(connection, &erased).await.map_err(BatchError::Fault)?;
-        self.forks.erase(connection, &erased).await.map_err(BatchError::Fault)?;
+        self.listings.erase(connection, &erased).await?;
 
         Ok(())
+    }
+}
+
+impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
+    type Fault = StoreFault;
+
+    async fn write(&self, handle: &mut H, batch: &Batch) -> Result<(), StoreFault> {
+        let connection = handle.connection();
+
+        let marks: Vec<_> =
+            batch.stale().iter().map(|(tree, staleness)| (*tree, *staleness)).collect();
+        self.refreshes.mark_stale(connection, &marks).await?;
+
+        self.write_rows(connection, batch).await
+    }
+
+    async fn save(
+        &self,
+        handle: &mut H,
+        saved: &VersionedBatch,
+    ) -> Result<(), BatchError<StoreFault>> {
+        let connection = handle.connection();
+        let batch = saved.batch();
+
+        let saved_trees = saved.refreshes().keys();
+        let marked_trees = batch.stale().keys();
+        let refreshed_rows: BTreeSet<TreeId> = saved_trees.chain(marked_trees).copied().collect();
+        for tree in refreshed_rows {
+            if let Some(refresh) = saved.refreshes().get(&tree) {
+                let stood =
+                    self.refreshes.save(connection, refresh).await.map_err(BatchError::Fault)?;
+                if !stood {
+                    let conflict = OptimisticLockingError::new(tree, refresh.version());
+                    return Err(BatchError::Conflict(conflict));
+                }
+            }
+            if let Some(&staleness) = batch.stale().get(&tree) {
+                let mark = [(tree, staleness)];
+                self.refreshes.mark_stale(connection, &mark).await.map_err(BatchError::Fault)?;
+            }
+        }
+
+        self.write_rows(connection, batch).await.map_err(BatchError::Fault)
     }
 }

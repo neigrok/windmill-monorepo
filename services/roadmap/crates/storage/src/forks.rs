@@ -1,6 +1,7 @@
 use domain::gallery::Fork;
 use domain::ids::{AccountId, TreeId};
 use domain::repositories::ForkRepository;
+use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use sync_postgres::errors::store_fault;
 use sync_server::errors::StoreFault;
@@ -15,6 +16,19 @@ pub struct PgForks;
 impl PgForks {
     pub fn new() -> PgForks {
         PgForks
+    }
+
+    pub fn stored_fork(row: &PgRow) -> Result<Fork, StoreFault> {
+        let fork: String = row.try_get("fork").map_err(store_fault)?;
+        let source: String = row.try_get("source").map_err(store_fault)?;
+        let owner: String = row.try_get("owner").map_err(store_fault)?;
+
+        let fork =
+            TreeId::new(&fork).map_err(|_| UnreadColumn::new("roadmap.forks.fork", &fork))?;
+        let source =
+            TreeId::new(&source).map_err(|_| UnreadColumn::new("roadmap.forks.source", &source))?;
+
+        Ok(Fork::new(fork, source, AccountId::new(&owner)))
     }
 
     pub async fn put(
@@ -66,26 +80,6 @@ impl PgForks {
 
         Ok(())
     }
-
-    pub async fn erase(
-        &self,
-        connection: &mut PgConnection,
-        owners: &[&AccountId],
-    ) -> Result<(), StoreFault> {
-        if owners.is_empty() {
-            return Ok(());
-        }
-
-        let owners: Vec<&str> = owners.iter().map(|owner| owner.as_str()).collect();
-
-        sqlx::query("delete from roadmap.forks where owner = any($1::text[])")
-            .bind(owners)
-            .execute(connection)
-            .await
-            .map_err(store_fault)?;
-
-        Ok(())
-    }
 }
 
 impl<H: PgHandle> ForkRepository<H> for PgForks {
@@ -102,20 +96,23 @@ impl<H: PgHandle> ForkRepository<H> for PgForks {
         .await
         .map_err(store_fault)?;
 
-        let mut stored = Vec::new();
-        for row in &found {
-            let fork: String = row.try_get("fork").map_err(store_fault)?;
-            let source: String = row.try_get("source").map_err(store_fault)?;
-            let owner: String = row.try_get("owner").map_err(store_fault)?;
+        found.iter().map(PgForks::stored_fork).collect()
+    }
 
-            let fork =
-                TreeId::new(&fork).map_err(|_| UnreadColumn::new("roadmap.forks.fork", &fork))?;
-            let source = TreeId::new(&source)
-                .map_err(|_| UnreadColumn::new("roadmap.forks.source", &source))?;
-            stored.push(Fork::new(fork, source, AccountId::new(&owner)));
-        }
+    async fn find_by_owner(
+        &self,
+        handle: &mut H,
+        owner: &AccountId,
+    ) -> Result<Vec<Fork>, StoreFault> {
+        let found = sqlx::query(
+            "select fork, source, owner from roadmap.forks where owner = $1 order by fork",
+        )
+        .bind(owner.as_str())
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
 
-        Ok(stored)
+        found.iter().map(PgForks::stored_fork).collect()
     }
 
     async fn count_by_source(&self, handle: &mut H, source: TreeId) -> Result<usize, StoreFault> {

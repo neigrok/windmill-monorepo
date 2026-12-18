@@ -11,9 +11,10 @@ use sync_server::ports::store::{ReadTransaction, Store};
 use crate::errors::RefreshFailure;
 use crate::transactions::commit_batch;
 
-// A stale listing refreshed from one read of its owner's account, and written under the owner's write, so the
-// refresh waits for an erasure in flight and none is written once it has closed the account. A refresh another
-// worker or a commit moved since it was read runs again.
+// A stale listing refreshed from one read of its owner's account and written under the owner's write, so the refresh
+// waits for an erasure in flight and none is written once it has closed the account: a tree with no scope left, or
+// an owner erased, is unlisted under a maintenance write instead. A refresh another worker or a commit moved since it
+// was read runs again.
 pub struct RefreshListing<S, R, F, W> {
     store: Arc<S>,
     codec: Arc<RecordCodec>,
@@ -53,33 +54,27 @@ where
 
             let epoch = read.find_epoch().await?;
             let heads = read.find_scopes(&[self.codec.tree_scope(tree)]).await?;
-            let Some(owner) = heads.first().map(|head| head.owner().clone()) else {
-                drop(read);
-                let write = self.store.maintain().await?;
-                match commit_batch(&self.writer, write, &refresh.unlist()).await {
-                    Ok(()) => return Ok(()),
-                    Err(BatchError::Conflict(_)) => continue,
-                    Err(BatchError::Fault(fault)) => return Err(fault.into()),
+            let (write, batch) = match heads.first() {
+                None => {
+                    drop(read);
+                    (self.store.maintain().await?, refresh.unlist())
                 }
-            };
-            let stored = StoredAccount::find(&self.codec, &mut read, &owner).await?;
-            let forks = self.forks.count_by_source(&mut read, tree).await?;
-            drop(read);
+                Some(head) => {
+                    let owner = head.owner().clone();
+                    let stored = StoredAccount::find(&self.codec, &mut read, &owner).await?;
+                    let forks = self.forks.count_by_source(&mut read, tree).await?;
+                    drop(read);
 
-            let batch = refresh.refresh(stored.account(), forks, stored.edited_at(tree));
-
-            let write = match self.store.write(&owner, &epoch).await {
-                Ok(write) => write,
-                Err(OpenError::Erased) => {
-                    let write = self.store.maintain().await?;
-                    match commit_batch(&self.writer, write, &refresh.unlist()).await {
-                        Ok(()) => return Ok(()),
-                        Err(BatchError::Conflict(_)) => continue,
-                        Err(BatchError::Fault(fault)) => return Err(fault.into()),
+                    let refreshed =
+                        refresh.refresh(stored.account(), forks, stored.edited_at(tree));
+                    match self.store.write(&owner, &epoch).await {
+                        Ok(write) => (write, refreshed),
+                        Err(OpenError::Erased) => (self.store.maintain().await?, refresh.unlist()),
+                        Err(OpenError::Store(fault)) => return Err(fault.into()),
                     }
                 }
-                Err(OpenError::Store(fault)) => return Err(fault.into()),
             };
+
             match commit_batch(&self.writer, write, &batch).await {
                 Ok(()) => return Ok(()),
                 Err(BatchError::Conflict(_)) => continue,

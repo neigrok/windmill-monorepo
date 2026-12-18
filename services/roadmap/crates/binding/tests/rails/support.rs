@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
-use domain::batch::Batch;
+use domain::batch::{Batch, VersionedBatch};
 use domain::deeds::ActivityRow;
 use domain::errors::BatchError;
 use domain::gallery::Fork;
-use domain::ids::{GestureId, TreeId};
+use domain::ids::{AccountId, GestureId, TreeId};
 use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
 use sync_conformance::corpus::{CorpusFile, Vector};
 use sync_conformance::families::admit::{AdmitProduct, AdmitVector, admitted};
@@ -48,7 +49,10 @@ impl
         let binding = RoadmapBinding::new().map_err(|error| {
             StateError::new("registry", StateFault::Product(error.to_string().into()))
         })?;
-        Ok(binding.into_binding(NoTables, NoTables, NoTables))
+        let projection =
+            RoadmapProjection::new(Arc::clone(binding.codec()), NoTables, NoTables, NoTables);
+
+        Ok(binding.into_binding(projection))
     }
 
     fn state_left(&self, after: &ServerState<KeptSection>) -> Result<Json, StateError> {
@@ -84,6 +88,14 @@ impl<H: Send> ForkRepository<H> for NoTables {
         Ok(Vec::new())
     }
 
+    async fn find_by_owner(
+        &self,
+        _handle: &mut H,
+        _owner: &AccountId,
+    ) -> Result<Vec<Fork>, StoreFault> {
+        Ok(Vec::new())
+    }
+
     async fn count_by_source(&self, _handle: &mut H, _source: TreeId) -> Result<usize, StoreFault> {
         Ok(0)
     }
@@ -92,7 +104,15 @@ impl<H: Send> ForkRepository<H> for NoTables {
 impl<H: Send> BatchWriter<H> for NoTables {
     type Fault = StoreFault;
 
-    async fn apply(&self, _handle: &mut H, _batch: &Batch) -> Result<(), BatchError<StoreFault>> {
+    async fn write(&self, _handle: &mut H, _batch: &Batch) -> Result<(), StoreFault> {
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        _handle: &mut H,
+        _batch: &VersionedBatch,
+    ) -> Result<(), BatchError<StoreFault>> {
         Ok(())
     }
 }

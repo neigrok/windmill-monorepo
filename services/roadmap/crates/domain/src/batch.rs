@@ -5,15 +5,13 @@ use crate::gallery::{Fork, Listing};
 use crate::ids::{AccountId, TreeId, TreeSeq};
 use crate::refresh::{ListingRefresh, Staleness};
 
-// Everything one transaction writes of the product's own tables, keyed as each table is, so a later write of a key
-// stands and two batches merge. A refresh is saved at the version it was loaded at, and its write is refused where
-// the store holds another; every other write is blind.
+// Every blind write one transaction makes of the read models' tables, keyed as each table is, so a later write of a
+// key stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Batch {
     activity: BTreeMap<(TreeId, TreeSeq), Option<ActivityRow>>,
     forks: BTreeMap<TreeId, Option<Fork>>,
     listings: BTreeMap<TreeId, Option<Listing>>,
-    refreshes: BTreeMap<TreeId, ListingRefresh>,
     stale: BTreeMap<TreeId, Staleness>,
     purged: BTreeSet<TreeId>,
     erased: BTreeSet<AccountId>,
@@ -48,10 +46,6 @@ impl Batch {
         self.listings.insert(tree, None);
     }
 
-    pub fn save_refresh(&mut self, refresh: ListingRefresh) {
-        self.refreshes.insert(refresh.tree(), refresh);
-    }
-
     pub fn mark_stale(&mut self, tree: TreeId, staleness: Staleness) {
         let marked = self.stale.entry(tree).or_insert(staleness);
         *marked = staleness.max(*marked);
@@ -62,23 +56,13 @@ impl Batch {
         self.purged.extend(trees.iter().copied());
     }
 
-    // Every row the tables keep by this account alone: its listings and its forks.
-    pub fn erase(&mut self, owner: AccountId) {
-        self.erased.insert(owner);
-    }
-
-    pub fn merge(mut self, later: Batch) -> Batch {
-        self.activity.extend(later.activity);
-        self.forks.extend(later.forks);
-        self.listings.extend(later.listings);
-        self.refreshes.extend(later.refreshes);
-        for (tree, staleness) in later.stale {
-            self.mark_stale(tree, staleness);
+    // What an erasure takes: the account's listings, and its forks, whose sources then count one fewer.
+    pub fn erase(&mut self, owner: AccountId, forks: &[Fork]) {
+        for fork in forks {
+            self.remove_fork(fork.fork());
+            self.mark_stale(fork.source(), Staleness::Shown);
         }
-        self.purged.extend(later.purged);
-        self.erased.extend(later.erased);
-
-        self
+        self.erased.insert(owner);
     }
 
     pub fn activity(&self) -> &BTreeMap<(TreeId, TreeSeq), Option<ActivityRow>> {
@@ -93,10 +77,6 @@ impl Batch {
         &self.listings
     }
 
-    pub fn refreshes(&self) -> &BTreeMap<TreeId, ListingRefresh> {
-        &self.refreshes
-    }
-
     pub fn stale(&self) -> &BTreeMap<TreeId, Staleness> {
         &self.stale
     }
@@ -107,5 +87,34 @@ impl Batch {
 
     pub fn erased(&self) -> &BTreeSet<AccountId> {
         &self.erased
+    }
+}
+
+// A batch with the refreshes it saves, each at the version it was loaded at: the store refuses the whole of it when
+// one has moved since.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VersionedBatch {
+    refreshes: BTreeMap<TreeId, ListingRefresh>,
+    batch: Batch,
+}
+
+impl VersionedBatch {
+    pub fn new(batch: Batch) -> VersionedBatch {
+        VersionedBatch {
+            refreshes: BTreeMap::new(),
+            batch,
+        }
+    }
+
+    pub fn save_refresh(&mut self, refresh: ListingRefresh) {
+        self.refreshes.insert(refresh.tree(), refresh);
+    }
+
+    pub fn refreshes(&self) -> &BTreeMap<TreeId, ListingRefresh> {
+        &self.refreshes
+    }
+
+    pub fn batch(&self) -> &Batch {
+        &self.batch
     }
 }

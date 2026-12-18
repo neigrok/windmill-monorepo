@@ -11,7 +11,7 @@ use crate::errors::UnreadColumn;
 use crate::schema::PgHandle;
 
 // `roadmap.refreshes`: one row per tree whose listing was ever marked stale, the worker's unit of work. Every write
-// draws a new version from `roadmap.refresh_versions`.
+// draws a new version from `roadmap.refresh_versions`; a row remembers the version it turned stale at.
 #[derive(Default)]
 pub struct PgRefreshes;
 
@@ -50,7 +50,8 @@ impl PgRefreshes {
         ))
     }
 
-    // Each tree stale, claimed or not, at a new version; a counted mark stays counted until a refresh finishes.
+    // Each tree stale, claimed or not, at a new version, in tree order; a counted mark stays counted, and a stale row
+    // stale since it first turned stale, until a refresh finishes.
     pub async fn mark_stale(
         &self,
         connection: &mut PgConnection,
@@ -65,15 +66,19 @@ impl PgRefreshes {
             marks.iter().map(|(_, staleness)| *staleness == Staleness::Counted).collect();
 
         sqlx::query(
-            "insert into roadmap.refreshes (tree, state, counted, claimed_until, version)
-             select tree, 'stale', counted, null, nextval('roadmap.refresh_versions')
-             from unnest($1::text[], $2::boolean[]) as mark (tree, counted)
+            "insert into roadmap.refreshes (tree, state, counted, claimed_until, version, stale_since)
+             select tree, 'stale', counted, null, version, version
+             from (
+               select tree, counted, nextval('roadmap.refresh_versions') as version
+               from unnest($1::text[], $2::boolean[]) as mark (tree, counted)
+             ) marks
              order by tree
              on conflict (tree) do update set
                state = 'stale',
                counted = excluded.counted or (refreshes.state <> 'fresh' and refreshes.counted),
                claimed_until = null,
-               version = excluded.version",
+               version = excluded.version,
+               stale_since = case when refreshes.state = 'fresh' then excluded.stale_since else refreshes.stale_since end",
         )
         .bind(trees)
         .bind(counted)
@@ -102,7 +107,8 @@ impl PgRefreshes {
 
         let saved = sqlx::query(
             "update roadmap.refreshes
-             set state = $2, counted = $3, claimed_until = $4, version = nextval('roadmap.refresh_versions')
+             set state = $2, counted = $3, claimed_until = $4, version = nextval('roadmap.refresh_versions'),
+               stale_since = case when $2 = 'fresh' then null else stale_since end
              where tree = $1 and version = $5",
         )
         .bind(refresh.tree().text())
@@ -160,7 +166,7 @@ impl<H: PgHandle> RefreshRepository<H> for PgRefreshes {
         let found = sqlx::query(
             "select * from roadmap.refreshes
              where state = 'stale' or (state = 'claimed' and claimed_until <= $1)
-             order by version
+             order by stale_since, tree
              limit $2",
         )
         .bind(now.millis().cast_signed())
