@@ -132,8 +132,12 @@ impl CopyReport {
         self.departures.push((read, key.to_owned(), path.to_owned(), reason));
     }
 
-    // Refused where any answer of the read departs from the C++ server's: how many answers differ, in how many places.
+    // Refused where the read compared no answer, or any answer departs from the C++ server's, by keys and places.
     pub fn check_compared(&self, read: CppRead) -> Result<(), CopyError> {
+        if !self.compared.contains_key(&read) {
+            return Err(CopyError::NothingCompared { read });
+        }
+
         let differing: Vec<&(CppRead, String, String)> =
             self.differences.iter().filter(|(compared, _, _)| *compared == read).collect();
         if differing.is_empty() {
@@ -354,5 +358,39 @@ impl ProjectedCounts {
             "treelessOps": self.treeless_ops,
             "skippedOps": skipped,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A read passes only where it compared some answer and none differed; one that compared nothing proves nothing.
+    #[test]
+    fn a_read_is_proven_only_by_answers_compared_alike() {
+        let mut report = CopyReport::new(Mode::Copy);
+        report.compare(CppRead::GetTree, "t_00000000000000a1", Vec::new());
+        report.compare(
+            CppRead::Activity,
+            "t_00000000000000a1",
+            vec!["/7/label".to_owned()],
+        );
+
+        let checked: Vec<String> = [CppRead::GetTree, CppRead::ListTrees, CppRead::Activity]
+            .into_iter()
+            .map(|read| match report.check_compared(read) {
+                Ok(()) => "proven".to_owned(),
+                Err(refused) => refused.to_string(),
+            })
+            .collect();
+
+        assert_eq!(
+            checked,
+            [
+                "proven",
+                "the service's list_trees was compared with no C++ answer, so it proves nothing",
+                "the service's activity differs from the C++ server's for 1 keys, at 1 field paths",
+            ]
+        );
     }
 }

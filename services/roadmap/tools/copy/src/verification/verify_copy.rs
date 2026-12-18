@@ -296,12 +296,22 @@ impl<'c> VerifyCopy<'c> {
         Ok(())
     }
 
-    // The whole gallery as each asker saw it, its pages as one.
+    // The whole gallery as nobody and each owner saw it, its pages as one; its count is the public listings written.
     pub async fn compare_gallery(
         &self,
         write: &mut PgWrite,
         report: &mut CopyReport,
     ) -> Result<(), CopyError> {
+        let mut askers: BTreeSet<&str> = self
+            .snapshot
+            .trees()
+            .values()
+            .filter(|scope| scope.state() == ScopeState::Alive)
+            .map(|scope| scope.owner().as_str())
+            .collect();
+        askers.insert(CppAnswers::ANONYMOUS);
+        VerifyCopy::check_answered(CppRead::Gallery, &askers, self.answers.gallery())?;
+
         for (asker, pages) in self.answers.gallery() {
             let count =
                 pages.first().and_then(|page| page.get("count")).cloned().unwrap_or(Value::Null);

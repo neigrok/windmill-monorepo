@@ -17,7 +17,7 @@
 #   psql 'postgresql:///wm_verify_copy_fixture?host=/tmp' -v ON_ERROR_STOP=1 -f backend/db/schema.sql
 #   python3 services/roadmap/tools/copy/fixture/generate.py adopt \
 #     --database 'postgresql:///wm_verify_copy_fixture?host=/tmp' --seed-demo <build>/windmill_roadmap_seed_demo
-#   (cd backend && set -a && . ./.env && set +a && unset OPENAI_API_KEY &&
+#   (cd backend && set -a && . ./.env.example && set +a && unset OPENAI_API_KEY &&
 #    PORT=8391 DATABASE_URL='postgresql:///wm_verify_copy_fixture?host=/tmp' <build>/windmill_server) &
 #   python3 services/roadmap/tools/copy/fixture/generate.py seed --origin http://127.0.0.1:8391 \
 #     --database 'postgresql:///wm_verify_copy_fixture?host=/tmp' --out services/roadmap/tools/copy/fixture

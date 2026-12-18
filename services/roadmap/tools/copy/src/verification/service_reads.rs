@@ -5,7 +5,7 @@ use actions::list_trees::ListTrees;
 use actions::read_tree::ReadTree;
 use binding::codec::RecordCodec;
 use binding::stored_account::StoredAccount;
-use domain::gallery::{Asker, Gallery, Source};
+use domain::gallery::{Asker, Gallery, GalleryEntry, Listing, Source};
 use domain::ids::AccountId;
 use domain::plans::planned::Caller;
 use domain::records::{Hue, Visibility};
@@ -128,8 +128,18 @@ impl ServiceReads {
         };
         let asker = Asker::new(asker.cloned(), forked);
 
+        let sources = ServiceReads::gallery_sources(&page, accounts);
+        let gallery = Gallery::new(page, count, sources);
+        let entries: Vec<Value> =
+            gallery.entries(&asker).iter().map(ServiceReads::gallery_entry).collect();
+
+        Ok(json!({"count": gallery.count(), "entries": entries}))
+    }
+
+    // The source of each forked listing on the page, where its owner's records still name it.
+    pub fn gallery_sources(page: &[Listing], accounts: &[StoredAccount]) -> Vec<Source> {
         let mut sources = Vec::new();
-        for listing in &page {
+        for listing in page {
             let Some(source) = listing.source() else {
                 continue;
             };
@@ -140,32 +150,30 @@ impl ServiceReads {
             });
             sources.extend(found);
         }
+        sources
+    }
 
-        let gallery = Gallery::new(page, count, sources);
-        let mut entries = Vec::new();
-        for entry in gallery.entries(&asker) {
-            let listing = entry.listing();
-            let mut shown = Map::new();
-            shown.insert("id".to_owned(), json!(listing.tree().text()));
-            shown.insert("title".to_owned(), json!(listing.cover().title()));
-            shown.insert("total".to_owned(), json!(listing.cover().counts().total()));
-            shown.insert("done".to_owned(), json!(listing.cover().counts().done()));
-            shown.insert(
-                "updatedAt".to_owned(),
-                json!(listing.ranking().updated_at().millis()),
-            );
-            if let Some(hue) = listing.cover().dominant_kind() {
-                shown.insert("dominantKind".to_owned(), json!(Hue::name(hue)));
-            }
-            shown.insert("forks".to_owned(), json!(listing.ranking().forks()));
-            shown.insert("mine".to_owned(), json!(entry.mine()));
-            shown.insert("forked".to_owned(), json!(entry.forked()));
-            if let Some(title) = entry.source_title() {
-                shown.insert("sourceTitle".to_owned(), json!(title));
-            }
-            entries.push(Value::Object(shown));
+    // One gallery entry as the C++ `GET /v1/gallery` shows it.
+    pub fn gallery_entry(entry: &GalleryEntry) -> Value {
+        let listing = entry.listing();
+        let mut shown = Map::new();
+        shown.insert("id".to_owned(), json!(listing.tree().text()));
+        shown.insert("title".to_owned(), json!(listing.cover().title()));
+        shown.insert("total".to_owned(), json!(listing.cover().counts().total()));
+        shown.insert("done".to_owned(), json!(listing.cover().counts().done()));
+        shown.insert(
+            "updatedAt".to_owned(),
+            json!(listing.ranking().updated_at().millis()),
+        );
+        if let Some(hue) = listing.cover().dominant_kind() {
+            shown.insert("dominantKind".to_owned(), json!(Hue::name(hue)));
         }
-
-        Ok(json!({"count": gallery.count(), "entries": entries}))
+        shown.insert("forks".to_owned(), json!(listing.ranking().forks()));
+        shown.insert("mine".to_owned(), json!(entry.mine()));
+        shown.insert("forked".to_owned(), json!(entry.forked()));
+        if let Some(title) = entry.source_title() {
+            shown.insert("sourceTitle".to_owned(), json!(title));
+        }
+        Value::Object(shown)
     }
 }

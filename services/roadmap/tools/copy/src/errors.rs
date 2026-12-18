@@ -116,6 +116,9 @@ pub enum CopyError {
         keys: usize,
         differences: usize,
     },
+    NothingCompared {
+        read: CppRead,
+    },
     Report {
         outcome: &'static str,
         cause: io::Error,
@@ -160,6 +163,7 @@ impl CopyError {
             Self::UnaskedAnswer { .. } => "unasked-answer",
             Self::ServiceRefused { .. } => "service-refused",
             Self::AnswersDiffer { read, .. } => read.differ_code(),
+            Self::NothingCompared { .. } => "nothing-compared",
             Self::Report { .. } => "report-unwritten",
         }
     }
@@ -319,6 +323,11 @@ impl fmt::Display for CopyError {
             } => write!(
                 formatter,
                 "the service's {} differs from the C++ server's for {keys} keys, at {differences} field paths",
+                read.name()
+            ),
+            Self::NothingCompared { read } => write!(
+                formatter,
+                "the service's {} was compared with no C++ answer, so it proves nothing",
                 read.name()
             ),
             Self::Report { outcome, cause } => write!(

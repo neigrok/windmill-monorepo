@@ -12,8 +12,9 @@ use sync_server::ports::store::ScopeState;
 use crate::errors::CopyError;
 use crate::source::SourceSnapshot;
 use crate::verification::cpp_answers::CppAnswers;
+use crate::verification::departures::Departures;
 
-// What roadmap's own tables should hold, built apart from the projections from source rows and C++ list_trees.
+// What roadmap's own tables should hold, built apart from the projections from source rows and C++ answers.
 pub struct ExpectedTables {
     activity: BTreeMap<String, Value>,
     forks: BTreeMap<String, Value>,
@@ -81,6 +82,18 @@ impl ExpectedTables {
     ];
 
     pub fn new(snapshot: &SourceSnapshot, answers: &CppAnswers) -> ExpectedTables {
+        let forks = ExpectedTables::expected_forks(snapshot);
+        let listings = ExpectedTables::expected_listings(snapshot, answers, &forks);
+
+        ExpectedTables {
+            activity: ExpectedTables::expected_activity(snapshot),
+            forks,
+            listings,
+        }
+    }
+
+    // An activity row for each tree_ops row of a tree the copy holds that tells a deed, keyed by tree and seq.
+    pub fn expected_activity(snapshot: &SourceSnapshot) -> BTreeMap<String, Value> {
         let trees = snapshot.trees();
 
         let mut activity = BTreeMap::new();
@@ -108,9 +121,13 @@ impl ExpectedTables {
             });
             activity.insert(format!("{} {}", op.tree(), op.seq()), row);
         }
+        activity
+    }
 
+    // A fork for each alive tree whose meta names the roadmap it was forked from, keyed by the fork.
+    pub fn expected_forks(snapshot: &SourceSnapshot) -> BTreeMap<String, Value> {
         let mut forks = BTreeMap::new();
-        for (tree, scope) in &trees {
+        for (tree, scope) in snapshot.trees() {
             if scope.state() != ScopeState::Alive {
                 continue;
             }
@@ -121,8 +138,19 @@ impl ExpectedTables {
                 continue;
             };
             let fork = json!({"fork": tree, "source": &**source, "owner": scope.owner().as_str()});
-            forks.insert((*tree).to_owned(), fork);
+            forks.insert(tree.to_owned(), fork);
         }
+        forks
+    }
+
+    // A listing for each tree of an owner's C++ list_trees the gallery lists, its dominant kind by the rule.
+    pub fn expected_listings(
+        snapshot: &SourceSnapshot,
+        answers: &CppAnswers,
+        forks: &BTreeMap<String, Value>,
+    ) -> BTreeMap<String, Value> {
+        let trees = snapshot.trees();
+        let departures = Departures::new(answers);
 
         let mut listings = BTreeMap::new();
         for (owner, pages) in answers.list_trees() {
@@ -143,6 +171,8 @@ impl ExpectedTables {
                     continue;
                 }
 
+                let told = summary.get("dominantKind").unwrap_or(&Value::Null);
+                let dominant_kind = departures.ruled_dominant_kind(tree, told).unwrap_or(told);
                 let fork_count = forks.values().filter(|fork| fork["source"] == tree).count();
                 let reach = trees.get(tree).and_then(|scope| {
                     let meta = scope.rows().iter().find(|row| row.type_name() == "meta")?;
@@ -155,6 +185,7 @@ impl ExpectedTables {
                     "title": title,
                     "done": summary.get("done"),
                     "total": total,
+                    "dominantKind": dominant_kind,
                     "forks": fork_count,
                     "updatedAt": summary.get("updatedAt"),
                     "source": forks.get(tree).map(|fork| fork["source"].clone()),
@@ -163,12 +194,7 @@ impl ExpectedTables {
                 listings.insert(tree.to_owned(), listing);
             }
         }
-
-        ExpectedTables {
-            activity,
-            forks,
-            listings,
-        }
+        listings
     }
 
     // The deeds one command tells by the verb table, in order; none where the C++ server skipped the row.
@@ -236,7 +262,7 @@ impl ExpectedTables {
         ExpectedTables::check_keyed("roadmap.forks", &self.forks, &written_forks)
     }
 
-    // Holds each listing to its owner's C++ list_trees summary, the forks expected and its meta's reach.
+    // Holds each listing to its owner's C++ list_trees summary, its dominant kind by the rule, its forks and reach.
     pub fn check_listings(&self, written: &[Listing]) -> Result<(), CopyError> {
         let written_listings: BTreeMap<String, Value> = written
             .iter()
@@ -251,6 +277,7 @@ impl ExpectedTables {
                     "title": listing.cover().title(),
                     "done": listing.cover().counts().done(),
                     "total": listing.cover().counts().total(),
+                    "dominantKind": listing.cover().dominant_kind().map(Hue::name),
                     "forks": listing.ranking().forks(),
                     "updatedAt": listing.ranking().updated_at().millis(),
                     "source": listing.source().map(|source| source.text()),

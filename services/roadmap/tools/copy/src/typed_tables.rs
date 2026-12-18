@@ -169,6 +169,14 @@ impl TypedTable {
 
     // The row as the C++ feed returns it from its columns (PgTableType::rowOf), or the column it cannot read.
     pub fn rebuilt_row(&self, columns: &Json) -> Result<RebuiltRow, Box<str>> {
+        let mut row = self.rebuilt_envelope(columns)?;
+        row.extend(self.rebuilt_fields(columns)?);
+
+        Ok(RebuiltRow::new(Json::Object(Object::new(row))))
+    }
+
+    // `t`, `id`, `seq`, `rc` and `ru`, `born` where its ids are born, `life` where its type has one.
+    pub fn rebuilt_envelope(&self, columns: &Json) -> Result<BTreeMap<Box<str>, Json>, Box<str>> {
         let set = |column: &str| columns.get(column).filter(|value| **value != Json::Null);
         let required = |column: &str| set(column).cloned().ok_or_else(|| Box::<str>::from(column));
 
@@ -191,6 +199,14 @@ impl TypedTable {
             let life = [state, required("life_stamp")?];
             row.insert("life".into(), Json::Array(Box::new(life)));
         }
+
+        Ok(row)
+    }
+
+    // Each register whose stamp is set as `f`, each text whose rev is set as `x`, each serial set as `v`; no part empty.
+    pub fn rebuilt_fields(&self, columns: &Json) -> Result<BTreeMap<Box<str>, Json>, Box<str>> {
+        let set = |column: &str| columns.get(column).filter(|value| **value != Json::Null);
+        let required = |column: &str| set(column).cloned().ok_or_else(|| Box::<str>::from(column));
 
         let mut registers = BTreeMap::new();
         let mut texts = BTreeMap::new();
@@ -237,13 +253,14 @@ impl TypedTable {
                 }
             }
         }
+
+        let mut parts = BTreeMap::new();
         for (part, members) in [("f", registers), ("x", texts), ("v", serials)] {
             if !members.is_empty() {
-                row.insert(part.into(), Json::Object(Object::new(members)));
+                parts.insert(part.into(), Json::Object(Object::new(members)));
             }
         }
-
-        Ok(RebuiltRow::new(Json::Object(Object::new(row))))
+        Ok(parts)
     }
 }
 

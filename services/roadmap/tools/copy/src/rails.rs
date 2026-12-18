@@ -104,6 +104,21 @@ impl RailsMap {
 
     // One scope's head, then its rows and spent ids by type and id, each row's revisions after it.
     pub fn scope_entries(&self, scope: &SourceScope) -> Result<Vec<ImportEntry>, CopyError> {
+        let records = self.scope_records(scope)?;
+        let head = self.imported_head(scope, &records)?;
+
+        let mut entries = vec![ImportEntry::Scope(head)];
+        for record in records {
+            let revisions = self.record_revisions(scope, &record)?;
+            entries.push(ImportEntry::Record(record));
+            entries.extend(revisions);
+        }
+
+        Ok(entries)
+    }
+
+    // The scope's rows and spent ids as the rails registry decodes them, in the import's order.
+    pub fn scope_records(&self, scope: &SourceScope) -> Result<Vec<Stored>, CopyError> {
         let unmapped = |row: &RebuiltRow, place: &str| CopyError::Unmapped {
             scope: scope.key().clone(),
             type_name: row.type_name().into(),
@@ -124,14 +139,23 @@ impl RailsMap {
                 .map_err(|error| unmapped(spent, &error.to_string()))?;
             records.push(Stored::Spent(decoded));
         }
+
         records.sort_by(|a, b| {
             let a_key = (a.record().type_decl().name(), a.id().canonical().as_str());
             let b_key = (b.record().type_decl().name(), b.id().canonical().as_str());
             a_key.cmp(&b_key)
         });
+        Ok(records)
+    }
 
+    // The scope's head summed again from its records, beside what the import is told it holds.
+    pub fn imported_head(
+        &self,
+        scope: &SourceScope,
+        records: &[Stored],
+    ) -> Result<ImportedScope, CopyError> {
         let mut sums = ScopeSums::new(&self.registry);
-        for record in &records {
+        for record in records {
             let hash = record.alive_row().and_then(|row| row.page_form().hash());
             sums.add(record.record(), hash);
         }
@@ -156,42 +180,46 @@ impl RailsMap {
             .with_rows((records.len() - spent_count) as u64)
             .with_spent(spent_count as u64)
             .with_revisions(scope.revisions().len() as u64);
+        Ok(ImportedScope::new(head, held))
+    }
 
-        let mut entries = vec![ImportEntry::Scope(ImportedScope::new(head, held))];
-        for record in records {
-            let id = record.id().canonical().as_str().to_owned();
-            let type_name = record.record().type_decl().name().to_owned();
-            entries.push(ImportEntry::Record(record));
+    // The kept revisions of one record, by field and rev, as the import reads them after it.
+    pub fn record_revisions(
+        &self,
+        scope: &SourceScope,
+        record: &Stored,
+    ) -> Result<Vec<ImportEntry>, CopyError> {
+        let id = record.id().canonical().as_str();
+        let type_name = record.record().type_decl().name();
 
-            let mut kept: Vec<_> = scope
-                .revisions()
-                .iter()
-                .filter(|revision| {
-                    revision.type_name() == type_name && revision.id().as_str() == id
-                })
-                .collect();
-            kept.sort_by(|a, b| (a.field(), a.rev()).cmp(&(b.field(), b.rev())));
-            for revision in kept {
-                let revision = BTreeMap::from([
-                    ("archive".into(), Json::Object(Object::default())),
-                    ("field".into(), Json::String(revision.field().into())),
-                    (
-                        "rev".into(),
-                        Json::Number(Number::count(revision.rev().get())),
-                    ),
-                    ("text".into(), Json::String(revision.text().into())),
-                ]);
-                let decoded = ImportedRevision::decode(&Json::Object(Object::new(revision)))
-                    .map_err(|error| CopyError::Unmapped {
-                        scope: scope.key().clone(),
-                        type_name: type_name.as_str().into(),
-                        id: id.as_str().into(),
-                        place: error.to_string().into(),
-                    })?;
-                entries.push(ImportEntry::Revision(decoded));
-            }
+        let mut kept: Vec<_> = scope
+            .revisions()
+            .iter()
+            .filter(|revision| revision.type_name() == type_name && revision.id().as_str() == id)
+            .collect();
+        kept.sort_by(|a, b| (a.field(), a.rev()).cmp(&(b.field(), b.rev())));
+
+        let mut entries = Vec::new();
+        for revision in kept {
+            let revision = BTreeMap::from([
+                ("archive".into(), Json::Object(Object::default())),
+                ("field".into(), Json::String(revision.field().into())),
+                (
+                    "rev".into(),
+                    Json::Number(Number::count(revision.rev().get())),
+                ),
+                ("text".into(), Json::String(revision.text().into())),
+            ]);
+            let decoded = ImportedRevision::decode(&Json::Object(Object::new(revision))).map_err(
+                |error| CopyError::Unmapped {
+                    scope: scope.key().clone(),
+                    type_name: type_name.into(),
+                    id: id.into(),
+                    place: error.to_string().into(),
+                },
+            )?;
+            entries.push(ImportEntry::Revision(decoded));
         }
-
         Ok(entries)
     }
 }

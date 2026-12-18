@@ -18,6 +18,20 @@ impl CppAnswers {
     // The asker of the gallery a viewer signed in as nobody sees.
     pub const ANONYMOUS: &'static str = "anonymous";
 
+    pub fn new(
+        get_tree: BTreeMap<String, CppPages>,
+        list_trees: BTreeMap<String, CppPages>,
+        activity: BTreeMap<String, Value>,
+        gallery: BTreeMap<String, Vec<Value>>,
+    ) -> CppAnswers {
+        CppAnswers {
+            get_tree,
+            list_trees,
+            activity,
+            gallery,
+        }
+    }
+
     pub fn read(directory: &Path) -> Result<CppAnswers, CopyError> {
         let unread = |cause: String| CopyError::UnreadAnswers { cause };
         let read_keyed = |name: &str| -> Result<BTreeMap<String, Value>, CopyError> {
@@ -58,12 +72,12 @@ impl CppAnswers {
                 Ok(paired)
             };
 
-        Ok(CppAnswers {
-            get_tree: paired("get_tree.json", "get_tree_arguments.json")?,
-            list_trees: paired("list_trees.json", "list_trees_arguments.json")?,
-            activity: read_keyed("activity.json")?,
-            gallery: read_pages("gallery.json")?,
-        })
+        Ok(CppAnswers::new(
+            paired("get_tree.json", "get_tree_arguments.json")?,
+            paired("list_trees.json", "list_trees_arguments.json")?,
+            read_keyed("activity.json")?,
+            read_pages("gallery.json")?,
+        ))
     }
 
     // Each alive tree's `get_tree` pages, by tree id.

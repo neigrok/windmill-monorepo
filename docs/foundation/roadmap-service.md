@@ -838,13 +838,15 @@ service's.
      each head the C++ columns (digest, counters, `open`, owner, seq, state and death), each count by type;
    - every account's name equals the source's;
    - roadmap's own tables equal an expectation built apart: activity from `tree_ops` through a verb table, forks
-     from the metas, listings from the C++ `list_trees` and the forks;
+     from the metas, listings from the C++ `list_trees` and the forks, each dominant kind by the tie rule;
    - the service's own reads equal the C++ answers: `get_tree` page by page and `list_trees` through the read
      actions and the MCP tools, the gallery as the domain shows the public listings, and each tree's C++ activity
      against the rows written, since the service has no activity read yet. The C++ feed still shows the verbs the
      service burned (`rerouted`, `tidied`, `reordered-kinds`); those events alone have no row. Where a C++ answer
      breaks the C++ server's own rule (its `list_trees` breaks a dominant-kind tie without the links), the
-     departure is accepted only where its other answers show it, and the report names it.
+     departure is accepted only where its other answers show it, and the report names it. Each read needs an
+     answer for every key it holds and none other (each alive tree, each owner of one, the gallery for nobody and
+     for each owner), and a read that compared no answer stops the copy.
 7. **Commit,** or roll back when rehearsing.
 
 It runs as a CI workflow, the only route to production, and its report is encrypted to the ops key,

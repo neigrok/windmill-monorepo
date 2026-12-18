@@ -1,8 +1,8 @@
-use std::env;
 use std::panic::{AssertUnwindSafe, resume_unwind};
 use std::path::PathBuf;
 use std::process;
 use std::sync::Arc;
+use std::{env, fs};
 
 use binding::binding::RoadmapBinding;
 use copy::copy::CopyRoadmap;
@@ -66,6 +66,33 @@ impl CopyDatabases {
             ScopeState::Alive | ScopeState::Purged { .. } => None,
         });
         dead.collect()
+    }
+
+    // Each dead scope the source holds, by key, with the time the C++ server dated its death, read with no copy code.
+    pub async fn source_dead_heads(&self) -> Vec<(String, u64)> {
+        let mut source = self.source_connection().await;
+        let dead: Vec<(String, i64)> = sqlx::query_as(
+            "select key, dead_at from sync_scopes where state = 'dead' order by key collate \"C\"",
+        )
+        .fetch_all(&mut source)
+        .await
+        .unwrap();
+        source.close().await.unwrap();
+
+        dead.into_iter().map(|(key, at)| (key, at.cast_unsigned())).collect()
+    }
+
+    // The fixture's C++ answers copied to a directory of the test's own, with one file's answers replaced.
+    pub fn answers_with(&self, test_name: &str, file: &str, answers: &Value) -> PathBuf {
+        let directory = env::temp_dir().join(format!("roadmap-copy-{test_name}-{}", process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        for entry in fs::read_dir(self.fixture()).unwrap() {
+            let path = entry.unwrap().path();
+            fs::copy(&path, directory.join(path.file_name().unwrap())).unwrap();
+        }
+        fs::write(directory.join(file), answers.to_string()).unwrap();
+
+        directory
     }
 
     // The fixture's directory, which holds the C++ answers beside the source's rows.

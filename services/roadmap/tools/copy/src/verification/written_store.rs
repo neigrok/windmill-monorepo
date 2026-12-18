@@ -271,14 +271,18 @@ mod tests {
     use binding::binding::RoadmapBinding;
     use sync_core::clock::EpochMs;
     use sync_core::digest::Digest;
-    use sync_core::id::{AccountId, TreeId};
+    use sync_core::id::{AccountId, RecordId, RecordKey, TreeId};
+    use sync_core::json::Object;
     use sync_core::row::Row;
     use sync_core::seq::Seq;
     use sync_postgres::scope_sums::ScopeSums;
     use sync_postgres::scopes::ScopeColumns;
-    use sync_server::ports::store::{RowWrite, ScopeState};
+    use sync_server::ports::store::{
+        Revision, RevisionKey, RowAddress, RowWrite, ScopeState, TextField,
+    };
 
     use super::*;
+    use crate::source::SourceRevision;
 
     // A tree's scope as the C++ server held it, its digest summed from the rows given, which are rebuilt C++ rows.
     fn held_scope(
@@ -308,7 +312,7 @@ mod tests {
         scope
     }
 
-    // The store as the import writes a scope: each row decoded by the rails registry, the head summed from them.
+    // The store as the import writes a scope: rows decoded, spent ids thin, revisions kept, the head summed.
     fn written_store(scope: &SourceScope) -> WrittenStore {
         let registry = Arc::clone(RoadmapBinding::new().unwrap().registry());
         let mut batch = Batch::new();
@@ -319,6 +323,32 @@ mod tests {
             batch.put_row(RowWrite::new(scope.key().clone(), &row));
         }
 
+        for spent in scope.spent() {
+            let type_decl = registry.type_decl(spent.type_name()).unwrap();
+            let id = RecordId::new(spent.json().get("id").unwrap()).unwrap();
+            let seq =
+                spent.json().get("seq").and_then(Json::as_number).unwrap().safe_count().unwrap();
+            let thin = Canonical::new(spent.json());
+            let write = RowWrite::spent(
+                scope.key().clone(),
+                Arc::clone(type_decl),
+                id,
+                Seq::new(seq).unwrap(),
+                thin,
+            );
+            batch.put_row(write);
+        }
+
+        for revision in scope.revisions() {
+            let type_decl = registry.type_decl(revision.type_name()).unwrap();
+            let id = Json::parse(revision.id().as_str().as_bytes()).unwrap();
+            let key = RecordKey::new(type_decl.id(), RecordId::new(&id).unwrap());
+            let row = RowAddress::new(scope.key().clone(), key);
+            let field = TextField::new(row, type_decl.field(revision.field()).unwrap().id());
+            let key = RevisionKey::new(field, revision.rev());
+            batch.keep_revision(Revision::new(key, revision.text(), Object::default()));
+        }
+
         let tree = TreeId::new("t_00000000000000a1").unwrap();
         let head = ScopeColumns::governed_tree(&registry, tree, scope.owner().clone()).unwrap();
         let head = sums.summed_head(head.with_state(scope.state()).with_seq(scope.seq()));
@@ -327,51 +357,52 @@ mod tests {
         WrittenStore::new(&registry, &batch).unwrap()
     }
 
-    // A register written otherwise is named by its field, and a row or spent id the store lacks by its count.
+    // Past the counts, each row alive or dead, each spent id and each revision written otherwise is named by its place.
     #[test]
-    fn a_row_written_otherwise_is_named_by_its_place() {
+    fn a_record_written_otherwise_is_named_by_its_place() {
         let bowline = r#"{"born":"1000:0:srv","f":{"label":["Tie a bowline","2000:0:srv"]},"id":"tie-a-bowline",
             "life":["alive","1000:0:srv"],"rc":1000,"ru":2000,"seq":3,"t":"node"}"#;
-        let relabelled = r#"{"born":"1000:0:srv","f":{"label":["Tie a reef knot","2000:0:srv"]},"id":"tie-a-bowline",
-            "life":["alive","1000:0:srv"],"rc":1000,"ru":2000,"seq":3,"t":"node"}"#;
-        let cleat = r#"{"born":"1000:0:srv","id":"tie-a-cleat-hitch","life":["dead","3000:0:srv"],"rc":1000,
-            "ru":3000,"seq":4,"t":"node"}"#;
-        let written = written_store(&held_scope(
-            ScopeState::Alive,
-            &[("node", 1)],
-            false,
-            &[bowline, cleat],
-        ));
+        let relabelled_bowline = r#"{"born":"1000:0:srv","f":{"label":["Tie a reef knot","2000:0:srv"]},
+            "id":"tie-a-bowline","life":["alive","1000:0:srv"],"rc":1000,"ru":2000,"seq":3,"t":"node"}"#;
+        let cleat = r#"{"born":"1000:0:srv","f":{"label":["Tie a cleat hitch","1000:0:srv"]},"id":"tie-a-cleat-hitch",
+            "life":["dead","3000:0:srv"],"rc":1000,"ru":3000,"seq":4,"t":"node"}"#;
+        let relabelled_cleat = r#"{"born":"1000:0:srv","f":{"label":["Tie a clove hitch","1000:0:srv"]},
+            "id":"tie-a-cleat-hitch","life":["dead","3000:0:srv"],"rc":1000,"ru":3000,"seq":4,"t":"node"}"#;
+        let spent_task =
+            r#"{"id":"s_0000000000000001","life":["dead","4000:0:srv"],"seq":5,"t":"subtask"}"#;
+        let restamped_task =
+            r#"{"id":"s_0000000000000001","life":["dead","4100:0:srv"],"seq":5,"t":"subtask"}"#;
+        let held = |rows: &[&str], spent: &str, note: &str| {
+            let mut scope = held_scope(ScopeState::Alive, &[("node", 1)], false, rows);
+            scope.add_spent(RebuiltRow::new(Json::parse(spent.as_bytes()).unwrap()));
+            let step = Canonical::new(&Json::String("tie-a-bowline".into()));
+            let revision =
+                SourceRevision::new("stepNote", step, "text", Seq::new(5).unwrap(), note);
+            scope.add_revision(revision);
+            scope
+        };
+        let written = written_store(&held(&[bowline, cleat], spent_task, "Big note"));
 
-        let same = held_scope(ScopeState::Alive, &[("node", 1)], false, &[bowline, cleat]);
-        let mut spent = held_scope(ScopeState::Alive, &[("node", 1)], false, &[bowline, cleat]);
-        spent.add_spent(RebuiltRow::new(
-            Json::parse(
-                br#"{"id":"rig-the-boat","life":["dead","4000:0:srv"],"seq":5,"t":"node"}"#,
-            )
-            .unwrap(),
-        ));
         let checked: Vec<String> = [
-            held_scope(
-                ScopeState::Alive,
-                &[("node", 1)],
-                false,
-                &[relabelled, cleat],
-            ),
-            held_scope(ScopeState::Alive, &[("node", 1)], false, &[bowline]),
-            spent,
+            held(&[relabelled_bowline, cleat], spent_task, "Big note"),
+            held(&[bowline, relabelled_cleat], spent_task, "Big note"),
+            held(&[bowline, cleat], restamped_task, "Big note"),
+            held(&[bowline, cleat], spent_task, "Small note"),
+            held(&[bowline], spent_task, "Big note"),
         ]
         .iter()
         .map(|scope| written.check_scope(scope).unwrap_err().to_string())
         .collect();
 
-        written.check_scope(&same).unwrap();
+        written.check_scope(&held(&[bowline, cleat], spent_task, "Big note")).unwrap();
         assert_eq!(
             checked,
             [
                 "tree:t_00000000000000a1 node \"tie-a-bowline\" was written with another f.label than the source held",
+                "tree:t_00000000000000a1 node \"tie-a-cleat-hitch\" was written with another f.label than the source held",
+                "tree:t_00000000000000a1 subtask \"s_0000000000000001\" was written with another life than the source held",
+                "tree:t_00000000000000a1 stepNote \"tie-a-bowline\" was written with another text at rev 5 than the source held",
                 "tree:t_00000000000000a1 holds 1 node dead rows written, where the source held 0",
-                "tree:t_00000000000000a1 holds 0 node spent ids written, where the source held 1",
             ]
         );
     }

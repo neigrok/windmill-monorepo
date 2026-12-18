@@ -23,6 +23,10 @@ impl<S: Store> ListTrees<S> {
     }
 
     pub async fn run(&self, caller: &Caller) -> Result<TreeSummaries, ReadFailure> {
+        if self.codec.engine_account(caller.account()).is_none() {
+            return ListTrees::<S>::run_unheld(caller);
+        }
+
         let mut read = self.store.read().await?;
         let summaries = self.run_in(&mut read, caller).await?;
         drop(read);
@@ -37,14 +41,20 @@ impl<S: Store> ListTrees<S> {
         caller: &Caller,
     ) -> Result<TreeSummaries, ReadFailure> {
         let Some(owner) = self.codec.engine_account(caller.account()) else {
-            let account = Account::new(caller.account().clone(), Vec::new(), Vec::new())
-                .map_err(StoredAccountError::from)?;
-            return Ok(TreeSummaries::new(&account, &BTreeMap::new()));
+            return ListTrees::<S>::run_unheld(caller);
         };
 
         let taken = AccountRead::RoadmapsAndFolders;
         let stored = StoredAccount::find(&self.codec, read, &owner, taken).await?;
 
         Ok(TreeSummaries::new(stored.account(), stored.dates()))
+    }
+
+    // A caller whose account the engine cannot hold lists no roadmap, with no read opened.
+    pub fn run_unheld(caller: &Caller) -> Result<TreeSummaries, ReadFailure> {
+        let account = Account::new(caller.account().clone(), Vec::new(), Vec::new())
+            .map_err(StoredAccountError::from)?;
+
+        Ok(TreeSummaries::new(&account, &BTreeMap::new()))
     }
 }
