@@ -203,13 +203,15 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `find_rows` answers one type's rows of such a scope, dead ones included, and `find_by_ref` its alive rows of a
     field's type whose field, a ref on an lww, fww or const field but a parent, names one of some ids; asking by any
     other field is a fault raised before any read (`RefFieldForeign`, `RefFieldParent`, `RefFieldUndeclared`, and
-    `RefFieldKind` for a `ref` on a text, serial, ranked or time field, which holds no id), never an empty answer. `Discovery<T>`, a `Locked<T>` with the
-    caller's own scopes read unlocked, is what a `declare` alone is handed: a type's rows in his scope of its product
-    or in every overlay he keeps of a tree of his own (`find_own_rows`, one statement), and his trees' heads
-    (`find_own_trees`). A check, a replay found or answered, a run and an undo are bound by `OwnScope` or `Locked`: an
-    impl of one that asks for a `Discovery` does not compile, as five `compile_fail` doctests beside the trait pin
-    (`discovery_bounds.md`), and a replay rule that asks step 7 for a `Locked`, a tree, a declared scope or id
-    states does not either, as four pin (`own_scope_bounds.md`).
+    `RefFieldKind` for a `ref` on a text, serial, ranked or time field, which holds no id), never an empty answer.
+    `Discovery<T>`, a `Locked<T>` with the caller's own scopes read unlocked, is what a `declare` alone is handed: a
+    type's rows in his scope of its product or in every overlay he keeps of a tree of his own (`find_own_rows`, one
+    statement), a tree type's rows by id in his alive trees (`find_own_tree_rows`, one statement;
+    `TreeTypeDiscovered` for all of a tree type's rows and `TreelessTypeDiscovered` for a type no tree holds), and
+    his trees' heads (`find_own_trees`). A check, a replay found or answered, a run and an undo are bound by
+    `OwnScope` or `Locked`: an impl of one that asks for a `Discovery` does not compile, as five `compile_fail`
+    doctests beside the trait pin (`discovery_bounds.md`), and a replay rule that asks step 7 for a `Locked`, a
+    tree, a declared scope or id states does not either, as four pin (`own_scope_bounds.md`).
     `storage()` reaches no engine row: a product written for a store's product storage finds no repository there,
     and one that bounds its storage by the store's `WriteTransaction` compiles alone but binds into no engine, as four
     `compile_fail` doctests beside `Projection` pin with a compiling twin (`product_storage_bounds.md`). Product

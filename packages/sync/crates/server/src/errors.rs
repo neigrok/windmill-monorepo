@@ -83,6 +83,9 @@ pub enum FaultCause {
     TreeTypeDiscovered {
         type_name: Box<str>,
     },
+    TreelessTypeDiscovered {
+        type_name: Box<str>,
+    },
     RefFieldForeign {
         field: Box<str>,
     },
@@ -327,7 +330,11 @@ impl fmt::Display for StoreFault {
             ),
             Self::Fault(FaultCause::TreeTypeDiscovered { type_name }) => write!(
                 formatter,
-                "fault: discovery asked for the caller's own {type_name} rows, a type of trees, which it never reads unlocked"
+                "fault: discovery asked for every one of the caller's own {type_name} rows, a type of trees, which it reads only by id"
+            ),
+            Self::Fault(FaultCause::TreelessTypeDiscovered { type_name }) => write!(
+                formatter,
+                "fault: discovery asked for the caller's own {type_name} rows in his trees, a type no tree holds"
             ),
             Self::Fault(FaultCause::RefFieldForeign { field }) => write!(
                 formatter,

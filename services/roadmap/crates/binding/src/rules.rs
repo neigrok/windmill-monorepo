@@ -290,7 +290,8 @@ impl<T: Send> Rules<T> for RoadmapRules {
                 }
 
                 let trees = self.reached.find_trees(discovery).await?;
-                let scopes = self.reached.find_opener_scopes(discovery, owner, &trees, &dying);
+                let scopes =
+                    self.reached.find_opener_scopes(discovery, owner, &trees, &dying, None);
                 Ok(Declared::new(scopes.await?))
             }
             ScopePlace::Overlay { .. } => Ok(Declared::default()),

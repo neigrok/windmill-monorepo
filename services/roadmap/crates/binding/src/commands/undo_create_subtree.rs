@@ -62,7 +62,11 @@ impl UndoCreateSubtree {
 
         let trees = self.reached.find_trees(discovery).await?;
         let dying = [planted.subtree()];
-        let scopes = self.reached.find_opener_scopes(discovery, owner, &trees, &dying).await?;
+        let uprooted = planted.place();
+        let scopes = self
+            .reached
+            .find_opener_scopes(discovery, owner, &trees, &dying, Some(&uprooted))
+            .await?;
 
         let planted_trees = BTreeSet::from([
             self.codec.scope_tree(planted.tree()),

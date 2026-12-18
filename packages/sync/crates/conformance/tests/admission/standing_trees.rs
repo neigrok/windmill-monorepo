@@ -426,7 +426,7 @@ async fn a_tree_made_after_the_lock_of_its_governing_id_waits_for_the_undo_which
         let planted = async {
             johns.watch.reach_pause().await;
             let planted = janes.answers("Jane Doe", &planted);
-            let (planted, ()) = tokio::join!(planted, let_go_at_a_lock_wait(&pool, at_commit));
+            let (planted, ()) = tokio::join!(planted, let_go_at_a_lock_wait(&pool, &["advisory"], at_commit));
             planted
         };
         let (undone, planted) = tokio::join!(undone, planted);

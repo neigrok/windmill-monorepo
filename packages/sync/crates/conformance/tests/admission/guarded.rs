@@ -689,7 +689,7 @@ async fn an_owners_write_passes_a_stranger_between_two_reads_of_her_tree_through
             tokio::select! {
                 biased;
                 answer = &mut push => (answer, "at once"),
-                () = let_go_at_a_lock_wait(&pool, held) => (push.await, "after a wait for a lock"),
+                () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => (push.await, "after a wait for a lock"),
             }
         };
         let (johns_answer, (janes_answer, when)) = tokio::join!(johns_call, janes_push);

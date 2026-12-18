@@ -607,13 +607,13 @@ pub trait Store: Send + Sync + 'static {
     holding the serials `Record::peer_serials` names, as the `RowWrite` that stored it carried them.
     A group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
     PostgreSQL answers from `sync.row_serials` (§5.1), one index probe per group.
-  - **Rows with their heads.** `rows.find`, `rows.find_children`, `rows.find_alive` and `rows.find_by_ref`
-    lock nothing and answer `FoundRows`: the rows in address order, and the head of every scope they were
-    asked for in, none for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out
-    through a `Reader` alone: `readable` answers all of them or `not-found`, and `read_by` those of the
-    scopes he reads. In PostgreSQL that is one statement, so one snapshot, and each of its lines is a head
-    or a row: a head travels once, whatever its scope holds. `rows.lock` answers rows alone, since a lock
-    holds their scope still.
+  - **Rows with their heads.** `rows.find`, `rows.find_children`, `rows.find_alive` and `rows.find_by_ref` lock
+    nothing and answer `FoundRows`: the rows in address order, and the head of every scope they were asked for
+    in, none for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out through a `Reader`
+    alone: `readable` answers all of them or `not-found`, `read_by` those of the scopes he reads, and `owned_by`
+    those of the alive scopes he owns, as discovery reads his trees by id. In PostgreSQL that is one statement,
+    so one snapshot, and each of its lines is a head or a row: a head travels once, whatever its scope holds.
+    `rows.lock` answers rows alone, since a lock holds their scope still.
   - **Children.** `rows.find_children(parents: &[RowAddress], child_type: TypeId) -> FoundRows` finds the
     child type's rows, in each parent's scope, whose parent field names the parent, dead ones kept whole
     included. A parent of a type the child's parent field does not name has none. PostgreSQL reads
@@ -803,6 +803,7 @@ pub trait Locked<T>: OwnScope<T> {                 // what a check, a command's 
 
 pub trait Discovery<T>: Locked<T> {                // what a `declare` alone is handed: the caller's own scopes, unlocked
     fn find_own_rows(&mut self, type_decl: &TypeDecl) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+    fn find_own_tree_rows(&mut self, type_decl: &TypeDecl, ids: &BTreeMap<TreeId, BTreeSet<RecordId>>) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
     fn find_own_trees(&mut self, trees: &[TreeId]) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
 
@@ -873,7 +874,7 @@ pub trait Projection<T>: Send + Sync {
   - A product never adds a scope after the lock pass (§6.1 step 8, §6.3). A scope never declared, or a
     tree the intent names nowhere, is a technical contract failure (§6.6), never a new lock. A check that
     reads what its discovery chose asks `declares` first, as roadmap's does for the overlays a death's
-    discovery found a pointer in: discovery reads before the locks what a check cannot read after them.
+    discovery found an opening step in: discovery reads before the locks what a check cannot read after them.
   - `find_alive_rows` answers a whole scope, as `probe.copy` needs: the alive rows stored before the
     intent, not its staged changes. `find_rows` answers one type's rows of a scope as stored before the
     intent, dead ones included, as `roadmap.recolourKind` repaints every step wearing a hue, present or not.
@@ -892,12 +893,20 @@ pub trait Projection<T>: Send + Sync {
 - **Discovery reads the caller's own scopes.** Step 8 declares what an intent's consequences reach before
   any of it is locked, so a `declare`, of the rules, a command or an inverse, is handed a `Discovery`: a
   `Locked` that also reads, unlocked, the scopes only the caller writes. Engine.md Appendix A's roadmap
-  reads such: its account's `tree` records, the pointers in the owner's overlays of his roadmaps, and which
-  of his trees stand.
+  reads such: its account's `tree` records, the pointers in the owner's overlays of his roadmaps, the steps
+  those pointers sit on, and which of his trees stand.
   - `find_own_rows(type)` answers a type's rows, dead ones included, where it lives among the caller's own:
     his scope of its product, or every alive overlay he keeps of a tree he owns, which is alive too, since no
-    overlay outlives its tree; every overlay in one statement. A tree type's rows are no discovery's: asking
-    for them is a technical contract failure (§6.6).
+    overlay outlives its tree; every overlay in one statement. A tree type's rows are read by id alone, below,
+    since a tree may hold some 30,000 alive rows (§5.3): asking for all of them is a technical contract failure
+    (§6.6), `TreeTypeDiscovered`.
+  - `find_own_tree_rows(type, ids)` answers a tree type's rows, dead ones included, at the ids asked in each
+    tree, in those of the trees he owns that stand alive: one statement, `rows.find` by key, for as many ids as
+    the product names, however much the trees hold, and none for no ids. A death's discovery reads so the steps
+    its pointers sit on. Another's tree, open or not, a dead one of his or an absent one answers none, as a
+    spent id does, so discovery learns nothing of another's and reads no scope a sweep may purge under it. A
+    type no tree holds is a technical contract failure (`TreelessTypeDiscovered`), raised before any read, even
+    for no ids.
   - `find_own_trees(trees)` answers the heads, alive or dead, of those of the trees he owns; another's tree,
     or an absent one, answers none, so discovery learns nothing of another's.
   - A tree a product declares only while it stands is declared by one rule: one of the caller's own where the
@@ -914,14 +923,18 @@ pub trait Projection<T>: Send + Sync {
     takes, which hold no reach, and the product never learns which it was.
   - "His own" is the intent's account, never a key or a prefix the product passes: the library builds the
     product scope's key from the caller and the type, and the store finds overlays and trees by owner.
-  - What discovery reads stands until the commit. Until his erasure closes the account, every write of his
-    product scope or of his overlays of his trees, and every birth or death of a tree of his, is an admission
-    of the caller's, which holds his account's lock in the database from its BEGIN to its end, as the
-    erasure's first act does (§7.2); in one process his gate orders them before that. Another's write into
-    his open tree moves its head's seq, never whether it stands. The erasure's later acts start once no
-    write of his can open (§9.4). A sweep changes only dead scopes: none whose rows discovery reads, and a
-    dead tree's head is one the product never declares. So discovery owes `Moment` no closing read, and
-    every scope declared from it is cleared before its lock and after it, as step 8 judges any target.
+  - What discovery reads stands until the commit. Only the caller writes what it reads (engine.md D-4): his product
+    scope; his trees, whether an intent names one or a command's effect reaches it, since step 8 finds a target
+    writable by its owner alone; and his overlays of them, which die only with them. Until his erasure closes the
+    account, each such write, and every birth or death of a tree of his, is an admission of the caller's, his own or
+    a server call as him, which holds his account's lock in the database from its BEGIN to its end, as the erasure's
+    first act does (§7.2); in one process his gate orders them before that. The admission that discovers holds that
+    lock from before its discovery to its commit, so no other write of his lands between the two. The erasure's
+    later acts start once no write of his can open (§9.4). A sweep changes only dead scopes, and discovery reads the
+    rows of none: `find_own_rows` and `find_own_tree_rows` answer alive scopes alone, and a dead tree's head is one
+    the product never declares. A tool that writes the store takes it whole, so none writes beside an admission
+    (§9.2). So discovery owes `Moment` no closing read, and every scope declared from it is cleared before its lock
+    and after it, as step 8 judges any target.
   - A pointer and the death of what it opens are both the owner's writes, so one commits after the other,
     and a death's discovery reads every pointer committed before it. A pointer that reaches the server after
     the death, as a replica's offline write may, is the one dangling end the law leaves, and roadmap's

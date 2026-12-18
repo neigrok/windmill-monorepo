@@ -1010,6 +1010,17 @@ impl StoredRow {
             Stored::Spent(_) => Ok(None),
         }
     }
+
+    // The records these hold, each at its address; a spent id is no row.
+    pub fn rows(stored: &[StoredRow]) -> Result<BTreeMap<RowAddress, Row>, StoreFault> {
+        let mut rows = BTreeMap::new();
+        for row in stored {
+            if let Some(found) = row.row()? {
+                rows.insert(row.address().clone(), found);
+            }
+        }
+        Ok(rows)
+    }
 }
 
 // Rows in address order, and the heads of the scopes they were asked for in as of the same moment, none for an absent
@@ -1045,6 +1056,15 @@ impl FoundRows {
             head.is_some_and(|head| reader.reads(head))
         };
         self.rows.into_iter().filter(|row| reads(row.address().scope())).collect()
+    }
+
+    // The rows of the scopes among them that stand alive and are the reader's own.
+    pub fn owned_by(self, reader: Reader<'_>) -> Vec<StoredRow> {
+        let owns = |scope: &ScopeKey| {
+            let head = self.heads.get(scope).and_then(Option::as_ref);
+            head.is_some_and(|head| head.is_alive() && reader.owns(head))
+        };
+        self.rows.into_iter().filter(|row| owns(row.address().scope())).collect()
     }
 
     // Every row, to whoever reads all the scopes asked: `not-found` once one is closed, dead or gone.

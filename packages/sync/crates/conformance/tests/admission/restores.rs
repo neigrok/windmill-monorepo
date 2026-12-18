@@ -700,7 +700,11 @@ async fn raced(
             first_watch.reach_pause().await;
             second_server.admit(&john, &replica('b', 1), &laptops_call).await
         };
-        let (phone, laptop, ()) = tokio::join!(phone, laptop, let_go_at_a_lock_wait(&pool, held));
+        let (phone, laptop, ()) = tokio::join!(
+            phone,
+            laptop,
+            let_go_at_a_lock_wait(&pool, &["advisory"], held)
+        );
 
         let state = json(&second_server.dumped().await.unwrap());
         left = Some(([phone, laptop], state));
@@ -1039,7 +1043,7 @@ async fn an_inverse_holds_the_evidence_its_caller_owns_alone_and_waits_for_no_tr
             first_watch.reach_pause().await;
             second_server.admit(&john, &replica('b', 1), &relabels("b_00000004")).await
         };
-        let (phone, laptop, ()) = tokio::join!(phone, laptop, let_go_at_a_lock_wait(&pool, held));
+        let (phone, laptop, ()) = tokio::join!(phone, laptop, let_go_at_a_lock_wait(&pool, &["advisory"], held));
         assert_eq!(outcomes(&phone.unwrap()), "record-changed");
         assert_eq!(laptop.unwrap().code(), "ok");
 

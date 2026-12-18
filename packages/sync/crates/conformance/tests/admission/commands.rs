@@ -602,13 +602,18 @@ async fn a_command_sends_as_many_statements_beside_many_rows_and_deltas_as_besid
     assert_eq!(counted[1], counted[0]);
 }
 
-// Lets the first server's commit go once the second server's admission waits for a lock it holds.
-pub(crate) async fn let_go_at_a_lock_wait(pool: &PgPool, held: OwnedMutexGuard<()>) {
+// Lets the first server's commit go once the second's admission waits for a lock it holds, as one of these wait events.
+pub(crate) async fn let_go_at_a_lock_wait(
+    pool: &PgPool,
+    wait_events: &[&str],
+    held: OwnedMutexGuard<()>,
+) {
     for _ in 0..1000 {
         let waiting: i64 = sqlx::query_scalar(
             "select count(*) from pg_stat_activity
-             where datname = current_database() and wait_event_type = 'Lock'",
+             where datname = current_database() and wait_event_type = 'Lock' and wait_event = any($1)",
         )
+        .bind(wait_events)
         .fetch_one(pool)
         .await
         .unwrap();
@@ -620,7 +625,7 @@ pub(crate) async fn let_go_at_a_lock_wait(pool: &PgPool, held: OwnedMutexGuard<(
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 
-    panic!("the second admission never waited for the first");
+    panic!("the second admission never waited for the first on {wait_events:?}");
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -671,7 +676,7 @@ async fn two_replicas_starting_a_run_on_two_servers_at_once_share_the_one_run() 
             first_watch.reach_pause().await;
             second_server.admit(&john, &replica('b', 1), &start("run00002")).await
         };
-        let (phone, laptop, ()) = tokio::join!(phone, laptop, let_go_at_a_lock_wait(&pool, held));
+        let (phone, laptop, ()) = tokio::join!(phone, laptop, let_go_at_a_lock_wait(&pool, &["advisory"], held));
 
         let attempts = [&first_watch, &second_watch].map(|watch| {
             watch.calls().iter().filter(|call| **call == "write").count()
@@ -738,7 +743,7 @@ async fn two_accounts_copying_onto_one_fresh_board_on_two_servers_at_once_make_i
             first_watch.reach_pause().await;
             second_server.admit(&kate, &replica('b', 1), &copy).await
         };
-        let (johns, kates, ()) = tokio::join!(johns, kates, let_go_at_a_lock_wait(&pool, held));
+        let (johns, kates, ()) = tokio::join!(johns, kates, let_go_at_a_lock_wait(&pool, &["advisory"], held));
 
         let rows: Vec<String> = sqlx::query_scalar(
             "select s.key || ' ' || convert_from(r.id, 'UTF8')
@@ -872,7 +877,7 @@ async fn a_replay_past_a_stale_guard_holds_the_tree_it_revives_a_step_in_so_anot
             held_scopes[0].head().seq().get()
         };
         let (replayed, seq_found, ()) =
-            tokio::join!(replayed, written, let_go_at_a_lock_wait(&pool, held));
+            tokio::join!(replayed, written, let_go_at_a_lock_wait(&pool, &["transactionid", "tuple"], held));
         answers.push(described(&replayed.unwrap()));
 
         let oak: Vec<String> = sqlx::query_scalar(

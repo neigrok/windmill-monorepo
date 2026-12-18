@@ -62,7 +62,15 @@ impl<'a> RoadmapDeath<'a> {
     // Of the steps `pointing` names, the alive ones that own no subtree, or whose subtree the undo uproots.
     pub fn openers(&self, ended: &BTreeSet<TreeId>, uprooted: Option<&Parent>) -> Vec<Parent> {
         let pointing = self.pointing(ended);
+        self.openers_among(&pointing, uprooted)
+    }
 
+    // Of these pointing steps, the alive ones here that own no subtree, or whose subtree the undo uproots.
+    pub fn openers_among(
+        &self,
+        pointing: &BTreeSet<Parent>,
+        uprooted: Option<&Parent>,
+    ) -> Vec<Parent> {
         self.roadmaps
             .values()
             .flat_map(|roadmap| {
@@ -370,7 +378,7 @@ mod tests {
                 .with_present(false),
         ];
         let discovered =
-            [Roadmap::new(plan, None, vec![], vec![], vec![], vec![], pointers.clone()).unwrap()];
+            [Roadmap::new(plan, None, vec![], vec![], vec![], vec![], pointers).unwrap()];
 
         let steps = vec![
             Step::new(opening.step().clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
@@ -381,11 +389,12 @@ mod tests {
                 .with_ord(FracKey::new("a2"))
                 .with_branch(Some(Branch::new(goal_branch, RecordStamp::Unstamped))),
         ];
-        let locked = [Roadmap::new(plan, None, steps, vec![], vec![], vec![], pointers).unwrap()];
+        let stepped = [Roadmap::new(plan, None, steps, vec![], vec![], vec![], vec![]).unwrap()];
 
         let lost = RoadmapDeath::new(&branches, Vec::new()).lost(&[goal, gone]);
         let pointing = RoadmapDeath::new(&branches, discovered.iter().collect()).pointing(&lost);
-        let openers = RoadmapDeath::new(&branches, locked.iter().collect()).openers(&lost, None);
+        let openers =
+            RoadmapDeath::new(&branches, stepped.iter().collect()).openers_among(&pointing, None);
 
         assert_eq!(lost, BTreeSet::from([goal, goal_branch]));
         assert_eq!(pointing, BTreeSet::from([opening.clone(), deleted, owning]));
