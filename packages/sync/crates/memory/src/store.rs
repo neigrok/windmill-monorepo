@@ -474,7 +474,7 @@ mod tests {
 
     fn empty_store() -> MemoryStore<KeptSection> {
         let tables = Tables::new(
-            Epoch::new("ep-1"),
+            Epoch::new("ep-1").unwrap(),
             AccountTable::default(),
             KeptSection::default(),
         );
@@ -536,12 +536,12 @@ mod tests {
         let store = empty_store();
         let john = AccountId::new("John Doe").unwrap();
 
-        let refused = finished(store.write(&john, &Epoch::new("ep-0"))).map(|_| "opens");
-        let opened = finished(store.write(&john, &Epoch::new("ep-1"))).map(|_| "opens");
+        let refused = finished(store.write(&john, &Epoch::new("ep-0").unwrap())).map(|_| "opens");
+        let opened = finished(store.write(&john, &Epoch::new("ep-1").unwrap())).map(|_| "opens");
 
         let changed = TransientCause::EpochChanged {
-            held: Epoch::new("ep-0"),
-            stored: Epoch::new("ep-1"),
+            held: Epoch::new("ep-0").unwrap(),
+            stored: Epoch::new("ep-1").unwrap(),
         };
         assert_eq!(
             refused,

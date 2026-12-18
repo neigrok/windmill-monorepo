@@ -134,7 +134,7 @@ mod tests {
             replica: ReplicaId::new("rp_00000000000000000000000000000001").unwrap(),
             n: IntentNumber::new(1).unwrap(),
         };
-        let epoch = Epoch::new("ep-1");
+        let epoch = Epoch::new("ep-1").unwrap();
         let now = EpochMs::new(3000).unwrap();
         let intent = IntentView::new(&scope, &caller, &origin, now, &epoch, &[], &[]);
         let command = binding.registry().command_id("roadmap.undoCreateRoadmap").unwrap();

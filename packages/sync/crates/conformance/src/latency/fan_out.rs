@@ -55,10 +55,11 @@ impl FanOut {
         )?;
         let rows = tag.page_form().canonical().as_str().into();
 
+        let epoch = Epoch::new("Epoch one")?;
         let mut batch = Batch::new();
         batch.put_scope(tree.clone());
         let mut tables = Tables::new(
-            Epoch::new("Epoch one"),
+            epoch.clone(),
             AccountTable::default(),
             MemoryProbeTables::default(),
         );
@@ -81,7 +82,7 @@ impl FanOut {
             hub,
             readers,
             tree,
-            epoch: Epoch::new("Epoch one"),
+            epoch,
             rows,
         })
     }

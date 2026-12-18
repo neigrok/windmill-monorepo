@@ -10,6 +10,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::number::Number;
 use sync_core::seq::{IntentNumber, Seq, Serial};
+use sync_server::ports::store::Epoch;
 
 use crate::errors::{ColumnError, NamedBy};
 
@@ -74,6 +75,13 @@ impl Column {
 
     pub fn account_name(self, value: &str) -> Result<AccountName, ColumnError> {
         AccountName::new(value).map_err(|error| ColumnError::Name {
+            column: self.name,
+            error,
+        })
+    }
+
+    pub fn epoch(self, value: &str) -> Result<Epoch, ColumnError> {
+        Epoch::new(value).map_err(|error| ColumnError::Epoch {
             column: self.name,
             error,
         })

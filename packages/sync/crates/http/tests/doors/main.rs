@@ -252,7 +252,7 @@ impl Server {
             ByteCount::new(100_000_000),
             AddressSource::Edge(HeaderName::from_static("cf-connecting-ip")),
             Origins::new(&[HeaderValue::from_static("https://windmill.works")]),
-            Epoch::new("Epoch one"),
+            Epoch::new("Epoch one").unwrap(),
         );
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

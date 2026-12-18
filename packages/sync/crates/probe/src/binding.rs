@@ -98,7 +98,7 @@ mod tests {
     #[test]
     fn an_admission_runs_the_probe_over_the_memory_store_in_a_send_future_and_commits() {
         let tables = Tables::new(
-            Epoch::new("ep-1"),
+            Epoch::new("ep-1").unwrap(),
             AccountTable::default(),
             MemoryProbeTables::default(),
         );
@@ -106,7 +106,7 @@ mod tests {
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1000).unwrap()));
         let store = MemoryStore::new(Arc::clone(binding.registry()), tables);
         let engine = Engine::new(
-            ServedStore::new(store, Epoch::new("ep-1")),
+            ServedStore::new(store, Epoch::new("ep-1").unwrap()),
             binding,
             EngineClock::new(ServerClock::new(1, 0).unwrap(), wall),
             Gates::new(Arc::new(MemoryKeyHash::new())),

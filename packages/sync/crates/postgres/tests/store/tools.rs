@@ -159,6 +159,10 @@ async fn sync_epoch_rotates_the_epoch_it_is_told_and_no_other() {
             run(tool, Some(&pool), &["rotate", "--expect", "ep-2"]).await,
             ["sync-epoch: the store's epoch is ep-1, not the ep-2 expected; nothing is changed", "exit 1"]
         );
+        assert_eq!(
+            run(tool, Some(&pool), &["rotate", "--expect", "Epoch one, written sixty-five bytes long: one past what D-18 lets"]).await,
+            ["sync-epoch: --expect names no epoch: an epoch of 65 bytes is longer than 64", "exit 2"]
+        );
         let service = ServiceClaim::new(&store).await.unwrap();
         assert_eq!(
             run(tool, Some(&pool), &["rotate", "--expect", "ep-1"]).await,

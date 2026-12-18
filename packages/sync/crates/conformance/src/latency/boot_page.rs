@@ -64,7 +64,7 @@ impl BootPage {
         let john = AccountId::new("John Doe")?;
         let mut accounts = AccountTable::default();
         accounts.insert(Account::new(john.clone(), AccountName::new("John Doe")?));
-        let epoch = Epoch::new("Epoch one");
+        let epoch = Epoch::new("Epoch one")?;
         let mut tables = Tables::new(epoch.clone(), accounts, MemoryProbeTables::default());
         tables.apply(&Self::tree(&registry, &john, Self::ROWS)?);
 

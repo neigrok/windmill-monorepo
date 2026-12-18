@@ -11,7 +11,7 @@ use sync_core::errors::{
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
-use sync_core::limits::{ADMISSION_READS, ENGINE_QUEUE};
+use sync_core::limits::{ADMISSION_READS, ByteCount, ENGINE_QUEUE, HELLO_RESPONSE_MAX_BYTES};
 use sync_core::seq::{IntentNumber, Seq};
 
 use crate::admission::lifecycle::{ScopeEvent, ScopeLife};
@@ -446,6 +446,34 @@ impl fmt::Display for SessionReplicaFault {
 
 impl Error for SessionReplicaFault {}
 
+// Why a text is no store's epoch: D-18 bounds it to 1 to `Epoch::MAX_BYTES` that `jcs` prints unescaped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EpochError {
+    Empty,
+    TooLong { bytes: usize },
+    Escaped { character: char },
+}
+
+impl fmt::Display for EpochError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => formatter.write_str("an empty text is no epoch"),
+            Self::TooLong { bytes } => write!(
+                formatter,
+                "an epoch of {bytes} bytes is longer than {}",
+                Epoch::MAX_BYTES
+            ),
+            Self::Escaped { character } => write!(
+                formatter,
+                "an epoch holds U+{:04X}, which jcs escapes",
+                u32::from(*character)
+            ),
+        }
+    }
+}
+
+impl Error for EpochError {}
+
 // A boot read whose resume mark lies past the seq the boot reads as of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PositionError {
@@ -713,12 +741,19 @@ impl fmt::Display for EngineRefusal {
 
 impl Error for EngineRefusal {}
 
-// A product whose commands and registry disagree, found when its binding is built.
+// Why an engine does not start: its commands and registry disagree, it holds two loads, or its hello is too wide.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingError {
     UnboundCommand(Box<str>),
     UndeclaredCommand(Box<str>),
-    ForeignRegistry { store: Box<str>, binding: Box<str> },
+    ForeignRegistry {
+        store: Box<str>,
+        binding: Box<str>,
+    },
+    WideHello {
+        registry: Box<str>,
+        widest: ByteCount,
+    },
 }
 
 impl fmt::Display for BindingError {
@@ -736,6 +771,13 @@ impl fmt::Display for BindingError {
                 formatter,
                 "the store reads rows under one load of a registry ({store:?}) and the binding under \
                  another ({binding:?}): one load is shared by both"
+            ),
+            Self::WideHello { registry, widest } => write!(
+                formatter,
+                "the registry {registry:?} answers a hello of {} bytes at its widest, past \
+                 HELLO_RESPONSE_MAX_BYTES ({})",
+                widest.get(),
+                HELLO_RESPONSE_MAX_BYTES.get()
             ),
         }
     }

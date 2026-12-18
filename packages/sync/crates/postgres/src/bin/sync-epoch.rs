@@ -24,7 +24,7 @@ fn run() -> Result<(), CommandError> {
     let ["rotate", "--expect", expected] = arguments.as_slice() else {
         return Err(CommandError::Usage(USAGE));
     };
-    let expected = Epoch::new(expected);
+    let expected = Epoch::new(expected).map_err(CommandError::Epoch)?;
     let database = ToolDatabase::new()?;
 
     ToolDatabase::block_on(async {

@@ -193,7 +193,7 @@ impl RecordedProbe {
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1_000_000).unwrap()));
 
         let engine = Engine::new(
-            ServedStore::new(store, Epoch::new("Epoch one")),
+            ServedStore::new(store, Epoch::new("Epoch one").unwrap()),
             binding,
             EngineClock::new(
                 ServerClock::new(0, 0).unwrap(),

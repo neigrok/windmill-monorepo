@@ -2,8 +2,12 @@ use std::fs;
 use std::path::PathBuf;
 
 use sync_core::composition::Composition;
+use sync_core::declarations::registry::Registry;
 use sync_core::errors::CompositionError;
 use sync_core::json::Json;
+use sync_core::limits::{ByteCount, HELLO_RESPONSE_MAX_BYTES};
+use sync_probe::binding::ProbeBinding;
+use sync_server::hello::HelloAnswer;
 
 #[test]
 fn every_composition_in_the_repository_loads_the_registries_its_manifest_lists() {
@@ -43,4 +47,24 @@ fn every_composition_in_the_repository_loads_the_registries_its_manifest_lists()
 
     assert_eq!(directories.first(), Some(&root.join("sync")));
     assert_eq!(outcomes, listed);
+}
+
+#[test]
+fn the_widest_hello_of_every_registry_the_repository_serves_is_a_few_hundred_bytes() {
+    let root = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../api-contract"
+    ));
+    let windmill = Composition::load(&root.join("sync")).unwrap();
+    let roadmap = Composition::load(&root.join("roadmap/sync")).unwrap();
+    let probe = Registry::load(&Json::parse(ProbeBinding::REGISTRY).unwrap()).unwrap();
+
+    let widest: Vec<(&str, ByteCount)> = [windmill.registry(), roadmap.registry(), &probe]
+        .map(|registry| (registry.name(), HelloAnswer::widest(registry).bytes()))
+        .into();
+
+    let measured = [("windmill", 415), ("roadmap", 276), ("probe", 315)]
+        .map(|(name, bytes)| (name, ByteCount::new(bytes)));
+    assert_eq!(widest, measured);
+    assert!(widest.iter().all(|(_, bytes)| *bytes <= HELLO_RESPONSE_MAX_BYTES));
 }

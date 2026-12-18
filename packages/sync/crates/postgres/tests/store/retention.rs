@@ -378,7 +378,7 @@ async fn found<S: Store>(store: &S) -> Vec<String> {
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_sweep_finds_the_oldest_first_in_either_store_and_a_bind_moves_only_its_own_replica_on() {
     with_store("sweep_finds", async |store, _| {
-        let tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
         let memory = MemoryStore::new(Arc::clone(store.registry()), tables);
 
         let expected = [

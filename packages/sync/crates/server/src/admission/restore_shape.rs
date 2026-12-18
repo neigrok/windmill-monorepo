@@ -13,12 +13,12 @@ use sync_core::record::{Born, LifeState, ObjectMembers, Record};
 use sync_core::stamp::Stamp;
 use sync_core::versions::{Footprint, Slot, SlotVersion};
 
-use crate::ports::store::Epoch;
+use crate::ports::store::ExpectedEpoch;
 
 // §6.4: what an engine restore asks for, typed at step 2. A restore the law calls `invalid` is none.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Restore {
-    expected_epoch: Epoch,
+    expected_epoch: ExpectedEpoch,
     operations: Vec<Operation>,
     slots: Vec<(RecordKey, Slot)>,
 }
@@ -75,7 +75,7 @@ impl Restore {
         skew: &SkewBound,
     ) -> Option<Self> {
         let members = ObjectMembers::new(args, &Self::MEMBERS).ok()?;
-        let expected_epoch = Epoch::parse(members.get("expectedEpoch")?)?;
+        let expected_epoch = ExpectedEpoch::parse(members.get("expectedEpoch")?)?;
 
         let mut operations = Vec::new();
         let mut written_back = BTreeSet::new();
@@ -99,7 +99,7 @@ impl Restore {
         })
     }
 
-    pub fn expected_epoch(&self) -> &Epoch {
+    pub fn expected_epoch(&self) -> &ExpectedEpoch {
         &self.expected_epoch
     }
 

@@ -1,11 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
-use sync_core::json::Json;
+use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_core::stamp::Stamp;
@@ -727,7 +727,7 @@ fn a_rule_building_a_delta_under_another_load_of_the_registry_is_a_fault_naming_
 fn an_engine_whose_store_reads_under_another_load_of_the_registry_does_not_start() {
     let other_load = Arc::clone(ProbeBinding::new().unwrap().registry());
     let tables = Tables::new(
-        Epoch::new("ep-1"),
+        Epoch::new("ep-1").unwrap(),
         AccountTable::default(),
         MemoryProbeTables::default(),
     );
@@ -735,7 +735,7 @@ fn an_engine_whose_store_reads_under_another_load_of_the_registry_does_not_start
 
     let store = WatchedStore::new(store, Arc::new(Watch::default()));
     let engine = ProbeEngine::over(
-        ServedStore::new(store, Epoch::new("ep-1")),
+        ServedStore::new(store, Epoch::new("ep-1").unwrap()),
         ServerClock::new(0, 0).unwrap(),
         EpochMs::new(1_000_000).unwrap(),
         ProbeBinding::new().unwrap().into_binding(),
@@ -747,6 +747,58 @@ fn an_engine_whose_store_reads_under_another_load_of_the_registry_does_not_start
         binding: "probe".into(),
     };
     assert_eq!(engine.err(), Some(foreign));
+}
+
+#[test]
+fn an_engine_starts_while_its_registrys_widest_hello_is_within_hello_response_max_bytes_and_not_one_byte_past()
+ {
+    let probe = Json::parse(ProbeBinding::REGISTRY).unwrap();
+    let probe: BTreeMap<Box<str>, Json> =
+        probe.as_object().unwrap().members().iter().cloned().collect();
+
+    let refusal = |name_bytes: usize| {
+        let mut products: BTreeMap<Box<str>, Json> =
+            probe["products"].as_object().unwrap().members().iter().cloned().collect();
+        products.insert(
+            "n".repeat(name_bytes).into(),
+            Json::parse(br#"{"surfaces": ["web"]}"#).unwrap(),
+        );
+
+        let mut members = probe.clone();
+        members.insert("products".into(), Json::Object(Object::new(products)));
+
+        let registry = Arc::new(Registry::load(&Json::Object(Object::new(members))).unwrap());
+        let binding = Binding::new(
+            Arc::clone(&registry),
+            ProbeRules::new(&registry).unwrap(),
+            ProbeCommands::new(&registry).unwrap(),
+            ProbeInverses::new(&registry).unwrap(),
+            ProbeElsewhere::new(),
+            ProbeProjection::new(&registry).unwrap(),
+            RevisionsKept::Latest(1),
+        );
+
+        let engine = ProbeEngine::new(
+            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {}}"#,
+            EpochMs::new(1_000_000).unwrap(),
+            &Arc::new(Watch::default()),
+            binding,
+            InlineRuntime::new(),
+        );
+        engine.err().map(|error| error.to_string())
+    };
+
+    assert_eq!(
+        [refusal(65_212), refusal(65_213)],
+        [
+            None,
+            Some(
+                "the registry \"probe\" answers a hello of 65537 bytes at its widest, past \
+                 HELLO_RESPONSE_MAX_BYTES (65536)"
+                    .to_string()
+            ),
+        ]
+    );
 }
 
 #[test]

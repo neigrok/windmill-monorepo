@@ -156,6 +156,22 @@ class TransportTests {
         Unit
     }
 
+    // §9.2: a hello answer of exactly HELLO_RESPONSE_MAX_BYTES is read; one byte over it fails as transport.
+    @Test fun aHelloIsAnsweredWithinHelloResponseMaxBytes() = runBlocking {
+        val answer = Json.objectOf("serverTime" to Json.of(100), "epoch" to Json.of("ep-1"), "as" to Json.Null, "schema" to Json.of(4), "minSchema" to Json.of(4)).jcs
+        val padded = answer + " ".repeat(Constants.HELLO_RESPONSE_MAX_BYTES - answer.encodeToByteArray().size)
+        assertEquals(Constants.HELLO_RESPONSE_MAX_BYTES, padded.encodeToByteArray().size)
+        MockWebServer().use { server ->
+            HTTPTransport(server.url("/").toString(), 4).use { transport ->
+                server.enqueue(MockResponse().setBody(padded))
+                assertEquals(Json.parse(answer), answer(transport.hello(null)).body)
+                server.enqueue(MockResponse().setBody("$padded "))
+                assertSame(Reply.Unreachable, transport.hello(null))
+            }
+        }
+        Unit
+    }
+
     @Test fun aMalformedRestoreConflictReachesTheEngineAsTheServerAnsweredAndFilesAsMalformed() = runBlocking {
         val events = kotlinx.coroutines.channels.Channel<EngineEvent>(16)
         val request = json("""{"account":"A"}""")

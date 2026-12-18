@@ -434,7 +434,7 @@ mod tests {
             replica: ReplicaId::new("rp_00000000000000000000000000000001").unwrap(),
             n: IntentNumber::new(1).unwrap(),
         };
-        let epoch = Epoch::new("ep-1");
+        let epoch = Epoch::new("ep-1").unwrap();
         let now = EpochMs::new(3000).unwrap();
         let intent = IntentView::new(scope, &caller, &origin, now, &epoch, deltas, &[]);
 
@@ -576,7 +576,7 @@ mod tests {
         ];
         let caller = AccountId::new("A").unwrap();
         let origin = Origin::Server { request: None };
-        let epoch = Epoch::new("ep-1");
+        let epoch = Epoch::new("ep-1").unwrap();
         let now = EpochMs::new(3000).unwrap();
         let intent = IntentView::new(&scope, &caller, &origin, now, &epoch, &deltas, &[])
             .with_restorable_slots(&restorable);

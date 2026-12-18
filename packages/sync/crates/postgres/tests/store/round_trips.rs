@@ -101,7 +101,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         batch.put_request(Request::new(request_key.clone(), digest, started_at));
 
         let mut seeding = store.maintain().await.unwrap();
-        seeding.meta().insert(&Epoch::new("ep-1")).await.unwrap();
+        seeding.meta().insert(&Epoch::new("ep-1").unwrap()).await.unwrap();
         seeding.accounts().put(&[Account::new(john.clone(), AccountName::new("John Doe").unwrap())]).await.unwrap();
         seeding.commit(batch).await.unwrap();
 

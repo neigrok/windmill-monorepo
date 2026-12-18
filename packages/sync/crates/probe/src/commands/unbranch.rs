@@ -156,7 +156,7 @@ mod tests {
 
             let origin = Origin::Server { request: None };
             let now = EpochMs::new(1_000_000).unwrap();
-            let epoch = Epoch::new("ep-1");
+            let epoch = Epoch::new("ep-1").unwrap();
             let view = IntentView::new(&scope, &john, &origin, now, &epoch, &[], &[]);
             let command = registry.command_id("probe.unbranch").unwrap();
             let call = InverseCall::new(view, command, &args, &evidence);

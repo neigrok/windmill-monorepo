@@ -461,7 +461,7 @@ mod tests {
         with_store("rotated_waiter", async |store, pool| {
             pool.execute("insert into sync.meta (epoch) values ('ep-1')").await.unwrap();
             let john = AccountId::new("John Doe").unwrap();
-            let held = Epoch::new("ep-1");
+            let held = Epoch::new("ep-1").unwrap();
 
             let mut rotation = pool.begin().await.unwrap();
             assert!(PgClaims::new(&mut rotation).take_for_transaction().await.unwrap());

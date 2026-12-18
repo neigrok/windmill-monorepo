@@ -271,7 +271,7 @@ mod tests {
             &counts,
             &registry,
             RevisionsKept::All,
-            &Epoch::new("ep-1"),
+            &Epoch::new("ep-1").unwrap(),
         );
 
         let heads: Vec<(u64, u64)> = applied

@@ -232,7 +232,7 @@ async fn the_ports_admission_added_answer_as_the_memory_store_does_for_one_store
             batch.keep_revision(revision(&body, 1, "Original body"));
             batch
         };
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
         memory.maintain().await.unwrap().commit(seeded()).await.unwrap();
         store.maintain().await.unwrap().commit(seeded()).await.unwrap();
 
@@ -397,7 +397,7 @@ async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_
 
             vec![kept, pruned_with_writes, pruned_alone]
         };
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
         let kept_by_memory = kept_after_each(&memory, batches(), &every_key).await;
         let kept_by_postgres = kept_after_each(&store, batches(), &every_key).await;
 
@@ -433,7 +433,7 @@ async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_
 async fn row_serials_follow_the_memory_store_through_four_hundred_random_commits() {
     let registry = serial_registry();
     with_registry_store("parity_random", Arc::clone(&registry), async |store, pool| {
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
         let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
         let jane = probe_scope("Jane Doe").with_seq(Seq::new(1).unwrap());
         let heads = [&john, &jane];
@@ -673,7 +673,7 @@ async fn hello_reads_follow_the_memory_store_as_rows_are_written_killed_spent_an
             (overlay.key().clone(), vec![type_id("mark")]),
         ];
 
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
         let in_memory = hello_reads_after_each(&memory, &registry, batches(), &asked).await;
         let in_postgres = hello_reads_after_each(&store, &registry, batches(), &asked).await;
 
@@ -763,7 +763,7 @@ async fn a_row_that_holds_an_undeclared_field_alone_is_counted_by_both_stores() 
         };
         let asked = [(overlay.key().clone(), vec![progress])];
 
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
         let in_memory = hello_reads_after_each(&memory, &registry, batches(), &asked).await;
         let in_postgres = hello_reads_after_each(&store, &registry, batches(), &asked).await;
 
@@ -784,7 +784,7 @@ async fn a_row_that_holds_an_undeclared_field_alone_is_counted_by_both_stores() 
 async fn a_group_whose_next_value_is_long_is_stored_and_found_as_the_memory_store_does() {
     let registry = serial_registry();
     with_registry_store("parity_long_group", Arc::clone(&registry), async |store, _pool| {
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
         let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
 
         let mut state: u64 = 0x2545_F491_4F6C_DD1D;
@@ -874,7 +874,7 @@ async fn prunes_and_finds_keep_apart_the_scopes_holding_one_card() {
         };
         let memory = MemoryStore::new(
             Arc::clone(store.registry()),
-            Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()),
+            Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()),
         );
         let kept_by_memory = kept_after_each(&memory, batches(), &every_key).await;
         let kept_by_postgres = kept_after_each(&store, batches(), &every_key).await;
@@ -991,7 +991,7 @@ async fn children_alive_rows_and_governed_overlays_follow_memory_as_children_mov
         let trees = trees.map(|tree| writable(&probe_tree("John Doe", tree)));
         let scopes = [john.key().clone(), jane.key().clone(), tree.key().clone()];
 
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
         let in_memory = related_after_each(&memory, batches(), &asked, &scopes, &trees).await;
         let in_postgres = related_after_each(&store, batches(), &asked, &scopes, &trees).await;
 
@@ -1074,7 +1074,7 @@ async fn rows_read_without_a_lock_come_with_the_head_of_every_scope_asked_and_no
             batch.put_row(row_write(&registry, john.key(), big_task));
             batch
         };
-        let tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
         let memory = MemoryStore::new(Arc::clone(&registry), tables);
         memory.maintain().await.unwrap().commit(batch()).await.unwrap();
         store.maintain().await.unwrap().commit(batch()).await.unwrap();
@@ -1150,7 +1150,7 @@ async fn an_owners_overlay_rows_are_those_of_his_open_overlays_of_his_own_trees_
             }
             batch
         };
-        let tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
         let memory = MemoryStore::new(Arc::clone(&registry), tables);
         memory.maintain().await.unwrap().commit(batch()).await.unwrap();
         store.maintain().await.unwrap().commit(batch()).await.unwrap();
@@ -1204,12 +1204,12 @@ async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built
             batch.put_row(lap("lap00002", "alive"));
             batch
         };
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
         memory.maintain().await.unwrap().commit(batch()).await.unwrap();
         store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
         let dump = store.read().await.unwrap().find_all().await.unwrap();
-        let mut tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
+        let mut tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
         tables.apply(&dump);
         let from_dump = MemoryStore::new(Arc::clone(store.registry()), tables);
 
@@ -1295,7 +1295,7 @@ async fn a_read_by_ref_follows_memory_through_writes_moves_nulls_kept_deaths_rev
     with_registry_store("parity_by_ref", Arc::clone(&registry), async |store, _pool| {
         let memory = MemoryStore::new(
             Arc::clone(store.registry()),
-            Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()),
+            Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()),
         );
         let first = probe_tree("John Doe", "b_ffff0001");
         let second = probe_tree("John Doe", "b_ffff0002");

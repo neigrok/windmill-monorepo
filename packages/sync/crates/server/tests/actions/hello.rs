@@ -74,8 +74,8 @@ fn a_hello_reads_one_snapshot_tallies_visible_records_of_each_product_and_names_
     let calls = [
         "open",
         "find_epoch",
-        "tally_visible",
         "holds_visible",
+        "tally_visible",
         "holds_visible",
         "close",
     ]

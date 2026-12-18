@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn a_probe_write_commits_with_the_engines_writes_or_not_at_all() {
         let tables = Tables::new(
-            Epoch::new("ep-1"),
+            Epoch::new("ep-1").unwrap(),
             AccountTable::default(),
             MemoryProbeTables::default(),
         );

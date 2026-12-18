@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn an_answer_measures_as_its_whole_widest_text_however_many_results_it_carries() {
-        let epoch = Epoch::new("Epoch one");
+        let epoch = Epoch::new("Epoch one").unwrap();
         let account = AccountId::new("John Doe").unwrap();
         let created = Json::parse(br#"{"s": "ok", "seq": 20, "write": []}"#).unwrap();
         let refused =

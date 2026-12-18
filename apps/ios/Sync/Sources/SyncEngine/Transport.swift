@@ -6,19 +6,19 @@ import Synchronization
 // implementations. A transport only encodes, sends, decodes and classifies; the engine reads the clocks around each call
 // and decides every retry.
 
-// One exchange: the server's answer, a 200 body or a failure with what its body carried; a 200 the engine cannot read;
-// or none at all.
+// One exchange: the server's answer, a 200 body or a failure with what its body carried; a response of any status the
+// engine cannot read; or none at all.
 public enum Reply<Body: Sendable>: Sendable {
   case answered(Answer<Body>)
-  // A 200 whose body is not a response of its kind, or is larger than the request allows: retried with backoff, as no
-  // response is, though the server did answer.
+  // A 200 whose body is not a response of its kind, or a response of any status larger than the request allows: retried
+  // with backoff, as no response is, though the server did answer.
   case unreadable
   // No response (offline, timeout, reset, TLS): retried with backoff.
   case unreachable
 }
 
 extension Reply {
-  // Whether the server itself answered: a 5xx is its edge's, as no answer is; a 200 the engine cannot read is the
+  // Whether the server itself answered: a 5xx is its edge's, as no answer is; a response the engine cannot read is the
   // server's.
   var fromServer: Bool {
     switch self {
@@ -68,9 +68,10 @@ public protocol LiveConnection: Sendable {
 // retries; 30 s of silence or REQUEST_TIMEOUT_MS in all ends a request, so a trickling server cannot hold the one push in
 // flight. The live socket has a session of its own, which ends a handshake after 30 s of silence and never ends an open
 // socket for its age. Every request names the registry version it speaks (§9.1): hello, push and pull in the header
-// `Sync-Schema`, the live socket's upgrade in the query parameter `schema`. Bodies and live messages are JCS bytes. A push
-// naming a command with scoped effects is answered within SCOPED_RESPONSE_MAX_BYTES of actual body bytes (§9.3), any other
-// push within PUSH_RESPONSE_MAX_BYTES, or is unreadable.
+// `Sync-Schema`, the live socket's upgrade in the query parameter `schema`. Bodies and live messages are JCS bytes. A hello
+// is answered within HELLO_RESPONSE_MAX_BYTES of actual body bytes (§9.2), a push naming a command with scoped effects
+// within SCOPED_RESPONSE_MAX_BYTES (§9.3) and any other push within PUSH_RESPONSE_MAX_BYTES, whatever the status, or is
+// unreadable.
 public final class HTTPTransport: SyncTransport {
   let baseURL: URL
   let schema: Int
@@ -106,7 +107,7 @@ public final class HTTPTransport: SyncTransport {
   }
 
   public func hello(token: SessionToken?) async -> Reply<HelloResponse> {
-    await exchange("GET", "v1/sync/hello", operation: "sync_hello", body: nil, token: token)
+    await exchange("GET", "v1/sync/hello", operation: "sync_hello", body: nil, token: token, maxBytes: Constants.helloResponseMaxBytes)
   }
 
   public func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
@@ -154,7 +155,7 @@ public final class HTTPTransport: SyncTransport {
     }
   }
 
-  // `maxBytes`: a 200 whose body exceeds it is unreadable.
+  // `maxBytes`: a response whose body exceeds it is unreadable, whatever its status.
   func exchange<Body: ResponseBody>(_ method: String, _ path: String, operation: String,
                                     expected: Set<Int> = ExpectedStatuses.all, body: [UInt8]?,
                                     token: SessionToken?, maxBytes: Int? = nil) async -> Reply<Body> {
@@ -175,15 +176,15 @@ public final class HTTPTransport: SyncTransport {
                            durationMs: TransportDiagnostics.elapsed(since: start))
         return .unreachable
       }
-      let bounded = http.statusCode != 200 || maxBytes.map { data.count <= $0 } ?? true
+      let bounded = maxBytes.map { data.count <= $0 } ?? true
       let reply = bounded ? Reply<Body>(status: http.statusCode, body: try? JSON(parsing: [UInt8](data))) : .unreadable
-      if http.statusCode != 200 {
+      if case .unreadable = reply {
+        diagnostics.report(operation: operation, method: method, kind: "decode", status: http.statusCode, expected: [],
+                           durationMs: TransportDiagnostics.elapsed(since: start))
+      } else if http.statusCode != 200 {
         let unavailable = if case .answered(.failed(let failure)) = reply { failure.isUnavailable } else { false }
         diagnostics.report(operation: operation, method: method, kind: "http", status: http.statusCode,
                            expected: unavailable ? expected.union([503]) : expected,
-                           durationMs: TransportDiagnostics.elapsed(since: start))
-      } else if case .unreadable = reply {
-        diagnostics.report(operation: operation, method: method, kind: "decode", status: 200,
                            durationMs: TransportDiagnostics.elapsed(since: start))
       } else {
         diagnostics.succeeded(operation)
