@@ -135,13 +135,6 @@ enum GymTab: String {
       XCTAssertGreaterThanOrEqual(min(control.frame.width, control.frame.height), 44, "\(control) is under 44 pt")
     }
   }
-  // A row below the fold, on a narrow phone or at an accessibility text size, scrolls into reach before it is tapped.
-  func reach(_ element: XCUIElement, _ app: XCUIApplication) -> XCUIElement {
-    _ = element.waitForExistence(timeout: 5)
-    for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
-    XCTAssertTrue(element.isHittable)
-    return element
-  }
   func roomMenuOpen(_ screen: String, _ look: Look, _ app: XCUIApplication, current: String) {
     let menu = app.buttons["room-menu"]
     XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 10)); menu.tap()

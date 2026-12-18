@@ -45,7 +45,7 @@ final class ShellCaptures: DesignCapture {
   // 26b, 27a–27g: Delete account from You, against the fake server; `-delete-fixture` holds the request or refuses it offline.
   func openDeletion(_ board: String, _ look: Look, _ fixture: String? = nil) -> XCUIApplication {
     let app = launch(board, look, arguments: ["-apple-fixture", "linking"] + (fixture.map { ["-delete-fixture", $0] } ?? []))
-    reach(app.buttons["delete-account"], app).tap()
+    app.reach(app.buttons["delete-account"]).tap()
     XCTAssertTrue(app.textFields["delete-account-email"].waitForExistence(timeout: 10))
     return app
   }
@@ -57,7 +57,8 @@ final class ShellCaptures: DesignCapture {
   func testDeleteAccount() {
     captureBoard("26b-you-signed-in") { look in
       let app = launch("24b", look, arguments: ["-apple-fixture", "linking"])
-      XCTAssertTrue(app.buttons["delete-account"].waitForExistence(timeout: 30))
+      XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 30))
+      app.reach(app.buttons["delete-account"])
       return app
     }
     captureBoard("27a-delete-your-account") { look in openDeletion("24b", look) }
@@ -93,7 +94,7 @@ final class ShellCaptures: DesignCapture {
     captureBoard("24a-how-you-sign-in-email-only") { look in
       let app = launch("24a", look, arguments: ["-apple-fixture", "linking"])
       XCTAssertTrue(app.buttons["apple-sign-in"].waitForExistence(timeout: 30))
-      XCTAssertTrue(app.buttons["delete-account"].exists)
+      app.reach(app.buttons["delete-account"])
       return app
     }
     captureBoard("24c-remove-apple") { look in
@@ -211,7 +212,7 @@ final class ShellCaptures: DesignCapture {
       adoption.buttons["Add"].tap()
       XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 10))
       app.buttons["you"].tap()
-      XCTAssertTrue(app.buttons["sign-out"].waitForExistence(timeout: 5))
+      app.reach(app.buttons["sign-out"])
       capture("shell-you-signed-in-email-and-apple", look, app)
       app.buttons["apple-method"].tap()
       XCTAssertTrue(app.buttons["Remove Apple"].waitForExistence(timeout: 5))
@@ -249,7 +250,7 @@ final class ShellCaptures: DesignCapture {
       ("16e-sign-out-unconfirmed", "16e", "3 changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.")] {
       captureBoard(board) { look in
         let app = launch(fixture, look, arguments: ["-apple-fixture", "linking"])
-        reach(app.buttons["sign-out"], app).tap()
+        app.reach(app.buttons["sign-out"]).tap()
         let alert = app.alerts["Sign out?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 15))
         XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch.exists)

@@ -928,10 +928,7 @@ import XCTest
   func testDeleteAccountLeavesThePhoneSignedOut() {
     let app = launch("24a")
     XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 30))
-    let delete = app.buttons["delete-account"]
-    for _ in 0..<8 where !(delete.exists && delete.isHittable) { app.swipeUp(velocity: .slow) }
-    XCTAssertTrue(delete.exists && delete.isHittable)
-    delete.tap()
+    app.reach(app.buttons["delete-account"]).tap()
     let field = app.textFields["delete-account-email"], confirm = app.buttons["delete-account-confirm"]
     XCTAssertTrue(field.waitForExistence(timeout: 10))
     XCTAssertFalse(confirm.isEnabled)
@@ -940,8 +937,9 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Your account is deleted"].waitForExistence(timeout: 20))
     app.buttons["delete-account-done"].tap()
     XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["sign-out"].exists || app.buttons["delete-account"].exists)
     XCTAssertTrue(app.staticTexts["Not signed in"].exists)
+    app.reach(app.buttons["about-windmill"])
+    XCTAssertFalse(app.buttons["sign-out"].exists || app.buttons["delete-account"].exists, "You signed out ends at About Windmill")
     app.buttons["Done"].tap()
     XCTAssertTrue(app.buttons["open-journal"].waitForExistence(timeout: 10))
   }

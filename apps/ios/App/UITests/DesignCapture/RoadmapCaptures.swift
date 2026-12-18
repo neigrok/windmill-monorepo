@@ -107,7 +107,7 @@ final class RoadmapCaptures: DesignCapture {
   func testStepWorkspace() {
     captureBoard("03.2-roadmap-step-workspace") { look in
       let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      _ = reach(app.buttons["roadmap-add-link"], app)
+      app.reach(app.buttons["roadmap-add-link"])
       return app
     }
   }
@@ -133,7 +133,7 @@ final class RoadmapCaptures: DesignCapture {
     captureBoard("03.10-roadmap-step-note") { look in
       let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
       // The page's end brings the note's row clear of Complete.
-      _ = reach(app.buttons["roadmap-add-link"], app)
+      app.reach(app.buttons["roadmap-add-link"])
       app.buttons["roadmap-note"].tap()
       let note = app.textViews["roadmap-note-field"]
       XCTAssertTrue(note.waitForExistence(timeout: 10) && app.keyboards.firstMatch.waitForExistence(timeout: 10))
@@ -163,7 +163,7 @@ final class RoadmapCaptures: DesignCapture {
   func testStepNewLink() {
     captureBoard("03.11-roadmap-step-new-link") { look in
       let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      reach(app.buttons["roadmap-add-link"], app).tap()
+      app.reach(app.buttons["roadmap-add-link"]).tap()
       let title = app.textFields["roadmap-link-title"], address = app.textFields["roadmap-link-url"]
       XCTAssertTrue(title.waitForExistence(timeout: 10))
       title.tap()
@@ -370,7 +370,7 @@ final class RoadmapCaptures: DesignCapture {
     name.typeText("Reefing basics\n")
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     // At the largest text a row, of the form or of a list it pushes, can stand below the fold, and is scrolled into reach.
-    let inReach = { (row: XCUIElement) -> XCUIElement in row.waitForHittable(timeout: 5) ? row : self.reach(row, app) }
+    let inReach = { (row: XCUIElement) -> XCUIElement in row.waitForHittable(timeout: 5) ? row : app.reach(row) }
     inReach(app.buttons["roadmap-form-kind"]).tap()
     inReach(app.roadmapKind("Learn")).tap()
     for (list, title, step) in [("roadmap-form-requires", "Requires", "Read the wind"), ("roadmap-form-opens", "Opens", "Leave the dock")] {
@@ -378,7 +378,7 @@ final class RoadmapCaptures: DesignCapture {
       inReach(app.roadmapChoice(step)).tap()
       app.leaveRoadmapList(title)
     }
-    _ = reach(app.staticTexts["Lands in Locked · Read the wind isn’t done"], app)
+    app.reach(app.staticTexts["Lands in Locked · Read the wind isn’t done"])
     return app
   }
 
@@ -393,7 +393,7 @@ final class RoadmapCaptures: DesignCapture {
   func stepPage(_ steps: [String], _ look: Look, board: String = "roadmap-learn-to-sail") -> XCUIApplication {
     let app = learnToSail(look, board: board)
     for step in steps {
-      reach(app.roadmapStep(step), app).tap()
+      app.reach(app.roadmapStep(step)).tap()
       XCTAssertTrue(app.roadmapStepPage(step))
     }
     return app
@@ -692,7 +692,7 @@ final class RoadmapCaptures: DesignCapture {
       app.buttons["roadmap-complete"].tap()
       XCTAssertTrue(app.buttons["roadmap-reset"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.buttons["roadmap-undo"].waitForNonExistence(timeout: 15))
-      reach(app.buttons["roadmap-step-history"], app).tap()
+      app.reach(app.buttons["roadmap-step-history"]).tap()
       XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "roadmap-history-row").firstMatch.waitForExistence(timeout: 10))
       return app
@@ -1249,10 +1249,7 @@ final class RoadmapCaptures: DesignCapture {
       let app = launch("roadmap-unconfirmed", look)
       XCTAssertTrue(app.staticTexts["8 of 8 done"].waitForExistence(timeout: 60))
       app.buttons["you"].tap()
-      let signOut = app.buttons["sign-out"]
-      XCTAssertTrue(signOut.waitForExistence(timeout: 10))
-      for _ in 0..<6 where !signOut.isHittable { app.swipeUp(velocity: .slow) }
-      signOut.tap()
+      app.reach(app.buttons["sign-out"]).tap()
       XCTAssertTrue(app.alerts["Sign out?"].waitForExistence(timeout: 30))
       return app
     }

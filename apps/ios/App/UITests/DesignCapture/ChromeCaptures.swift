@@ -50,7 +50,7 @@ final class ChromeCaptures: DesignCapture {
       app.buttons["you"].tap()
       XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 5))
       capture("gym-you-signed-in", look, app)
-      reach(app.buttons["sign-out"], app).tap()
+      app.reach(app.buttons["sign-out"]).tap()
       XCTAssertTrue(app.alerts["Sign out?"].waitForExistence(timeout: 5))
       capture("gym-sign-out-alert", look, app)
     }
@@ -101,28 +101,28 @@ final class ChromeCaptures: DesignCapture {
     capture("gym-layout-builder-refusal", look, routines)
     for id in ["bench-press", "deadlift"] {
       routines.buttons["add-movement"].tap()
-      reach(routines.buttons["gym-movement-" + id], routines).tap()
+      routines.reach(routines.buttons["gym-movement-" + id]).tap()
       let add = routines.buttons["gym-movement-editor-commit"]
       XCTAssertTrue(add.waitForExistence(timeout: 5)); add.tap()
       XCTAssertTrue(routines.buttons["builder-movement-" + id].waitForExistence(timeout: 5))
     }
     XCTAssertTrue(routines.buttons["builder-movement-deadlift"].waitForExistence(timeout: 5))
     capture("gym-layout-builder", look, routines)
-    reach(routines.buttons["edit-movements"], routines).tap()
+    routines.reach(routines.buttons["edit-movements"]).tap()
     let done = routines.buttons["edit-movements"]
     XCTAssertTrue(done.waitForLabel("Done"))
     capture("gym-layout-builder-reorder", look, routines)
     done.tap()
     XCTAssertTrue(done.waitForLabel("Edit"))
-    reach(routines.buttons["builder-movement-bench-press"], routines).tap()
+    routines.reach(routines.buttons["builder-movement-bench-press"]).tap()
     let movementName = routines.textFields["gym-movement-name"]
     XCTAssertTrue(movementName.waitForExistence(timeout: 5))
     XCTAssertEqual(movementName.value as? String, "Bench Press")
-    XCTAssertTrue(reach(routines.buttons["gym-target-sets-Increment"], routines).exists)
+    XCTAssertTrue(routines.reach(routines.buttons["gym-target-sets-Increment"]).exists)
     capture("gym-layout-movement-editor", look, routines)
     routines.buttons["gym-movement-editor-cancel"].tap()
     XCTAssertTrue(routines.buttons["gym-movement-editor-commit"].waitForNonExistence(timeout: 5))
-    reach(routines.buttons["add-movement"], routines).tap()
+    routines.reach(routines.buttons["add-movement"]).tap()
     let search = routines.searchFields.firstMatch
     XCTAssertTrue(search.waitForExistence(timeout: 5)); search.tap(); search.typeText("Zercher")
     XCTAssertTrue(routines.buttons["gym-create-movement"].waitForExistence(timeout: 5))

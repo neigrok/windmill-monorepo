@@ -43,14 +43,14 @@ final class AiConsentCaptures: DesignCapture {
   // 38a–38d: You signed in, its AI services row, and the page all on, mixed and all off.
   func openAiServices(_ look: Look, unasked: [String] = []) -> XCUIApplication {
     let app = launch("24b", look, arguments: ["-apple-fixture", "linking"] + (unasked.isEmpty ? [] : ["-ai-services-unasked", unasked.joined(separator: ",")]))
-    reach(app.buttons["settings-ai-services"], app).tap()
+    app.reach(app.buttons["settings-ai-services"]).tap()
     XCTAssertTrue(app.switches["ai-services-coach"].waitForExistence(timeout: 10))
     return app
   }
   func testSettings() {
     captureBoard("38a-you-ai-services-row") { look in
       let app = launch("24b", look, arguments: ["-apple-fixture", "linking"])
-      _ = reach(app.buttons["settings-ai-services"], app)
+      app.reach(app.buttons["settings-ai-services"])
       return app
     }
     captureBoard("38b-ai-services-all-on") { look in openAiServices(look) }
@@ -72,7 +72,7 @@ final class AiConsentCaptures: DesignCapture {
       let app = launch("shell-last-room", look)
       XCTAssertTrue(app.textViews["journal-editor"].waitForExistence(timeout: 10))
       app.buttons["you"].tap()
-      _ = reach(app.buttons["settings-ai-services"], app)
+      app.reach(app.buttons["settings-ai-services"])
       return app
     }
   }

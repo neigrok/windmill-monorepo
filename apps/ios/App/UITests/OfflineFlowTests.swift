@@ -118,7 +118,7 @@ import XCTest
     app.buttons["you"].tap()
     ready(app.buttons["settings-notes"])
     if signedIn {
-      XCTAssertTrue(app.buttons["sign-out"].exists, "The saved account must survive an unavailable server.")
+      XCTAssertTrue(app.reach(app.buttons["sign-out"]).exists, "The saved account must survive an unavailable server.")
     } else {
       XCTAssertTrue(app.staticTexts["Not signed in"].exists)
     }

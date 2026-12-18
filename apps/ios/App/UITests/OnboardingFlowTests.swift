@@ -35,8 +35,7 @@ import XCTest
     let doneWriting = app.buttons["done-writing"]
     XCTAssertTrue(doneWriting.waitForExistence(timeout: 5)); doneWriting.tap()
     app.buttons["you"].tap()
-    let about = app.buttons["about-windmill"]
-    XCTAssertTrue(about.waitForExistence(timeout: 5))
+    let about = app.reach(app.buttons["about-windmill"])
     XCTAssertEqual(about.label, "About Windmill")
     about.tap()
     for page in 0..<4 {

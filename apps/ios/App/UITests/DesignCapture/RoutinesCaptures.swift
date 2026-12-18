@@ -114,7 +114,7 @@ final class RoutinesCaptures: DesignCapture {
       app.buttons["routine-board-routine"].tap()
       XCTAssertTrue(app.buttons["edit-routine"].waitForExistence(timeout: 10)); app.buttons["edit-routine"].tap()
       XCTAssertTrue(app.textFields["routine-name"].waitForExistence(timeout: 10))
-      XCTAssertTrue(reach(app.staticTexts["History"], app).exists)
+      XCTAssertTrue(app.reach(app.staticTexts["History"]).exists)
       capture("02.13-editor-history", look, app)
       let edit = app.buttons["edit-movements"]
       for _ in 0..<6 where !(edit.exists && edit.isHittable) { app.swipeDown(velocity: .slow) }

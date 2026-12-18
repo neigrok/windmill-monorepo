@@ -4,7 +4,7 @@ final class NotesCaptures: DesignCapture {
   func openNotes(_ look: Look) -> XCUIApplication {
     let app = launchSignedInCoach(look)
     app.buttons["you"].tap()
-    reach(app.buttons["settings-notes"], app).tap()
+    app.reach(app.buttons["settings-notes"]).tap()
     XCTAssertTrue(app.buttons["coach-add-note"].waitForExistence(timeout: 5))
     return app
   }
@@ -28,7 +28,7 @@ final class NotesCaptures: DesignCapture {
       let app = launch("shell-last-room", look)
       openGymFromJournal(app, opensOn: .coach)
       app.buttons["you"].tap()
-      reach(app.buttons["settings-notes"], app).tap()
+      app.reach(app.buttons["settings-notes"]).tap()
       XCTAssertTrue(app.staticTexts["Notes live with your account, so they need you signed in."].waitForExistence(timeout: 5))
       capture("gym-coach-notes-signed-out", look, app)
     }

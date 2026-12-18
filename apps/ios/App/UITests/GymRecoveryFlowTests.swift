@@ -17,7 +17,7 @@ import XCTest
     XCTAssertEqual(summary.label, "9 workouts, 9 need you")
     summary.tap()
     XCTAssertTrue(app.descendants(matching: .any)["recovery-list"].waitForExistence(timeout: 10))
-    let row = reach(app.buttons["recovery-row-fixture-late-set"], app)
+    let row = app.reach(app.buttons["recovery-row-fixture-late-set"])
     row.tap()
     XCTAssertTrue(app.descendants(matching: .any)["recovery-inspect"].waitForExistence(timeout: 10))
     XCTAssertEqual(app.buttons["recovery-primary"].label, "Fix workout")
@@ -27,9 +27,9 @@ import XCTest
     XCTAssertTrue(held.exists)
     XCTAssertEqual(app.buttons["recovery-fix-save"].label, "Save and retry")
     XCTAssertFalse(app.buttons["recovery-fix-save"].isEnabled)
-    reach(app.buttons["recovery-fix-set-fixture-late-set-set-3"], app).tap()
+    app.reach(app.buttons["recovery-fix-set-fixture-late-set-set-3"]).tap()
     XCTAssertTrue(app.buttons["recovery-set-save"].waitForExistence(timeout: 5))
-    reach(app.buttons["recovery-set-delete"], app).tap()
+    app.reach(app.buttons["recovery-set-delete"]).tap()
     XCTAssertTrue(app.navigationBars["Fix workout"].waitForExistence(timeout: 5))
     XCTAssertTrue(held.waitForNonExistence(timeout: 5))
     XCTAssertTrue(app.buttons["recovery-fix-save"].isEnabled)
@@ -39,13 +39,5 @@ import XCTest
     app.navigationBars.buttons.element(boundBy: 0).tap()
     XCTAssertTrue(app.descendants(matching: .any)["recovery-inspect"].waitForNonExistence(timeout: 5))
     XCTAssertTrue(row.waitForNonExistence(timeout: 60), "The fixed workout leaves once the log confirms it")
-  }
-
-  // Rows below the fold, which a lazy list has not built yet, scroll into reach above the floating band.
-  func reach(_ element: XCUIElement, _ app: XCUIApplication) -> XCUIElement {
-    _ = element.waitForExistence(timeout: 5)
-    for _ in 0..<12 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
-    XCTAssertTrue(element.isHittable)
-    return element
   }
 }
