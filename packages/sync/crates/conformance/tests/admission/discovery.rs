@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 
@@ -29,14 +29,12 @@ use crate::strangers::johns_phone;
 use crate::watched::{Watch, WatchedProductStorage};
 use crate::{ProbeEngine, Unanswered};
 
-// A product whose rules' discovery reads the caller's own rows of some types, the rows of a type at some ids in his
-// trees and the heads of some trees, notes what it found, and declares the trees it found alive; and whose command's
-// run answers every tag of its tree.
+// A product noting what its discovery reads of the caller's own, which declares his alive trees; its run answers tags.
 #[derive(Clone)]
 struct Discovering {
     types: Vec<Arc<TypeDecl>>,
     tree_type: Arc<TypeDecl>,
-    tree_records: Vec<(TreeId, RecordId)>,
+    tree_ids: BTreeMap<TreeId, BTreeSet<RecordId>>,
     trees: Vec<TreeId>,
     tag: Arc<TypeDecl>,
     notes: Arc<Mutex<Vec<String>>>,
@@ -66,8 +64,11 @@ impl<T: Send> Rules<T> for Discovering {
             notes.extend(rows.iter().map(|(address, row)| Self::noted(address.scope(), row)));
         }
 
-        let rows = discovery.find_own_tree_rows(&self.tree_type, &self.tree_records).await?;
+        let rows = discovery.find_own_tree_rows(&self.tree_type, &self.tree_ids).await?;
         notes.extend(rows.iter().map(|(address, row)| Self::noted(address.scope(), row)));
+
+        let unasked = discovery.find_own_tree_rows(&self.tree_type, &BTreeMap::new()).await?;
+        notes.extend(unasked.iter().map(|(address, row)| Self::noted(address.scope(), row)));
 
         let trees = discovery.find_own_trees(&self.trees).await?;
         let alive = trees.iter().filter(|tree| tree.is_alive());
@@ -191,8 +192,7 @@ impl<T: Send> Rules<T> for Reaching {
 
 // John's boards 1 and 2 and dead board 3, each with its tree and his overlay of it, holding a mark; his board 5, whose
 // tree stands while his overlay of it is closed, holding a mark still; Jane's open board 4, with John's overlay of it
-// and hers of John's tree 1, each holding a mark too. John's tree 1 holds a live and a dead tag; his dead tree 3, Jane's
-// tree 4 and his tree 5 hold a live one each.
+// and hers of John's tree 1, each holding a mark too. John's tree 1 holds a live and a dead tag.
 fn johns_and_janes_boards() -> String {
     let zero = "0".repeat(64);
     let tree = |id: &str, owner: &str, state: &str| {
@@ -273,6 +273,7 @@ fn johns_and_janes_boards() -> String {
         ),
         format!(r#""tree:b_00000001": [{}, {tags}]"#, meta("private")),
         format!(r#""tree:b_00000002": [{}]"#, meta("private")),
+        // His dead tree 3, Jane's tree 4 and his tree 5 hold a live tag each.
         format!(
             r#""tree:b_00000003": [{}, {}]"#,
             meta("private"),
@@ -322,24 +323,27 @@ fn johns_and_janes_boards() -> String {
     )
 }
 
-// The product reading the caller's own rows of these types; the rows of the tree type at oak, elm and absent ash in his
-// tree 1, at oak in his dead tree 3, in Jane's tree 4 and in absent tree 9, and at pine in his tree 5; and the heads of
-// trees 1, 2, 3, Jane's 4 and absent 9.
+// The ids of tags asked: oak, elm and absent ash in John's tree 1, oak in his dead 3, Jane's 4 and absent 9, pine in 5.
+fn asked_tags() -> BTreeMap<TreeId, BTreeSet<RecordId>> {
+    let asked = [
+        ("b_00000001", ["oak", "elm", "ash"].as_slice()),
+        ("b_00000003", ["oak"].as_slice()),
+        ("b_00000004", ["oak"].as_slice()),
+        ("b_00000005", ["pine"].as_slice()),
+        ("b_00000009", ["oak"].as_slice()),
+    ];
+    let ids = |ids: &[&str]| ids.iter().map(|id| RecordId::named(id)).collect();
+    asked.iter().map(|(tree, tags)| (TreeId::new(tree).unwrap(), ids(tags))).collect()
+}
+
+// The product reading his rows of these types, the tree type's rows at these ids, and trees 1, 2, 3, Jane's 4 and 9.
 fn discovering(
     types: &[&str],
     tree_type: &str,
+    tree_ids: BTreeMap<TreeId, BTreeSet<RecordId>>,
 ) -> Binding<Discovering, Discovering, ProbeInverses, ProbeElsewhere, ProbeProjection> {
     let binding = ProbeBinding::new().unwrap();
     let registry = Arc::clone(binding.registry());
-    let tree_records = [
-        ("b_00000001", "oak"),
-        ("b_00000001", "elm"),
-        ("b_00000001", "ash"),
-        ("b_00000003", "oak"),
-        ("b_00000004", "oak"),
-        ("b_00000005", "pine"),
-        ("b_00000009", "oak"),
-    ];
     let trees = [
         "b_00000001",
         "b_00000002",
@@ -350,10 +354,7 @@ fn discovering(
     let discovering = Discovering {
         types: types.iter().map(|name| Arc::clone(registry.type_decl(name).unwrap())).collect(),
         tree_type: Arc::clone(registry.type_decl(tree_type).unwrap()),
-        tree_records: tree_records
-            .iter()
-            .map(|(tree, id)| (TreeId::new(tree).unwrap(), RecordId::named(id)))
-            .collect(),
+        tree_ids,
         trees: trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect(),
         tag: Arc::clone(registry.type_decl("tag").unwrap()),
         notes: Arc::new(Mutex::new(Vec::new())),
@@ -412,7 +413,7 @@ fn discovery_reads_the_callers_own_boards_the_marks_of_his_trees_his_alive_trees
         &johns_and_janes_boards(),
         EpochMs::new(1_000_000).unwrap(),
         &watch,
-        discovering(&["board", "mark"], "tag"),
+        discovering(&["board", "mark"], "tag", asked_tags()),
         InlineRuntime::new(),
     )
     .unwrap();
@@ -461,7 +462,7 @@ fn discovery_of_every_row_of_a_tree_type_is_a_fault_naming_the_type() {
         &johns_and_janes_boards(),
         EpochMs::new(1_000_000).unwrap(),
         &watch,
-        discovering(&["tag"], "tag"),
+        discovering(&["tag"], "tag", BTreeMap::new()),
         InlineRuntime::new(),
     )
     .unwrap();
@@ -486,34 +487,56 @@ fn discovery_of_every_row_of_a_tree_type_is_a_fault_naming_the_type() {
 }
 
 #[test]
-fn discovery_of_rows_in_his_trees_of_a_type_no_tree_holds_is_a_fault_naming_the_type() {
-    let watch = Arc::new(Watch::default());
-    let engine = ProbeEngine::new(
-        &johns_and_janes_boards(),
-        EpochMs::new(1_000_000).unwrap(),
-        &watch,
-        discovering(&[], "mark"),
-        InlineRuntime::new(),
-    )
-    .unwrap();
-
+fn discovery_of_rows_in_his_trees_of_a_type_no_tree_holds_faults_naming_it_before_any_read_with_ids_or_none()
+ {
     let john = AccountId::new("John Doe").unwrap();
     let card = r#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": "5000:0:r_aaaaaaaaaaaa",
         "life": ["alive", "5000:0:r_aaaaaaaaaaaa"], "f": {"title": ["Big task", "5000:0:r_aaaaaaaaaaaa"]}}]}"#;
-    let carded = crate::finished(engine.admit(
-        &john,
-        &johns_phone(1),
-        &Json::parse(card.as_bytes()).unwrap(),
-    ));
+    let card = Json::parse(card.as_bytes()).unwrap();
 
-    let mark = FaultCause::TreelessTypeDiscovered {
-        type_name: "mark".into(),
+    let asking_watch = Arc::new(Watch::default());
+    let asking = ProbeEngine::new(
+        &johns_and_janes_boards(),
+        EpochMs::new(1_000_000).unwrap(),
+        &asking_watch,
+        discovering(&[], "mark", asked_tags()),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    asking_watch.clear();
+    let asked = crate::finished(asking.admit(&john, &johns_phone(1), &card));
+    let asking_calls: Vec<&str> =
+        asking_watch.calls().into_iter().filter(|call| call.starts_with("rows.")).collect();
+
+    let unasking_watch = Arc::new(Watch::default());
+    let unasking = ProbeEngine::new(
+        &johns_and_janes_boards(),
+        EpochMs::new(1_000_000).unwrap(),
+        &unasking_watch,
+        discovering(&[], "mark", BTreeMap::new()),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    unasking_watch.clear();
+    let unasked = crate::finished(unasking.admit(&john, &johns_phone(1), &card));
+    let unasking_calls: Vec<&str> =
+        unasking_watch.calls().into_iter().filter(|call| call.starts_with("rows.")).collect();
+
+    let faulted = || {
+        let mark = FaultCause::TreelessTypeDiscovered {
+            type_name: "mark".into(),
+        };
+        Err(Unanswered::Replica(AdmitError::Faulted {
+            fault: StoreFault::Fault(mark),
+            count: FaultCount::Counted(1),
+        }))
     };
-    let faulted = Err(Unanswered::Replica(AdmitError::Faulted {
-        fault: StoreFault::Fault(mark),
-        count: FaultCount::Counted(1),
-    }));
-    assert_eq!(carded, faulted);
+    assert_eq!([asked, unasked], [faulted(), faulted()]);
+    let before_discovery = ["rows.lock", "rows.lock_ids", "rows.find_holders"];
+    assert_eq!(
+        [asking_calls, unasking_calls],
+        [before_discovery, before_discovery]
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -527,7 +550,7 @@ async fn discovery_and_a_runs_rows_of_a_type_read_in_postgres_what_they_read_in_
             &state,
             now,
             &in_memory_watch,
-            discovering(&["board", "mark"], "tag"),
+            discovering(&["board", "mark"], "tag", asked_tags()),
             InlineRuntime::new(),
         )
         .unwrap();
@@ -537,7 +560,7 @@ async fn discovery_and_a_runs_rows_of_a_type_read_in_postgres_what_they_read_in_
             &state,
             now,
             &in_postgres_watch,
-            discovering(&["board", "mark"], "tag"),
+            discovering(&["board", "mark"], "tag", asked_tags()),
             InlineRuntime::new(),
         );
         let in_postgres = in_postgres.await.unwrap();
@@ -588,7 +611,7 @@ async fn a_mark_sent_to_a_second_server_waits_for_the_card_whose_discovery_read_
             &state,
             now,
             &first_watch,
-            discovering(&["mark"], "tag"),
+            discovering(&["mark"], "tag", asked_tags()),
             InlineRuntime::new(),
         );
         let first = first.await.unwrap();
@@ -624,7 +647,7 @@ async fn a_mark_sent_to_a_second_server_waits_for_the_card_whose_discovery_read_
             first_watch.reach_pause().await;
             let johns_first = johns_phone(1);
             let marked = second.admit(&john, &johns_first, &ash);
-            let (marked, ()) = tokio::join!(marked, let_go_at_a_lock_wait(&pool, held));
+            let (marked, ()) = tokio::join!(marked, let_go_at_a_lock_wait(&pool, &["advisory"], held));
             marked
         };
         let (carded, marked) = tokio::join!(carded, marked);
@@ -671,9 +694,7 @@ async fn a_mark_sent_to_a_second_server_waits_for_the_card_whose_discovery_read_
     .await;
 }
 
-// Two servers share no gate: John's account lock, which his card holds from its BEGIN to its commit, holds off his
-// tag's death in his tree 5 on the second one, a tree the card neither declares nor locks, until the card whose
-// discovery read that tag alive has committed.
+// Two servers share no gate: his tag's death in tree 5, which the card never locks, waits for the card's account lock.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_tag_killed_on_a_second_server_waits_for_the_card_whose_discovery_read_it_in_his_tree() {
@@ -686,7 +707,7 @@ async fn a_tag_killed_on_a_second_server_waits_for_the_card_whose_discovery_read
             &state,
             now,
             &first_watch,
-            discovering(&[], "tag"),
+            discovering(&[], "tag", asked_tags()),
             InlineRuntime::new(),
         );
         let first = first.await.unwrap();
@@ -722,7 +743,7 @@ async fn a_tag_killed_on_a_second_server_waits_for_the_card_whose_discovery_read
             first_watch.reach_pause().await;
             let johns_first = johns_phone(1);
             let killed = second.admit(&john, &johns_first, &felled);
-            let (killed, ()) = tokio::join!(killed, let_go_at_a_lock_wait(&pool, held));
+            let (killed, ()) = tokio::join!(killed, let_go_at_a_lock_wait(&pool, &["advisory"], held));
             killed
         };
         let (carded, killed) = tokio::join!(carded, killed);
@@ -817,7 +838,7 @@ async fn a_board_planted_on_a_second_server_waits_for_the_intent_whose_discovery
             first_watch.reach_pause().await;
             let read_before_locks = notes.lock().unwrap().clone();
             let planted = second.admit(&john, &server, &planted);
-            let (planted, ()) = tokio::join!(planted, let_go_at_a_lock_wait(&pool, held));
+            let (planted, ()) = tokio::join!(planted, let_go_at_a_lock_wait(&pool, &["advisory"], held));
             (read_before_locks, planted)
         };
         let (retitled, (read_before_locks, planted)) = tokio::join!(retitled, planted);

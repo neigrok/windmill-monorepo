@@ -366,11 +366,12 @@ adapter never reads a `sync_*` table. `maxSerial` serves §6.1 step 11.
 
 Rules return `Effects {byScope: Map<ScopeKey, Delta[]>}` with an explicit origin key; the local
 `check` adapter wraps its deltas at that key. `discoverEffectScopes(ctx)` is a pure, default-empty
-hook over the raw intent and stable owner reads: the caller's own scopes, which only his writes change, each
-under his account's lock (§6.1 step 3.2), which his admission holds from before its discovery to its commit. It
-declares the complete consequence scope closure before commands or joined checks run. Command discovery includes
-the closure of checks triggered by its generated deltas. The engine invokes each touched rules object once on the
-complete joined changes; it neither reruns discovery nor computes a recursive fixed point.
+hook over the raw intent and stable owner reads: the caller's own alive scopes, which only his writes change, each
+under his account's lock (§6.1 step 3.2), which his admission holds from before its discovery to its commit; a sweep
+changes only dead ones, whose rows discovery never reads. It declares the complete consequence scope closure before
+commands or joined checks run. Command discovery includes the closure of checks triggered by its generated deltas.
+The engine invokes each touched rules object once on the complete joined changes; it neither reruns discovery nor
+computes a recursive fixed point.
 The default local adapter derives its relevant scopes from changes to types bound to that rules
 object, including incoming no-op touches. A sole relevant scope rebinds the adapter's context and
 reader there while preserving the full changes, original intent and caller. More than one relevant

@@ -81,13 +81,7 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductSt
         self.moment.stand_beside(&found, scopes);
         let stored = found.readable(scopes.reader())?;
 
-        let mut children = BTreeMap::new();
-        for row in &stored {
-            if let Some(child) = row.row()? {
-                children.insert(row.address().clone(), child);
-            }
-        }
-        Ok(children)
+        Ok(StoredRow::rows(&stored)?)
     }
 
     async fn find_stored(
@@ -308,12 +302,6 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductS
         &mut self,
         type_decl: &TypeDecl,
     ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
-        if matches!(type_decl.scope(), ScopeKind::Tree) {
-            let type_name = type_decl.name().into();
-            let fault = StoreFault::Fault(FaultCause::TreeTypeDiscovered { type_name });
-            return Err(fault.into());
-        }
-
         let caller = self.working.caller();
         let found = match type_decl.scope() {
             ScopeKind::Product(product) => {
@@ -325,50 +313,44 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductS
             ScopeKind::Overlay => {
                 self.transaction.rows().find_in_overlays(caller, type_decl.id()).await?
             }
-            ScopeKind::Tree => unreachable!("a tree type is refused before any read"),
+            ScopeKind::Tree => {
+                let type_name = type_decl.name().into();
+                let fault = StoreFault::Fault(FaultCause::TreeTypeDiscovered { type_name });
+                return Err(fault.into());
+            }
         };
         let stored = found.read_by(Reader::new(Some(caller)));
 
-        let mut rows = BTreeMap::new();
-        for row in &stored {
-            if let Some(found) = row.row()? {
-                rows.insert(row.address().clone(), found);
-            }
-        }
-        Ok(rows)
+        Ok(StoredRow::rows(&stored)?)
     }
 
     async fn find_own_tree_rows(
         &mut self,
         type_decl: &TypeDecl,
-        records: &[(TreeId, RecordId)],
+        ids: &BTreeMap<TreeId, BTreeSet<RecordId>>,
     ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
-        if !matches!(type_decl.scope(), ScopeKind::Tree) {
-            let type_name = type_decl.name().into();
-            let fault = StoreFault::Fault(FaultCause::TreelessTypeDiscovered { type_name });
-            return Err(fault.into());
+        match type_decl.scope() {
+            ScopeKind::Tree => {}
+            ScopeKind::Product(_) | ScopeKind::Overlay => {
+                let type_name = type_decl.name().into();
+                let fault = StoreFault::Fault(FaultCause::TreelessTypeDiscovered { type_name });
+                return Err(fault.into());
+            }
         }
-        if records.is_empty() {
+
+        let mut addresses = Vec::new();
+        for (tree, tree_ids) in ids {
+            let keys = tree_ids.iter().map(|id| RecordKey::new(type_decl.id(), id.clone()));
+            addresses.extend(keys.map(|key| RowAddress::new(ScopeKey::tree(tree), key)));
+        }
+        if addresses.is_empty() {
             return Ok(BTreeMap::new());
         }
 
-        let addresses: Vec<RowAddress> = records
-            .iter()
-            .map(|(tree, id)| {
-                let key = RecordKey::new(type_decl.id(), id.clone());
-                RowAddress::new(ScopeKey::tree(tree), key)
-            })
-            .collect();
         let found = self.transaction.rows().find(&addresses).await?;
         let stored = found.owned_by(Reader::new(Some(self.working.caller())));
 
-        let mut rows = BTreeMap::new();
-        for row in &stored {
-            if let Some(found) = row.row()? {
-                rows.insert(row.address().clone(), found);
-            }
-        }
-        Ok(rows)
+        Ok(StoredRow::rows(&stored)?)
     }
 
     async fn find_own_trees(&mut self, trees: &[TreeId]) -> Result<Vec<ScopeHead>, RuleError> {

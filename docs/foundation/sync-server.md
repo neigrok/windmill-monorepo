@@ -607,13 +607,13 @@ pub trait Store: Send + Sync + 'static {
     holding the serials `Record::peer_serials` names, as the `RowWrite` that stored it carried them.
     A group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
     PostgreSQL answers from `sync.row_serials` (§5.1), one index probe per group.
-  - **Rows with their heads.** `rows.find`, `rows.find_children`, `rows.find_alive` and `rows.find_by_ref`
-    lock nothing and answer `FoundRows`: the rows in address order, and the head of every scope they were
-    asked for in, none for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out
-    through a `Reader` alone: `readable` answers all of them or `not-found`, `read_by` those of the
-    scopes he reads, and `owned_by` those of the alive scopes he owns, as discovery reads his trees by id. In PostgreSQL that is one statement, so one snapshot, and each of its lines is a head
-    or a row: a head travels once, whatever its scope holds. `rows.lock` answers rows alone, since a lock
-    holds their scope still.
+  - **Rows with their heads.** `rows.find`, `rows.find_children`, `rows.find_alive` and `rows.find_by_ref` lock
+    nothing and answer `FoundRows`: the rows in address order, and the head of every scope they were asked for
+    in, none for an absent one, all of one moment (engine.md §6.1 step 8). Its rows come out through a `Reader`
+    alone: `readable` answers all of them or `not-found`, `read_by` those of the scopes he reads, and `owned_by`
+    those of the alive scopes he owns, as discovery reads his trees by id. In PostgreSQL that is one statement,
+    so one snapshot, and each of its lines is a head or a row: a head travels once, whatever its scope holds.
+    `rows.lock` answers rows alone, since a lock holds their scope still.
   - **Children.** `rows.find_children(parents: &[RowAddress], child_type: TypeId) -> FoundRows` finds the
     child type's rows, in each parent's scope, whose parent field names the parent, dead ones kept whole
     included. A parent of a type the child's parent field does not name has none. PostgreSQL reads
@@ -803,7 +803,7 @@ pub trait Locked<T>: OwnScope<T> {                 // what a check, a command's 
 
 pub trait Discovery<T>: Locked<T> {                // what a `declare` alone is handed: the caller's own scopes, unlocked
     fn find_own_rows(&mut self, type_decl: &TypeDecl) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
-    fn find_own_tree_rows(&mut self, type_decl: &TypeDecl, records: &[(TreeId, RecordId)]) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+    fn find_own_tree_rows(&mut self, type_decl: &TypeDecl, ids: &BTreeMap<TreeId, BTreeSet<RecordId>>) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
     fn find_own_trees(&mut self, trees: &[TreeId]) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
 
@@ -900,12 +900,13 @@ pub trait Projection<T>: Send + Sync {
     overlay outlives its tree; every overlay in one statement. A tree type's rows are read by id alone, below,
     since a tree may hold some 30,000 alive rows (§5.3): asking for all of them is a technical contract failure
     (§6.6), `TreeTypeDiscovered`.
-  - `find_own_tree_rows(type, records)` answers a tree type's rows, dead ones included, at the ids it names
-    in each tree, in those of the trees he owns that stand alive: one statement, `rows.find` by key, however
-    much the trees hold. A death's discovery reads so the steps its pointers sit on. Another's tree, open or
-    not, a dead one of his or an absent one answers none, as a spent id does, so discovery learns nothing of
-    another's and reads no scope a sweep may purge under it. A type no tree holds is a technical contract
-    failure (`TreelessTypeDiscovered`), raised before any read, even for no ids.
+  - `find_own_tree_rows(type, ids)` answers a tree type's rows, dead ones included, at the ids asked in each
+    tree, in those of the trees he owns that stand alive: one statement, `rows.find` by key, for as many ids as
+    the product names, however much the trees hold, and none for no ids. A death's discovery reads so the steps
+    its pointers sit on. Another's tree, open or not, a dead one of his or an absent one answers none, as a
+    spent id does, so discovery learns nothing of another's and reads no scope a sweep may purge under it. A
+    type no tree holds is a technical contract failure (`TreelessTypeDiscovered`), raised before any read, even
+    for no ids.
   - `find_own_trees(trees)` answers the heads, alive or dead, of those of the trees he owns; another's tree,
     or an absent one, answers none, so discovery learns nothing of another's.
   - A tree a product declares only while it stands is declared by one rule: one of the caller's own where the

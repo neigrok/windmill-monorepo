@@ -56,8 +56,7 @@ impl ReachedScopes {
         Ok(targets.collect())
     }
 
-    // A death's scopes: every overlay of his whose alive pointer opens a lost roadmap from an alive step that owns no
-    // subtree, or from the one an undo uproots, with its tree and that step's branch.
+    // A death's scopes: the overlay, tree and branch of each of his steps that `RoadmapDeath::openers` names.
     pub async fn find_opener_scopes<T, D: Discovery<T>>(
         &self,
         discovery: &mut D,
@@ -73,23 +72,20 @@ impl ReachedScopes {
         }
 
         let pointers = discovery.find_own_rows(self.codec.type_decl(RoadmapType::Pointer)).await?;
-        let rows = HeldRows::new().with_addressed(pointers);
-        let pointed = rows.stored(&self.codec)?;
+        let pointed = HeldRows::new().with_addressed(pointers).stored(&self.codec)?;
         let pointing =
             RoadmapDeath::new(&branches, pointed.roadmaps().iter().collect()).pointing(&lost);
 
-        let places: Vec<(ScopeTree, RecordId)> = pointing
-            .iter()
-            .map(|place| {
-                let step = RecordId::named(place.step().as_str());
-                (self.codec.scope_tree(place.tree()), step)
-            })
-            .collect();
+        let mut step_ids: BTreeMap<ScopeTree, BTreeSet<RecordId>> = BTreeMap::new();
+        for place in &pointing {
+            let step = RecordId::named(place.step().as_str());
+            step_ids.entry(self.codec.scope_tree(place.tree())).or_default().insert(step);
+        }
         let node_type = self.codec.type_decl(RoadmapType::Node);
-        let steps = discovery.find_own_tree_rows(node_type, &places).await?;
-        let stepped = rows.with_addressed(steps).stored(&self.codec)?;
+        let steps = discovery.find_own_tree_rows(node_type, &step_ids).await?;
+        let stepped = HeldRows::new().with_addressed(steps).stored(&self.codec)?;
         let openers = RoadmapDeath::new(&branches, stepped.roadmaps().iter().collect())
-            .openers(&lost, uprooted);
+            .openers_among(&pointing, uprooted);
 
         let overlays = openers.iter().map(|place| self.codec.overlay_scope(owner, place.tree()));
         let overlays: BTreeSet<ScopeKey> = overlays.collect();

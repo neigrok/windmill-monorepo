@@ -400,7 +400,7 @@ async fn over_postgres_an_overlays_write_and_its_trees_death_on_two_servers_each
             second_server.admit(&john, &server, &death).await
         };
         let (written, died, ()) =
-            tokio::join!(write_first, death_after, let_go_at_a_lock_wait(&pool, held));
+            tokio::join!(write_first, death_after, let_go_at_a_lock_wait(&pool, &["transactionid", "tuple"], held));
         assert_eq!([written, died], [ok(Seq::new(2).unwrap()), ok(Seq::new(2).unwrap())]);
 
         let before_commit = Arc::new(tokio::sync::Mutex::new(()));
@@ -413,7 +413,7 @@ async fn over_postgres_an_overlays_write_and_its_trees_death_on_two_servers_each
             second_server.admit(&kate, &kates_phone(2), &mark("b_00000002")).await
         };
         let (died, refused, ()) =
-            tokio::join!(death_first, write_after, let_go_at_a_lock_wait(&pool, held));
+            tokio::join!(death_first, write_after, let_go_at_a_lock_wait(&pool, &["transactionid", "tuple"], held));
         let not_found = IntentResult::Refused(Refusal::new(RefusalCode::NotFound));
         assert_eq!([died, refused], [ok(Seq::new(2).unwrap()), Ok(Admitted::Answered(not_found))]);
 

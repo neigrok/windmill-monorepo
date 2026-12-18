@@ -275,7 +275,7 @@ async fn an_owner_waits_for_no_call_of_a_strangers_that_names_her_tree() {
                             tokio::select! {
                                 biased;
                                 answer = &mut push => (answer, false),
-                                () = let_go_at_a_lock_wait(&pool, held) => (push.await, true),
+                                () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => (push.await, true),
                             }
                         };
                         let (johns, (janes, waited)) = tokio::join!(johns_call, janes_push);
@@ -535,7 +535,9 @@ async fn a_tree_that_changes_at_any_step_of_a_call_answers_it_as_it_was_or_as_it
                         tokio::select! {
                             biased;
                             () = &mut acts => {}
-                            () = let_go_at_a_lock_wait(&pool, held) => acts.await,
+                            () = let_go_at_a_lock_wait(&pool, &["advisory", "transactionid", "tuple"], held) => {
+                                acts.await
+                            }
                         }
                     };
                     let (johns, ()) = tokio::join!(johns_call, owners_acts);
@@ -692,7 +694,7 @@ async fn a_copy_of_a_tree_its_owner_writes_at_any_step_of_it_is_the_tree_as_it_w
                     tokio::select! {
                         biased;
                         () = &mut write => false,
-                        () = let_go_at_a_lock_wait(&pool, held) => {
+                        () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => {
                             write.await;
                             true
                         }
@@ -803,7 +805,7 @@ async fn a_copy_of_a_tree_made_meanwhile_is_of_one_moment_and_never_holds_its_ow
                 tokio::select! {
                     biased;
                     () = &mut making => false,
-                    () = let_go_at_a_lock_wait(&pool, held) => {
+                    () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => {
                         making.await;
                         true
                     }
@@ -1017,7 +1019,7 @@ async fn a_target_that_closes_or_dies_before_it_is_locked_is_refused_as_one_that
                     tokio::select! {
                         biased;
                         () = &mut acts => "",
-                        () = let_go_at_a_lock_wait(&pool, held) => {
+                        () = let_go_at_a_lock_wait(&pool, &["advisory"], held) => {
                             acts.await;
                             ", and the change waits,"
                         }
