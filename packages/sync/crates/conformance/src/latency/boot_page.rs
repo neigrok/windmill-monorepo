@@ -1,9 +1,7 @@
-use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sqlx::PgPool;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::Digest;
@@ -34,11 +32,11 @@ use sync_server::ports::store::{Account, Batch, Epoch, RowWrite, ScopeHead, Stor
 use sync_server::runtimes::InlineRuntime;
 
 use crate::errors::LatencyError;
-use crate::latency::scenario::{Pins, Scenario};
+use crate::latency::scenario::Scenario;
+use crate::latency::scratch_database::ScratchDatabase;
 use crate::postgres::InPostgres;
 
-// John Doe's pull of his board's tree from no cursor, over PostgreSQL: the tree holds `rows` tags, more
-// than a page carries, so its first page is full.
+// John Doe's pull of his board's tree from no cursor over PostgreSQL, the tree holding more tags than a page carries.
 pub struct BootPage {
     engine: Engine<
         PgStore,
@@ -50,24 +48,19 @@ pub struct BootPage {
         InlineRuntime,
     >,
     credentials: MemoryCredentials,
-    rows: u64,
-    reference: PgPool,
+    database: ScratchDatabase,
 }
 
 impl BootPage {
     const BEARER: &[u8] = b"Bearer john-laptop";
     const REQUEST: &str = r#"{"scopes": [{"scope": "tree/b_00000001", "cursor": null}]}"#;
     const SERVED_AT: u64 = 2_000_000;
-    const REFERENCE_ROWS: i32 = 6_000;
+    const ROWS: u64 = 10_000;
 
-    // Over the empty database `options` names, which it migrates and seeds with the tree.
-    pub async fn new(options: PgConnectOptions, rows: u64) -> Result<Self, LatencyError> {
+    // Over a scratch database of its own, migrated, seeded with the tree and vacuumed, or dropped again if that fails.
+    pub async fn new() -> Result<Self, LatencyError> {
         let binding = ProbeBinding::new()?.into_binding();
         let registry = Arc::clone(binding.registry());
-        let store = PgStore::new(options.clone(), PgPoolOptions::new(), Arc::clone(&registry));
-        migrate(store.pool()).await?;
-        MIGRATOR.run(store.pool()).await?;
-
         let john = AccountId::new("John Doe")?;
         let mut accounts = AccountTable::default();
         accounts.insert(Account::new(john.clone(), AccountName::new("John Doe")?));
@@ -76,8 +69,7 @@ impl BootPage {
             accounts,
             MemoryProbeTables::default(),
         );
-        tables.apply(&Self::tree(&registry, &john, rows)?);
-        InPostgres::fill(store.maintain().await?, &tables).await?;
+        tables.apply(&Self::tree(&registry, &john, Self::ROWS)?);
 
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
         let Some(expires_at) = EpochMs::new(Self::SERVED_AT + 1) else {
@@ -86,31 +78,40 @@ impl BootPage {
         let session = Session::new(SessionId::new("s_laptop"), john, expires_at);
         let credentials = MemoryCredentials::new(Arc::clone(&wall) as Arc<dyn Clock>)
             .with_session("john-laptop", session);
-        let engine = Engine::new(
-            store,
-            binding,
-            EngineClock::new(ServerClock::new(0, 0)?, Arc::clone(&wall) as Arc<dyn Clock>),
-            Gates::new(Arc::new(RandomKeyHash::new())),
-            Arc::new(MemoryEntropy::new()),
-            Arc::new(MemoryPublisher::new()),
-            InlineRuntime::new(),
-        )?;
 
-        let reference = PgPoolOptions::new().max_connections(1).connect_with(options).await?;
-        sqlx::query("create table latency_reference (n integer primary key, body text)")
-            .execute(&reference)
-            .await?;
-        sqlx::query("insert into latency_reference select n, repeat('t', 170) || n from generate_series(1, $1) n")
-            .bind(Self::REFERENCE_ROWS)
-            .execute(&reference)
-            .await?;
-        sqlx::query("vacuum analyze latency_reference").execute(&reference).await?;
+        let database = ScratchDatabase::new(Self::KEY).await?;
+        let built = async {
+            let store = PgStore::new(database.options(), PgPoolOptions::new(), registry);
+            migrate(store.pool()).await?;
+            MIGRATOR.run(store.pool()).await?;
+            InPostgres::fill(store.maintain().await?, &tables).await?;
+            // Vacuumed as autovacuum leaves a store, so no autovacuum lands between one build's rounds and another's.
+            sqlx::query("vacuum analyze").execute(store.pool()).await?;
+
+            let engine = Engine::new(
+                store,
+                binding,
+                EngineClock::new(ServerClock::new(0, 0)?, Arc::clone(&wall) as Arc<dyn Clock>),
+                Gates::new(Arc::new(RandomKeyHash::new())),
+                Arc::new(MemoryEntropy::new()),
+                Arc::new(MemoryPublisher::new()),
+                InlineRuntime::new(),
+            )?;
+            Ok::<_, LatencyError>(engine)
+        };
+        let engine = match built.await {
+            Ok(engine) => engine,
+            Err(error) => {
+                // The seeding's error is the cause to tell, whether or not the drop succeeds.
+                let _undropped = database.drop().await;
+                return Err(error);
+            }
+        };
 
         Ok(Self {
             engine,
             credentials,
-            rows,
-            reference,
+            database,
         })
     }
 
@@ -153,22 +154,13 @@ impl BootPage {
         batch.put_scope(product.with_seq(Seq::FIRST).with_digest(board_digest));
         Ok(batch)
     }
-
-    // Its connections ended, before its database goes.
-    pub async fn close(self) {
-        self.engine.store().pool().close().await;
-        self.reference.close().await;
-    }
 }
 
 impl Scenario for BootPage {
+    const KEY: &str = "boot-page";
     const NAME: &str = "a boot page of 1 MiB from a tree of 10,000 rows, over PostgreSQL";
     const BUDGET: Duration = Duration::from_millis(20);
-    #[cfg(target_os = "macos")]
-    const PINS: Pins = Pins::new(Duration::from_micros(12_500), Duration::from_micros(1_200));
-    #[cfg(not(target_os = "macos"))]
-    const PINS: Pins = Pins::new(Duration::from_micros(9_200), Duration::from_micros(1_700));
-    const RUNS: usize = 100;
+    const RUNS: usize = 300;
 
     async fn time_once(&mut self) -> Result<Duration, LatencyError> {
         let version = self.engine.binding().registry().version().to_string();
@@ -192,7 +184,7 @@ impl Scenario for BootPage {
         let page = answered.get("pages").and_then(Json::as_array).and_then(|pages| pages.first());
         let total = page.and_then(|page| page.get("total")).and_then(Json::as_number);
         let total = total.and_then(|total| total.safe_count());
-        if answer.status().get() != 200 || total != Some(self.rows) {
+        if answer.status().get() != 200 || total != Some(Self::ROWS) {
             return Err(LatencyError::Unexpected {
                 scenario: Self::NAME,
                 answer: answer.body().as_str().chars().take(200).collect(),
@@ -201,16 +193,9 @@ impl Scenario for BootPage {
         Ok(elapsed)
     }
 
-    // A page's worth of stored rows of a tag's length, read in their order from PostgreSQL by hand.
-    async fn time_reference(&mut self) -> Result<Duration, LatencyError> {
-        let started = Instant::now();
-
-        let rows: Vec<String> =
-            sqlx::query_scalar("select body from latency_reference where n > 0 order by n")
-                .fetch_all(&self.reference)
-                .await?;
-        black_box(rows.iter().map(String::len).sum::<usize>());
-
-        Ok(started.elapsed())
+    // Its connections end before its database is dropped.
+    async fn close(self) -> Result<(), LatencyError> {
+        self.engine.store().pool().close().await;
+        self.database.drop().await
     }
 }

@@ -1,8 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sqlx::PgPool;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::id::{AccountId, AccountName};
 use sync_core::json::Json;
@@ -31,11 +30,11 @@ use sync_server::runtimes::InlineRuntime;
 
 use crate::errors::LatencyError;
 use crate::latency::phone::Phone;
-use crate::latency::scenario::{Pins, Scenario};
+use crate::latency::scenario::Scenario;
+use crate::latency::scratch_database::ScratchDatabase;
 use crate::postgres::InPostgres;
 
-// John Doe's phone pushing its intents one at a time to the probe's engine over PostgreSQL, each push
-// acknowledging every result before its own.
+// John Doe's phone pushing one intent at a time over PostgreSQL, each push acknowledging the result before it.
 pub struct PostgresPush {
     engine: Engine<
         PgStore,
@@ -50,22 +49,16 @@ pub struct PostgresPush {
     credentials: MemoryCredentials,
     session_replicas: MemorySessionReplicas,
     phone: Phone,
-    reference: PgPool,
-    references: i64,
+    database: ScratchDatabase,
 }
 
 impl PostgresPush {
     const BEARER: &[u8] = b"Bearer john-phone";
-    const REFERENCE_WRITES: usize = 16;
 
-    // Over the empty database `options` names, which it migrates and seeds with John Doe's account.
-    pub async fn new(options: PgConnectOptions) -> Result<Self, LatencyError> {
+    // Over a scratch database of its own, migrated and seeded with John Doe's account, or dropped again if that fails.
+    pub async fn new() -> Result<Self, LatencyError> {
         let binding = ProbeBinding::new()?.into_binding();
         let registry = Arc::clone(binding.registry());
-        let store = PgStore::new(options.clone(), PgPoolOptions::new(), registry);
-        migrate(store.pool()).await?;
-        MIGRATOR.run(store.pool()).await?;
-
         let john = AccountId::new("John Doe")?;
         let mut accounts = AccountTable::default();
         accounts.insert(Account::new(john.clone(), AccountName::new("John Doe")?));
@@ -74,7 +67,6 @@ impl PostgresPush {
             accounts,
             MemoryProbeTables::default(),
         );
-        InPostgres::fill(store.maintain().await?, &tables).await?;
 
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
         let Some(expires_at) = EpochMs::new(9_000_000_000) else {
@@ -83,25 +75,33 @@ impl PostgresPush {
         let session = Session::new(SessionId::new("s_john"), john, expires_at);
         let credentials = MemoryCredentials::new(Arc::clone(&wall) as Arc<dyn Clock>)
             .with_session("john-phone", session);
-        let engine = Engine::new(
-            store,
-            binding,
-            EngineClock::new(ServerClock::new(0, 0)?, Arc::clone(&wall) as Arc<dyn Clock>),
-            Gates::new(Arc::new(RandomKeyHash::new())),
-            Arc::new(MemoryEntropy::new()),
-            Arc::new(MemoryPublisher::new()),
-            InlineRuntime::new(),
-        )?;
 
-        let reference = PgPoolOptions::new().max_connections(1).connect_with(options).await?;
-        sqlx::query(
-            "create table latency_reference (n bigint primary key, scope bigint, seq bigint, body text)",
-        )
-        .execute(&reference)
-        .await?;
-        sqlx::query("create index latency_reference_seq on latency_reference (scope, seq)")
-            .execute(&reference)
-            .await?;
+        let database = ScratchDatabase::new(Self::KEY).await?;
+        let built = async {
+            let store = PgStore::new(database.options(), PgPoolOptions::new(), registry);
+            migrate(store.pool()).await?;
+            MIGRATOR.run(store.pool()).await?;
+            InPostgres::fill(store.maintain().await?, &tables).await?;
+
+            let engine = Engine::new(
+                store,
+                binding,
+                EngineClock::new(ServerClock::new(0, 0)?, Arc::clone(&wall) as Arc<dyn Clock>),
+                Gates::new(Arc::new(RandomKeyHash::new())),
+                Arc::new(MemoryEntropy::new()),
+                Arc::new(MemoryPublisher::new()),
+                InlineRuntime::new(),
+            )?;
+            Ok::<_, LatencyError>(engine)
+        };
+        let engine = match built.await {
+            Ok(engine) => engine,
+            Err(error) => {
+                // The seeding's error is the cause to tell, whether or not the drop succeeds.
+                let _undropped = database.drop().await;
+                return Err(error);
+            }
+        };
 
         Ok(Self {
             engine,
@@ -109,25 +109,15 @@ impl PostgresPush {
             credentials,
             session_replicas: MemorySessionReplicas::new(),
             phone: Phone::new(),
-            reference,
-            references: 0,
+            database,
         })
-    }
-
-    // Its connections ended, before its database goes.
-    pub async fn close(self) {
-        self.engine.store().pool().close().await;
-        self.reference.close().await;
     }
 }
 
 impl Scenario for PostgresPush {
+    const KEY: &str = "push";
     const NAME: &str = "a push of one intent of 16 deltas, over PostgreSQL";
     const BUDGET: Duration = Duration::from_millis(10);
-    #[cfg(target_os = "macos")]
-    const PINS: Pins = Pins::new(Duration::from_micros(1_500), Duration::from_micros(330));
-    #[cfg(not(target_os = "macos"))]
-    const PINS: Pins = Pins::new(Duration::from_micros(1_600), Duration::from_micros(490));
     const RUNS: usize = 300;
 
     async fn time_once(&mut self) -> Result<Duration, LatencyError> {
@@ -151,8 +141,8 @@ impl Scenario for PostgresPush {
 
         let answered = Json::parse(answer.body().as_str().as_bytes())?;
         let results = answered.get("results").and_then(Json::as_array).unwrap_or_default();
-        let applied = results.iter().map(|result| result.get("s").and_then(Json::as_str));
-        let applied: Vec<Option<&str>> = applied.collect();
+        let applied: Vec<Option<&str>> =
+            results.iter().map(|result| result.get("s").and_then(Json::as_str)).collect();
         if answer.status().get() != 200 || applied != [Some("ok")] {
             return Err(LatencyError::Unexpected {
                 scenario: Self::NAME,
@@ -162,21 +152,9 @@ impl Scenario for PostgresPush {
         Ok(elapsed)
     }
 
-    // A transaction of as many statements as the push sends, each writing a row of a delta's length into an
-    // indexed table, and its commit, by hand.
-    async fn time_reference(&mut self) -> Result<Duration, LatencyError> {
-        let started = Instant::now();
-
-        let mut transaction = self.reference.begin().await?;
-        for _ in 0..Self::REFERENCE_WRITES {
-            self.references += 1;
-            sqlx::query("insert into latency_reference values ($1, 1, $1, repeat('d', 160))")
-                .bind(self.references)
-                .execute(&mut *transaction)
-                .await?;
-        }
-        transaction.commit().await?;
-
-        Ok(started.elapsed())
+    // Its connections end before its database is dropped.
+    async fn close(self) -> Result<(), LatencyError> {
+        self.engine.store().pool().close().await;
+        self.database.drop().await
     }
 }

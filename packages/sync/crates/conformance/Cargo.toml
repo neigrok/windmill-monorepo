@@ -11,7 +11,7 @@ sync_postgres = { path = "../postgres" }
 sync_probe = { path = "../probe" }
 sync_server = { path = "../server" }
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
-tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "time"] }
+tokio = { version = "1.54.1", features = ["io-std", "io-util", "macros", "net", "process", "rt", "time"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false }

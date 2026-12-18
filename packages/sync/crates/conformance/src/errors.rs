@@ -357,23 +357,35 @@ pub enum LatencyError {
         scenario: &'static str,
         answer: String,
     },
+    Unset(&'static str),
+    Unparsed {
+        variable: &'static str,
+        error: sqlx::Error,
+    },
+    Usage(String),
+    Unasked(String),
+    UnknownScenario(&'static str),
+    Process(io::Error),
+    Unspawned {
+        binary: PathBuf,
+        error: io::Error,
+    },
+    Worker {
+        binary: PathBuf,
+        scenario: &'static str,
+        said: String,
+    },
     PastBudget {
         scenario: &'static str,
-        scaled_p99: Duration,
+        p99: Duration,
         limit: Duration,
         budget: Duration,
-        p99: Duration,
-        reference: Duration,
-        pinned_reference: Duration,
     },
-    PastPin {
+    PastBase {
         scenario: &'static str,
-        scaled_p99: Duration,
-        limit: Duration,
-        pinned_p99: Duration,
-        p99: Duration,
-        reference: Duration,
-        pinned_reference: Duration,
+        median_ratio: f64,
+        limit: f64,
+        rounds: usize,
     },
 }
 
@@ -396,33 +408,56 @@ impl fmt::Display for LatencyError {
             Self::Unexpected { scenario, answer } => {
                 write!(formatter, "{scenario} answered otherwise: {answer}")
             }
+            Self::Unset(variable) => write!(
+                formatter,
+                "{variable} is not set, and the scenarios over PostgreSQL need the database it names"
+            ),
+            Self::Unparsed { variable, error } => {
+                write!(formatter, "{variable} is not a PostgreSQL URL: {error}")
+            }
+            Self::Usage(arguments) => write!(
+                formatter,
+                "latencies takes `--base <a build of latencies>`, `--worker <scenario>` or nothing, not `{arguments}`"
+            ),
+            Self::Unasked(line) => {
+                write!(formatter, "a worker is asked for a `round`, not `{line}`")
+            }
+            Self::UnknownScenario(scenario) => {
+                write!(
+                    formatter,
+                    "this build of latencies has no scenario {scenario}"
+                )
+            }
+            Self::Process(error) => write!(formatter, "a worker's process failed: {error}"),
+            Self::Unspawned { binary, error } => {
+                write!(formatter, "{} did not start: {error}", binary.display())
+            }
+            Self::Worker {
+                binary,
+                scenario,
+                said,
+            } => write!(
+                formatter,
+                "{} failed at {scenario}: {said}",
+                binary.display()
+            ),
             Self::PastBudget {
                 scenario,
-                scaled_p99,
+                p99,
                 limit,
                 budget,
-                p99,
-                reference,
-                pinned_reference,
             } => write!(
                 formatter,
-                "{scenario} takes {scaled_p99:.1?} at p99 on the pins' machine, past {limit:.1?} for its budget \
-                 of {budget:.1?} (here {p99:.1?}, with its reference work at {reference:.1?} here and \
-                 {pinned_reference:.1?} there)"
+                "{scenario} takes {p99:.1?} at p99, past {limit:.1?} for its budget of {budget:.1?}"
             ),
-            Self::PastPin {
+            Self::PastBase {
                 scenario,
-                scaled_p99,
+                median_ratio,
                 limit,
-                pinned_p99,
-                p99,
-                reference,
-                pinned_reference,
+                rounds,
             } => write!(
                 formatter,
-                "{scenario} takes {scaled_p99:.1?} at p99 on the pins' machine, past {limit:.1?} for its pinned \
-                 {pinned_p99:.1?} (here {p99:.1?}, with its reference work at {reference:.1?} here and \
-                 {pinned_reference:.1?} there)"
+                "{scenario} takes {median_ratio:.2} times its base's p99 in the median of {rounds} paired rounds, past {limit}"
             ),
         }
     }
@@ -487,6 +522,12 @@ impl From<MigrateError> for LatencyError {
 impl From<ActionFault> for LatencyError {
     fn from(error: ActionFault) -> Self {
         Self::Action(error)
+    }
+}
+
+impl From<io::Error> for LatencyError {
+    fn from(error: io::Error) -> Self {
+        Self::Process(error)
     }
 }
 

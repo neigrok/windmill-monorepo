@@ -7,7 +7,8 @@ name: Sync CI
 # of their own beside the one SYNC_TEST_DATABASE_URL names. The differential run drives the JS reference
 # server (packages/api-contract/sync/reference/server/oracle.js) under Node, step by step beside the Rust
 # server, over a fixed list of seeds on both stores. The latency load test then holds each latency budget
-# of docs/foundation/sync-server.md §12.5 against the pins beside its scenario.
+# of docs/foundation/sync-server.md §12.5 to twice the budget, and to 1.5 times the p99 of the tree this one
+# merges into in the median of paired rounds, built and run beside it on the same runner.
 
 on:
   push:
@@ -60,7 +61,10 @@ jobs:
     env:
       SYNC_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
     steps:
+      # Two commits deep: the latency check builds the tree this one merges into, its first parent.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -87,6 +91,24 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
-      # In release, beside its own reference work, so a slower runner reads the same budgets (§12.5).
+      # On a pull request the checkout is the merge, so its first parent is the base the change merges into.
+      - name: Latency base
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          if [ ! -f "$RUNNER_TEMP/base/packages/sync/crates/conformance/src/bin/latencies.rs" ]; then
+            echo "The base $(git rev-parse --short HEAD^1) has no latencies binary: only twice each budget is checked."
+            exit 0
+          fi
+          # A target of its own: cargo names a workspace crate's build by its path in the workspace, not by the tree.
+          cargo build --release --locked -p sync_conformance --bin latencies \
+            --manifest-path "$RUNNER_TEMP/base/packages/sync/Cargo.toml" --target-dir "$RUNNER_TEMP/base-target"
+          cp "$RUNNER_TEMP/base-target/release/latencies" "$RUNNER_TEMP/latencies-base"
+
       - name: Latency budgets
-        run: cargo run --release --locked -p sync_conformance --bin latencies
+        run: |
+          cargo build --release --locked -p sync_conformance --bin latencies
+          if [ -x "$RUNNER_TEMP/latencies-base" ]; then
+            target/release/latencies --base "$RUNNER_TEMP/latencies-base"
+          else
+            target/release/latencies
+          fi

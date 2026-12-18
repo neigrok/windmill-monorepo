@@ -1,8 +1,7 @@
 use sync_core::clock::EpochMs;
 use sync_core::seq::IntentNumber;
 
-// John Doe's phone, sending one intent after another into his probe scope: each scores sixteen days anew,
-// every delta stamped at the millisecond the intent is sent, one later than the last.
+// John Doe's phone sending intents into his probe scope, each scoring sixteen days anew a millisecond after the last.
 pub struct Phone {
     sent: u64,
 }
@@ -34,7 +33,7 @@ impl Phone {
 
     // The deltas of the last intent sent.
     pub fn deltas(&self) -> String {
-        let sent_at = Self::FIRST_SENT_AT + self.sent;
+        let sent_at = self.sent_at().get();
         let days: Vec<String> = (1..=Self::DELTAS)
             .map(|day| {
                 format!(
