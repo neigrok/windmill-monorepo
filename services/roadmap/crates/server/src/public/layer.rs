@@ -36,7 +36,8 @@ impl PublicLayer {
     pub async fn guard(State(layer): State<Arc<Self>>, request: Request, next: Next) -> Response {
         let exposure = layer.cors.exposure(request.uri().path(), request.headers());
         let preflight = request.method() == Method::OPTIONS;
-        if preflight && exposure != Exposure::Own {
+        let own_policy = matches!(exposure, Exposure::Own(_));
+        if preflight && !own_policy {
             return Cors::preflight(exposure);
         }
 
@@ -51,7 +52,7 @@ impl PublicLayer {
                     RateLimit::PER_SECOND
                 );
                 let mut refused = Refusal::RateLimited.into_response();
-                exposure.dress(refused.headers_mut());
+                exposure.dress_refusal(refused.headers_mut());
                 return refused;
             }
             Some(_) => {}
@@ -74,14 +75,13 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr};
 
     use axum::body::{Body, to_bytes};
-    use axum::http::{HeaderMap, HeaderName, StatusCode};
+    use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
     use axum::routing::{any, get};
     use tower::ServiceExt;
-    use tracing_subscriber::layer::SubscriberExt;
 
     use super::*;
-    use crate::config::{AllowedOrigins, Variables};
-    use crate::telemetry::{CapturedLines, Telemetry};
+    use crate::config::{AllowedOrigins, McpOrigins, Variables};
+    use crate::telemetry::CapturedLines;
 
     #[tokio::test]
     async fn the_layers_lines_name_no_address_origin_or_credential() {
@@ -90,13 +90,14 @@ mod tests {
         let origins = AllowedOrigins::new(&Variables::new(variables)).unwrap();
         let addresses = AddressSource::Edge(HeaderName::from_static("cf-connecting-ip"));
         let routes = Router::new().route("/roadmap/v1/sync/hello", get(async || "Hello"));
-        let layer = PublicLayer::new(Cors::new(origins), RateLimit::new(), addresses);
+        let layer = PublicLayer::new(
+            Cors::new(origins, McpOrigins::Any),
+            RateLimit::new(),
+            addresses,
+        );
         let service = layer.wrap(routes);
-
         let captured = CapturedLines::new();
-        let subscriber =
-            tracing_subscriber::registry().with(Telemetry::json_lines(captured.clone()));
-        let _lines = tracing::subscriber::set_default(subscriber);
+        let _installed = captured.install();
 
         let mut statuses = Vec::new();
         for addressed in [true; 51].into_iter().chain([false]) {
@@ -115,7 +116,7 @@ mod tests {
             to_bytes(response.into_body(), 1_024).await.unwrap();
         }
 
-        let lines = captured.text();
+        let lines = captured.lines();
         let named: Vec<&str> = ["john-doe", "John Doe", "192.0.2.77", "10.0.0.9"]
             .into_iter()
             .filter(|identifying| lines.contains(identifying))
@@ -142,8 +143,13 @@ mod tests {
             ("access-control-expose-headers", "Mcp-Session-Id"),
         ];
         let routes = Router::new().route("/roadmap/mcp", any(async move || (own_policy, "MCP")));
-        let layer = PublicLayer::new(Cors::new(origins), RateLimit::new(), addresses);
+        let layer = PublicLayer::new(
+            Cors::new(origins, McpOrigins::Any),
+            RateLimit::new(),
+            addresses,
+        );
         let service = layer.wrap(routes);
+        let _installed = CapturedLines::new().install();
 
         let mut statuses = Vec::new();
         let mut headers = Vec::new();
@@ -177,5 +183,87 @@ mod tests {
         assert_eq!(statuses, [StatusCode::OK; 61]);
         assert_eq!(lines(&headers[0]), own_answer);
         assert_eq!(lines(&headers[60]), own_answer);
+    }
+
+    #[tokio::test]
+    async fn the_layers_429_on_mcp_is_dressed_by_mcp_s_policy_so_an_mcp_origin_reads_it() {
+        let variables =
+            BTreeMap::from([("WINDMILL_APP_URL".into(), "https://windmill.works".into())]);
+        let origins = AllowedOrigins::new(&Variables::new(variables)).unwrap();
+        let mcp_origins = McpOrigins::Listed(vec![HeaderValue::from_static("https://claude.ai")]);
+        let addresses = AddressSource::Edge(HeaderName::from_static("cf-connecting-ip"));
+        let routes = Router::new().route("/roadmap/mcp", any(async || "MCP"));
+        let layer = PublicLayer::new(Cors::new(origins, mcp_origins), RateLimit::new(), addresses);
+        let service = layer.wrap(routes);
+        let _installed = CapturedLines::new().install();
+
+        let mut last = None;
+        for _ in 0..51 {
+            let mut request = Request::post("/roadmap/mcp")
+                .header("origin", "https://claude.ai")
+                .header("cf-connecting-ip", "192.0.2.77")
+                .body(Body::empty())
+                .unwrap();
+            request.extensions_mut().insert(Peer::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 9))));
+            last = Some(service.clone().oneshot(request).await.unwrap());
+        }
+
+        let refused = last.unwrap();
+        let headers: Vec<(String, String)> = refused
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_string()))
+            .collect();
+        let readable_by_mcp_origin = [
+            ("content-type", "application/json"),
+            ("vary", "Origin"),
+            ("access-control-allow-origin", "https://claude.ai"),
+            ("access-control-expose-headers", "Mcp-Session-Id"),
+            ("content-length", "46"),
+        ]
+        .map(|(name, value)| (name.to_string(), value.to_string()));
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(headers, readable_by_mcp_origin);
+    }
+
+    #[tokio::test]
+    async fn the_layers_429_on_the_app_s_paths_keeps_the_app_s_policy() {
+        let variables =
+            BTreeMap::from([("WINDMILL_APP_URL".into(), "https://windmill.works".into())]);
+        let origins = AllowedOrigins::new(&Variables::new(variables)).unwrap();
+        let mcp_origins = McpOrigins::Listed(vec![HeaderValue::from_static("https://claude.ai")]);
+        let addresses = AddressSource::Edge(HeaderName::from_static("cf-connecting-ip"));
+        let routes = Router::new().route("/roadmap/v1/sync/hello", get(async || "Hello"));
+        let layer = PublicLayer::new(Cors::new(origins, mcp_origins), RateLimit::new(), addresses);
+        let service = layer.wrap(routes);
+        let _installed = CapturedLines::new().install();
+
+        let mut last = None;
+        for _ in 0..51 {
+            let mut request = Request::get("/roadmap/v1/sync/hello")
+                .header("origin", "https://windmill.works")
+                .header("cf-connecting-ip", "192.0.2.77")
+                .body(Body::empty())
+                .unwrap();
+            request.extensions_mut().insert(Peer::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 9))));
+            last = Some(service.clone().oneshot(request).await.unwrap());
+        }
+
+        let refused = last.unwrap();
+        let headers: Vec<(String, String)> = refused
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_string()))
+            .collect();
+        let readable_by_the_app_with_its_cookie = [
+            ("content-type", "application/json"),
+            ("vary", "Origin"),
+            ("access-control-allow-origin", "https://windmill.works"),
+            ("access-control-allow-credentials", "true"),
+            ("content-length", "46"),
+        ]
+        .map(|(name, value)| (name.to_string(), value.to_string()));
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(headers, readable_by_the_app_with_its_cookie);
     }
 }

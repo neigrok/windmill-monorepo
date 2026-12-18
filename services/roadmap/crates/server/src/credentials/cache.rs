@@ -227,6 +227,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use domain::plans::planned::Grant;
     use sync_core::id::AccountId;
     use sync_memory::clock::MemoryClock;
     use sync_server::errors::AdapterReport;
@@ -234,7 +235,7 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
-    use crate::credentials::credential::{Grant, McpCredential, McpKind};
+    use crate::credentials::credential::{McpCredential, McpKind};
 
     // An MCP credential only to `/roadmap/mcp`; `outage` cannot be asked about, `slow` waits until it is let go.
     struct FakePlatform {

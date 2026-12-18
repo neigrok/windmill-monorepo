@@ -17,6 +17,7 @@ path = "../../tests/api/main.rs"
 actions = { path = "../actions" }
 binding = { path = "../binding" }
 domain = { path = "../domain" }
+mcp = { path = "../mcp" }
 storage = { path = "../storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_http = { path = "../../../../packages/sync/crates/http" }

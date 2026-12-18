@@ -1,5 +1,8 @@
 use std::future::Future;
 
+use domain::ids::AccountId as DomainAccount;
+use domain::plans::planned::{Caller, Grant};
+use mcp::sessions::{CredentialKey, Holder};
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
 use sync_server::errors::CredentialsFault;
@@ -32,25 +35,6 @@ impl CredentialId {
 
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-}
-
-// What an MCP credential lets its holder do (roadmap-service.md §7.2); none implies another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Grant {
-    Read,
-    Write,
-    Delete,
-}
-
-impl Grant {
-    pub fn named(name: &str) -> Option<Self> {
-        match name {
-            "roadmap:read" => Some(Self::Read),
-            "roadmap:write" => Some(Self::Write),
-            "roadmap:delete" => Some(Self::Delete),
-            _ => None,
-        }
     }
 }
 
@@ -105,6 +89,19 @@ impl McpCredential {
 
     pub fn grants(&self) -> &[Grant] {
         &self.grants
+    }
+
+    // Who the credential serves over MCP, with its grants.
+    pub fn caller(&self) -> Caller {
+        Caller::new(DomainAccount::new(self.account.as_str()), &self.grants)
+    }
+
+    // What a session it opens is bound to: its account and itself, so its revocation ends the session.
+    pub fn holder(&self) -> Holder {
+        Holder::new(
+            DomainAccount::new(self.account.as_str()),
+            CredentialKey::new(self.id.as_str()),
+        )
     }
 }
 

@@ -6,8 +6,8 @@ Roadmap's backend, rewritten in Rust from the C++ `backend/products/roadmap`. Sp
 
 ## What exists
 
-The workspace and its crates: `domain`, `binding`, `storage`, `actions`, and `server`, the composition root, which
-serves no roadmap route yet. `domain` holds no I/O and runs no future: its repository ports return the standard
+The workspace and its crates: `domain`, `binding`, `storage`, `actions`, `mcp`, and `server`, the composition
+root, which serves the sync doors and MCP's reads. `domain` holds no I/O and runs no future: its repository ports return the standard
 library's futures, which `storage` implements. Outside its tests it depends only on `sha2`, a pure hash with no
 I/O, the one crate `check-dependencies.sh` allows it.
 
@@ -75,7 +75,11 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `Debt` is what it owes), `progress`, `guides`, `legend` (with the hue a roadmap wears most), `search` and
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
   `Diagnostics`, and its pointers'). Their results, caps and orders are those of
-  `backend/products/roadmap/domain/read`; each cap is a constant of the type whose rule it bounds.
+  `backend/products/roadmap/domain/read`; each cap is a constant of the type whose rule it bounds. `head`'s
+  `TreeHead` is a tree as the reads keyed by its id find it, which decides whether a caller reads on, `Around`
+  what of the owner's account the read then loads, and `Neighbourhood` the waves that load the roadmaps around
+  it, down what each opens and then up every parent (`WavePhase`), no tree asked twice; `reading`'s `TreeRead` is one roadmap as its caller reads it,
+  what each step opens to him decided there; `summaries` lists an owner's top-level roadmaps from their dates.
 - **Branches** (`branches.rs`): the owner's tree records, held and read as branches: where a subtree hangs, its
   root, the alive subtrees under a roadmap and under a step (each seat mapped to its live trees), and how deep a
   subtree sits; `with_writes` lands a gesture's tree writes and indexes them again. The account holds one, and the
@@ -191,10 +195,17 @@ alone.
   domain's `Commit` (`project`, pure), then reads the gesture's activity rows and the ended forks, and writes the
   commit's `Batch` in the admitting transaction; a purge writes its own, and an erasure reads the account's forks
   and writes its own.
-- **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's account as one read of the store holds it
-  for the listing worker, with each tree's `OwnScopeEditedAt` and the `ru` of each mark as its `recorded_at`. It
-  reads his trees and every alive tree's rows and marks in one read (`find_owned_rows`), a statement for his scopes
-  and one for each slice of them, however many trees he holds.
+- **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's whole account as one read of the store
+  holds it, with each tree's `OwnScopeEditedAt` for the listing worker, each tree record's dates for
+  `list_trees`, and the `ru` of each mark as its `recorded_at`. It reads his trees and every alive tree's rows and
+  marks in one read (`find_owned_rows`), a statement for his scopes and one for each slice of them, however many
+  trees he holds, and his folders only where its caller's `AccountRead` takes them: `list_trees` and the owner's
+  guided `get_tree` do, the listing worker never decodes one.
+- **What MCP reads** (`stored_*.rs`): `StoredRoadmap`, one roadmap decoded from its `RoadmapRows`, with the newest
+  `ru` of its scope and of its owner's marks on it, the rows taken from `find_owned_rows` or read by its keys in six
+  statements; `StoredTree`, a tree read by its keys, its living head and its meta in two statements whatever the
+  store holds, then `around` it, fetching each wave the domain's `Neighbourhood` names, a statement for its
+  records and six for each roadmap; `StoredMarks`, a caller's own marks on a roadmap.
 
 `tests/rails` claims the rails corpus `admit.json` through `sync_conformance` on the memory store, and on
 PostgreSQL beside `ROADMAP_TEST_DATABASE_URL`.
@@ -216,6 +227,14 @@ the second waits for them, with no deadlock.
 
 ### `actions`
 
+MCP's two read actions, each from one snapshot behind the `Reads` port (`reads.rs`): `ReadTree` reads a tree's
+head and meta, refuses a tree closed to its caller at the cost of one that is not, then loads the roadmaps around
+it, or the owner's whole account where he asks for his guides, and the caller's own marks; `ListTrees` reads the
+caller's whole account. `tests/postgres` pins a closed tree's refusal, a read around each tree answering as the
+whole account does, a read's statements the same over 1 roadmap and 100 with a refusal's the same whether the
+tree is closed or absent, the owner's guided read and the list the same over 1 and 100 too, and the list's order,
+dates and folders.
+
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`:
 `ClaimListingRefresh` (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and
 `RefreshListing` (`refresh_listing.rs`) refreshes one from one snapshot of its owner's account and commits it once:
@@ -223,6 +242,19 @@ under `Store::write(owner)`, or unlisted under a maintenance write where the tre
 none is written once the owner's erasure has closed the account. `tests/postgres` pins a pass-up, the claim's
 order, a fork counted while it lives, a root's death, two racing workers, a refresh refused and read again after a
 write moved it, a refresh on either side of an erasure's close and racing one, and an erased forker's forks.
+
+### `mcp`
+
+The MCP protocol over the `Reads` port, with no HTTP in it (§7): `protocol.rs`'s `Endpoint` answers a JSON-RPC
+message, or a batch of up to `MAX_BATCH` under `2025-03-26`, by its method, each request's `Answered` its result
+and the tool call it made, after `TransportHeaders` reads the headers' bytes and holds a session to the version
+it agreed; it holds
+the `Sessions` (`sessions.rs`), each bound to the credential that opened it and to its `ProtocolVersion`
+(`protocol_version.rs`), capped per credential and in all, each eviction through idle-ordered indexes;
+`catalogue.rs` declares the tools and their schemas, `gate.rs` checks a tool's grant before its arguments,
+`arguments.rs` reads them and words each refusal from what was sent, `shapes.rs` shapes the domain's answers, and
+`tools/` holds one file per read tool. `resources.rs` serves `quickstart.md`, which the crate embeds. Its tests
+replay the C++ transcript's read steps byte for byte.
 
 ### `server`
 
@@ -295,7 +327,7 @@ back through the doors. The functional tests in
 
 ## What is to come
 
-In the order of the design: the crate `mcp`, the internal doors, the REST routes and pages, and the copy from the
+In the order of the design: MCP's writes, the internal doors, the REST routes and pages, and the copy from the
 C++ database (`tools/copy`).
 
 ## Dependency rule

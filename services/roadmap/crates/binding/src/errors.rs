@@ -1,7 +1,9 @@
 use std::error::Error;
 use std::fmt;
 
-use domain::errors::{AccountError, CommandRefusal, Refusal as DomainRefusal, RoadmapError};
+use domain::errors::{
+    AccountError, CommandRefusal, FolderError, Refusal as DomainRefusal, RoadmapError,
+};
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::JsonError;
 use sync_core::errors::RegistryError;
@@ -150,8 +152,9 @@ impl fmt::Display for CodecError {
         match &self.value {
             Some(value) => write!(
                 formatter,
-                "{scope} {id}: {} holds {value:?}, which roadmap does not read",
-                self.field
+                "{scope} {id}: {} holds {}, which roadmap does not read",
+                self.field,
+                value.kind()
             ),
             None => write!(
                 formatter,
@@ -235,6 +238,7 @@ pub enum StoredAccountError {
     Codec(CodecError),
     Roadmap(RoadmapError),
     Account(AccountError),
+    Folders(FolderError),
 }
 
 impl fmt::Display for StoredAccountError {
@@ -244,6 +248,7 @@ impl fmt::Display for StoredAccountError {
             StoredAccountError::Codec(error) => write!(formatter, "{error}"),
             StoredAccountError::Roadmap(error) => write!(formatter, "a stored roadmap: {error}"),
             StoredAccountError::Account(error) => write!(formatter, "a stored account: {error}"),
+            StoredAccountError::Folders(error) => write!(formatter, "stored folders: {error}"),
         }
     }
 }
@@ -268,6 +273,12 @@ impl From<RoadmapError> for StoredAccountError {
     }
 }
 
+impl From<FolderError> for StoredAccountError {
+    fn from(error: FolderError) -> Self {
+        StoredAccountError::Folders(error)
+    }
+}
+
 impl From<AccountError> for StoredAccountError {
     fn from(error: AccountError) -> Self {
         StoredAccountError::Account(error)
@@ -279,7 +290,9 @@ impl From<StoredAccountError> for StoreFault {
         match error {
             StoredAccountError::Store(fault) => fault,
             StoredAccountError::Codec(error) => StoreFault::from(error),
-            StoredAccountError::Roadmap(_) | StoredAccountError::Account(_) => {
+            StoredAccountError::Roadmap(_)
+            | StoredAccountError::Account(_)
+            | StoredAccountError::Folders(_) => {
                 let report = AdapterReport::new("roadmap", &error.to_string());
                 StoreFault::Fault(FaultCause::Adapter(report))
             }

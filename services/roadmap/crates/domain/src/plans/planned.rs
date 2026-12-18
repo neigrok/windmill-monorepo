@@ -8,7 +8,7 @@ use crate::ids::{AccountId, FolderId, FracKey, KindId, StepId, TreeId};
 use crate::intent::{KindRegister, OverlayWrites, RoadmapWrites, TreeRegister, Write, Writes};
 use crate::reads::diagnostics::{GraphFaults, Listed, PointerDiagnostics, TreeLoop};
 use crate::reads::graph::FollowGraph;
-use crate::records::{Edge, EdgeKey, Hue, Kind, Life, Step, Tree, Visibility};
+use crate::records::{Edge, EdgeKey, Hue, Kind, Life, Meta, Step, Tree, Visibility};
 use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
 use crate::values::{KindDescription, KindLabel};
@@ -41,11 +41,28 @@ pub enum Grant {
 }
 
 impl Grant {
+    pub fn all() -> [Grant; 3] {
+        [Grant::Read, Grant::Write, Grant::Delete]
+    }
+
+    // The grant an OAuth scope carries; another product's scope carries none here.
+    pub fn scoped(scope: &str) -> Option<Grant> {
+        Grant::all().into_iter().find(|grant| grant.scope() == scope)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Grant::Read => "read",
             Grant::Write => "write",
             Grant::Delete => "delete",
+        }
+    }
+
+    pub fn scope(self) -> &'static str {
+        match self {
+            Grant::Read => "roadmap:read",
+            Grant::Write => "roadmap:write",
+            Grant::Delete => "roadmap:delete",
         }
     }
 }
@@ -86,12 +103,18 @@ impl Caller {
             return Err(PlanError::NoSuchTree { tree });
         };
 
-        let public = roadmap.meta().is_some_and(|meta| meta.reach() == Visibility::Public);
-        if !public && self.account != *account.owner() {
+        if !self.may_read(account.owner(), roadmap.meta()) {
             return Err(PlanError::NoSuchTree { tree });
         }
 
         Ok(roadmap)
+    }
+
+    // A roadmap is its owner's to read, and anyone's once its meta reaches the public.
+    pub fn may_read(&self, owner: &AccountId, meta: Option<&Meta>) -> bool {
+        let public = meta.is_some_and(|meta| meta.reach() == Visibility::Public);
+
+        public || self.account == *owner
     }
 
     pub fn refuse_reader(&self, account: &Account, tree: TreeId) -> Result<(), PlanError> {

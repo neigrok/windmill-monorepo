@@ -1,15 +1,17 @@
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_CREDENTIALS, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
-    ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_MAX_AGE, ORIGIN, VARY,
+    ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_MAX_AGE, ORIGIN,
+    VARY,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 
-use crate::config::AllowedOrigins;
+use crate::config::{AllowedOrigins, McpOrigins};
 
 // Only listed origins read the app's answers with cookies, none reflected; MCP's route keeps its own policy (§8.1).
 pub struct Cors {
     origins: AllowedOrigins,
+    mcp: McpOrigins,
 }
 
 impl Cors {
@@ -20,14 +22,14 @@ impl Cors {
     // The one route with a policy of its own, preflights included: `*` or the MCP origins, without cookies.
     pub const OWN_POLICY: &str = "/roadmap/mcp";
 
-    pub fn new(origins: AllowedOrigins) -> Self {
-        Self { origins }
+    pub fn new(origins: AllowedOrigins, mcp: McpOrigins) -> Self {
+        Self { origins, mcp }
     }
 
     // Listed where the request names exactly one origin and it is one of the list, byte for byte.
     pub fn exposure(&self, path: &str, headers: &HeaderMap) -> Exposure {
         if path == Self::OWN_POLICY {
-            return Exposure::Own;
+            return Exposure::Own(McpExposure::new(&self.mcp, headers));
         }
 
         let mut named = headers.get_all(ORIGIN).iter();
@@ -61,7 +63,7 @@ impl Cors {
 pub enum Exposure {
     Listed(HeaderValue),
     Unlisted,
-    Own,
+    Own(McpExposure),
 }
 
 impl Exposure {
@@ -70,7 +72,7 @@ impl Exposure {
         let listed = match self {
             Self::Listed(origin) => Some(origin),
             Self::Unlisted => None,
-            Self::Own => return,
+            Self::Own(_) => return,
         };
 
         headers.append(VARY, HeaderValue::from_static("Origin"));
@@ -83,6 +85,79 @@ impl Exposure {
             ACCESS_CONTROL_ALLOW_CREDENTIALS,
             HeaderValue::from_static("true"),
         );
+    }
+}
+
+impl Exposure {
+    // The layer's own refusals wear the policy their path selects, a route's own included, so a browser can read them.
+    pub fn dress_refusal(self, headers: &mut HeaderMap) {
+        match self {
+            Self::Own(own) => own.dress(headers),
+            Self::Listed(_) | Self::Unlisted => self.dress(headers),
+        }
+    }
+}
+
+// MCP's own policy (§8.1): `*` or a listed origin reads answers and the session header, never with cookies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpExposure(Option<HeaderValue>);
+
+impl McpExposure {
+    pub const METHODS: &str = "GET, POST, DELETE, OPTIONS";
+    pub const HEADERS: &str =
+        "content-type, authorization, mcp-session-id, mcp-protocol-version, last-event-id";
+    pub const EXPOSED: &str = "Mcp-Session-Id";
+
+    // Granted to a request that names one origin the list holds, or any where it holds `*`.
+    pub fn new(origins: &McpOrigins, headers: &HeaderMap) -> Self {
+        let mut named = headers.get_all(ORIGIN).iter();
+        let (Some(origin), None) = (named.next(), named.next()) else {
+            return Self(None);
+        };
+
+        match origins {
+            McpOrigins::Any => Self(Some(HeaderValue::from_static("*"))),
+            McpOrigins::Listed(listed) => {
+                Self(listed.iter().find(|listed| *listed == origin).cloned())
+            }
+        }
+    }
+
+    // A request a browser sent from an origin the policy does not grant; one with no origin is no browser's.
+    pub fn refuses(&self, headers: &HeaderMap) -> bool {
+        self.0.is_none() && headers.contains_key(ORIGIN)
+    }
+
+    pub fn dress(self, headers: &mut HeaderMap) {
+        headers.append(VARY, HeaderValue::from_static("Origin"));
+
+        let Some(origin) = self.0 else {
+            return;
+        };
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        headers.insert(
+            ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static(Self::EXPOSED),
+        );
+    }
+
+    pub fn dressed(self, mut response: Response) -> Response {
+        self.dress(response.headers_mut());
+        response
+    }
+
+    pub fn preflight(self) -> Response {
+        let mut response = (
+            StatusCode::NO_CONTENT,
+            [
+                (ACCESS_CONTROL_ALLOW_METHODS, Self::METHODS),
+                (ACCESS_CONTROL_ALLOW_HEADERS, Self::HEADERS),
+                (ACCESS_CONTROL_MAX_AGE, Cors::MAX_AGE_SECONDS),
+            ],
+        )
+            .into_response();
+        self.dress(response.headers_mut());
+        response
     }
 }
 
@@ -106,7 +181,10 @@ mod tests {
                 "http://localhost:5173".into(),
             ),
         ]);
-        let cors = Cors::new(AllowedOrigins::new(&Variables::new(variables)).unwrap());
+        let cors = Cors::new(
+            AllowedOrigins::new(&Variables::new(variables)).unwrap(),
+            McpOrigins::Any,
+        );
         let requests: [(&str, &[&str]); 7] = [
             ("/roadmap/v1/sync/push", &["https://windmill.works"]),
             ("/roadmap/v1/sync/push", &["http://localhost:5173"]),
@@ -137,7 +215,7 @@ mod tests {
                 Exposure::Unlisted,
                 Exposure::Unlisted,
                 Exposure::Unlisted,
-                Exposure::Own,
+                Exposure::Own(McpExposure(Some(HeaderValue::from_static("*")))),
             ]
         );
     }

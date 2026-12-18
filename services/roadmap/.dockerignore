@@ -4,3 +4,4 @@ target
 tests
 **/tests
 **/*.md
+!crates/*/src/**/*.md

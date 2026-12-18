@@ -44,6 +44,8 @@ docker build --build-context sync=packages/sync --build-context contract=package
 | `ROADMAP_DOOR_CONNECTIONS` | `4` | the pool of hello and the doors' own reads |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists |
 | `WINDMILL_ALLOWED_ORIGINS` | none | more origins, comma-separated, each as a browser sends it |
+| `WINDMILL_API_URL` | required | the C++ backend's public origin, which issues MCP's OAuth tokens: `/roadmap/mcp`'s protected-resource metadata names it as the authorization server and its resource as `<this>/roadmap/mcp` |
+| `WINDMILL_MCP_ALLOWED_ORIGINS` | none | the browser origins that may read `/roadmap/mcp`'s answers and its `Mcp-Session-Id`, comma-separated, or `*` for any; never with cookies, as MCP's credentials are bearers |
 | `ROADMAP_PLATFORM_URL` | required | the C++ backend's internal listener, such as `http://server:8081`, where credentials resolve |
 | `ROADMAP_PLATFORM_SECRET` | required | the shared secret the C++ internal doors take, sent as `Authorization: Bearer` |
 | `SENTRY_DSN`, `SENTRY_RELEASE`, `SENTRY_ENVIRONMENT` | none | where errors are reported; the image sets the release |

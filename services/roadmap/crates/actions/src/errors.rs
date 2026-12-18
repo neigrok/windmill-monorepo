@@ -62,3 +62,37 @@ impl From<RefreshError> for RefreshFailure {
         RefreshFailure::Claim(error)
     }
 }
+
+// Why a read did not answer: the store or the stored account failed it, or the caller may read no such tree.
+#[derive(Debug)]
+pub enum ReadFailure {
+    Store(StoreFault),
+    Account(StoredAccountError),
+    NoSuchTree(TreeId),
+}
+
+impl fmt::Display for ReadFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReadFailure::Store(fault) => write!(formatter, "{fault}"),
+            ReadFailure::Account(error) => write!(formatter, "{error}"),
+            ReadFailure::NoSuchTree(tree) => {
+                write!(formatter, "no tree {} the caller may read", tree.text())
+            }
+        }
+    }
+}
+
+impl Error for ReadFailure {}
+
+impl From<StoreFault> for ReadFailure {
+    fn from(fault: StoreFault) -> Self {
+        ReadFailure::Store(fault)
+    }
+}
+
+impl From<StoredAccountError> for ReadFailure {
+    fn from(error: StoredAccountError) -> Self {
+        ReadFailure::Account(error)
+    }
+}
