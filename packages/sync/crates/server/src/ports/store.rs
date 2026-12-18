@@ -37,8 +37,10 @@ pub trait Store: Send + Sync + 'static {
     // The one load of the registry its rows are read under: a type of another load is a foreign one.
     fn registry(&self) -> &Arc<Registry>;
 
-    // An account's write under `epoch`, refused transient where the store holds another, and as erased once an
-    // erasure has taken the account: however long it waited, it began before that committed or finds the mark.
+    // An account's write under `epoch`, refused transient where the store holds another. It holds the account
+    // whole to its end, as an erasure does, so the account's writes take turns, and is refused once an erasure
+    // has: however long it waited, it began before the erasure committed or it finds the mark. The memory store
+    // takes no lock: it serves one process, whose gates order the account's admissions.
     fn write(
         &self,
         account: &AccountId,
@@ -201,6 +203,21 @@ pub trait RowRepository: Send {
     fn find_alive(
         &mut self,
         scope: &ScopeKey,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
+    // Every row of one type in one scope, present, dead or spent.
+    fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
+    // Every row of one type, present, dead or spent, in each alive overlay the account keeps of a tree it owns, beside
+    // those overlays' heads.
+    fn find_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        type_id: TypeId,
     ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
 }
 

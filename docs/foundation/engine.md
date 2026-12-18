@@ -1225,7 +1225,9 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       its death after every change of it that committed first.
       This contract has one active admitting process; `ChangeFeed` is the boundary for a future
       multi-process relay.
-   2. `BEGIN`; `SET LOCAL lock_timeout`.
+   2. `BEGIN`; `SET LOCAL lock_timeout`; the caller's account lock, `pg_advisory_xact_lock` on a key of
+      the account, held to the end. Every write of the account takes it there, and its erasure first, so
+      across processes an account's writes take turns as its admissions do at its gate.
    3. A replica origin locks its `sync_replicas` row, inserting it with `last_n = 0` when absent,
       and re-checks, in this order, that the row is bound to the origin's account, else the push
       stops with `409 replica-foreign`, and that `n = last_n + 1`, else the intent is answered as

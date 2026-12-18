@@ -151,7 +151,8 @@ async fn two_replicas_pushing_into_one_scope_at_once_each_take_their_own_seqs_in
 }
 
 // What a gap leaves of the binding it made: the first server answers its 409 while the second one pushes
-// as the same replica, at each point the two can cross.
+// as the same replica, at each point the two can cross. Every write of John's holds his account's lock, so
+// the second crosses the first's taking back before its transaction opens or once it has ended.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_conflict_takes_back_the_binding_it_made_unless_another_push_has_used_it() {
@@ -162,7 +163,7 @@ async fn a_conflict_takes_back_the_binding_it_made_unless_another_push_has_used_
         let next = |replica: u64| PhonePush::new(replica, 1..=1, scored_day);
         let mut answers = Vec::new();
 
-        let before_the_lock = first.held(0, "replicas.lock").await;
+        let before_the_lock = first.held(2, "write").await;
         let conflict = first.sends(&gap(1));
         first.watch.reach_pause().await;
         let admitted = second.sends(&next(1)).await.unwrap();
@@ -173,7 +174,7 @@ async fn a_conflict_takes_back_the_binding_it_made_unless_another_push_has_used_
             admitted,
         ));
 
-        let before_the_lock = first.held(0, "replicas.lock").await;
+        let before_the_lock = first.held(2, "write").await;
         let conflict = first.sends(&gap(2));
         first.watch.reach_pause().await;
         second.watch.inject(Some(Injected::Fault("rows.lock")));
@@ -194,7 +195,7 @@ async fn a_conflict_takes_back_the_binding_it_made_unless_another_push_has_used_
             waiting.await.unwrap(),
         ));
 
-        let before_the_lock = first.held(0, "replicas.lock").await;
+        let before_the_lock = first.held(2, "write").await;
         let conflict = first.sends(&gap(4));
         first.watch.reach_pause().await;
         let bound = second.held(1, "write").await;
@@ -205,14 +206,14 @@ async fn a_conflict_takes_back_the_binding_it_made_unless_another_push_has_used_
         drop(bound);
         answers.push(("bound before the lock", conflict, late.await.unwrap()));
 
-        let before_the_lock = first.held(0, "replicas.lock").await;
+        let before_the_lock = first.held(2, "write").await;
         let conflict = first.sends(&gap(5));
         first.watch.reach_pause().await;
         let other_gap = second.sends(&gap(5)).await.unwrap();
         drop(before_the_lock);
         answers.push(("a gap before the lock", conflict.await.unwrap(), other_gap));
 
-        let before_the_lock = first.held(0, "replicas.lock").await;
+        let before_the_lock = first.held(2, "write").await;
         let conflict = first.sends(&gap(6));
         first.watch.reach_pause().await;
         second.sends(&next(6)).await.unwrap();
@@ -270,7 +271,7 @@ async fn an_intent_a_push_leaves_is_measured_against_what_its_replica_has_admitt
             )
         };
 
-        let before_it_looks = first.held(0, "replicas.lock").await;
+        let before_it_looks = first.held(2, "write").await;
         let engine = Arc::clone(&first.engine);
         let filled = first_and_third(1);
         let filled = tokio::spawn(async move { push(&engine, &filled).await });

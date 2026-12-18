@@ -2,7 +2,8 @@ use sync_core::declarations::registry::Registry;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Locked, ProductCommand, Replay,
+    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked,
+    ProductCommand, Replay,
 };
 
 use crate::commands::adopt::AdoptTag;
@@ -124,19 +125,19 @@ impl<T: ProbeTables> Commands<T> for ProbeCommands {
         }
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.command(call) {
-            ProbeCommand::Start => self.start.declare(call, locked).await,
-            ProbeCommand::End => self.end.declare(call, locked).await,
-            ProbeCommand::Tick => self.tick.declare(call, locked).await,
-            ProbeCommand::Copy => self.copy.declare(call, locked).await,
-            ProbeCommand::Branch => self.branch.declare(call, locked).await,
-            ProbeCommand::Sprout => self.sprout.declare(call, locked).await,
-            ProbeCommand::Adopt => self.adopt.declare(call, locked).await,
+            ProbeCommand::Start => self.start.declare(call, discovery).await,
+            ProbeCommand::End => self.end.declare(call, discovery).await,
+            ProbeCommand::Tick => self.tick.declare(call, discovery).await,
+            ProbeCommand::Copy => self.copy.declare(call, discovery).await,
+            ProbeCommand::Branch => self.branch.declare(call, discovery).await,
+            ProbeCommand::Sprout => self.sprout.declare(call, discovery).await,
+            ProbeCommand::Adopt => self.adopt.declare(call, discovery).await,
         }
     }
 
@@ -180,13 +181,13 @@ impl ProbeInverses {
 }
 
 impl<T: ProbeTables> Inverses<T> for ProbeInverses {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.inverse(call) {
-            ProbeInverse::Unbranch => self.unbranch.declare(call, locked).await,
+            ProbeInverse::Unbranch => self.unbranch.declare(call, discovery).await,
         }
     }
 

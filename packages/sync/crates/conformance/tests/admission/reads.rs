@@ -12,8 +12,8 @@ use sync_probe::projection::ProbeProjection;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
-    Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Effects, IntentView, Locked,
-    Origin, ReadScope, Replay, RevisionsKept, Rules, ServerDelta,
+    Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
+    IntentView, Locked, Origin, ReadScope, Replay, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::runtimes::InlineRuntime;
 
@@ -63,10 +63,10 @@ impl<T: Send> Commands<T> for Asking {
         Ok(Some(Replay::new(Declared::default(), outcome)))
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.at {
             AskedAt::Replay => unreachable!("a replay declares its own scopes"),
@@ -74,7 +74,7 @@ impl<T: Send> Commands<T> for Asking {
                 Ok(Declared::default())
             }
             AskedAt::Declare => {
-                locked.readable(&self.tree)?;
+                discovery.readable(&self.tree)?;
                 Ok(Declared::default())
             }
             AskedAt::DeclaredRun => {
@@ -110,10 +110,10 @@ impl<T: Send> Commands<T> for Asking {
 }
 
 impl<T: Send> Rules<T> for Asking {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         if self.at != AskedAt::DeclaredCheck {
             return Ok(Declared::default());

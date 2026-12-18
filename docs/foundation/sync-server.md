@@ -427,7 +427,7 @@ A product keeps its own read models, which engine.md §6.9 calls projections: it
 listings and its media. They live in the product's own tables, and the product's `Projection` writes
 them in the admitting transaction (§6.4). A command that finds a record by a field's value, such as an
 open run or the tag a label names, reads such a model by key: the engine indexes no field, and no port
-answers a type's rows. Nothing in `sync` references a product table and nothing
+finds a row by a field's value. Nothing in `sync` references a product table and nothing
 cascades between them. Purging a scope is an explicit store operation with a product hook (§9.3).
 
 ### §5.4 Migrations
@@ -467,19 +467,24 @@ pub trait Store: Send + Sync + 'static {
 }
 ```
 
-- **Every write is an account's, or maintenance.** `write(account)` opens the transaction of a push, a
+- **Every write is an account's, or maintenance.** `write(account, epoch)` opens the transaction of a push, a
   call, a `beforePull` command or a rename, as `account`; it answers `OpenError::Erased` once the account
   is erased, and nothing else of it is written (§9.4). `maintain()` opens one of no account's: a sweep, an
   erasure, an import, a test's seed. In PostgreSQL both BEGIN in one query, written in one place
-  (`postgres/src/store.rs`): read committed, `lock_timeout`, `statement_timeout`, the shared claim (§9.2),
-  then for a write the account's key shared, `pg_advisory_xact_lock_shared(k)`, `k` the mark's first eight
-  bytes, and last `select sync.refuse_erased(mark)`. The mark is read by a statement of its own: a read
-  committed statement takes its snapshot as it starts, so one that waited for the erasure's key within
+  (`postgres/src/store.rs`): read committed, `lock_timeout`, `statement_timeout` and the store's share
+  (§9.2), then for a write, in this order, the epoch's proof `sync.refuse_other_epoch(epoch)` (§9.2), the
+  account's key whole `pg_advisory_xact_lock(k)`, `k` the mark's first eight bytes (§7.2), and the erased
+  check `select sync.refuse_erased(mark)`. `k` lives in PostgreSQL's one-key space, apart from the two-key
+  one of the claim and the migrations; the other one-key locks there, an id's and a request's, are
+  `hashtextextended` of text that starts `id ` or `request `, so `k` meets one only by a coincidence of two
+  64-bit hashes, which would cost a wait and never an answer. The mark is read by a statement of its own: a
+  read committed statement takes its snapshot as it starts, so one that waited for the erasure's key within
   the lock's statement would not see the mark the erasure committed meanwhile. A maintenance's statements,
   and each silence between two, may take `SWEEP_TIMEOUT`. sqlx counts a transaction as begun once its
   BEGIN is sent and queues a ROLLBACK when the query fails, so a refused write's connection goes back to the
   pool holding nothing. The memory store refuses a write on a snapshot that holds the mark, and one begun
-  before it loses at its commit to the erasure that committed first.
+  before it loses at its commit to the erasure that committed first. It takes no account's lock: it serves
+  one process, whose gates order an account's admissions.
 
 - **One load of one registry.** A record carries the declaration it was read under, and one of another
   load joins nothing (§4.3). So `Engine::new` takes a store and a binding over one `Arc<Registry>`, and
@@ -533,6 +538,12 @@ pub trait Store: Send + Sync + 'static {
   - **A tree's rows.** `rows.find_alive(scope: &ScopeKey) -> FoundRows` finds every alive row of one scope
     over `rows_alive`, so its dead and spent rows cost nothing. Only a product's `find_alive_rows` (§6.4)
     reaches it, over a scope it was let into.
+  - **A type's rows.** `rows.find_by_type(scope, type) -> FoundRows` finds every row of one type in one scope,
+    present, dead or spent, over a range of the primary key: a product's `find_rows`, and discovery's of the
+    caller's product scope (§6.4). `rows.find_in_overlays(owner, type) -> FoundRows` finds the type's rows in
+    every alive overlay the account keeps of an alive tree it owns, beside those overlays' heads, in one
+    statement: the owner's scopes through `scopes_owned`, each overlay's tree by its key, then a range of the
+    primary key per overlay, so it reads the owner's scopes and rows alone, however many others hold.
   - **Governed overlays.** `scopes.lock_governed(trees: &[Writable]) -> Vec<ScopeHead>` locks every
     overlay of the dying trees `for update`, in key order, in one statement over `scopes_overlays`.
   - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key.
@@ -683,21 +694,27 @@ pub trait Locked<T>: Send + Sized {
     fn find_stored(&mut self, scope: &ReadScope<Self>, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, RuleError>> + Send;
     fn find_id_states(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
     fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
+    fn find_rows(&mut self, scope: &ReadScope<Self>, type_id: TypeId) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
+}
+
+pub trait Discovery<T>: Locked<T> {                // what a `declare` alone is handed: the caller's own scopes, unlocked
+    fn find_own_rows(&mut self, type_decl: &TypeDecl) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+    fn find_own_trees(&mut self, trees: &[TreeId]) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
 
 pub trait Rules<T>: Send + Sync {
-    fn declare<L: Locked<T>>(&self, intent: &IntentView<'_>, locked: &mut L) -> impl Future<Output = Result<Declared, RuleError>> + Send;
+    fn declare<D: Discovery<T>>(&self, intent: &IntentView<'_>, discovery: &mut D) -> impl Future<Output = Result<Declared, RuleError>> + Send;
     fn check<L: Locked<T>>(&self, intent: &IntentView<'_>, joined: &[Change], locked: &mut L) -> impl Future<Output = Result<Effects<ServerDelta>, RuleError>> + Send;
 }
 
 pub trait Commands<T>: Send + Sync {
     fn find_replay<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Option<Replay>, RuleError>> + Send;
-    fn declare<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Declared, RuleError>> + Send;
+    fn declare<D: Discovery<T>>(&self, call: &CommandCall<'_>, discovery: &mut D) -> impl Future<Output = Result<Declared, RuleError>> + Send;
     fn run<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
 }
 
 pub trait Inverses<T>: Send + Sync {
-    fn declare<L: Locked<T>>(&self, call: &InverseCall<'_>, locked: &mut L) -> impl Future<Output = Result<Declared, RuleError>> + Send;
+    fn declare<D: Discovery<T>>(&self, call: &InverseCall<'_>, discovery: &mut D) -> impl Future<Output = Result<Declared, RuleError>> + Send;
     fn proves(&self, call: &InverseCall<'_>) -> bool;                            // pure: the evidence names all it undoes
     fn undo<L: Locked<T>>(&self, call: &InverseCall<'_>, locked: &mut L) -> impl Future<Output = Result<Undo, RuleError>> + Send;
 }
@@ -729,7 +746,8 @@ pub trait Projection<T>: Send + Sync {
     cleared; `declared` is a target step 8 cleared; `readable` is a tree the intent names.
   - **`storage()` is outside the proof.** It is the whole transaction as the product's own storage trait
     sees it, for the product's own tables. A product bounds it by that trait alone, never by the
-    library's `WriteTransaction`, which reads any scope.
+    library's `WriteTransaction`; nothing but that keeps it out of other scopes, since one that bounds it by
+    `WriteTransaction` reads any scope through it, from a check, a run or an undo too.
   - **A refusal tells nothing apart.** `readable` applies the engine's one access rule and answers
     `not-found` alike for a tree private to another, dead or absent, so a product neither repeats the rule
     nor learns which of the three it met.
@@ -741,10 +759,41 @@ pub trait Projection<T>: Send + Sync {
   - A product never adds a scope after the lock pass (§6.1 step 8, §6.3). A scope never declared, or a
     tree the intent names nowhere, is a technical contract failure (§6.6), never a new lock.
   - `find_alive_rows` answers a whole scope, as `probe.copy` needs: the alive rows stored before the
-    intent, not its staged changes.
+    intent, not its staged changes. `find_rows` answers one type's rows of a scope as stored before the
+    intent, dead ones included, as `roadmap.recolourKind` repaints every step wearing a hue, present or not.
   - A global id that a command's arguments or `check` reveal goes through `find_id_states`, which locks it
     where the scope does not hold it (§4.2). `Elsewhere::held` reads under that lock, inside the
     admitting transaction.
+- **Discovery reads the caller's own scopes.** Step 8 declares what an intent's consequences reach before
+  any of it is locked, so a `declare`, of the rules, a command or an inverse, is handed a `Discovery`: a
+  `Locked` that also reads, unlocked, the scopes only the caller writes. Engine.md Appendix A's roadmap
+  reads such: its account's `tree` records, the pointers in the owner's overlays of his roadmaps, and which
+  of his trees stand.
+  - `find_own_rows(type)` answers a type's rows, dead ones included, where it lives among the caller's own:
+    his scope of its product, or every alive overlay he keeps of a tree he owns, which is alive too, since no
+    overlay outlives its tree; every overlay in one statement. A tree type's rows are no discovery's: asking
+    for them is a technical contract failure (§6.6).
+  - `find_own_trees(trees)` answers the heads, alive or dead, of those of the trees he owns; another's tree,
+    or an absent one, answers none, so discovery learns nothing of another's. The product declares those
+    that stand.
+  - "His own" is the intent's account, never a key or a prefix the product passes: the library builds the
+    product scope's key from the caller and the type, and the store finds overlays and trees by owner.
+  - What discovery reads stands until the commit. Until his erasure closes the account, every write of his
+    product scope or of his overlays of his trees, and every birth or death of a tree of his, is an admission
+    of the caller's, which holds his account's lock in the database from its BEGIN to its end, as the
+    erasure's first act does (§7.2); in one process his gate orders them before that. Another's write into
+    his open tree moves its head's seq, never whether it stands. The erasure's later acts start once no
+    write of his can open (§9.4). A sweep changes only dead scopes: none whose rows discovery reads, and a
+    dead tree's head is one the product never declares. So discovery owes `Moment` no closing read, and
+    every scope declared from it is cleared before its lock and after it, as step 8 judges any target.
+  - A pointer and the death of what it opens are both the owner's writes, so one commits after the other,
+    and a death's discovery reads every pointer committed before it. A pointer that reaches the server after
+    the death, as a replica's offline write may, is the one dangling end the law leaves, and roadmap's
+    `get_diagnostics` lists it in `danglingPointers` (Roadmap on the sync engine §5).
+  - A check, a command's replay and run, and an undo are bound by `Locked`: an impl of one that asks for a
+    `Discovery` does not compile (E0276), as four `compile_fail` doctests beside `Discovery` pin, with a
+    compiling twin. `Locked`'s reads stop at the scopes the admission locked or cleared; `storage()` does not
+    (Product storage, above).
 - **What a product reads and returns.** An `IntentView` carries the intent's scope, caller, `Origin`
   (D-23: a replica's numbered intent, or the server with its request), the server's time, the epoch,
   and its deltas and guards parsed once at step 2 (S-6, D-19). `Effects` are typed deltas by scope: a
@@ -827,7 +876,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 3.5, 3.7 | `Clearance` again, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `Clearance` (§9.1) | in the one order (§7.2), the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`; no argument tree; what the builder reads under them |
 | 5, 3.6, 6 | `identity::apply` | lock the touched rows; take advisory locks on the global ids they lack, ascending; find those through `rows_global` |
 | 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
-| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
+| 8 | `Targets` of what the rules and the replay or the command declare and of what an inverse's evidence names, cleared before its locks and after them, then the replay's outcome, the command's run, `restore::run`, or `Proof::broken_condition` and the inverse's `undo`, its deltas through `EffectShape` | what each `declare` reads of the caller's own scopes through `Discovery`, unlocked; the heads of their trees, unlocked; the governing ids of the target trees that do not exist, and those trees again; in the one order (§7.2), every tree first, then the other scopes; the evidence's rows, then the target rows; an argument tree's rows beside its head |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |
@@ -897,8 +946,16 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    writes is the caller's own, so keying by the caller is keying by the owner of everything it touches.
    The gates stay held through commit and publication, and they are the only lock an admission waits for
    in the process: no scope has one of its own.
-2. **The sender's row:** the replica's, or the request's advisory lock.
-3. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
+2. **The account's lock.** The write's BEGIN takes its account's key whole, `pg_advisory_xact_lock(k)`, `k`
+   the first eight bytes of the account's mark (§5), and holds it to the transaction's end: after only its
+   share of the store and its epoch's proof (§9.2), before any lock of a row, a scope or an id. An erasure's
+   first act takes the same key the same way, first. So across processes an account's writes take turns as
+   its admissions take turns at its gate within one, and each waits for it before it holds any lock another
+   write waits for. An account's pushes and admissions therefore take turns in the database too, its
+   binds, prunes and renames among them: the cost of one account's devices pushing at once, paid for an
+   order that no second process can break.
+3. **The sender's row:** the replica's, or the request's advisory lock.
+4. **The scopes, rows and ids.** Every pass on scope rows takes them in one order: every tree first,
    ascending, each once in its one mode, then the other scopes, ascending. `ScopePasses { trees, scopes }`
    is that order, and step 3.5's, step 8's and a death's all take it:
    - step 3.5's: the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`;
@@ -958,8 +1015,10 @@ and past its timeout answer transient (`TransientCause::Pool`). `sync_http` runs
 once as it has engine threads, so its service sizes the pool by that number.
 
 This is one admitting process, as engine.md §6.1 step 3.1 contracts. The in-process gates make it fast,
-and the PostgreSQL locks make it correct. No other process writes rows while the service runs (S-3),
-so every commit passes through the hub.
+and the PostgreSQL locks make it correct: what an admission reads of its caller's own scopes without a lock
+stands because his account's lock orders every write of them, whichever process makes it, and the gate is
+only the fast path to the same order. No other process writes rows while the service runs (S-3), so every
+commit passes through the hub.
 
 ### §7.3 Faults
 
@@ -2062,7 +2121,8 @@ survives the suite is either a test to write or dead code to delete.
 - **R-5 `sqlx`.** It is the house driver. Batching by `unnest` and `= any` fixes the round trips, and
   the tests pin them. Pipelining with `tokio-postgres` was not taken.
 - **R-6 One admitting process.** In-process striped gates are the fast path, PostgreSQL locks are the
-  authority, and `Publisher` is the relay boundary.
+  authority, the account's lock each write holds whole first among them, and `Publisher` is the relay
+  boundary.
 - **R-7 Schemas apart.** The engine lives in schema `sync` and a product in its own. The engine never
   reads product tables, a product never reads `sync` tables except through the store port, and there is
   no cross-schema cascade.

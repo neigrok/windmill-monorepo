@@ -19,8 +19,7 @@ fn opened<T>(outcome: Result<T, OpenError>) -> String {
     }
 }
 
-// The account's key as a session of this database holds it, if one does: shared by a write, exclusive by an
-// erasure.
+// The account's key as a session of this database holds it, if one does: whole, by a write as by an erasure.
 async fn held(pool: &PgPool, account: &AccountId) -> Vec<String> {
     let key = AccountMark::new(account).lock_key();
     sqlx::query_scalar(
@@ -76,7 +75,7 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
         let janes = store.write(&jane, &Epoch::new("ep-1")).await;
         let is_erased = store.read().await.unwrap().is_erased(&john).await.unwrap();
 
-        assert_eq!(held_first, ["ShareLock"]);
+        assert_eq!(held_first, ["ExclusiveLock"]);
         assert_eq!(held_by_erasure, ["ExclusiveLock"]);
         assert_eq!(
             [opened(waited), opened(after), opened(janes)],
@@ -124,7 +123,7 @@ async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_th
 
         assert_eq!(opened(refused), "refused as erased");
         assert_eq!(held_after_refusal, Vec::<String>::new());
-        assert_eq!(held_by_next, ["ShareLock"]);
+        assert_eq!(held_by_next, ["ExclusiveLock"]);
         assert_eq!(
             named,
             [Account::new(jane, AccountName::new("Jane Doe").unwrap())]

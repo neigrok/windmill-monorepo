@@ -312,7 +312,14 @@ where
         let inverses = self.binding().inverses();
 
         let built = {
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
+            let mut locked = LockedView::new(
+                transaction,
+                registry,
+                elsewhere,
+                &working,
+                &no_targets,
+                moment,
+            );
             builder.build(working.server_now(), &mut locked).await?
         };
         let (built_intent, built_detail) = match built {
@@ -361,7 +368,14 @@ where
         let (replay, declared) = {
             let view = working.view(origin, epoch);
             let call = IntentCall::new(&working, view);
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
+            let mut locked = LockedView::new(
+                transaction,
+                registry,
+                elsewhere,
+                &working,
+                &no_targets,
+                moment,
+            );
 
             let replay = match &call {
                 Some(call) => call.find_replay(commands, &mut locked).await?,
@@ -391,7 +405,7 @@ where
             (Some(replay), _) => Some(replay.into_outcome()),
             (None, Some(call)) => {
                 let mut locked =
-                    LockedView::new(transaction, elsewhere, &working, &targets, moment);
+                    LockedView::new(transaction, registry, elsewhere, &working, &targets, moment);
                 let ran = call.run(commands, inverses, &working, epoch, &mut locked);
                 Some(ran.await?)
             }
@@ -411,7 +425,8 @@ where
         let changes = working.staged_changes();
         let checked = {
             let view = working.view(origin, epoch);
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &targets, moment);
+            let mut locked =
+                LockedView::new(transaction, registry, elsewhere, &working, &targets, moment);
             self.binding().rules().check(&view, &changes, &mut locked).await?
         };
         let working = if checked.is_empty() {
@@ -602,7 +617,14 @@ where
         let held_elsewhere = {
             let no_targets = Targets::default();
             let elsewhere = self.binding().elsewhere();
-            let mut locked = LockedView::new(transaction, elsewhere, &working, &no_targets, moment);
+            let mut locked = LockedView::new(
+                transaction,
+                registry,
+                elsewhere,
+                &working,
+                &no_targets,
+                moment,
+            );
             elsewhere.held(&fresh, &mut locked).await?
         };
 

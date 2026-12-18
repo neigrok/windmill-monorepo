@@ -26,8 +26,8 @@ use sync_server::errors::{
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed, Declared,
-    Effects, Elsewhere, IntentView, Locked, Origin, Projection, Replay, RevisionsKept, Rules,
-    ServerDelta, WriteEntry, WriteStamp,
+    Discovery, Effects, Elsewhere, IntentView, Locked, Origin, Projection, Replay, RevisionsKept,
+    Rules, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Epoch;
@@ -124,13 +124,13 @@ impl ScriptedRules {
 }
 
 impl<T: Send> Rules<T> for ScriptedRules {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _intent: &IntentView<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         for scope in &self.read {
-            locked.declared(scope)?;
+            discovery.declared(scope)?;
         }
         Ok(Declared::new(self.declared.clone()))
     }
@@ -182,10 +182,10 @@ impl CardTitling {
 }
 
 impl<T: Send> Rules<T> for CardTitling {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
     }
@@ -514,10 +514,10 @@ impl<T: Send> Commands<T> for CarriedEdit {
         Ok(None)
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
     }
@@ -860,10 +860,10 @@ impl<T: Send> Commands<T> for RunOnce {
         Ok(replays.then(|| Replay::new(Declared::default(), outcome)))
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
     }
@@ -965,10 +965,10 @@ impl<T: Send> Commands<T> for Retitling {
         Ok(Some(Replay::new(declared, outcome)))
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         unreachable!("a replay declares its own scopes")
     }
@@ -983,10 +983,10 @@ impl<T: Send> Commands<T> for Retitling {
 }
 
 impl<T: Send> Inverses<T> for Retitling {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::new(BTreeSet::from([self.tree.clone()])))
     }

@@ -12,7 +12,7 @@ use sync_core::versions::Slot;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, SkipCode, Undo};
 use sync_server::ports::product::{
-    CommandDelta, Declared, Effects, Locked, ServerDelta, WriteStamp,
+    CommandDelta, Declared, Discovery, Effects, Locked, ServerDelta, WriteStamp,
 };
 use sync_server::ports::store::{RowAddress, Stored};
 
@@ -41,10 +41,10 @@ impl UnbranchBoard {
 }
 
 impl<T: ProbeTables> Inverses<T> for UnbranchBoard {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let input = Arguments::new(call.args()).within("input")?;
         let parent = ScopeKey::tree(&input.tree("parent")?);

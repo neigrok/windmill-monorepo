@@ -117,7 +117,8 @@ impl<L> ReadScope<L> {
 // guarded: each read of it stands alone, and answers `not-found` once its owner has closed it. A builder or a command
 // that needs one state of a tree names it, which holds it still.
 pub trait Locked<T>: Send + Sized {
-    // The product's own storage, in the admitting transaction.
+    // The product's own storage, in the admitting transaction. It is the whole transaction, outside every proof: a
+    // product that bounds `T` by the store's `WriteTransaction` reads any scope through it.
     fn storage(&mut self) -> &mut T;
 
     // The intent's own scope, which step 3.7 cleared.
@@ -163,14 +164,44 @@ pub trait Locked<T>: Send + Sized {
         &mut self,
         scope: &ReadScope<Self>,
     ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
+
+    // Every row of one type the scope stores, dead ones included, by id.
+    fn find_rows(
+        &mut self,
+        scope: &ReadScope<Self>,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 }
+
+// What step 8's discovery reads besides what `Locked` gives: the caller's own scopes, unlocked. Every write of them
+// holds his account's lock to its commit, so they stand until the admission commits, and every scope declared from
+// them is judged again under its lock. Only a `declare` is handed one: a check, a run and an undo get a `Locked`.
+pub trait Discovery<T>: Locked<T> {
+    // A type's rows, dead ones included, where it lives in the caller's own scopes: his scope of its product, or each
+    // alive overlay he keeps of a tree of his own, all in one read. A tree type's rows are no discovery's to read.
+    fn find_own_rows(
+        &mut self,
+        type_decl: &TypeDecl,
+    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+
+    // The heads of those of these trees the caller owns, alive or dead; another's or an absent one answers none.
+    fn find_own_trees(
+        &mut self,
+        trees: &[TreeId],
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
+}
+
+// A `declare` alone is handed a `Discovery`: a check, a replay, a run or an undo that asks for one does not compile.
+#[cfg(doctest)]
+#[doc = include_str!("discovery_bounds.md")]
+pub struct DiscoveryBounds;
 
 // The rules: the scopes an intent reaches, then the check that may refuse or append deltas.
 pub trait Rules<T>: Send + Sync {
-    fn declare<L: Locked<T>>(
+    fn declare<D: Discovery<T>>(
         &self,
         intent: &IntentView<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> impl Future<Output = Result<Declared, RuleError>> + Send;
 
     fn check<L: Locked<T>>(
@@ -191,10 +222,10 @@ pub trait Commands<T>: Send + Sync {
         locked: &mut L,
     ) -> impl Future<Output = Result<Option<Replay>, RuleError>> + Send;
 
-    fn declare<L: Locked<T>>(
+    fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> impl Future<Output = Result<Declared, RuleError>> + Send;
 
     fn run<L: Locked<T>>(

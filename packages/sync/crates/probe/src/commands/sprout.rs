@@ -8,8 +8,8 @@ use sync_core::json::{Json, Object};
 use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Effects, IdState, Locked,
-    Replay, ServerDelta, WriteEntry, WriteStamp,
+    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, IdState,
+    Locked, Replay, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -67,10 +67,10 @@ impl<T: ProbeTables> Commands<T> for SproutBoard {
         )))
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
     }

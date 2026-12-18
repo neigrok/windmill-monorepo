@@ -431,6 +431,24 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
         self.watch.enter("rows.find_alive").await?;
         self.watch.leave(self.repository.find_alive(scope).await).await
     }
+
+    async fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        self.watch.enter("rows.find_by_type").await?;
+        self.watch.leave(self.repository.find_by_type(scope, type_id).await).await
+    }
+
+    async fn find_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        self.watch.enter("rows.find_in_overlays").await?;
+        self.watch.leave(self.repository.find_in_overlays(owner, type_id).await).await
+    }
 }
 
 impl<R: RevisionRepository> RevisionRepository for Watched<'_, R> {

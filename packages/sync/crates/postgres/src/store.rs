@@ -63,12 +63,13 @@ impl Store for PgStore {
         &self.registry
     }
 
-    // A write locks under read committed. It waits for one holder at most LOCK_TIMEOUT, and for one after
-    // another at most STATEMENT_TIMEOUT, shares the store with the services, proves the epoch, then shares its
-    // account, and is refused if the account is erased: all in its BEGIN's query. Each refusal is a statement
-    // of its own, whose snapshot is taken once the lock before it is held: within the lock's statement, a
-    // snapshot taken before its wait would miss what the tool or the erasure it waited for committed. The
-    // epoch and the mark are sent as hex, which reads the same whatever `standard_conforming_strings` says.
+    // A write locks under read committed, waiting for one holder at most LOCK_TIMEOUT and for one after another
+    // at most STATEMENT_TIMEOUT. Its BEGIN's one query shares the store with the services, proves the epoch,
+    // holds the account whole to the transaction's end, so the account's writes take turns as its admissions do
+    // at its gate, and refuses an erased account, all before any lock of a row or a scope. Each refusal is a
+    // statement of its own, whose snapshot is taken once the lock before it is held: one taken before that
+    // lock's wait would miss what the tool or the erasure it waited for committed. The epoch and the mark are
+    // sent as hex, which reads the same whatever `standard_conforming_strings` says.
     async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<PgWrite, OpenError> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
         let statement_timeout = STATEMENT_TIMEOUT.as_millis();
@@ -81,7 +82,7 @@ impl Store for PgStore {
             "begin isolation level read committed; set local lock_timeout = {lock_timeout};
              set local statement_timeout = {statement_timeout}; {share};
              select sync.refuse_other_epoch(convert_from(decode('{held_epoch}', 'hex'), 'UTF8'));
-             select pg_advisory_xact_lock_shared({account_key});
+             select pg_advisory_xact_lock({account_key});
              select sync.refuse_erased(decode('{account_mark}', 'hex'))"
         );
 
