@@ -8,19 +8,27 @@ on:
 
 jobs:
   settle:
-    name: ${{ matrix.xcode }} · ${{ matrix.runtime }} · ${{ matrix.run }}
+    name: ${{ matrix.variant }} · ${{ matrix.run }}
     runs-on: xcode-27
-    timeout-minutes: 55
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        xcode: [Xcode_27.1, Xcode_27.2]
+        variant: [ios-27.0, ios-27.2, ios-27.0-reboot]
         run: [1, 2]
         include:
-          - xcode: Xcode_27.1
+          - variant: ios-27.0
+            xcode: Xcode_27.1
             runtime: iOS-27-0
-          - xcode: Xcode_27.2
+            reboot: 0
+          - variant: ios-27.2
+            xcode: Xcode_27.2
             runtime: iOS-27-2
+            reboot: 0
+          - variant: ios-27.0-reboot
+            xcode: Xcode_27.1
+            runtime: iOS-27-0
+            reboot: 12
     defaults:
       run:
         working-directory: apps/ios/App
@@ -67,11 +75,12 @@ jobs:
           echo "DEVICE=$device" >> "$GITHUB_ENV"
           echo "PREPARED_MIN=$(( (SECONDS - start) / 60 ))" >> "$GITHUB_ENV"
 
-      # Settled: the 1-minute load under 100 for 4 minutes in a row. Peak and settle minute go to the summary.
+      # Settled: the 1-minute load under 100 for 4 minutes in a row. Peak and settle minute go to the summary. The reboot
+      # variant shuts the device down and boots it again once, if it has not settled after `reboot` minutes.
       - name: Wait for the first-boot work to settle
-        timeout-minutes: 33
+        timeout-minutes: 38
         run: |
-          start=$SECONDS; calm=0; settled=""; peak=0
+          start=$SECONDS; calm=0; settled=""; peak=0; rebooted=""
           while [ $((SECONDS - start)) -lt 1800 ]; do
             load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
             [ "$load" -gt "$peak" ] && peak=$load
@@ -82,18 +91,27 @@ jobs:
               calm=0; settled=""
             fi
             [ $calm -ge 4 ] && break
+            if [ ${{ matrix.reboot }} -gt 0 ] && [ -z "$rebooted" ] && [ $((SECONDS - start)) -ge $(( ${{ matrix.reboot }} * 60 )) ]; then
+              rebooted=$(( (SECONDS - start) / 60 ))
+              echo "Not settled after $rebooted min at load $load: rebooting $DEVICE"
+              perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl shutdown "$DEVICE" || true
+              perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl boot "$DEVICE" || true
+              perl -e 'alarm shift; exec @ARGV' 420 xcrun simctl bootstatus "$DEVICE" -b || true
+              echo "Booted again after $(( (SECONDS - start) / 60 )) min"
+            fi
             sleep 60
           done
           echo "SETTLED=${settled:-never in 30 min}" >> "$GITHUB_ENV"
           echo "PEAK=$peak" >> "$GITHUB_ENV"
+          echo "REBOOTED=${rebooted:-no}" >> "$GITHUB_ENV"
 
       - name: Report
         if: always()
         run: |
           log="$RUNNER_TEMP/load.log"
           {
-            echo "### ${{ matrix.xcode }} · ${{ matrix.runtime }} · run ${{ matrix.run }}"
-            echo "- prepared in ${PREPARED_MIN:-?} min; settled after ${SETTLED:-?} min; peak 1-min load ${PEAK:-?}"
+            echo "### ${{ matrix.variant }} · run ${{ matrix.run }} (${{ matrix.xcode }}, ${{ matrix.runtime }})"
+            echo "- prepared in ${PREPARED_MIN:-?} min; rebooted at ${REBOOTED:-no} min; settled after ${SETTLED:-?} min; peak 1-min load ${PEAK:-?}"
             echo "- busiest processes, by samples in the top 6:"
             echo '```'
             sed -E 's/.* top //' "$log" | tr ',' '\n' | sed -E 's/^ +//; s/\[[0-9]+\] [0-9.]+ *$//' | grep -v '^$' \
