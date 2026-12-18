@@ -10,6 +10,7 @@ name = "roadmap-copy"
 path = "src/main.rs"
 
 [dependencies]
+actions = { path = "../../crates/actions" }
 binding = { path = "../../crates/binding" }
 domain = { path = "../../crates/domain" }
 mcp = { path = "../../crates/mcp" }

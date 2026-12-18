@@ -2,7 +2,6 @@ pub mod activity;
 pub mod command;
 pub mod copy;
 pub mod errors;
-pub mod get_tree;
 pub mod projections;
 pub mod rails;
 pub mod report;

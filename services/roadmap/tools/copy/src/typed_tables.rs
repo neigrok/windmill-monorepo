@@ -1,49 +1,57 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use sqlx::{AssertSqlSafe, Postgres, Row, Transaction};
 use sync_core::declarations::fields::FieldKind;
 use sync_core::declarations::identity::{IdRule, Identity};
 use sync_core::declarations::types::{DeadRows, TypeDecl};
 use sync_core::digest::RowHash;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
+use sync_core::seq::Seq;
 
-// Where the C++ server keeps one type's records: a table of its own, one row per record, the envelope beside each
-// field's value column, which is the field's name in snake case (PgRoadmap.cpp's TableMap, PgTableType.cpp).
+use crate::errors::CopyError;
+use crate::source::{SourceRevision, SourceScope};
+
+// Where the C++ server keeps one type's records, a column per field (PgRoadmap.cpp's TableMap, PgTableType.cpp).
 pub struct TypedTable {
     type_decl: Arc<TypeDecl>,
     table: &'static str,
-    keeps_revisions: bool,
+    revisions_table: Option<&'static str>,
 }
 
 impl TypedTable {
-    // Each roadmap type's table as db/schema.sql builds it, and whether `<table>_revisions` keeps its text's heads.
-    const TABLES: [(&str, &str, bool); 14] = [
-        ("tree", "roadmap_trees", false),
-        ("meta", "roadmap_metas", false),
-        ("node", "roadmap_nodes", false),
-        ("edge", "roadmap_edges", false),
-        ("kind", "roadmap_kinds", false),
-        ("progress", "roadmap_progress", false),
-        ("pointer", "roadmap_pointers", false),
-        ("subtask", "roadmap_subtasks", false),
-        ("stepLink", "roadmap_step_links", false),
-        ("stepNote", "roadmap_step_notes", true),
-        ("coachThread", "roadmap_coach_threads", false),
-        ("coachMessage", "roadmap_coach_messages", false),
-        ("coachProposal", "roadmap_coach_proposals", false),
-        ("coachWriteFate", "roadmap_coach_write_fates", false),
+    // Each roadmap type's table as db/schema.sql builds it, and the table that keeps its text's heads, if any.
+    const TABLES: [(&str, &str, Option<&str>); 14] = [
+        ("tree", "roadmap_trees", None),
+        ("meta", "roadmap_metas", None),
+        ("node", "roadmap_nodes", None),
+        ("edge", "roadmap_edges", None),
+        ("kind", "roadmap_kinds", None),
+        ("progress", "roadmap_progress", None),
+        ("pointer", "roadmap_pointers", None),
+        ("subtask", "roadmap_subtasks", None),
+        ("stepLink", "roadmap_step_links", None),
+        (
+            "stepNote",
+            "roadmap_step_notes",
+            Some("roadmap_step_notes_revisions"),
+        ),
+        ("coachThread", "roadmap_coach_threads", None),
+        ("coachMessage", "roadmap_coach_messages", None),
+        ("coachProposal", "roadmap_coach_proposals", None),
+        ("coachWriteFate", "roadmap_coach_write_fates", None),
     ];
 
     // The type's table, where the C++ server keeps one for it.
     pub fn new(type_decl: &Arc<TypeDecl>) -> Option<TypedTable> {
-        let (_, table, keeps_revisions) =
+        let (_, table, revisions_table) =
             Self::TABLES.into_iter().find(|(type_name, _, _)| *type_name == type_decl.name())?;
 
         Some(TypedTable {
             type_decl: Arc::clone(type_decl),
             table,
-            keeps_revisions,
+            revisions_table,
         })
     }
 
@@ -51,30 +59,98 @@ impl TypedTable {
         self.table
     }
 
-    pub fn type_decl(&self) -> &Arc<TypeDecl> {
-        &self.type_decl
-    }
-
-    // Every row of the scopes named, each whole as one JSON object of its columns, in the order the feed reads them.
-    pub fn rows_statement(&self) -> String {
-        format!(
-            "select scope_key, to_jsonb(stored)::text as columns from {} stored
+    // Every row of the scopes read, each rebuilt as the C++ feed returns it, into the scope it belongs to.
+    pub async fn read_rows(
+        &self,
+        snapshot: &mut Transaction<'static, Postgres>,
+        scopes: &mut BTreeMap<String, SourceScope>,
+    ) -> Result<(), CopyError> {
+        let unread_table = |error: sqlx::Error| CopyError::source(self.table, &error);
+        let keys: Vec<&String> = scopes.keys().collect();
+        let statement = format!(
+            "select scope_key, id, to_jsonb(stored)::text as columns from {} stored
              where scope_key = any($1) order by scope_key collate \"C\", id collate \"C\"",
             self.table
-        )
-    }
+        );
+        let rows = sqlx::query(AssertSqlSafe(statement))
+            .bind(keys)
+            .fetch_all(&mut **snapshot)
+            .await
+            .map_err(unread_table)?;
 
-    // The superseded heads its text keeps, where it keeps any.
-    pub fn revisions_statement(&self) -> Option<String> {
-        if !self.keeps_revisions {
-            return None;
+        for row in rows {
+            let scope_key: String = row.try_get("scope_key").map_err(unread_table)?;
+            let id: String = row.try_get("id").map_err(unread_table)?;
+            let columns: String = row.try_get("columns").map_err(unread_table)?;
+
+            let unread = |column: &str| CopyError::UnreadColumn {
+                table: self.table,
+                key: format!("{scope_key} {id}").into(),
+                column: column.into(),
+            };
+            let columns = Json::parse(columns.as_bytes()).map_err(|_| unread("row"))?;
+            let rebuilt = self.rebuilt_row(&columns).map_err(|column| unread(&column))?;
+
+            let Some(scope) = scopes.get_mut(&scope_key) else {
+                return Err(unread("scope_key"));
+            };
+            scope.add_row(rebuilt);
         }
 
-        Some(format!(
-            "select scope_key, id, field, rev, text from {}_revisions
-             where scope_key = any($1) order by scope_key collate \"C\", id collate \"C\", field collate \"C\", rev",
-            self.table
-        ))
+        Ok(())
+    }
+
+    // The superseded heads its text keeps, where it keeps any, into the scope they belong to.
+    pub async fn read_revisions(
+        &self,
+        snapshot: &mut Transaction<'static, Postgres>,
+        scopes: &mut BTreeMap<String, SourceScope>,
+    ) -> Result<(), CopyError> {
+        let Some(revisions_table) = self.revisions_table else {
+            return Ok(());
+        };
+
+        let unread_table = |error: sqlx::Error| CopyError::source(revisions_table, &error);
+        let keys: Vec<&String> = scopes.keys().collect();
+        let statement = format!(
+            "select scope_key, id, field, rev, text from {revisions_table}
+             where scope_key = any($1) order by scope_key collate \"C\", id collate \"C\", field collate \"C\", rev"
+        );
+        let revisions = sqlx::query(AssertSqlSafe(statement))
+            .bind(keys)
+            .fetch_all(&mut **snapshot)
+            .await
+            .map_err(unread_table)?;
+
+        for revision in revisions {
+            let scope_key: String = revision.try_get("scope_key").map_err(unread_table)?;
+            let id: String = revision.try_get("id").map_err(unread_table)?;
+            let field: String = revision.try_get("field").map_err(unread_table)?;
+            let rev: i64 = revision.try_get("rev").map_err(unread_table)?;
+            let text: String = revision.try_get("text").map_err(unread_table)?;
+
+            let unread = |column: &str| CopyError::UnreadColumn {
+                table: revisions_table,
+                key: format!("{scope_key} {id} {field} {rev}").into(),
+                column: column.into(),
+            };
+            let record_id = self.record_id(&id).ok_or_else(|| unread("id"))?;
+            let rev = Seq::new(rev.cast_unsigned()).ok_or_else(|| unread("rev"))?;
+            let kept = SourceRevision::new(
+                self.type_decl.name(),
+                Canonical::new(&record_id),
+                &field,
+                rev,
+                &text,
+            );
+
+            let Some(scope) = scopes.get_mut(&scope_key) else {
+                return Err(unread("scope_key"));
+            };
+            scope.add_revision(kept);
+        }
+
+        Ok(())
     }
 
     // A record's id as its column keeps it: the id itself, or a tuple's JCS.
@@ -91,9 +167,7 @@ impl TypedTable {
         }
     }
 
-    // The row as the C++ feed returns it from its columns: `t`, `id`, `seq`, `rc` and `ru`; `born` where its ids are
-    // born; `life` where its type has one, alive where no dead row is kept; each register whose stamp is set, each
-    // text whose rev is set, and each serial set. The column it cannot read, where there is one.
+    // The row as the C++ feed returns it from its columns (PgTableType::rowOf), or the column it cannot read.
     pub fn rebuilt_row(&self, columns: &Json) -> Result<RebuiltRow, Box<str>> {
         let set = |column: &str| columns.get(column).filter(|value| **value != Json::Null);
         let required = |column: &str| set(column).cloned().ok_or_else(|| Box::<str>::from(column));
@@ -197,6 +271,33 @@ impl RebuiltRow {
         Canonical::new(self.json.get("id").unwrap_or(&Json::Null))
     }
 
+    // The row less the registers, texts and serials of the fields named.
+    pub fn without_fields(&self, fields: &[Box<str>]) -> Json {
+        let Json::Object(members) = &self.json else {
+            return self.json.clone();
+        };
+
+        let mut kept = BTreeMap::new();
+        for (name, value) in members.members() {
+            let ("f" | "x" | "v", Json::Object(parts)) = (&**name, value) else {
+                kept.insert(name.clone(), value.clone());
+                continue;
+            };
+
+            let parts: BTreeMap<Box<str>, Json> = parts
+                .members()
+                .iter()
+                .filter(|(field, _)| !fields.contains(field))
+                .cloned()
+                .collect();
+            if !parts.is_empty() {
+                kept.insert(name.clone(), Json::Object(Object::new(parts)));
+            }
+        }
+
+        Json::Object(Object::new(kept))
+    }
+
     // Alive where its life is absent or alive: a dead row counts in no digest.
     pub fn is_alive(&self) -> bool {
         let state = self.json.get("life").and_then(Json::as_array).and_then(<[Json]>::first);
@@ -227,8 +328,7 @@ mod tests {
         TypedTable::new(registry.type_decl(type_name).unwrap()).unwrap()
     }
 
-    // A row is its columns as the C++ feed reads them: registers whose stamp is set, the text whose rev is, an alive
-    // life where no dead row is kept, and a tuple id from its JCS.
+    // A row is its columns as the C++ feed reads them: set registers and texts, a kept life, a tuple id's JCS.
     #[test]
     fn a_row_is_rebuilt_from_its_columns_as_the_cpp_feed_reads_them() {
         let node = br#"{"scope_key": "tree:t_00000000000000a1", "id": "tie-a-bowline", "seq": 3, "rc": 1000,

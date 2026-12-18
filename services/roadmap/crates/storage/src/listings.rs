@@ -31,6 +31,22 @@ impl PgListings {
         Ok(counted.cast_unsigned())
     }
 
+    // Every listing, by its tree.
+    pub async fn find_all(
+        &self,
+        connection: &mut PgConnection,
+    ) -> Result<Vec<Listing>, StoreFault> {
+        let rows = sqlx::query(
+            "select tree, owner, title, done, total, dominant_kind, forks, updated_at, source, reach
+             from roadmap.listings order by tree collate \"C\"",
+        )
+        .fetch_all(connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(PgListings::stored_listing).collect()
+    }
+
     pub fn stored_listing(row: &PgRow) -> Result<Listing, StoreFault> {
         let tree: String = row.try_get("tree").map_err(store_fault)?;
         let owner: String = row.try_get("owner").map_err(store_fault)?;

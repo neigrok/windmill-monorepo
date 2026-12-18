@@ -14,9 +14,7 @@ use crate::errors::{CopyError, StartError};
 use crate::report::{CopyReport, Mode};
 use crate::source::SourceDatabase;
 
-// One run of the tool as its arguments and environment tell it: the copy, the report's path and whether it keeps
-// what it wrote. The databases are named by `SOURCE_DATABASE_URL` and `DATABASE_URL`, so no URL is an argument a
-// process list shows.
+// One run as its arguments and environment tell it; the URLs come from the environment, never a process list.
 pub struct CopyCommand {
     copy: CopyRoadmap,
     report: PathBuf,
@@ -67,11 +65,10 @@ impl CopyCommand {
             cause: error.to_string(),
         })?;
         let source = SourceDatabase::new(source_connect)?;
-        let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let since_epoch =
+            SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| StartError::Clock)?;
         let server_now = u64::try_from(since_epoch.as_millis()).ok().and_then(EpochMs::new);
-        let Some(server_now) = server_now else {
-            return Err(StartError::Usage);
-        };
+        let server_now = server_now.ok_or(StartError::Clock)?;
         let copy = CopyRoadmap::new(
             source,
             target_connect,
@@ -88,13 +85,18 @@ impl CopyCommand {
         })
     }
 
-    // Copies, then writes the report whether or not a step stopped it; the copy's own failure comes back after.
+    // Copies, then writes the report however the copy ended; a report it cannot write names that ending.
     pub async fn run(&self) -> Result<(), CopyError> {
         let mut report = CopyReport::new(self.mode);
         let copied = self.copy.run(&mut report).await;
 
         let text = report.to_json().to_string();
-        fs::write(&self.report, text).map_err(CopyError::Report)?;
+        let written = fs::write(&self.report, text);
+        written.map_err(|cause| CopyError::Report {
+            outcome: report.outcome(),
+            cause,
+        })?;
+
         copied
     }
 }

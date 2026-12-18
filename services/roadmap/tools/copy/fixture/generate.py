@@ -1,21 +1,41 @@
 #!/usr/bin/env python3
-# Seeds the C++ backend with two synthetic accounts' roadmaps through its own doors (MCP, /v1/sync and the fork route),
-# then writes the copy tool's fixture: source.sql, the data of the tables the copy reads, and get_tree.json, the C++
-# server's roadmap_get_tree answer for every alive roadmap as its owner reads it, with get_tree_arguments.json beside it.
+# Seeds a throwaway C++ backend database the way production holds roadmap, then writes the copy tool's fixture from it:
+# source.sql, the data of the tables the copy reads, and the C++ server's read answers as each roadmap's owner gets them.
 #
-# Run it from the repository root against a fresh throwaway database (the accounts' ids are fixed) and a server of
-# its own:
+# It runs in two phases around the server's start, against a fresh database (the accounts' ids are fixed):
 #
-#   cmake -S backend -B <build> && cmake --build <build> --target windmill_server -j6
+# - `adopt`, before any server holds the database: the public demo's legacy activity, rows the pre-engine server wrote
+#   into tree_ops, then `windmill_roadmap_seed_demo`, which adopts the demo from the rows db/schema.sql seeds into the
+#   engine's tables under the house account, as production's move did.
+# - `seed`, against the running server: accounts and sessions minted in SQL, every roadmap record written through the
+#   server's doors (MCP, /v1/sync, the fork route, the account's close), then the captures and the dump.
+#
+# From the repository root:
+#
+#   cmake -S backend -B <build> && cmake --build <build> --target windmill_server windmill_roadmap_seed_demo -j6
 #   createdb -h /tmp wm_verify_copy_fixture
 #   psql 'postgresql:///wm_verify_copy_fixture?host=/tmp' -v ON_ERROR_STOP=1 -f backend/db/schema.sql
+#   python3 services/roadmap/tools/copy/fixture/generate.py adopt \
+#     --database 'postgresql:///wm_verify_copy_fixture?host=/tmp' --seed-demo <build>/windmill_roadmap_seed_demo
 #   (cd backend && set -a && . ./.env && set +a && unset OPENAI_API_KEY &&
 #    PORT=8391 DATABASE_URL='postgresql:///wm_verify_copy_fixture?host=/tmp' <build>/windmill_server) &
-#   python3 services/roadmap/tools/copy/fixture/generate.py --origin http://127.0.0.1:8391 \
+#   python3 services/roadmap/tools/copy/fixture/generate.py seed --origin http://127.0.0.1:8391 \
 #     --database 'postgresql:///wm_verify_copy_fixture?host=/tmp' --out services/roadmap/tools/copy/fixture
 #   lsof -ti tcp:8391 -sTCP:LISTEN | xargs kill; dropdb -h /tmp wm_verify_copy_fixture
 #
-# Accounts and sessions are minted in SQL; every roadmap record is written by the server. A refused write stops the run.
+# What it writes, every answer as the roadmap's owner reads it:
+#
+# - get_tree.json: tree id → the roadmap_get_tree pages of every alive roadmap, each page asked with
+#   get_tree_arguments.json's arguments and, after the first, the previous page's nextCursor as `cursor`.
+# - list_trees.json: account id → the roadmap_list_trees pages of every account that owns a roadmap, asked with
+#   list_trees_arguments.json's arguments in the same way.
+# - activity.json: tree id → GET /v1/trees/{id}/activity?since=0&limit=500 of every alive roadmap.
+# - gallery.json: "anonymous" or account id → the GET /v1/gallery?limit=2 pages, each after the first asked with the
+#   previous page's nextCursor as `cursor`.
+# - source.sql: the dumped tables' rows as data-only INSERTs, each table's sorted.
+#
+# The closing account's answers are captured before it closes: the close revokes its sessions and keys, and the server
+# refuses them from then on. A refused write stops the run.
 
 import argparse
 import hashlib
@@ -27,8 +47,10 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[5]
@@ -54,6 +76,11 @@ DUMPED_TABLES = [
     "roadmap_coach_proposals",
     "roadmap_coach_write_fates",
 ]
+
+DEMO = "t_9e407a96b5330ebe"
+ACTIVITY_LIMIT = 500
+GET_TREE_PAGE = 4
+GALLERY_PAGE = 2
 
 
 class Refused(Exception):
@@ -86,14 +113,37 @@ JANE = Account(
     replica="rp_0000000000000000000000000000000b",
     actor="r_janedoephone",
 )
+NAMELESS = Account(
+    id="00000000-0000-4000-8000-00000000000c",
+    email="no.name@example.com",
+    name="",
+    replica="rp_0000000000000000000000000000000c",
+    actor="r_nonamephone",
+)
+RICHARD = Account(
+    id="00000000-0000-4000-8000-00000000000d",
+    email="richard.roe@example.com",
+    name="Richard Roe",
+    replica="rp_0000000000000000000000000000000d",
+    actor="r_richardroephone",
+)
+HOUSE = Account(
+    id="00000000-0000-4000-8000-00000000d3e0",
+    email="house@windmill.invalid",
+    name="Windmill",
+    replica="rp_0000000000000000000000000000d3e0",
+    actor="r_housephone",
+)
 
 
 class Server:
     def __init__(self, origin: str):
         self.origin = origin.rstrip("/")
 
-    def request(self, method: str, path: str, bearer: str, body=None, headers=None):
-        sent = {"Authorization": "Bearer " + bearer}
+    def request(self, method: str, path: str, bearer: str | None, body=None, headers=None):
+        sent = {}
+        if bearer is not None:
+            sent["Authorization"] = "Bearer " + bearer
         data = None
         if body is not None:
             sent["Content-Type"] = "application/json"
@@ -172,13 +222,20 @@ def psql(database: str, sql: str) -> str:
     return finished.stdout
 
 
+def quoted(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def create_account(database: str, account: Account):
+    psql(database, f"insert into users (id, email, name, created_at) values "
+                   f"('{account.id}', {quoted(account.email)}, {quoted(account.name)}, '2026-01-01T00:00:00Z')")
+
+
 def sign_in(database: str, account: Account):
     account.session = secrets.token_hex(24)
     token_hash = hashlib.sha256(account.session.encode()).hexdigest()
     expires = int(time.time() * 1000) + 86_400_000
-    psql(database, f"insert into users (id, email, name, created_at) values "
-                   f"('{account.id}', '{account.email}', '{account.name}', '2026-01-01T00:00:00Z');"
-                   f"insert into sessions (token_hash, user_id, expires_ms) values "
+    psql(database, f"insert into sessions (token_hash, user_id, expires_ms) values "
                    f"('{token_hash}', '{account.id}', {expires})")
 
 
@@ -186,6 +243,85 @@ def connect(server: Server, account: Account, schema: int):
     _, _, minted = server.request("POST", "/v1/mcp-keys", account.session, {"name": "Copy fixture"})
     account.mcp = Mcp(server, minted["token"])
     account.sync = Replica(server, account, schema)
+
+
+# ── The demo's legacy life: what the pre-engine server left of it, then its adoption ──────────────────────────────────
+
+
+@dataclass
+class LegacyOp:
+    seq: int
+    actor: str
+    op_id: str
+    verb: str
+    payload: dict
+    hlc: str
+    created_at: datetime
+
+
+def legacy_demo_activity() -> list[LegacyOp]:
+    # The demo's activity as the pre-engine server logged it, one op a day from 2025-03-01: client op ids, its stamps
+    # in `hlc`, actors as it named them ("dev" its owner, "u<n>" a guest, '' the tree itself), and every verb of its
+    # algebra, among them the ones the engine burned and payloads the C++ server can no longer decode.
+    first = datetime(2025, 3, 1, 9, 0, tzinfo=timezone.utc)
+    told = [
+        ("dev", "CreateNode", {"id": "harbour-chat", "parentId": "first-aboard", "icon": "", "color": "sky"}),
+        ("u3", "RenameNode", {"id": "dream", "label": "Dream of the sea"}),
+        ("dev", "SetNodeColor", {"id": "dream", "color": "chartreuse"}),
+        ("dev", "SetNodeColor", {"id": "capsize", "color": "sky"}),
+        ("dev", "ReorderKinds", {"order": ["learn", "milestone", "build"]}),
+        ("u3", "RepositionNode", {"id": "docking", "x": 120, "y": 80}),
+        ("", "TransitiveReduction", {}),
+        ("", "PruneDangling", {}),
+        ("dev", "AnnotateNode", {"id": "forecast", "description": "Check two forecasts before you leave.",
+                                 "icon": "cloud"}),
+        ("dev", "ReconnectEdge", {"oldFrom": "tacking", "oldTo": "docking", "newFrom": "jibing", "newTo": "docking"}),
+        ("dev", "DescribeKind", {"id": "learn", "description": "Drills on the water"}),
+        ("dev", "DescribeKind", {"id": "build"}),
+        ("dev", "AddKind", {"id": "weather", "hue": "chartreuse", "label": "Weather"}),
+        ("dev", "RecolorKind", {"id": "milestone", "hue": "mauve"}),
+        ("dev", "Batch", {"commands": [
+            {"kind": "RenameNode", "payload": {"id": "jibing", "label": "Gybing"}},
+            {"kind": "SetNodeColor", "payload": {"id": "jibing", "color": "chartreuse"}}]}),
+        ("u7", "Batch", {"commands": [
+            {"kind": "RepositionNode", "payload": {"id": "tacking", "x": 40, "y": 60}},
+            {"kind": "RenameNode", "payload": {"id": "tacking", "label": "Tacking upwind"}},
+            {"kind": "AddEdge", "payload": {"from": "forecast", "to": "night-sail"}}]}),
+    ]
+    ops = []
+    for seq, (actor, verb, payload) in enumerate(told, start=1):
+        created_at = first + timedelta(days=seq - 1)
+        stamp_ms = int(created_at.timestamp() * 1000)
+        ops.append(LegacyOp(seq=seq, actor=actor, op_id=f"5eed0000-0000-4000-8000-{seq:012d}", verb=verb,
+                            payload=payload, hlc=f"{stamp_ms}:0:{actor or 'genesis'}", created_at=created_at))
+    return ops
+
+
+def plant_legacy_demo_activity(database: str) -> list[LegacyOp]:
+    # Seqs 1..n, the demo's head at the last: the adoption continues its scope above them, so no engine seq meets one.
+    ops = legacy_demo_activity()
+    rows = ",\n".join(
+        f"('{DEMO}', {op.seq}, {quoted(op.actor)}, {quoted(op.op_id)}, {quoted(op.verb)}, "
+        f"{quoted(json.dumps(op.payload))}::jsonb, {quoted(op.hlc)}, {quoted(op.created_at.isoformat())})"
+        for op in ops)
+    psql(database, f"insert into tree_ops (tree_id, seq, actor_id, op_id, kind, payload, hlc, created_at) values\n{rows};"
+                   f"update trees set head_seq = {ops[-1].seq}, created_at = '2025-02-01T00:00:00Z', "
+                   f"updated_at = {quoted(ops[-1].created_at.isoformat())} where id = '{DEMO}'")
+    return ops
+
+
+def adopt_the_demo(database: str, seed_demo: Path):
+    finished = subprocess.run([str(seed_demo)], capture_output=True, text=True,
+                              env={**os.environ, "DATABASE_URL": database, "SENTRY_DSN": ""})
+    if finished.returncode != 0:
+        raise Refused(f"windmill_roadmap_seed_demo exited {finished.returncode}: {finished.stdout}{finished.stderr}")
+    verdict = json.loads(finished.stdout)
+    if verdict["verdict"] != "seeded":
+        raise Refused(f"windmill_roadmap_seed_demo did not adopt the demo: {finished.stdout}")
+    print(finished.stdout, end="")
+
+
+# ── Roadmaps written through the server's doors ───────────────────────────────────────────────────────────────────────
 
 
 def plant_learn_to_sail(john: Account) -> str:
@@ -233,6 +369,22 @@ def plant_learn_to_sail_subtrees(john: Account, learn_to_sail: str) -> tuple[str
     return knots, navigation
 
 
+def plant_bowline_subtree(john: Account, knots: str) -> str:
+    bowline = john.mcp.write("roadmap_create_subtree", "john-bowline-subtree",
+                             {"treeId": knots, "nodeId": "tie-a-bowline"})["subtree"]["id"]
+    john.mcp.write("roadmap_import_subgraph", "john-bowline-steps", {"treeId": bowline, "nodes": [
+        {"id": "tie-it-slowly", "label": "Tie it slowly", "kind": "learn"},
+        {"id": "tie-it-one-handed", "label": "Tie it one-handed", "kind": "build", "prerequisites": ["tie-it-slowly"]},
+        {"id": "tie-it-behind-your-back", "label": "Tie it behind your back", "kind": "build",
+         "prerequisites": ["tie-it-slowly"]},
+        {"id": "tie-it-blindfolded", "label": "Tie it blindfolded", "kind": "milestone",
+         "prerequisites": ["tie-it-one-handed", "tie-it-behind-your-back"]},
+        {"id": "teach-a-friend", "label": "Teach a friend", "kind": "milestone",
+         "prerequisites": ["tie-it-blindfolded"]},
+    ]})
+    return bowline
+
+
 def plant_run_a_marathon(john: Account) -> str:
     tree = john.mcp.write("roadmap_create_tree", "john-plant-run-a-marathon", {"title": "Run a marathon"})["treeId"]
     john.mcp.write("roadmap_import_subgraph", "john-run-a-marathon-steps", {"treeId": tree, "nodes": [
@@ -264,6 +416,87 @@ def plant_grow_tomatoes(jane: Account) -> str:
         {"id": "plant-out", "label": "Plant out", "kind": "build", "prerequisites": ["sow-indoors"]},
         {"id": "harvest", "label": "Harvest", "kind": "milestone", "prerequisites": ["plant-out"]},
     ]})
+    return tree
+
+
+def plant_make_tomato_sauce(jane: Account, grow_tomatoes: str) -> str:
+    # The roadmap a step of Grow tomatoes opens through its overlay pointer, deleted later so the pointer opens a dead
+    # tree.
+    tree = jane.mcp.write("roadmap_create_tree", "jane-plant-make-tomato-sauce",
+                          {"title": "Make tomato sauce"})["treeId"]
+    jane.mcp.write("roadmap_import_subgraph", "jane-make-tomato-sauce-steps", {"treeId": tree, "nodes": [
+        {"id": "peel-the-tomatoes", "label": "Peel the tomatoes", "kind": "build"},
+        {"id": "simmer", "label": "Simmer", "kind": "build", "prerequisites": ["peel-the-tomatoes"]},
+    ]})
+    jane.mcp.write("roadmap_create_node", "jane-cook-a-sauce", {
+        "treeId": grow_tomatoes, "id": "cook-a-sauce", "label": "Cook a sauce", "kind": "milestone",
+        "prerequisites": ["harvest"], "opens": tree})
+    return tree
+
+
+def plant_learn_to_cook(jane: Account) -> str:
+    # A legend at the kind cap: six alive kinds, a seventh refused, and one removed kind's row beside them.
+    legend = [
+        {"id": "knife", "hue": "brick", "label": "Knife work"},
+        {"id": "heat", "hue": "terracotta", "label": "Heat"},
+        {"id": "sauce", "hue": "olive", "label": "Sauces"},
+        {"id": "bake", "hue": "gold", "label": "Baking"},
+        {"id": "plating", "hue": "plum", "label": "Plating"},
+        {"id": "milestone", "hue": "sky", "label": "Milestone", "description": "A meal worth sharing"},
+    ]
+    tree = jane.mcp.write("roadmap_create_tree", "jane-plant-learn-to-cook",
+                          {"title": "Learn to cook", "kinds": legend})["treeId"]
+    jane.mcp.write("roadmap_remove_kind", "jane-remove-plating-kind", {"treeId": tree, "id": "plating"})
+    jane.mcp.write("roadmap_add_kind", "jane-add-tasting-kind", {
+        "treeId": tree, "id": "tasting", "hue": "plum", "label": "Tasting", "description": "Season as you go"})
+    jane.mcp.write("roadmap_import_subgraph", "jane-learn-to-cook-steps", {"treeId": tree, "nodes": [
+        {"id": "chop-an-onion", "label": "Chop an onion", "kind": "knife"},
+        {"id": "sear-a-steak", "label": "Sear a steak", "kind": "heat"},
+        {"id": "make-a-roux", "label": "Make a roux", "kind": "sauce", "prerequisites": ["chop-an-onion"]},
+        {"id": "bake-a-pie", "label": "Bake a pie", "kind": "bake"},
+        {"id": "season-to-taste", "label": "Season to taste", "kind": "tasting"},
+        {"id": "cook-dinner-for-four", "label": "Cook dinner for four", "kind": "milestone",
+         "prerequisites": ["sear-a-steak", "make-a-roux", "bake-a-pie", "season-to-taste"]},
+    ]})
+
+    try:
+        jane.mcp.write("roadmap_add_kind", "jane-add-a-seventh-kind",
+                       {"treeId": tree, "id": "grill", "hue": "brick", "label": "Grilling"})
+    except Refused:
+        return tree
+    raise Refused(f"the C++ server took a seventh alive kind in Learn to cook ({tree}); its cap is 6")
+
+
+def plant_learn_to_juggle(nameless: Account) -> str:
+    tree = nameless.mcp.write("roadmap_create_tree", "nameless-plant-learn-to-juggle",
+                              {"title": "Learn to juggle"})["treeId"]
+    nameless.mcp.write("roadmap_import_subgraph", "nameless-learn-to-juggle-steps", {"treeId": tree, "nodes": [
+        {"id": "toss-one-ball", "label": "Toss one ball", "kind": "learn"},
+        {"id": "exchange-two-balls", "label": "Exchange two balls", "kind": "learn", "prerequisites": ["toss-one-ball"]},
+        {"id": "cascade-three-balls", "label": "Cascade three balls", "kind": "build",
+         "prerequisites": ["exchange-two-balls"]},
+        {"id": "juggle-for-a-minute", "label": "Juggle for a minute", "kind": "milestone",
+         "prerequisites": ["cascade-three-balls"]},
+        {"id": "juggle-at-a-party", "label": "Juggle at a party", "kind": "milestone",
+         "prerequisites": ["juggle-for-a-minute"]},
+    ]})
+    nameless.mcp.write("roadmap_update_nodes", "nameless-mark-toss-one-ball", {"treeId": tree, "updates": [
+        {"nodeId": "toss-one-ball", "status": "complete"}]})
+    return tree
+
+
+def plant_paint_the_fence(richard: Account) -> str:
+    tree = richard.mcp.write("roadmap_create_tree", "richard-plant-paint-the-fence",
+                             {"title": "Paint the fence"})["treeId"]
+    richard.mcp.write("roadmap_import_subgraph", "richard-paint-the-fence-steps", {"treeId": tree, "nodes": [
+        {"id": "sand-the-boards", "label": "Sand the boards", "kind": "build"},
+        {"id": "prime-the-wood", "label": "Prime the wood", "kind": "build", "prerequisites": ["sand-the-boards"]},
+        {"id": "first-coat", "label": "First coat", "kind": "build", "prerequisites": ["prime-the-wood"]},
+        {"id": "second-coat", "label": "Second coat", "kind": "build", "prerequisites": ["first-coat"]},
+        {"id": "admire-the-fence", "label": "Admire the fence", "kind": "milestone", "prerequisites": ["second-coat"]},
+    ]})
+    richard.mcp.write("roadmap_update_nodes", "richard-mark-sand-the-boards", {"treeId": tree, "updates": [
+        {"nodeId": "sand-the-boards", "status": "complete"}]})
     return tree
 
 
@@ -313,13 +546,21 @@ def edit_learn_to_sail(john: Account, learn_to_sail: str, run_a_marathon: str):
                    {"treeId": learn_to_sail, "title": "Learn to sail"})
 
 
+def edit_the_demo(house: Account):
+    # One engine deed on the adopted demo, logged above the legacy activity.
+    house.mcp.write("roadmap_update_nodes", "house-rename-dream", {"treeId": DEMO, "updates": [
+        {"nodeId": "dream", "label": "Dream about sailing"}]})
+
+
 def mark_progress_through_mcp(john: Account, jane: Account, trees: dict):
     john.mcp.write("roadmap_update_nodes", "john-mark-learn-to-sail", {"treeId": trees["learn_to_sail"], "updates": [
         {"nodeId": "wear-a-life-jacket", "status": "complete"},
         {"nodeId": "rig-the-boat", "status": "complete"},
         {"nodeId": "sail-solo", "status": "complete", "outOfOrder": True}]})
     john.mcp.write("roadmap_update_nodes", "john-mark-knots", {"treeId": trees["knots"], "updates": [
-        {"nodeId": "tie-a-bowline", "status": "complete"}]})
+        {"nodeId": "tie-a-cleat-hitch", "status": "complete"}]})
+    john.mcp.write("roadmap_update_nodes", "john-mark-tie-it-slowly", {"treeId": trees["bowline"], "updates": [
+        {"nodeId": "tie-it-slowly", "status": "complete"}]})
     john.mcp.write("roadmap_update_nodes", "john-mark-read-a-chart", {"treeId": trees["navigation"], "updates": [
         {"nodeId": "read-a-chart", "status": "complete"}]})
     john.mcp.write("roadmap_update_nodes", "john-clear-read-a-chart", {"treeId": trees["navigation"], "updates": [
@@ -333,6 +574,8 @@ def mark_progress_through_mcp(john: Account, jane: Account, trees: dict):
         {"nodeId": "rig-the-boat", "status": "complete"}]})
     jane.mcp.write("roadmap_update_nodes", "jane-mark-johns-mix-the-dough", {"treeId": trees["bake_bread"], "updates": [
         {"nodeId": "mix-the-dough", "status": "complete"}]})
+    jane.mcp.write("roadmap_update_nodes", "jane-mark-chop-an-onion", {"treeId": trees["learn_to_cook"], "updates": [
+        {"nodeId": "chop-an-onion", "status": "complete"}]})
 
 
 def mark_progress_through_sync(jane: Account, grow_tomatoes: str):
@@ -341,9 +584,9 @@ def mark_progress_through_sync(jane: Account, grow_tomatoes: str):
         {"t": "progress", "id": "buy-seeds", "f": {"mark": [{"status": "complete", "outOfOrder": False}, stamp]}}])
 
 
-def publish_through_sync(john: Account, tree: str):
-    john.sync.push(f"tree/{tree}", [
-        {"t": "meta", "id": "meta", "f": {"visibility": ["public", john.sync.stamp()]}}])
+def publish_through_sync(owner: Account, tree: str):
+    owner.sync.push(f"tree/{tree}", [
+        {"t": "meta", "id": "meta", "f": {"visibility": ["public", owner.sync.stamp()]}}])
 
 
 def write_step_workspace(john: Account, learn_to_sail: str):
@@ -401,14 +644,70 @@ def write_coach_conversations(john: Account, learn_to_sail: str, bake_bread: str
     ])
 
 
-def fork_learn_to_sail(server: Server, jane: Account, learn_to_sail: str) -> str:
-    _, _, forked = server.request("POST", f"/v1/trees/{learn_to_sail}/fork", jane.session,
-                                  {"requestId": "jane-fork-learn-to-sail"})
+def write_rich_coach_messages(john: Account, knots: str):
+    # One conversation holding every message variant the registry admits: pictures sent and kept on the device, a
+    # coach answer with calls, receipts and a pending proposal, a refusal, a failure, a truncated answer, an
+    # interrupted one and one still running, and a write the server refused.
+    stamp = john.sync.stamp()
+    at = int(stamp.split(":")[0])
+    thread = ["coachThreadKnots", stamp]
+
+    def message(message_id: str, role: str, offset: int, fields: dict) -> dict:
+        registers = {name: [value, stamp] for name, value in fields.items()}
+        return {"t": "coachMessage", "id": message_id, "born": stamp, "life": ["alive", stamp],
+                "f": {"threadId": thread, "role": [role, stamp], "replica": [john.replica, stamp],
+                      "at": [at + offset, stamp], **registers}}
+
+    john.sync.push("self/roadmap", [
+        {"t": "coachThread", "id": "coachThreadKnots", "born": stamp, "life": ["alive", stamp],
+         "f": {"treeId": [knots, stamp], "stepId": ["tie-a-bowline", stamp], "title": ["Check my bowline", stamp]}},
+        message("coachMessageKnotsPhoto", "person", 0, {
+            "text": "Is this bowline tied right?", "state": "completed",
+            "pictures": [{"id": "pictureBowline01", "mediaType": "image/jpeg"}]}),
+        message("coachMessageKnotsLocalPhoto", "person", 1, {
+            "text": "And this cleat hitch?", "state": "completed",
+            "pictures": [{"id": "pictureCleatHitch02", "mediaType": "image/heic", "localOnly": True}]}),
+        message("coachMessageKnotsAnswer", "coach", 2, {
+            "text": "The bowline is right. Add a figure eight to stop the rope running out.",
+            "state": "completed", "proposalId": "coachProposalKnots",
+            "calls": [{"tool": "roadmap_get_tree", "arguments": {"treeId": knots}},
+                      {"tool": "roadmap_create_node", "arguments": {"treeId": knots, "label": "Tie a figure eight"}}],
+            "receipts": [{"tool": "roadmap_get_tree", "ok": True},
+                         {"tool": "roadmap_create_node", "ok": False, "code": "awaiting-review"}]}),
+        message("coachMessageKnotsDeclined", "coach", 3, {
+            "text": "", "state": "declined", "refusal": "off-topic"}),
+        message("coachMessageKnotsFailed", "coach", 4, {
+            "text": "", "state": "failed", "refusal": "service-unavailable"}),
+        message("coachMessageKnotsTruncated", "coach", 5, {
+            "text": "Start with the bowline, then the clove hitch, then", "state": "stopped", "truncated": True}),
+        message("coachMessageKnotsInterrupted", "coach", 6, {
+            "text": "The reef knot joins two ends of", "state": "interrupted", "truncated": True}),
+        message("coachMessageKnotsRunning", "coach", 7, {"text": "Let me look at"}),
+        {"t": "coachProposal", "id": "coachProposalKnots", "born": stamp, "life": ["alive", stamp],
+         "f": {"treeId": [knots, stamp], "threadId": thread, "messageId": ["coachMessageKnotsAnswer", stamp],
+               "base": [{"seq": 3}, stamp], "changes": [[{"op": "createNode", "label": "Tie a figure eight"}], stamp]}},
+        {"t": "coachWriteFate", "id": "coachWriteFateKnots", "born": stamp, "life": ["alive", stamp],
+         "f": {"messageId": ["coachMessageKnotsAnswer", stamp], "receipt": [1, stamp], "fate": ["refused", stamp],
+               "code": ["step-not-found", stamp]}},
+    ])
+
+
+def fork(server: Server, reader: Account, source: str, request_id: str) -> str:
+    _, _, forked = server.request("POST", f"/v1/trees/{source}/fork", reader.session, {"requestId": request_id})
     return forked["data"]["id"]
 
 
-def delete_bake_bread(john: Account, bake_bread: str):
-    john.mcp.write("roadmap_delete_tree", "john-delete-bake-bread", {"treeId": bake_bread})
+def delete_tree(owner: Account, tree: str, request_id: str):
+    owner.mcp.write("roadmap_delete_tree", request_id, {"treeId": tree})
+
+
+def close_account(server: Server, account: Account):
+    server.request("DELETE", "/v1/me", account.session, {"account": account.id})
+    try:
+        server.request("GET", "/v1/me", account.session)
+    except Refused:
+        return
+    raise Refused(f"the C++ server still takes {account.email}'s session after closing the account")
 
 
 def long_description() -> str:
@@ -431,6 +730,27 @@ def long_description() -> str:
     return text
 
 
+# ── Captures: the C++ server's answers as each owner reads them ───────────────────────────────────────────────────────
+
+
+@dataclass
+class Answers:
+    get_tree: dict = field(default_factory=dict)
+    get_tree_arguments: dict = field(default_factory=dict)
+    list_trees: dict = field(default_factory=dict)
+    list_trees_arguments: dict = field(default_factory=dict)
+    activity: dict = field(default_factory=dict)
+    gallery: dict = field(default_factory=dict)
+
+    def write(self, out: Path):
+        write_json(out / "get_tree.json", self.get_tree)
+        write_json(out / "get_tree_arguments.json", self.get_tree_arguments)
+        write_json(out / "list_trees.json", self.list_trees)
+        write_json(out / "list_trees_arguments.json", self.list_trees_arguments)
+        write_json(out / "activity.json", self.activity)
+        write_json(out / "gallery.json", self.gallery)
+
+
 def read_get_tree_fields(account: Account) -> tuple[list, list]:
     listed = account.mcp.rpc("tools/list", {})["tools"]
     [get_tree] = [tool for tool in listed if tool["name"] == "roadmap_get_tree"]
@@ -438,26 +758,62 @@ def read_get_tree_fields(account: Account) -> tuple[list, list]:
     return properties["fields"]["items"]["enum"], properties["kindFields"]["items"]["enum"]
 
 
-def record_get_tree(database: str, accounts: list[Account], out: Path):
-    owners = {account.id: account for account in accounts}
-    alive = psql(database, "select substr(key, 6), owner from sync_scopes "
-                           "where kind = 'tree' and state = 'alive' order by key").split()
-    node_fields, kind_fields = read_get_tree_fields(accounts[0])
+def read_list_trees_arguments(account: Account) -> dict:
+    listed = account.mcp.rpc("tools/list", {})["tools"]
+    [list_trees] = [tool for tool in listed if tool["name"] == "roadmap_list_trees"]
+    offered = set(list_trees["inputSchema"].get("properties", {}))
+    if offered - {"limit", "cursor"}:
+        raise Refused(f"roadmap_list_trees offers arguments the fixture does not send: {sorted(offered)}")
+    return {"limit": 2} if "limit" in offered else {}
 
-    answers = {}
-    arguments = {}
-    for line in alive:
-        tree, owner = line.split("|")
-        sent = {"treeId": tree, "fields": node_fields, "kindFields": kind_fields, "includeEdges": True,
-                "includeGuides": True, "limit": 1000}
-        answer = owners[owner].mcp.call("roadmap_get_tree", sent)
-        if "nextCursor" in answer:
-            raise Refused(f"get_tree of {tree} paged; raise the limit so one page holds the whole tree")
-        answers[tree] = answer
-        arguments[tree] = sent
 
-    write_json(out / "get_tree.json", answers)
-    write_json(out / "get_tree_arguments.json", arguments)
+def tool_pages(account: Account, tool: str, arguments: dict) -> list:
+    pages = [account.mcp.call(tool, arguments)]
+    while "nextCursor" in pages[-1]:
+        pages.append(account.mcp.call(tool, {**arguments, "cursor": pages[-1]["nextCursor"]}))
+    return pages
+
+
+def gallery_pages(server: Server, bearer: str | None) -> list:
+    _, _, page = server.request("GET", f"/v1/gallery?limit={GALLERY_PAGE}", bearer)
+    pages = [page]
+    while "nextCursor" in pages[-1]:
+        cursor = urllib.parse.quote(pages[-1]["nextCursor"], safe="")
+        _, _, page = server.request("GET", f"/v1/gallery?limit={GALLERY_PAGE}&cursor={cursor}", bearer)
+        pages.append(page)
+    return pages
+
+
+def owned_alive_trees(database: str, owner: Account) -> list[str]:
+    return psql(database, f"select substr(key, 6) from sync_scopes where kind = 'tree' and state = 'alive' "
+                          f"and owner = '{owner.id}' order by key").split()
+
+
+def capture_owner(server: Server, database: str, owner: Account, answers: Answers):
+    node_fields, kind_fields = read_get_tree_fields(owner)
+    for tree in owned_alive_trees(database, owner):
+        arguments = {"treeId": tree, "fields": node_fields, "kindFields": kind_fields, "includeEdges": True,
+                     "includeGuides": True, "limit": GET_TREE_PAGE}
+        answers.get_tree[tree] = tool_pages(owner, "roadmap_get_tree", arguments)
+        answers.get_tree_arguments[tree] = arguments
+
+        _, _, activity = server.request("GET", f"/v1/trees/{tree}/activity?since=0&limit={ACTIVITY_LIMIT}",
+                                        owner.session)
+        if len(activity["events"]) >= ACTIVITY_LIMIT:
+            raise Refused(f"the activity of {tree} holds {ACTIVITY_LIMIT} events; one page may not hold it whole")
+        answers.activity[tree] = activity
+
+    arguments = read_list_trees_arguments(owner)
+    answers.list_trees[owner.id] = tool_pages(owner, "roadmap_list_trees", arguments)
+    answers.list_trees_arguments[owner.id] = arguments
+    answers.gallery[owner.id] = gallery_pages(server, owner.session)
+
+
+def check_every_alive_tree_captured(database: str, answers: Answers):
+    alive = set(psql(database, "select substr(key, 6) from sync_scopes where kind = 'tree' and state = 'alive'").split())
+    missed = alive - set(answers.get_tree)
+    if missed:
+        raise Refused(f"no owner the fixture signs in owns the alive trees {sorted(missed)}")
 
 
 def write_json(path: Path, value):
@@ -503,41 +859,90 @@ def sync_schema() -> int:
     return version
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Seed a C++ backend and write the roadmap copy tool's fixture.")
-    parser.add_argument("--origin", required=True)
-    parser.add_argument("--database", required=True)
-    parser.add_argument("--out", required=True, type=Path)
-    args = parser.parse_args()
+def adopt(args) -> int:
+    if psql(args.database, f"select 1 from roadmap_trees where id = '{DEMO}'").strip():
+        raise Refused("the demo is adopted already; run adopt against a fresh database")
+
+    ops = plant_legacy_demo_activity(args.database)
+    adopt_the_demo(args.database, args.seed_demo)
+    print(json.dumps({"demo": DEMO, "legacyOps": len(ops)}, indent=2))
+    return 0
+
+
+def seed(args) -> int:
+    if not psql(args.database, f"select 1 from roadmap_trees where id = '{DEMO}'").strip():
+        raise Refused("the demo is not adopted; run generate.py adopt before the server starts")
 
     server = Server(args.origin)
     schema = sync_schema()
-    for account in (JOHN, JANE):
+    for account in (JOHN, JANE, NAMELESS, RICHARD):
+        create_account(args.database, account)
+    for account in (JOHN, JANE, NAMELESS, RICHARD, HOUSE):
         sign_in(args.database, account)
         connect(server, account, schema)
 
-    trees = {"learn_to_sail": plant_learn_to_sail(JOHN)}
+    trees = {"demo": DEMO, "learn_to_sail": plant_learn_to_sail(JOHN)}
     trees["knots"], trees["navigation"] = plant_learn_to_sail_subtrees(JOHN, trees["learn_to_sail"])
+    trees["bowline"] = plant_bowline_subtree(JOHN, trees["knots"])
     trees["run_a_marathon"] = plant_run_a_marathon(JOHN)
     trees["bake_bread"] = plant_bake_bread(JOHN)
     trees["grow_tomatoes"] = plant_grow_tomatoes(JANE)
+    trees["make_tomato_sauce"] = plant_make_tomato_sauce(JANE, trees["grow_tomatoes"])
+    trees["learn_to_cook"] = plant_learn_to_cook(JANE)
+    trees["learn_to_juggle"] = plant_learn_to_juggle(NAMELESS)
+    trees["paint_the_fence"] = plant_paint_the_fence(RICHARD)
 
     edit_learn_to_sail(JOHN, trees["learn_to_sail"], trees["run_a_marathon"])
+    edit_the_demo(HOUSE)
     publish_through_sync(JOHN, trees["learn_to_sail"])
     publish_through_sync(JOHN, trees["bake_bread"])
+    publish_through_sync(NAMELESS, trees["learn_to_juggle"])
+    publish_through_sync(RICHARD, trees["paint_the_fence"])
     mark_progress_through_mcp(JOHN, JANE, trees)
     mark_progress_through_sync(JANE, trees["grow_tomatoes"])
     write_step_workspace(JOHN, trees["learn_to_sail"])
     write_coach_conversations(JOHN, trees["learn_to_sail"], trees["bake_bread"])
+    write_rich_coach_messages(JOHN, trees["knots"])
 
-    trees["jane_learn_to_sail"] = fork_learn_to_sail(server, JANE, trees["learn_to_sail"])
-    delete_bake_bread(JOHN, trees["bake_bread"])
+    trees["jane_learn_to_sail"] = fork(server, JANE, trees["learn_to_sail"], "jane-fork-learn-to-sail")
+    trees["jane_bake_bread"] = fork(server, JANE, trees["bake_bread"], "jane-fork-bake-bread")
+    publish_through_sync(JANE, trees["jane_learn_to_sail"])
+    publish_through_sync(JANE, trees["jane_bake_bread"])
+    delete_tree(JOHN, trees["bake_bread"], "john-delete-bake-bread")
+    delete_tree(JANE, trees["make_tomato_sauce"], "jane-delete-make-tomato-sauce")
+
+    answers = Answers()
+    capture_owner(server, args.database, RICHARD, answers)
+    close_account(server, RICHARD)
+    for owner in (JOHN, JANE, NAMELESS, HOUSE):
+        capture_owner(server, args.database, owner, answers)
+    answers.gallery["anonymous"] = gallery_pages(server, None)
+    check_every_alive_tree_captured(args.database, answers)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    record_get_tree(args.database, [JOHN, JANE], args.out)
+    answers.write(args.out)
     dump_source(args.database, args.out)
     print(json.dumps(trees, indent=2))
     return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Seed a C++ backend and write the roadmap copy tool's fixture.")
+    phases = parser.add_subparsers(dest="phase", required=True)
+
+    adopting = phases.add_parser("adopt", help="the demo's legacy activity and its adoption, before the server starts")
+    adopting.add_argument("--database", required=True)
+    adopting.add_argument("--seed-demo", required=True, type=Path)
+    adopting.set_defaults(run=adopt)
+
+    seeding = phases.add_parser("seed", help="roadmaps through the running server's doors, the captures and the dump")
+    seeding.add_argument("--origin", required=True)
+    seeding.add_argument("--database", required=True)
+    seeding.add_argument("--out", required=True, type=Path)
+    seeding.set_defaults(run=seed)
+
+    args = parser.parse_args()
+    return args.run(args)
 
 
 if __name__ == "__main__":

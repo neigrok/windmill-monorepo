@@ -417,7 +417,7 @@ the C++ database (`tools/copy`).
 | `actions` | `domain`, `binding`, `sync_server` |
 | `mcp` | `domain`, `actions` |
 | `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `binding`, `storage`, `sync_core`, `sync_postgres` |
+| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` reads `cargo metadata` and fails, naming each offending edge, in two cases:
 - a normal or build dependency between the service's crates and the sync-server library's is not in the table;

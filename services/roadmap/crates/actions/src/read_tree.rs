@@ -8,7 +8,7 @@ use domain::ids::TreeId;
 use domain::plans::planned::Caller;
 use domain::reads::head::Around;
 use domain::reads::reading::TreeRead;
-use sync_server::ports::store::Store;
+use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::errors::ReadFailure;
 
@@ -30,7 +30,21 @@ impl<S: Store> ReadTree<S> {
         asked: Around,
     ) -> Result<TreeRead, ReadFailure> {
         let mut read = self.store.read().await?;
-        let Some(stored) = StoredTree::find(&self.codec, &mut read, tree).await? else {
+        let tree_read = self.run_in(&mut read, caller, tree, asked).await?;
+        drop(read);
+
+        Ok(tree_read)
+    }
+
+    // The same read in a transaction it is handed, which a tool proving what it wrote reads before it commits.
+    pub async fn run_in<R: ReadTransaction>(
+        &self,
+        read: &mut R,
+        caller: &Caller,
+        tree: TreeId,
+        asked: Around,
+    ) -> Result<TreeRead, ReadFailure> {
+        let Some(stored) = StoredTree::find(&self.codec, read, tree).await? else {
             return Err(ReadFailure::NoSuchTree(tree));
         };
         let head = stored.head();
@@ -39,11 +53,10 @@ impl<S: Store> ReadTree<S> {
         }
 
         let account = match head.around(caller, asked) {
-            Around::Tree => stored.around(&self.codec, &mut read).await?,
+            Around::Tree => stored.around(&self.codec, read).await?,
             Around::Account => {
                 let taken = AccountRead::RoadmapsAndFolders;
-                let whole =
-                    StoredAccount::find(&self.codec, &mut read, stored.owner(), taken).await?;
+                let whole = StoredAccount::find(&self.codec, read, stored.owner(), taken).await?;
                 whole.into_account()
             }
         };
@@ -51,8 +64,7 @@ impl<S: Store> ReadTree<S> {
             return Err(ReadFailure::NoSuchTree(tree));
         };
 
-        let own_marks = StoredMarks::find(&self.codec, &mut read, caller.account(), tree).await?;
-        drop(read);
+        let own_marks = StoredMarks::find(&self.codec, read, caller.account(), tree).await?;
 
         Ok(tree_read.with_own_marks(own_marks.into_marks()))
     }

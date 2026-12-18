@@ -20,7 +20,7 @@ use storage::schema::MIGRATOR;
 use sync_core::clock::EpochMs;
 use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
-use sync_server::ports::store::Store;
+use sync_server::ports::store::{ScopeState, Store};
 
 // The fixture's C++ database and an empty target migrated as the service starts it, each the test's own.
 pub struct CopyDatabases {
@@ -57,15 +57,34 @@ impl CopyDatabases {
         )
     }
 
+    // Each dead head the target holds, by key, with the time it died.
+    pub async fn dead_heads(&self) -> Vec<(String, u64)> {
+        let written = self.target().read().await.unwrap().find_all().await.unwrap();
+
+        let dead = written.scopes().iter().filter_map(|(key, head)| match head.state() {
+            ScopeState::Dead { at } => Some((key.as_str().to_owned(), at.get())),
+            ScopeState::Alive | ScopeState::Purged { .. } => None,
+        });
+        dead.collect()
+    }
+
+    // The fixture's directory, which holds the C++ answers beside the source's rows.
+    pub fn fixture(&self) -> PathBuf {
+        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixture"))
+    }
+
     // The copy as the tool runs it, with the fixture's answers, a day after the fixture was made.
     pub fn copy(&self) -> CopyRoadmap {
-        let fixture = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixture"));
+        self.copy_with_answers(self.fixture())
+    }
 
+    // The copy as the tool runs it, with the C++ answers of the directory given.
+    pub fn copy_with_answers(&self, answers: PathBuf) -> CopyRoadmap {
         CopyRoadmap::new(
             SourceDatabase::new(self.source.clone()).unwrap(),
             self.target.clone(),
             RoadmapBinding::new().unwrap(),
-            fixture,
+            answers,
             AppOrigin::new("http://localhost:5173"),
             EpochMs::new(1_797_700_000_000).unwrap(),
         )

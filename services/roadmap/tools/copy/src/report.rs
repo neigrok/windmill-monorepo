@@ -1,8 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
-use crate::errors::CopyError;
+use crate::activity::SkippedOp;
+use crate::errors::{CopyError, CppRead};
 use crate::source::TypeCounts;
 
 // The steps of a copy, in the order it takes them (roadmap-service.md §9).
@@ -50,8 +51,7 @@ pub enum Mode {
     Rehearsal,
 }
 
-// One copy's account of itself: each step's outcome, the counts by scope and type, the scopes proven, the audit,
-// the projections and every get_tree difference by tree and field path. Ids, counts and codes only.
+// One copy's account of itself, in ids, counts, codes and field paths, never a record's value.
 #[derive(Debug, PartialEq)]
 pub struct CopyReport {
     mode: Mode,
@@ -61,8 +61,10 @@ pub struct CopyReport {
     proven: Vec<String>,
     audit: Option<AuditCounts>,
     projected: Option<ProjectedCounts>,
-    compared_trees: usize,
-    differences: Vec<(String, String)>,
+    held: BTreeMap<&'static str, usize>,
+    compared: BTreeMap<CppRead, usize>,
+    differences: Vec<(CppRead, String, String)>,
+    departures: Vec<(CppRead, String, String, &'static str)>,
 }
 
 impl CopyReport {
@@ -75,8 +77,10 @@ impl CopyReport {
             proven: Vec::new(),
             audit: None,
             projected: None,
-            compared_trees: 0,
+            held: BTreeMap::new(),
+            compared: BTreeMap::new(),
             differences: Vec::new(),
+            departures: Vec::new(),
         }
     }
 
@@ -88,8 +92,10 @@ impl CopyReport {
         self.passed.push(step);
     }
 
-    pub fn stop(&mut self, error: &CopyError) {
-        self.stopped = Some((error.step(), error.code()));
+    // Tells the step it stopped at, where the step caught the error, and hands the error on.
+    pub fn stop(&mut self, step: Step, error: CopyError) -> CopyError {
+        self.stopped = Some((step, error.code()));
+        error
     }
 
     pub fn count(&mut self, scope: &str, type_name: &str, counts: TypeCounts) {
@@ -109,18 +115,37 @@ impl CopyReport {
         self.projected = Some(projected);
     }
 
-    pub fn compare(&mut self, tree: &str, paths: Vec<String>) {
-        self.compared_trees += 1;
-        let differences = paths.into_iter().map(|path| (tree.to_owned(), path));
+    // A table read back whole and held to the source, by the rows it holds.
+    pub fn hold(&mut self, table: &'static str, rows: usize) {
+        self.held.insert(table, rows);
+    }
+
+    // One answer of a read compared: the paths where the service's departs from the C++ server's.
+    pub fn compare(&mut self, read: CppRead, key: &str, paths: Vec<String>) {
+        *self.compared.entry(read).or_default() += 1;
+        let differences = paths.into_iter().map(|path| (read, key.to_owned(), path));
         self.differences.extend(differences);
     }
 
-    pub fn differences(&self) -> &[(String, String)] {
-        &self.differences
+    // A place where the C++ answer breaks the C++ server's own rule and the service keeps it, and why.
+    pub fn depart(&mut self, read: CppRead, key: &str, path: &str, reason: &'static str) {
+        self.departures.push((read, key.to_owned(), path.to_owned(), reason));
     }
 
-    pub fn compared_trees(&self) -> usize {
-        self.compared_trees
+    // Refused where any answer of the read departs from the C++ server's: how many answers differ, in how many places.
+    pub fn check_compared(&self, read: CppRead) -> Result<(), CopyError> {
+        let differing: Vec<&(CppRead, String, String)> =
+            self.differences.iter().filter(|(compared, _, _)| *compared == read).collect();
+        if differing.is_empty() {
+            return Ok(());
+        }
+
+        let keys: BTreeSet<&str> = differing.iter().map(|(_, key, _)| key.as_str()).collect();
+        Err(CopyError::AnswersDiffer {
+            read,
+            keys: keys.len(),
+            differences: differing.len(),
+        })
     }
 
     // Committed once every step passed, rehearsed when a rehearsal rolled it all back, stopped otherwise.
@@ -169,10 +194,20 @@ impl CopyReport {
             counts.insert(scope.clone(), Value::Object(by_type));
         }
 
+        let mut compared = Map::new();
+        for (read, answers) in &self.compared {
+            compared.insert(read.name().to_owned(), json!(answers));
+        }
         let differences: Vec<Value> = self
             .differences
             .iter()
-            .map(|(tree, path)| json!({"tree": tree, "path": path}))
+            .map(|(read, key, path)| json!({"read": read.name(), "key": key, "path": path}))
+            .collect();
+
+        let departures: Vec<Value> = self
+            .departures
+            .iter()
+            .map(|(read, key, path, reason)| json!({"read": read.name(), "key": key, "path": path, "reason": reason}))
             .collect();
 
         json!({
@@ -184,64 +219,140 @@ impl CopyReport {
             "steps": steps,
             "counts": counts,
             "proven": self.proven,
-            "audit": self.audit.map(|audit| json!({
-                "scopes": audit.scopes,
-                "rows": audit.rows,
-                "findings": audit.findings,
-            })),
-            "projected": self.projected.map(|projected| json!({
-                "activity": projected.activity,
-                "droppedOps": projected.dropped_ops,
-                "forks": projected.forks,
-                "listings": projected.listings,
-            })),
-            "getTree": {
-                "compared": self.compared_trees,
-                "differences": differences,
-            },
+            "audit": self.audit.as_ref().map(AuditCounts::to_json),
+            "projected": self.projected.as_ref().map(ProjectedCounts::to_json),
+            "held": self.held,
+            "compared": compared,
+            "differences": differences,
+            "departures": departures,
         })
     }
 }
 
-// What the digest audit of the written store read and found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// What the digest audit read and found, with its first findings by scope, type, row id and rule.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuditCounts {
     scopes: usize,
     rows: usize,
     findings: usize,
+    places: Vec<FindingPlace>,
 }
 
 impl AuditCounts {
-    pub fn new(scopes: usize, rows: usize, findings: usize) -> AuditCounts {
+    pub fn new(
+        scopes: usize,
+        rows: usize,
+        findings: usize,
+        places: Vec<FindingPlace>,
+    ) -> AuditCounts {
         AuditCounts {
             scopes,
             rows,
             findings,
+            places,
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        let places: Vec<Value> = self
+            .places
+            .iter()
+            .map(|place| json!({"scope": place.scope, "type": place.type_name, "id": place.id, "rule": place.rule}))
+            .collect();
+
+        json!({"scopes": self.scopes, "rows": self.rows, "findings": self.findings, "first": places})
+    }
+}
+
+// Where an audit finding is: its scope, and its row's type and id where it is about a row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FindingPlace {
+    scope: String,
+    type_name: Option<String>,
+    id: Option<String>,
+    rule: &'static str,
+}
+
+impl FindingPlace {
+    pub fn new(scope: &str, row: Option<(&str, &str)>, rule: &'static str) -> FindingPlace {
+        FindingPlace {
+            scope: scope.to_owned(),
+            type_name: row.map(|(type_name, _)| type_name.to_owned()),
+            id: row.map(|(_, id)| id.to_owned()),
+            rule,
         }
     }
 }
 
-// How many rows each of roadmap's own tables was given, and how many tree_ops rows became none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// The rows given to each of roadmap's own tables, and why the other tree_ops rows gave none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProjectedCounts {
     activity: usize,
-    dropped_ops: usize,
     forks: usize,
     listings: usize,
+    untold_ops: usize,
+    treeless_ops: usize,
+    skipped_ops: BTreeMap<SkippedOp, usize>,
 }
 
 impl ProjectedCounts {
-    pub fn new(
-        activity: usize,
-        dropped_ops: usize,
-        forks: usize,
-        listings: usize,
-    ) -> ProjectedCounts {
+    pub fn new() -> ProjectedCounts {
+        ProjectedCounts::default()
+    }
+
+    pub fn with_activity(self) -> ProjectedCounts {
         ProjectedCounts {
-            activity,
-            dropped_ops,
-            forks,
-            listings,
+            activity: self.activity + 1,
+            ..self
         }
+    }
+
+    pub fn with_fork(self) -> ProjectedCounts {
+        ProjectedCounts {
+            forks: self.forks + 1,
+            ..self
+        }
+    }
+
+    pub fn with_listing(self) -> ProjectedCounts {
+        ProjectedCounts {
+            listings: self.listings + 1,
+            ..self
+        }
+    }
+
+    pub fn with_untold_op(self) -> ProjectedCounts {
+        ProjectedCounts {
+            untold_ops: self.untold_ops + 1,
+            ..self
+        }
+    }
+
+    pub fn with_treeless_op(self) -> ProjectedCounts {
+        ProjectedCounts {
+            treeless_ops: self.treeless_ops + 1,
+            ..self
+        }
+    }
+
+    pub fn with_skipped_op(mut self, skipped: SkippedOp) -> ProjectedCounts {
+        *self.skipped_ops.entry(skipped).or_default() += 1;
+        self
+    }
+
+    pub fn to_json(&self) -> Value {
+        let mut skipped = Map::new();
+        for (reason, ops) in &self.skipped_ops {
+            skipped.insert(reason.code().to_owned(), json!(ops));
+        }
+
+        json!({
+            "activity": self.activity,
+            "forks": self.forks,
+            "listings": self.listings,
+            "untoldOps": self.untold_ops,
+            "treelessOps": self.treeless_ops,
+            "skippedOps": skipped,
+        })
     }
 }

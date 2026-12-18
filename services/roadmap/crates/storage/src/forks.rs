@@ -28,6 +28,18 @@ impl PgForks {
         Ok(counted.cast_unsigned())
     }
 
+    // Every fork, by the copy's id.
+    pub async fn find_all(&self, connection: &mut PgConnection) -> Result<Vec<Fork>, StoreFault> {
+        let rows = sqlx::query(
+            "select fork, source, owner from roadmap.forks order by fork collate \"C\"",
+        )
+        .fetch_all(connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(PgForks::stored_fork).collect()
+    }
+
     pub fn stored_fork(row: &PgRow) -> Result<Fork, StoreFault> {
         let fork: String = row.try_get("fork").map_err(store_fault)?;
         let source: String = row.try_get("source").map_err(store_fault)?;

@@ -18,8 +18,7 @@ use crate::errors::CopyError;
 use crate::source::{SourceScope, SourceSnapshot};
 use crate::typed_tables::RebuiltRow;
 
-// Roadmap's rails registry, which the C++ rows are mapped into: ids, `seq`, `rc` and `ru` kept, each field it no
-// longer declares dropped, and every head summed again from the rows it takes.
+// The rails registry the C++ rows are mapped into: fields it retires dropped, any other undeclared one refused.
 pub struct RailsMap {
     registry: Arc<Registry>,
 }
@@ -33,44 +32,55 @@ impl RailsMap {
         &self.registry
     }
 
-    // The row as the rails registry takes it: each register, text and serial of a field its type no longer declares
-    // dropped. None where the registry declares no such type.
-    pub fn taken_row(&self, row: &RebuiltRow) -> Option<Json> {
-        let type_decl = self.registry.type_decl(row.type_name())?;
+    // The row as the rails registry takes it; refused, naming the place, for a field neither declared nor retired.
+    pub fn taken_row(&self, scope: &ScopeKey, row: &RebuiltRow) -> Result<Json, CopyError> {
+        let unmapped = |place: &str| CopyError::Unmapped {
+            scope: scope.clone(),
+            type_name: row.type_name().into(),
+            id: row.id().as_str().into(),
+            place: place.into(),
+        };
+
+        let Some(type_decl) = self.registry.type_decl(row.type_name()) else {
+            return Err(unmapped("t"));
+        };
         let Json::Object(members) = row.json() else {
-            return None;
+            return Err(unmapped("row"));
         };
 
         let mut taken = BTreeMap::new();
         for (name, value) in members.members() {
-            let kept = match (&**name, value) {
-                ("f" | "x" | "v", Json::Object(fields)) => {
-                    let declared = fields
-                        .members()
-                        .iter()
-                        .filter(|(field, _)| type_decl.field(field).is_some());
-                    let declared: BTreeMap<Box<str>, Json> = declared.cloned().collect();
-                    if declared.is_empty() {
-                        continue;
-                    }
-                    Json::Object(Object::new(declared))
-                }
-                (_, _) => value.clone(),
+            let ("f" | "x" | "v", Json::Object(fields)) = (&**name, value) else {
+                taken.insert(name.clone(), value.clone());
+                continue;
             };
-            taken.insert(name.clone(), kept);
+
+            let mut kept = BTreeMap::new();
+            for (field, field_value) in fields.members() {
+                if type_decl.field(field).is_some() {
+                    kept.insert(field.clone(), field_value.clone());
+                    continue;
+                }
+                if !type_decl.retired().contains(field) {
+                    return Err(unmapped(&format!("{name}.{field}")));
+                }
+            }
+            if !kept.is_empty() {
+                taken.insert(name.clone(), Json::Object(Object::new(kept)));
+            }
         }
 
-        Some(Json::Object(Object::new(taken)))
+        Ok(Json::Object(Object::new(taken)))
     }
 
-    // The import a snapshot comes to: its owners, then each scope's head and its records in the order the import
-    // reads them, each row's kept revisions after it.
+    // The import a snapshot comes to: owners, then each scope's head, records and revisions in the import's order.
     pub fn import(&self, snapshot: &SourceSnapshot) -> Result<RailsImport, CopyError> {
         let mut entries: Vec<ImportEntry> =
             snapshot.owners().iter().cloned().map(ImportEntry::Account).collect();
 
         let owners: BTreeSet<_> = snapshot.owners().iter().map(|owner| owner.id()).collect();
-        let trees: BTreeSet<&ScopeKey> = snapshot.scopes().iter().map(SourceScope::key).collect();
+        let scope_keys: BTreeSet<&ScopeKey> =
+            snapshot.scopes().iter().map(SourceScope::key).collect();
         for scope in snapshot.scopes() {
             if !owners.contains(scope.owner()) {
                 let owner = scope.owner().clone();
@@ -80,7 +90,7 @@ impl RailsMap {
                 });
             }
             if let ScopePlace::Overlay { tree, .. } = scope.key().place()
-                && !trees.contains(&ScopeKey::tree(&tree))
+                && !scope_keys.contains(&ScopeKey::tree(&tree))
             {
                 let overlay = scope.key().clone();
                 return Err(CopyError::OverlayWithoutTree { overlay });
@@ -103,13 +113,13 @@ impl RailsMap {
 
         let mut records = Vec::new();
         for row in scope.rows() {
-            let taken = self.taken_row(row).ok_or_else(|| unmapped(row, "t"))?;
+            let taken = self.taken_row(scope.key(), row)?;
             let decoded = Row::decode(&self.registry, &taken)
                 .map_err(|error| unmapped(row, error.place()))?;
             records.push(Stored::Row(decoded));
         }
         for spent in scope.spent() {
-            let taken = self.taken_row(spent).ok_or_else(|| unmapped(spent, "t"))?;
+            let taken = self.taken_row(scope.key(), spent)?;
             let decoded = ImportEntry::decode_spent(&self.registry, &taken)
                 .map_err(|error| unmapped(spent, &error.to_string()))?;
             records.push(Stored::Spent(decoded));
@@ -131,9 +141,9 @@ impl RailsMap {
             ScopePlace::Overlay { account, tree } => ScopeHead::overlay(account, tree),
             ScopePlace::Tree(tree) => {
                 ScopeColumns::governed_tree(&self.registry, tree, scope.owner().clone()).map_err(
-                    |_| CopyError::HeadOtherwise {
+                    |fault| CopyError::HeadUnplaced {
                         scope: scope.key().clone(),
-                        field: "owner",
+                        cause: fault.to_string(),
                     },
                 )?
             }

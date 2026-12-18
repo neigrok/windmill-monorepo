@@ -122,7 +122,7 @@ services/roadmap/
 | `actions` | `domain`, `binding`, `sync_server` |
 | `mcp` | `domain`, `actions` |
 | `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `binding`, `storage`, `sync_core`, `sync_postgres` |
+| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
 `ActivityRepository`, `ForkRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
@@ -806,28 +806,46 @@ service's.
 ## §9 The copy
 
 `tools/copy` moves roadmap's data from the C++ database into the service's, once, at the cut-over:
-1. **Refuse** unless the target's `sync` schema holds no scope.
+1. **Refuse** unless the target's `sync` schema holds no scope and roadmap's own tables no row, read in a snapshot
+   that closes before the source is read.
 2. **Read** the source in one `REPEATABLE READ` snapshot:
-   - every roadmap scope (`acct:*/roadmap`, `tree:*` and the overlays of roadmap trees);
+   - every roadmap scope (`acct:*/roadmap`, `tree:*` and the overlays of roadmap trees), with its stored digest,
+     counters, `open` and death;
    - each type's rows from its typed table, rebuilt as the C++ `feed` returns them;
    - `sync_spent`, the step-note revisions, `tree_ops`;
-   - the owners' names.
+   - the owners' names;
+   - and, from a directory, the C++ server's answers its generator captured: each alive tree's `get_tree` pages
+     and activity, each owner's `list_trees`, and the gallery as each account and nobody saw it.
 3. **Prove the rebuild.** Each scope's digest, recomputed from the rebuilt rows, MUST equal the digest
    the C++ server stored, or the copy stops and names the scope.
-4. **Map** each row into the rails registry: retired fields dropped, `seq`, `rc` and `ru` kept, the
-   digest recomputed. Ids are kept, so links, MCP clients and notes still resolve. `tree_ops` becomes
-   activity deeds, `roadmap.forks` is built from the records, and every root's listing is refreshed.
-5. **Write** the engine's part through `sync_postgres::import` (sync-server.md §9.6), under a fresh
-   epoch, and the product's tables through `storage`'s repositories, in one transaction. No replica,
-   result or request is copied: the devices start new replicas.
-6. **Verify:**
-   - `sync-digest audit` is clean: each head's digest, counts, `open`, clock and owner are what its rows and
-     its key say, and each row is what the engine would write. It says nothing of dead rows, spent ids,
-     revisions, dates of death or a tree's overlays (sync-server.md §9.5); those rest on the import's checks and
-     on the counts below;
-   - each scope's row counts by type equal the source's;
-   - for every roadmap, the service's `get_tree` with all fields equals the C++ server's, after the
-     documented changes are applied to the C++ answer.
+4. **Map** each row into the rails registry: a field it retires dropped, any other field it does not declare
+   refused, `seq`, `rc` and `ru` kept, the digest recomputed. Ids are kept, so links, MCP clients and notes still
+   resolve.
+5. **Write** in one transaction, opened only now: the engine's part through `sync_postgres::import`
+   (sync-server.md §9.6), which refuses a store it finds a scope in under its exclusive claim, under a fresh epoch;
+   then the product's tables through `storage`'s repositories, as the imported roadmaps project them:
+   - `tree_ops` become activity rows, read as leniently as the C++ server read them: a row it skipped (a colour or
+     hue off the palette, in a batch's member too) is skipped and counted by reason, a missing label reads empty,
+     a burned verb or an unset kind description tells nothing, an unknown verb stops the copy;
+   - `roadmap.forks` is built from the metas, and each root the gallery lists gets its listing written, with no
+     refresh queued.
+
+   No replica, result or request is copied: the devices start new replicas.
+6. **Verify,** in the same transaction, against the source and the C++ server's answers, never against what the
+   copy made of them:
+   - `sync-digest audit` is clean, its first findings named by scope, type, id and rule;
+   - every head, row, spent id and revision equals the C++ server's: each row its rebuilt row less retired fields,
+     each head the C++ columns (digest, counters, `open`, owner, seq, state and death), each count by type;
+   - every account's name equals the source's;
+   - roadmap's own tables equal an expectation built apart: activity from `tree_ops` through a verb table, forks
+     from the metas, listings from the C++ `list_trees` and the forks;
+   - the service's own reads equal the C++ answers: `get_tree` page by page and `list_trees` through the read
+     actions and the MCP tools, the gallery as the domain shows the public listings, and each tree's C++ activity
+     against the rows written, since the service has no activity read yet. The C++ feed still shows the verbs the
+     service burned (`rerouted`, `tidied`, `reordered-kinds`); those events alone have no row. Where a C++ answer
+     breaks the C++ server's own rule (its `list_trees` breaks a dominant-kind tie without the links), the
+     departure is accepted only where its other answers show it, and the report names it.
+7. **Commit,** or roll back when rehearsing.
 
 It runs as a CI workflow, the only route to production, and its report is encrypted to the ops key,
 because the repository's logs are public.
@@ -883,7 +901,9 @@ socket. Both replicas send the same session credential. Sign-in, sign-out and ac
 - **`tests/api`.** One functional crate laid out as the routes are: sync through HTTP and the socket,
   each REST route, the pages and the internal doors, on a real PostgreSQL, happy paths only.
 - **The copy.** It runs against a dump of synthetic accounts taken from a C++ server seeded through
-  its own doors.
+  its own doors, legacy `tree_ops` and the adopted demo included, beside that server's own answers to
+  `get_tree`, `list_trees`, activity and the gallery (`tools/copy/fixture/generate.py`). Its tests stop it on an
+  edited answer, a tampered row and a death the target re-dates, each leaving the target empty.
 
 ## §14 Rulings
 

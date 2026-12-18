@@ -5,33 +5,25 @@ use domain::batch::Batch;
 use domain::gallery::{Exhibit, Fork};
 use domain::ids::TreeId;
 
-use crate::activity::LegacyOp;
+use crate::activity::{LegacyOp, ReadOp};
 use crate::errors::CopyError;
+use crate::report::ProjectedCounts;
 
-// Roadmap's own tables as the copied records project them: each tree_ops row as activity, a fork for each roadmap
-// a meta names the source of, and a listing for each root the gallery lists.
+// Roadmap's own tables as the copied records project them: activity, forks and listings.
 pub struct Projections {
     batch: Batch,
-    dropped_ops: usize,
+    counts: ProjectedCounts,
 }
 
 impl Projections {
-    // Over every owner's roadmaps as the copy wrote them, and the activity of the trees it copied.
+    // Over every owner's roadmaps as the copy wrote them, and the activity of every tree it copied, dead ones too.
     pub fn new(
         accounts: &[StoredAccount],
         ops: &[LegacyOp],
         trees: &BTreeSet<TreeId>,
     ) -> Result<Projections, CopyError> {
         let mut batch = Batch::new();
-
-        let mut dropped_ops = 0;
-        for op in ops {
-            let row = op.activity_row()?;
-            match row.filter(|row| trees.contains(&row.tree())) {
-                Some(row) => batch.put_activity(row),
-                None => dropped_ops += 1,
-            }
-        }
+        let mut counts = ProjectedCounts::new();
 
         let mut forks = Vec::new();
         for stored in accounts {
@@ -51,7 +43,10 @@ impl Projections {
                 let exhibit =
                     Exhibit::new(account, tree.id(), fork_count, stored.edited_at(tree.id()));
                 match exhibit {
-                    Exhibit::Listed(listing) => batch.put_listing(listing),
+                    Exhibit::Listed(listing) => {
+                        batch.put_listing(listing);
+                        counts = counts.with_listing();
+                    }
                     Exhibit::Unlisted(_) => {}
                 }
             }
@@ -59,17 +54,32 @@ impl Projections {
 
         for fork in forks {
             batch.put_fork(fork);
+            counts = counts.with_fork();
         }
 
-        Ok(Projections { batch, dropped_ops })
+        for op in ops {
+            let Some(tree) = TreeId::new(op.tree()).ok().filter(|tree| trees.contains(tree)) else {
+                counts = counts.with_treeless_op();
+                continue;
+            };
+            counts = match op.activity_row(tree)? {
+                ReadOp::Told(row) => {
+                    batch.put_activity(row);
+                    counts.with_activity()
+                }
+                ReadOp::Untold => counts.with_untold_op(),
+                ReadOp::Skipped(skipped) => counts.with_skipped_op(skipped),
+            };
+        }
+
+        Ok(Projections { batch, counts })
     }
 
     pub fn batch(&self) -> &Batch {
         &self.batch
     }
 
-    // The tree_ops rows that became no activity: every verb burned, or of no tree the copy holds.
-    pub fn dropped_ops(&self) -> usize {
-        self.dropped_ops
+    pub fn counts(&self) -> &ProjectedCounts {
+        &self.counts
     }
 }

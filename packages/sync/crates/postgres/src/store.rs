@@ -164,8 +164,7 @@ impl PgWrite {
         PgErasedAccounts::new(self.storage.connection())
     }
 
-    // What the write holds so far, its own uncommitted rows included, read as a read reads: a tool proves what it
-    // wrote before it commits.
+    // The write's own view, uncommitted rows included; under an import's exclusive claim nothing else commits.
     pub fn read_own(&mut self) -> PgRead<&mut PgConnection> {
         PgRead::new(self.storage.connection(), Arc::clone(&self.registry))
     }
@@ -328,6 +327,10 @@ impl<C: DerefMut<Target = PgConnection> + Send> PgRead<C> {
 
     pub fn registry(&self) -> &Arc<Registry> {
         &self.registry
+    }
+
+    pub fn scopes(&mut self) -> PgScopes<'_> {
+        PgScopes::new(&mut self.transaction, &self.registry)
     }
 
     // The snapshot's connection, on which a product's storage reads its own tables.

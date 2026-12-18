@@ -7,7 +7,7 @@ use binding::stored_account::{AccountRead, StoredAccount};
 use domain::account::Account;
 use domain::plans::planned::Caller;
 use domain::reads::summaries::TreeSummaries;
-use sync_server::ports::store::Store;
+use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::errors::ReadFailure;
 
@@ -23,16 +23,27 @@ impl<S: Store> ListTrees<S> {
     }
 
     pub async fn run(&self, caller: &Caller) -> Result<TreeSummaries, ReadFailure> {
+        let mut read = self.store.read().await?;
+        let summaries = self.run_in(&mut read, caller).await?;
+        drop(read);
+
+        Ok(summaries)
+    }
+
+    // The same read in a transaction it is handed, which a tool proving what it wrote reads before it commits.
+    pub async fn run_in<R: ReadTransaction>(
+        &self,
+        read: &mut R,
+        caller: &Caller,
+    ) -> Result<TreeSummaries, ReadFailure> {
         let Some(owner) = self.codec.engine_account(caller.account()) else {
             let account = Account::new(caller.account().clone(), Vec::new(), Vec::new())
                 .map_err(StoredAccountError::from)?;
             return Ok(TreeSummaries::new(&account, &BTreeMap::new()));
         };
 
-        let mut read = self.store.read().await?;
         let taken = AccountRead::RoadmapsAndFolders;
-        let stored = StoredAccount::find(&self.codec, &mut read, &owner, taken).await?;
-        drop(read);
+        let stored = StoredAccount::find(&self.codec, read, &owner, taken).await?;
 
         Ok(TreeSummaries::new(stored.account(), stored.dates()))
     }

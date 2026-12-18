@@ -1,5 +1,8 @@
+use std::fs;
+use std::process;
+
 use copy::report::{CopyReport, Mode};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::Executor;
 
 use crate::support::{told_steps, with_databases};
@@ -27,6 +30,9 @@ async fn the_fixture_copies_with_every_check_passing() {
                     {"step": "commit", "outcome": "passed"},
                 ],
                 "counts": {
+                    "acct:00000000-0000-4000-8000-00000000000a/overlay/t_0cb416243bc6c826": {
+                        "progress": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                    },
                     "acct:00000000-0000-4000-8000-00000000000a/overlay/t_53549a8a0c9aa34b": {
                         "progress": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                     },
@@ -47,29 +53,72 @@ async fn the_fixture_copies_with_every_check_passing() {
                         "progress": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                     },
                     "acct:00000000-0000-4000-8000-00000000000a/roadmap": {
-                        "coachMessage": {"alive": 2, "dead": 0, "spent": 0, "revisions": 0},
-                        "coachProposal": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
-                        "coachThread": {"alive": 2, "dead": 0, "spent": 1, "revisions": 0},
-                        "coachWriteFate": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
-                        "tree": {"alive": 4, "dead": 1, "spent": 0, "revisions": 0},
+                        "coachMessage": {"alive": 10, "dead": 0, "spent": 0, "revisions": 0},
+                        "coachProposal": {"alive": 2, "dead": 0, "spent": 0, "revisions": 0},
+                        "coachThread": {"alive": 3, "dead": 0, "spent": 1, "revisions": 0},
+                        "coachWriteFate": {"alive": 2, "dead": 0, "spent": 0, "revisions": 0},
+                        "tree": {"alive": 5, "dead": 1, "spent": 0, "revisions": 0},
                     },
                     "acct:00000000-0000-4000-8000-00000000000b/overlay/t_543a4fa6658b62bb": {
                         "progress": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                     },
+                    "acct:00000000-0000-4000-8000-00000000000b/overlay/t_568d379ea244d07f": {
+                        "progress": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                    },
                     "acct:00000000-0000-4000-8000-00000000000b/overlay/t_5ce35584ac37fe6b": {
+                        "pointer": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                         "progress": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                     },
                     "acct:00000000-0000-4000-8000-00000000000b/overlay/t_c32fb07f3ffcf55f": {
                         "progress": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                     },
                     "acct:00000000-0000-4000-8000-00000000000b/roadmap": {
-                        "tree": {"alive": 4, "dead": 0, "spent": 0, "revisions": 0},
+                        "tree": {"alive": 7, "dead": 1, "spent": 0, "revisions": 0},
+                    },
+                    "acct:00000000-0000-4000-8000-00000000000c/overlay/t_4f8cb5b948d9424d": {
+                        "progress": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                    },
+                    "acct:00000000-0000-4000-8000-00000000000c/roadmap": {
+                        "tree": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                    },
+                    "acct:00000000-0000-4000-8000-00000000000d/overlay/t_f36d6c71760ffedb": {
+                        "progress": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                    },
+                    "acct:00000000-0000-4000-8000-00000000000d/roadmap": {
+                        "tree": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                    },
+                    "acct:00000000-0000-4000-8000-00000000d3e0/roadmap": {
+                        "tree": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                    },
+                    "tree:t_0cb416243bc6c826": {
+                        "edge": {"alive": 5, "dead": 0, "spent": 0, "revisions": 0},
+                        "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
+                        "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                        "node": {"alive": 5, "dead": 0, "spent": 0, "revisions": 0},
                     },
                     "tree:t_1ff22f0216c508b0": {
                         "edge": {"alive": 4, "dead": 0, "spent": 0, "revisions": 0},
                         "kind": {"alive": 4, "dead": 0, "spent": 0, "revisions": 0},
                         "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                         "node": {"alive": 6, "dead": 1, "spent": 0, "revisions": 0},
+                    },
+                    "tree:t_1ff52b2dd8f2b58b": {
+                        "edge": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                        "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
+                        "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                        "node": {"alive": 2, "dead": 0, "spent": 0, "revisions": 0},
+                    },
+                    "tree:t_2fa1e4144310c9bc": {
+                        "edge": {"alive": 2, "dead": 0, "spent": 0, "revisions": 0},
+                        "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
+                        "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                        "node": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
+                    },
+                    "tree:t_4f8cb5b948d9424d": {
+                        "edge": {"alive": 4, "dead": 0, "spent": 0, "revisions": 0},
+                        "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
+                        "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                        "node": {"alive": 5, "dead": 0, "spent": 0, "revisions": 0},
                     },
                     "tree:t_53549a8a0c9aa34b": {
                         "edge": {"alive": 2, "dead": 0, "spent": 0, "revisions": 0},
@@ -83,11 +132,17 @@ async fn the_fixture_copies_with_every_check_passing() {
                         "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                         "node": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
                     },
+                    "tree:t_568d379ea244d07f": {
+                        "edge": {"alive": 5, "dead": 0, "spent": 0, "revisions": 0},
+                        "kind": {"alive": 6, "dead": 1, "spent": 0, "revisions": 0},
+                        "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                        "node": {"alive": 6, "dead": 0, "spent": 0, "revisions": 0},
+                    },
                     "tree:t_5ce35584ac37fe6b": {
-                        "edge": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
+                        "edge": {"alive": 4, "dead": 0, "spent": 0, "revisions": 0},
                         "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
                         "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
-                        "node": {"alive": 4, "dead": 0, "spent": 0, "revisions": 0},
+                        "node": {"alive": 4, "dead": 1, "spent": 0, "revisions": 0},
                     },
                     "tree:t_7ab2fcb8f88c0ce9": {
                         "edge": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
@@ -101,6 +156,12 @@ async fn the_fixture_copies_with_every_check_passing() {
                         "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                         "node": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
                     },
+                    "tree:t_9e407a96b5330ebe": {
+                        "edge": {"alive": 22, "dead": 0, "spent": 0, "revisions": 0},
+                        "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
+                        "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                        "node": {"alive": 17, "dead": 0, "spent": 0, "revisions": 0},
+                    },
                     "tree:t_b1955ef927d020dc": {
                         "edge": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                         "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
@@ -113,40 +174,114 @@ async fn the_fixture_copies_with_every_check_passing() {
                         "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                         "node": {"alive": 6, "dead": 1, "spent": 0, "revisions": 0},
                     },
+                    "tree:t_d056ee147259c4e7": {
+                        "edge": {"alive": 5, "dead": 0, "spent": 0, "revisions": 0},
+                        "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
+                        "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                        "node": {"alive": 5, "dead": 0, "spent": 0, "revisions": 0},
+                    },
                     "tree:t_dfcb30b3d166e4fe": {
                         "edge": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                         "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
                         "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
                         "node": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
                     },
+                    "tree:t_f36d6c71760ffedb": {
+                        "edge": {"alive": 4, "dead": 0, "spent": 0, "revisions": 0},
+                        "kind": {"alive": 3, "dead": 0, "spent": 0, "revisions": 0},
+                        "meta": {"alive": 1, "dead": 0, "spent": 0, "revisions": 0},
+                        "node": {"alive": 5, "dead": 0, "spent": 0, "revisions": 0},
+                    },
                 },
                 "proven": [
+                    "acct:00000000-0000-4000-8000-00000000000a/overlay/t_0cb416243bc6c826",
                     "acct:00000000-0000-4000-8000-00000000000a/overlay/t_53549a8a0c9aa34b",
                     "acct:00000000-0000-4000-8000-00000000000a/overlay/t_543a4fa6658b62bb",
                     "acct:00000000-0000-4000-8000-00000000000a/overlay/t_7ab2fcb8f88c0ce9",
                     "acct:00000000-0000-4000-8000-00000000000a/overlay/t_c32fb07f3ffcf55f",
                     "acct:00000000-0000-4000-8000-00000000000a/overlay/t_dfcb30b3d166e4fe",
                     "acct:00000000-0000-4000-8000-00000000000a/roadmap",
+                    "acct:00000000-0000-4000-8000-00000000000b/overlay/t_1ff52b2dd8f2b58b",
                     "acct:00000000-0000-4000-8000-00000000000b/overlay/t_543a4fa6658b62bb",
+                    "acct:00000000-0000-4000-8000-00000000000b/overlay/t_568d379ea244d07f",
                     "acct:00000000-0000-4000-8000-00000000000b/overlay/t_5ce35584ac37fe6b",
                     "acct:00000000-0000-4000-8000-00000000000b/overlay/t_c32fb07f3ffcf55f",
                     "acct:00000000-0000-4000-8000-00000000000b/roadmap",
+                    "acct:00000000-0000-4000-8000-00000000000c/overlay/t_4f8cb5b948d9424d",
+                    "acct:00000000-0000-4000-8000-00000000000c/roadmap",
+                    "acct:00000000-0000-4000-8000-00000000000d/overlay/t_f36d6c71760ffedb",
+                    "acct:00000000-0000-4000-8000-00000000000d/roadmap",
+                    "acct:00000000-0000-4000-8000-00000000d3e0/overlay/t_9e407a96b5330ebe",
+                    "acct:00000000-0000-4000-8000-00000000d3e0/roadmap",
+                    "tree:t_0cb416243bc6c826",
                     "tree:t_1ff22f0216c508b0",
+                    "tree:t_1ff52b2dd8f2b58b",
+                    "tree:t_2fa1e4144310c9bc",
+                    "tree:t_4f8cb5b948d9424d",
                     "tree:t_53549a8a0c9aa34b",
                     "tree:t_543a4fa6658b62bb",
+                    "tree:t_568d379ea244d07f",
                     "tree:t_5ce35584ac37fe6b",
                     "tree:t_7ab2fcb8f88c0ce9",
                     "tree:t_84efce266270e521",
+                    "tree:t_9e407a96b5330ebe",
                     "tree:t_b1955ef927d020dc",
                     "tree:t_c32fb07f3ffcf55f",
+                    "tree:t_d056ee147259c4e7",
                     "tree:t_dfcb30b3d166e4fe",
+                    "tree:t_f36d6c71760ffedb",
                 ],
-                "audit": {"scopes": 19, "rows": 132, "findings": 0},
-                "projected": {"activity": 24, "droppedOps": 0, "forks": 3, "listings": 4},
-                "getTree": {"compared": 8, "differences": []},
+                "audit": {"scopes": 36, "rows": 290, "findings": 0, "first": []},
+                "projected": {
+                    "activity": 41,
+                    "forks": 5,
+                    "listings": 8,
+                    "untoldOps": 7,
+                    "treelessOps": 0,
+                    "skippedOps": {"off-palette-colour": 2, "off-palette-hue": 2},
+                },
+                "held": {
+                    "sync.scopes": 36,
+                    "sync.accounts": 5,
+                    "roadmap.activity": 41,
+                    "roadmap.forks": 5,
+                    "roadmap.listings": 8,
+                },
+                "compared": {"get_tree": 15, "list_trees": 5, "activity": 15, "gallery": 6},
+                "differences": [],
+                "departures": [
+                    {
+                        "read": "list_trees",
+                        "key": "00000000-0000-4000-8000-00000000000c",
+                        "path": "/0/trees/0/dominantKind",
+                        "reason": "tie-broken-without-links",
+                    },
+                ],
             })
         );
-        assert_eq!(databases.held().await, (19, 24, 3, 4));
+        assert_eq!(databases.held().await, (36, 41, 5, 8));
+        assert_eq!(
+            databases.dead_heads().await,
+            [
+                (
+                    "acct:00000000-0000-4000-8000-00000000000a/overlay/t_543a4fa6658b62bb"
+                        .to_owned(),
+                    1_797_605_995_138
+                ),
+                (
+                    "acct:00000000-0000-4000-8000-00000000000b/overlay/t_1ff52b2dd8f2b58b"
+                        .to_owned(),
+                    1_797_605_995_145
+                ),
+                (
+                    "acct:00000000-0000-4000-8000-00000000000b/overlay/t_543a4fa6658b62bb"
+                        .to_owned(),
+                    1_797_605_995_138
+                ),
+                ("tree:t_1ff52b2dd8f2b58b".to_owned(), 1_797_605_995_145),
+                ("tree:t_543a4fa6658b62bb".to_owned(), 1_797_605_995_138),
+            ]
+        );
     })
     .await;
 }
@@ -183,7 +318,10 @@ async fn a_target_that_holds_a_scope_is_refused_before_the_source_is_read() {
                 "proven": [],
                 "audit": null,
                 "projected": null,
-                "getTree": {"compared": 0, "differences": []},
+                "held": {},
+                "compared": {},
+                "differences": [],
+                "departures": [],
             })
         );
     })
@@ -205,14 +343,50 @@ async fn a_tampered_row_stops_the_copy_naming_its_scope() {
         assert_eq!(
             refused.to_string(),
             "tree:t_c32fb07f3ffcf55f's rows rebuilt come to digest \
-             44142ce602ae5511beb4bae0127c3dfe62c465ea363d4299834391c6a26efa39, \
-             not the f546c69258890cff70cc4a70fbda5ae92e6aef6d33a331441c04a86a0065bb63 the C++ server stored"
+             1a9ddfc3165664c8b59830700eb516abe1891da42fc8967c1bfaeb3683c5bff9, \
+             not the f948285248ef2ac996d9160cf18d103f415d95a6f6500c08a7a56d7fc28a264a the C++ server stored"
         );
         assert_eq!(
             told_steps(&report),
             ["passed", "passed", "stopped unproven", "not run", "not run", "not run", "not run"]
         );
-        assert_eq!(report.to_json()["proven"].as_array().unwrap().len(), 17);
+        assert_eq!(
+            report.to_json()["proven"],
+            json!([
+                "acct:00000000-0000-4000-8000-00000000000a/overlay/t_0cb416243bc6c826",
+                "acct:00000000-0000-4000-8000-00000000000a/overlay/t_53549a8a0c9aa34b",
+                "acct:00000000-0000-4000-8000-00000000000a/overlay/t_543a4fa6658b62bb",
+                "acct:00000000-0000-4000-8000-00000000000a/overlay/t_7ab2fcb8f88c0ce9",
+                "acct:00000000-0000-4000-8000-00000000000a/overlay/t_c32fb07f3ffcf55f",
+                "acct:00000000-0000-4000-8000-00000000000a/overlay/t_dfcb30b3d166e4fe",
+                "acct:00000000-0000-4000-8000-00000000000a/roadmap",
+                "acct:00000000-0000-4000-8000-00000000000b/overlay/t_1ff52b2dd8f2b58b",
+                "acct:00000000-0000-4000-8000-00000000000b/overlay/t_543a4fa6658b62bb",
+                "acct:00000000-0000-4000-8000-00000000000b/overlay/t_568d379ea244d07f",
+                "acct:00000000-0000-4000-8000-00000000000b/overlay/t_5ce35584ac37fe6b",
+                "acct:00000000-0000-4000-8000-00000000000b/overlay/t_c32fb07f3ffcf55f",
+                "acct:00000000-0000-4000-8000-00000000000b/roadmap",
+                "acct:00000000-0000-4000-8000-00000000000c/overlay/t_4f8cb5b948d9424d",
+                "acct:00000000-0000-4000-8000-00000000000c/roadmap",
+                "acct:00000000-0000-4000-8000-00000000000d/overlay/t_f36d6c71760ffedb",
+                "acct:00000000-0000-4000-8000-00000000000d/roadmap",
+                "acct:00000000-0000-4000-8000-00000000d3e0/overlay/t_9e407a96b5330ebe",
+                "acct:00000000-0000-4000-8000-00000000d3e0/roadmap",
+                "tree:t_0cb416243bc6c826",
+                "tree:t_1ff22f0216c508b0",
+                "tree:t_1ff52b2dd8f2b58b",
+                "tree:t_2fa1e4144310c9bc",
+                "tree:t_4f8cb5b948d9424d",
+                "tree:t_53549a8a0c9aa34b",
+                "tree:t_543a4fa6658b62bb",
+                "tree:t_568d379ea244d07f",
+                "tree:t_5ce35584ac37fe6b",
+                "tree:t_7ab2fcb8f88c0ce9",
+                "tree:t_84efce266270e521",
+                "tree:t_9e407a96b5330ebe",
+                "tree:t_b1955ef927d020dc",
+            ])
+        );
         assert_eq!(databases.held().await, (0, 0, 0, 0));
     })
     .await;
@@ -240,6 +414,77 @@ async fn an_overlay_without_its_tree_stops_the_copy_naming_the_overlay() {
             told_steps(&report),
             ["passed", "passed", "passed", "stopped overlay-without-tree", "not run", "not run", "not run"]
         );
+        assert_eq!(databases.held().await, (0, 0, 0, 0));
+    })
+    .await;
+}
+
+// One label edited in the C++ answers is a difference of the service's read the copy stops at, before it commits.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn an_edited_cpp_answer_stops_the_copy_naming_the_tree_and_the_field() {
+    with_databases("edited", async |databases| {
+        let answers = std::env::temp_dir().join(format!("roadmap-copy-edited-answers-{}", process::id()));
+        fs::create_dir_all(&answers).unwrap();
+        for entry in fs::read_dir(databases.fixture()).unwrap() {
+            let path = entry.unwrap().path();
+            fs::copy(&path, answers.join(path.file_name().unwrap())).unwrap();
+        }
+        let mut get_tree: Value = serde_json::from_slice(&fs::read(answers.join("get_tree.json")).unwrap()).unwrap();
+        get_tree["t_c32fb07f3ffcf55f"][1]["tree"]["nodes"][0]["label"] = json!("Edited label");
+        fs::write(answers.join("get_tree.json"), get_tree.to_string()).unwrap();
+
+        let mut report = CopyReport::new(Mode::Copy);
+        let refused = databases.copy_with_answers(answers.clone()).run(&mut report).await.unwrap_err();
+        fs::remove_dir_all(&answers).unwrap();
+
+        assert_eq!(
+            refused.to_string(),
+            "the service's get_tree differs from the C++ server's for 1 keys, at 1 field paths"
+        );
+        assert_eq!(
+            told_steps(&report),
+            ["passed", "passed", "passed", "passed", "passed", "stopped trees-differ", "not run"]
+        );
+        assert_eq!(
+            report.to_json()["differences"],
+            json!([{"read": "get_tree", "key": "t_c32fb07f3ffcf55f", "path": "/1/tree/nodes/0/label"}])
+        );
+        assert_eq!(databases.held().await, (0, 0, 0, 0));
+    })
+    .await;
+}
+
+// A death the target dates a minute late as the import writes it, which no digest covers, stops the copy uncommitted.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_head_the_target_writes_otherwise_stops_the_copy_naming_its_field() {
+    with_databases("redated", async |databases| {
+        let target = databases.target();
+        target
+            .pool()
+            .execute(
+                "create function redate() returns trigger language plpgsql as $$
+                 begin new.dead_at := new.dead_at + 60000; return new; end $$;
+                 create trigger redate before insert on sync.scopes
+                 for each row when (new.key = 'tree:t_1ff52b2dd8f2b58b') execute function redate();",
+            )
+            .await
+            .unwrap();
+        target.pool().close().await;
+
+        let mut report = CopyReport::new(Mode::Copy);
+        let refused = databases.copy().run(&mut report).await.unwrap_err();
+
+        assert_eq!(
+            refused.to_string(),
+            "tree:t_1ff52b2dd8f2b58b's head was written with another state than the source held"
+        );
+        assert_eq!(
+            told_steps(&report),
+            ["passed", "passed", "passed", "passed", "passed", "stopped head-otherwise", "not run"]
+        );
+        assert_eq!(report.to_json()["audit"]["findings"], json!(0));
         assert_eq!(databases.held().await, (0, 0, 0, 0));
     })
     .await;
