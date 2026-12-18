@@ -49,6 +49,25 @@ pub async fn with_database(test_name: &str, test: impl AsyncFnOnce(&str)) {
     }
 }
 
+// What a replica of the account pushes, through the token it resolves by: its intents, numbered from 1.
+pub struct Push<'a> {
+    pub token: &'a str,
+    pub account: &'a str,
+    pub replica: &'a str,
+    pub intents: Vec<Value>,
+}
+
+// A roadmap's first two intents: its tree record in the account's roadmap, then one step in the tree.
+pub fn roadmap(tree: &str) -> Vec<Value> {
+    let listed = json!({"n": 1, "scope": "self/roadmap", "d": [{"t": "tree", "id": tree,
+        "born": "1000:0:r_aaaaaaaaaaaa", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"]}]});
+    let step = json!({"n": 2, "scope": format!("tree/{tree}"), "d": [{"t": "node", "id": "big-task",
+        "born": "1000:1:r_aaaaaaaaaaaa", "life": ["alive", "1000:1:r_aaaaaaaaaaaa"],
+        "f": {"label": ["Big task", "1000:1:r_aaaaaaaaaaaa"]}}]});
+
+    vec![listed, step]
+}
+
 // The service as its binary runs it, on ports of its own, over the database given.
 pub struct Served {
     public: SocketAddr,
@@ -114,36 +133,24 @@ impl Served {
         client.request(method, self.internal_url(path)).bearer_auth("Big internal secret")
     }
 
-    // A roadmap, its tree record and one step, pushed through the sync door as the account's replica; again from
-    // where the door asks for a retry, until every intent is answered. Each intent's result, in order.
-    pub async fn push_roadmap(
-        &self,
-        token: &str,
-        account: &str,
-        replica: &str,
-        tree: &str,
-    ) -> Vec<Value> {
-        let roadmap = json!({"n": 1, "scope": "self/roadmap", "d": [{"t": "tree", "id": tree,
-            "born": "1000:0:r_aaaaaaaaaaaa", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"]}]});
-        let step = json!({"n": 2, "scope": format!("tree/{tree}"), "d": [{"t": "node", "id": "big-task",
-            "born": "1000:1:r_aaaaaaaaaaaa", "life": ["alive", "1000:1:r_aaaaaaaaaaaa"],
-            "f": {"label": ["Big task", "1000:1:r_aaaaaaaaaaaa"]}}]});
+    // The push's intents through the sync door, again from where it asks for a retry; each intent's result, in order.
+    pub async fn push(&self, push: Push<'_>) -> Vec<Value> {
         let client = reqwest::Client::new();
 
-        let mut pending = vec![roadmap, step];
+        let mut pending = push.intents;
         let mut results = Vec::new();
         while !pending.is_empty() {
-            let push = json!({
-                "replica": replica,
-                "account": account,
+            let sent = json!({
+                "replica": push.replica,
+                "account": push.account,
                 "ackThrough": 0,
                 "intents": pending,
             });
             let pushed: Value = client
                 .post(self.public_url("/roadmap/v1/sync/push"))
-                .bearer_auth(token)
+                .bearer_auth(push.token)
                 .header("sync-schema", "17")
-                .json(&push)
+                .json(&sent)
                 .send()
                 .await
                 .unwrap()
@@ -155,10 +162,8 @@ impl Served {
             let Some(retry) = pushed.get("retry").filter(|retry| !retry.is_null()) else {
                 break;
             };
-            tokio::time::sleep(Duration::from_millis(
-                retry["retryAfterMs"].as_u64().unwrap(),
-            ))
-            .await;
+            let after = Duration::from_millis(retry["retryAfterMs"].as_u64().unwrap());
+            tokio::time::sleep(after).await;
             let from = retry["n"].as_u64().unwrap();
             pending.retain(|intent| intent["n"].as_u64().unwrap() >= from);
         }
@@ -187,8 +192,7 @@ impl Served {
     }
 }
 
-// The next thing a live socket hears: a text as it came, a close by its code, or none once it ended or was silent
-// for 5 s.
+// The next thing a live socket hears: a text as it came, a close by its code, or none once ended or silent for 5 s.
 pub async fn hear(socket: &mut WebSocketStream<TcpStream>) -> Option<String> {
     let heard = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.ok()?;
 
@@ -202,9 +206,8 @@ pub async fn hear(socket: &mut WebSocketStream<TcpStream>) -> Option<String> {
     }
 }
 
-// Every row of every table the service owns, the library's `sync` schema and roadmap's own, as text by table: the
-// tables are read from the database's catalog, so a table added later is read too.
-pub async fn service_rows(connection: &mut PgConnection) -> BTreeMap<String, Vec<String>> {
+// Every row of the `sync` and `roadmap` tables the catalog lists, by its primary key: scope ids by key, bytes as text.
+pub async fn service_keys(connection: &mut PgConnection) -> BTreeMap<String, Vec<String>> {
     let tables: Vec<String> = sqlx::query_scalar(
         "select table_schema || '.' || table_name from information_schema.tables
          where table_schema in ('sync', 'roadmap') and table_type = 'BASE TABLE'
@@ -213,20 +216,85 @@ pub async fn service_rows(connection: &mut PgConnection) -> BTreeMap<String, Vec
     .fetch_all(&mut *connection)
     .await
     .unwrap();
+    let scopes: BTreeMap<i64, String> = sqlx::query_as("select id, key from sync.scopes")
+        .fetch_all(&mut *connection)
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
 
-    let mut rows = BTreeMap::new();
+    let mut keys = BTreeMap::new();
     for table in tables {
-        let select = format!("select row_to_json(t)::text from {table} t order by 1");
-        let held: Vec<String> =
+        let columns: Vec<String> = sqlx::query_scalar(
+            "select a.attname::text from pg_index i
+             join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+             where i.indrelid = $1::regclass and i.indisprimary
+             order by array_position(i.indkey::smallint[], a.attnum)",
+        )
+        .bind(&table)
+        .fetch_all(&mut *connection)
+        .await
+        .unwrap();
+
+        let listed = columns.join(", ");
+        let select =
+            format!("select json_build_array({listed})::text from {table} order by {listed}");
+        let rows: Vec<String> =
             sqlx::query_scalar(AssertSqlSafe(select)).fetch_all(&mut *connection).await.unwrap();
-        rows.insert(table, held);
+
+        let mut named = Vec::new();
+        for row in rows {
+            let values: Vec<Value> = serde_json::from_str(&row).unwrap();
+            let mut parts = Vec::new();
+            for (column, value) in columns.iter().zip(values) {
+                let scope_id = column == "scope_id" || (table == "sync.scopes" && column == "id");
+                let part = match value {
+                    Value::Number(id) if scope_id => {
+                        let id = id.as_i64().unwrap();
+                        scopes.get(&id).cloned().unwrap_or_else(|| format!("scope #{id}"))
+                    }
+                    Value::String(text) => match text.strip_prefix("\\x") {
+                        Some(hex) => {
+                            let bytes: Vec<u8> = (0..hex.len())
+                                .step_by(2)
+                                .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+                                .collect();
+                            String::from_utf8(bytes).unwrap_or(text)
+                        }
+                        None => text,
+                    },
+                    Value::Null
+                    | Value::Bool(_)
+                    | Value::Number(_)
+                    | Value::Array(_)
+                    | Value::Object(_) => value.to_string(),
+                };
+                parts.push(part);
+            }
+            named.push(parts.join(" "));
+        }
+        keys.insert(table, named);
     }
-    rows
+    keys
 }
 
-// The C++ backend's internal doors as the tests play them: each token given resolves, for the account given, to a
-// session whose id is the token, until the test marks it unusable as the platform does before it calls the revoke
-// door. Every resolution asked is counted by its token, and every replica reported is taken.
+// Waits until the listing worker has refreshed every stale listing, as it does within its rest of 2 s.
+pub async fn wait_for_listings(connection: &mut PgConnection) {
+    for _ in 0..100 {
+        let stale: i64 =
+            sqlx::query_scalar("select count(*) from roadmap.refreshes where state <> 'fresh'")
+                .fetch_one(&mut *connection)
+                .await
+                .unwrap();
+        if stale == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the listing worker left stale listings for 10 s");
+}
+
+// The C++ backend's doors as tests play them: each token a session of its account until marked unusable, asks counted.
 pub struct Platform {
     url: String,
     sessions: Arc<Mutex<BTreeMap<String, String>>>,
@@ -234,8 +302,8 @@ pub struct Platform {
 }
 
 impl Platform {
-    pub async fn serve(sessions: &[(&str, &str)]) -> Self {
-        let sessions: BTreeMap<String, String> = sessions
+    pub async fn serve(accounts_by_token: &BTreeMap<&str, &str>) -> Self {
+        let sessions: BTreeMap<String, String> = accounts_by_token
             .iter()
             .map(|(token, account)| (token.to_string(), account.to_string()))
             .collect();

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use axum::http::HeaderValue;
 use sentry::types::Dsn;
+use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use subtle::ConstantTimeEq;
 use sync_core::limits::LOCK_TIMEOUT;
@@ -350,9 +351,12 @@ impl Secret {
         &self.0
     }
 
-    // Compared in a time that depends on the lengths alone, so a refusal's timing tells nothing of the secret.
+    // Both SHA-256 digests compared in constant time, so a refusal's timing tells nothing of the secret or its length.
     pub fn admits(&self, presented: &str) -> bool {
-        self.0.as_bytes().ct_eq(presented.as_bytes()).into()
+        let kept = Sha256::digest(self.0.as_bytes());
+        let presented = Sha256::digest(presented.as_bytes());
+
+        kept.as_slice().ct_eq(presented.as_slice()).into()
     }
 }
 

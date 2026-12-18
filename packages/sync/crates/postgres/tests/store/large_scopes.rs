@@ -5,7 +5,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TreeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
@@ -14,9 +14,9 @@ use sync_core::seq::{IntentNumber, Seq};
 use sync_postgres::store::PgStore;
 use sync_server::access::Reader;
 use sync_server::ports::store::{
-    Batch, BootPosition, ReadTransaction, Replica, ReplicaRepository, ResultKey, Revision,
-    RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite, ScopeHead,
-    ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
+    Batch, BootPosition, ReadTransaction, Replica, ReplicaRepository, Request, RequestKey,
+    ResultKey, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite,
+    ScopeHead, ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, probe_tree, row_write, with_store, writable};
@@ -236,6 +236,67 @@ async fn a_pushs_bind_and_prune_read_their_replica_alone_among_thousands_of_stor
             [
                 "bind of a replica at 2000: replicas 2",
                 "prune of three results of 2000: results 3",
+            ]
+        );
+    })
+    .await;
+}
+
+// Each account's data probe beside 2000 others' trees, replicas and requests: one index entry at most of each.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_accounts_data_probe_reads_one_entry_of_what_it_holds_beside_thousands_of_others() {
+    with_store("account_data_probe", async |store, pool| {
+        let seen_at = EpochMs::new(1_000).unwrap();
+        let digest = PayloadDigest::new(&Canonical::new(&Json::Null));
+        let phone = |n: u64| ReplicaId::new(&format!("rp_{n:032x}")).unwrap();
+        let call = |account: &AccountId| {
+            RequestKey::new(account.clone(), RequestId::new("Big request").unwrap())
+        };
+
+        let mut batch = Batch::new();
+        for n in 1..=2000 {
+            let other = AccountId::new(&format!("Other {n}")).unwrap();
+            batch.put_scope(probe_tree(other.as_str(), &format!("b_{n:08x}")));
+            batch.put_replica(Replica::new(phone(n), other.clone(), seen_at));
+            batch.put_request(Request::new(call(&other), digest, seen_at));
+        }
+        let john = AccountId::new("John Doe").unwrap();
+        let mary = AccountId::new("Mary Doe").unwrap();
+        let mark = AccountId::new("Mark Doe").unwrap();
+        let jim = AccountId::new("Jim Doe").unwrap();
+        batch.put_scope(probe_tree(john.as_str(), "b_ffffffff"));
+        batch.put_replica(Replica::new(phone(0xffff), mary.clone(), seen_at));
+        batch.put_request(Request::new(call(&mark), digest, seen_at));
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+        sqlx::query("analyze").execute(&pool).await.unwrap();
+
+        let tables = ["scopes", "replicas", "requests"];
+        let mut read = store.read().await.unwrap();
+        let mut reads = Vec::new();
+        for (holder, account) in [
+            ("a tree's", &john),
+            ("a replica's", &mary),
+            ("a request's", &mark),
+            ("nothing's", &jim),
+        ] {
+            let before = IndexReads::new(read.connection(), "sync", &tables).await;
+            let holds = read.holds_account_data(account).await.unwrap();
+            let after = IndexReads::new(read.connection(), "sync", &tables).await;
+            reads.push(format!(
+                "{} {holder}, {holds}: {}",
+                account.as_str(),
+                after.since(&before)
+            ));
+        }
+
+        assert_eq!(
+            reads,
+            [
+                "John Doe a tree's, true: scopes 1",
+                "Mary Doe a replica's, true: replicas 1",
+                "Mark Doe a request's, true: requests 1",
+                "Jim Doe nothing's, false: nothing",
             ]
         );
     })

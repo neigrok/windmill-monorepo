@@ -23,7 +23,7 @@ impl FootprintOut {
     }
 }
 
-// `GET /internal/accounts/{id}/footprint`: `{"holds": true}` once the account owns any roadmap scope.
+// `GET /internal/accounts/{id}/footprint`: `{"holds": true}` while the engine holds anything of the account.
 pub async fn account_footprint<A: Accounts>(
     State(doors): State<Arc<InternalDoors<A>>>,
     Path(id): Path<String>,

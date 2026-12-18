@@ -41,6 +41,7 @@ use crate::config::Config;
 use crate::credentials::admission::McpAdmission;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
+use crate::credentials::revocation::Revocation;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
 use crate::errors::{RunError, ServiceError, StartError};
 use crate::internal;
@@ -215,8 +216,8 @@ impl Service {
 
         // The internal doors act on the engine as the sync doors do; a revocation clears what every door shares.
         let accounts = EngineAccounts::new(Arc::clone(&engine), Arc::clone(&composed));
-        let internal_doors =
-            InternalDoors::new(accounts, Arc::clone(&credentials), Arc::clone(&hub));
+        let revocation = Revocation::new(Arc::clone(&credentials), Arc::clone(&hub));
+        let internal_doors = InternalDoors::new(accounts, revocation);
         let internal_secret = config.internal_secret().clone();
         let internal_routes =
             internal::routes::router(door_store.pool().clone(), internal_secret, internal_doors);

@@ -338,11 +338,10 @@ pub trait ReadTransaction: Send {
         keys: &[ScopeKey],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
 
-    // Whether the account owns any scope, a product's, a tree's or an overlay's, alive or dead: the footprint a
-    // product reports of the account to the platform, read by its key alone.
-    fn owns_scopes(
+    // Whether the store holds anything of the account: a scope it owns, alive or dead, a replica or a request.
+    fn holds_account_data(
         &mut self,
-        owner: &AccountId,
+        account: &AccountId,
     ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
 
     // The greatest server stamp's ms any scope stores, which the engine's clock starts above.

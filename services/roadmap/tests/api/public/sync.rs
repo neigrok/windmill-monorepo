@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::support::{Platform, Served, with_database};
+use crate::support::{Platform, Push, Served, roadmap, with_database};
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
@@ -111,18 +111,18 @@ async fn every_credentials_vector_is_served_by_the_mounted_hello_unless_its_head
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
 async fn a_roadmap_and_its_step_pushed_through_the_mounted_doors_are_pulled_back() {
     with_database("round_trip", async |database_url| {
-        let platform = Platform::serve(&[("s-john", "A")]).await;
+        let platform = Platform::serve(&BTreeMap::from([("s-john", "A")])).await;
         let served =
             Served::serve(&Served::config_with_platform(database_url, platform.url())).await;
         let client = reqwest::Client::new();
 
         let results = served
-            .push_roadmap(
-                "s-john",
-                "A",
-                "rp_00000000000000000000000000000001",
-                "t_0000000000000001",
-            )
+            .push(Push {
+                token: "s-john",
+                account: "A",
+                replica: "rp_00000000000000000000000000000001",
+                intents: roadmap("t_0000000000000001"),
+            })
             .await;
 
         let pull = json!({"scopes": [

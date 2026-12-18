@@ -360,7 +360,8 @@ async fn a_refresh_moved_between_its_read_and_its_write_is_refused_and_reads_aga
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_refresh_racing_its_owner_s_erasure_leaves_no_listing_of_the_owner() {
+async fn a_refresh_racing_its_owner_s_erasure_leaves_no_listing_and_one_of_its_gone_tree_no_refresh()
+ {
     with_postgres("worker_erasure", async |stores, tables, options| {
         let file = admit_corpus();
         let recoloured = "recolourKind writes the kind's hue and the colour of every step wearing it, present or not, and revives none";
@@ -378,9 +379,12 @@ async fn a_refresh_racing_its_owner_s_erasure_leaves_no_listing_of_the_owner() {
 
         mark_stale(tables, &[(4, Staleness::Shown)]).await;
         worker.refresh_every_stale().await;
+        let refreshes: Vec<String> =
+            sqlx::query_scalar("select tree from roadmap.refreshes").fetch_all(tables).await.unwrap();
 
         assert_eq!(left, []);
         assert_eq!(listings(tables).await, []);
+        assert_eq!(refreshes, Vec::<String>::new());
     })
     .await;
 }

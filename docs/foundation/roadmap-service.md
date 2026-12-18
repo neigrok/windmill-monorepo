@@ -632,8 +632,8 @@ the service's.
 
 **The account doors' wire.** `cpp-doors` builds the C++ side from this text, and `internal/routes/` is the
 service's.
-- **Requests.** Each carries `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>`, and `{id}` is the account's id in
-  engine.md §9.1's form, as resolution names it:
+- **Requests.** Each carries `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>`. `{id}` is the account's id in
+  engine.md §9.1's form, as resolution names it, percent-encoded as one path segment (`/` as `%2F`):
   - `PUT /internal/accounts/{id}` with `Content-Type: application/json`, on sign-up and on each rename. A field the
     service does not know is ignored, so the platform can add one first:
 
@@ -642,38 +642,50 @@ service's.
     ```
   - `DELETE /internal/accounts/{id}`, with no body, inside the account's deletion before the platform's own rows go.
   - `GET /internal/accounts/{id}/footprint`, for the account's `AccountFootprint::anyData`.
-- **Answers.**
+- **Answers.** A success carries what follows; an error answer carries no body, its reason is in the service's line.
   - `PUT`: `204` once the name is kept, the same name again included.
   - `DELETE`: `204` once no table the service owns, the engine's or roadmap's, holds a row of the account, and
     every live socket of the account is closed (sync-server.md §9.4). An account erased before, or never known,
-    answers `204` too, and nothing is written.
-  - `GET`: `200` with `{"holds": true}` once the account owns any roadmap scope, alive or dead: a roadmap of its
-    own, or its overlay of another's. `{"holds": false}` for an account only named, never known, or erased. A dead
-    scope counts, as the C++ backend's own footprint counts any `sync_scopes` row the account owns today, so an
-    account that once held a roadmap and deleted it still holds data.
-- **Status classes.**
+    answers `204` too, and nothing is written. Another account's rows stay whole: Jane's fork of the account's
+    roadmap is hers, and its `source` keeps naming the erased tree, so its lineage reads "from a removed roadmap".
+  - `GET`: `200` with `{"holds": true}` while the engine holds anything of the account: a scope it owns, alive or
+    dead (a roadmap of its own, or its overlay of another's), a replica or a request. These are what the C++
+    backend's own footprint counts of `sync_scopes`, `sync_replicas` and `sync_requests` today, so an account that
+    once held a roadmap and deleted it still holds data. `{"holds": false}` for an account only named, never known,
+    or erased. A field of the answer the platform does not know is ignored.
+- **Status classes.** These are all; any other status (a `404` of a service without these doors yet, a `405`, a
+  `413`, a proxy's `502` or `504`) is a fault.
+  - `204` or `200`: done, as above.
   - `400`: an `{id}` that is no account id, a body that is no object with a `name` string, or a name no store keeps
     (one holding U+0000, or longer than 320 bytes). The platform's to mend: a retry answers the same.
   - `410`: a `PUT` of an erased account, which is named no more. Nothing to retry.
-  - Transient: `503`, the store or the engine's threads busy or stopping, no connection, or no whole answer within
-    the deadline. The platform calls again; an erasure goes on from what the last call left.
-  - A fault: `500`, a store failure a retry may not mend. It is reported on both sides, and an erasure is still
-    called again until one answers `204`.
   - `401`: the secret is missing or wrong.
+  - Transient: `503`, the store or the engine's threads busy or stopping, no connection, or no whole answer within
+    the deadline.
+  - A fault: `500`, a store failure a retry may not mend, or any status not named here. It is reported on both
+    sides.
+- **What the platform does with them.**
+  - A `PUT` and a `DELETE` are owed: recorded durably in the transaction that makes them, and called again across
+    restarts, from 1 s doubling to at most 5 min, until a `PUT` answers `204` or `410` and a `DELETE` answers `204`.
+    A `400` stops the retries and is reported.
+  - A footprint is asked inside the link door's request and never owed. Anything but a `200` fails the link:
+    a footprint that did not answer is never read as `{"holds": false}`.
 - **Deadline.** 2 s for a `PUT` or a footprint, each one row. 30 s for a `DELETE`, whose three acts take a
-  transaction a tree: one the deadline cuts off once begun runs to its end in the service, and the next call
-  finds what it left.
+  transaction a tree. The service runs one erasure of an account at a time: a call the deadline cut off runs to its
+  end, and the next call waits for it outside the engine's threads, then finds the account erased and answers `204`
+  at once. No two calls ever hold two of the engine's threads for one account.
 
 **The revoke door's wire.** `cpp-doors` builds the C++ side from this text, and
 `internal/routes/revoke_credential.rs` is the service's.
 - **Request.** `POST /internal/credentials/{id}/revoke` with `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>` and
-  no body. `{id}` is the credential's as resolution named it: a session's, an MCP key's or an OAuth grant's.
+  no body. `{id}` is the credential's as resolution named it, a session's, an MCP key's or an OAuth grant's,
+  percent-encoded as one path segment.
 - **Answers.** `204` once no cached answer names the credential, so the next request asks the platform again,
   and every live socket a session of that id opened is closed (§8.2). An id that names nothing here answers `204`
   too, so a revocation retried after a lost answer is acknowledged.
-- **Status classes.** `204` acknowledges the revocation, and the platform may then delete the credential. `401` is
-  the secret. Anything else, no connection, or no answer within the deadline leaves it owed, called again across
-  restarts until a `204`.
+- **Status classes.** These are all. `204` acknowledges the revocation, and the platform may then delete the
+  credential. `401` is the secret. Any other status, no connection, or no answer within the deadline leaves it owed,
+  called again across restarts, from 1 s doubling to at most 5 min, until a `204`. An error answer carries no body.
 - **Deadline.** 2 s: the door clears memory alone, waiting at most for a socket's one write already under way.
 
 ## §9 The copy

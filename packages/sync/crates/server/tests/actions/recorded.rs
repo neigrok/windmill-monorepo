@@ -274,9 +274,9 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
         self.read.find_scopes(keys).await
     }
 
-    async fn owns_scopes(&mut self, owner: &AccountId) -> Result<bool, StoreFault> {
-        self.log.record("owns_scopes");
-        self.read.owns_scopes(owner).await
+    async fn holds_account_data(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        self.log.record("holds_account_data");
+        self.read.holds_account_data(account).await
     }
 
     async fn find_clock_floor(&mut self) -> Result<ClockFloor, StoreFault> {

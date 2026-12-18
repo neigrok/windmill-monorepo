@@ -166,7 +166,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     erasure's queries are `scopes.find_owned`, `scopes.lock_with_overlays`, `replicas.lock_owned`,
     `requests.lock_owned` and `accounts.lock`.
     A read transaction answers the heads, the accounts a page header names, whether an account is erased,
-    whether it owns any scope (`owns_scopes`, the footprint a product reports to the platform), the clock floor, the
+    whether it holds anything of an account (`holds_account_data`: a scope, alive or dead, a replica or a request; the footprint a product reports to the platform), the clock floor, the
     pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
     (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
     a `Tally` of count and greatest `ru`), decoded rows by type or id, and an account whole: the asked types'

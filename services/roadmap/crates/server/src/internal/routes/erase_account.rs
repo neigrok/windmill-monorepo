@@ -10,8 +10,7 @@ use crate::errors::InternalError;
 use crate::internal::accounts::Accounts;
 use crate::internal::routes::{InternalDoor, InternalDoors};
 
-// `DELETE /internal/accounts/{id}` (sync-server.md §9.4): everything of the account gone for good and its sockets
-// closed before the `204`; one erased before, or never known, answers `204` and writes nothing.
+// `DELETE /internal/accounts/{id}` (sync-server.md §9.4): `204` once the account is gone, also if it was already.
 pub async fn erase_account<A: Accounts>(
     State(doors): State<Arc<InternalDoors<A>>>,
     Path(id): Path<String>,

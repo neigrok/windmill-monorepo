@@ -149,7 +149,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `Stale`, `Claimed` for a lease or `Fresh`. `claim` takes it for a worker; `refresh` writes the `Exhibit` and,
   for a change its openers count (`Staleness::Counted`), marks `Shown` every root `roots_counting` reads, so a
   passed-up refresh passes nothing further and a loop of openings ends; `unlist` deletes the listing of an
-  erased account or an absent tree.
+  erased account whose tree still stands; `forget` purges every row of a tree the store holds no scope of, the
+  refresh's own included, so a fork's death that marks its erased source writes nothing lasting.
 - **Batch** (`batch.rs`): `Batch`, every blind write of the read models' tables keyed as each table is, so a later
   key stands: rows put and deleted, stale marks, purges, and an erasure with the forks it takes, whose sources it
   marks. `VersionedBatch` adds the refreshes a worker saves, each at the version it was loaded at.
@@ -238,8 +239,8 @@ dates and folders.
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`:
 `ClaimListingRefresh` (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and
 `RefreshListing` (`refresh_listing.rs`) refreshes one from one snapshot of its owner's account and commits it once:
-under `Store::write(owner)`, or unlisted under a maintenance write where the tree is gone or the owner erased, so
-none is written once the owner's erasure has closed the account. `tests/postgres` pins a pass-up, the claim's
+under `Store::write(owner)`, or under a maintenance write unlisted where the owner is erased and forgotten where the
+tree is gone, so none is written once the owner's erasure has closed the account. `tests/postgres` pins a pass-up, the claim's
 order, a fork counted while it lives, a root's death, two racing workers, a refresh refused and read again after a
 write moved it, a refresh on either side of an erasure's close and racing one, and an erased forker's forks.
 
@@ -303,7 +304,8 @@ reads one concern; the composition root hands each part only its piece of the co
   fault is never kept; credentials and unknown tokens are bounded apart (`MAX_CREDENTIALS`, `MAX_UNKNOWNS`),
   the oldest going first, so a flood of unknown tokens pushes out no credential; `revoke` drops every answer
   naming a `CredentialId` and keeps none asked across it. `Service::start` composes it; the doors take it with
-  the binding, `/roadmap/mcp` with `mcp`, and the revoke door with the internal doors.
+  the binding, `/roadmap/mcp` with `mcp`, and the revoke door through `Revocation` (`revocation.rs`), whose one
+  `revoke` drops the cache's answers, then sweeps the `LiveHub`, the order sync-server.md §8.4 requires.
   `PlatformSessionReplicas` (`session_replicas.rs`) reports the replica a session pushed as to
   `PUT /internal/sessions/{sid}/replicas/roadmap` within its `DEADLINE`; a failure is a fault the push reports.
 - **The internal listener** (`internal/`): the doors the C++ backend calls (roadmap-service.md §8.5), one file per
@@ -311,19 +313,18 @@ reads one concern; the composition root hands each part only its piece of the co
   `Health::WAIT`, else `503 {"status":"unavailable"}`, each with a `roadmap.internal.health` line.
   - `routes/mod.rs`: `router` mounts `/health` open and every other door behind `require_secret`, which answers
     `401` to a request whose bearer the internal `Secret` does not admit before any door reads it.
-    `InternalDoors` is what those doors act through: an `Accounts`, and the `CredentialCache` and `LiveHub` a
-    revocation clears. `InternalDoor` names each door and logs its answer once, as `roadmap.internal.<door>` with
+    `InternalDoors` is what those doors act through: an `Accounts` and a `Revocation`. `InternalDoor` names each door and logs its answer once, as `roadmap.internal.<door>` with
     its outcome, status and duration.
   - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `holds_data`), and
     `EngineAccounts`, which runs each on the engine's threads: the library's `put_account`, its `erase_account`,
     whose acts write roadmap's own rows through the binding's projection in their own commits and close the
-    account's sockets as the first commits, and one `owns_scopes` read, any scope the account owns being roadmap
-    data. The doors' tests answer it with a fake.
+    account's sockets as the first commits, one at a time per account through `ErasureTurns` (`erasures.rs`), and
+    the store's `holds_account_data`, anything the engine holds of the account being roadmap data as the platform
+    counts it. The doors' tests answer it with a fake.
   - `put_account.rs` (`PUT /internal/accounts/{id}`, `AccountIn`), `erase_account.rs` (`DELETE`),
     `account_footprint.rs` (`GET …/footprint`, `FootprintOut`) and `revoke_credential.rs`
     (`POST /internal/credentials/{id}/revoke`): each parses its id at the edge and maps its failure once through
-    `InternalError`. The revoke door drops the credential's cached answers, then closes the sockets of a session
-    of that id, then answers.
+    `InternalError`. The revoke door answers once its `Revocation` has run.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
   crates, errors to Sentry where a DSN is set, and a panic one `ERROR` line by its location alone, which is
   its one Sentry report.
@@ -334,8 +335,8 @@ reads one concern; the composition root hands each part only its piece of the co
   gives it: the longest stale listing claimed at its `Clock`'s now, then refreshed. Unit tests run the worker on a
   scripted pass under tokio's paused clock.
 - **Errors** (`errors.rs`): `ConfigError`, `StartError`, `RunError`, `ServiceError`, `PlatformError` (mapped to
-  the port's `CredentialsFault` once), `Refusal`, what the layer answers itself, `AccountFailure`, why an
-  `Accounts` operation failed, and `InternalError`, what an internal door answers in place of its success, by
+  the port's `CredentialsFault` once), `Refusal`, what the layer answers itself, `PutAccountFailure` and
+  `EngineFailure`, why an `Accounts` operation failed, and `InternalError`, what an internal door answers in place of its success, by
   its status and its `InternalOutcome` (refused, transient or fault).
 
 Unit tests pin each decision in its module, the internal doors' secret and status classes over a fake `Accounts`
@@ -347,8 +348,9 @@ back through the doors. The functional tests in
 `ROADMAP_TEST_DATABASE_URL`'s (`roadmap_pg_test_*`, dropped even when a test fails), and are ignored without it.
 `tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put and a rename,
 the footprint from an account's first roadmap to its erasure, an erasure twice that closes the account's live
-socket and leaves no row naming the account or its tree in any table the catalog lists in `sync` and `roadmap`,
-and a revocation that closes a live socket before its `204` and has the token resolved again after it.
+socket and leaves every table the catalog lists in `sync` and `roadmap`, read by primary key, holding the other
+account's rows and the erasure's mark alone, then a fork's death that leaves no refresh of the erased source, and a
+revocation that closes a live socket before its `204` and has the token resolved again after it.
 
 ## What is to come
 

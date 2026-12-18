@@ -100,10 +100,12 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127
 ```
 
 - `PUT` keeps the name a tree page's header shows, `204`; `410` for an erased account.
-- `GET …/footprint` answers `{"holds":true}` once the account owns any roadmap scope.
+- `GET …/footprint` answers `{"holds":true}` while the engine holds anything of the account: a scope, alive or dead,
+  a replica or a request.
 - `DELETE` erases the account for good, the library's rows and roadmap's own (activity, forks, listings, refreshes)
-  in the same commits, closes its live sockets, and answers `204`, again for an account already erased. A `503` or
-  `500` leaves the account closed and the rest to the next call; calling it again by hand is safe.
+  in the same commits, closes its live sockets, and answers `204`, again for an account already erased. One erasure
+  of an account runs at a time; another waits for it. A `503` or `500` may have come before anything was erased or
+  partway through; either way the next call goes on from what is left, and calling it again by hand is safe.
 - `POST …/revoke` drops every cached resolution naming the credential and closes the live sockets of a session of
   that id, then answers `204`, also for an id nothing names.
 

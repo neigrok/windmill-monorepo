@@ -36,8 +36,8 @@ impl<'t> PgScopes<'t> {
         }
     }
 
-    // Whether the owner holds a scope, by the first key `scopes_owned` finds of his.
-    pub async fn owns_any(&mut self, owner: &AccountId) -> Result<bool, StoreFault> {
+    // Whether the account owns a scope, alive or dead: one `exists` on `scopes_owned`.
+    pub async fn holds_owned(&mut self, owner: &AccountId) -> Result<bool, StoreFault> {
         sqlx::query_scalar("select exists (select from sync.scopes where owner = $1)")
             .bind(owner.as_str())
             .fetch_one(&mut *self.connection)

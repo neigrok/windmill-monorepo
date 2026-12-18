@@ -15,16 +15,14 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use sqlx::PgPool;
-use sync_server::live::hub::LiveHub;
 
 use crate::config::Secret;
-use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
+use crate::credentials::revocation::Revocation;
 use crate::errors::{InternalError, InternalOutcome};
 use crate::internal::accounts::Accounts;
 
-// The doors of the internal listener, which only the services beside this one reach: `/health` open, every other
-// behind the internal secret (roadmap-service.md §8.5).
+// The internal listener's doors, which only the services beside this one reach: `/health` open, the rest guarded.
 pub fn router<A: Accounts>(pool: PgPool, secret: Secret, doors: InternalDoors<A>) -> Router {
     let account = put(put_account::put_account::<A>).delete(erase_account::erase_account::<A>);
     let guarded = Router::new()
@@ -71,24 +69,17 @@ pub async fn require_secret(
     StatusCode::UNAUTHORIZED.into_response()
 }
 
-// What the doors behind the secret act through: the account operations, and the two a revocation clears, the
-// cached answers and the live sockets (roadmap-service.md §8.2).
+// What the doors behind the secret act through: the account operations and a credential's revocation.
 pub struct InternalDoors<A> {
     accounts: A,
-    credentials: Arc<CredentialCache<PlatformCredentials>>,
-    hub: Arc<LiveHub>,
+    revocation: Revocation<PlatformCredentials>,
 }
 
 impl<A: Accounts> InternalDoors<A> {
-    pub fn new(
-        accounts: A,
-        credentials: Arc<CredentialCache<PlatformCredentials>>,
-        hub: Arc<LiveHub>,
-    ) -> Self {
+    pub fn new(accounts: A, revocation: Revocation<PlatformCredentials>) -> Self {
         Self {
             accounts,
-            credentials,
-            hub,
+            revocation,
         }
     }
 
@@ -96,12 +87,8 @@ impl<A: Accounts> InternalDoors<A> {
         &self.accounts
     }
 
-    pub fn credentials(&self) -> &CredentialCache<PlatformCredentials> {
-        &self.credentials
-    }
-
-    pub fn hub(&self) -> &LiveHub {
-        &self.hub
+    pub fn revocation(&self) -> &Revocation<PlatformCredentials> {
+        &self.revocation
     }
 }
 
@@ -174,38 +161,38 @@ mod tests {
     use sync_server::errors::{
         AdapterReport, EngineRefusal, FaultCause, StoreFault, TransientCause,
     };
+    use sync_server::live::hub::LiveHub;
     use tower::ServiceExt;
 
     use super::*;
     use crate::clock::WallClock;
     use crate::config::{PlatformConfig, Variables};
-    use crate::errors::AccountFailure;
+    use crate::credentials::cache::CredentialCache;
+    use crate::errors::{EngineFailure, PutAccountFailure};
 
-    // Records each call where the test reads it, and fails one whose account is named for a failure:
-    // `u-nameless`, `u-erased`, `u-busy`, `u-locked` and `u-broken`. Every other account succeeds.
+    // Records each call, and fails one whose account names a failure; every other account succeeds.
     struct FakeAccounts {
         calls: Arc<Mutex<Vec<String>>>,
     }
 
     impl FakeAccounts {
-        fn answer(&self, call: String, account: &AccountId) -> Result<(), AccountFailure> {
+        fn new(calls: Arc<Mutex<Vec<String>>>) -> Self {
+            Self { calls }
+        }
+
+        fn engine_answer(&self, call: String, account: &AccountId) -> Result<(), EngineFailure> {
             self.calls.lock().unwrap().push(call);
 
             let report = AdapterReport::new("postgres", "Big outage");
             match account.as_str() {
-                "u-nameless" => {
-                    let refused = AccountName::new(&"J".repeat(400)).unwrap_err();
-                    Err(AccountFailure::Name(refused))
-                }
-                "u-erased" => Err(AccountFailure::Erased),
-                "u-busy" => Err(AccountFailure::Threads(EngineRefusal::QueueFull)),
+                "u-busy" => Err(EngineFailure::Threads(EngineRefusal::QueueFull)),
                 "u-locked" => {
                     let locked = TransientCause::LockTimeout(report);
-                    Err(AccountFailure::Store(StoreFault::Transient(locked)))
+                    Err(EngineFailure::Store(StoreFault::Transient(locked)))
                 }
                 "u-broken" => {
                     let broken = FaultCause::Adapter(report);
-                    Err(AccountFailure::Store(StoreFault::Fault(broken)))
+                    Err(EngineFailure::Store(StoreFault::Fault(broken)))
                 }
                 _ => Ok(()),
             }
@@ -213,77 +200,86 @@ mod tests {
     }
 
     impl Accounts for FakeAccounts {
-        async fn put(&self, account: &AccountId, name: &str) -> Result<(), AccountFailure> {
-            self.answer(format!("put {} {name}", account.as_str()), account)
+        async fn put(&self, account: &AccountId, name: &str) -> Result<(), PutAccountFailure> {
+            self.calls.lock().unwrap().push(format!("put {} {name}", account.as_str()));
+
+            match account.as_str() {
+                "u-nameless" => {
+                    let refused = AccountName::new(&"J".repeat(400)).unwrap_err();
+                    Err(PutAccountFailure::Name(refused))
+                }
+                "u-erased" => Err(PutAccountFailure::Erased),
+                _ => Ok(()),
+            }
         }
 
-        async fn erase(&self, account: &AccountId) -> Result<(), AccountFailure> {
-            self.answer(format!("erase {}", account.as_str()), account)
+        async fn erase(&self, account: &AccountId) -> Result<(), EngineFailure> {
+            self.engine_answer(format!("erase {}", account.as_str()), account)
         }
 
-        async fn holds_data(&self, account: &AccountId) -> Result<bool, AccountFailure> {
-            self.answer(format!("holds_data {}", account.as_str()), account)?;
+        async fn holds_data(&self, account: &AccountId) -> Result<bool, EngineFailure> {
+            self.engine_answer(format!("holds_data {}", account.as_str()), account)?;
             Ok(true)
         }
     }
 
-    // The router as the service builds it, over the fake, a database nobody serves and a platform nobody asks; a
-    // test reads the calls through what this answers beside it.
-    fn served() -> (Router, Arc<Mutex<Vec<String>>>) {
-        let platform = [
-            ("ROADMAP_PLATFORM_URL", "http://127.0.0.1:9"),
-            ("ROADMAP_PLATFORM_SECRET", "Big secret"),
-        ];
-        let platform = platform.map(|(name, value)| (name.into(), value.into()));
-        let platform = PlatformConfig::new(&Variables::new(BTreeMap::from(platform))).unwrap();
-        let platform = PlatformCredentials::new(&platform).unwrap();
-        let credentials = Arc::new(CredentialCache::new(platform, Arc::new(WallClock)));
-        let clock = MemoryClock::new(EpochMs::new(100_000).unwrap());
-        let hub = Arc::new(LiveHub::new(Arc::new(clock)));
-
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let accounts = FakeAccounts {
-            calls: Arc::clone(&calls),
-        };
-        let pool = PgPoolOptions::new().connect_lazy("postgres://127.0.0.1:9/nobody").unwrap();
-        let doors = InternalDoors::new(accounts, credentials, hub);
-
-        (
-            router(pool, Secret::new("Big internal secret"), doors),
-            calls,
-        )
+    // The router as the service builds it, over the fake, a database nobody serves and a platform nobody asks.
+    struct ServedDoors {
+        router: Router,
+        calls: Arc<Mutex<Vec<String>>>,
     }
 
-    // The status a request is answered, sent with the authorization given, if any.
-    async fn status(
-        router: &Router,
-        method: Method,
-        path: &str,
-        authorization: Option<&str>,
-        body: &str,
-    ) -> u16 {
-        let mut request = Request::builder().method(method).uri(path);
-        if let Some(authorization) = authorization {
-            request = request.header(AUTHORIZATION, authorization);
-        }
-        let request = request.body(Body::from(body.to_owned())).unwrap();
+    impl ServedDoors {
+        fn new() -> Self {
+            let platform = BTreeMap::from([
+                ("ROADMAP_PLATFORM_URL".into(), "http://127.0.0.1:9".into()),
+                ("ROADMAP_PLATFORM_SECRET".into(), "Big secret".into()),
+            ]);
+            let platform = PlatformConfig::new(&Variables::new(platform)).unwrap();
+            let platform = PlatformCredentials::new(&platform).unwrap();
+            let credentials = Arc::new(CredentialCache::new(platform, Arc::new(WallClock)));
+            let clock = MemoryClock::new(EpochMs::new(100_000).unwrap());
+            let hub = Arc::new(LiveHub::new(Arc::new(clock)));
+            let revocation = Revocation::new(credentials, hub);
 
-        router.clone().oneshot(request).await.unwrap().status().as_u16()
+            let calls = Arc::new(Mutex::new(Vec::new()));
+            let accounts = FakeAccounts::new(Arc::clone(&calls));
+            let pool = PgPoolOptions::new().connect_lazy("postgres://127.0.0.1:9/nobody").unwrap();
+            let doors = InternalDoors::new(accounts, revocation);
+
+            Self {
+                router: router(pool, Secret::new("Big internal secret"), doors),
+                calls,
+            }
+        }
+
+        // The status a request is answered, sent with the authorization given, if any.
+        async fn status(
+            &self,
+            method: Method,
+            path: &str,
+            authorization: Option<&str>,
+            body: &str,
+        ) -> u16 {
+            let mut request = Request::builder().method(method).uri(path);
+            if let Some(authorization) = authorization {
+                request = request.header(AUTHORIZATION, authorization);
+            }
+            let request = request.body(Body::from(body.to_owned())).unwrap();
+
+            self.router.clone().oneshot(request).await.unwrap().status().as_u16()
+        }
+
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
     }
 
     #[tokio::test]
-    async fn every_door_but_health_answers_401_to_a_missing_or_wrong_secret_and_touches_nothing() {
-        let (router, calls) = served();
-        let doors = [
-            (
-                Method::PUT,
-                "/internal/accounts/u-john",
-                r#"{"name": "John Doe"}"#,
-            ),
-            (Method::DELETE, "/internal/accounts/u-john", ""),
-            (Method::GET, "/internal/accounts/u-john/footprint", ""),
-            (Method::POST, "/internal/credentials/s-john/revoke", ""),
-        ];
+    async fn every_door_and_method_but_health_answers_401_to_a_missing_or_wrong_secret_and_touches_nothing()
+     {
+        let served = ServedDoors::new();
+        let named = r#"{"name": "John Doe"}"#;
         let presented = [
             None,
             Some("Bearer Wrong secret"),
@@ -294,26 +290,63 @@ mod tests {
 
         let mut answered = Vec::new();
         for authorization in presented {
-            let mut statuses = Vec::new();
-            for (method, path, body) in &doors {
-                statuses.push(status(&router, method.clone(), path, authorization, body).await);
-            }
-            answered.push(statuses);
+            answered.push([
+                served
+                    .status(
+                        Method::PUT,
+                        "/internal/accounts/u-john",
+                        authorization,
+                        named,
+                    )
+                    .await,
+                served
+                    .status(
+                        Method::DELETE,
+                        "/internal/accounts/u-john",
+                        authorization,
+                        "",
+                    )
+                    .await,
+                served
+                    .status(
+                        Method::GET,
+                        "/internal/accounts/u-john/footprint",
+                        authorization,
+                        "",
+                    )
+                    .await,
+                served
+                    .status(
+                        Method::POST,
+                        "/internal/credentials/s-john/revoke",
+                        authorization,
+                        "",
+                    )
+                    .await,
+                served
+                    .status(
+                        Method::PATCH,
+                        "/internal/accounts/u-john",
+                        authorization,
+                        named,
+                    )
+                    .await,
+            ]);
         }
-        let health = status(&router, Method::GET, "/health", None, "").await;
+        let health = served.status(Method::GET, "/health", None, "").await;
 
         assert_eq!(
             answered,
             [
-                [401, 401, 401, 401],
-                [401, 401, 401, 401],
-                [401, 401, 401, 401],
-                [401, 401, 401, 401],
-                [204, 204, 200, 204],
+                [401, 401, 401, 401, 401],
+                [401, 401, 401, 401, 401],
+                [401, 401, 401, 401, 401],
+                [401, 401, 401, 401, 401],
+                [204, 204, 200, 204, 405],
             ]
         );
         assert_eq!(
-            *calls.lock().unwrap(),
+            served.calls(),
             ["put u-john John Doe", "erase u-john", "holds_data u-john"]
         );
         assert_eq!(health, 503);
@@ -321,75 +354,27 @@ mod tests {
 
     #[tokio::test]
     async fn each_failure_answers_the_status_class_the_platform_reads() {
-        let (router, _calls) = served();
+        let served = ServedDoors::new();
         let bearer = Some("Bearer Big internal secret");
         let named = r#"{"name": "John Doe", "since": 1}"#;
+        let titled = r#"{"title": "John Doe"}"#;
 
         let answered = [
-            status(
-                &router,
-                Method::PUT,
-                "/internal/accounts/u-john",
-                bearer,
-                named,
-            )
-            .await,
-            status(
-                &router,
-                Method::PUT,
-                "/internal/accounts/u-john",
-                bearer,
-                r#"{"title": "John Doe"}"#,
-            )
-            .await,
-            status(
-                &router,
-                Method::PUT,
-                "/internal/accounts/u%22john",
-                bearer,
-                named,
-            )
-            .await,
-            status(
-                &router,
-                Method::PUT,
-                "/internal/accounts/u-nameless",
-                bearer,
-                named,
-            )
-            .await,
-            status(
-                &router,
-                Method::PUT,
-                "/internal/accounts/u-erased",
-                bearer,
-                named,
-            )
-            .await,
-            status(
-                &router,
-                Method::DELETE,
-                "/internal/accounts/u-busy",
-                bearer,
-                "",
-            )
-            .await,
-            status(
-                &router,
-                Method::DELETE,
-                "/internal/accounts/u-locked",
-                bearer,
-                "",
-            )
-            .await,
-            status(
-                &router,
-                Method::GET,
-                "/internal/accounts/u-broken/footprint",
-                bearer,
-                "",
-            )
-            .await,
+            served.status(Method::PUT, "/internal/accounts/u-john", bearer, named).await,
+            served.status(Method::PUT, "/internal/accounts/u-john", bearer, titled).await,
+            served.status(Method::PUT, "/internal/accounts/u%22john", bearer, named).await,
+            served.status(Method::PUT, "/internal/accounts/u-nameless", bearer, named).await,
+            served.status(Method::PUT, "/internal/accounts/u-erased", bearer, named).await,
+            served.status(Method::DELETE, "/internal/accounts/u-busy", bearer, "").await,
+            served.status(Method::DELETE, "/internal/accounts/u-locked", bearer, "").await,
+            served
+                .status(
+                    Method::GET,
+                    "/internal/accounts/u-broken/footprint",
+                    bearer,
+                    "",
+                )
+                .await,
         ];
 
         assert_eq!(answered, [204, 400, 400, 400, 410, 503, 503, 500]);

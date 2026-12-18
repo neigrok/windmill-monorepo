@@ -1,13 +1,15 @@
+use std::collections::BTreeMap;
+
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::support::{Platform, Served, with_database};
+use crate::support::{Platform, Push, Served, roadmap, with_database};
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
 async fn an_account_holds_roadmap_data_from_its_first_roadmap_until_its_erasure() {
     with_database("account_footprint", async |database_url| {
-        let platform = Platform::serve(&[("john-phone", "u-john-doe")]).await;
+        let platform = Platform::serve(&BTreeMap::from([("john-phone", "u-john-doe")])).await;
         let served =
             Served::serve(&Served::config_with_platform(database_url, platform.url())).await;
         let footprint = async || -> Value {
@@ -21,8 +23,14 @@ async fn an_account_holds_roadmap_data_from_its_first_roadmap_until_its_erasure(
         put.json(&json!({"name": "John Doe"})).send().await.unwrap();
         let named = footprint().await;
 
-        let replica = "rp_00000000000000000000000000000001";
-        served.push_roadmap("john-phone", "u-john-doe", replica, "t_0000000000000001").await;
+        served
+            .push(Push {
+                token: "john-phone",
+                account: "u-john-doe",
+                replica: "rp_00000000000000000000000000000001",
+                intents: roadmap("t_0000000000000001"),
+            })
+            .await;
         let with_a_roadmap = footprint().await;
 
         served.internal(Method::DELETE, "/internal/accounts/u-john-doe").send().await.unwrap();
