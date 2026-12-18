@@ -273,6 +273,9 @@ struct FakeAuthRepository : AuthRepository {
     erased.push_back(userId.str());
     return true;
   }
+  AccountEnd endAccount(const UserId& userId, UnixMs now) override {
+    return eraseAccount(userId, now) ? AccountEnd::erased : AccountEnd::notFinal;
+  }
 
   std::optional<UserId> findIdentity(Provider provider, const std::string& subject) override {
     auto it = identities.find({toString(provider), subject});

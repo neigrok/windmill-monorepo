@@ -265,24 +265,36 @@ std::optional<User> AuthService::standing(std::optional<User> found, UnixMs now)
 
 std::optional<User> AuthService::unlessFinal(std::optional<User> found, UnixMs now) {
   if (!found || !closeIsFinal(*found, now)) return found;
-  erase(found->id, now, "server-origin");
+  if (erase(found->id, now, "server-origin") == AuthRepository::AccountEnd::owed)
+    throw std::runtime_error("a closed account's erasure is owed to the roadmap service; its address stays held until the "
+                             "service erased it");
   return std::nullopt;
 }
 
-bool AuthService::erase(const UserId& userId, UnixMs now, const std::string& door) {
+AuthRepository::AccountEnd AuthService::erase(const UserId& userId, UnixMs now, const std::string& door) {
   WriteObservation observation{"auth.account.erase", "platform", door};
   WriteContext context{observation};
   try {
-    if (!repo_.eraseAccount(userId, now)) {
-      observation.skip();
-      return false;
+    const AuthRepository::AccountEnd end = repo_.endAccount(userId, now);
+    switch (end) {
+      case AuthRepository::AccountEnd::notFinal:
+        observation.skip();
+        return end;
+      case AuthRepository::AccountEnd::owed:
+        observation.wrote();
+        LOG_INFO << "auth: closed account's erasure owed to the roadmap service, its grace over door=" << door
+                 << " user=" << userId.str() << " request_id=" << observation.requestId();
+        observation.finish();
+        return end;
+      case AuthRepository::AccountEnd::erased:
+        observation.wrote();
+        // INFO for every erased account; nested in a sign-in or pass, the completion is DEBUG and request_id joins them.
+        LOG_INFO << "auth: closed account erased, its grace over door=" << door << " user=" << userId.str()
+                 << " request_id=" << observation.requestId();
+        observation.finish();
+        return end;
     }
-    observation.wrote();
-    // INFO for every erased account; nested in a sign-in or pass, the completion is DEBUG and request_id joins them.
-    LOG_INFO << "auth: closed account erased, its grace over door=" << door << " user=" << userId.str()
-             << " request_id=" << observation.requestId();
-    observation.finish();
-    return true;
+    return end;
   } catch (const std::exception& error) {
     observation.fail(error);
     throw;
@@ -421,7 +433,7 @@ int AuthService::eraseFinalCloses(int limit) {
   int erased = 0;
   for (const UserId& userId : repo_.finalClosedAccounts(now, limit)) {
     try {
-      if (erase(userId, now, "background")) ++erased;
+      if (erase(userId, now, "background") == AuthRepository::AccountEnd::erased) ++erased;
     } catch (...) {
       // erase reported it; one account that will not go must not hold the others back.
     }

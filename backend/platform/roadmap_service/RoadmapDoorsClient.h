@@ -1,0 +1,53 @@
+#pragma once
+
+#include "platform/roadmap_service/RoadmapCalls.h"
+
+#include <atomic>
+#include <optional>
+#include <string>
+
+namespace wm::roadmap_service {
+
+// Where the backend reaches the roadmap service's internal doors, and the secret they ask for (roadmap-service.md §8.5).
+// Its presence is the switch: with no roadmap service configured the platform owes it nothing and deletes every
+// credential at once.
+struct RoadmapServiceAddress {
+  std::string url;
+  std::string secret;
+
+  // ROADMAP_INTERNAL_URL, an http(s) origin, and ROADMAP_INTERNAL_SECRET, both or neither, set but empty counting as unset.
+  // A refusal names the variable, never a value: one without the other, a URL that is no origin, or a secret holding
+  // whitespace or a control character.
+  static std::optional<RoadmapServiceAddress> from(const char* url, const char* secret);
+};
+
+// The backend's client of the roadmap service's doors, each exchange bounded whole by its deadline (§8.5): 2 s, 30 s for
+// an erasure. No line, answer or fault word carries a body, an id or the secret.
+class RoadmapDoorsClient final : public RoadmapDoors, public RoadmapFootprints {
+public:
+  explicit RoadmapDoorsClient(const RoadmapServiceAddress& address);
+
+  DoorAnswer call(const OwedRoadmapCall& owed) override;
+  bool holds(const UserId& account) override;
+
+  // Ends the call in flight at once and answers every later one `stopping`.
+  void stop() { stopping_ = true; }
+
+  static constexpr long kConnectMs = 1'000;
+  static constexpr long kFootprintDeadlineMs = 2'000;
+
+private:
+  struct Exchange {
+    DoorAnswer answer;
+    std::string body;
+  };
+
+  // One request to `path` under the service's origin, its body JSON or none, answered within `deadlineMs` whole.
+  Exchange send(const char* method, const std::string& path, const std::string& body, long deadlineMs) const;
+
+  std::string url_;
+  std::string secret_;
+  std::atomic<bool> stopping_{false};
+};
+
+}

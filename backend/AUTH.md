@@ -121,7 +121,10 @@ which records it on `sessions.roadmap_replica`, beside `sync_replica` and gone w
 
 Ends the session of every token the request sends, each token proof of its session, whatever shape the
 credentials take: two session cookies, a cookie and another account's bearer, a token whose session has
-expired, whose row goes too. It expires the cookie in every one of its scopes (Frontend integration)
+expired, whose row goes too. Every session, key and grant ends by one path: with no roadmap service configured
+its row goes at once; with one, the row is marked revoked in the same transaction, which owes the service its
+revocation, and goes once the service acknowledged it. Marked, it is gone to every reader here, and no refresh
+revives it ([RUNNING.md](RUNNING.md) §4, the calls owed to the roadmap service). It expires the cookie in every one of its scopes (Frontend integration)
 and answers `204` to every request, one whose credentials carry no token included (none, another
 scheme, a bare `wm_session`, an empty `Bearer`), which ends nothing.
 
@@ -229,6 +232,12 @@ comes first. A sign-in after that starts a new, empty account on the same addres
 existed was promised an unlimited undo; the deploy that adds the column dates it 30 days from that
 deploy, never sooner than its own 30, and until a deploy dates it no close without a `closes_at`
 is final.
+
+With a roadmap service configured, an account whose close turned final first owes the service its erasure
+(`DELETE /internal/accounts/{id}`), in a transaction that read the close final under the account's lock, and its rows
+here, its address and doors included, go only once the service answered `204`. A sign-in that meets that account
+meanwhile is refused, since the address is still held; the call is made within a second and retried from 1 s doubling
+to 5 min.
 
 Rows that a foreign key to `users` does not cascade from are named in
 `PgAuthRepository::eraseAccount` (the sync engine, telemetry, billing, org membership, and feedback:
@@ -547,6 +556,12 @@ MCP/OAuth credentials and sync state. Child-only tables are covered by their own
 `apple_tickets` are pending credentials without user ownership. `events` and `server_errors` are telemetry,
 excluded from emptiness.
 
+With a roadmap service configured, an account the probes find empty is asked of the service's footprint door too
+(roadmap-service.md §8.5): the Apple takeover asks it with both accounts' rows locked, so two links of one account never
+interleave across it, and a footprint that gives no `200` with an answer fails the link, never reads as empty. A link
+that deletes the account owes the service its erasure and the revocation of every credential it held, in the deleting
+transaction.
+
 Apple POST doors and verify-code with an Apple ticket require the `application/json` media-type essence. Requests
 carrying cookies must supply an Origin from the same allowlist used for credentialed CORS;
 any supplied untrusted Origin is refused before authentication or writes. Cookie-authenticated
@@ -641,6 +656,7 @@ its session secret; an insert failure rolls back the binding and revival.
 | `WINDMILL_COOKIE_RETIRED_DOMAINS` | Every `Domain` the deployment set the session cookie in before the current one, comma-separated. Add the old one here whenever `WINDMILL_COOKIE_DOMAIN` changes | compose: `${WINDMILL_COOKIE_RETIRED_DOMAINS:-}`, from the GitHub variable of the same name; empty |
 | `WINDMILL_ALLOWED_ORIGINS` | Extra credentialed-CORS origins beside the app's own, comma-separated | — |
 | `ROADMAP_PLATFORM_SECRET` | The bearer the roadmap service presents to the internal listener's doors ([RUNNING.md](RUNNING.md) §4); set, it opens that listener, and it opens every path under `/internal/`. No whitespace or control characters; no minimum length, so generate it as `openssl rand -hex 32` | — (listener off) |
+| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, and a link asks it for the account's footprint. Node `deploy` sets them to the service on `internal-doors`; production sets neither yet. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
 | `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; node `deploy` sets `server-internal:8081`, the server's alias on `internal-doors`; production sets no secret yet, so the listener is off there. Set without the secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; unset → the routes bounce to the app | — |
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |

@@ -2,17 +2,22 @@
 
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/application/WriteObservation.h"
+#include "platform/roadmap_service/PgRoadmapCalls.h"
 
 #include <pqxx/pqxx>
 
 namespace wm {
 
+using roadmap_service::PgCredentialEnds;
+using roadmap_service::PgRoadmapCalls;
+
 PgAuthRepository::PgAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgAccountFootprint> footprint,
                                    std::vector<AccountErasure> productErasures, std::shared_ptr<PgOAuthRepository> oauth,
-                                   std::shared_ptr<PgMcpKeyRepository> keys)
+                                   std::shared_ptr<PgMcpKeyRepository> keys, std::shared_ptr<PgCredentialEnds> ends)
     : pool_(std::move(pool)), footprint_(std::move(footprint)), productErasures_(std::move(productErasures)),
-      oauth_(oauth ? std::move(oauth) : std::make_shared<PgOAuthRepository>(pool_)),
-      keys_(keys ? std::move(keys) : std::make_shared<PgMcpKeyRepository>(pool_)) {}
+      ends_(ends ? std::move(ends) : std::make_shared<PgCredentialEnds>(pool_, false)),
+      oauth_(oauth ? std::move(oauth) : std::make_shared<PgOAuthRepository>(pool_, ends_)),
+      keys_(keys ? std::move(keys) : std::make_shared<PgMcpKeyRepository>(pool_, ends_)) {}
 
 namespace {
 // A users row → User, carrying the close and the instant it turns final (null deleted_at → a live account).
@@ -29,7 +34,7 @@ User userFrom(const auto& row) {
 const char* kUserColumns =
     "id::text, email::text, name, (extract(epoch from deleted_at) * 1000)::bigint AS deleted_ms, "
     "(extract(epoch from closes_at) * 1000)::bigint AS closes_ms";
-// The token_hash of every row a DELETE … RETURNING token_hash dropped.
+// The token_hash of every row a statement answered.
 std::vector<std::string> digestsOf(const pqxx::result& rows) {
   std::vector<std::string> digests;
   for (const auto& row : rows) digests.push_back(row["token_hash"].template as<std::string>());
@@ -85,28 +90,40 @@ std::optional<User> PgAuthRepository::findUserById(const UserId& id) {
 User PgAuthRepository::createUser(const Email& email, const std::string& name) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  // Two first sign-ins at one address race here; the loser answers the account the winner made.
+  // Two first sign-ins at one address race here; the loser answers the account the winner made, and only the winner owes
+  // the roadmap service the new account's name.
   pqxx::result rows = txn.exec_params(
       "INSERT INTO users (id, email, name) VALUES (gen_random_uuid(), $1, $2) "
       "ON CONFLICT (email) DO UPDATE SET email = users.email "
-      "RETURNING " + std::string(kUserColumns),
+      "RETURNING " + std::string(kUserColumns) + ", xmax = 0 AS inserted",
       email.value, name);
+  const User user = userFrom(rows[0]);
+  if (ends_->owed() && rows[0]["inserted"].as<bool>()) PgRoadmapCalls::owePut(txn, user.id, user.name);
   txn.commit();
-  return userFrom(rows[0]);
+  return user;
 }
 
 void PgAuthRepository::updateName(const UserId& userId, const std::string& name) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  txn.exec_params("UPDATE users SET name = $2 WHERE id = $1::uuid", userId.str(), name);
+  const pqxx::result renamed = txn.exec_params("UPDATE users SET name = $2 WHERE id = $1::uuid", userId.str(), name);
+  if (ends_->owed() && renamed.affected_rows() != 0) PgRoadmapCalls::owePut(txn, userId, name);
   txn.commit();
 }
 
 RevokedCredentials PgAuthRepository::revokeCredentials(pqxx::work& txn, const UserId& userId) {
-  const auto sessions = txn.exec_params("DELETE FROM sessions WHERE user_id = $1::uuid RETURNING token_hash", userId.str());
+  const pqxx::result sessions = txn.exec_params(
+      "SELECT id::text, token_hash FROM sessions WHERE user_id = $1::uuid AND revoked_ms IS NULL ORDER BY id FOR UPDATE",
+      userId.str());
+  std::vector<std::string> digests = endSessions(txn, sessions);
   oauth_->revokeAllGrants(txn, userId);
   const std::size_t keys = keys_->revokeAll(txn, userId);
-  return {digestsOf(sessions), keys};
+  return {std::move(digests), keys};
+}
+
+std::vector<std::string> PgAuthRepository::endSessions(pqxx::work& txn, const pqxx::result& selected) {
+  ends_->end(txn, PgCredentialEnds::Kind::session, selected);
+  return digestsOf(selected);
 }
 
 LegacyCloseResult PgAuthRepository::closeAccount(const UserId& userId, UnixMs now, UnixMs closesAt) {
@@ -145,7 +162,8 @@ AccountCloseResult PgAuthRepository::closeWithReceipt(const UserId& userId, cons
     return {{operation.requestedAt > now ? ClosureOutcome::clockAhead : ClosureOutcome::unavailable}, {}};
   if (account.empty() || !account[0]["live"].as<bool>()) return {{ClosureOutcome::unauthorized}, {}};
   const auto session = txn.exec_params(
-      "SELECT 1 FROM sessions WHERE token_hash = $1 AND user_id = $2::uuid AND expires_ms > $3 FOR UPDATE",
+      "SELECT 1 FROM sessions WHERE token_hash = $1 AND user_id = $2::uuid AND expires_ms > $3 AND revoked_ms IS NULL "
+      "FOR UPDATE",
       sessionDigest, userId.str(), now);
   if (session.empty()) return {{ClosureOutcome::unauthorized}, {}};
   const UnixMs deadline = closesAt(now);
@@ -186,15 +204,16 @@ bool PgAuthRepository::reviveUser(const UserId& userId, UnixMs now) {
 }
 
 std::vector<std::string> PgAuthRepository::deleteUser(const UserId& userId) {
-  // The row is locked first, so no session is inserted for it between the two deletes: every session the account held
-  // is one this answers.
+  // The row is locked first, so no credential is inserted for it between the ends and the delete: every session the
+  // account held is one this answers. With a roadmap service, the account's erasure there is owed with it.
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   txn.exec_params("SELECT 1 FROM users WHERE id = $1::uuid FOR UPDATE", userId.str());
-  const pqxx::result sessions = txn.exec_params("DELETE FROM sessions WHERE user_id = $1::uuid RETURNING token_hash", userId.str());
+  RevokedCredentials revoked = revokeCredentials(txn, userId);
+  if (ends_->owed()) PgRoadmapCalls::oweErasure(txn, userId);
   txn.exec_params("DELETE FROM users WHERE id = $1::uuid", userId.str());
   txn.commit();
-  return digestsOf(sessions);
+  return std::move(revoked.sessions);
 }
 
 std::vector<UserId> PgAuthRepository::finalClosedAccounts(UnixMs now, int limit) {
@@ -264,6 +283,26 @@ bool PgAuthRepository::eraseAccount(const UserId& userId, UnixMs now) {
     if (productErasures_[product].committed) productErasures_[product].committed(erasedKeys[product]);
   return true;
 }
+
+AuthRepository::AccountEnd PgAuthRepository::endAccount(const UserId& userId, UnixMs now) {
+  if (!ends_->owed()) return eraseAccount(userId, now) ? AccountEnd::erased : AccountEnd::notFinal;
+
+  PgLease conn{*pool_};
+  pqxx::work txn{*conn};
+  const pqxx::result closed = txn.exec_params(
+      "SELECT 1 FROM users WHERE id = $1::uuid AND deleted_at IS NOT NULL "
+      "AND closes_at <= to_timestamp($2::double precision / 1000.0) FOR UPDATE",
+      userId.str(), static_cast<long long>(now));
+  if (closed.empty()) return AccountEnd::notFinal;
+
+  PgRoadmapCalls::oweErasure(txn, userId);
+  txn.commit();
+  return AccountEnd::owed;
+}
+
+void PgAuthRepository::accountErased(const UserId& account, UnixMs now) { eraseAccount(account, now); }
+
+void PgAuthRepository::credentialRevoked(const std::string& id) { ends_->dropRevoked(id); }
 
 std::optional<UserId> PgAuthRepository::findIdentity(Provider provider, const std::string& subject) {
   PgLease conn{*pool_};
@@ -354,10 +393,11 @@ std::optional<std::vector<std::string>> PgAuthRepository::takeOverIdentity(
       identity.subject, from.str(), to.str(), sealKeyOf(identity.appleRefreshToken),
       sealedBoxOf(identity.appleRefreshToken));
   if (moved.empty()) return std::nullopt;
-  const auto sessions = txn.exec_params("DELETE FROM sessions WHERE user_id=$1::uuid RETURNING token_hash", from.str());
+  RevokedCredentials revoked = revokeCredentials(txn, from);
+  if (ends_->owed()) PgRoadmapCalls::oweErasure(txn, from);
   txn.exec_params("DELETE FROM users WHERE id=$1::uuid", from.str());
   txn.commit();
-  return digestsOf(sessions);
+  return std::move(revoked.sessions);
 }
 
 void PgAuthRepository::insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) {
@@ -448,6 +488,7 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
     }
     created = true;
     account = added[0][0].as<std::string>();
+    if (ends_->owed()) PgRoadmapCalls::owePut(txn, UserId{account}, name);
   }
   const std::optional<SealedSecret> token = sealedTokenFrom(ticket);
   const auto bound = txn.exec_params(kBindAppleDoor, ticket["subject"].as<std::string>(), account,
@@ -571,7 +612,8 @@ std::optional<StoredSession> PgAuthRepository::findSession(const std::string& di
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   pqxx::result rows = txn.exec_params(
-      "SELECT id::text, user_id::text, expires_ms, sync_replica, roadmap_replica FROM sessions WHERE token_hash = $1",
+      "SELECT id::text, user_id::text, expires_ms, sync_replica, roadmap_replica FROM sessions "
+      "WHERE token_hash = $1 AND revoked_ms IS NULL",
       digest);
   if (rows.empty()) return std::nullopt;
 
@@ -590,7 +632,7 @@ bool PgAuthRepository::refreshSession(const std::string& digest, UnixMs expiresA
   pqxx::work txn{*conn};
   const pqxx::result updated = txn.exec_params(
       "UPDATE sessions SET expires_ms = $2, last_seen_ms = $3, user_agent = coalesce(nullif($4, ''), user_agent) "
-      "WHERE token_hash = $1",
+      "WHERE token_hash = $1 AND revoked_ms IS NULL AND expires_ms > $3",
       digest, static_cast<long long>(expiresAt), static_cast<long long>(seenAt), userAgent);
   txn.commit();
   return updated.affected_rows() != 0;
@@ -599,7 +641,9 @@ bool PgAuthRepository::refreshSession(const std::string& digest, UnixMs expiresA
 void PgAuthRepository::deleteSession(const std::string& digest) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  txn.exec_params("DELETE FROM sessions WHERE token_hash = $1", digest);
+  const pqxx::result sessions = txn.exec_params(
+      "SELECT id::text, token_hash FROM sessions WHERE token_hash = $1 AND revoked_ms IS NULL FOR UPDATE", digest);
+  endSessions(txn, sessions);
   txn.commit();
 }
 
@@ -608,7 +652,8 @@ SessionReplicas::Recorded PgAuthRepository::recordSyncReplica(const std::string&
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result held = txn.exec_params(
-      "SELECT sync_replica FROM sessions WHERE token_hash = $1 AND user_id = $2::uuid FOR UPDATE", sessionDigest, account.str());
+      "SELECT sync_replica FROM sessions WHERE token_hash = $1 AND user_id = $2::uuid AND revoked_ms IS NULL FOR UPDATE",
+      sessionDigest, account.str());
   if (held.empty()) return Recorded::absent;
   // A session already holding the replica is left untouched, so a push of the same replica writes no row.
   if (!held[0]["sync_replica"].is_null() && held[0]["sync_replica"].as<std::string>() == replica) return Recorded::unchanged;
@@ -623,7 +668,8 @@ bool PgAuthRepository::recordRoadmapReplica(const std::string& sessionId, const 
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result recorded = txn.exec_params(
-      "UPDATE sessions SET roadmap_replica = $2 WHERE id = $1::uuid AND expires_ms > $3", sessionId, replica,
+      "UPDATE sessions SET roadmap_replica = $2 WHERE id = $1::uuid AND expires_ms > $3 AND revoked_ms IS NULL", sessionId,
+      replica,
       static_cast<long long>(now));
   txn.commit();
   return recorded.affected_rows() != 0;
@@ -635,7 +681,7 @@ std::vector<SessionRow> PgAuthRepository::listSessions(const UserId& userId) {
   pqxx::result rows = txn.exec_params(
       "SELECT id::text, token_hash, user_agent, last_seen_ms, "
       "(extract(epoch from created_at) * 1000)::bigint AS created_ms "
-      "FROM sessions WHERE user_id = $1::uuid "
+      "FROM sessions WHERE user_id = $1::uuid AND revoked_ms IS NULL "
       "ORDER BY greatest(last_seen_ms, (extract(epoch from created_at) * 1000)::bigint) DESC",
       userId.str());
 
@@ -654,29 +700,37 @@ std::optional<std::string> PgAuthRepository::revokeSession(const UserId& userId,
   // Compare id::text (not $1::uuid) so a malformed path id matches nothing instead of raising.
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  pqxx::result rows = txn.exec_params(
-      "DELETE FROM sessions WHERE id::text = $1 AND user_id = $2::uuid RETURNING token_hash",
+  const pqxx::result sessions = txn.exec_params(
+      "SELECT id::text, token_hash FROM sessions WHERE id::text = $1 AND user_id = $2::uuid AND revoked_ms IS NULL "
+      "FOR UPDATE",
       sessionId, userId.str());
+  const std::vector<std::string> digests = endSessions(txn, sessions);
   txn.commit();
-  if (rows.empty()) return std::nullopt;
-  return rows[0]["token_hash"].as<std::string>();
+  if (digests.empty()) return std::nullopt;
+  return digests[0];
 }
 
 std::vector<std::string> PgAuthRepository::revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  pqxx::result rows = txn.exec_params(
-      "DELETE FROM sessions WHERE user_id = $1::uuid AND token_hash <> $2 RETURNING token_hash", userId.str(), keepDigest);
+  const pqxx::result sessions = txn.exec_params(
+      "SELECT id::text, token_hash FROM sessions WHERE user_id = $1::uuid AND token_hash <> $2 AND revoked_ms IS NULL "
+      "ORDER BY id FOR UPDATE",
+      userId.str(), keepDigest);
+  std::vector<std::string> digests = endSessions(txn, sessions);
   txn.commit();
-  return digestsOf(rows);
+  return digests;
 }
 
 std::vector<std::string> PgAuthRepository::revokeAllSessions(const UserId& userId) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  pqxx::result rows = txn.exec_params("DELETE FROM sessions WHERE user_id = $1::uuid RETURNING token_hash", userId.str());
+  const pqxx::result sessions = txn.exec_params(
+      "SELECT id::text, token_hash FROM sessions WHERE user_id = $1::uuid AND revoked_ms IS NULL ORDER BY id FOR UPDATE",
+      userId.str());
+  std::vector<std::string> digests = endSessions(txn, sessions);
   txn.commit();
-  return digestsOf(rows);
+  return digests;
 }
 
 }

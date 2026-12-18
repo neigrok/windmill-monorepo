@@ -724,6 +724,22 @@ service's.
     in reverse order and the name kept is the latest.
   - A footprint is asked inside the link door's request and never owed. Anything but a `200` fails the link:
     a footprint that did not answer is never read as `{"holds": false}`.
+  - The platform owes nothing while `ROADMAP_INTERNAL_URL` and `ROADMAP_INTERNAL_SECRET` are unset: credentials go
+    at once and no call is recorded (backend/RUNNING.md §4). Turned on at the cut-over, it covers what changes from
+    then: an account named before it owes no `PUT`, so the copy (§9) carries every account's name.
+- **The link's race.** A link reads the account it drops empty and then deletes it; with the service holding the
+  account's roadmap data, the read and the delete are two services' acts. A push the service admits between them
+  lands in an account the link then erases: the device saw it acknowledged, its sign-out resolves acknowledged
+  entries (engine.md §7.10), and the creation is gone everywhere, against "sync never drops a person's own
+  creation". Ruled, the footprint fences: `POST /internal/accounts/{id}/fence` answers as `GET …/footprint` does and,
+  when the account holds nothing, fences it under its account turn, so every later admission, hello and socket of
+  the account is refused as one being closed is (a push answers `401` and applies nothing). The device keeps the
+  creation unsent with its sender paused (engine.md §7.4) and offers it at sign-out (Keep). A link that commits owes
+  the account's `DELETE`, which ends the fence with the account; one refused after the fence owes
+  `DELETE /internal/accounts/{id}/fence`, which lifts it, and the device's next authentication resumes the push. Two
+  links of one account never interleave: the platform asks with both accounts' rows locked. Until the service has
+  the fence door, the platform asks `GET …/footprint` so, and a push admitted between that answer and the link's
+  commit is the one window the fence closes.
 - **Deadline.** 2 s for a `PUT` or a footprint, each one row. 30 s for a `DELETE`, whose three acts take a
   transaction a tree. The service runs one erasure of an account at a time: a call the deadline cut off runs to its
   end, and the next call waits for it outside the engine's threads, then finds the account erased and answers `204`

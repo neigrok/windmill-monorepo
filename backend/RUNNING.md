@@ -157,6 +157,48 @@ curl -sS http://127.0.0.1:8081/internal/credentials/resolve -H 'Authorization: B
 The roadmap service runs against it with `ROADMAP_PLATFORM_URL=http://127.0.0.1:8081` and the same
 `ROADMAP_PLATFORM_SECRET` (`services/roadmap/RUNBOOK.md`).
 
+### The calls owed to the roadmap service
+
+`ROADMAP_INTERNAL_URL`, the roadmap service's internal listener as an http(s) origin (`http://127.0.0.1:8087` locally),
+and `ROADMAP_INTERNAL_SECRET`, the bearer its doors take, turn on the calls the platform owes it
+([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.5). Both or neither: one without the other, a URL that is
+no origin, or a secret holding whitespace or a control character refuses to start, naming the variable and never its
+value. With both set:
+
+- every change the service must hear of owes it a call in the change's own transaction, a row of `owed_roadmap_calls`:
+  a new account's name and each rename (`PUT /internal/accounts/{id}`, one owed an account, the latest name replacing one
+  not yet acknowledged), the erasure of an account whose close turned final or that a link drops
+  (`DELETE /internal/accounts/{id}`), and each session, MCP key and OAuth grant that ends
+  (`POST /internal/credentials/{id}/revoke`);
+- an ended credential is marked `revoked_ms` in its row, which every reader takes for gone and no refresh revives, and the
+  row goes once the service answered `204`; an account whose close turned final keeps its rows, its address included,
+  until the service answered its erasure `204`, so a sign-in at that address meanwhile is refused;
+- a link asks the service's footprint, and one that gives no `200` with an answer fails the link;
+- one worker, `RoadmapCallSweep`, makes every due call each second from start, a restart's owed ones included: it
+  claims a call by a versioned write, calls with the door's deadline (2 s, 30 s for an erasure), and finishes it with
+  the version it claimed. An answer that ends a call deletes it once its follow-up ran; one that leaves it owed moves it
+  by a wait from 1 s doubling to 5 min; a `400` parks it, reported, for an operator. One line an attempt,
+  `roadmap call=<kind> answer=<status or fault> outcome=<done|owed|stopped> attempt=<n> <ms>ms`, names no id, name or
+  secret.
+
+With neither set, nothing is owed and every credential goes at once, as before the service. A call owed while they were
+set waits, with every row it marked, until they are set again.
+
+Production sets neither yet. Node `deploy` of the roadmap service's rewrite sets them as it sets the listener above: the
+`server` service takes `ROADMAP_INTERNAL_URL: http://<the roadmap service's alias on internal-doors>:8087`, its
+`ROADMAP_INTERNAL_ADDRESS`, and the `ROADMAP_INTERNAL_SECRET` the roadmap service takes.
+
+The switch turned on mid-life, at the cut-over, covers what is changed from that start alone: a credential ended before
+it was deleted then and owes nothing; an account made or renamed before it owes no `PUT`, so the copy
+(`copy-workflow`) carries every account's name; an account erased before it is gone here and was never at the service.
+Turned off again, it leaves its marked rows unusable and its owed calls waiting.
+
+```sh
+DATABASE_URL="postgresql:///windmill?host=/tmp" PORT=8088 \
+  ROADMAP_INTERNAL_URL=http://127.0.0.1:8087 ROADMAP_INTERNAL_SECRET=dev-internal-secret ./build/windmill_server
+psql "postgresql:///windmill?host=/tmp" -c 'select kind, attempts, next_at_ms, last_outcome from owed_roadmap_calls'
+```
+
 ### The subscription service
 
 Run from `services/subscriptions/`, once its database exists (§2); it migrates the ledger before it
@@ -474,6 +516,11 @@ read, `GET /v1/ai/allowance`, the same way: each answers 410 with one WARN compl
 path is spelled; the internal one answers `404` to `GET /v1/me` and to the sync socket's upgrade; one resolution and one
 replica report land, and a report for a gone session logs below WARN. No line names the session, its id, the replica or
 the secret.
+`roadmap_calls` runs only under `WM_PG_TEST`: it starts `windmill_server` with `ROADMAP_INTERNAL_URL` naming a played
+roadmap service on loopback and signs a session out. The session reads as gone at once and stays in its row, revoked;
+the service is asked to revoke it with `ROADMAP_INTERNAL_SECRET` and the session's id and answers `503`, so the call
+stays owed across a restart; the restarted server asks again, the service answers `204`, and the row goes. One line an
+attempt names the call's kind, the answer and the outcome, and no line names the session, its id or the secret.
 `apple_settings` starts `windmill_server` with Sign in with Apple's settings malformed, over a database nobody answers
 at: it exits 1 with one line naming the variable (`AUTH.md`, Apple's tokens). Under `WM_PG_TEST` it also starts it over
 `DATABASE_URL` with them unset or in part: it serves, and one line says which setting is unset. Its output never carries
@@ -505,7 +552,7 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes|internal_listener|apple_settings)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes|internal_listener|roadmap_calls|apple_settings)$' -V
 ```
 
 `period_grants` follows feed pages into `period_grants`, drives the grant sweep through
@@ -580,7 +627,7 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes`, `internal_listener`, `server_stop` and `apple_settings` tests under `WM_PG_TEST`, dealt
+`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes`, `internal_listener`, `roadmap_calls`, `server_stop` and `apple_settings` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs

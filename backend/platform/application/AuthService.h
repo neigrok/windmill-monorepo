@@ -173,8 +173,8 @@ public:
       const std::string& proof, UnixMs requestedAt);
 
   // Erases accounts whose close is final, the earliest first and at most `limit`, each with every
-  // database row any product keys to it. Answers how many went; one that fails is reported and the
-  // rest still go.
+  // database row any product keys to it, or owes the roadmap service their erasure first. Answers how many went here;
+  // one that fails is reported and the rest still go.
   int eraseFinalCloses(int limit);
 
 private:
@@ -184,10 +184,12 @@ private:
   // The account a sign-in opens: `found`, its within-grace close cleared first. nullopt when there
   // is none, or when its close is final and it was erased here.
   std::optional<User> standing(std::optional<User> found, UnixMs now);
-  // `found`, unless its close is final: then it is erased here and nothing is left to find.
+  // `found`, unless its close is final: then it is erased here and nothing is left to find. Where its erasure is owed to
+  // the roadmap service instead, the account still holds its address and the sign-in is refused by a throw, until the
+  // service answered.
   std::optional<User> unlessFinal(std::optional<User> found, UnixMs now);
   // `door` is who met the final close: a sign-in ("server-origin") or the sweep ("background").
-  bool erase(const UserId& userId, UnixMs now, const std::string& door);
+  AuthRepository::AccountEnd erase(const UserId& userId, UnixMs now, const std::string& door);
   SignedIn mintSession(const User& user, const SessionContext& ctx, UnixMs now);
 
   AuthRepository& repo_;

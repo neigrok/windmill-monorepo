@@ -112,6 +112,11 @@ struct AuthRepository : SessionReplicas {
   // final at `now`: checked under the account's row lock, so a revive that commits first keeps it. True when the
   // account was erased.
   virtual bool eraseAccount(const UserId& userId, UnixMs now) = 0;
+  // How an account whose close is final at `now` ends: erased at once, or, with a roadmap service configured, its
+  // erasure owed to the service in a transaction that read the close final under the account's lock, the account
+  // erased once the service acknowledged it (roadmap-service.md §8.5).
+  enum class AccountEnd { notFinal, erased, owed };
+  virtual AccountEnd endAccount(const UserId& userId, UnixMs now) = 0;
 
   // Keyed by the provider's subject, never by an address.
   virtual std::optional<UserId> findIdentity(Provider provider, const std::string& subject) = 0;

@@ -331,6 +331,10 @@ alter table sessions add column if not exists sync_replica text;
 -- The replica this session last pushed roadmap for, which the roadmap service reports through the internal door
 -- (roadmap-service.md §8.2) and GET /v1/me answers beside sync_replica; null until its first. It goes with the session's row.
 alter table sessions add column if not exists roadmap_replica text;
+-- When the session was revoked while a roadmap service is configured (roadmap-service.md §8.2): from then on it is gone to
+-- every reader and no refresh revives it, and its row is deleted once the service acknowledges the revocation. Null while
+-- the session is usable; with no roadmap service a session is deleted at once and never revoked so.
+alter table sessions add column if not exists revoked_ms bigint;
 
 -- Immutable closure receipts survive account erasure until their own bounded expiry.
 create table if not exists account_closures (
@@ -428,6 +432,9 @@ create unique index if not exists mcp_keys_id on mcp_keys (id);
 
 -- What the key's bearer may reach: space-delimited `<product>:<level>`. '' is account-wide.
 alter table mcp_keys add column if not exists scope text not null default '';
+-- When the key was revoked while a roadmap service is configured, as sessions.revoked_ms: gone to every reader, deleted once
+-- the service acknowledges the revocation.
+alter table mcp_keys add column if not exists revoked_ms bigint;
 
 -- deleted_at is the close stamp, and authenticate refuses any session whose user carries it.
 -- closes_at is the instant the close turns final: a sign-in before it clears both, and from it on
@@ -459,6 +466,9 @@ alter table oauth_grants add column if not exists scope text not null default ''
 -- rotation of the grant's tokens, so one revocation names them all. A grant revoked and approved again is a new row.
 alter table oauth_grants add column if not exists id uuid not null default gen_random_uuid();
 create unique index if not exists oauth_grants_id on oauth_grants (id);
+-- When the grant was revoked while a roadmap service is configured, as sessions.revoked_ms: its codes and tokens go with the
+-- revocation, no token of it serves, and the row is deleted once the service acknowledges the revocation by the grant's id.
+alter table oauth_grants add column if not exists revoked_ms bigint;
 
 -- OAuth 2.1 for the MCP resource server. Only digests are at rest.
 create table if not exists oauth_clients (
@@ -506,6 +516,27 @@ create index if not exists oauth_tokens_refresh on oauth_tokens (refresh_hash);
 -- expired to 0 until the retention sweep collects it, so replaying a spent refresh token is
 -- detectable and revokes the grant.
 alter table oauth_tokens add column if not exists rotated_ms bigint;
+
+-- The calls the backend owes the roadmap service (roadmap-service.md §8.5) while one is configured, each written in the
+-- transaction of the change that owes it: an account's name on sign-up and rename (`put-account`, its `body` the JSON the
+-- door takes), an account's erasure (`erase-account`), and a revoked credential's revocation (`revoke-credential`, its
+-- `target` the credential's id). `target` is the account's or the credential's id; one owed call of each kind per target,
+-- and a later name replaces a PUT not yet acknowledged. A call is due once `next_at_ms` has come, owed at 0 so at once;
+-- a call that stopped (a 400) has none and waits for an operator. `attempts` counts the answers that left it owed, `last_outcome` is the last
+-- one's word (`503`, `timeout`, …), and `version` moves with every write, so a sweep that claimed a call finishes it only
+-- while no other has claimed it since. No row keeps a name past its acknowledgement.
+create table if not exists owed_roadmap_calls (
+  id           bigint generated always as identity primary key,
+  kind         text not null check (kind in ('put-account', 'erase-account', 'revoke-credential')),
+  target       text not null,
+  body         text not null default '',
+  attempts     integer not null default 0 check (attempts >= 0),
+  next_at_ms   bigint,
+  last_outcome text not null default '',
+  version      bigint not null default 0,
+  unique (kind, target)
+);
+create index if not exists owed_roadmap_calls_due on owed_roadmap_calls (next_at_ms, id) where next_at_ms is not null;
 
 -- Append-only. A client batch's session_key is the client-minted per-browser id and its user_id is
 -- resolved server-side, never trusted from the body, null for a ghost. An event the server records

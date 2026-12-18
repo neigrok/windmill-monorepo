@@ -2,6 +2,7 @@
 
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/ports/OAuthRepository.h"
+#include "platform/roadmap_service/PgCredentialEnds.h"
 
 #include <memory>
 #include <string>
@@ -10,10 +11,13 @@ namespace wm {
 
 // OAuth clients, authorization codes, and tokens in Postgres. A code is redeemed with
 // DELETE ... RETURNING and a refresh token with UPDATE ... RETURNING, so either way exactly one
-// caller spends a row; the refresh row stays behind as a tombstone so its reuse is recognisable.
+// caller spends a row; the refresh row stays behind as a tombstone so its reuse is recognisable. A revoked grant ends by
+// `ends`, its codes and tokens with it: gone at once, or marked, serving no token, until the roadmap service acknowledged
+// its revocation; a grant approved again is a new row.
 class PgOAuthRepository : public OAuthRepository {
 public:
-  explicit PgOAuthRepository(std::shared_ptr<PgPool> pool);
+  explicit PgOAuthRepository(std::shared_ptr<PgPool> pool,
+                             std::shared_ptr<roadmap_service::PgCredentialEnds> ends = nullptr);
 
   void registerClient(const OAuthClient& client) override;
   std::optional<OAuthClient> findClient(const std::string& clientId) override;
@@ -36,6 +40,7 @@ public:
 
 private:
   std::shared_ptr<PgPool> pool_;
+  std::shared_ptr<roadmap_service::PgCredentialEnds> ends_;
 };
 
 }
