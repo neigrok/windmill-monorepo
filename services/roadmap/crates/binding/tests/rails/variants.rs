@@ -90,3 +90,33 @@ async fn a_thread_moved_onto_a_root_its_intent_kills_ends_with_its_messages() {
     );
     assert_eq!(differing, Vec::<String>::new());
 }
+
+// His step in a subtree under a roadmap that stays dies with the root its pointer opens, found in his overlay of it.
+#[tokio::test]
+async fn a_root_s_death_deletes_a_step_of_a_subtree_whose_pointer_opens_it_as_the_reference_does() {
+    let file = variants();
+    let vectors = file.vectors().unwrap();
+    let nested = vectors
+        .iter()
+        .find(|vector| {
+            vector.name().as_str()
+                == "a root's death deletes a step of a subtree under a roadmap that stays whose pointer opens it"
+        })
+        .unwrap();
+
+    let differing = claim(&file, &[nested], &InMemory).await;
+
+    let rows = nested.expect().get("state").and_then(|state| state.get("rows"));
+    let steps = rows.and_then(|rows| rows.get("tree:t_0000000000000008")).and_then(Json::as_array);
+    let dead: Vec<&str> = steps
+        .unwrap()
+        .iter()
+        .filter(|row| {
+            let life = row.get("life").and_then(Json::as_array);
+            life.and_then(|life| life.first()).and_then(Json::as_str) == Some("dead")
+        })
+        .map(|row| row.get("id").and_then(Json::as_str).unwrap())
+        .collect();
+    assert_eq!(dead, ["crate"]);
+    assert_eq!(differing, Vec::<String>::new());
+}

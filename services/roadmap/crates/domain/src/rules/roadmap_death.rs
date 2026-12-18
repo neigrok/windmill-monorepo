@@ -43,12 +43,18 @@ impl<'a> RoadmapDeath<'a> {
         self.ended(&standing)
     }
 
+    // The roadmaps that stay through these endings: the alive ones that do not end, whose steps an opener may be.
+    pub fn staying(&self, ended: &BTreeSet<TreeId>) -> BTreeSet<TreeId> {
+        let trees = self.branches.trees().into_iter();
+        trees.filter(|tree| tree.present() && !ended.contains(&tree.id())).map(Tree::id).collect()
+    }
+
     // The steps whose alive pointer, in a roadmap that stays, opens one that ends, whatever the steps hold.
     pub fn pointing(&self, ended: &BTreeSet<TreeId>) -> BTreeSet<Parent> {
+        let staying = self.staying(ended);
         self.roadmaps
             .values()
-            .filter(|roadmap| !ended.contains(&roadmap.tree()))
-            .filter(|roadmap| self.branches.tree(roadmap.tree()).is_some_and(Tree::present))
+            .filter(|roadmap| staying.contains(&roadmap.tree()))
             .flat_map(|roadmap| {
                 roadmap
                     .pointers()

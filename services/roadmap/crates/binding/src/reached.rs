@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use domain::branches::Branches;
 use domain::ids::TreeId;
-use domain::records::{Life, Parent, Tree};
+use domain::records::{Parent, Tree};
 use domain::rules::roadmap_death::RoadmapDeath;
 use sync_core::id::{AccountId, RecordId, ScopeKey, TreeId as ScopeTree};
 use sync_server::errors::RuleError;
@@ -66,12 +66,17 @@ impl ReachedScopes {
         uprooted: Option<&Parent>,
     ) -> Result<BTreeSet<ScopeKey>, RuleError> {
         let branches = Branches::new(trees.iter().collect());
-        let lost = RoadmapDeath::new(&branches, Vec::new()).lost(dying);
+        let death = RoadmapDeath::new(&branches, Vec::new());
+        let lost = death.lost(dying);
         if lost.is_empty() {
             return Ok(BTreeSet::new());
         }
 
-        let pointers = discovery.find_own_rows(self.codec.type_decl(RoadmapType::Pointer)).await?;
+        let staying: Vec<ScopeTree> =
+            death.staying(&lost).into_iter().map(|tree| self.codec.scope_tree(tree)).collect();
+        let opens = self.codec.ref_field(RoadmapLink::PointerOpens);
+        let lost_ids = self.codec.tree_record_ids(&lost);
+        let pointers = discovery.find_own_by_ref(&staying, opens, &lost_ids).await?;
         let pointed = HeldRows::new().with_addressed(pointers).stored(&self.codec)?;
         let pointing =
             RoadmapDeath::new(&branches, pointed.roadmaps().iter().collect()).pointing(&lost);
@@ -114,14 +119,14 @@ impl ReachedScopes {
         let opens = self.codec.ref_field(RoadmapLink::PointerOpens);
         let node_type = self.codec.type_decl(RoadmapType::Node).id();
         let lost_ids = self.codec.tree_record_ids(lost);
+        let staying = RoadmapDeath::new(branches, Vec::new()).staying(lost);
 
         let mut rows = rows;
         let mut opened = Vec::new();
-        for tree in branches.trees() {
-            let overlay = self.codec.overlay_scope(owner, tree.id());
-            let scope = self.codec.tree_scope(tree.id());
-            let stays = Life::present(tree) && !lost.contains(&tree.id());
-            if !stays || !locked.declares(&overlay) || !locked.declares(&scope) {
+        for tree in staying {
+            let overlay = self.codec.overlay_scope(owner, tree);
+            let scope = self.codec.tree_scope(tree);
+            if !locked.declares(&overlay) || !locked.declares(&scope) {
                 continue;
             }
 

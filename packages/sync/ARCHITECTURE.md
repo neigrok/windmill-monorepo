@@ -140,11 +140,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
     engine's bounds name `S::ProductStorage` with no higher-ranked lifetime. A write transaction hands out one repository per table (scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
-    its queries are verbs (`find`, `find_children`, `find_alive`, `find_by_ref`, `find_by_type`, `find_in_overlays`,
-    `find_holders`, `find_max_serials`, `lock`, `lock_ids`, `lock_governed`). It lends the product its
-    `ProductStorage` (`product_storage()`), a type apart from the transaction that reaches none of those
-    repositories, which `Store::ProductStorage` names for the engine's bounds. Rows read without a lock are `FoundRows`, with the heads of the
-    scopes asked as of the same moment, and come out only through a `Reader`. A sweep's queries are
+    its queries are verbs (`find`, `find_children`, `find_alive`, `find_by_ref`, `find_by_ref_in_overlays`,
+    `find_by_type`, `find_in_overlays`, `find_holders`, `find_max_serials`, `lock`, `lock_ids`,
+    `lock_governed`). It lends the product its `ProductStorage` (`product_storage()`), a type apart from the
+    transaction that reaches none of those repositories, which `Store::ProductStorage` names for the engine's
+    bounds. Rows read without a lock are `FoundRows`, with the heads of the scopes asked as of the same moment,
+    and come out only through a `Reader`. A sweep's queries are
     `find_seen_before`, `find_started_before`, `find_dead_before`, `lock_all` and `lock_started`. Two writes happen ahead of the commit,
     insert-then-lock: `ScopeRepository::lock` inserts a `ScopeLocks` entry's head when its scope is
     absent and answers each `HeldScope` with its `LockMode` and whether it did, as
@@ -202,13 +203,16 @@ links it yet: the C++ server in `backend/platform` serves every product.
     an absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
     `find_rows` answers one type's rows of such a scope, dead ones included, and `find_by_ref` its alive rows of a
     field's type whose field, a ref on an lww, fww or const field but a parent, names one of some ids; asking by any
-    other field is a fault raised before any read (`RefFieldForeign`, `RefFieldParent`, `RefFieldUndeclared`, and
-    `RefFieldKind` for a `ref` on a text, serial, ranked or time field, which holds no id), never an empty answer.
+    other field is a fault raised before any read (`RefFieldError`'s `Foreign`, `Parent`, `Undeclared`, and `Kind`
+    for a `ref` on a text, serial, ranked or time field, which holds no id), never an empty answer: both reads
+    build sync_core's `FindableRef`, the rule's one proof, before they read.
     `Discovery<T>`, a `Locked<T>` with the caller's own scopes read unlocked, is what a `declare` alone is handed: a
     type's rows in his scope of its product or in every overlay he keeps of a tree of his own (`find_own_rows`, one
     statement), a tree type's rows by id in his alive trees (`find_own_tree_rows`, one statement;
-    `TreeTypeDiscovered` for all of a tree type's rows and `TreelessTypeDiscovered` for a type no tree holds), and
-    his trees' heads (`find_own_trees`). A check, a replay found or answered, a run and an undo are bound by
+    `TreeTypeDiscovered` for all of a tree type's rows and `TreelessTypeDiscovered` for a type no tree holds), an
+    overlay type's alive rows by ref in his alive overlays of his trees among those named (`find_own_by_ref`, one
+    statement, the field judged as `find_by_ref` judges it, and `OverlaylessTypeDiscovered` for a type no overlay
+    holds), and his trees' heads (`find_own_trees`). A check, a replay found or answered, a run and an undo are bound by
     `OwnScope` or `Locked`: an impl of one that asks for a `Discovery` does not compile, as five `compile_fail`
     doctests beside the trait pin (`discovery_bounds.md`), and a replay rule that asks step 7 for a `Locked`, a
     tree, a declared scope or id states does not either, as four pin (`own_scope_bounds.md`).
@@ -442,7 +446,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   (`RefColumns`: the JCS of `[scope key, type, field, id]` for each id the `RowWrite`'s refs name, each row
   a slice of one bound array, so the commit sends no statement more), which the GIN index `rows_refs`
   holds, and the check `rows_refs_present` keeps to alive rows naming at least one id, so `find_by_ref`
-  asks it alone and reads the rows that name its ids, whatever its scope holds, and the audit finds a
+  asks it alone and reads the rows that name its ids, whatever its scope holds, `find_by_ref_in_overlays`
+  probes each overlay asked and its tree by key, then asks it for each overlay found with that overlay's own
+  slice of the entries, so no plan walks `sync.rows` however many trees are named, and answers the heads of
+  the overlays that hold a row it found alone, and the audit finds a
   `refs` its record would not write; it also writes
   its `boot` (`Feed::Boot.keeps`) and `visible` (the `RowWrite`'s) flags, which the partial indexes
   `rows_boot` and `rows_visible` hold: a boot's

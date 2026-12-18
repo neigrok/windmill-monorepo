@@ -69,58 +69,85 @@ fn thread_death(threads: usize) -> String {
     )
 }
 
-// A root's death, which one step of another roadmap opens, beside so many more of its pointers opening a third.
-fn roadmap_death(crowd: usize) -> String {
+// A root's death one step of a second roadmap opens, beside more roadmaps, his overlays holding pointers at a third.
+fn roadmap_death(roadmaps: usize, pointers: usize) -> String {
     let stamp = "1000:0:r_aaaaaaaaaaaa";
     let alive = format!(r#""life": ["alive", "{stamp}"], "seq": 1, "rc": 100, "ru": 100"#);
     let born = format!(r#"{alive}, "born": "{stamp}""#);
+    let zero = "0".repeat(64);
+
+    let trees: Vec<String> = (1..=3 + roadmaps).map(|tree| format!("t_{tree:016x}")).collect();
+    let tree_records: Vec<String> =
+        trees.iter().map(|tree| format!(r#"{{"t": "tree", "id": "{tree}", {born}}}"#)).collect();
+    let tree_scopes: Vec<String> = trees
+        .iter()
+        .map(|tree| {
+            let nodes = if tree == "t_0000000000000002" { r#"{"node": 1}"# } else { "{}" };
+            format!(
+                r#""tree:{tree}": {{"kind": "tree", "owner": "A", "state": "alive", "seq": 1, "counters": {nodes},
+                    "digest": "{zero}", "governedBy": "acct:A/roadmap#tree#{tree}"}}"#
+            )
+        })
+        .collect();
 
     let opener = format!(
         r#"{{"t": "pointer", "id": "opener", {alive}, "f": {{"opens": ["t_0000000000000001", "{stamp}"]}}}}"#
     );
-    let others = (1..=crowd).map(|step| {
-        format!(
-            r#"{{"t": "pointer", "id": "step{step:03}", {alive}, "f": {{"opens": ["t_0000000000000003", "{stamp}"]}}}}"#
-        )
-    });
-    let pointers: Vec<String> = [opener].into_iter().chain(others).collect();
-    let pointers = pointers.join(", ");
-    let trees = (1..=3)
-        .map(|tree| format!(r#"{{"t": "tree", "id": "t_000000000000000{tree}", {born}}}"#))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let tree_scopes = (1..=3)
-        .map(|tree| {
-            let nodes = if tree == 2 { r#"{"node": 1}"# } else { "{}" };
+    let others: Vec<String> = (1..=pointers)
+        .map(|step| {
             format!(
-                r#""tree:t_000000000000000{tree}": {{"kind": "tree", "owner": "A", "state": "alive", "seq": 1, "counters": {nodes},
-                    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
-                    "governedBy": "acct:A/roadmap#tree#t_000000000000000{tree}"}}"#
+                r#"{{"t": "pointer", "id": "step{step:03}", {alive}, "f": {{"opens": ["t_0000000000000003", "{stamp}"]}}}}"#
             )
         })
-        .collect::<Vec<_>>()
-        .join(", ");
+        .collect();
+    let crowded_trees = match pointers {
+        0 => &trees[..0],
+        _ => &trees[3..],
+    };
+    let overlaid =
+        ["t_0000000000000002"].into_iter().chain(crowded_trees.iter().map(String::as_str));
+    let overlays: Vec<String> = overlaid
+        .clone()
+        .map(|tree| {
+            format!(
+                r#""acct:A/overlay/{tree}": {{"kind": "overlay", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
+                    "digest": "{zero}", "governedBy": "tree:{tree}"}}"#
+            )
+        })
+        .collect();
+    let overlay_rows: Vec<String> = overlaid
+        .map(|tree| {
+            let held: Vec<&str> = match tree {
+                "t_0000000000000002" => {
+                    [opener.as_str()].into_iter().chain(others.iter().map(String::as_str)).collect()
+                }
+                _ => others.iter().map(String::as_str).collect(),
+            };
+            format!(r#""acct:A/overlay/{tree}": [{}]"#, held.join(", "))
+        })
+        .collect();
 
     format!(
         r#"[{{"name": "t_0000000000000001 dies", "expect": {{}}, "input": {{
             "state": {{"epoch": "ep-1", "clock": {{"ms": 3000, "counter": 0}}, "accounts": {{"A": {{"name": "John Doe"}}}},
                 "scopes": {{
-                    "acct:A/overlay/t_0000000000000002": {{"kind": "overlay", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
-                        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
-                        "governedBy": "tree:t_0000000000000002"}},
                     "acct:A/roadmap": {{"kind": "product", "owner": "A", "state": "alive", "seq": 1, "counters": {{}},
-                        "digest": "0000000000000000000000000000000000000000000000000000000000000000"}},
-                    {tree_scopes}}},
+                        "digest": "{zero}"}},
+                    {}, {}}},
                 "rows": {{
-                    "acct:A/overlay/t_0000000000000002": [{pointers}],
-                    "acct:A/roadmap": [{trees}],
+                    {},
+                    "acct:A/roadmap": [{}],
                     "tree:t_0000000000000002": [{{"t": "node", "id": "opener", {born}, "f": {{"label": ["Big task", "{stamp}"]}}}}]}}}},
             "origin": {{"kind": "replica", "account": "A", "replica": "rp_0000000000000000000000000000000a", "n": 1}},
             "intent": {{"scope": "self/roadmap", "d": [
                 {{"t": "tree", "id": "t_0000000000000001", "born": "{stamp}", "life": ["dead", "5000:0:r_aaaaaaaaaaaa"]}}
             ]}},
             "serverNow": 10000
-        }}}}]"#
+        }}}}]"#,
+        overlays.join(", "),
+        tree_scopes.join(", "),
+        overlay_rows.join(", "),
+        tree_records.join(", "),
     )
 }
 
@@ -227,11 +254,11 @@ async fn a_thread_s_death_reads_its_own_conversation_however_many_the_account_ho
 #[tokio::test]
 async fn a_lost_roadmap_s_openers_are_read_by_the_pointers_that_open_it() {
     let (alone, lone_answer) = with_postgres("lone_pointer", async |stores| {
-        admitted_counted(stores, &roadmap_death(0)).await
+        admitted_counted(stores, &roadmap_death(100, 0)).await
     })
     .await;
     let (crowded, crowded_answer) = with_postgres("crowded_pointers", async |stores| {
-        admitted_counted(stores, &roadmap_death(100)).await
+        admitted_counted(stores, &roadmap_death(100, 100)).await
     })
     .await;
 
@@ -251,9 +278,8 @@ async fn a_lost_roadmap_s_openers_are_read_by_the_pointers_that_open_it() {
     assert_eq!(result(&lone_answer), r#"{"s":"ok","seq":2}"#);
     assert_eq!(result(&crowded_answer), r#"{"s":"ok","seq":2}"#);
 
-    // Discovery reads each of his pointers once; the check reads only those that open the lost roadmap.
-    assert_eq!(crowded.statements(), alone.statements());
-    assert_eq!(crowded.rows() - alone.rows(), 100);
+    // His overlays of 101 roadmaps that stay hold 100 pointers each opening a third, and the death reads none of them.
+    assert_eq!(crowded, alone);
 
     assert_eq!(dead_steps(&lone_answer), ["opener"]);
     assert_eq!(dead_steps(&crowded_answer), ["opener"]);

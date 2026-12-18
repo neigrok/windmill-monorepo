@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdSpace;
-use sync_core::declarations::registry::Registry;
+use sync_core::declarations::registry::{FindableRef, Registry};
 use sync_core::declarations::types::{ScopeKind, TypeDecl};
 use sync_core::id::{RecordId, RecordKey, ScopeKey, ScopePlace, TreeId, TypeId};
 use sync_core::row::Row;
@@ -162,38 +162,12 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductSt
         field: &FieldDecl,
         ids: &[RecordId],
     ) -> Result<Vec<Row>, RuleError> {
-        let Some(type_decl) = self.registry.owner(field) else {
-            let fault = FaultCause::RefFieldForeign {
-                field: field.name().into(),
-            };
-            return Err(StoreFault::Fault(fault).into());
-        };
-        if field.parent() {
-            let fault = FaultCause::RefFieldParent {
-                type_name: type_decl.name().into(),
-                field: field.name().into(),
-            };
-            return Err(StoreFault::Fault(fault).into());
-        }
-        if field.target().is_none() {
-            let fault = FaultCause::RefFieldUndeclared {
-                type_name: type_decl.name().into(),
-                field: field.name().into(),
-            };
-            return Err(StoreFault::Fault(fault).into());
-        }
-        if !field.kind().holds_ids() {
-            let fault = FaultCause::RefFieldKind {
-                type_name: type_decl.name().into(),
-                field: field.name().into(),
-                kind: field.kind().name(),
-            };
-            return Err(StoreFault::Fault(fault).into());
-        }
+        let findable = FindableRef::new(self.registry, field)?;
 
         let scopes = self.working.scopes();
-        let found =
-            KnownRows::new(self.transaction, scopes).find_by_ref(scope.key(), field, ids).await?;
+        let found = KnownRows::new(self.transaction, scopes)
+            .find_by_ref(scope.key(), findable.field(), ids)
+            .await?;
         self.moment.stand_beside(&found, scopes);
         let stored = found.readable(scopes.reader())?;
 
@@ -349,6 +323,40 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductS
 
         let found = self.transaction.rows().find(&addresses).await?;
         let stored = found.owned_by(Reader::new(Some(self.working.caller())));
+
+        Ok(StoredRow::rows(&stored)?)
+    }
+
+    async fn find_own_by_ref(
+        &mut self,
+        trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
+        let findable = FindableRef::new(self.registry, field)?;
+        let type_decl = findable.type_decl();
+        match type_decl.scope() {
+            ScopeKind::Overlay => {}
+            ScopeKind::Product(_) | ScopeKind::Tree => {
+                let fault = FaultCause::OverlaylessTypeDiscovered {
+                    type_name: type_decl.name().into(),
+                    field: field.name().into(),
+                };
+                return Err(StoreFault::Fault(fault).into());
+            }
+        }
+
+        if trees.is_empty() || ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+
+        let caller = self.working.caller();
+        let found = self
+            .transaction
+            .rows()
+            .find_by_ref_in_overlays(caller, trees, findable.field(), ids)
+            .await?;
+        let stored = found.owned_by(Reader::new(Some(caller)));
 
         Ok(StoredRow::rows(&stored)?)
     }

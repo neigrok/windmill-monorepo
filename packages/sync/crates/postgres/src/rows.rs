@@ -9,7 +9,7 @@ use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::RowHash;
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId, TypeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::limits::{ByteCount, OWNED_SLICE_SCOPES, TOOL_SLICE_BYTES, TOOL_SLICE_ROWS};
@@ -756,6 +756,73 @@ impl RowRepository for PgRows<'_> {
         let lines = sqlx::query(AssertSqlSafe(find))
             .bind(owner.as_str())
             .bind(self.registry.type_decl_by_id(type_id).name())
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        found.decode(self.registry, &lines)
+    }
+
+    // Each overlay and its tree a probe of a key, then `rows_refs` for its own entries; heads where rows stand.
+    async fn find_by_ref_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> Result<FoundRows, StoreFault> {
+        let type_decl = self.registry.type_decl_by_id(field.owner());
+        let named_trees: BTreeSet<&TreeId> = trees.iter().collect();
+        let overlays: Vec<ScopeKey> = named_trees
+            .into_iter()
+            .map(|tree| {
+                let account = owner.clone();
+                let tree = tree.clone();
+                ScopeKey::named(&ScopePlace::Overlay { account, tree })
+            })
+            .collect();
+
+        let wanted: BTreeSet<&RecordId> = ids.iter().collect();
+        let mut entries: Vec<Canonical> = Vec::new();
+        for overlay in &overlays {
+            entries.extend(
+                wanted.iter().map(|named| RefColumns::entry(overlay, type_decl, field, named)),
+            );
+        }
+        let entries: Vec<&[u8]> = entries.iter().map(|entry| entry.as_str().as_bytes()).collect();
+        let keys: Vec<&str> = overlays.iter().map(ScopeKey::as_str).collect();
+        let Ok(each) = i32::try_from(wanted.len()) else {
+            unreachable!("a read names fewer ids than an array's subscripts reach");
+        };
+
+        let found = FoundColumns::new(BTreeSet::new());
+        let find = FoundColumns::select_beside(
+            "overlays o where o.key in (select f.scope from found f)",
+            "select * from found",
+        );
+        let find = format!(
+            "with overlays as (
+               select o.*, k.place from unnest($2::text[]) with ordinality as k(key, place)
+               cross join lateral (select * from sync.scopes s where s.key = k.key offset 0) as o
+               where o.state = 'alive'
+                 and (select t.owner from sync.scopes t where t.key = 'tree:' || o.tree) = $1
+             ),
+             found as (
+               select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                      r.hash, r.body_hash, r.rc, r.ru
+               from overlays o
+               cross join lateral (
+                 select * from sync.rows r
+                 where r.refs && ($3::bytea[])[(o.place - 1) * $4 + 1 : o.place * $4] offset 0
+               ) as r
+             )
+             {find}"
+        );
+        let lines = sqlx::query(AssertSqlSafe(find))
+            .bind(owner.as_str())
+            .bind(keys)
+            .bind(entries)
+            .bind(each)
             .fetch_all(&mut *self.connection)
             .await
             .map_err(store_fault)?;

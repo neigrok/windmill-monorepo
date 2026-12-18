@@ -9,7 +9,7 @@ use crate::declarations::names::{Name, Names};
 use crate::declarations::products::ProductDecl;
 use crate::declarations::reader::Members;
 use crate::declarations::types::{ScopeKind, TypeDecl};
-use crate::errors::{RegistryError, Violation};
+use crate::errors::{RefFieldError, RegistryError, Violation};
 use crate::id::{CommandId, FieldId, ProductId, TypeId};
 use crate::json::Json;
 
@@ -421,6 +421,51 @@ impl Registry {
     // R-9: a hello names the composition it serves from this registry version on.
     pub fn hello_names_composition(&self) -> bool {
         self.version >= Self::HELLO_COMPOSITION_SCHEMA
+    }
+}
+
+// A field of a registry's that its type's rows are found by: a `ref` that is no parent, on a field that holds ids.
+pub struct FindableRef<'r> {
+    type_decl: &'r TypeDecl,
+    field: &'r FieldDecl,
+}
+
+impl<'r> FindableRef<'r> {
+    pub fn new(registry: &'r Registry, field: &'r FieldDecl) -> Result<Self, RefFieldError> {
+        let Some(type_decl) = registry.owner(field) else {
+            return Err(RefFieldError::Foreign {
+                field: field.name().into(),
+            });
+        };
+        if field.parent() {
+            return Err(RefFieldError::Parent {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+            });
+        }
+        if field.target().is_none() {
+            return Err(RefFieldError::Undeclared {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+            });
+        }
+        if !field.kind().holds_ids() {
+            return Err(RefFieldError::Kind {
+                type_name: type_decl.name().into(),
+                field: field.name().into(),
+                kind: field.kind().name(),
+            });
+        }
+
+        Ok(Self { type_decl, field })
+    }
+
+    pub fn type_decl(&self) -> &'r TypeDecl {
+        self.type_decl
+    }
+
+    pub fn field(&self) -> &'r FieldDecl {
+        self.field
     }
 }
 

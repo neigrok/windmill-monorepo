@@ -266,9 +266,11 @@ and roadmap death. Nothing else of the Coach is a server concern.
 
   The codec refuses a registry whose `treeId`, `threadId` or `opens` is no ref the store finds records
   by, whose message `threadId` or write fate `messageId` is not its type's parent, or whose link names
-  another type than roadmap reads it as naming. Discovery still reads every pointer of his overlays
-  once per death, because `Discovery` has no read by ref, then, by id in his trees, the steps that the
-  pointers opening a lost roadmap sit on (`find_own_tree_rows`), so it declares the openers' overlays alone.
+  another type than roadmap reads it as naming. Discovery reads the same way, unlocked: the pointers by
+  `opens` in his overlays of the roadmaps that stay (`find_own_by_ref`), then, by id in his trees, the steps
+  they sit on (`find_own_tree_rows`), so a death costs the pointers that open what it loses and two key
+  probes for each roadmap that stays, never every pointer he keeps, and it declares the openers' overlays
+  alone.
 - **Product commands:** `roadmap.createSubtree`, `roadmap.recolourKind`, `roadmap.undoCreateRoadmap`,
   `roadmap.undoCreateSubtree` and `roadmap.redoCreateSubtree`. The capture and restore commands are the
   library's.

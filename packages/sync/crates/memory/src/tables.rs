@@ -7,7 +7,7 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::digest::AccountMark;
 use sync_core::id::{
-    AccountId, FieldId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePlace, TypeId,
+    AccountId, FieldId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePlace, TreeId, TypeId,
 };
 use sync_core::limits::ByteCount;
 use sync_core::record::PeerSerial;
@@ -1000,6 +1000,33 @@ impl RowRepository for MemoryRows<'_> {
 
         let asked = overlays.iter().map(ScopeHead::key).collect();
         ready(Ok(self.under_heads(&asked, typed)))
+    }
+
+    fn find_by_ref_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        trees: &[TreeId],
+        field: &FieldDecl,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let named_trees: BTreeSet<&TreeId> = trees.iter().collect();
+        let overlays: Vec<ScopeHead> = self
+            .scopes
+            .own_overlays(owner)
+            .into_iter()
+            .filter(|overlay| {
+                overlay.key().place().tree().is_some_and(|tree| named_trees.contains(tree))
+            })
+            .collect();
+        let found: Vec<StoredRow> = overlays
+            .iter()
+            .flat_map(|overlay| self.table.find_by_ref(overlay.key(), field, ids))
+            .collect();
+
+        let answering: BTreeSet<ScopeKey> =
+            found.iter().map(|row| row.address().scope().clone()).collect();
+        let asked = answering.iter().collect();
+        ready(Ok(self.under_heads(&asked, found)))
     }
 }
 

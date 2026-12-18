@@ -7,7 +7,8 @@ use std::pin::pin;
 use std::task::Poll;
 
 use sync_core::errors::{
-    AccountNameError, CanonicalError, CursorError, FoundText, JsonError, RecordError, StampError,
+    AccountNameError, CanonicalError, CursorError, FoundText, JsonError, RecordError,
+    RefFieldError, StampError,
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
@@ -86,22 +87,11 @@ pub enum FaultCause {
     TreelessTypeDiscovered {
         type_name: Box<str>,
     },
-    RefFieldForeign {
-        field: Box<str>,
-    },
-    RefFieldParent {
+    OverlaylessTypeDiscovered {
         type_name: Box<str>,
         field: Box<str>,
     },
-    RefFieldUndeclared {
-        type_name: Box<str>,
-        field: Box<str>,
-    },
-    RefFieldKind {
-        type_name: Box<str>,
-        field: Box<str>,
-        kind: &'static str,
-    },
+    RefField(RefFieldError),
     MisbuiltEffect(RecordError),
     ForeignEffect {
         type_name: Box<str>,
@@ -336,26 +326,11 @@ impl fmt::Display for StoreFault {
                 formatter,
                 "fault: discovery asked for the caller's own {type_name} rows in his trees, a type no tree holds"
             ),
-            Self::Fault(FaultCause::RefFieldForeign { field }) => write!(
+            Self::Fault(FaultCause::OverlaylessTypeDiscovered { type_name, field }) => write!(
                 formatter,
-                "fault: the product asked for rows by their {field}, a field of another registry than the engine's"
+                "fault: discovery asked for the caller's own {type_name} rows by their {field} in his overlays, a type no overlay holds"
             ),
-            Self::Fault(FaultCause::RefFieldParent { type_name, field }) => write!(
-                formatter,
-                "fault: the product asked for {type_name} rows by their {field}, their parent, which a read of children answers"
-            ),
-            Self::Fault(FaultCause::RefFieldUndeclared { type_name, field }) => write!(
-                formatter,
-                "fault: the product asked for {type_name} rows by their {field}, which declares no `ref`"
-            ),
-            Self::Fault(FaultCause::RefFieldKind {
-                type_name,
-                field,
-                kind,
-            }) => write!(
-                formatter,
-                "fault: the product asked for {type_name} rows by their {field}, a {kind} field, whose `ref` holds no id: only an lww, fww or const one does"
-            ),
+            Self::Fault(FaultCause::RefField(error)) => write!(formatter, "fault: {error}"),
             Self::Fault(FaultCause::MisbuiltEffect(error)) => write!(
                 formatter,
                 "fault: the product built an effect its record's type cannot hold: {error}"
@@ -832,6 +807,13 @@ impl From<StoreFault> for RuleError {
 impl From<Refusal> for RuleError {
     fn from(refusal: Refusal) -> Self {
         Self::Refused(refusal)
+    }
+}
+
+// A field no rows are found by is the product's failure, never the intent's.
+impl From<RefFieldError> for RuleError {
+    fn from(error: RefFieldError) -> Self {
+        Self::Store(StoreFault::Fault(FaultCause::RefField(error)))
     }
 }
 
