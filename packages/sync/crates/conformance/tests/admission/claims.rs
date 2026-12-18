@@ -16,13 +16,14 @@ use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
+use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::product::Origin;
 use sync_server::runtimes::TokioRuntime;
 use tokio::task::JoinHandle;
 
-use crate::ProbeEngine;
 use crate::database::with_database;
 use crate::watched::Watch;
+use crate::{ProbeEngine, Unanswered};
 
 // One process admitting any account's intents, beside others over the same database.
 struct Server {
@@ -87,18 +88,31 @@ impl Server {
         })
     }
 
-    // `admits`, made again while it waited past the lock timeout for an id another claim held, as its caller makes it
-    // again: the law answers that wait transient and records nothing.
+    // `admits`, made again while it waits past the lock timeout for an id another claim holds, as its caller would.
     async fn claims(&self, account: &str, intent: &str) -> String {
-        let waited_out = r#"Server(Transient(Transient(LockTimeout(AdapterReport { adapter: "postgres", detail: "55P03 canceling statement due to lock timeout" }))))"#;
-        let mut answer = self.admits(account, intent).await.unwrap();
+        let account = AccountId::new(account).unwrap();
+        let intent = Json::parse(intent.as_bytes()).unwrap();
+        let origin = Origin::Server { request: None };
+
+        let mut admitted = self.engine.admit(&account, &origin, &intent).await;
         for _ in 0..10 {
-            if answer != waited_out {
+            let Err(Unanswered::Server(CallError::Transient(StoreFault::Transient(
+                TransientCause::LockTimeout(_),
+            )))) = admitted
+            else {
                 break;
-            }
-            answer = self.admits(account, intent).await.unwrap();
+            };
+            admitted = self.engine.admit(&account, &origin, &intent).await;
         }
-        answer
+
+        match admitted {
+            Ok(admitted) => {
+                let result = admitted.to_json();
+                let answer = result.get("code").or(result.get("s")).and_then(Json::as_str);
+                answer.unwrap().to_string()
+            }
+            Err(unanswered) => format!("{unanswered:?}"),
+        }
     }
 
     // The advisory locks an intent holds whole at its commit besides its account's, on a server with no other work.
@@ -474,9 +488,7 @@ async fn an_intent_locks_the_ids_it_claims_and_none_its_scope_holds() {
     .await;
 }
 
-// Eight accounts on two servers each claim four of the same six ids, creating or deleting them, in either order, forty
-// times. Each id goes to one, no claim deadlocks, and one that waited past the lock timeout behind the claims ahead of
-// it is transient by law and made again.
+// Eight accounts on two servers claim four of six shared ids forty times: each id goes to one, and none deadlocks.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn many_scopes_claiming_the_same_few_ids_at_once_leave_each_to_one_and_never_deadlock() {
