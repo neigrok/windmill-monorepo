@@ -9,7 +9,8 @@ use sync_core::record::LifeState;
 use sync_core::row::Row;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    Change, Declared, Effects, IntentView, Locked, Rules, ServerDelta, Source, WriteStamp,
+    Change, Declared, Discovery, Effects, IntentView, Locked, Rules, ServerDelta, Source,
+    WriteStamp,
 };
 use sync_server::ports::store::RowAddress;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -101,10 +102,10 @@ impl ProbeRules {
 }
 
 impl<T: ProbeTables> Rules<T> for ProbeRules {
-    fn declare<L: Locked<T>>(
+    fn declare<D: Discovery<T>>(
         &self,
         _intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> impl Future<Output = Result<Declared, RuleError>> + Send {
         ready(Ok(Declared::default()))
     }

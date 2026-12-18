@@ -65,4 +65,17 @@ impl<'a, W: WriteTransaction> KnownRows<'a, W> {
 
         self.transaction.rows().find_alive(scope).await
     }
+
+    // Every row of one type in one scope, dead ones included, by id.
+    pub async fn find_by_type(
+        self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        if !self.scopes.reads(scope) {
+            return Ok(FoundRows::default());
+        }
+
+        self.transaction.rows().find_by_type(scope, type_id).await
+    }
 }

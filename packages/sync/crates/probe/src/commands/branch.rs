@@ -9,8 +9,8 @@ use sync_core::json::{Json, Object};
 use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Effects, Locked, Replay,
-    ServerDelta, WriteEntry, WriteStamp,
+    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
+    Replay, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -78,10 +78,10 @@ impl<T: ProbeTables> Commands<T> for BranchBoard {
         Ok(Some(Replay::new(Self::titled(&args)?, outcome)))
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Self::titled(&Arguments::new(call.args()))?)
     }

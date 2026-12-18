@@ -19,7 +19,7 @@ use sync_server::ports::store::{
     ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
 };
 
-use crate::database::{probe_registry, probe_scope, probe_tree, with_store, writable};
+use crate::database::{probe_registry, probe_scope, probe_tree, row_write, with_store, writable};
 use crate::measured::IndexReads;
 
 #[tokio::test(flavor = "current_thread")]
@@ -42,6 +42,7 @@ async fn keyed_statements_read_only_their_keys_beside_few_large_scopes_or_thousa
         "rows.lock of two laps: rows 2",
         "find_rows of two laps: rows 2",
         "find_children of a run's two laps: rows 2",
+        "find_by_type of two cards: rows 2",
         "find_holders of a lap and a card: rows 2",
         "find_max_serials of two groups, one asked twice: row_serials 2",
         "revisions.find of two titles: text_revisions 2",
@@ -70,6 +71,27 @@ async fn a_dying_tree_locks_only_its_overlays_beside_few_large_trees_or_many_sma
     let only_its_overlays = "lock_governed of a tree with two overlays, 2 locked: scopes 2";
     assert_eq!(beside_few_large, only_its_overlays);
     assert_eq!(beside_thousands_small, only_its_overlays);
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_owners_overlay_rows_read_only_his_scopes_beside_few_large_accounts_or_thousands_of_small_ones()
+ {
+    let mut beside_few_large = String::new();
+    with_store("owned_overlays_few_large", async |store, pool| {
+        beside_few_large = owned_overlay_reads_beside(&store, &pool, 4, 500).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = String::new();
+    with_store("owned_overlays_thousands_small", async |store, pool| {
+        beside_thousands_small = owned_overlay_reads_beside(&store, &pool, 2000, 1).await;
+    })
+    .await;
+
+    let only_his = "find_in_overlays of his two trees' marks, 4 rows: rows 4, scopes 10";
+    assert_eq!(beside_few_large, only_his);
+    assert_eq!(beside_thousands_small, only_his);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -298,6 +320,77 @@ async fn answered_reads_beside(
     reads
 }
 
+// John's two trees, each with his overlay of two marks, and his overlay of Jane's tree, beside other accounts of
+// `each` trees with an overlay of two marks each, analyzed, then the marks of John's own overlays.
+async fn owned_overlay_reads_beside(
+    store: &PgStore,
+    pool: &PgPool,
+    others: u64,
+    each: u64,
+) -> String {
+    let registry = probe_registry();
+    let mark = |overlay: &ScopeHead, tag: &str| {
+        row_write(
+            &registry,
+            overlay.key(),
+            &format!(
+                r#"{{"t": "mark", "id": "{tag}", "f": {{"opens": ["b_00000001", "1000:0:r_aaaaaaaaaaaa"]}}, "seq": 1,
+                    "rc": 1000, "ru": 1000}}"#
+            ),
+        )
+    };
+    let owned = |owner: &str, tree: &str, batch: &mut Batch| {
+        let tree = probe_tree(owner, tree);
+        let account = AccountId::new(owner).unwrap();
+        let Some(id) = tree.key().place().tree().cloned() else {
+            unreachable!("a tree's key names it");
+        };
+        let overlay = ScopeHead::overlay(account, id);
+        batch.put_row(mark(&overlay, "oak"));
+        batch.put_row(mark(&overlay, "elm"));
+        batch.put_scope(tree);
+        batch.put_scope(overlay);
+    };
+
+    let mut batch = Batch::new();
+    owned("John Doe", "b_ffff0001", &mut batch);
+    owned("John Doe", "b_ffff0002", &mut batch);
+    owned("Jane Doe", "b_ffff0003", &mut batch);
+    let johns_of_janes = ScopeHead::overlay(
+        AccountId::new("John Doe").unwrap(),
+        TreeId::new("b_ffff0003").unwrap(),
+    );
+    batch.put_row(mark(&johns_of_janes, "ash"));
+    batch.put_scope(johns_of_janes);
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            for tree in 1..=each {
+                owned(
+                    &format!("Jane Doe {user:04}"),
+                    &format!("b_{user:04x}{tree:04x}"),
+                    &mut batch,
+                );
+            }
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+    sqlx::query("analyze").execute(pool).await.unwrap();
+
+    let john = AccountId::new("John Doe").unwrap();
+    let mark_type = registry.type_id("mark").unwrap();
+    let mut write = store.maintain().await.unwrap();
+    let before = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+    let found = write.rows().find_in_overlays(&john, mark_type).await.unwrap();
+    let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+    let read = after.since(&before);
+    let marks = found.read_by(Reader::new(Some(&john))).len();
+    format!("find_in_overlays of his two trees' marks, {marks} rows: {read}")
+}
+
 // Jane's and Kate's overlays of John's tree beside other trees of `each` overlays, analyzed, then the
 // overlays the tree's death locks.
 async fn governed_locks_beside(store: &PgStore, pool: &PgPool, others: u64, each: u64) -> String {
@@ -452,6 +545,12 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let read = after.since(&before);
     reads.push(format!("find_children of a run's two laps: {read}"));
+
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    write.rows().find_by_type(john, card.id()).await.unwrap();
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
+    reads.push(format!("find_by_type of two cards: {read}"));
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let card_key = RecordKey::new(card.id(), id("card90001"));

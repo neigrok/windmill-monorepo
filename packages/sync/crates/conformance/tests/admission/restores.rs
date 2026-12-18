@@ -23,7 +23,8 @@ use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    Binding, Change, Declared, Effects, IntentView, Locked, Origin, Rules, ServerDelta, WriteStamp,
+    Binding, Change, Declared, Discovery, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
+    WriteStamp,
 };
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 use tokio::sync::Mutex;
@@ -235,10 +236,10 @@ struct Rummaging {
 }
 
 impl<T: Send> Inverses<T> for Rummaging {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::new(BTreeSet::from([ScopeKey::tree(&self.tree)])))
     }
@@ -498,10 +499,10 @@ struct Following {
 }
 
 impl<T: Send> Rules<T> for Following {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let card = self.binding.registry().type_decl("card").unwrap().id();
         let title = Slot::Field("title".into());
@@ -1160,10 +1161,10 @@ struct Rereading {
 }
 
 impl<T: Send> Inverses<T> for Rereading {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::new(BTreeSet::new()))
     }

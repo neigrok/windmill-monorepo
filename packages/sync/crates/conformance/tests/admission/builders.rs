@@ -18,8 +18,8 @@ use sync_server::ports::call::{
     Built, BuiltDeltas, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder,
 };
 use sync_server::ports::product::{
-    Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Effects, IdState, Locked,
-    Projection, Replay,
+    Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Discovery, Effects,
+    IdState, Locked, Projection, Replay,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -167,10 +167,10 @@ impl<T: Send> Commands<T> for SilentCommands {
         Ok(None)
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
     }

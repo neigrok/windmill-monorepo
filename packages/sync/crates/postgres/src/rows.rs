@@ -7,7 +7,7 @@ use sqlx::{AssertSqlSafe, PgConnection, Postgres, Row};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RowHash;
-use sync_core::id::{RecordId, RecordKey, ScopeKey, TypeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
 use sync_core::jcs::Canonical;
 use sync_core::limits::{ByteCount, TOOL_SLICE_BYTES, TOOL_SLICE_ROWS};
 use sync_core::row::Row as SyncRow;
@@ -612,6 +612,69 @@ impl RowRepository for PgRows<'_> {
 
         found.decode(self.registry, &lines)
     }
+
+    // A range of the primary key.
+    async fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        let found = FoundColumns::new(BTreeSet::from([scope]));
+
+        let find = FoundColumns::select(
+            "select $2 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    r.hash, r.body_hash, r.rc, r.ru
+             from sync.rows r
+             where r.scope_id = (select s.id from sync.scopes s where s.key = $2)
+               and r.type = $3",
+        );
+        let lines = found
+            .bind(sqlx::query(AssertSqlSafe(find)))
+            .bind(scope.as_str())
+            .bind(self.registry.type_decl_by_id(type_id).name())
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        found.decode(self.registry, &lines)
+    }
+
+    // The account's scopes through `scopes_owned`, each overlay's tree by its key, then a range of the primary key per
+    // overlay.
+    async fn find_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        type_id: TypeId,
+    ) -> Result<FoundRows, StoreFault> {
+        let found = FoundColumns::new(BTreeSet::new());
+
+        let find = FoundColumns::select_beside(
+            "overlays",
+            "select o.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    r.hash, r.body_hash, r.rc, r.ru
+             from overlays o
+             join sync.rows r on r.scope_id = o.id and r.type = $2",
+        );
+        let find = format!(
+            "with overlays as (
+               select o.* from sync.scopes o
+               where o.owner = $1 and o.kind = 'overlay' and o.state = 'alive'
+                 and exists (
+                   select from sync.scopes t
+                   where t.key = 'tree:' || o.tree and t.owner = $1 and t.state = 'alive'
+                 )
+             )
+             {find}"
+        );
+        let lines = sqlx::query(AssertSqlSafe(find))
+            .bind(owner.as_str())
+            .bind(self.registry.type_decl_by_id(type_id).name())
+            .fetch_all(&mut *self.connection)
+            .await
+            .map_err(store_fault)?;
+
+        found.decode(self.registry, &lines)
+    }
 }
 
 // A statement that answers rows beside the heads of the scopes they are asked for in: one statement, so both are of
@@ -627,14 +690,18 @@ impl<'r> FoundColumns<'r> {
 
     // Its first parameter is the scopes asked; `rows` selects the rows, with its own parameters from the second on.
     pub fn select(rows: &str) -> String {
+        Self::select_beside("sync.scopes where key = any($1::text[])", rows)
+    }
+
+    // The heads `heads` names, of `sync.scopes` or of a relation of its columns, beside the rows `rows` selects.
+    pub fn select_beside(heads: &str, rows: &str) -> String {
         format!(
             "select key, kind::text as kind, owner, governor_scope, governor_type, seq,
                     state::text as state, counters::text as counters,
                     encode(digest, 'hex') as digest, open, clock_ms, dead_at, null as scope,
                     null as type, null as id, null as wire, null as body, null as hash,
                     null as body_hash, null as rc, null as ru
-             from sync.scopes
-             where key = any($1::text[])
+             from {heads}
              union all
              select null, null, null, null, null, found.seq, found.state, null, null, null, null, null,
                     found.scope, found.type, found.id, found.wire, found.body, found.hash,

@@ -17,7 +17,7 @@ use sync_probe::projection::ProbeProjection;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    self, Binding, Declared, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
+    self, Binding, Declared, Discovery, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
 };
 use sync_server::runtimes::TokioRuntime;
 use tokio::sync::Mutex;
@@ -907,10 +907,10 @@ async fn a_copy_of_a_tree_written_under_each_attempt_is_made_three_times_and_ans
 struct ReachingTags;
 
 impl<T: Send> Rules<T> for ReachingTags {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let mut overlays = BTreeSet::new();
         for delta in intent.deltas() {

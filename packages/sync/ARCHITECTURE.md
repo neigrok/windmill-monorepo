@@ -137,8 +137,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
     engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
-    its queries are verbs (`find`, `find_children`, `find_alive`, `find_holders`, `find_max_serials`,
-    `lock`, `lock_ids`, `lock_governed`). Rows read without a lock are `FoundRows`, with the heads of the
+    its queries are verbs (`find`, `find_children`, `find_alive`, `find_by_type`, `find_in_overlays`,
+    `find_holders`, `find_max_serials`, `lock`, `lock_ids`, `lock_governed`). Rows read without a lock are `FoundRows`, with the heads of the
     scopes asked as of the same moment, and come out only through a `Reader`. A sweep's queries are
     `find_seen_before`, `find_started_before`, `find_dead_before`, `lock_all` and `lock_started`. Two writes happen ahead of the commit,
     insert-then-lock: `ScopeRepository::lock` inserts a `ScopeLocks` entry's head when its scope is
@@ -190,6 +190,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     crate can make, for one view alone, that its caller was let into the scope: `own_scope`, a target step 8
     cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and an
     absent one `not-found` alike). A read in the tree of an overlay answers so too once its owner has closed it.
+    `find_rows` answers one type's rows of such a scope, dead ones included. `Discovery<T>`, a `Locked<T>` with the
+    caller's own scopes read unlocked, is what a `declare` alone is handed: a type's rows in his scope of its product
+    or in every overlay he keeps of a tree of his own (`find_own_rows`, one statement), and his trees' heads
+    (`find_own_trees`). A check, a run and an undo are bound by `Locked` alone, so one that reads unlocked does not
+    compile, as a `compile_fail` doctest beside the trait pins.
     `Commands` answers a replay whole (`find_replay`, a `Replay` of its declared scopes and its
     `CommandOutcome`), so `declare` and `run` serve first calls alone. `CommandTable` resolves the
     registry's command ids of one port, the commands' or the inverses', into a product's `ProductCommand`
@@ -396,7 +401,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   page and `count_boot_rows` walk `rows_boot`, `holds_visible` probes `rows_visible` once per type
   inside one `exists`, and `tally_visible` counts a type's entries and probes its greatest `ru`, so
   no read walks a dead or spent row it does not answer with; the revisions statement cuts each
-  pruned field to its latest n, counting the batch's own puts and drops. The two insert-then-lock
+  pruned field to its latest n, counting the batch's own puts and drops. `find_by_type` is a range of
+  the primary key, and `find_in_overlays` finds an owner's overlays and their trees through
+  `scopes_owned`, then reads one range of the primary key per overlay. The two insert-then-lock
   writes and the walks one statement cannot make are PL/pgSQL functions of the migrations:
   `sync.lock_scopes` (keys in byte order, each absent head inserted, then locked in its mode, and
   answered with its insert's own `found`), `sync.bind_replica` (which dates a replica whose date is

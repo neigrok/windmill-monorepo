@@ -9,8 +9,8 @@ use sync_core::record::LifeState;
 use sync_core::row::Row;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Effects, IdState, Locked,
-    Replay, ServerDelta, WriteEntry, WriteStamp,
+    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, IdState,
+    Locked, Replay, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -95,16 +95,16 @@ impl<T: ProbeTables> Commands<T> for CopyBoard {
     }
 
     // The tree it will govern, unless `dst` is no fresh id.
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let args = Arguments::new(call.args());
         let dst = args.id("dst")?;
 
-        let scope = locked.own_scope();
-        let states = locked.find_id_states(&scope, &self.board, slice::from_ref(&dst)).await?;
+        let scope = discovery.own_scope();
+        let states = discovery.find_id_states(&scope, &self.board, slice::from_ref(&dst)).await?;
         if states.get(&dst) != Some(&IdState::None) {
             return Ok(Declared::default());
         }

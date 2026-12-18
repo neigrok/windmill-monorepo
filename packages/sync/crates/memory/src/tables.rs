@@ -399,6 +399,28 @@ impl<'t> MemoryScopes<'t> {
         self.table.head(key).or_else(|| self.early.scopes().head(key))
     }
 
+    // The alive overlays the account keeps of the alive trees it owns, stored or inserted by this transaction's lock
+    // passes, in ascending key order.
+    pub fn own_overlays(&self, owner: &AccountId) -> Vec<ScopeHead> {
+        let stored = self.table.find_owned(owner);
+        let inserted = self.early.scopes().find_owned(owner);
+
+        let mut overlays: Vec<ScopeHead> = stored
+            .into_iter()
+            .chain(inserted)
+            .filter(|head| head.is_alive())
+            .filter(|head| match head.key().place() {
+                ScopePlace::Overlay { tree, .. } => {
+                    let tree = self.head(&ScopeKey::tree(&tree));
+                    tree.is_some_and(|tree| tree.is_alive() && tree.owner() == owner)
+                }
+                ScopePlace::Product { .. } | ScopePlace::Tree(_) => false,
+            })
+            .collect();
+        overlays.sort_by(|left, right| left.key().cmp(right.key()));
+        overlays
+    }
+
     // The overlays stored and those this transaction's lock passes inserted, as one key order.
     pub fn governed(&self, trees: &[ScopeKey]) -> Vec<ScopeHead> {
         let stored = self.table.find_governed(trees);
@@ -884,6 +906,30 @@ impl RowRepository for MemoryRows<'_> {
         let alive = self.table.find_alive(scope);
 
         ready(Ok(self.under_heads(&BTreeSet::from([scope]), alive)))
+    }
+
+    fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let typed = self.table.find_by_type(scope, type_id);
+
+        ready(Ok(self.under_heads(&BTreeSet::from([scope]), typed)))
+    }
+
+    fn find_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send {
+        let overlays = self.scopes.own_overlays(owner);
+        let typed =
+            overlays.iter().flat_map(|overlay| self.table.find_by_type(overlay.key(), type_id));
+        let typed = typed.collect();
+
+        let asked = overlays.iter().map(ScopeHead::key).collect();
+        ready(Ok(self.under_heads(&asked, typed)))
     }
 }
 

@@ -80,6 +80,9 @@ pub enum FaultCause {
     UnconfinedRead {
         scope: Box<ScopeKey>,
     },
+    TreeTypeDiscovered {
+        type_name: Box<str>,
+    },
     MisbuiltEffect(RecordError),
     ForeignEffect {
         type_name: Box<str>,
@@ -305,6 +308,10 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::UnconfinedRead { scope }) => write!(
                 formatter,
                 "fault: the product asked to read {scope}, which its intent neither names nor declared"
+            ),
+            Self::Fault(FaultCause::TreeTypeDiscovered { type_name }) => write!(
+                formatter,
+                "fault: discovery asked for the caller's own {type_name} rows, a type of trees, which it never reads unlocked"
             ),
             Self::Fault(FaultCause::MisbuiltEffect(error)) => write!(
                 formatter,

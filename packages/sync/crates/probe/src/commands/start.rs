@@ -8,8 +8,8 @@ use sync_core::number::Number;
 use sync_core::record::LifeState;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Effects, Locked, Replay,
-    ServerDelta, WriteEntry, WriteStamp,
+    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
+    Replay, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::Stored;
 
@@ -58,10 +58,10 @@ impl<T: ProbeTables> Commands<T> for StartRun {
         )))
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
     }

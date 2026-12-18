@@ -9,17 +9,19 @@ use sync_core::seq::Seq;
 use sync_core::versions::{Footprint, Slot, SlotVersion};
 
 use crate::errors::{BindingError, RuleError};
-use crate::ports::product::{CommandDelta, Declared, Effects, IntentView, Locked, WriteEntry};
+use crate::ports::product::{
+    CommandDelta, Declared, Discovery, Effects, IntentView, Locked, WriteEntry,
+};
 use crate::ports::store::{Epoch, RowAddress};
 
 // The product's inverse commands (K-3). The engine alone reads the evidence and says what became of the
 // call: the product names what the evidence must prove, and what the call writes while it holds.
 pub trait Inverses<T>: Send + Sync {
     // Step 8: the scopes the call writes. Those its evidence names are the engine's to declare.
-    fn declare<L: Locked<T>>(
+    fn declare<D: Discovery<T>>(
         &self,
         call: &InverseCall<'_>,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> impl Future<Output = Result<Declared, RuleError>> + Send;
 
     // Whether the evidence names everything the call undoes. One that does not is `invalid`.
@@ -47,10 +49,10 @@ impl NoInverses {
 }
 
 impl<T> Inverses<T> for NoInverses {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _call: &InverseCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         unreachable!("the registry declares no inverse")
     }

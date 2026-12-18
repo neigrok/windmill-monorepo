@@ -17,8 +17,8 @@ use sync_probe::projection::ProbeProjection;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
-    Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Effects, IntentView, Locked,
-    Origin, Replay, RevisionsKept, Rules, ServerDelta,
+    Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
+    IntentView, Locked, Origin, Replay, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::ports::store::Stored;
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -163,10 +163,10 @@ impl<T: Send> Commands<T> for Reading {
         Ok(None)
     }
 
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         call: &CommandCall<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         let overlay = ScopeKey::named(&ScopePlace::Overlay {
             account: call.intent().caller().clone(),
@@ -186,10 +186,10 @@ impl<T: Send> Commands<T> for Reading {
 }
 
 impl<T: Send> Rules<T> for Reading {
-    async fn declare<L: Locked<T>>(
+    async fn declare<D: Discovery<T>>(
         &self,
         _intent: &IntentView<'_>,
-        _locked: &mut L,
+        _discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
     }

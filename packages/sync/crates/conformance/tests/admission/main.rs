@@ -8,6 +8,7 @@ mod concurrency;
 mod cycles;
 #[path = "../support/database.rs"]
 mod database;
+mod discovery;
 mod erasures;
 mod faults;
 mod findings;

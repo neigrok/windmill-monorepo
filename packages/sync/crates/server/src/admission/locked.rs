@@ -1,16 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::identity::IdSpace;
-use sync_core::declarations::types::TypeDecl;
-use sync_core::id::{RecordId, RecordKey, ScopeKey, TreeId, TypeId};
+use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::{ScopeKind, TypeDecl};
+use sync_core::id::{RecordId, RecordKey, ScopeKey, ScopePlace, TreeId, TypeId};
 use sync_core::row::Row;
 
+use crate::access::Reader;
 use crate::admission::effects::Targets;
 use crate::admission::moment::Moment;
 use crate::admission::rows::KnownRows;
 use crate::admission::working::Working;
 use crate::errors::{FaultCause, RuleError, StoreFault};
-use crate::ports::product::{Elsewhere, IdState, Locked, ReadScope};
+use crate::ports::product::{Discovery, Elsewhere, IdState, Locked, ReadScope};
 use crate::ports::store::{
     RowAddress, RowRepository, ScopeHead, ScopeRepository, Stored, StoredRow, WriteTransaction,
 };
@@ -19,6 +21,7 @@ use crate::refusal::{Refusal, RefusalCode};
 // What a product reads through: its transaction, working set, step 8's targets and the moment of its unlocked reads.
 pub struct LockedView<'a, W, E> {
     transaction: &'a mut W,
+    registry: &'a Registry,
     elsewhere: &'a E,
     working: &'a Working,
     targets: &'a Targets,
@@ -28,6 +31,7 @@ pub struct LockedView<'a, W, E> {
 impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
     pub fn new(
         transaction: &'a mut W,
+        registry: &'a Registry,
         elsewhere: &'a E,
         working: &'a Working,
         targets: &'a Targets,
@@ -35,6 +39,7 @@ impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
     ) -> Self {
         Self {
             transaction,
+            registry,
             elsewhere,
             working,
             targets,
@@ -212,5 +217,71 @@ impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
             alive.extend(row.row()?);
         }
         Ok(alive)
+    }
+
+    async fn find_rows(
+        &mut self,
+        scope: &ReadScope<Self>,
+        type_id: TypeId,
+    ) -> Result<Vec<Row>, RuleError> {
+        let scopes = self.working.scopes();
+        let found =
+            KnownRows::new(self.transaction, scopes).find_by_type(scope.key(), type_id).await?;
+        self.moment.stand_beside(&found, scopes);
+        let stored = found.readable(scopes.reader())?;
+
+        let mut rows = Vec::with_capacity(stored.len());
+        for row in &stored {
+            rows.extend(row.row()?);
+        }
+        Ok(rows)
+    }
+}
+
+// The caller's own scopes are his alone to write, and his gate is held from before this read to the commit: what it
+// finds stands, so it is judged by the caller's ownership as read and owes no closing read.
+impl<W: WriteTransaction, E: Elsewhere<W>> Discovery<W> for LockedView<'_, W, E> {
+    async fn find_own_rows(
+        &mut self,
+        type_decl: &TypeDecl,
+    ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
+        let caller = self.working.caller();
+        let found = match type_decl.scope() {
+            ScopeKind::Product(product) => {
+                let product = self.registry.product(product).name().clone();
+                let account = caller.clone();
+                let scope = ScopeKey::named(&ScopePlace::Product { account, product });
+                self.transaction.rows().find_by_type(&scope, type_decl.id()).await?
+            }
+            ScopeKind::Overlay => {
+                self.transaction.rows().find_in_overlays(caller, type_decl.id()).await?
+            }
+            ScopeKind::Tree => {
+                let type_name = type_decl.name().into();
+                let fault = StoreFault::Fault(FaultCause::TreeTypeDiscovered { type_name });
+                return Err(fault.into());
+            }
+        };
+        let stored = found.read_by(Reader::new(Some(caller)));
+
+        let mut rows = BTreeMap::new();
+        for row in &stored {
+            if let Some(found) = row.row()? {
+                rows.insert(row.address().clone(), found);
+            }
+        }
+        Ok(rows)
+    }
+
+    async fn find_own_trees(&mut self, trees: &[TreeId]) -> Result<Vec<ScopeHead>, RuleError> {
+        if trees.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let keys: Vec<ScopeKey> = trees.iter().map(ScopeKey::tree).collect();
+        let found = self.transaction.scopes().find(&keys).await?;
+
+        let caller = self.working.caller();
+        Ok(found.into_iter().filter(|head| head.owner() == caller).collect())
     }
 }

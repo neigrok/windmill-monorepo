@@ -7,7 +7,7 @@ use crate::admission::working::Working;
 use crate::errors::RuleError;
 use crate::ports::inverse::{InverseCall, Inverses, Undo};
 use crate::ports::product::{
-    CommandCall, CommandOutcome, Commands, Declared, Effects, IntentView, Locked, Replay,
+    CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects, IntentView, Locked, Replay,
 };
 use crate::ports::store::Epoch;
 use crate::refusal::{Refusal, RefusalCode};
@@ -57,20 +57,20 @@ impl<'w> IntentCall<'w> {
     }
 
     // Step 8: the scopes beyond the intent's own that the command writes.
-    pub async fn declare<T, C, I, L>(
+    pub async fn declare<T, C, I, D>(
         &self,
         commands: &C,
         inverses: &I,
-        locked: &mut L,
+        discovery: &mut D,
     ) -> Result<Declared, RuleError>
     where
         C: Commands<T>,
         I: Inverses<T>,
-        L: Locked<T>,
+        D: Discovery<T>,
     {
         match self {
-            Self::Product(call) => commands.declare(call, locked).await,
-            Self::Inverse(call) => inverses.declare(call, locked).await,
+            Self::Product(call) => commands.declare(call, discovery).await,
+            Self::Inverse(call) => inverses.declare(call, discovery).await,
             Self::Capture | Self::Restore(_) => Ok(Declared::default()),
         }
     }

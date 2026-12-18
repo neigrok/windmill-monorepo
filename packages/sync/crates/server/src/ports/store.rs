@@ -202,6 +202,21 @@ pub trait RowRepository: Send {
         &mut self,
         scope: &ScopeKey,
     ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
+    // Every row of one type in one scope, present, dead or spent.
+    fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
+
+    // Every row of one type, present, dead or spent, in each alive overlay the account keeps of an alive tree it owns,
+    // beside those overlays' heads.
+    fn find_in_overlays(
+        &mut self,
+        owner: &AccountId,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<FoundRows, StoreFault>> + Send;
 }
 
 pub trait RevisionRepository: Send {
