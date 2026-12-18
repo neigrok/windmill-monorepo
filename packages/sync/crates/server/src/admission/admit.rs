@@ -396,6 +396,7 @@ where
         let intent = working.intent();
         let targets = Targets::new(intent.scope(), &declared, intent.evidence());
         let working = self.hold_targets(transaction, working, &targets).await?;
+        let targets = targets.settled(working.scopes());
 
         let evidence = working.intent().evidence().map(Evidence::addresses).unwrap_or_default();
         let working = self.hold_rows(transaction, moment, working, &evidence).await?;

@@ -1283,11 +1283,17 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    `not-found`, after step 14. A `scopedEffects` command may also declare an absent target it leaves as
    it is, which its receipt records as `beforeSeq: null, seq: null, rows: []` (§6.4), while any delta
    there still needs that governing create. Until then an absent target tree is told from one the caller
-   cannot read, as its global id may tell (INV-7(e)); to an `inverse` both are absent. Evidence in any
-   other scope is read without a lock, and the inverse, which writes nothing there, stands on what it
-   read. Its rows are read with its head as of one moment, and access is judged by that head: what is told
-   stood there while the tree was open, whatever its owner does before or after. A dead scope is never
-   recreated.
+   cannot read, as its global id may tell (INV-7(e)); to an `inverse` both are absent. Discovery, which reads
+   no other owner's scope, may instead declare a tree only where it stands: the tree is read, its governing id
+   locked where it is absent, and locked, as a target is, and once all are judged again it is a target where
+   its caller reads it, judged as one, so another's open tree is `forbidden`. Absent, dead or not his to read,
+   it is no target: nothing is refused for it and no receipt names it. That is decided under the locks, which
+   hold it to the commit: an absent tree's create waits for its governing id, his own tree's death for his
+   gate, a dead scope is never recreated, and a tree hidden from him stays hidden to the admission's end.
+   Evidence in any other scope is read without a lock, and the inverse, which writes nothing there, stands
+   on what it read. Its rows are read with its head as of one moment, and access is judged by that head:
+   what is told stood there while the tree was open, whatever its owner does before or after. A dead scope
+   is never recreated.
    Run the command once, normalize its local deltas and `into` into `Effects`, and load target
    records only after these locks. A scope the command reads that no lock holds, an argument tree among
    them, is read beside its head, and the answer stands only while one closing read finds every head read
@@ -1538,7 +1544,8 @@ Watermarks are captured before and after this admission, with no artificial sequ
 The origin always exists. An existing or killed scope has its actual final seq; a new empty scope
 has `beforeSeq: null, seq: 0`. An opted command may declare an absent no-op target, represented by
 `beforeSeq: null, seq: null, rows: []`; any actual delta there still requires the exact governing
-create and every admission check. Legacy commands retain their missing-target rule.
+create and every admission check. A tree declared only where it stands is named only where its caller
+reads it (§6.1 step 8). Legacy commands retain their missing-target rule.
 
 The exact receipt is stored with the idempotency result and replayed, never reconstructed from later
 rows. It omits field and text values, but IDs may derive from user text: the entire receipt is private
@@ -1608,7 +1615,8 @@ or with none, that §6.1 step 8 gives it: a scope that is absent, dead, or not t
 row and no seq, so evidence there no longer holds, and the answer never tells which it was (INV-7(e)). A scope
 only the evidence names is read, not written: no write access is asked of it and the receipt does not name it.
 A target tree the caller cannot read is likewise an absent one for the whole admission: the receipt records it
-`beforeSeq: null, seq: null, rows: []`, and a delta there is `not-found`, as in any absent target.
+`beforeSeq: null, seq: null, rows: []`, and a delta there is `not-found`, as in any absent target. One declared only
+where it stands is no target at all, and the receipt does not name it.
 
 An inverse has no replay rule (§6.1 step 7). A push or call delivered again is answered from its stored
 result (§6.2, §6.3); the same inverse called anew meets what its first call changed, and refuses or skips.
@@ -4004,12 +4012,14 @@ Undo of a creation reads them to skip while any stands, so only a delete and a s
   - `roadmap.undoCreateRoadmap {input: {tree}}` (`self/roadmap`, predicts `tree`): evidence proves the created
     record `tree` and the created scope `tree/<tree>`. A place → `not-a-root`. Then `tree` dies, as a root dies.
   - `roadmap.undoCreateSubtree {input: {tree, step, subtree}}` (`self/roadmap`, predicts `tree`, `node`):
-    evidence owns the step's `branch` and proves the created record `subtree` and its scope. `subtree` not
-    placed at `{tree, step}` → `invalid`; its death's steps are read with `step` owning none. Then `subtree`
-    dies, as any roadmap dies, and the step's `branch := null`, together (R-8).
+    declares `tree` and `subtree` only where they stand (§6.1 step 8), so a reader's Undo is `forbidden` and
+    an absent subtree is named nowhere. Evidence owns the step's `branch` and proves the created record
+    `subtree` and its scope. `subtree` not placed at `{tree, step}` → `invalid`; its death's steps are read with
+    `step` owning none. Then `subtree` dies, as any roadmap dies, and the step's `branch := null`, together
+    (R-8).
   - `roadmap.redoCreateSubtree {input: {tree, root, step, subtree}}` (`self/roadmap`, predicts `tree`, `meta`,
-    `node`, `kind`; `subtree` proposed): evidence owns the step's `branch` the Undo wrote. Then as
-    `createSubtree` steps 5 and 6.
+    `node`, `kind`; `subtree` proposed): declares `tree` only where it stands, and `subtree`. Evidence owns the
+    step's `branch` the Undo wrote. Then as `createSubtree` steps 5 and 6.
 
 **What admission does not refuse:** a loop among links, two kinds of one hue, a pointer on a step that owns
 a subtree (reading prefers the subtree). A device checks each before the gesture

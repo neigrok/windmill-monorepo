@@ -11,30 +11,54 @@ use crate::ports::inverse::Evidence;
 use crate::ports::product::Declared;
 use crate::refusal::{Refusal, RefusalCode};
 
-// Step 8: the scopes beyond its own that an intent's rules and command declare, its effects' only reach, those
-// an inverse's evidence names beside them, and the trees it names as created, which the inverse may kill.
+// Step 8: the scopes beyond its own that an intent's rules and command declare, its effects' only reach, the trees
+// they reach only where those stand, those an inverse's evidence names beside them, and the trees it names as
+// created, which the inverse may kill.
 #[derive(Default)]
 pub struct Targets {
     scopes: BTreeSet<ScopeKey>,
+    standing: BTreeSet<ScopeKey>,
     evidence: BTreeSet<ScopeKey>,
     created_trees: BTreeSet<ScopeKey>,
 }
 
 impl Targets {
     // The union of what the rules and the command declared, and what the evidence names, less the intent's own
-    // scope: step 3 holds it.
+    // scope: step 3 holds it. A tree declared both ways is a target.
     pub fn new(origin: &ScopeKey, declared: &[Declared], evidence: Option<&Evidence>) -> Self {
-        let declared = declared.iter().flat_map(|declared| declared.scopes().iter());
+        let targets = declared.iter().flat_map(|declared| declared.scopes().iter());
         let scopes: BTreeSet<ScopeKey> =
-            declared.filter(|scope| *scope != origin).cloned().collect();
+            targets.filter(|scope| *scope != origin).cloned().collect();
+
+        let standing = declared.iter().flat_map(|declared| declared.standing_trees().iter());
+        let standing = standing.map(ScopeKey::tree);
+        let standing = standing.filter(|tree| tree != origin && !scopes.contains(tree));
 
         let named = evidence.map(Evidence::scopes).unwrap_or_default();
         let named = named.difference(&scopes).filter(|scope| *scope != origin);
         Self {
+            standing: standing.collect(),
             evidence: named.cloned().collect(),
             created_trees: evidence.map(Evidence::created_trees).unwrap_or_default(),
             scopes,
         }
+    }
+
+    // Once the lock pass is over: each tree declared where it stands is a target while it stands, as the locks hold
+    // it, and no target at all otherwise, so neither a receipt nor `not-found` names it.
+    pub fn settled(self, scopes: &KnownScopes) -> Self {
+        let standing = self.trees_that_stand(scopes);
+        Self {
+            scopes: self.scopes.union(&standing).cloned().collect(),
+            standing: BTreeSet::new(),
+            ..self
+        }
+    }
+
+    // The trees declared where they stand that do, as the admission knows them: those their caller reads.
+    pub fn trees_that_stand(&self, scopes: &KnownScopes) -> BTreeSet<ScopeKey> {
+        let standing = self.standing.iter().filter(|tree| scopes.reads(tree));
+        standing.cloned().collect()
     }
 
     pub fn scopes(&self) -> &BTreeSet<ScopeKey> {
@@ -54,16 +78,18 @@ impl Targets {
     // Every tree access to them hangs on that the admission knows nothing of yet, or has seen and does not hold still:
     // read before any is locked.
     pub fn trees_to_read(&self, scopes: &KnownScopes) -> Vec<ScopeKey> {
-        let named = self.scopes.union(&self.evidence);
+        let named = self.scopes.iter().chain(&self.standing).chain(&self.evidence);
         let trees = named.filter_map(|scope| scope.place().tree().map(ScopeKey::tree));
         let trees: BTreeSet<ScopeKey> =
             trees.filter(|tree| !scopes.knows(tree) || scopes.only_sees(tree)).collect();
         trees.into_iter().collect()
     }
 
-    // The target trees no scope has. Each is created by the intent, or stays absent to its commit.
+    // The target trees no scope has, and those declared where they stand. Each is created by the intent, or stays
+    // absent to its commit.
     pub fn absent_trees(&self, scopes: &KnownScopes) -> Vec<ScopeKey> {
-        let absent = self.scopes.iter().filter(|target| match target.place() {
+        let named = self.scopes.iter().chain(&self.standing);
+        let absent = named.filter(|target| match target.place() {
             ScopePlace::Tree(_) => scopes.known_head(target).is_none() && !scopes.hides(target),
             ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
         });
@@ -86,8 +112,8 @@ impl Targets {
 
     // A created tree its caller may write dies as the inverse may kill it. A target answers as an intent in it would
     // (§6.4), the first in key order, and one cleared is all the step may lock to write. An absent tree waits for
-    // step 14, as does one hidden from an inverse's caller. Of the evidence only what the caller may write is held
-    // still; the rest is read.
+    // step 14, as does one hidden from an inverse's caller. A tree declared where it stands is a target only while
+    // its caller reads it. Of the evidence only what the caller may write is held still; the rest is read.
     pub fn clear(&self, working: &Working) -> Result<ScopePasses, Refusal> {
         let scopes = working.scopes();
         let absent: BTreeSet<ScopeKey> = self.absent_trees(scopes).into_iter().collect();
@@ -96,8 +122,10 @@ impl Targets {
         let dying = self.created_trees.iter().filter_map(|tree| scopes.writable(tree).ok());
         let dying: Vec<Writable> = dying.collect();
 
+        let standing = self.trees_that_stand(scopes);
+        let targets: BTreeSet<&ScopeKey> = self.scopes.union(&standing).collect();
         let mut written = Vec::new();
-        for target in &self.scopes {
+        for target in targets {
             if absent.contains(target) || (is_inverse && scopes.hides(target)) {
                 continue;
             }
@@ -239,6 +267,97 @@ mod tests {
         assert_eq!(
             [before_created, after_created, captured],
             [not_found, Ok(()), Ok(())]
+        );
+    }
+
+    #[test]
+    fn a_tree_declared_where_it_stands_is_a_target_while_its_caller_reads_it_and_otherwise_no_target_at_all()
+     {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let board = registry.type_decl("board").unwrap().id();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let dead_at = EpochMs::new(5_000).unwrap();
+        let johns_product = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
+        let janes_product = ScopeHead::product(jane.clone(), ProductName::new("probe").unwrap());
+        let tree = |id: &str, owner: &AccountId, governing: &ScopeHead| {
+            let id = TreeId::new(id).unwrap();
+            ScopeHead::tree(id, owner.clone(), governing.key().clone(), board).unwrap()
+        };
+        let johns_tree = tree("b_00000001", &john, &johns_product);
+        let johns_dead_tree = tree("b_00000002", &john, &johns_product).killed(dead_at);
+        let janes_private_tree = tree("b_00000003", &jane, &janes_product);
+        let janes_open_tree = tree("b_00000004", &jane, &janes_product).with_open(true);
+        let janes_dead_tree = tree("b_00000005", &jane, &janes_product).with_open(true);
+        let janes_dead_tree = janes_dead_tree.killed(dead_at);
+
+        let capture = Json::parse(
+            br#"{"scope": "self/probe", "cmd": {"name": "probe.capture", "args": {}}}"#,
+        )
+        .unwrap();
+        let server_now = EpochMs::new(1_000_000).unwrap();
+        let server = Origin::Server { request: None };
+        let seen = [
+            &johns_tree,
+            &johns_dead_tree,
+            &janes_private_tree,
+            &janes_open_tree,
+            &janes_dead_tree,
+        ];
+
+        let standing = [
+            "b_00000001",
+            "b_00000002",
+            "b_00000003",
+            "b_00000004",
+            "b_00000005",
+            "b_00000006",
+        ];
+        let answers = standing.map(|tree| {
+            let tree = TreeId::new(tree).unwrap();
+            let intent = shape::check(&registry, &john, &server, &capture, server_now).unwrap();
+            let held = HeldScope::new(johns_product.clone(), LockMode::NoKeyUpdate, false);
+            let working = Working::new(&john, intent, server_now).with_locked(vec![held]);
+            let declared = Declared::default().with_standing_trees(BTreeSet::from([tree]));
+            let targets = Targets::new(working.intent().scope(), &[declared], None);
+
+            let trees = targets.trees_to_read(working.scopes());
+            let working = working.with_seen(&trees, seen.map(ScopeHead::clone).to_vec());
+            let governing = targets.governing_ids(&registry, working.scopes());
+            let cleared = targets.clear(&working);
+            let settled = targets.settled(working.scopes());
+
+            let governing: Vec<String> =
+                governing.iter().map(|key| key.id().canonical().as_str().to_string()).collect();
+            let cleared = cleared.map(|passes| pass_names(&passes));
+            let settled: Vec<String> = settled.scopes().iter().map(ScopeKey::to_string).collect();
+            (governing, cleared, settled)
+        });
+
+        let nothing = || (Vec::new(), Ok(Vec::new()), Vec::new());
+        assert_eq!(
+            answers,
+            [
+                (
+                    Vec::new(),
+                    Ok(vec!["tree:b_00000001 NoKeyUpdate".to_string()]),
+                    vec!["tree:b_00000001".to_string()]
+                ),
+                nothing(),
+                nothing(),
+                (
+                    Vec::new(),
+                    Err(Refusal::new(RefusalCode::Forbidden)),
+                    vec!["tree:b_00000004".to_string()]
+                ),
+                nothing(),
+                (
+                    vec![r#""b_00000006""#.to_string()],
+                    Ok(Vec::new()),
+                    Vec::new()
+                ),
+            ]
         );
     }
 

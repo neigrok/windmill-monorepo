@@ -867,6 +867,13 @@ pub trait Projection<T>: Send + Sync {
   - `find_own_trees(trees)` answers the heads, alive or dead, of those of the trees he owns; another's tree,
     or an absent one, answers none, so discovery learns nothing of another's. The product declares those
     that stand.
+  - A tree `find_own_trees` cannot answer, another's that an inverse's input may name, is declared only where
+    it stands (`Declared::with_standing_trees`), as roadmap's Undo and Redo of a subtree declare the trees their
+    input names. Step 8 reads and locks it as a target, its governing id first where it is absent, and once
+    every target is judged again under its lock, `Targets::settled` makes it a target where its caller reads it,
+    judged as one (another's open tree is `forbidden`), and drops it otherwise: absent, dead or hidden from him,
+    it is refused nothing and named in no receipt. Only the locks hold that answer to the commit, so no read
+    before them decides it, and the product never learns which it was.
   - "His own" is the intent's account, never a key or a prefix the product passes: the library builds the
     product scope's key from the caller and the type, and the store finds overlays and trees by owner.
   - What discovery reads stands until the commit. Until his erasure closes the account, every write of his
@@ -1052,8 +1059,9 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    - step 3.5's: the overlay's tree `FOR KEY SHARE`, then the scope `FOR NO KEY UPDATE`;
    - the rows;
    - the global ids the scope does not hold, ascending;
-   - the governing ids of step 8's absent target trees, then every tree it locks first, ascending, each in its
-     one mode: a target overlay's tree `FOR KEY SHARE`, a target `FOR NO KEY UPDATE`, a tree of an inverse's
+   - the governing ids of step 8's absent target trees and absent trees declared where they stand, then every
+     tree it locks first, ascending, each in its one mode: a target overlay's tree `FOR KEY SHARE`, a target or
+     a tree declared where it stands that its caller reads `FOR NO KEY UPDATE`, a tree of an inverse's
      evidence that its caller may write `FOR SHARE` and one it may kill `FOR UPDATE`, the strongest where a
      tree has several uses; then its other scopes, ascending, in the same modes;
    - lifecycle scopes, tree first.
