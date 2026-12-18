@@ -38,10 +38,11 @@ struct StoredToken {
   std::uint64_t accountGeneration = 0;
 };
 
-// An access token with the id of the grant it acts under, which outlives every rotation of the grant's tokens.
-struct GrantedToken {
-  std::string grantId;
-  StoredToken token;
+// An access token as it acts: what it was issued for, and the id of the consent it acts under, which outlives every
+// rotation of the grant's tokens. No id for a token no consent row stands behind, as one issued before they were kept.
+struct AccessToken {
+  StoredToken grant;
+  std::optional<std::string> grantId;
 };
 
 // `unknown`: never a refresh token here, or its window has closed. `reused`: already spent, and
@@ -82,10 +83,9 @@ struct OAuthRepository {
   virtual bool insertToken(const std::string& accessDigest, const std::string& refreshDigest,
                            const StoredToken& token, UnixMs refreshExpiresAt,
                            std::optional<UnixMs> grantAt = std::nullopt) = 0;
-  virtual std::optional<StoredToken> findAccessToken(const std::string& accessDigest) = 0;
-  // findAccessToken with its grant's id; nullopt as well for a token no grant stands behind. Expiry and audience are the
-  // caller's to judge.
-  virtual std::optional<GrantedToken> findGrantedToken(const std::string& accessDigest) = 0;
+  // The one read of an access token, for every door that accepts one: nullopt once its account has closed or its OAuth
+  // generation was raised. Expiry and audience are the caller's to judge.
+  virtual std::optional<AccessToken> findAccessToken(const std::string& accessDigest) = 0;
   // Atomically spends the presented token (if unexpired and unspent) and returns its grant.
   // A spent token leaves a tombstone so reuse stays distinguishable from an invalid string; it
   // lives as long as the refresh token would have (OAuthPolicy::spentRefreshTombstoneMs).

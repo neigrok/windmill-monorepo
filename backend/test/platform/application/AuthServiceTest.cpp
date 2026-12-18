@@ -579,9 +579,10 @@ TEST(revalidate_resolves_a_session_and_rolls_the_window_forward) {
   const std::string session = h.service.completeLink("s1").signedIn->sessionSecret;  // s2
 
   h.clock.now += 24ull * 60 * 60 * 1000;
-  std::optional<User> user = h.service.revalidate(h.service.digestOf(session));
-  REQUIRE(user.has_value());
-  CHECK_EQ(user->email.value, std::string("sam@example.com"));
+  std::optional<LiveSession> revalidated = h.service.revalidate(h.service.digestOf(session));
+  REQUIRE(revalidated.has_value());
+  CHECK_EQ(revalidated->user.email.value, std::string("sam@example.com"));
+  CHECK_EQ(revalidated->expiresAt, h.clock.now + AuthPolicy::sessionLifetimeMs);
   CHECK_EQ(h.repo.findSession("d2")->expiresAt, h.clock.now + AuthPolicy::sessionLifetimeMs);
 }
 
@@ -817,9 +818,9 @@ TEST(a_within_grace_magic_link_sign_in_revives_the_account_and_reissues_a_sessio
   CHECK_FALSE(h.repo.usersById[account.str()].deletedAt.has_value());
   CHECK_FALSE(revived.signedIn->user.deletedAt.has_value());
 
-  std::optional<User> back = h.service.revalidate(h.service.digestOf(revived.signedIn->sessionSecret));
+  std::optional<LiveSession> back = h.service.revalidate(h.service.digestOf(revived.signedIn->sessionSecret));
   REQUIRE(back.has_value());
-  CHECK_EQ(back->email.value, std::string("sam@example.com"));
+  CHECK_EQ(back->user.email.value, std::string("sam@example.com"));
 }
 
 TEST(the_last_millisecond_of_the_grace_revives_and_the_next_one_erases_the_account) {

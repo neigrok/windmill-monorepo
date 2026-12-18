@@ -1,21 +1,17 @@
 #include "platform/application/CredentialResolution.h"
 
-#include "platform/domain/OAuth.h"
-
 #include <utility>
 
 namespace wm {
 
-CredentialResolution::CredentialResolution(AuthService& sessions, McpKeyRepository& keys, OAuthRepository& oauth,
-                                           TokenGenerator& tokens, Clock& clock, std::string mcpResource)
-    : sessions_(sessions), keys_(keys), oauth_(oauth), tokens_(tokens), clock_(clock),
-      mcpResource_(std::move(mcpResource)) {}
+CredentialResolution::CredentialResolution(AuthService& sessions, McpKeyService& keys, OAuthService& oauth,
+                                           std::string mcpResource)
+    : sessions_(sessions), keys_(keys), oauth_(oauth), mcpResource_(std::move(mcpResource)) {}
 
 std::optional<ResolvedCredential> CredentialResolution::resolve(const std::string& token, Audience audience) {
   if (token.empty()) return std::nullopt;
-  const std::string digest = tokens_.digestOf(token);
 
-  if (const std::optional<LiveSession> session = sessions_.liveSession(digest))
+  if (const std::optional<LiveSession> session = sessions_.revalidate(sessions_.digestOf(token)))
     return ResolvedCredential{ResolvedCredential::Kind::session, session->id, session->user.id, ToolScope{},
                               session->expiresAt};
 
@@ -26,20 +22,18 @@ std::optional<ResolvedCredential> CredentialResolution::resolve(const std::strin
       break;
   }
 
-  const UnixMs now = clock_.nowMs();
-  if (const std::optional<ActiveKey> key = keys_.findActiveKey(digest, static_cast<long long>(now))) {
+  if (const std::optional<ActiveKey> key = keys_.useKey(token)) {
     const std::optional<UnixMs> expiresAt =
         key->expiresMs ? std::optional(static_cast<UnixMs>(*key->expiresMs)) : std::nullopt;
     return ResolvedCredential{ResolvedCredential::Kind::mcpKey, key->id, key->user, parseToolScope(key->scope),
                               expiresAt};
   }
 
-  const std::optional<GrantedToken> granted = oauth_.findGrantedToken(digest);
-  if (!granted) return std::nullopt;
-  const StoredToken& access = granted->token;
-  if (!accessServes(access.expiresAt, access.resource, mcpResource_, now)) return std::nullopt;
-  return ResolvedCredential{ResolvedCredential::Kind::oauthToken, granted->grantId, access.user,
-                            parseToolScope(access.scope), access.expiresAt};
+  const std::optional<AccessToken> access = oauth_.useAccessToken(token, mcpResource_);
+  if (!access || !access->grantId) return std::nullopt;
+  const StoredToken& grant = access->grant;
+  return ResolvedCredential{ResolvedCredential::Kind::oauthToken, *access->grantId, grant.user,
+                            parseToolScope(grant.scope), grant.expiresAt};
 }
 
 }

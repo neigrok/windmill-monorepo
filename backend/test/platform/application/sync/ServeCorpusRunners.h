@@ -268,8 +268,8 @@ inline Json::Value credentialsVector(AuthRepository& repo, const Json::Value& in
   for (const Json::Value& header : input["headers"]) occurrences.emplace_back(header[0].asString(), header[1].asString());
   const SentCredentials sent = SentCredentials::fromOccurrences(occurrences, [&auth](const std::string& token) { return auth.digestOf(token); });
   const Credential credential = sent.resolve([&auth](const std::string& digest) -> std::optional<UserId> {
-    const std::optional<User> user = auth.revalidate(digest);
-    return user ? std::optional(user->id) : std::nullopt;
+    const std::optional<LiveSession> session = auth.revalidate(digest);
+    return session ? std::optional(session->user.id) : std::nullopt;
   });
   Json::Value principal = object({{"account", credential.servedAs() ? Json::Value(aliases.at(credential.servedAs()->str())) : Json::Value()}});
   if (credential.fails()) principal["credential"] = "unresolved";

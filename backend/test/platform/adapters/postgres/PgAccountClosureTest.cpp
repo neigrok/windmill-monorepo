@@ -268,7 +268,7 @@ TEST(pg_account_closure_rejects_consumed_oauth_code_and_refresh_even_after_resto
   CHECK(h.oauth->insertToken("new-token", "new-refresh", newExchange, h.now + 2000000, h.now + 1000));
   const auto token = h.oauth->findAccessToken("new-token");
   REQUIRE(token.has_value());
-  CHECK_EQ(token->accountGeneration, newCode->accountGeneration);
+  CHECK_EQ(token->grant.accountGeneration, newCode->accountGeneration);
   CHECK_EQ(h.rows(), (std::vector<long long>{1, 1, 0, 1, 0, 1}));
 }
 

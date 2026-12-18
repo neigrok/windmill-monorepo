@@ -223,6 +223,7 @@ void WriteObservation::finish(std::string outcome) {
   if (failed_ || completion_.outcome == "failed") completion_.severity = WriteSeverity::error;
   else if (succeeded_ || completion_.outcome == "ok" || completion_.outcome == "unchanged" || completion_.outcome == "stopped")
     completion_.severity = state_->infoOwner == serial_ && !state_->infoEmitted.exchange(true) ? WriteSeverity::info : WriteSeverity::debug;
+  quiet_ = completion_.severity == WriteSeverity::info || completion_.severity == WriteSeverity::debug;
   std::map<std::string, std::uint64_t> carried;
   {
     std::lock_guard lock(state_->tallyMutex);

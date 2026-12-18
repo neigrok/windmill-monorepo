@@ -626,8 +626,9 @@ the service's.
 
   - `id` is the credential's, as `POST /internal/credentials/{id}/revoke` later names it, unique across
     kinds: a session's `sessions.id`, an MCP key's `mcp_keys.id`.
-  - An OAuth token's `id` is its grant's, `oauth_grants.id`, a `uuid` column `cpp-doors` adds to the table,
-    which is keyed today by `(user_id, client_id)` alone. A token's rotation keeps its grant's row, so the id
+  - An OAuth token's `id` is its grant's, `oauth_grants.id`, a `uuid` column `cpp-resolve` added to the table,
+    which is keyed by `(user_id, client_id)`. A token no grant row stands behind, as one issued before grants
+    were kept, has no such id and is unknown here, though it still serves C++'s `/mcp`. A token's rotation keeps its grant's row, so the id
     outlives the rotation and one revocation drops every token of the grant. The client's id is no grant's:
     every account that connected that client shares it.
   - An OAuth token is bound to `/roadmap/mcp` as the authorization server binds every audience (RFC 8707): its
@@ -652,7 +653,10 @@ the service's.
   - A fault: any other status (`401` for a wrong secret, `400` for a malformed request), a `200` whose body is
     none of the answers above, or an MCP kind answered to `app`. The request answers `503` too, nothing is
     cached, and the fault is reported.
-- **Deadline.** 2 s for the whole exchange, the body included: the door reads one row.
+- **Deadline.** 2 s for the whole exchange, the body included.
+- **A resolution is a use.** A resolved session rolls forward as the platform's own requests roll it, and a
+  resolved key or OAuth grant stamps its last use under its 60 s throttle, so an account active in roadmap alone
+  stays signed in, all within the deadline.
 
 **The session-replica door's wire.** `cpp-doors` builds the C++ side from this text, and
 `credentials/session_replicas.rs` is the service's.

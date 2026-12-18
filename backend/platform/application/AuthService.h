@@ -137,10 +137,11 @@ public:
   std::optional<LiveSession> liveSession(const std::string& digest);
   // The account of liveSession.
   std::optional<User> holderOf(const std::string& digest);
-  // Rolls the session `digest` keys forward and heals its metadata from ctx.
-  void touch(const std::string& digest, const SessionContext& ctx = {});
-  // holderOf, and the session touched when it holds an account.
-  std::optional<User> revalidate(const std::string& digest, const SessionContext& ctx = {});
+  // Rolls the session `digest` keys forward and heals its metadata from ctx: the expiry it rolled to, or nullopt when no
+  // session has that digest.
+  std::optional<UnixMs> touch(const std::string& digest, const SessionContext& ctx = {});
+  // liveSession, touched: what a session is once the platform has been asked as it.
+  std::optional<LiveSession> revalidate(const std::string& digest, const SessionContext& ctx = {});
   // The replicas the session whose token's digest is `sessionDigest` last pushed for (web-device-parity.md §7, Cleared;
   // roadmap-service.md §8.2); none when there is no such session.
   PushedReplicas replicasOf(const std::string& sessionDigest);

@@ -124,6 +124,8 @@ public:
   std::uint64_t writeCount() const;
   // Whether this observation failed, or its request reported a failure through any observation.
   bool reportedFailure() const;
+  // Whether this write has finished at the level `ok` takes: an expected outcome, `unchanged` included.
+  bool finishedQuietly() const { return quiet_; }
   void fail(const std::exception& error);
   // fail() under an outcome of its own in place of `failed`, still at ERROR and still the request's Issue: a failure
   // whose consequence has a name the line should carry.
@@ -143,6 +145,7 @@ private:
   std::uint64_t serial_;
   std::atomic<bool> finished_{false};
   std::atomic<bool> failed_{false};
+  std::atomic<bool> quiet_{false};
   bool succeeded_ = false;
   std::string failedOutcome_ = "failed";
   std::string settledOutcome_;

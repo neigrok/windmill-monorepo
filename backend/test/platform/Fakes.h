@@ -576,18 +576,13 @@ struct FakeOAuthRepository : OAuthRepository {
     if (grantAt) recordGrant(token.user, token.clientId, *grantAt, token.scope);
     return true;
   }
-  std::optional<StoredToken> findAccessToken(const std::string& digest) override {
-    auto it = access.find(digest);
-    if (it == access.end()) return std::nullopt;
-    return it->second;
-  }
-  // The account's OAuth generation is the Postgres store's to fence (PgOAuthRepositoryTest).
-  std::optional<GrantedToken> findGrantedToken(const std::string& digest) override {
+  // The account's close and OAuth generation are the Postgres store's to fence (PgOAuthRepositoryTest).
+  std::optional<AccessToken> findAccessToken(const std::string& digest) override {
     auto token = access.find(digest);
     if (token == access.end()) return std::nullopt;
     auto grant = grants.find({token->second.user.str(), token->second.clientId});
-    if (grant == grants.end()) return std::nullopt;
-    return GrantedToken{grant->second.id, token->second};
+    if (grant == grants.end()) return AccessToken{token->second, std::nullopt};
+    return AccessToken{token->second, grant->second.id};
   }
   RefreshRotation rotateRefreshToken(const std::string& digest, UnixMs now) override {
     auto it = refresh.find(digest);

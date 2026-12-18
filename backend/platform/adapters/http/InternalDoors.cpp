@@ -3,15 +3,18 @@
 #include "platform/adapters/http/Caller.h"  // secretEqual
 #include "platform/adapters/http/JsonReply.h"
 #include "platform/adapters/http/WriteRoutes.h"
+#include "platform/application/WriteObservation.h"
 #include "platform/domain/Ids.h"
 #include "platform/domain/sync/Digest.h"
 #include "platform/domain/sync/Jcs.h"
 
-#include <arpa/inet.h>
+#include <netdb.h>
+#include <sys/socket.h>
 #include <trantor/utils/Logger.h>
 
 #include <algorithm>
 #include <cctype>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -35,24 +38,52 @@ drogon::HttpResponsePtr bare(drogon::HttpStatusCode status) {
   return response;
 }
 
-// An IP and a port as a socket address is written: `0.0.0.0:8081`, `[::]:8081`; the port 1 to 65535 in decimal.
-std::optional<std::pair<std::string, std::uint16_t>> listenAddress(std::string_view address) {
+struct HostAndPort {
+  std::string host;
+  std::uint16_t port = 0;
+};
+
+// A host and a port as a socket address is written: `server-internal:8081`, `127.0.0.1:8081`, `[::1]:8081`; the port 1
+// to 65535 in decimal.
+std::optional<HostAndPort> hostAndPort(std::string_view address) {
   const std::size_t colon = address.rfind(':');
   if (colon == std::string_view::npos) return std::nullopt;
-  const std::string_view written = address.substr(0, colon);
+  std::string_view host = address.substr(0, colon);
   const std::string_view digits = address.substr(colon + 1);
   if (digits.empty() || digits.size() > 5 || !std::all_of(digits.begin(), digits.end(), ::isdigit)) return std::nullopt;
   const unsigned long port = std::stoul(std::string(digits));
   if (port == 0 || port > 65535) return std::nullopt;
 
-  in_addr v4{};
-  const std::string host(written);
-  if (inet_pton(AF_INET, host.c_str(), &v4) == 1) return std::pair{host, static_cast<std::uint16_t>(port)};
-  if (written.size() < 2 || written.front() != '[' || written.back() != ']') return std::nullopt;
-  in6_addr v6{};
-  const std::string bracketed(written.substr(1, written.size() - 2));
-  if (inet_pton(AF_INET6, bracketed.c_str(), &v6) != 1) return std::nullopt;
-  return std::pair{bracketed, static_cast<std::uint16_t>(port)};
+  if (host.size() >= 2 && host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
+  else if (host.find(':') != std::string_view::npos) return std::nullopt;
+  if (host.empty()) return std::nullopt;
+  return HostAndPort{std::string(host), static_cast<std::uint16_t>(port)};
+}
+
+// The address `host` names, written as the listener binds it: a literal as it is, a name as the resolver answers it at
+// this instant, of several the first IPv4 one, which the network's clients dial.
+std::optional<std::string> boundAddress(const std::string& host) {
+  addrinfo hints{};
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  addrinfo* found = nullptr;
+  if (getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0) return std::nullopt;
+  const std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> answers(found, &freeaddrinfo);
+
+  const addrinfo* chosen = nullptr;
+  for (const addrinfo* answer = answers.get(); answer; answer = answer->ai_next) {
+    if (answer->ai_family == AF_INET) {
+      chosen = answer;
+      break;
+    }
+    if (answer->ai_family == AF_INET6 && !chosen) chosen = answer;
+  }
+  if (!chosen) return std::nullopt;
+
+  char written[NI_MAXHOST];
+  if (getnameinfo(chosen->ai_addr, chosen->ai_addrlen, written, sizeof written, nullptr, 0, NI_NUMERICHOST) != 0)
+    return std::nullopt;
+  return std::string(written);
 }
 
 // One Authorization line, as received, holding `Bearer <secret>`: the scheme in any ASCII case and one space, space and
@@ -148,16 +179,18 @@ std::optional<InternalListener> InternalListener::from(const char* address, cons
     throw std::invalid_argument("ROADMAP_PLATFORM_SECRET is required with WINDMILL_INTERNAL_ADDRESS: its doors take no "
                                 "request without it");
 
-  const auto listen = listenAddress(hasAddress ? address : kDefaultAddress);
-  if (!listen)
-    throw std::invalid_argument("WINDMILL_INTERNAL_ADDRESS must be an IP address and a port, such as 0.0.0.0:8081");
-  if (listen->second == publicPort)
+  const std::optional<HostAndPort> named = hostAndPort(hasAddress ? address : kDefaultAddress);
+  if (!named)
+    throw std::invalid_argument("WINDMILL_INTERNAL_ADDRESS must be a host and a port, such as server-internal:8081");
+  if (named->port == publicPort)
     throw std::invalid_argument("WINDMILL_INTERNAL_ADDRESS must name a port other than PORT, the public listener's");
+  const std::optional<std::string> bound = boundAddress(named->host);
+  if (!bound) throw std::invalid_argument("WINDMILL_INTERNAL_ADDRESS names a host that resolves to no address to listen on");
 
   const std::string_view key(secret);
   if (std::any_of(key.begin(), key.end(), [](unsigned char c) { return c <= ' ' || c == 0x7f; }))
     throw std::invalid_argument("ROADMAP_PLATFORM_SECRET must hold no whitespace or control characters");
-  return InternalListener(listen->first, listen->second, std::string(key));
+  return InternalListener(*bound, named->port, std::string(key));
 }
 
 InternalListener::InternalListener(std::string host, std::uint16_t port, const std::string& secret)
@@ -168,7 +201,7 @@ drogon::HttpResponsePtr InternalListener::admit(const drogon::HttpRequestPtr& re
   const std::string path = lowered(request->path());
   const bool open = path == "/health";
   const bool door = path.starts_with("/internal/");
-  if (request->localAddr().toPort() != port_) return open || door ? bare(drogon::k404NotFound) : nullptr;
+  if (drogon::HttpResponsePtr refused = elsewhere(request)) return open || door ? refused : nullptr;
 
   if (open) return nullptr;
   if (!door) return bare(drogon::k404NotFound);
@@ -179,6 +212,11 @@ drogon::HttpResponsePtr InternalListener::admit(const drogon::HttpRequestPtr& re
     return bare(drogon::k401Unauthorized);
   }
   return nullptr;
+}
+
+drogon::HttpResponsePtr InternalListener::elsewhere(const drogon::HttpRequestPtr& request) const {
+  if (request->localAddr().toPort() == port_) return nullptr;
+  return bare(drogon::k404NotFound);
 }
 
 InternalDoorsApi::InternalDoorsApi(std::shared_ptr<CredentialResolution> credentials,
@@ -215,6 +253,8 @@ void InternalDoorsApi::recordRoadmapReplica(const drogon::HttpRequestPtr& req, H
   }
 
   if (!sessions_->recordRoadmapReplica(sessionId, *replica)) {
+    // A session that ended before its push was reported is no fault of either service (§8.5).
+    finishCurrentWriteUnchanged();
     cb(bare(drogon::k404NotFound));
     return;
   }
@@ -226,21 +266,12 @@ void registerInternalDoors(drogon::HttpAppFramework& app, const InternalListener
   app.registerSyncAdvice([listener](const drogon::HttpRequestPtr& req) { return listener.admit(req); });
 
   WriteRoutes routes(app, "platform", "internal");
-  routes.registerHandler(
-      "/health",
-      [doors](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { doors->health(req, std::move(cb)); },
-      {drogon::Get});
-  // A resolution writes nothing, but it is asked with a POST, and is observed as every POST is.
-  routes.registerWriteHandler(
-      "auth.credentials.resolve", "/internal/credentials/resolve",
-      [doors](const drogon::HttpRequestPtr& req, WriteHttpCallback&& cb) { doors->resolveCredential(req, std::move(cb)); },
-      {drogon::Post});
-  routes.registerWriteHandler(
-      "auth.session.roadmap_replica", "/internal/sessions/{sid}/replicas/roadmap",
-      [doors](const drogon::HttpRequestPtr& req, WriteHttpCallback&& cb, const std::string& sessionId) {
-        doors->recordRoadmapReplica(req, std::move(cb), sessionId);
-      },
-      {drogon::Put});
+  routes.registerHandler("/health", listener.guarded(doors, &InternalDoorsApi::health), {drogon::Get});
+  // A resolution is asked with a POST and is observed as every POST is; the uses it stamps are observed beneath it.
+  routes.registerWriteHandler("auth.credentials.resolve", "/internal/credentials/resolve",
+                              listener.guarded(doors, &InternalDoorsApi::resolveCredential), {drogon::Post});
+  routes.registerWriteHandler("auth.session.roadmap_replica", "/internal/sessions/{sid}/replicas/roadmap",
+                              listener.guarded(doors, &InternalDoorsApi::recordRoadmapReplica), {drogon::Put});
 }
 
 }

@@ -3,6 +3,7 @@
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/adapters/postgres/PgMcpKeyRepository.h"
 #include "platform/adapters/postgres/PgOAuthRepository.h"
+#include "platform/application/McpKeyService.h"
 #include "platform/application/OAuthService.h"
 #include "platform/domain/sync/Jcs.h"
 
@@ -32,7 +33,8 @@ struct Platform {
       : auth(std::make_shared<AuthService>(sessions, email, tokens, clock, footprint, revocations,
                                            "https://windmill.works")),
         authorization(oauth, tokens, clock),
-        doors(std::make_shared<CredentialResolution>(*auth, keys, oauth, tokens, clock,
+        mcpKeys(keys, tokens, clock),
+        doors(std::make_shared<CredentialResolution>(*auth, mcpKeys, authorization,
                                                      "https://api.windmill.works/roadmap/mcp"),
               auth) {}
 
@@ -43,6 +45,7 @@ struct Platform {
   FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth;
   OAuthService authorization;
+  McpKeyService mcpKeys;
   InternalDoorsApi doors;
 
   static std::string wire(const drogon::HttpResponsePtr& answer) {
@@ -134,6 +137,42 @@ TEST(internal_listener_serves_its_doors_alone_and_asks_every_door_but_health_for
   CHECK_EQ(admitted(*publicSide, "GET", "/v1/me", {}), "routed");
 }
 
+// Every door is registered behind its listener's port: a request that reached another is answered 404 and never asks
+// the door, whatever admitted it.
+TEST(a_guarded_door_answers_only_a_request_that_reached_its_listener_s_port) {
+  struct Door {
+    std::string asked;
+    void record(const drogon::HttpRequestPtr&, HttpCallback&& cb, const std::string& sessionId) {
+      asked += sessionId + " ";
+      auto recorded = drogon::HttpResponse::newHttpResponse();
+      recorded->setStatusCode(drogon::k204NoContent);
+      cb(recorded);
+    }
+  };
+  const drogon::HttpRequestPtr request = test::DrogonLoopback::received(
+      "PUT", "/internal/sessions/sess1/replicas/roadmap", {"Host: server:8081", "Authorization: Bearer test-secret"});
+  const std::uint16_t here = request->localAddr().toPort();
+  const std::uint16_t elsewhere = here == 65535 ? 65534 : here + 1;
+  const std::optional<InternalListener> internal =
+      InternalListener::from(("127.0.0.1:" + std::to_string(here)).c_str(), "test-secret", 1);
+  const std::optional<InternalListener> other =
+      InternalListener::from(("127.0.0.1:" + std::to_string(elsewhere)).c_str(), "test-secret", 1);
+  REQUIRE(internal);
+  REQUIRE(other);
+  const auto door = std::make_shared<Door>();
+  const auto answered = [&request](const auto& guarded) {
+    drogon::HttpResponsePtr answer;
+    guarded(request, [&answer](const drogon::HttpResponsePtr& sent) { answer = sent; }, std::string("sess1"));
+    return std::to_string(answer->statusCode()) + std::string(answer->body());
+  };
+
+  CHECK_EQ(answered(other->guarded(door, &Door::record)), "404");
+  CHECK_EQ(door->asked, "");
+
+  CHECK_EQ(answered(internal->guarded(door, &Door::record)), "204");
+  CHECK_EQ(door->asked, "sess1 ");
+}
+
 TEST(internal_listener_opens_with_its_secret_and_refuses_an_address_it_cannot_listen_on) {
   const auto opened = [](const char* address, const char* secret, int publicPort) -> std::string {
     try {
@@ -144,17 +183,20 @@ TEST(internal_listener_opens_with_its_secret_and_refuses_an_address_it_cannot_li
       return refused.what();
     }
   };
-  const std::string notAnAddress = "WINDMILL_INTERNAL_ADDRESS must be an IP address and a port, such as 0.0.0.0:8081";
+  const std::string notAnAddress = "WINDMILL_INTERNAL_ADDRESS must be a host and a port, such as server-internal:8081";
 
   CHECK_EQ(opened(nullptr, nullptr, 8080), "off");
   CHECK_EQ(opened("", "", 8080), "off");
-  CHECK_EQ(opened(nullptr, "test-secret", 8080), "0.0.0.0 8081");
+  CHECK_EQ(opened(nullptr, "test-secret", 8080), "127.0.0.1 8081");
   CHECK_EQ(opened("127.0.0.1:9081", "test-secret", 8080), "127.0.0.1 9081");
   CHECK_EQ(opened("[::1]:9081", "test-secret", 8080), "::1 9081");
+  CHECK_EQ(opened("localhost:9081", "test-secret", 8080), "127.0.0.1 9081");
 
   CHECK_EQ(opened("0.0.0.0:9081", nullptr, 8080),
            "ROADMAP_PLATFORM_SECRET is required with WINDMILL_INTERNAL_ADDRESS: its doors take no request without it");
-  CHECK_EQ(opened("server:8081", "test-secret", 8080), notAnAddress);
+  CHECK_EQ(opened("no-such-host.invalid:8081", "test-secret", 8080),
+           "WINDMILL_INTERNAL_ADDRESS names a host that resolves to no address to listen on");
+  CHECK_EQ(opened(":8081", "test-secret", 8080), notAnAddress);
   CHECK_EQ(opened("::1:8081", "test-secret", 8080), notAnAddress);
   CHECK_EQ(opened("0.0.0.0", "test-secret", 8080), notAnAddress);
   CHECK_EQ(opened("0.0.0.0:0", "test-secret", 8080), notAnAddress);
@@ -194,7 +236,7 @@ TEST(resolve_door_answers_what_each_credential_is_to_each_audience) {
   const OAuthService::Tokens wholeOrigin = platform.connect("zed", john.id, "d-session", "https://api.windmill.works", "");
   const std::string unknown = R"(200 {"kind":"unknown"})";
 
-  const std::string session = R"(200 {"account":"u1","expiresAt":1700001000000,"id":"sess1","kind":"session"})";
+  const std::string session = R"(200 {"account":"u1","expiresAt":1707776000000,"id":"sess1","kind":"session"})";
   CHECK_EQ(platform.resolve("s-session", "app"), session);
   CHECK_EQ(platform.resolve("s-session", "mcp"), session);
 
@@ -208,6 +250,7 @@ TEST(resolve_door_answers_what_each_credential_is_to_each_audience) {
   CHECK_EQ(platform.resolve(roadmap.accessToken, "mcp"),
            R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write"],"id":"grant1","kind":"oauthToken"})");
   CHECK_EQ(platform.resolve(roadmap.accessToken, "app"), unknown);
+  CHECK_EQ(platform.resolve(roadmap.refreshToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve(platformMcp.accessToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve(wholeOrigin.accessToken, "mcp"),
            R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"grant3","kind":"oauthToken"})");
@@ -259,7 +302,53 @@ TEST(resolve_door_answers_unknown_for_a_credential_expired_revoked_rotated_or_of
   platform.clock.now = now + 3'600'000;
   CHECK_EQ(platform.resolve(rotated.tokens->accessToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve("s-session", "mcp"),
-           R"(200 {"account":"u1","expiresAt":1700003601000,"id":"sess1","kind":"session"})");
+           R"(200 {"account":"u1","expiresAt":1707779600000,"id":"sess1","kind":"session"})");
+}
+
+// A resolution is a use, by the rule each credential's own door applies: a session rolls forward as the platform's
+// requests roll it, and a key or a grant stamps its last use at most once a minute. A credential asked about for an
+// audience it does not serve is not used.
+TEST(resolve_door_counts_each_resolution_as_a_use_of_its_credential) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const UnixMs now = platform.clock.now;
+
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  sessions.insertSession("d-session", john.id, now + 1'000, "", now);
+  keys.insert("d-key", john.id, "Laptop", now, "d-session");
+  oauth.registerClient(OAuthClient{"claude", {"https://client.example/cb"}, "Claude"});
+  const OAuthService::Tokens connected =
+      platform.connect("claude", john.id, "d-session", "https://api.windmill.works/roadmap/mcp", "");
+  const auto used = [&sessions, &keys, &oauth, &john] {
+    const std::optional<long long> keyUsed = keys.keys.at("d-key").lastUsedMs;
+    return "session until " + std::to_string(sessions.sessions.at("d-session").expiresAt) + ", key at " +
+           (keyUsed ? std::to_string(*keyUsed) : "never") + ", grant at " +
+           std::to_string(oauth.grants.at({john.id.str(), "claude"}).lastUsedMs);
+  };
+  const auto resolveEach = [&platform, &connected] {
+    return platform.resolve("s-session", "app") + " | " + platform.resolve("s-key", "mcp").substr(0, 3) + " | " +
+           platform.resolve(connected.accessToken, "mcp").substr(0, 3);
+  };
+  CHECK_EQ(used(), "session until 1700000001000, key at never, grant at 1700000000000");
+
+  platform.clock.now = now + 500;
+  CHECK_EQ(resolveEach(), R"(200 {"account":"u1","expiresAt":1707776000500,"id":"sess1","kind":"session"} | 200 | 200)");
+  CHECK_EQ(used(), "session until 1707776000500, key at 1700000000500, grant at 1700000000000");
+
+  platform.clock.now = now + 30'000;
+  CHECK_EQ(resolveEach(), R"(200 {"account":"u1","expiresAt":1707776030000,"id":"sess1","kind":"session"} | 200 | 200)");
+  CHECK_EQ(used(), "session until 1707776030000, key at 1700000000500, grant at 1700000000000");
+
+  platform.clock.now = now + 61'000;
+  CHECK_EQ(resolveEach(), R"(200 {"account":"u1","expiresAt":1707776061000,"id":"sess1","kind":"session"} | 200 | 200)");
+  CHECK_EQ(used(), "session until 1707776061000, key at 1700000061000, grant at 1700000061000");
+
+  platform.clock.now = now + 125'000;
+  CHECK_EQ(platform.resolve("s-key", "app"), R"(200 {"kind":"unknown"})");
+  CHECK_EQ(platform.resolve(connected.accessToken, "app"), R"(200 {"kind":"unknown"})");
+  CHECK_EQ(used(), "session until 1707776061000, key at 1700000061000, grant at 1700000061000");
 }
 
 TEST(internal_doors_answer_health_open_and_a_malformed_request_400_with_no_body) {
@@ -276,7 +365,7 @@ TEST(internal_doors_answer_health_open_and_a_malformed_request_400_with_no_body)
   CHECK_EQ(Platform::wire(health), R"(200 {"status":"serving"})");
 
   CHECK_EQ(platform.resolve(R"({"token":"s-session","audience":"app","asked":"by a newer service"})"),
-           R"(200 {"account":"u1","expiresAt":1700001000000,"id":"sess1","kind":"session"})");
+           R"(200 {"account":"u1","expiresAt":1707776000000,"id":"sess1","kind":"session"})");
   CHECK_EQ(platform.resolve(R"({"token":"s-session","audience":"web"})"), "400");
   CHECK_EQ(platform.resolve(R"({"token":"s-session"})"), "400");
   CHECK_EQ(platform.resolve(R"({"token":7,"audience":"app"})"), "400");
@@ -337,8 +426,10 @@ TEST(replica_door_records_a_live_session_s_roadmap_replica_and_v1_me_answers_it_
 }
 
 // Over the platform's own tables: each kind is named by its row's id, an OAuth token by its grant's across a rotation,
-// and a raised OAuth generation answers the account's tokens unknown while its session and keys still resolve.
-TEST(pg_resolve_door_names_each_credential_by_its_row_and_a_raised_oauth_generation_answers_its_tokens_unknown) {
+// and each resolution stamps its use on its row. A raised OAuth generation answers the account's tokens unknown while its
+// session and keys still resolve; a closed account answers all three unknown; a token no consent row stands behind
+// still serves /mcp and is unknown to the roadmap service.
+TEST(pg_resolve_door_names_each_credential_by_its_row_stamps_its_use_and_fences_a_raised_generation_or_a_closed_account) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   const auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
   const auto keys = std::make_shared<PgMcpKeyRepository>(pgTestPool());
@@ -371,7 +462,7 @@ TEST(pg_resolve_door_names_each_credential_by_its_row_and_a_raised_oauth_generat
   const std::string grantId =
       exec("SELECT id::text FROM oauth_grants WHERE user_id=$1::uuid", john.str())[0][0].as<std::string>();
 
-  const std::string session = R"(200 {"account":")" + john.str() + R"(","expiresAt":1700001000000,"id":")" +
+  const std::string session = R"(200 {"account":")" + john.str() + R"(","expiresAt":1707776000000,"id":")" +
                               stored->id + R"(","kind":"session"})";
   const std::string key = R"(200 {"account":")" + john.str() +
                           R"(","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":")" + *keyId +
@@ -379,9 +470,20 @@ TEST(pg_resolve_door_names_each_credential_by_its_row_and_a_raised_oauth_generat
   const std::string token = R"(200 {"account":")" + john.str() +
                             R"(","expiresAt":1700003600000,"grants":["roadmap:read"],"id":")" + grantId +
                             R"(","kind":"oauthToken"})";
+  const auto used = [&exec, &john] {
+    return exec("SELECT (SELECT expires_ms FROM sessions WHERE user_id=$1::uuid)::text || ' ' || "
+                "coalesce((SELECT last_used_ms FROM mcp_keys WHERE user_id=$1::uuid)::text, 'never') || ' ' || "
+                "(SELECT last_used_ms FROM oauth_grants WHERE user_id=$1::uuid)::text",
+                john.str())[0][0]
+        .as<std::string>();
+  };
+  exec("UPDATE oauth_grants SET last_used_ms = 0 WHERE user_id=$1::uuid", john.str());
+  CHECK_EQ(used(), "1700001000000 never 0");
+
   CHECK_EQ(platform.resolve("s-internal-doors-session", "app"), session);
   CHECK_EQ(platform.resolve("s-internal-doors-key", "mcp"), key);
   CHECK_EQ(platform.resolve(connected.accessToken, "mcp"), token);
+  CHECK_EQ(used(), "1707776000000 1700000000000 1700000000000");
 
   const OAuthService::TokenResult rotated = platform.authorization.refresh(connected.refreshToken, "internal-doors-client");
   REQUIRE(rotated.tokens);
@@ -393,9 +495,20 @@ TEST(pg_resolve_door_names_each_credential_by_its_row_and_a_raised_oauth_generat
   CHECK_EQ(platform.resolve("s-internal-doors-key", "mcp"), key);
   CHECK_EQ(platform.resolve("s-internal-doors-session", "mcp"), session);
 
+  const OAuthService::Tokens reconnected = platform.connect("internal-doors-client", john, "d-internal-doors-session",
+                                                            "https://api.windmill.works/roadmap/mcp", "roadmap:read");
+  CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), token);
+
   exec("UPDATE users SET deleted_at = now(), closes_at = now() + interval '30 days' WHERE id=$1::uuid", john.str());
   CHECK_EQ(platform.resolve("s-internal-doors-session", "app"), unknown);
   CHECK_EQ(platform.resolve("s-internal-doors-key", "mcp"), unknown);
+  CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), unknown);
+  CHECK_FALSE(platform.authorization.resolveAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
+
+  exec("UPDATE users SET deleted_at = NULL, closes_at = NULL WHERE id=$1::uuid", john.str());
+  exec("DELETE FROM oauth_grants WHERE user_id=$1::uuid", john.str());
+  CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), unknown);
+  CHECK(platform.authorization.resolveAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
 
   exec("DELETE FROM users WHERE id=$1::uuid", john.str());
   exec("DELETE FROM oauth_clients WHERE client_id=$1", "internal-doors-client");

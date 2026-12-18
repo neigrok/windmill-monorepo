@@ -143,37 +143,22 @@ bool PgOAuthRepository::insertToken(const std::string& accessDigest, const std::
   return true;
 }
 
-std::optional<StoredToken> PgOAuthRepository::findAccessToken(const std::string& accessDigest) {
+std::optional<AccessToken> PgOAuthRepository::findAccessToken(const std::string& accessDigest) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   pqxx::result rows = txn.exec_params(
-      "SELECT t.client_id, t.user_id::text, t.resource, t.scope, t.expires_ms, t.account_generation "
-      "FROM oauth_tokens t JOIN users u ON u.id = t.user_id "
+      "SELECT t.client_id, t.user_id::text, t.resource, t.scope, t.expires_ms, t.account_generation, "
+      "g.id::text AS grant_id FROM oauth_tokens t JOIN users u ON u.id = t.user_id "
+      "LEFT JOIN oauth_grants g ON g.user_id = t.user_id AND g.client_id = t.client_id "
       "WHERE t.token_hash = $1 AND u.deleted_at IS NULL AND u.oauth_generation = t.account_generation",
       accessDigest);
   if (rows.empty()) return std::nullopt;
   const auto& row = rows[0];
-  return StoredToken{row["client_id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
-                     row["resource"].as<std::string>(), row["scope"].as<std::string>(),
-                     static_cast<UnixMs>(row["expires_ms"].as<long long>()), row["account_generation"].as<std::uint64_t>()};
-}
-
-std::optional<GrantedToken> PgOAuthRepository::findGrantedToken(const std::string& accessDigest) {
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  pqxx::result rows = txn.exec_params(
-      "SELECT g.id::text AS grant_id, t.client_id, t.user_id::text, t.resource, t.scope, t.expires_ms, "
-      "t.account_generation FROM oauth_tokens t JOIN users u ON u.id = t.user_id "
-      "JOIN oauth_grants g ON g.user_id = t.user_id AND g.client_id = t.client_id "
-      "WHERE t.token_hash = $1 AND u.deleted_at IS NULL AND u.oauth_generation = t.account_generation",
-      accessDigest);
-  if (rows.empty()) return std::nullopt;
-  const auto& row = rows[0];
-  return GrantedToken{row["grant_id"].as<std::string>(),
-                      StoredToken{row["client_id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
-                                  row["resource"].as<std::string>(), row["scope"].as<std::string>(),
-                                  static_cast<UnixMs>(row["expires_ms"].as<long long>()),
-                                  row["account_generation"].as<std::uint64_t>()}};
+  return AccessToken{StoredToken{row["client_id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
+                                 row["resource"].as<std::string>(), row["scope"].as<std::string>(),
+                                 static_cast<UnixMs>(row["expires_ms"].as<long long>()),
+                                 row["account_generation"].as<std::uint64_t>()},
+                     row["grant_id"].is_null() ? std::nullopt : std::optional(row["grant_id"].as<std::string>())};
 }
 
 RefreshRotation PgOAuthRepository::rotateRefreshToken(const std::string& refreshDigest, UnixMs now) {

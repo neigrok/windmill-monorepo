@@ -342,6 +342,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   }
   // The public listener's port, and the internal listener the roadmap service calls the platform on
   // (roadmap-service.md §8.5): off while ROADMAP_PLATFORM_SECRET is unset, which a set WINDMILL_INTERNAL_ADDRESS refuses.
+  // Its host is resolved here, once, to the address it binds.
   const char* portEnv = std::getenv("PORT");
   const int port = portEnv ? std::atoi(portEnv) : 8080;
   std::optional<InternalListener> internalListener;
@@ -786,8 +787,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // `/roadmap/mcp`, whose protected-resource metadata the service serves: the authorization server binds a token to it as
   // to any resource a client names, and resolution serves the service the tokens bound to it.
   if (internalListener) {
-    auto credentialResolution = std::make_shared<CredentialResolution>(*authService, *mcpKeyRepo, *oauthRepo, *tokens,
-                                                                       *systemClock, apiBaseUrl + "/roadmap/mcp");
+    auto credentialResolution = std::make_shared<CredentialResolution>(*authService, *mcpKeyService, *oauthService,
+                                                                       apiBaseUrl + "/roadmap/mcp");
     registerInternalDoors(app, *internalListener,
                           std::make_shared<InternalDoorsApi>(credentialResolution, authService));
   }
@@ -1293,7 +1294,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const std::string listenHost = listenHostEnv && *listenHostEnv ? listenHostEnv : "0.0.0.0";
   app.addListener(listenHost, port);
   if (internalListener) {
-    LOG_INFO << "windmill-backend internal doors listening on :" << internalListener->port();
+    LOG_INFO << "windmill-backend internal doors listening on " << internalListener->host() << " :"
+             << internalListener->port();
     app.addListener(internalListener->host(), internalListener->port());
   }
   // The framework's handlers call into the stop and own nothing of ours: they are taken away as the loops return, so

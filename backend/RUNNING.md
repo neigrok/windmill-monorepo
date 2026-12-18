@@ -109,22 +109,38 @@ routes of roadmap's own sync are retired (`products/roadmap/routes.cpp`): `/v1/s
 ### The internal listener
 
 `ROADMAP_PLATFORM_SECRET` opens a second listener, where the roadmap service calls the platform
-([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.5): at `WINDMILL_INTERNAL_ADDRESS`, an IP and a port
-(an IPv6 one in brackets), `0.0.0.0:8081` when unset. It is the address the service's `ROADMAP_PLATFORM_URL` names, and
-the service presents the same secret. Without the secret the listener is off. An address without the secret, one that
-is not an IP and a port, or `PORT`'s own port refuses to start.
+([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.5): at `WINDMILL_INTERNAL_ADDRESS`, a host and a port
+(an IPv6 host in brackets), `127.0.0.1:8081` when unset. The host is resolved once, at start, to the address the
+listener binds: of a name's several, the first IPv4 one, as the subscription service takes its own. It is the address
+the service's `ROADMAP_PLATFORM_URL` names, and the service presents the same secret. Without the secret the listener
+is off. An address without the secret, one that is not a host and a port, a host that resolves to nothing, or `PORT`'s
+own port refuses to start, naming the variable and never its value.
+
+The secret is the one the roadmap service holds: it opens every path under `/internal/`, so a second service that calls
+the platform there needs a secret of its own first. Neither side sets a minimum length; the backend refuses a secret
+holding whitespace or a control character, so the one the deploy generates (`openssl rand -hex 32`, as
+`SUBSCRIPTIONS_INTERNAL_TOKEN`'s) passes both.
+
+In production the listener sits on `internal-doors` alone, as the subscription service's does: compose gives the
+`server` service the alias `server-internal` on that network (`networks: internal-doors: aliases: [server-internal]`),
+sets `WINDMILL_INTERNAL_ADDRESS: server-internal:8081` and `ROADMAP_PLATFORM_SECRET`, and the roadmap service, on
+`internal-doors` too, takes `ROADMAP_PLATFORM_URL: http://server-internal:8081` and the same secret. The alias resolves
+on that network only, so neither Caddy nor any service off it reaches the doors.
 
 It serves three paths, and the public listener serves none of them (`404`):
 
 - `GET /health`, open: `200 {"status":"serving"}` while the process serves. It asks nothing of the database.
 - `POST /internal/credentials/resolve`: what a token is to the audience that asks, `app` or `mcp`. A session answers to
   either; a personal MCP key, and an OAuth token bound to `<WINDMILL_API_URL>/roadmap/mcp`, to `mcp` alone. Anything
-  else answers `{"kind":"unknown"}`. The door reads; no session rolls forward and no last-used stamp moves.
+  else answers `{"kind":"unknown"}`. A resolution is a use: a session rolls forward as the platform's own requests roll
+  it, and a key or an OAuth grant stamps its last use, at most once a minute.
 - `PUT /internal/sessions/{sid}/replicas/roadmap`: records the roadmap replica a session pushed for on
-  `sessions.roadmap_replica`, which `GET /v1/me` answers as `roadmapReplica`. `204`, or `404` when the session is gone.
+  `sessions.roadmap_replica`, which `GET /v1/me` answers as `roadmapReplica`. `204`, or `404` when the session is gone,
+  which is no fault and logs below WARN.
 
 Each door asks for `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>`, compared in constant time, and answers `401`
-with no body before it is routed without it. Every other path there answers `404`.
+with no body without it, before CORS, the rate limiter or a write's observation reads the request. Every other path
+there answers `404`, and each door also answers `404` to a request that reached another listener's port.
 
 ```sh
 DATABASE_URL="postgresql:///windmill?host=/tmp" PORT=8088 \
@@ -448,6 +464,12 @@ routes the move keeps, with a body none can parse: each of the former, signed ou
 `client-update-required` with the CORS headers an allow-listed origin reads, logged once under its static operation in a
 line that names no tree, session or body, and none of the kept routes answers 410. It asks the backend's AI allowance
 read, `GET /v1/ai/allowance`, the same way: each answers 410 with one WARN completion and one WARN access line.
+`internal_listener` runs only under `WM_PG_TEST`: it starts `windmill_server` with its internal listener at
+`localhost:<port>` and asks both listeners. A door's request without the secret, a CORS preflight included, answers
+`401` with no CORS header and no write line; the public listener answers `404` to every door and `/health`, however the
+path is spelled; the internal one answers `404` to `GET /v1/me` and to the sync socket's upgrade; one resolution and one
+replica report land, and a report for a gone session logs below WARN. No line names the session, its id, the replica or
+the secret.
 `apple_settings` starts `windmill_server` with Sign in with Apple's settings malformed, over a database nobody answers
 at: it exits 1 with one line naming the variable (`AUTH.md`, Apple's tokens). Under `WM_PG_TEST` it also starts it over
 `DATABASE_URL` with them unset or in part: it serves, and one line says which setting is unset. Its output never carries
@@ -479,7 +501,7 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes|apple_settings)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes|internal_listener|apple_settings)$' -V
 ```
 
 `period_grants` follows feed pages into `period_grants`, drives the grant sweep through
@@ -554,7 +576,7 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes`, `server_stop` and `apple_settings` tests under `WM_PG_TEST`, dealt
+`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes`, `internal_listener`, `server_stop` and `apple_settings` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs

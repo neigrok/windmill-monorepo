@@ -317,21 +317,27 @@ std::optional<User> AuthService::holderOf(const std::string& digest) {
   return session->user;
 }
 
-std::optional<User> AuthService::revalidate(const std::string& digest, const SessionContext& ctx) {
-  std::optional<User> user = holderOf(digest);
-  if (user) touch(digest, ctx);
-  return user;
+std::optional<LiveSession> AuthService::revalidate(const std::string& digest, const SessionContext& ctx) {
+  std::optional<LiveSession> session = liveSession(digest);
+  if (!session) return std::nullopt;
+
+  if (const std::optional<UnixMs> rolledTo = touch(digest, ctx)) session->expiresAt = *rolledTo;
+  return session;
 }
 
-void AuthService::touch(const std::string& digest, const SessionContext& ctx) {
+std::optional<UnixMs> AuthService::touch(const std::string& digest, const SessionContext& ctx) {
   const UnixMs now = clock_.nowMs();
+  const UnixMs expiresAt = sessionExpiry(now);
   WriteObservation observation{"auth.session.refresh", "platform", "server-origin"};
   WriteContext context{observation};
   try {
-    if (repo_.refreshSession(digest, sessionExpiry(now), now, ctx.userAgent)) {
-      observation.wrote();
-      observation.finish();
-    } else observation.skip();
+    if (!repo_.refreshSession(digest, expiresAt, now, ctx.userAgent)) {
+      observation.skip();
+      return std::nullopt;
+    }
+    observation.wrote();
+    observation.finish();
+    return expiresAt;
   } catch (const std::exception& error) {
     observation.fail(error);
     throw;
