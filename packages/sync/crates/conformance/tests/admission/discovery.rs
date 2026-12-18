@@ -272,9 +272,7 @@ impl<T: Send> Rules<T> for Reaching {
     }
 }
 
-// John's boards 1 and 2 and dead board 3, each with its tree and his overlay of it holding a mark, two in tree 1's; his
-// board 5, whose tree stands while his overlay of it is closed, holding a mark still; Jane's open board 4, with his
-// overlay of it, hers, and hers of his tree 1, each holding a mark too. His tree 1 holds a live and a dead tag.
+// John's boards 1 to 3 and 5 and Jane's 4, with their trees, their tags and the marks in each overlay the two keep.
 fn johns_and_janes_boards() -> String {
     let zero = "0".repeat(64);
     let tree = |id: &str, owner: &str, state: &str| {

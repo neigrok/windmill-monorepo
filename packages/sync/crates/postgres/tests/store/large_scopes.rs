@@ -11,7 +11,7 @@ use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq};
-use sync_postgres::store::PgStore;
+use sync_postgres::store::{PgStore, PgWrite};
 use sync_server::access::Reader;
 use sync_server::ports::store::{
     Batch, BootPosition, ReadTransaction, Replica, ReplicaRepository, Request, RequestKey,
@@ -161,20 +161,31 @@ async fn a_read_by_ref_walks_only_the_rows_naming_its_ids_beside_ten_thousand_of
     let opened = opened.join(" ");
     let opened_in_his = opened_in_his.join(" ");
     let rarely_opened_in_his = rarely_opened_in_his.join(" ");
+    let in_all_his = format!("22 marks, rows 22, scopes 4004, heads 2: {rarely_opened_in_his}");
     let only_its_answer = [
-        format!("force_custom_plan: 20 of 10,000 marks open the two boards, rows 20: {opened}"),
         format!(
-            "force_custom_plan: 22 of his 13,000 marks open the two boards in his overlays of three trees, rows 22, scopes 4, heads 2: {opened_in_his}"
+            "force_custom_plan, before analyze: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {in_all_his}"
         ),
         format!(
-            "force_custom_plan: 22 of his 13,000 marks open boards 8 and 9 in his overlays of all his trees, rows 22, scopes 4004, heads 2: {rarely_opened_in_his}"
+            "force_generic_plan, before analyze: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {in_all_his}"
+        ),
+        format!("force_custom_plan: 20 of 10,000 marks open the two boards, rows 20: {opened}"),
+        format!(
+            "force_custom_plan: boards 7 and 8 in his overlays of three trees: 22 marks, rows 22, scopes 4, heads 2: {opened_in_his}"
+        ),
+        format!("force_custom_plan: boards 8 and 9 in his overlays of all his trees: {in_all_his}"),
+        format!(
+            "force_custom_plan: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {in_all_his}"
         ),
         format!("force_generic_plan: 20 of 10,000 marks open the two boards, rows 20: {opened}"),
         format!(
-            "force_generic_plan: 22 of his 13,000 marks open the two boards in his overlays of three trees, rows 22, scopes 4, heads 2: {opened_in_his}"
+            "force_generic_plan: boards 7 and 8 in his overlays of three trees: 22 marks, rows 22, scopes 4, heads 2: {opened_in_his}"
         ),
         format!(
-            "force_generic_plan: 22 of his 13,000 marks open boards 8 and 9 in his overlays of all his trees, rows 22, scopes 4004, heads 2: {rarely_opened_in_his}"
+            "force_generic_plan: boards 8 and 9 in his overlays of all his trees: {in_all_his}"
+        ),
+        format!(
+            "force_generic_plan: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {in_all_his}"
         ),
     ];
     assert_eq!(beside_few_large, only_its_answer);
@@ -713,8 +724,8 @@ async fn owned_rows_reads_beside(
     reads
 }
 
-// John's overlays of 10,000, 1,000 and 2,000 times 1 marks opening 1,000 boards beside others' of `each`, analyzed,
-// then marks opening two boards in his first overlay, in his overlays of three trees and of all his, under either plan.
+// John's overlays of 10,000, 1,000 and 2,000 times 1 marks opening 1,000 boards beside others' of `each`; then, under
+// either plan, marks opening two boards in his overlays, before an `analyze` and after it, and in his first overlay.
 async fn by_ref_reads_beside(
     store: &PgStore,
     pool: &PgPool,
@@ -797,10 +808,10 @@ async fn by_ref_reads_beside(
         }
         store.maintain().await.unwrap().commit(batch).await.unwrap();
     }
-    sqlx::query("analyze").execute(pool).await.unwrap();
-
     let opens = registry.type_decl("mark").unwrap().field("opens").unwrap();
     let boards = [7, 8].map(|n| RecordId::new(&Json::String(format!("b_{n:08x}").into())).unwrap());
+    let rare_boards =
+        [8, 9].map(|n| RecordId::new(&Json::String(format!("b_{n:08x}").into())).unwrap());
     let john = AccountId::new("John Doe").unwrap();
     let trees = ["b_ffff0001", "b_ffff0002", "b_00000001"].map(|tree| TreeId::new(tree).unwrap());
     let his_trees: Vec<TreeId> = ["b_ffff0001".to_string(), "b_ffff0002".to_string()]
@@ -809,10 +820,50 @@ async fn by_ref_reads_beside(
         .chain((1..=others).map(|user| format!("b_{user:08x}")))
         .map(|tree| TreeId::new(&tree).unwrap())
         .collect();
-    let rare_boards =
-        [8, 9].map(|n| RecordId::new(&Json::String(format!("b_{n:08x}").into())).unwrap());
-    let mut write = store.maintain().await.unwrap();
+    let missing: Vec<TreeId> =
+        (1..=6000).map(|n| TreeId::new(&format!("b_fffd{n:04x}")).unwrap()).collect();
+    let his_and_missing: Vec<TreeId> = his_trees.iter().chain(&missing).cloned().collect();
+
+    let read_in_overlays = async |write: &mut PgWrite, trees: &[TreeId], ids: &[RecordId]| {
+        let before = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let found = write.rows().find_by_ref_in_overlays(&john, trees, opens, ids).await;
+        let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
+        let read = after.since(&before);
+
+        let found = found.unwrap();
+        let heads = found.heads().len();
+        let marks = found.owned_by(Reader::new(Some(&john)));
+        let places: Vec<String> = marks
+            .iter()
+            .map(|mark| {
+                let tree = mark.address().scope().place().tree().cloned().unwrap();
+                let id = mark.address().key().id().canonical().as_str();
+                format!("{}/{id}", tree.as_str())
+            })
+            .collect();
+        format!(
+            "{} marks, {read}, heads {heads}: {}",
+            marks.len(),
+            places.join(" ")
+        )
+    };
+
     let mut reads = Vec::new();
+    let mut stale = store.maintain().await.unwrap();
+    for plan in ["force_custom_plan", "force_generic_plan"] {
+        let set_plan = format!("set local plan_cache_mode = {plan}");
+        sqlx::query(AssertSqlSafe(set_plan)).execute(stale.connection()).await.unwrap();
+
+        let read = read_in_overlays(&mut stale, &his_and_missing, &rare_boards).await;
+        reads.push(format!(
+            "{plan}, before analyze: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {read}"
+        ));
+    }
+    drop(stale);
+
+    sqlx::query("analyze").execute(pool).await.unwrap();
+
+    let mut write = store.maintain().await.unwrap();
     for plan in ["force_custom_plan", "force_generic_plan"] {
         let set_plan = format!("set local plan_cache_mode = {plan}");
         sqlx::query(AssertSqlSafe(set_plan)).execute(write.connection()).await.unwrap();
@@ -831,49 +882,19 @@ async fn by_ref_reads_beside(
             ids.join(" ")
         ));
 
-        let before = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
-        let found = write.rows().find_by_ref_in_overlays(&john, &trees, opens, &boards).await;
-        let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
-        let read = after.since(&before);
-
-        let found = found.unwrap();
-        let heads = found.heads().len();
-        let marks = found.owned_by(Reader::new(Some(&john)));
-        let places: Vec<String> = marks
-            .iter()
-            .map(|mark| {
-                let tree = mark.address().scope().place().tree().cloned().unwrap();
-                let id = mark.address().key().id().canonical().as_str();
-                format!("{}/{id}", tree.as_str())
-            })
-            .collect();
+        let read = read_in_overlays(&mut write, &trees, &boards).await;
         reads.push(format!(
-            "{plan}: {} of his 13,000 marks open the two boards in his overlays of three trees, {read}, heads {heads}: {}",
-            marks.len(),
-            places.join(" ")
+            "{plan}: boards 7 and 8 in his overlays of three trees: {read}"
         ));
 
-        let before = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
-        let found =
-            write.rows().find_by_ref_in_overlays(&john, &his_trees, opens, &rare_boards).await;
-        let after = IndexReads::new(write.connection(), "sync", &["rows", "scopes"]).await;
-        let read = after.since(&before);
-
-        let found = found.unwrap();
-        let heads = found.heads().len();
-        let marks = found.owned_by(Reader::new(Some(&john)));
-        let places: Vec<String> = marks
-            .iter()
-            .map(|mark| {
-                let tree = mark.address().scope().place().tree().cloned().unwrap();
-                let id = mark.address().key().id().canonical().as_str();
-                format!("{}/{id}", tree.as_str())
-            })
-            .collect();
+        let read = read_in_overlays(&mut write, &his_trees, &rare_boards).await;
         reads.push(format!(
-            "{plan}: {} of his 13,000 marks open boards 8 and 9 in his overlays of all his trees, {read}, heads {heads}: {}",
-            marks.len(),
-            places.join(" ")
+            "{plan}: boards 8 and 9 in his overlays of all his trees: {read}"
+        ));
+
+        let read = read_in_overlays(&mut write, &his_and_missing, &rare_boards).await;
+        reads.push(format!(
+            "{plan}: boards 8 and 9 in his overlays of all his trees and 6,000 he keeps none of: {read}"
         ));
     }
     reads

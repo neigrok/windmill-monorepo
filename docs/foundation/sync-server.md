@@ -634,12 +634,14 @@ pub trait Store: Send + Sync + 'static {
     Only a product's `find_by_ref` (§6.4) reaches it. `rows.find_by_ref_in_overlays(owner: &AccountId, trees:
     &[TreeId], field: &FieldDecl, ids: &[RecordId]) -> FoundRows` finds them in each alive overlay the account
     keeps of those of the trees it owns, beside the heads of the overlays they stand in, in one statement. Each
-    tree named costs one probe of its overlay's key, which the store builds from the owner and the tree, and
-    each overlay found one probe of its tree's key and one ask of `rows_refs` for its own slice of the entries,
-    one for each id: no ask holds more entries than the ids, so neither plan prices the index above a walk of
-    `sync.rows`, as it does an ask of every tree's entries at once past some forty of them. So it reads the
-    rows that name the ids, never the owner's other rows nor another account's, and sends the heads of those
-    overlays alone. Only discovery's `find_own_by_ref` (§6.4) reaches it.
+    tree named costs one probe of its overlay's key, which the store builds from the owner and the tree, in a
+    subquery of its own, so no plan walks `sync.scopes` however many of the keys miss, as a join of them all does
+    once they outnumber what the planner expects. Each overlay found costs one probe of its tree's key and one
+    ask of `rows_refs` for its own slice of the entries, one for each id: no ask holds more entries than the ids,
+    so neither plan prices the index above a walk of `sync.rows`, as it does an ask of every tree's entries at
+    once past some forty of them. So it reads the rows that name the ids, never the owner's other rows nor
+    another account's, and sends the heads of those overlays alone. Only discovery's `find_own_by_ref` (§6.4)
+    reaches it.
   - **A type's rows.** `rows.find_by_type(scope, type) -> FoundRows` finds every row of one type in one scope,
     present, dead or spent, over a range of the primary key: a product's `find_rows`, and discovery's of the
     caller's product scope (§6.4). `rows.find_in_overlays(owner, type) -> FoundRows` finds the type's rows in

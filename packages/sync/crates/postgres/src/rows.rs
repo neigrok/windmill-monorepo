@@ -797,13 +797,13 @@ impl RowRepository for PgRows<'_> {
 
         let found = FoundColumns::new(BTreeSet::new());
         let find = FoundColumns::select_beside(
-            "overlays o where exists (select from found f where f.scope = o.key)",
+            "overlays o where o.key in (select f.scope from found f)",
             "select * from found",
         );
         let find = format!(
             "with overlays as (
                select o.*, k.place from unnest($2::text[]) with ordinality as k(key, place)
-               join sync.scopes o on o.key = k.key
+               cross join lateral (select * from sync.scopes s where s.key = k.key offset 0) as o
                where o.state = 'alive'
                  and (select t.owner from sync.scopes t where t.key = 'tree:' || o.tree) = $1
              ),
