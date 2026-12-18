@@ -27,6 +27,19 @@ impl<'t> PgMeta<'t> {
         Ok(())
     }
 
+    // A new store's epoch, drawn as `rotate` draws one, and whether this created it; a created store keeps its own.
+    pub async fn create(&mut self) -> Result<bool, StoreFault> {
+        let created = sqlx::query(
+            "insert into sync.meta (epoch) values (replace(gen_random_uuid()::text, '-', ''))
+             on conflict (singleton) do nothing",
+        )
+        .execute(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(created.rows_affected() == 1)
+    }
+
     // A fresh epoch in place of the one expected; none, and nothing written, where the store holds another.
     // The server draws it, 122 random bits in 32 hex digits, so no store ever held it.
     pub async fn rotate(&mut self, expected: &Epoch) -> Result<Option<Epoch>, StoreFault> {

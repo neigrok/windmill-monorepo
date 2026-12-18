@@ -6,8 +6,9 @@ Roadmap's backend, rewritten in Rust from the C++ `backend/products/roadmap`. Sp
 
 ## What exists
 
-The workspace and one crate, `domain`. It holds no I/O and no async; outside its tests it depends only on
-`sha2`, a pure hash with no I/O, the one crate `check-dependencies.sh` allows it.
+The workspace and two crates: `domain`, and `server`, the composition root, which serves no roadmap route yet.
+`domain` holds no I/O and no async; outside its tests it depends only on `sha2`, a pure hash with no I/O, the
+one crate `check-dependencies.sh` allows it.
 
 - **Records** (`records.rs`, `ids.rs`, `time.rs`): `Tree` (with its place and folder), `Meta`, `Step`, `Edge`,
   `Kind`, `Mark` and `Pointer`, each with private fields and getters. `Life` is the one trait of a record with a
@@ -146,11 +147,68 @@ cases of `sync/corpus/derive/slug.json` through `Roadmap::derived_step_id`, ever
 `roadmap-link-urls.json` through `Links::shown_url`, and holds `BornLegend::genesis` to the
 `DEFAULT_KINDS` of `genesis.js`.
 
+### `server`
+
+The binary `windmill-roadmap` (`main.rs` only starts it) and the library it starts (§4, §8, §12). Each module
+reads one concern; the composition root hands each part only its piece of the config.
+
+- **Config** (`config.rs`): the environment read once into typed pieces: the two listeners' addresses, the
+  `DatabaseConfig` with its two pools (8 engine connections, so 8 workers, and 4 for the doors' reads), the
+  `AllowedOrigins`, the `PlatformConfig` (the C++ internal listener and its secret, a `Secret` that prints
+  nowhere) and the `TelemetryConfig`. A refused variable, one that is not UTF-8 among them, is named with what
+  it must hold, never with its value. What the doors may hold comes with the binding, which hands it to them.
+  The variables are in [RUNBOOK.md](RUNBOOK.md).
+- **Service** (`service.rs`): `Service::run` listens for `SIGTERM` and `SIGINT`, which stop the start as well
+  as the serving, and logs once the failure it ends by; `main` prints it once to stderr and exits `1`.
+  `Service::start` composes the `CredentialCache` over `PlatformCredentials`, opens the engine's threads, the
+  engine's store on them and the doors' store, migrates the `sync` schema, creates the store with the
+  library's `PgMeta::create()` (an epoch the database draws, where it holds none), takes the store's
+  `ServiceClaim` and binds both listeners, in that order, failing at the first step that fails. `serve` serves
+  until it is told to stop, its claim is lost (`confirm()` every `CLAIM_CONFIRM`, 5 s) or a `Listener` ends or
+  panics (`Listener::serve` catches the panic and names the listener); then it stops both listeners, the
+  public one through `Connections`' stop, and gives the claim up. Until the rails registry is bound, the
+  stores read `UNBOUND_REGISTRY`, which declares no type.
+- **The wall clock** (`clock.rs`): `WallClock`, the host's time as the library's `Clock`.
+- **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them once
+  they are mounted. It answers a preflight (`cors.rs`: `Cors` and the `Exposure` it dresses every answer
+  with: `Vary: Origin`, and for a listed origin `Access-Control-Allow-Origin` and `-Credentials`;
+  `Exposure::Own` for `Cors::OWN_POLICY`, `/roadmap/mcp`, whose route dresses its own answers and preflights),
+  then holds the client's address to `RateLimit` (`rate_limit.rs`: 25 a second in bursts of 50 per
+  `ClientAddress`, a `429` dressed like any answer). No preflight is counted. The address is read by the
+  library's `AddressSource` from `CF-Connecting-IP`, the one rule the doors read it by; a request with none is
+  not counted and its line says `addressed=false`.
+- **Credentials** (`credentials/`): §8.2's resolution. `credential.rs` holds what a token resolves to, a
+  `Credential` (a library `Session`, or an `McpCredential`: an MCP key or OAuth token with its `Grant`s and an
+  expiry where it has one), the `Audience` that asks (`App` for the doors and REST, `Mcp` for `/roadmap/mcp`)
+  and the `CredentialSource` port. `PlatformCredentials` (`platform.rs`) speaks the resolve door's wire of
+  roadmap-service.md §8.5 within `DEADLINE`: an unreachable, late, broken-off or `502`-`504` platform is
+  transient, any other answer it cannot read a fault, an MCP kind answered to `App` among them, each worded
+  from what the door said. `CredentialCache` (`cache.rs`) stands in front of it and is itself a
+  `CredentialSource`, and the library's `Credentials` for `App`, which takes sessions alone: each answer kept
+  `KEEP` (30 s) by the audience and the token's SHA-256, never past its expiry, by an injected `Clock`; a
+  fault is never kept; credentials and unknown tokens are bounded apart (`MAX_CREDENTIALS`, `MAX_UNKNOWNS`),
+  the oldest going first, so a flood of unknown tokens pushes out no credential; `revoke` drops every answer
+  naming a `CredentialId` and keeps none asked across it. `Service::start` composes it; the doors take it with
+  the binding, `/roadmap/mcp` with `mcp`, and the revoke door with the internal doors.
+- **The internal listener** (`internal/routes/`): `GET /health`, `{"status":"ready"}` while the database answers
+  within `Health::WAIT`, else `503 {"status":"unavailable"}`, each with a `roadmap.internal.health` line.
+- **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
+  crates, errors to Sentry where a DSN is set, and a panic one `ERROR` line by its location alone, which is
+  its one Sentry report.
+- **Errors** (`errors.rs`): `ConfigError`, `StartError`, `RunError`, `ServiceError`, `PlatformError` (mapped to
+  the port's `CredentialsFault` once) and `Refusal`, what the layer answers itself.
+
+Unit tests pin each decision in its module; the credentials vectors of
+`packages/api-contract/sync/corpus/envelope/credentials.json` are claimed through the library's credential
+reading over `CredentialCache` and `PlatformCredentials` against a fake C++ door. The functional tests in
+`tests/api`, laid out as the routes are, start the service as its binary does on a scratch database beside
+`ROADMAP_TEST_DATABASE_URL`'s (`roadmap_pg_test_*`, dropped even when a test fails), and are ignored without it.
+
 ## What is to come
 
-In the order of the design: the crates `binding`, `storage`,
-`actions`, `mcp` and `server`, the `roadmap` schema's migrations, the copy from the C++ database
-(`tools/copy`) and the functional tests (`tests/api`).
+In the order of the design: the crates `binding` (which mounts the sync doors under `/roadmap` and hands them
+the credentials), `storage`, `actions` and `mcp`, the `roadmap` schema's migrations, the internal doors, the
+REST routes and pages, and the copy from the C++ database (`tools/copy`).
 
 ## Dependency rule
 
@@ -166,7 +224,7 @@ In the order of the design: the crates `binding`, `storage`,
 
 `check-dependencies.sh` reads `cargo metadata` and fails, naming each offending edge, in two cases:
 - a normal or build dependency between the service's crates and the sync-server library's is not in the table;
-- `domain` has any normal or build dependency (`DOMAIN_ALLOWED_CRATES` is empty).
+- `domain` has a normal or build dependency other than the pure crates `DOMAIN_ALLOWED_CRATES` names (`sha2`).
 
 Dev-dependencies build tests only and are not counted. Every crate inherits `[workspace.lints]`, which
 forbids `unsafe` code.

@@ -372,8 +372,9 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
 - **Two pools:** 8 connections for the engine, which makes 8 workers, and 4 for hello and the doors' own
   reads. PostgreSQL allows 100 connections (the compose file sets no other number), 3 of them kept for a
   superuser. In use at most: the C++ backend 20, subscriptions 9 (its pool of 8 and its health check), AI 8,
-  analytics 8 (one for each loop that asks the database, and one that reads the backend's). With this
-  service's 12 that is 57 of 97.
+  analytics 8 (one for each loop that asks the database, and one that reads the backend's). This service
+  holds 13: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
+  no pool lends since the claim lives as long as that session. That is 58 of 97.
 - **What they may hold:** 256 MiB to start with, set by the container's memory. Beside it the container
   needs room for the answers being made (at worst one of 68 MiB for each of 8 workers) and for
   the connections' buffers (128 MiB at worst). The worst of it measured 934 MiB for the whole container
@@ -405,30 +406,50 @@ backend's does today:
   answer carries `Vary: Origin`. One to a listed origin, a `429` among them, also carries
   `Access-Control-Allow-Origin` and `Access-Control-Allow-Credentials: true`. A preflight answers `204` with
   the methods `GET, PUT, PATCH, POST, DELETE, OPTIONS`, the headers `content-type, authorization, sync-schema,
-  x-windmill-installation` and a max age of 600 s. `/roadmap/mcp` answers its own preflight.
+  x-windmill-installation` and a max age of 600 s.
+- **MCP's own CORS:** `/roadmap/mcp` keeps a policy of its own, as the C++ backend's MCP does
+  (`backend/platform/infra/main.cpp`). To an origin `WINDMILL_MCP_ALLOWED_ORIGINS` lists, or to any where it
+  lists `*`, it answers `Access-Control-Allow-Origin` (`*` or that origin), `Access-Control-Expose-Headers:
+  Mcp-Session-Id` and `Vary: Origin`, never `Access-Control-Allow-Credentials`: its credentials are tokens,
+  not cookies. It answers its own preflight. The layer dresses none of its answers, a `429` among them, and
+  counts none of its preflights; `Cors::OWN_POLICY` names the route.
 
 ### §8.2 Credentials
 
 The service accepts exactly engine.md §9.1's credentials, the `wm_session` cookie and `Authorization:
 Bearer`, with its rules on how many a request may send and which combinations answer `401`. The C++
 backend owns sessions, so the service resolves each token through it:
-- **Resolution.** `POST /internal/credentials/resolve` on the C++ internal listener takes a token and
-  answers its account, its session and the session's expiry, or unknown.
-  - It resolves session tokens.
-  - For `/roadmap/mcp`, it also resolves OAuth access tokens bound to that resource and personal MCP
-    keys, with their grants.
-  - The service caches each answer for `CREDENTIAL_CACHE_MS` (30 s), keyed by the token's hash, and never
-    serves it past the session's expiry.
+- **Resolution.** The service asks `POST /internal/credentials/resolve` on the C++ internal listener about
+  each token, naming who asks (the wire is §8.5's): `app` for the sync doors and the REST routes, `mcp` for
+  `/roadmap/mcp`.
+  - A session token resolves for either audience.
+  - A personal MCP key, or an OAuth access token bound to `/roadmap/mcp`, resolves for `mcp` alone and is
+    unknown to `app`. So an MCP credential never opens a sync session (engine.md §9.1).
+  - The answer names the credential's kind, its id, its account, its grants where the kind carries them, and
+    its expiry where it has one.
+  - The service caches each answer for `CredentialCache::KEEP` (30 s), keyed by the audience and the token's
+    SHA-256, and never serves it past the credential's expiry. A failed resolution is never cached.
+  - Credentials and unknown tokens are cached under bounds of their own, 16 384 each, and past its bound the
+    oldest answer goes. So a flood of tokens no one holds pushes out only other unknown tokens.
 - **Revocation.** Every deletion of a session or MCP credential in the C++ backend, whatever its cause,
   goes through one path:
   1. In one transaction it marks the credential unusable, so resolution answers unknown at once, and
      records durably the revocation it owes the service. It answers the deleting request then.
-  2. It calls `POST /internal/sessions/{sid}/revoke` on the service, which drops the cached answer and
-     closes the session's sockets before it answers (sync-server.md §8.4). It retries the owed revocation,
-     across restarts, until the service acknowledges it.
-  3. It deletes the session only after that acknowledgement.
+  2. It calls `POST /internal/credentials/{id}/revoke` on the service, with the id resolution named. The
+     service drops every cached answer naming that credential and, for a session, closes its sockets before
+     it answers (sync-server.md §8.4). An answer already on its way when the door is called is served to the
+     request that asked for it, never cached; the credential was marked unusable before the call, and a live
+     socket it opened is closed by the same revocation. The backend retries the owed revocation, across
+     restarts, until the service acknowledges it.
+  3. It deletes the credential only after that acknowledgement.
 
-  So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 Product rails).
+  Raising `users.oauth_generation`, which ends every OAuth token of an account at once, is such a deletion
+  for each of the account's grants: the transaction that raises it also records a revocation owed for each,
+  and the backend calls the revoke door by each grant's id (§8.5) until it is acknowledged, as in step 2.
+
+  So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 Product rails). The door took a
+  session's id, `{sid}`, until MCP credentials came through resolution; it takes any credential's id now, the
+  platform keeping one id space across kinds.
 - **The session's replica.** For engine.md §6.2 step 7, a push answered `200` reports its replica to
   `PUT /internal/sessions/{sid}/replicas/roadmap`. A failure is reported and changes no answer.
 
@@ -469,14 +490,60 @@ The C++ backend calls these doors on the roadmap service:
 | `GET /internal/accounts/{id}/footprint` | whether the account holds roadmap data, for the account's footprint |
 | `POST /internal/signup-forks/describe` | the words the magic-link mail uses for a fork at sign-up |
 | `POST /internal/signup-forks` | plants the fork in the new account, keyed `signup-<source>`, idempotent |
-| `POST /internal/sessions/{sid}/revoke` | drops the cached resolution and closes the session's sockets, then answers |
+| `POST /internal/credentials/{id}/revoke` | drops every cached answer naming the credential and, for a session, closes its sockets, then answers `204`; idempotent (§8.2) |
 
 The roadmap service calls these doors on the C++ backend:
 
 | Door | Does |
 |---|---|
-| `POST /internal/credentials/resolve` | a token's account, session, the session's expiry and grants, or unknown (§8.2) |
+| `POST /internal/credentials/resolve` | what a token is for the audience that asks: a session, an MCP key or an OAuth token, or unknown (§8.2, below) |
 | `PUT /internal/sessions/{sid}/replicas/roadmap` | records the session's roadmap replica (§8.2) |
+
+**The resolve door's wire.** `cpp-doors` builds the C++ side from this text, and `credentials/platform.rs` is
+the service's.
+- **Request.** `POST /internal/credentials/resolve` with `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>` and
+  `Content-Type: application/json`:
+
+  ```json
+  {"token": "<the token as the request carried it>", "audience": "app"}
+  ```
+
+  `audience` is `app` for the sync doors and the REST routes, `mcp` for `/roadmap/mcp`.
+- **Answers.** `200` with one JSON object, whose `kind` names what the token is:
+
+  | `kind` | Fields | Answered to |
+  |---|---|---|
+  | `session` | `id`, `account`, `expiresAt` | either audience |
+  | `mcpKey` | `id`, `account`, `grants`, and `expiresAt` where the key expires | `mcp` alone |
+  | `oauthToken` | `id`, `account`, `grants`, and `expiresAt` where the token expires | `mcp` alone |
+  | `unknown` | none | either audience: no such token, or one revoked or expired, or an MCP credential asked about for `app` |
+
+  - `id` is the credential's, as `POST /internal/credentials/{id}/revoke` later names it, unique across
+    kinds: a session's `sessions.id`, an MCP key's `mcp_keys.id`.
+  - An OAuth token's `id` is its grant's, `oauth_grants.id`, a `uuid` column `cpp-doors` adds to the table,
+    which is keyed today by `(user_id, client_id)` alone. A token's rotation keeps its grant's row, so the id
+    outlives the rotation and one revocation drops every token of the grant. The client's id is no grant's:
+    every account that connected that client shares it.
+  - `account` is the account's id, in engine.md §9.1's form.
+  - `expiresAt` is epoch ms. A session always carries it; a key or a token without it does not expire.
+  - `grants` lists those of `roadmap:read`, `roadmap:write` and `roadmap:delete` the credential holds (§7.2).
+    An account-wide key lists all three. A grant the service does not know grants nothing here.
+  - A field the service does not know is ignored, never refused, so the platform can add one first.
+
+  ```json
+  {"kind": "session", "id": "s-7f3a", "account": "u-42", "expiresAt": 1798761600000}
+  {"kind": "mcpKey", "id": "k-91c0", "account": "u-42", "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"]}
+  {"kind": "oauthToken", "id": "g-1d2e", "account": "u-42", "grants": ["roadmap:read"], "expiresAt": 1798761600000}
+  {"kind": "unknown"}
+  ```
+- **Status classes.**
+  - `200` with an answer above.
+  - Transient: `502`, `503` or `504`, no connection, a body broken off, or no whole answer within the
+    deadline. The request answers `503`, nothing is cached, and the next request asks again.
+  - A fault: any other status (`401` for a wrong secret, `400` for a malformed request), a `200` whose body is
+    none of the answers above, or an MCP kind answered to `app`. The request answers `503` too, nothing is
+    cached, and the fault is reported.
+- **Deadline.** 2 s for the whole exchange, the body included: the door reads one row.
 
 ## §9 The copy
 

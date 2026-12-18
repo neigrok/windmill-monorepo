@@ -63,7 +63,8 @@ impl Peer {
 
 // Where the doors read a client's address, which the service chooses: the connection's peer, or the header
 // its edge writes over anything a client sent. It names a header only where nothing but that edge reaches
-// its listener, since whoever else does writes it as they like.
+// its listener, since whoever else does writes it as they like. A service's own layer in front of the doors
+// reads it here too, so both count one client.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AddressSource {
     Peer,
@@ -72,13 +73,13 @@ pub enum AddressSource {
 
 impl AddressSource {
     // None where the edge's header comes twice, is empty or holds no address, which the edge never sends.
-    pub fn address(&self, peer: Peer, head: &RequestHead) -> Option<ClientAddress> {
+    pub fn address(&self, peer: Peer, headers: &HeaderMap) -> Option<ClientAddress> {
         let name = match self {
             Self::Peer => return Some(peer.address()),
             Self::Edge(name) => name,
         };
 
-        let mut values = head.headers.get_all(name).iter();
+        let mut values = headers.get_all(name).iter();
         let value = match (values.next(), values.next()) {
             (Some(value), None) => value.to_str().ok(),
             (Some(_), Some(_)) | (None, _) => None,
@@ -114,7 +115,7 @@ mod tests {
             for value in values {
                 headers.append("cf-connecting-ip", HeaderValue::from_static(value));
             }
-            let address = edge.address(peer, &RequestHead::new(headers));
+            let address = edge.address(peer, &headers);
             address.map(|address| address.ip().to_string())
         });
 
