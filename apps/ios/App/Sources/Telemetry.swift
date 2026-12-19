@@ -67,8 +67,8 @@ nonisolated enum TelemetryPrivacy {
     "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone", "journal_talk_band", "journal_talk_recovered",
     "journal_talk_recovery_waiting", "journal_talk_cancelled",
     "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed", "subscription_purchase_cancelled",
-    "subscription_purchase_failed", "subscription_claim_accepted", "subscription_claim_refused", "subscription_restore_started",
-    "subscription_restore_completed", "subscription_manage_opened",
+    "subscription_purchase_failed", "subscription_claim_accepted", "subscription_claim_refused", "subscription_claim_retry",
+    "subscription_restore_started", "subscription_restore_completed", "subscription_manage_opened",
     "ai_consent_shown", "ai_consent_answered", "ai_consent_changed", "ai_consent_dropped"
   ]
   static let labels: [String: Set<String>] = [

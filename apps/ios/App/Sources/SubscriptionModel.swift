@@ -13,6 +13,7 @@ final class SubscriptionModel {
   static let defaultConfirmingPollInterval: Duration = .seconds(2)
   static let defaultConfirmingMaxAttempts = 15
   static let allowanceRereads: [Duration] = [.seconds(2), .seconds(5), .seconds(15)]
+  static let defaultClaimRetryDelays: [Duration] = [.seconds(5), .seconds(15), .seconds(30), .seconds(60), .seconds(120)]
 
   enum ReadState: Equatable {
     case idle
@@ -40,17 +41,65 @@ final class SubscriptionModel {
     case pending
     case cancelled
     case boundToAnotherAccount
-    case restoreNothingFound
     case signedOut
     case claimFailed
+    // The service could not take the claim (429, 503, no connection), and the app is trying it again.
     case claimUnavailable
-    case storeUnavailable
+    // The tries of a claim the service could not take ran out; Try again starts them over.
+    case claimStopped
+    case purchaseFailed
+    case restoreFailed(RestoreFailure)
+
+    var isBusy: Bool {
+      switch self {
+      case .purchasing, .claiming, .restoring: true
+      case .idle, .confirming, .confirmingDelayed, .bought, .restored, .pending, .cancelled, .boundToAnotherAccount, .signedOut,
+           .claimFailed, .claimUnavailable, .claimStopped, .purchaseFailed, .restoreFailed: false
+      }
+    }
+
+    // A purchase or a restore the App Store took that Windmill is still adding to the account.
+    var isBeingAdded: Bool {
+      switch self {
+      case .confirming, .confirmingDelayed, .claimUnavailable: true
+      case .idle, .purchasing, .claiming, .restoring, .bought, .restored, .pending, .cancelled, .boundToAnotherAccount, .signedOut,
+           .claimFailed, .claimStopped, .purchaseFailed, .restoreFailed: false
+      }
+    }
+
+    // A purchase or a restore the App Store took that the account does not show yet: still being added, or stopped.
+    var isNotAddedYet: Bool {
+      isBeingAdded || self == .claimStopped
+    }
+  }
+
+  // Why Restore purchase brought no Windmill One back: the App Store answered without one, or could not be reached.
+  enum RestoreFailure: Equatable {
+    case nothingFound
+    case storeUnreachable
   }
 
   enum ClaimSource {
     case buy
     case restore
     case background
+
+    // Where a claim from this source lands once the account shows Windmill One.
+    var completion: ActivityState {
+      switch self {
+      case .buy: .bought
+      case .restore: .restored
+      case .background: .idle
+      }
+    }
+  }
+
+  // A claim the service could not take, kept to be tried again, with the source whose state it lands in.
+  private struct WaitingClaim {
+    let transaction: StoreVerifiedTransaction
+    let source: ClaimSource
+    let accountId: String
+    let epoch: Int
   }
 
   private struct ClaimKey: Hashable {
@@ -100,6 +149,7 @@ final class SubscriptionModel {
   let sleep: @Sendable (Duration) async throws -> Void
   let confirmingPollInterval: Duration
   let confirmingMaxAttempts: Int
+  let claimRetryDelays: [Duration]
 
   @ObservationIgnored var sessionProvider: @MainActor () -> SubscriptionSession?
 
@@ -113,11 +163,14 @@ final class SubscriptionModel {
   @ObservationIgnored private var readGeneration = 0
   @ObservationIgnored private var observedAccountId: String?
   @ObservationIgnored private var started = false
-  @ObservationIgnored private var confirmingCompletionState: ActivityState = .bought
+  // Where a purchase or a restore being added lands once the account shows Windmill One.
+  @ObservationIgnored private var completionState: ActivityState = .bought
   @ObservationIgnored private var confirmingEpoch: Int?
   @ObservationIgnored private var reclaimEpoch: Int?
+  @ObservationIgnored private var waitingClaim: WaitingClaim?
   @ObservationIgnored private var inFlightClaims: [ClaimKey: InFlightClaim] = [:]
   @ObservationIgnored var confirmingTask: Task<Void, Never>?
+  @ObservationIgnored var claimRetryTask: Task<Void, Never>?
   @ObservationIgnored var updatesTask: Task<Void, Never>?
   @ObservationIgnored var reclaimTask: Task<Void, Never>?
 
@@ -129,7 +182,8 @@ final class SubscriptionModel {
     session: @escaping @MainActor () -> SubscriptionSession? = { nil },
     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     confirmingPollInterval: Duration = defaultConfirmingPollInterval,
-    confirmingMaxAttempts: Int = defaultConfirmingMaxAttempts
+    confirmingMaxAttempts: Int = defaultConfirmingMaxAttempts,
+    claimRetryDelays: [Duration] = defaultClaimRetryDelays
   ) {
     self.store = store
     self.transport = transport
@@ -139,6 +193,7 @@ final class SubscriptionModel {
     self.sleep = sleep
     self.confirmingPollInterval = confirmingPollInterval
     self.confirmingMaxAttempts = confirmingMaxAttempts
+    self.claimRetryDelays = claimRetryDelays
     self.observedAccountId = session()?.accountId
   }
 
@@ -157,21 +212,7 @@ final class SubscriptionModel {
   }
 
   var isBusy: Bool {
-    switch activityState {
-    case .purchasing, .claiming, .restoring: true
-    default: false
-    }
-  }
-
-  struct AutoRenewingTarget: Equatable {
-    let store: String
-    let state: SubscriptionState
-    let nextCharge: SubscriptionMoney?
-    let manageURL: URL?
-
-    var canManage: Bool {
-      store == SubscriptionWire.appStore || manageURL != nil
-    }
+    activityState.isBusy
   }
 
   var canBuyAppStore: Bool {
@@ -186,26 +227,6 @@ final class SubscriptionModel {
           activityState != .confirmingDelayed,
           activityState != .claimUnavailable else { return false }
     return true
-  }
-
-  // The production subscription that will keep charging unless cancelled in its store (§6.4, 35a).
-  var autoRenewingProductionSubscription: AutoRenewingTarget? {
-    guard let response = subscription, response.environment == "production" else { return nil }
-    let record: SubscriptionRecord? =
-      if let governing = response.governing, governing.state.isLive, governing.autoRenew {
-        governing
-      } else {
-        response.others.first { $0.state.isLive && $0.autoRenew }
-      }
-    guard let record else { return nil }
-    let manageURL = response.manage.flatMap { manage in
-      manage.store == record.store ? URL(string: manage.url) : nil
-    }
-    return AutoRenewingTarget(store: record.store, state: record.state, nextCharge: record.nextCharge, manageURL: manageURL)
-  }
-
-  var hasAutoRenewingSubscription: Bool {
-    autoRenewingProductionSubscription != nil
   }
 
   var liveOtherSubscriptions: [SubscriptionRecord] {
@@ -227,7 +248,7 @@ final class SubscriptionModel {
   }
 
   func youPlanRowValue(locale: Locale = .app) -> String? {
-    if activityState == .confirming || activityState == .confirmingDelayed || activityState == .claimUnavailable {
+    if activityState.isBeingAdded {
       return String(localized: "Confirming")
     }
     guard case .loaded(let response) = readState else { return nil }
@@ -293,6 +314,9 @@ final class SubscriptionModel {
     confirmingTask?.cancel()
     confirmingTask = nil
     confirmingEpoch = nil
+    claimRetryTask?.cancel()
+    claimRetryTask = nil
+    waitingClaim = nil
     reclaimTask?.cancel()
     reclaimTask = nil
     reclaimEpoch = nil
@@ -309,12 +333,20 @@ final class SubscriptionModel {
     scheduleReclaimIfSignedIn()
   }
 
+  // The buy sheet's state goes with the sheet, but for a purchase still being added or one that could not be added yet.
   func clearActivityState() {
-    guard !isBusy,
-          activityState != .confirming,
-          activityState != .confirmingDelayed,
-          activityState != .claimUnavailable else { return }
+    guard !activityState.isBusy, !activityState.isNotAddedYet else { return }
     activityState = .idle
+  }
+
+  // Try again once the tries of a claim the service could not take ran out: at once, then after each wait again.
+  func claimAgain() {
+    guard activityState == .claimStopped,
+          let waitingClaim,
+          isCurrent(epoch: waitingClaim.epoch, accountId: waitingClaim.accountId) else { return }
+
+    activityState = .claimUnavailable
+    keepClaiming(waitingClaim, after: [.zero] + claimRetryDelays)
   }
 
   func recordBuyControlShown() {
@@ -339,6 +371,7 @@ final class SubscriptionModel {
     let epoch = accountEpoch
     readGeneration += 1
     let generation = readGeneration
+    let previous = readState
     readState = .loading
 
     if isSandboxBuild == nil {
@@ -358,6 +391,10 @@ final class SubscriptionModel {
         productState = .idle
       }
     } catch is CancellationError {
+      // A read cancelled before its answer leaves the plan as it stood, so Delete account never waits on a read no one makes.
+      if isCurrent(epoch: epoch, accountId: accountId), readGeneration == generation, readState == .loading {
+        readState = previous == .loading ? .idle : previous
+      }
       return
     } catch {
       guard isCurrent(epoch: epoch, accountId: accountId), readGeneration == generation else { return }
@@ -426,7 +463,7 @@ final class SubscriptionModel {
         guard isCurrent(epoch: epoch, accountId: accountId) else { return }
         guard case .loaded = productState else {
           telemetry.event("subscription_purchase_failed", properties: ["store": SubscriptionWire.appStore, "reason": "storekit"])
-          activityState = .storeUnavailable
+          activityState = .purchaseFailed
           return
         }
       }
@@ -458,10 +495,12 @@ final class SubscriptionModel {
       guard isCurrent(epoch: epoch, accountId: accountId) else { return }
       telemetry.failure("subscription.storekit", kind: "storekit", properties: ["store": SubscriptionWire.appStore])
       telemetry.event("subscription_purchase_failed", properties: ["store": SubscriptionWire.appStore, "reason": "storekit"])
-      activityState = .storeUnavailable
+      activityState = .purchaseFailed
     }
   }
 
+  // Restore purchase: the App Store's sync, then a claim of the Windmill One it holds. Each way it ends is said apart, so
+  // a restore that could not reach the App Store never reads as a purchase, and its Try again restores.
   func restore() async {
     guard !isBusy else { return }
     guard let session = sessionProvider(),
@@ -489,7 +528,7 @@ final class SubscriptionModel {
       guard isCurrent(epoch: epoch, accountId: accountId) else { return }
       telemetry.failure("subscription.storekit", kind: "storekit", properties: ["store": SubscriptionWire.appStore])
       telemetry.event("subscription_restore_completed", properties: ["store": SubscriptionWire.appStore, "outcome": "failed"])
-      activityState = .storeUnavailable
+      activityState = .restoreFailed(.storeUnreachable)
       return
     }
 
@@ -497,43 +536,32 @@ final class SubscriptionModel {
       if isCurrent(epoch: epoch, accountId: accountId) { activityState = .idle }
       return
     }
-    let entitlements = await store.currentEntitlements().filter { $0.productID == Self.productID }
+    let entitlement = await store.currentEntitlements().first { $0.productID == Self.productID }
     guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else {
       if isCurrent(epoch: epoch, accountId: accountId) { activityState = .idle }
       return
     }
-    guard !entitlements.isEmpty else {
+    guard let entitlement else {
       telemetry.event("subscription_restore_completed", properties: ["store": SubscriptionWire.appStore, "outcome": "empty"])
-      activityState = .restoreNothingFound
+      activityState = .restoreFailed(.nothingFound)
       return
     }
 
+    let settled: SettledClaim
     do {
-      for transaction in entitlements {
-        try Task.checkCancellation()
-        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
-        try await claim(transaction, source: .restore, accountId: accountId, token: token, epoch: epoch)
-        if activityState == .restored || activityState == .confirming { break }
-      }
-    } catch is CancellationError {
-      if isCurrent(epoch: epoch, accountId: accountId) { activityState = .idle }
-      return
+      settled = try await claim(entitlement, source: .restore, accountId: accountId, token: token, epoch: epoch)
     } catch {
-      if isCurrent(epoch: epoch, accountId: accountId) { activityState = .claimUnavailable }
+      return
     }
 
-    guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else {
-      if isCurrent(epoch: epoch, accountId: accountId) { activityState = .idle }
-      return
+    let outcome: String? = switch settled {
+    case .accepted(let response): response.windmillOne ? "ok" : "empty"
+    case .recordedCopyBehind, .rateLimited, .unavailable, .transportFailure: "pending"
+    case .boundToAnotherAccount, .unauthorized: "refused"
+    case .invalidTransaction: "failed"
+    case .stale: nil
     }
-    let outcome: String = switch activityState {
-    case .restored: "ok"
-    case .confirming: "pending"
-    case .boundToAnotherAccount, .signedOut: "refused"
-    case .restoreNothingFound: "empty"
-    case .cancelled: "cancelled"
-    default: "failed"
-    }
+    guard let outcome, isCurrent(epoch: epoch, accountId: accountId) else { return }
     telemetry.event("subscription_restore_completed", properties: ["store": SubscriptionWire.appStore, "outcome": outcome])
   }
 
@@ -551,7 +579,7 @@ final class SubscriptionModel {
     guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else { return }
     for transaction in unfinished {
       guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else { return }
-      try? await claim(transaction, source: .background, accountId: accountId, token: token, epoch: epoch)
+      _ = try? await claim(transaction, source: .background, accountId: accountId, token: token, epoch: epoch)
     }
   }
 
@@ -566,7 +594,7 @@ final class SubscriptionModel {
               let accountUUID = UUID(uuidString: session.accountId),
               let token = session.token else { continue }
         if let hint = transaction.appAccountToken, hint != accountUUID { continue }
-        try? await self.claim(transaction, source: .background, accountId: session.accountId, token: token, epoch: self.accountEpoch)
+        _ = try? await self.claim(transaction, source: .background, accountId: session.accountId, token: token, epoch: self.accountEpoch)
       }
     }
   }
@@ -593,6 +621,9 @@ final class SubscriptionModel {
     confirmingTask?.cancel()
     confirmingTask = nil
     confirmingEpoch = nil
+    claimRetryTask?.cancel()
+    claimRetryTask = nil
+    waitingClaim = nil
     readState = .idle
     productState = .idle
     allowance = nil
@@ -609,18 +640,24 @@ final class SubscriptionModel {
     if previousWindmillOne != response.windmillOne {
       allowance = nil
     }
-    if response.windmillOne {
-      if activityState == .confirming || activityState == .confirmingDelayed {
-        confirmingTask?.cancel()
-        confirmingTask = nil
-        confirmingEpoch = nil
-        activityState = confirmingCompletionState
-      } else if activityState == .pending {
-        activityState = .bought
-      } else if activityState == .claimUnavailable {
-        activityState = .idle
-      }
+    guard response.windmillOne else { return }
+
+    if activityState.isNotAddedYet {
+      finishAdding()
+    } else if activityState == .pending {
+      activityState = .bought
     }
+  }
+
+  // The purchase or the restore being added shows on the account: its waits end, and it lands where it was headed.
+  private func finishAdding() {
+    confirmingTask?.cancel()
+    confirmingTask = nil
+    confirmingEpoch = nil
+    claimRetryTask?.cancel()
+    claimRetryTask = nil
+    waitingClaim = nil
+    activityState = completionState
   }
 
   private func loadProductIfAllowed(epoch: Int, accountId: String) async throws {
@@ -645,19 +682,21 @@ final class SubscriptionModel {
     }
   }
 
+  // Every caller hands a transaction of Windmill One's product: a purchase of it, or one filtered to it.
+  @discardableResult
   private func claim(
     _ transaction: StoreVerifiedTransaction,
     source: ClaimSource,
     accountId: String,
     token: SessionToken,
     epoch: Int
-  ) async throws {
-    guard transaction.productID == Self.productID else { return }
+  ) async throws -> SettledClaim {
     if source != .background { activityState = .claiming }
     do {
       let settled = try await awaitClaim(transaction: transaction, accountId: accountId, token: token, epoch: epoch)
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
-      applySettledClaim(settled, source: source, accountId: accountId, epoch: epoch)
+      guard isCurrent(epoch: epoch, accountId: accountId) else { return .stale }
+      applySettledClaim(settled, of: transaction, source: source, accountId: accountId, epoch: epoch)
+      return settled
     } catch is CancellationError {
       if source != .background, isCurrent(epoch: epoch, accountId: accountId) {
         activityState = .idle
@@ -791,34 +830,41 @@ final class SubscriptionModel {
     }
   }
 
-  private func applySettledClaim(_ settled: SettledClaim, source: ClaimSource, accountId: String, epoch: Int) {
+  private func applySettledClaim(
+    _ settled: SettledClaim,
+    of transaction: StoreVerifiedTransaction,
+    source: ClaimSource,
+    accountId: String,
+    epoch: Int
+  ) {
     switch settled {
     case .accepted(let response):
       switch source {
       case .buy:
         activityState = response.windmillOne ? .bought : .idle
       case .restore:
-        activityState = response.windmillOne ? .restored : .restoreNothingFound
+        activityState = response.windmillOne ? .restored : .restoreFailed(.nothingFound)
       case .background:
-        if (activityState == .confirming || activityState == .confirmingDelayed), response.windmillOne {
-          activityState = confirmingCompletionState
-        } else if activityState == .pending, response.windmillOne {
+        if response.windmillOne, activityState.isNotAddedYet {
+          finishAdding()
+        } else if response.windmillOne, activityState == .pending {
           activityState = .bought
-        } else if activityState == .claimUnavailable || activityState == .claimFailed {
+        } else if activityState == .claimFailed {
           activityState = .idle
         }
       }
     case .recordedCopyBehind:
       switch source {
-      case .buy:
-        confirmingCompletionState = .bought
-      case .restore:
-        confirmingCompletionState = .restored
+      case .buy, .restore:
+        completionState = source.completion
+      case .background where !activityState.isNotAddedYet:
+        completionState = source.completion
       case .background:
-        if activityState != .confirming && activityState != .confirmingDelayed {
-          confirmingCompletionState = .idle
-        }
+        break
       }
+      claimRetryTask?.cancel()
+      claimRetryTask = nil
+      waitingClaim = nil
       activityState = .confirming
       startConfirmingPoll(accountId: accountId, epoch: epoch)
     case .boundToAnotherAccount:
@@ -826,11 +872,64 @@ final class SubscriptionModel {
     case .invalidTransaction:
       if source != .background { activityState = .claimFailed }
     case .rateLimited, .unavailable, .transportFailure:
-      if source != .background { activityState = .claimUnavailable }
+      switch source {
+      case .buy, .restore:
+        completionState = source.completion
+        activityState = .claimUnavailable
+        keepClaiming(WaitingClaim(transaction: transaction, source: source, accountId: accountId, epoch: epoch), after: claimRetryDelays)
+      case .background:
+        break
+      }
     case .unauthorized:
       if source != .background { activityState = .signedOut }
     case .stale:
       break
+    }
+  }
+
+  // A claim the service could not take is tried again after each of `delays`, while the buy sheet and the Plan page say
+  // Windmill is still adding it. Once the waits run out they say it could not be added, and Try again starts them over.
+  private func keepClaiming(_ waiting: WaitingClaim, after delays: [Duration]) {
+    claimRetryTask?.cancel()
+    waitingClaim = waiting
+    telemetry.event("subscription_claim_retry", properties: ["store": SubscriptionWire.appStore, "outcome": "started"])
+
+    claimRetryTask = Task { [weak self] in
+      guard let self else { return }
+      for delay in delays {
+        do { try await self.sleep(delay) } catch { return }
+        guard !Task.isCancelled,
+              self.isCurrent(epoch: waiting.epoch, accountId: waiting.accountId),
+              self.activityState == .claimUnavailable,
+              let token = self.sessionProvider()?.token else { return }
+
+        let settled: SettledClaim
+        do {
+          settled = try await self.awaitClaim(transaction: waiting.transaction, accountId: waiting.accountId, token: token, epoch: waiting.epoch)
+        } catch {
+          return
+        }
+        guard !Task.isCancelled,
+              self.isCurrent(epoch: waiting.epoch, accountId: waiting.accountId),
+              self.activityState == .claimUnavailable else { return }
+
+        switch settled {
+        case .rateLimited, .unavailable, .transportFailure, .stale:
+          continue
+        case .accepted, .recordedCopyBehind, .boundToAnotherAccount, .invalidTransaction, .unauthorized:
+          self.claimRetryTask = nil
+          self.waitingClaim = nil
+          self.applySettledClaim(settled, of: waiting.transaction, source: waiting.source, accountId: waiting.accountId, epoch: waiting.epoch)
+          return
+        }
+      }
+
+      guard !Task.isCancelled,
+            self.isCurrent(epoch: waiting.epoch, accountId: waiting.accountId),
+            self.activityState == .claimUnavailable else { return }
+      self.claimRetryTask = nil
+      self.activityState = .claimStopped
+      self.telemetry.event("subscription_claim_retry", properties: ["store": SubscriptionWire.appStore, "outcome": "stopped"])
     }
   }
 
@@ -863,7 +962,7 @@ final class SubscriptionModel {
             self.allowance = nil
           }
           if response.windmillOne {
-            self.activityState = self.confirmingCompletionState
+            self.finishAdding()
             return
           }
         } catch is CancellationError {

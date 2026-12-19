@@ -1894,6 +1894,53 @@
         }
       }
     },
+    "%@ keeps charging until you cancel." : {
+      "comment" : "A store that bills Windmill One: Google Play or Paddle",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "বাতিল না করা পর্যন্ত %@ চার্জ করবে।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bucht weiter ab, bis du kündigst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sigue cobrando hasta que canceles."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ prélève jusqu’à ce que tu résilies."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ terus menagih sampai kamu membatalkan."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cobra até você cancelar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ списывает деньги до отмены."
+          }
+        }
+      }
+    },
     "%@ kg" : {
       "localizations" : {
         "bn" : {
@@ -26761,6 +26808,52 @@
         }
       }
     },
+    "Apple keeps charging until you cancel." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "বাতিল না করা পর্যন্ত Apple চার্জ করবে।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple bucht weiter ab, bis du kündigst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple sigue cobrando hasta que canceles."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple prélève jusqu’à ce que tu résilies."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple terus menagih sampai kamu membatalkan."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Apple cobra até você cancelar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple списывает деньги до отмены."
+          }
+        }
+      }
+    },
     "Apple now opens %@." : {
       "localizations" : {
         "bn" : {
@@ -33450,6 +33543,52 @@
         }
       }
     },
+    "Couldn’t add your purchase" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আপনার কেনাকাটা যোগ করা যায়নি"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Kauf ließ sich nicht hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo añadir tu compra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’ajouter ton achat"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pembelianmu tidak bisa ditambahkan"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível adicionar sua compra"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось добавить покупку"
+          }
+        }
+      }
+    },
     "Couldn’t bring back %@" : {
       "comment" : "The band after an Undo of a delete brought nothing back: the name of the step, the roadmap or the kind, or a subtask's words or a link's title",
       "localizations" : {
@@ -33900,6 +34039,52 @@
         }
       }
     },
+    "Couldn’t load your plan. Any subscription keeps charging until you cancel." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আপনার প্ল্যান লোড করা যায়নি। বাতিল না করা পর্যন্ত যেকোনো সাবস্ক্রিপশনের চার্জ চলতে থাকবে।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Tarif ließ sich nicht laden. Ein Abo wird weiter abgebucht, bis du es kündigst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo cargar tu plan. Cualquier suscripción sigue cobrándose hasta que la canceles."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger ton offre. Tout abonnement reste prélevé jusqu’à ce que tu le résilies."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paketmu tidak bisa dimuat. Langganan apa pun terus ditagih sampai kamu membatalkannya."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível carregar seu plano. Qualquer assinatura continua sendo cobrada até você cancelar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить тариф. Любая подписка продолжит списывать деньги, пока ты её не отменишь."
+          }
+        }
+      }
+    },
     "Couldn’t open the file." : {
       "localizations" : {
         "bn" : {
@@ -34081,6 +34266,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось прочитать «%@»."
+          }
+        }
+      }
+    },
+    "Couldn’t restore your purchase" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আপনার কেনাকাটা ফিরিয়ে আনা যায়নি"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Kauf ließ sich nicht wiederherstellen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo restaurar tu compra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de restaurer ton achat"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pembelianmu tidak bisa dipulihkan"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível restaurar sua compra"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось восстановить покупку"
           }
         }
       }
@@ -35801,190 +36032,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить аккаунт?"
-          }
-        }
-      }
-    },
-    "Deleting your account doesn’t cancel Windmill One. Apple keeps charging %@ a month until you cancel it in the App Store." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "অ্যাকাউন্ট মুছে ফেললে Windmill One বাতিল হয় না। আপনি App Store-এ বাতিল না করা পর্যন্ত Apple প্রতি মাসে %@ চার্জ করতে থাকবে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Löschen deines Kontos kündigt Windmill One nicht. Apple bucht weiter %@ pro Monat ab, bis du es im App Store kündigst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar tu cuenta no cancela Windmill One. Apple sigue cobrando %@ al mes hasta que lo canceles en el App Store."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer ton compte ne résilie pas Windmill One. Apple continue de prélever %@ par mois jusqu’à ce que tu le résilies dans l’App Store."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Menghapus akunmu tidak membatalkan Windmill One. Apple terus menagih %@ per bulan sampai kamu membatalkannya di App Store."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir sua conta não cancela o Windmill One. A Apple continua cobrando %@ por mês até você cancelar na App Store."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удаление аккаунта не отменяет Windmill One. Apple продолжит списывать %@ в месяц, пока ты не отменишь подписку в App Store."
-          }
-        }
-      }
-    },
-    "Deleting your account doesn’t cancel Windmill One. Apple keeps charging until you cancel it in the App Store." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "অ্যাকাউন্ট মুছে ফেললে Windmill One বাতিল হয় না। আপনি App Store-এ বাতিল না করা পর্যন্ত Apple চার্জ করতে থাকবে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Löschen deines Kontos kündigt Windmill One nicht. Apple bucht weiter ab, bis du es im App Store kündigst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar tu cuenta no cancela Windmill One. Apple sigue cobrando hasta que lo canceles en el App Store."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer ton compte ne résilie pas Windmill One. Apple continue de prélever jusqu’à ce que tu le résilies dans l’App Store."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Menghapus akunmu tidak membatalkan Windmill One. Apple terus menagih sampai kamu membatalkannya di App Store."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir sua conta não cancela o Windmill One. A Apple continua cobrando até você cancelar na App Store."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удаление аккаунта не отменяет Windmill One. Apple продолжит списывать деньги, пока ты не отменишь подписку в App Store."
-          }
-        }
-      }
-    },
-    "Deleting your account doesn’t cancel Windmill One. Apple keeps retrying the payment until you cancel it in the App Store." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "অ্যাকাউন্ট মুছে ফেললে Windmill One বাতিল হয় না। আপনি App Store-এ বাতিল না করা পর্যন্ত Apple পেমেন্ট নেওয়ার চেষ্টা চালিয়ে যাবে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Löschen deines Kontos kündigt Windmill One nicht. Apple versucht weiter, die Zahlung einzuziehen, bis du es im App Store kündigst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar tu cuenta no cancela Windmill One. Apple sigue reintentando el pago hasta que lo canceles en el App Store."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer ton compte ne résilie pas Windmill One. Apple continue de retenter le paiement jusqu’à ce que tu le résilies dans l’App Store."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Menghapus akunmu tidak membatalkan Windmill One. Apple terus mencoba ulang pembayaran sampai kamu membatalkannya di App Store."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir sua conta não cancela o Windmill One. A Apple continua tentando o pagamento até você cancelar na App Store."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удаление аккаунта не отменяет Windmill One. Apple продолжит повторять платёж, пока ты не отменишь подписку в App Store."
-          }
-        }
-      }
-    },
-    "Deleting your account doesn’t cancel a subscription. If you have Windmill One, cancel it in the App Store." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "অ্যাকাউন্ট মুছে ফেললে কোনো সাবস্ক্রিপশন বাতিল হয় না। আপনার Windmill One থাকলে App Store-এ তা বাতিল করুন।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Löschen deines Kontos kündigt kein Abo. Wenn du Windmill One hast, kündige es im App Store."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar tu cuenta no cancela ninguna suscripción. Si tienes Windmill One, cancélalo en el App Store."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer ton compte ne résilie aucun abonnement. Si tu as Windmill One, résilie-le dans l’App Store."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Menghapus akunmu tidak membatalkan langganan. Jika kamu punya Windmill One, batalkan di App Store."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir sua conta não cancela nenhuma assinatura. Se você tem o Windmill One, cancele na App Store."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удаление аккаунта не отменяет подписку. Если у тебя есть Windmill One, отмени его в App Store."
           }
         }
       }
@@ -50652,48 +50699,48 @@
         }
       }
     },
-    "No Windmill One on this Apple Account." : {
+    "No Windmill One purchase was found for this Apple Account." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "এই Apple অ্যাকাউন্টে কোনো Windmill One নেই।"
+            "value" : "এই Apple অ্যাকাউন্টে Windmill One-এর কোনো কেনাকাটা পাওয়া যায়নি।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zu diesem Apple Account gehört kein Windmill One."
+            "value" : "Zu diesem Apple Account wurde kein Kauf von Windmill One gefunden."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay Windmill One en esta cuenta de Apple."
+            "value" : "No se encontró ninguna compra de Windmill One en esta cuenta de Apple."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pas de Windmill One sur ce compte Apple."
+            "value" : "Aucun achat de Windmill One n’a été trouvé sur ce compte Apple."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tidak ada Windmill One di Akun Apple ini."
+            "value" : "Tidak ditemukan pembelian Windmill One di Akun Apple ini."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não há Windmill One nesta Conta Apple."
+            "value" : "Nenhuma compra do Windmill One foi encontrada nesta Conta Apple."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В этом Аккаунте Apple нет Windmill One."
+            "value" : "В этом Аккаунте Apple не найдено покупки Windmill One."
           }
         }
       }
@@ -79184,6 +79231,98 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windmill One не продлится, поэтому Apple больше не будет списывать деньги."
+          }
+        }
+      }
+    },
+    "Windmill couldn’t reach the App Store." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill App Store-এর সঙ্গে সংযোগ করতে পারেনি।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill konnte den App Store nicht erreichen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill no pudo conectar con el App Store."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill n’a pas pu joindre l’App Store."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill tidak bisa menjangkau App Store."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Windmill não conseguiu acessar a App Store."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill не удалось связаться с App Store."
+          }
+        }
+      }
+    },
+    "Windmill couldn’t reach your account. You won’t pay twice." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill আপনার অ্যাকাউন্টে পৌঁছাতে পারেনি। আপনাকে দুবার টাকা দিতে হবে না।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill konnte dein Konto nicht erreichen. Du zahlst nicht doppelt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill no pudo conectar con tu cuenta. No pagarás dos veces."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill n’a pas pu joindre ton compte. Tu ne paieras pas deux fois."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill tidak bisa menjangkau akunmu. Kamu tidak akan membayar dua kali."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Windmill não conseguiu acessar sua conta. Você não vai pagar duas vezes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill не удалось связаться с твоим аккаунтом. Дважды платить не придётся."
           }
         }
       }

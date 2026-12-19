@@ -38,8 +38,10 @@ import SyncTesting
   private nonisolated struct PlayedService: SubscriptionTransport {
     var response: SubscriptionResponse?
     var claim = AppStoreClaimOutcome.unavailable
+    var answersLate = false
 
     func fetchSubscription(token: SessionToken) async throws -> SubscriptionResponse {
+      if answersLate { try await Task.sleep(for: .seconds(60)) }
       guard let response else { throw URLError(.notConnectedToInternet) }
       return response
     }
@@ -65,9 +67,11 @@ import SyncTesting
       offer: canBuy ? SubscriptionOffer(aiAllowance: SubscriptionMoney(amount: "7.00", currency: "USD")) : nil)
   }
 
-  private func subscription(_ service: PlayedService, store: PlayedStore, account: UUID = UUID()) async -> SubscriptionModel {
+  private func subscription(_ service: PlayedService, store: PlayedStore, account: UUID = UUID(),
+                            claimRetryDelays: [Duration] = SubscriptionModel.defaultClaimRetryDelays) async -> SubscriptionModel {
     let model = SubscriptionModel(store: store, transport: service,
-                                  session: { SubscriptionSession(accountId: account.uuidString.lowercased(), token: SessionToken("tok-1")) })
+                                  session: { SubscriptionSession(accountId: account.uuidString.lowercased(), token: SessionToken("tok-1")) },
+                                  claimRetryDelays: claimRetryDelays)
     await model.refresh()
     return model
   }
@@ -131,9 +135,10 @@ import SyncTesting
     let account = UUID(), bought = verified(for: account)
     let price = PlanFormat.money(SubscriptionMoney(amount: "12.00", currency: "USD"))
     let free = response(one: false, canBuy: true), one = response(record(.active))
-    func sheet(_ state: String, _ store: PlayedStore, claim: AppStoreClaimOutcome = .unavailable,
+    func sheet(_ state: String, _ store: PlayedStore, claim: AppStoreClaimOutcome = .unavailable, claimRetryDelays: [Duration] = [.seconds(60)],
                after act: (SubscriptionModel) async -> Void = { _ in }, until ready: (SubscriptionModel) -> Bool = { _ in true }) async throws {
-      let model = await subscription(PlayedService(response: free, claim: claim), store: store, account: account)
+      let model = await subscription(PlayedService(response: free, claim: claim), store: store, account: account, claimRetryDelays: claimRetryDelays)
+      defer { model.stop() }
       await act(model)
       try await capture(state, until: { ready(model) }) { WindmillOneBuySheet(subscription: model) }
     }
@@ -144,11 +149,14 @@ import SyncTesting
                     after: { model in Task { await model.buy() } }, until: { $0.activityState == .purchasing })
     try await sheet("buy-on", PlayedStore(price: price, purchase: { bought }), claim: .accepted(one), after: { await $0.buy() })
     try await sheet("buy-received", PlayedStore(price: price, purchase: { bought }), after: { await $0.buy() })
+    try await sheet("buy-not-added", PlayedStore(price: price, purchase: { bought }), claimRetryDelays: [], after: { await $0.buy() },
+                    until: { $0.activityState == .claimStopped })
     try await sheet("buy-purchase-failed", PlayedStore(price: price, purchase: { throw SubscriptionStoreError.unavailable }), after: { await $0.buy() })
     try await sheet("buy-not-confirmed", PlayedStore(price: price, purchase: { .unverified }), after: { await $0.buy() })
     try await sheet("buy-restoring", PlayedStore(price: price, sync: { try await Task.sleep(for: .seconds(20)) }),
                     after: { model in Task { await model.restore() } }, until: { $0.activityState == .restoring })
     try await sheet("buy-nothing-to-restore", PlayedStore(price: price), after: { await $0.restore() })
+    try await sheet("buy-restore-failed", PlayedStore(price: price, sync: { throw SubscriptionStoreError.unavailable }), after: { await $0.restore() })
     try await sheet("buy-linked-elsewhere", PlayedStore(price: price, purchase: { bought }), claim: .boundToAnotherAccount, after: { await $0.buy() })
   }
 
@@ -176,20 +184,28 @@ import SyncTesting
 
     let account = UUID(), bought = verified(for: account)
     let received = await subscription(PlayedService(response: response(one: false, canBuy: true)),
-                                      store: PlayedStore(price: "", purchase: { bought }), account: account)
+                                      store: PlayedStore(price: "", purchase: { bought }), account: account, claimRetryDelays: [.seconds(60)])
+    defer { received.stop() }
     await received.buy()
     try await capture("plan-received") { pushed { PlanScreen(subscription: received) {} } }
+
+    let notAdded = await subscription(PlayedService(response: response(one: false, canBuy: true)),
+                                      store: PlayedStore(price: "", purchase: { bought }), account: account, claimRetryDelays: [])
+    await notAdded.buy()
+    try await capture("plan-not-added", until: { notAdded.activityState == .claimStopped }) { pushed { PlanScreen(subscription: notAdded) {} } }
   }
 
   @Test func deleteAccountInEveryState() async throws {
-    let states: [(String, SubscriptionResponse?)] = [
-      ("delete-renewing", response(record(.active))),
-      ("delete-renewing-no-amount", response(record(.active, charge: nil))),
-      ("delete-retrying", response(record(.grace))),
-      ("delete-renewal-off", response(record(.active, renews: false))),
-      ("delete-unknown", nil),
+    let states: [(String, PlayedService)] = [
+      ("delete-renewing", PlayedService(response: response(record(.active)))),
+      ("delete-retrying", PlayedService(response: response(record(.grace)))),
+      ("delete-two-charging", PlayedService(response: response(record(.active), others: [record(.active, id: "sub_2", store: "play_store")]))),
+      ("delete-sandbox", PlayedService(response: response(record(.active), environment: "sandbox"))),
+      ("delete-renewal-off", PlayedService(response: response(record(.active, renews: false)))),
+      ("delete-unknown", PlayedService(response: nil)),
+      ("delete-loading", PlayedService(response: response(record(.active)), answersLate: true)),
     ]
-    for (state, response) in states {
+    for (state, service) in states {
       let server = JournalModelTransport(), tokens = InMemoryTokenStore(), binding = GymBinding()
       let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: .none,
                                      deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
@@ -201,10 +217,16 @@ import SyncTesting
                                auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore(),
                                telemetry: NoopTelemetry(), gymBinding: binding)
       let model = try AppModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, runtime: runtime,
-                               subscriptionStore: PlayedStore(), subscriptionTransport: PlayedService(response: response))
+                               subscriptionStore: PlayedStore(), subscriptionTransport: service)
       defer { model.gym.stop() }
       try await model.signIn(server.identity(email: "sam@example.com"))
-      await model.subscription.refresh()
+      let read = Task { await model.subscription.refresh() }
+      defer { read.cancel() }
+      if service.answersLate {
+        try await capture(state, until: { model.subscription.readState == .loading }) { pushed { DeleteAccountScreen(model: model) } }
+        continue
+      }
+      await read.value
       try await capture(state, until: { model.subscription.readState != .loading }) { pushed { DeleteAccountScreen(model: model) } }
     }
   }

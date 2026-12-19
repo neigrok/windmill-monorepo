@@ -628,10 +628,11 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
       let model = SubscriptionModel(
         store: store, transport: transport, telemetry: telemetry,
         session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
-        sleep: { _ in }
+        sleep: { _ in try await Task.sleep(for: .seconds(60)) }
       )
       await model.refresh()
       await model.buy()
+      model.stop()
       return (model, finished.value, telemetry)
     }
 
@@ -695,7 +696,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
 
     store.state.withLock { $0.purchaseResult = .failure(SubscriptionStoreError.unavailable) }
     await model.buy()
-    #expect(model.activityState == .storeUnavailable)
+    #expect(model.activityState == .purchaseFailed)
     #expect(telemetry.failures.last?.operation == "subscription.storekit" && telemetry.failures.last?.kind == "storekit")
     #expect(transport.state.withLock(\.claimRequests).isEmpty)
   }
@@ -715,7 +716,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     // Nothing found
     await model.restore()
     #expect(store.state.withLock(\.syncCount) == 1)
-    #expect(model.activityState == .restoreNothingFound)
+    #expect(model.activityState == .restoreFailed(.nothingFound))
     #expect(telemetry.events.contains { $0.name == "subscription_restore_completed" && $0.properties["outcome"] == "empty" })
 
     // Restored (200)
@@ -737,9 +738,191 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     // Failed sync
     store.state.withLock { $0.syncError = SubscriptionStoreError.unavailable }
     await model.restore()
-    #expect(model.activityState == .storeUnavailable)
+    #expect(model.activityState == .restoreFailed(.storeUnreachable))
     #expect(telemetry.failures.last?.operation == "subscription.storekit")
     #expect(telemetry.events.contains { $0.name == "subscription_restore_completed" && $0.properties["outcome"] == "failed" })
+  }
+
+  // A restore says apart an App Store that holds no Windmill One and one it could not reach; Try again after either restores
+  // again and never buys.
+  @Test func aRestoreSaysWhatTheAppStoreAnsweredAndTryAgainRestoresAgain() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountUUID = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: false)
+    let transport = FakeSubscriptionTransport()
+    let telemetry = SubscriptionTelemetrySpy()
+    transport.state.withLock { $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)] }
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: telemetry,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { _ in }
+    )
+    await model.refresh()
+
+    store.state.withLock { $0.syncError = SubscriptionStoreError.unavailable }
+    await model.restore()
+    #expect(model.activityState == .restoreFailed(.storeUnreachable))
+    #expect(BuySheetPresentation(model.activityState).retry == .restore)
+
+    store.state.withLock { $0.syncError = nil }
+    await model.restore()
+    #expect(model.activityState == .restoreFailed(.nothingFound))
+
+    let (tx, finished) = Self.makeTransaction(id: 701, appAccountToken: accountUUID)
+    store.state.withLock { $0.entitlements = [tx] }
+    transport.state.withLock { $0.claimResults = [.success(.accepted(examples["active"]!))] }
+    await model.restore()
+    #expect(model.activityState == .restored)
+
+    #expect(store.state.withLock(\.syncCount) == 3)
+    #expect(store.state.withLock(\.purchases).isEmpty)
+    #expect(finished.value == 1)
+    #expect(telemetry.events.filter { $0.name.hasPrefix("subscription_restore") }.map { $0.properties["outcome"] ?? "started" } == [
+      "started", "failed", "started", "empty", "started", "ok",
+    ])
+    #expect(telemetry.failures.map(\.operation) == ["subscription.storekit"])
+  }
+
+  // After a restore the transaction is finished, so no launch claims it again: a claim the service could not take is tried
+  // again while the app runs, and the sheet's "still adding it" holds until it lands.
+  @Test func aRestoredClaimTheServiceCouldNotTakeIsTriedAgainUntilItLands() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountUUID = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: false)
+    let transport = FakeSubscriptionTransport()
+    let telemetry = SubscriptionTelemetrySpy()
+    let waits = SyncBox<[Duration]>([])
+    let (tx, finished) = Self.makeTransaction(id: 702, appAccountToken: accountUUID)
+    store.state.withLock { $0.entitlements = [tx] }
+    transport.state.withLock {
+      $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)]
+      $0.claimResults = [.success(.unavailable), .success(.unavailable), .success(.accepted(examples["active"]!))]
+    }
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: telemetry,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { wait in waits.withLock { $0.append(wait) } },
+      claimRetryDelays: [.seconds(5), .seconds(15), .seconds(30)]
+    )
+    await model.refresh()
+
+    await model.restore()
+    #expect(BuySheetPresentation(model.activityState) == .received)
+    #expect(!model.canBuyAppStore)
+
+    await model.claimRetryTask?.value
+    #expect(model.activityState == .restored)
+    #expect(model.windmillOne == true)
+    #expect(waits.withLock { $0 } == [.seconds(5), .seconds(15)])
+    #expect(transport.state.withLock(\.claimRequests).count == 3)
+    #expect(finished.value == 1)
+    #expect(telemetry.events.map(\.name) == [
+      "subscription_restore_started", "subscription_claim_refused", "subscription_claim_retry", "subscription_restore_completed",
+      "subscription_claim_refused", "subscription_claim_accepted",
+    ])
+    #expect(telemetry.events.first { $0.name == "subscription_claim_retry" }?.properties == ["store": "app_store", "outcome": "started"])
+    #expect(telemetry.events.first { $0.name == "subscription_restore_completed" }?.properties == ["store": "app_store", "outcome": "pending"])
+  }
+
+  // A claim refused until its waits run out says so, and stays said across the sheet's close, until Try again lands it.
+  @Test func aClaimThatDoesNotHealSaysSoAndTryAgainClaimsAgain() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountUUID = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: false)
+    let transport = FakeSubscriptionTransport()
+    let telemetry = SubscriptionTelemetrySpy()
+    let waits = SyncBox<[Duration]>([])
+    let (tx, finished) = Self.makeTransaction(id: 703, appAccountToken: accountUUID)
+    store.state.withLock { $0.purchaseResult = .success(.verified(tx)) }
+    transport.state.withLock {
+      $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)]
+      $0.claimResults = [.success(.rateLimited), .success(.unavailable), .failure(SubscriptionTransportError.offline)]
+    }
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: telemetry,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { wait in waits.withLock { $0.append(wait) } },
+      claimRetryDelays: [.seconds(5), .seconds(15)]
+    )
+    await model.refresh()
+
+    await model.buy()
+    await model.claimRetryTask?.value
+    #expect(model.activityState == .claimStopped)
+    #expect(BuySheetPresentation(model.activityState) == .notAdded)
+    #expect(PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, allowance: nil,
+                                         canBuyAppStore: model.canBuyAppStore, nowMs: 0) == .notAdded)
+    #expect(waits.withLock { $0 } == [.seconds(5), .seconds(15)])
+    #expect(finished.value == 0)
+
+    model.clearActivityState()
+    await model.refresh()
+    #expect(model.activityState == .claimStopped)
+
+    transport.state.withLock { $0.claimResults = [.success(.accepted(examples["active"]!))] }
+    model.claimAgain()
+    #expect(model.activityState == .claimUnavailable)
+    await model.claimRetryTask?.value
+    #expect(model.activityState == .bought)
+    #expect(waits.withLock { $0 } == [.seconds(5), .seconds(15), .zero])
+    #expect(transport.state.withLock(\.claimRequests).count == 4)
+    #expect(finished.value == 1)
+    #expect(telemetry.events.filter { $0.name == "subscription_claim_retry" }.map { $0.properties["outcome"] } == ["started", "stopped", "started"])
+    #expect(telemetry.events.filter { $0.name == "subscription_claim_refused" }.map { $0.properties["code"] } == [
+      "rate_limited", "subscriptions_unavailable", "offline",
+    ])
+    for event in telemetry.events {
+      #expect(TelemetryPrivacy.events.contains(event.name))
+      #expect(TelemetryPrivacy.properties(event.properties).count == event.properties.count, "\(event.name)")
+    }
+  }
+
+  // A read cancelled before its answer leaves the plan as it stood, so Delete account never waits on a read no one makes.
+  @Test func aCancelledReadLeavesThePlanAsItStood() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountUUID = UUID()
+    let transport = FakeSubscriptionTransport()
+    let entered = FinishCounter()
+    let model = SubscriptionModel(
+      store: FakeSubscriptionStore(sandboxBuild: false), transport: transport, telemetry: SubscriptionTelemetrySpy(),
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { _ in }
+    )
+    transport.fetchHandler.withLock { handler in
+      handler = { _ in
+        entered.increment()
+        try await Task.sleep(for: .seconds(30))
+        return examples["active"]!
+      }
+    }
+
+    let first = Task { await model.refresh() }
+    let firstDeadline = ContinuousClock.now + .seconds(10)
+    while entered.value == 0, ContinuousClock.now < firstDeadline { await Task.yield() }
+    try #require(entered.value == 1)
+    #expect(model.readState == .loading)
+    first.cancel()
+    await first.value
+    #expect(model.readState == .idle)
+
+    transport.fetchHandler.withLock { $0 = nil }
+    transport.state.withLock { $0.fetchResults = [.success(examples["active"]!)] }
+    await model.refresh()
+
+    transport.fetchHandler.withLock { handler in
+      handler = { _ in
+        entered.increment()
+        try await Task.sleep(for: .seconds(30))
+        return examples["active"]!
+      }
+    }
+    let second = Task { await model.refresh() }
+    let secondDeadline = ContinuousClock.now + .seconds(10)
+    while entered.value == 1, ContinuousClock.now < secondDeadline { await Task.yield() }
+    try #require(entered.value == 2)
+    second.cancel()
+    await second.value
+    #expect(model.readState == .loaded(examples["active"]!))
   }
 
   @Test func reclaimsUnfinishedTransactionsAtLaunchAndFromTransactionUpdates() async throws {
