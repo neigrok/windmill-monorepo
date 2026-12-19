@@ -481,7 +481,7 @@ reads one concern; the composition root hands each part only its piece of the co
     cannot be read makes no page (`UnmadePage`, naming a failed read too). `Page::html` answers a fallback
     `no-store` with one `fault` line at error level, `503` and `Retry-After: 60` where the gallery's read failed
     and `200` otherwise, so the front door opens whenever the file can be read; only an unmade page answers `500`.
-    The page, its shell and its read's failure all come of the one `PageContent`, so none can name another page's.
+    The page, its shell and its read's failure all come of the one `PageContent`, so none the service makes names another page's.
     `WebRoot::card_url` is the site's card (`/og-image.png`) on the app's origin, which every share page and
     gallery card shows. `HtmlContext` escapes a value for where it lands: `& < >` in text, and the quotes besides
     in a quoted attribute.

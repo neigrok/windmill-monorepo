@@ -191,6 +191,7 @@ mod tests {
         };
         let share_failed = || PageContent::Share(Err(ReadFailure::Store(outage())));
         let wall_failed = || PageContent::Gallery(Err(GalleryFailure::Store(outage())));
+
         let mut answers = Vec::new();
         let whole = PageContent::Share(Ok(Some("<title>Big plan</title>".to_owned())));
         answers.push(Page::html(Instant::now(), &web_root, whole).await);

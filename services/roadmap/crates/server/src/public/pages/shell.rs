@@ -360,6 +360,7 @@ mod tests {
         fs::write(web.join("index.html"), &unmarked_index).unwrap();
         fs::write(web.join("gallery.html"), &unmarked_gallery).unwrap();
         let marker_lost = web_root.page(meta()).await;
+        let marker_lost_and_share_unread = web_root.page(share_failed()).await;
         let marker_lost_and_wall_unread = web_root.page(wall_failed()).await;
 
         fs::remove_file(web.join("gallery.html")).unwrap();
@@ -373,6 +374,7 @@ mod tests {
             share_unread,
             wall_unread,
             marker_lost,
+            marker_lost_and_share_unread,
             marker_lost_and_wall_unread,
             shell_unread,
             shell_and_wall_unread,
@@ -418,10 +420,19 @@ mod tests {
                     )
                 )),
                 Ok((
-                    unmarked_index,
+                    unmarked_index.clone(),
                     Some(
                         "the web root's index.html holds no <!-- meta:unfurl:end --> after its \
                          <!-- meta:unfurl:start -->, so it went out as read"
+                            .to_owned()
+                    )
+                )),
+                Ok((
+                    unmarked_index,
+                    Some(
+                        "the web root's index.html holds no <!-- meta:unfurl:end --> after its \
+                         <!-- meta:unfurl:start -->, and the shared roadmap was not read: fault: postgres: \
+                         Big outage, so it went out as read"
                             .to_owned()
                     )
                 )),
