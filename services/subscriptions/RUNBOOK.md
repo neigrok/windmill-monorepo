@@ -319,9 +319,19 @@ or log line carries signed payloads, transaction IDs, account hints, emails or I
 | 5 | **Follower lag** | `server` (backend) · Sentry **Issue** | Issue operation: **`subscription.follow.stalled`** (log operation: `subscription.follow`, WARN line `subscription follow: the cursor has stalled (cause=…)` with `cause=behind behind=N`, `cause=failed behind=N`, or `cause=unavailable answer=…`). Related backend Issues: `subscription.follow.restored` (rebuild after restore), `subscription.follow.unknown_word`, `subscription.unbind` (`owed` > 5 min), `subscription.grant.deliver` (`owed` > 5 min / `conflict` Warning), `subscription.fund` / `subscription.refund` (`conflict` Warning). | Fires when `FeedFollower` makes no progress for **60 s** (`FollowerTiming::stallAfter`) while the ledger has newer events or the feed is unavailable; throttled once per **5 minutes**. | Backend unit/integration suite (`ctest` `FeedFollower` tests). Production: `subscription_feed_cursor.seq` stands at `windmill_subscriptions`'s `ledger.latest_seq` within 5 s. Ops · subscriptions → `drill-follower-stall` pauses `subscriptions` (its door and sweeps wait too) until `server` logs `the cursor has stalled (cause=unavailable …)`, at most 3 minutes, then unpauses it and shows the follower reading again. |
 | 6 | **Drift** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:sweep.drift`, `code:drift`, `store_environment` of the drifted subscription (fingerprinted `[operation, code, store_environment]`). Accompanied by `WARN` log `sweep.drift` (`outcome="drift"`, `store`, `environment`, `events`). | Any non-terminal subscription whose `verified_at` is absent or `> 7 days` old and whose hourly status pull records `>= 1` event (indicating a missed notification); throttled once per **10 minutes**. Pass still finishes cron monitor `Ok` if no technical errors occurred. | Local/CI: `cargo test --test alerts drift_detection_fires_sentry_warning`. Production: needs a non-terminal subscription Apple answers for, so it is not drilled while the ledger holds none. With a sandbox subscription, a record edited by hand (its `verified_at` cleared) that differs from Apple's status is reported by the next hourly pass. |
 
+### Where an alert lands
+
+Every alert above lands in the Sentry project `backend` and nowhere else: the analytics service's
+Telegram sender carries business alerts only. Until the rules below exist, the one rule that notifies
+is Sentry's default, *Send a notification for high priority issues*, which emails the project's
+members. The Errors (alert 1), the monitor's `Cron failure: subscriptions-hourly-sweep` Issue (alert 4)
+and the follower's stall (alert 5) are high priority and reach that email; the Warnings (alerts 2, 3
+and 6) are medium and reach no one. The stall's Issue is titled `St13runtime_error: unexpected
+operation failure`: find it by `operation:subscription.follow.stalled`.
+
 ### Sentry alert rules checklist
 
-Create these six alert rules in Sentry (scoped to `environment:production`):
+None of these rules exists yet. Create these six alert rules in Sentry (scoped to `environment:production`):
 
 1. **Subscriptions · Door failures**: Issue Alert — `level:error` AND `tags[operation]` in `store.notification`, `store.claim`, `store.refresh`, `account.unbind`, `feed.read`, `account.read`, `ledger.open`, `store.hint`, `sweep.inbox`, `sweep.due`, `sweep.drift`, `sweep.history`.
 2. **Subscriptions · Refused delivery rate**: Issue Alert — `level:warning` AND `tags[operation]:store.notification` AND `tags[code]:refused_rate`.
