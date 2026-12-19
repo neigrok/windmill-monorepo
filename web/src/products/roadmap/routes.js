@@ -131,8 +131,8 @@ export const roadmapRoutes = {
   render,
   forgetDevice,
   preloadApp: importSkillTreeApp,
-  // Roadmap's one section of Settings, its rail mark and its export. The reminder and the AI requests are the account's;
-  // the export reads the device's trees, so the section runs signed out too.
+  // Roadmap's one section of Settings, its rail mark and its export. The export reads the device's trees, so the section
+  // runs signed out too.
   settingsSections: { section: RoadmapSettingsSection, icon: Route, exports: true, signedOut: true },
   landing: {
     head: roadmapLandingHead,

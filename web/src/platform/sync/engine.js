@@ -1,4 +1,4 @@
-import { IndexedDBStore, StoreOpenFailure, WriterSlice, frozen } from './store.js';
+import { IndexedDBStore, StoreName, StoreOpenFailure, WriterSlice, frozen } from './store.js';
 import { ProductNotices, ScopeObservation } from './observation.js';
 import { TabLeadership } from './leadership.js';
 import { CompositionGate } from './compositionGate.js';
@@ -112,13 +112,15 @@ export class BrowserSyncEngine {
     draw = secureDraw, limits = CONSTANTS, appVersion = import.meta.env?.VITE_RELEASE ?? '1', liveHint = () => false,
     pendingDeviceWork = () => [], adoptDeviceRows = () => undefined, rewriteDeviceValue = (product, key, value) => value,
     renameDeviceKey = (product, key) => key, mergeDeviceRow = (product, key, kept) => kept, onPushResult = () => {},
-    credentials, base }) {
+    credentials, base, storeName = StoreName.shared(), products = Object.keys(registry.products) }) {
+    // The store speaks its whole `registry` and serves, in the composition's order, those of `products` it carries to the web (engine.md §7.9).
+    this.products = Object.keys(registry.products).filter((product) => products.includes(product) && registry.products[product].surfaces.includes('web'));
     Object.assign(this, { registry, navigator, document, window, timers, now, monotonic,
       newReplicaId, newActor, draw, appVersion, liveHint, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, renameDeviceKey,
       mergeDeviceRow, onPushResult, credentials });
     this.attach(store);
     this.limits = { ...CONSTANTS, ...limits };
-    this.telemetry = syncTelemetry(telemetry);
+    this.telemetry = syncTelemetry({ ...telemetry, rails: storeName.rails });
     this.actor = newActor();
     this.boot = crypto.randomUUID();
     this.reading = () => ({ wall: Math.floor(now()), mono: monotonic(), boot: this.boot });
@@ -172,15 +174,16 @@ export class BrowserSyncEngine {
   }
 
   static async open(options = {}) {
+    const storeName = options.storeName ?? StoreName.shared();
     let store;
     try {
       store = options.store ?? await IndexedDBStore.open({ indexedDB: options.indexedDB, keyRange: options.keyRange,
-        name: options.storeName, newReplicaId: options.newReplicaId ?? replicaId });
-      const engine = new BrowserSyncEngine({ ...options, store });
+        name: storeName, newReplicaId: options.newReplicaId ?? replicaId });
+      const engine = new BrowserSyncEngine({ ...options, storeName, store });
       await engine.refresh();
       return engine;
     } catch (error) {
-      syncTelemetry(options.telemetry).failure(openFailure(error));
+      syncTelemetry({ ...options.telemetry, rails: storeName.rails }).failure(openFailure(error));
       store?.close();
       throw error;
     }
@@ -525,8 +528,7 @@ export class BrowserSyncEngine {
   }
 
   scopes(replica = this.device.activeReplica) {
-    const products = Object.keys(this.registry.products).filter((product) => this.registry.products[product].surfaces.includes('web'));
-    return subscriptionsOf(replica, this.registry, products, this.opened());
+    return subscriptionsOf(replica, this.registry, this.products, this.opened());
   }
 
   // Reconciles the replica's subscription set (engine.md §7.9), first forgetting the `not-found` of every tree no product
@@ -1398,16 +1400,19 @@ export class BrowserSyncEngine {
       const heard = await this.hearHello(response);
       if (heard === 'upgrade') return { complete: false, upgradeRequired: true };
       if (heard === 'stopped') return { complete: false, compositionStop: this.gate.stop };
+      // Hello names what the server holds of every product the composition declares (engine.md §9.2), served here or not.
       if (response.status !== 200 || response.body?.as !== account || !response.body.holdsRecords
         || Object.keys(this.registry.products).some((product) => typeof response.body.holdsRecords[product] !== 'boolean')) {
         this.telemetry.failure('auth');
         return { complete: false, authPaused: true };
       }
+      // The lineage judges the products this store serves alone: what the server holds of another is another store's to judge.
+      const holdsRecords = Object.fromEntries(this.products.map((product) => [product, response.body.holdsRecords[product]]));
       const result = await this.write('sync-signin', (device, ctx) => {
         if (device.meta.authGeneration !== generation) return { complete: false, superseded: true };
         const bound = device.activeReplica.meta.state === 'bound';
         if (bound && device.activeReplica.meta.account !== account) throw new CommitError('account changed during authentication');
-        const result = bound ? { complete: true, due: [] } : signIn(device, ctx, { account, decisions, counted, holdsRecords: response.body.holdsRecords });
+        const result = bound ? { complete: true, due: [] } : signIn(device, ctx, { account, decisions, counted, holdsRecords });
         if (!result.complete) return result;
         onHello(device.activeReplica, ctx, response, timing);
         device.activeReplica.meta.authPaused = false;
@@ -1583,11 +1588,9 @@ export class BrowserSyncEngine {
     if (resumed) this.kick();
   }
 
-  // What the session owner read of the replica `account`'s session last pushed for (`/v1/me`'s `syncReplica`, null before
-  // its first accepted push), kept until the next read or the sign-out that ends the session, and decided now if the seat
-  // is bound to `account`, else as a sign-in binds it (`markCleared`).
-  async sessionReplica(account, syncReplica) {
-    this.sessionRead = { account, syncReplica };
+  // The replica `account`'s session last pushed for to this store's rails, null before then, kept until the next read or sign-out.
+  async sessionReplica(account, pushedReplica) {
+    this.sessionRead = { account, pushedReplica };
     if (this.clearedFor(this.device) === null) return;
     await this.write(null, (device, ctx) => this.markCleared(device, ctx)).catch((error) => this.unheard(error));
   }
@@ -1598,8 +1601,8 @@ export class BrowserSyncEngine {
   clearedFor(device) {
     const read = this.sessionRead;
     const { state, account } = device.activeReplica.meta;
-    if (!read?.syncReplica || device.meta.storeCleared || state !== 'bound' || account !== read.account) return null;
-    return [...device.replicas.map(({ id }) => id), ...(device.meta.formerReplicas ?? [])].includes(read.syncReplica) ? null : account;
+    if (!read?.pushedReplica || device.meta.storeCleared || state !== 'bound' || account !== read.account) return null;
+    return [...device.replicas.map(({ id }) => id), ...(device.meta.formerReplicas ?? [])].includes(read.pushedReplica) ? null : account;
   }
 
   // A store is born after at most one clear and tells it once: the write that finds it marks the store with the account it

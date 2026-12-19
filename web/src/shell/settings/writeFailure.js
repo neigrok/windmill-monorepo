@@ -8,8 +8,8 @@
 import { routeFamily } from '../../telemetry/beacon.js';
 import { captureError } from '../../telemetry/sentry.js';
 
-export function writeFailure(operation, status = 0, kind = 'account') {
+export function writeFailure(operation, status = 0) {
   if (status === 401) return 'lapsed';
-  if (status >= 500) captureError(kind, operation, '', routeFamily(window.location), { status: String(status) });
+  if (status >= 500) captureError('account', operation, '', routeFamily(window.location), { status: String(status) });
   return 'failed';
 }

@@ -134,7 +134,7 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
   }
 
   // 3. Free (P1) — never subscribed, the paid line open or closed: no offer row
-  for (const name of ['never_subscribed_line_closed', 'never_subscribed_line_open', 'allowlisted_never_subscribed_line_open']) {
+  for (const name of ['never_subscribed_line_closed', 'never_subscribed_line_open']) {
     const ui = drawn(EXAMPLES[name]);
     assert.deepEqual(ui.rows, [['Plan', null, 'Free']], name);
     assert.deepEqual(ui.links, [], name);
@@ -406,9 +406,9 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
     ]);
   }
 
-  // 13. Sandbox (allowlisted) — SANDBOX neutral tag instead of ACTIVE, a test purchase said so, NO Refunds link
+  // 13. Sandbox — SANDBOX neutral tag instead of ACTIVE, a test purchase said so, NO Refunds link
   {
-    const sub = EXAMPLES.sandbox_allowlisted;
+    const sub = EXAMPLES.sandbox_active_production_expired;
     const ui = drawn(sub);
     const amount = formatMoney(sub.governing.nextCharge.amount, sub.governing.nextCharge.currency);
     assert.deepEqual(ui.rows, [

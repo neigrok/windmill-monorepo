@@ -63,7 +63,7 @@ import SyncTesting
   private func response(_ governing: SubscriptionRecord? = nil, one: Bool = true, environment: String = "production",
                         others: [SubscriptionRecord] = [], canBuy: Bool = false) -> SubscriptionResponse {
     SubscriptionResponse(
-      windmillOne: one, environment: environment, allowlisted: environment == "sandbox", plan: one ? "one" : nil, accessUntil: governing?.accessUntil,
+      windmillOne: one, environment: environment, plan: one ? "one" : nil, accessUntil: governing?.accessUntil,
       governing: governing, others: others, manage: nil, purchasable: canBuy ? [SubscriptionWire.appStore] : [],
       offer: canBuy ? SubscriptionOffer(aiAllowance: SubscriptionMoney(amount: "7.00", currency: "USD")) : nil)
   }

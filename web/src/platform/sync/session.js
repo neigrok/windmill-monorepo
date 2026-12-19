@@ -41,7 +41,8 @@ export class SyncSession {
   open(options) {
     if (this.opening) return this.opening;
     this.opening = (async () => {
-      const engine = await BrowserSyncEngine.open({ ...options, registry: this.registry, storeName: this.storeName, base: this.base });
+      const engine = await BrowserSyncEngine.open({ ...options, registry: this.registry, products: this.products, storeName: this.storeName,
+        base: this.base });
       this.engine = engine;
       // A page in the back/forward cache stays ready: its rooms keep the replica and its observations as they stand, and
       // the engine holds their writes until it is restored. Only a restore that fails takes the rooms down.

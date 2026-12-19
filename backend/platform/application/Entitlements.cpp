@@ -33,21 +33,19 @@ bool EmailList::contains(std::string_view email) const {
   return !wanted.empty() && std::find(addresses_.begin(), addresses_.end(), wanted) != addresses_.end();
 }
 
-Entitlements::Entitlements(subscriptions::EntitlementReader& copy, Clock& clock, Allowlists lists)
-    : copy_(copy), clock_(clock), lists_(std::move(lists)) {}
+Entitlements::Entitlements(subscriptions::EntitlementReader& copy, Clock& clock, EmailList owners)
+    : copy_(copy), clock_(clock), owners_(std::move(owners)) {}
 
 bool Entitlements::isOwner(const std::string& email) const {
-  return lists_.owners.contains(email);
+  return owners_.contains(email);
 }
 
 subscriptions::Standing Entitlements::standingOf(const UserId& user, const std::string& email) const {
-  return {isOwner(email), lists_.sandboxTesters.contains(email), copy_.find(user),
-          static_cast<std::int64_t>(clock_.nowMs())};
+  return {isOwner(email), copy_.find(user), static_cast<std::int64_t>(clock_.nowMs())};
 }
 
 subscriptions::Standing Entitlements::accessOf(const UserId& user, const std::string& email) const {
-  if (isOwner(email))
-    return {true, lists_.sandboxTesters.contains(email), std::nullopt, static_cast<std::int64_t>(clock_.nowMs())};
+  if (isOwner(email)) return {true, std::nullopt, static_cast<std::int64_t>(clock_.nowMs())};
   return standingOf(user, email);
 }
 

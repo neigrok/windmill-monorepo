@@ -74,7 +74,7 @@ final class SubscriptionModel {
   }
 
   // Why Restore purchase brought no Windmill One back: the App Store held none, could not be reached, or held a purchase
-  // the service took that turns on no Windmill One for this account (a sandbox purchase off the allowlist, a period ended).
+  // the service took that turns on no Windmill One for this account (a period that has ended).
   enum RestoreFailure: Equatable {
     case nothingFound
     case storeUnreachable
@@ -217,17 +217,16 @@ final class SubscriptionModel {
     activityState.isBusy
   }
 
+  // A sandbox build buys as a production one does, a sandbox purchase counting for every account (subscriptions.md §6.2);
+  // neither offers one before its own AppTransaction verifies.
   var canBuyAppStore: Bool {
     guard let session = sessionProvider(),
           UUID(uuidString: session.accountId) != nil,
           session.token != nil,
           case .loaded(let response) = readState,
           response.isAppStorePurchasable,
-          let sandbox = isSandboxBuild,
-          !sandbox || response.allowlisted,
-          activityState != .confirming,
-          activityState != .confirmingDelayed,
-          activityState != .claimUnavailable else { return false }
+          isSandboxBuild != nil,
+          !activityState.isNotAddedYet else { return false }
     return true
   }
 

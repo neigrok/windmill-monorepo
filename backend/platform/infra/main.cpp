@@ -494,15 +494,12 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const char* webRootEnv = std::getenv("WINDMILL_WEB_ROOT");
 
   // Every paid feature gates through this one seam, which reads Windmill One from the backend's own copy of each
-  // account's entitlement whether or not the follower below runs (docs/foundation/subscriptions.md §6.1). Each list is
-  // comma-separated addresses: WINDMILL_OWNER_EMAILS hold Windmill One, and WINDMILL_SANDBOX_EMAILS's sandbox purchases
-  // count (§6.2). Unset means nobody.
+  // account's entitlement whether or not the follower below runs (docs/foundation/subscriptions.md §6.1).
+  // WINDMILL_OWNER_EMAILS, comma-separated addresses, hold Windmill One; unset means nobody.
   auto entitlementCopy = std::make_shared<subscriptions::PgEntitlementCopy>(pool);
   const char* ownerEmailsEnv = std::getenv("WINDMILL_OWNER_EMAILS");
-  const char* sandboxEmailsEnv = std::getenv("WINDMILL_SANDBOX_EMAILS");
-  auto entitlements = std::make_shared<Entitlements>(
-      *entitlementCopy, *systemClock,
-      Allowlists{EmailList{ownerEmailsEnv ? ownerEmailsEnv : ""}, EmailList{sandboxEmailsEnv ? sandboxEmailsEnv : ""}});
+  auto entitlements = std::make_shared<Entitlements>(*entitlementCopy, *systemClock,
+                                                     EmailList{ownerEmailsEnv ? ownerEmailsEnv : ""});
 
   // An empty SENTRY_DSN leaves a no-op client.
   auto serverErrors = std::make_shared<PgServerErrorRepository>(pool);

@@ -3,12 +3,12 @@
 
 import { Opening } from '../model/Opening.js';
 import { ProgressLattice } from '../model/ProgressMarks.js';
-import { API_BASE } from '../../../shell/apiBase.js';
+import { ROADMAP_API_BASE } from '../../../shell/apiBase.js';
 import { BoundaryFailure, reportInvalidProgressMark, pageWatching, reportRoadmapFailure } from '../reportFailure.js';
 
 export class HttpTreeRepository {
   // An owner naming `operation` reports every read under it; else each read reports under its own.
-  constructor({ baseUrl = API_BASE, treeId, operation = null, reportFailure = reportRoadmapFailure } = {}) {
+  constructor({ baseUrl = ROADMAP_API_BASE, treeId, operation = null, reportFailure = reportRoadmapFailure } = {}) {
     if (!treeId) throw new Error('HttpTreeRepository requires a treeId — there is no default roadmap');
     this.baseUrl = baseUrl;
     this.treeId = treeId;

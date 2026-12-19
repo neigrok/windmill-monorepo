@@ -200,11 +200,9 @@ services:
       # never to see the surfaces it ships) and the journal's 20-page corpus floor is waived for
       # them. Empty → nobody is an owner and every gate behaves exactly as it did before.
       WINDMILL_OWNER_EMAILS: ${WINDMILL_OWNER_EMAILS:-}
-      # Windmill One (docs/foundation/subscriptions.md §5.3, §6.2). The accounts whose sandbox purchases count, the
-      # team's testers and the App Review account, comma-separated; empty → a sandbox purchase entitles no one. The
-      # stores GET /v1/subscription offers a buy control for (app_store, play_store); empty → the paid line is closed on
-      # every store, and any other name stays closed and is reported at start.
-      WINDMILL_SANDBOX_EMAILS: ${WINDMILL_SANDBOX_EMAILS:-}
+      # Windmill One (docs/foundation/subscriptions.md §5.3). The stores GET /v1/subscription offers a buy control for
+      # (app_store, play_store); empty → the paid line is closed on every store, and any other name stays closed and is
+      # reported at start.
       SUBSCRIPTIONS_PURCHASABLE_STORES: ${SUBSCRIPTIONS_PURCHASABLE_STORES:-}
       # Resend's Svix signing secret for the delivery webhook: a permanent bounce or a spam complaint
       # suppresses that address's weekly reminder. Empty → POST /v1/resend/webhook refuses every

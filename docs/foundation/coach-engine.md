@@ -113,7 +113,7 @@ a Coach profile's name, or one a product without a profile names, as
 | an installation credential alone | `{pass, expiresIn}` for the installation |
 
 - The pass states `plan` from `Entitlements::hasWindmillOne`, and `ownerGrant` for owner access and
-  for an allowlisted sandbox subscriber. An installation's pass states neither.
+  for an account only a sandbox subscription entitles. An installation's pass states neither.
 - A pass lasts `PASS_LIFETIME`. `expiresIn` is the milliseconds it has left when it is signed, so a
   device counts them on its own clock and never compares the backend's clock with its own.
 - **A build can be retired.** `use` and `version` say which profile or other use the device will

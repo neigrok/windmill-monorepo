@@ -80,15 +80,19 @@ section's footer from `manageFooter`; the refund row's second line, the footer o
 a subscription, and the header and footer of two subscriptions that both charge, which `SubscriptionResponse.paysTwice`
 decides, are written in `PlanScreen` itself), Apple's Manage
 Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
-You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button when `canBuyAppStore` is true (`CoachTab.swift`), and
+You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button and Talk's press without Windmill One when
+`canBuyAppStore` is true (`CoachTab.swift`, `JournalModel.open(_:)`), both through `openWindmillOneBuySheet()`, and
 the first fact of account deletion (`DeletionPlanFact`, drawn in `AccountDeletion.swift`): one short line for each
 subscription that keeps charging, a sandbox one too, each with `Manage subscription` under it; that the plan is not known
 when it did not load; and Delete held while the plan is read. A sentence that names Apple or the App Store is said of an App Store subscription alone; another
 store's subscription keeps its fields, and its `Manage subscription` when the response's `manage` names that store with a
 URL. The lines that say AI runs on the free allowance are said of a production subscription, unless the loaded allowance
 is tier `one`. Nothing about Windmill One is shown while signed out,
-and no buy control appears while `purchasable` is empty or in a non-allowlisted sandbox build. `TalkAccess`
-(`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
+and no buy control appears while `purchasable` is empty or before the app's own `AppTransaction` verifies. A TestFlight
+or App Review build buys in sandbox as a production build buys for real: a sandbox purchase counts for every account
+(subscriptions.md §6.2), so the reviewer signs in with Sign in with Apple and buys with their own sandbox account. The
+response's `allowlisted`, always true, is no longer decoded. `TalkAccess` (`Sources/Subscription.swift`) still reads
+`GET /v1/subscription` on its own.
 
 **The answers about AI services** (`docs/design/ios/ai-consent.md`). Coach, Talk and Echoes work with an AI service, and
 each waits for the person to turn it on. The answers model is pure and product-neutral, so it lives in the platform beside
@@ -1330,13 +1334,18 @@ the driver begins nothing, neither a press nor a recovery. The driver holds its 
 (`TalkRoom`). Its hand-over is the room's (`JournalModel.handOverToTalk`): the editor lets go of the keyboard, typing
 that waits unsaved is saved, and the page is Talk's (`pageHold`) until the press is answered or its take has ended and a
 read of the page Talk left has succeeded. That read takes the page whatever the editor was doing, since nothing can be
-typed meanwhile; one that fails keeps the page Talk's, shows the room's failed read, files `journal-talk-hand-back` once,
-and the poll reads again, so the room's own save, which writes the document whole, never writes the page from before a
-take. While Talk holds the page the editor takes no typing and today is drawn from what Talk shows
-(`JournalModel.drawnToday`): unsettled words in ink-dim, dotted underneath under Differentiate Without Colour, settling to
-ink in a 200 ms fade unless motion is reduced, and hidden from VoiceOver, which reads the settled words. The room follows
-whether Talk runs, not each word: it reads the page when Talk lets go, after an Undo and at a change of seat, the last
-before the account changes. Talk listens only while its Stop is on screen (R-15): another room, the welcome or the
+typed meanwhile; one that fails keeps the page Talk's (`PageHold.unread`), shows the room's failed read, files
+`journal-talk-hand-back` once, and the poll reads again, so the room's own save, which writes the document whole, never
+writes the page from before a take. While that read has failed Talk takes no press, and the hand-over refuses one
+(`pageUnread`); once `PageHold.unreadableAfter` (3) reads in a row have failed the store stays unreadable
+(`storeUnreadable`, journal-talk.md R-23) and the room's line becomes *Your words are saved. To write, close Windmill and
+open it again.* until a read succeeds or the app starts again. Leaving the foreground saves nothing under the hold, and a
+room opened over a store it still cannot read takes no typing until a read succeeds (`pageNeverRead`). While Talk holds the page the editor takes no typing and
+today is drawn from what Talk shows (`JournalModel.drawnToday`): unsettled words in ink-dim, dotted underneath under
+Differentiate Without Colour, settling to ink in a 200 ms fade unless motion is reduced, and hidden from VoiceOver, which
+reads the settled words. The room follows whether Talk runs, not each word: it reads the page when Talk lets go, after
+an Undo and at a change of seat, the last before the account changes. Talk listens only while its Stop is on screen
+(R-15): another room, the welcome or the
 arrival in the room's place, or the account sheet or one of the room's own sheets over it, ends a take as Stop does,
 and leaving the room takes the band and its Undo with it. The model holds the rules the screen reads: the page drawn and
 its lit passage, the Talk line (`talkLine`), whether the editor takes typing (`editorEditable`) and whether Talk takes a
@@ -1361,11 +1370,14 @@ take ended, and Undo while it is offered, with the passage lit in lamp-soft behi
 made elsewhere refused, that the page changed; an Undo that wrote takes it away. It leaves by its control, a swipe, Talk,
 Write, leaving the room or a new day, which keeps only the band of a take the day's end itself ended, and runs no timer;
 its Update and Open Settings are told as `journal_talk_band`. Signed out, a press opens the Shell's sign-in door
-with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One the band says
-*Talk is part of Windmill One.* with the dismiss until the store door exists (`TalkBand.refused`). Magic Tap starts and
+with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One a press
+opens the store door, the buy sheet, once the finger lifts where the room `canBuyWindmillOne` (`TalkLift.windmillOne`,
+which the driver decides as it publishes the refusal, so the band and the haptic agree; a door the app keeps shut at the
+lift hands the band back, `doorStayedShut`), and otherwise the band says *Talk is part of Windmill One.* with the dismiss
+(`TalkBand.refused`, R-13). Each press forgets what the last one met, so a press let go opens no door. Magic Tap starts and
 ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design's table names
 them: an impact for the press, the microphone opening, the lock and the person's end, a warning for a take that ended
-by itself and an error for a refusal. The
+by itself and an error for a refusal, none for one a door answers. The
 screen is kept awake through `ScreenAwake.app`, the app's one hold on it, which the workout screen holds too.
 
 A mark a take left standing, by an app ended during it or a take that ended with a lost session's result still to come,

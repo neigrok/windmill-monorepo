@@ -330,12 +330,12 @@ A phone claims through the backend, never the internal port: the backend forward
 under the account its session names and answers from its copy once the follower has brought it there
 ([subscriptions.md](../docs/foundation/subscriptions.md) §5.3). With the service running with its key and
 Apple as above and the purchase posted without its hint, start the backend beside it in place of the
-internal claim. The test signer signs in sandbox, so the account that claims is a sandbox tester. From `backend/`, on a database
+internal claim. The test signer signs in sandbox, which counts for every account (§6.2). From `backend/`, on a database
 `db/schema.sql` built (§2):
 
 ```sh
 SUBSCRIPTIONS_INTERNAL_URL=http://127.0.0.1:8083 SUBSCRIPTIONS_INTERNAL_TOKEN="$TOKEN" \
-  WINDMILL_SANDBOX_EMAILS=ios-dev@example.com WINDMILL_HOST=127.0.0.1 PORT=8088 ./build/windmill_server
+  WINDMILL_HOST=127.0.0.1 PORT=8088 ./build/windmill_server
 ```
 
 Sign `ios-dev@example.com` in with a code as [the engine server](#engine-server-for-the-ios-simulator) does,

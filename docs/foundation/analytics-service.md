@@ -241,7 +241,7 @@ the web (recorded as `gym_action`), a routine saved on the web, and every write 
 
 - **Who is paying** is read from the backend: its copy of the subscription feed. `one.paying` counts
   accounts with production access; it is not `Entitlements::hasWindmillOne`, which also answers for
-  owners and allowlisted sandbox accounts.
+  owners and for any account a sandbox subscription entitles.
 - **The AI money** is read from the AI service, the only AI ledger.
 - **What people paid** (price and currency) is held only by the subscription service. No report shows
   revenue until the paid line opens; then a reader of the subscription feed is added, with a token the

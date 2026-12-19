@@ -238,8 +238,8 @@ struct Door {
     return body;
   }
 
-  drogon::HttpResponsePtr read(const std::string& account, Allowlists lists, const std::string& purchasableStores) {
-    auto entitlements = std::make_shared<Entitlements>(copy, clock, std::move(lists));
+  drogon::HttpResponsePtr read(const std::string& account, EmailList owners, const std::string& purchasableStores) {
+    auto entitlements = std::make_shared<Entitlements>(copy, clock, std::move(owners));
     SubscriptionApi api{auth, entitlements, PaidLine{purchasableStores}, reports};
     auto request = drogon::HttpRequest::newHttpRequest();
     request->setMethod(drogon::Get);
@@ -287,8 +287,7 @@ private:
   SubscriptionApi& followingDoor() {
     if (!following_)
       following_ = std::make_unique<SubscriptionApi>(
-          auth, std::make_shared<Entitlements>(copy, clock, Allowlists{}), PaidLine{"app_store"},
-          reports,
+          auth, std::make_shared<Entitlements>(copy, clock), PaidLine{"app_store"}, reports,
           ClaimForwarding{service, follower, workers, [this] { return stopping.load(); }, wait,
                           [this] { return std::chrono::steady_clock::now() + std::chrono::steady_clock::duration{ahead.load()}; }});
     return *following_;
@@ -296,8 +295,8 @@ private:
 
   SubscriptionApi& offDoor() {
     if (!off_)
-      off_ = std::make_unique<SubscriptionApi>(auth, std::make_shared<Entitlements>(copy, clock, Allowlists{}),
-                                               PaidLine{"app_store"}, reports);
+      off_ = std::make_unique<SubscriptionApi>(auth, std::make_shared<Entitlements>(copy, clock), PaidLine{"app_store"},
+                                               reports);
     return *off_;
   }
 
@@ -335,7 +334,7 @@ std::string pinned(const char* name) {
 // Entitlements::hasWindmillOne answers for the account then.
 TEST(subscription_read_answers_every_contract_example_from_the_copy_s_row) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
-  enum class Listed { Nowhere, SandboxTesters, Owners };
+  enum class Listed { Nowhere, Owners };
   struct Example {
     const char* name;
     const char* entitlement;
@@ -352,15 +351,11 @@ TEST(subscription_read_answers_every_contract_example_from_the_copy_s_row) {
       {"expired_line_open", "expired", 1'805'810'400'000, Listed::Nowhere, "app_store"},            // END3 + DAY
       {"revoked_line_open", "revoked", 1'797'867'000'000, Listed::Nowhere, "app_store"},            // Q1_REFUNDED + DAY
       {"never_subscribed_line_open", "never_subscribed", 1'806'667'200'000, Listed::Nowhere, "app_store"},  // ERASED + DAY
-      {"allowlisted_never_subscribed_line_open", "never_subscribed", 1'806'667'200'000, Listed::SandboxTesters,
-       "app_store"},
       {"never_subscribed_line_closed", "never_subscribed", 1'806'667'200'000, Listed::Nowhere, ""},
       {"owner_line_open", "never_subscribed", 1'806'667'200'000, Listed::Owners, "app_store"},
       {"charged_twice", "charged_twice", 1'797'069'600'000, Listed::Nowhere, "app_store"},          // 2026-12-12T10:00
-      {"sandbox_allowlisted", "sandbox_active_production_expired", 1'799'766'120'000, Listed::SandboxTesters,
+      {"sandbox_active_production_expired", "sandbox_active_production_expired", 1'799'766'120'000, Listed::Nowhere,
        "app_store"},                                                                                 // + 2 MINUTE
-      {"sandbox_not_allowlisted_line_open", "sandbox_active_production_expired", 1'799'766'120'000, Listed::Nowhere,
-       "app_store"},
   };
   Door door;
   std::vector<std::string> named;
@@ -373,11 +368,10 @@ TEST(subscription_read_answers_every_contract_example_from_the_copy_s_row) {
     door.seed(entitlement);
     door.clock.now = example.now;
     const std::string account = entitlement["accountId"].asString();
-    const Allowlists lists{.owners = EmailList{example.listed == Listed::Owners ? address(account) : ""},
-                           .sandboxTesters = EmailList{example.listed == Listed::SandboxTesters ? address(account) : ""}};
-    const Entitlements entitlements{door.copy, door.clock, lists};
+    const EmailList owners{example.listed == Listed::Owners ? address(account) : ""};
+    const Entitlements entitlements{door.copy, door.clock, owners};
 
-    const drogon::HttpResponsePtr reply = door.read(account, lists, example.purchasableStores);
+    const drogon::HttpResponsePtr reply = door.read(account, owners, example.purchasableStores);
     REQUIRE(reply);
     const Json::Value expected = contractExample("subscription.json", example.name)["body"];
     CHECK_EQ(reply->getStatusCode(), drogon::k200OK);
@@ -405,8 +399,8 @@ TEST(subscription_read_of_an_account_with_no_row_answers_no_plan_and_windmill_on
   CHECK_EQ(bytesOf(door.read(account, {}, "app_store")),
            bytesOf(jsonResponse(contractExample("subscription.json", "never_subscribed_line_open")["body"])));
   // An owner holds Windmill One, so nothing is offered to buy even on an open line (INV-12).
-  CHECK_EQ(bytesOf(door.read(account, {.owners = EmailList{address(account)}}, "")), owner);
-  CHECK_EQ(bytesOf(door.read(account, {.owners = EmailList{address(account)}}, "app_store")), owner);
+  CHECK_EQ(bytesOf(door.read(account, EmailList{address(account)}, "")), owner);
+  CHECK_EQ(bytesOf(door.read(account, EmailList{address(account)}, "app_store")), owner);
 }
 
 TEST(subscription_read_refuses_a_caller_who_is_not_signed_in) {
@@ -428,7 +422,7 @@ TEST(subscription_read_reports_a_copy_it_cannot_read) {
                                                 "subscription_unavailable"));
 
   const drogon::HttpResponsePtr reply = door.read(account, {}, "");
-  const drogon::HttpResponsePtr ownerReply = door.read(account, {.owners = EmailList{address(account)}}, "");
+  const drogon::HttpResponsePtr ownerReply = door.read(account, EmailList{address(account)}, "");
   CHECK_EQ(reply->getStatusCode(), drogon::k503ServiceUnavailable);
   CHECK_EQ(bytesOf(reply), unavailable);
   CHECK_EQ(ownerReply->getStatusCode(), drogon::k503ServiceUnavailable);

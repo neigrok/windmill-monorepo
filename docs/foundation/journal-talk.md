@@ -127,7 +127,7 @@ it starts both together and reads the rows once both have answered. It stops at 
 | Offline | no connection, at the press or once both reads have answered; the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
 | This build is retired | the pass door's `client-update-required` | Asks for an update. |
 | Session refused | a 401 from the subscription route; the pass door's `unauthenticated` or `invalid_installation` | As signed out: opens the sign-in door. |
-| No Windmill One | the subscription's `windmillOne` false | Says Talk is part of Windmill One, with no offer. The store door [subscriptions](subscriptions.md) designs takes this row's place when the iPhone has one. (R-13) |
+| No Windmill One | the subscription's `windmillOne` false | On the iPhone, where the account's subscription read lists `app_store` in `purchasable` and the build may sell to it ([subscriptions](subscriptions.md) INV-12), opens the store door, the buy sheet, in the band's place once the finger lifts. Otherwise says Talk is part of Windmill One, with no offer. (R-13) |
 | Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false, read under a pass fetched at the press; the live door's `funding_required` | Says Talk returns when the period is paid. |
 | Standing unknown | the subscription not read (its 429 or 5xx, or an answer that is not a subscription) and no allowance read with `capabilities.transcription` true | The row of what failed: the AI read's own row below when it failed; otherwise Busy for a 429 or 5xx, and A defect for anything else. |
 | Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
@@ -289,6 +289,19 @@ fails.
    that begins another take ends the offer.
 
 A session the service ends is read the same way: its `text` is placed and saved.
+
+**The page given back.** On the iPhone the editor takes no typing from the press until the take has
+ended and the room has read the page the take left, so that a failed read can never let typing save an
+older page over the take's words. A read that fails keeps the page read-only, shows the room's usual
+line for a failed read, and the room reads again at its poll's pace; Talk takes no press until a read
+succeeds, since a take's words could reach no page a person can then write on. The read that succeeds
+gives the editor the page. The store *stays unreadable* once three reads of that page in a row have
+failed, the read as the take let go and the two after it, within a second: a failure that passes is
+gone by then, and one that stays, as a record that will not decode, stays until a read succeeds or the
+app is started again. Then the room says, in place of its usual line, which tells a person to try
+again where nothing can be tried: *Your words are saved. To write, close Windmill and open it again.*
+The band and its Undo are not shown while the page is held. A room opened over a store it still cannot
+read takes no typing until a read succeeds, since it shows no page it has read. (R-23)
 
 **Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight: a
 timer orders its last save, and the margin covers a timer that comes late. An Undo and a recovery's
@@ -552,7 +565,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | R-10 | When the microphone is asked for | Only after every other check has passed: sign-in, connection, Windmill One and the allowance. (2026-11-28) |
 | R-11 | The screen during a take | Kept awake while a take runs. (2026-11-28) |
 | R-12 | Where Talk says why it cannot start | In the room's band, in one sentence. No sheet, no alert. (2026-11-28) |
-| R-13 | A person without Windmill One, while the iPhone has no store door | The band says "Talk is part of Windmill One." with the dismiss: no offer, no price. (2026-11-29) |
+| R-13 | A person without Windmill One, where the phone cannot sell it to them | The band says "Talk is part of Windmill One." with the dismiss: no offer, no price. Where the account may buy Windmill One on the App Store (subscriptions INV-12), the press opens the store door, the buy sheet, and no band, as 03.26P draws it. (2026-11-29; the store door, 03.26P of 2026-11-28, once the iPhone had one) |
 | R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn’t undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
 | R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen or the finger holds Talk. (2026-11-30; the hold added 2026-12-12, R-21) |
 | R-16 | A recovery's answer arrives while the page is being edited | Unsaved typing is saved first and wins; a recovery's write is read into the editor at once, the caret keeping its place in the text. (2026-11-30) |
@@ -562,3 +575,4 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | R-20 | The web's live Talk | Its boards, Journal · Web 03W, are approved, with "Talk is part of Windmill One." on the web as R-13 says it on the iPhone, the web's own wordings, Escape stopping a take, and a screen wake lock held while a take runs. (2026-12-05) |
 | R-21 | How Talk is pressed | A tap starts a take that runs until Stop. A press held runs a take while the finger is down and ends it when the finger lifts; sliding the finger up to the lock while holding locks it, with a haptic and an animation, and the take then runs until Stop. (2026-12-12) |
 | R-22 | When the microphone opens | At the press, when the person has turned Talk on, the microphone is allowed already, this device's last check found Windmill One with Talk funded, and the device has a connection: what it captures is kept in memory until `started` and sent ahead of the live audio, and the first words reach the page a little late. Otherwise after every check, at `started`; while Talk is not on, never: the press asks to turn it on, and the next press opens. R-10 still decides when the microphone is asked for. (2026-12-12; Talk turned on, 2026-12-16) |
+| R-23 | The store stays unreadable after a take | The room stays read-only, with a true sentence of its own: "Your words are saved. To write, close Windmill and open it again." (2026-12-01; the sentence 2026-12-13) |
