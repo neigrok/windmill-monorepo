@@ -15,7 +15,7 @@ use sync_server::refusal::RefusalCode;
 use crate::codec::RecordCodec;
 use crate::errors::{CallRefusal, StoredRefusal};
 
-// A server-origin call of several admits (engine.md §6.3): an opening that judges and plants, then its stages.
+// A server-origin call of several admits: an opening that judges and plants, then its stages.
 pub trait BuiltCall: Send + Sync {
     type Receipt: CallPart;
     type Stage: CallPart + PartialEq;

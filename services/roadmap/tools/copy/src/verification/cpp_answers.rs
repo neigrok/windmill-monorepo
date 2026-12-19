@@ -165,7 +165,7 @@ impl CppPages {
         &self.arguments
     }
 
-    // Its pages, which roadmap-service.md §7.4's documented changes leave as the service answers them.
+    // Its pages, which the transcript's intended changes leave as the service answers them.
     pub fn pages(&self) -> &[Value] {
         &self.pages
     }

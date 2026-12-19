@@ -15,7 +15,7 @@ use crate::credentials::credential::{
 };
 use crate::errors::PlatformError;
 
-// The C++ backend's credentials through its resolve door, on roadmap-service.md §8.5's wire; no report names a token.
+// The C++ backend's credentials through its resolve door; no report names a token.
 pub struct PlatformCredentials {
     client: reqwest::Client,
     resolve_url: Url,

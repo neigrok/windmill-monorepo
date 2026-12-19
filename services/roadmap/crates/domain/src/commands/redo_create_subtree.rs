@@ -3,8 +3,7 @@ use crate::commands::inverses::{Proof, Undone};
 use crate::errors::CommandRefusal;
 use crate::roadmap::Roadmap;
 
-// `roadmap.redoCreateSubtree {input: {tree, root, step, subtree}}` (R-8): while the step's `branch` is still the one the
-// Undo wrote, a new subtree under a fresh id, as `roadmap.createSubtree` steps 5 and 6 plant one.
+// `roadmap.redoCreateSubtree` (R-8): while the step's `branch` is still the Undo's, a new subtree under a fresh id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Replanting {
     planting: Planting,

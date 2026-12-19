@@ -6,7 +6,7 @@ use crate::activity::SkippedOp;
 use crate::errors::{CopyError, CppRead};
 use crate::source::TypeCounts;
 
-// The steps of a copy, in the order it takes them (roadmap-service.md §9).
+// The steps of a copy, in the order it takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
     Refuse,

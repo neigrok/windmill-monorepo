@@ -15,7 +15,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::TelemetryConfig;
 
-// JSON lines on stdout and errors to Sentry, no roadmap text, credential or client address a field of either (§12).
+// JSON lines on stdout and errors to Sentry, no roadmap text, credential or client address a field of either.
 pub struct Telemetry {
     sentry: ClientInitGuard,
 }

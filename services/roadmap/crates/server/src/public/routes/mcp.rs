@@ -15,7 +15,7 @@ use crate::credentials::admission::McpAdmission;
 use crate::credentials::credential::CredentialSource;
 use crate::public::cors::McpExposure;
 
-// `/roadmap/mcp` over streamable HTTP: an admitted MCP credential's calls, in sessions bound to it (§7.1, §8.2).
+// `/roadmap/mcp` over streamable HTTP: an admitted MCP credential's calls, in sessions bound to it.
 pub struct McpRoute<R, W, S> {
     endpoint: Endpoint<R, W>,
     admission: McpAdmission<S>,

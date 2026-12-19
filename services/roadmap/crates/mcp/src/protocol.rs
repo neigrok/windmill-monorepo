@@ -137,7 +137,7 @@ impl TransportRefusal {
     }
 }
 
-// The transport's headers as sent (§7.1): each absent or visible ASCII, and the version one this server speaks.
+// The transport's headers as sent: each absent or visible ASCII, and the version one this server speaks.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TransportHeaders {
     session: Option<SessionId>,
@@ -1221,7 +1221,7 @@ mod tests {
             let mut theirs = theirs.clone();
             ours.as_object_mut().unwrap().remove("outputSchema");
             theirs.as_object_mut().unwrap().remove("outputSchema");
-            // Folders are new (§5.5): list_trees takes the folder to list.
+            // Folders are new: list_trees takes the folder to list.
             ours["inputSchema"]["properties"].as_object_mut().unwrap().remove("folder");
             if ours != theirs {
                 mismatches.push((name.to_owned(), ours, theirs));

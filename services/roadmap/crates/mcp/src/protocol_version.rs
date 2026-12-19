@@ -1,4 +1,4 @@
-// The protocol versions the endpoint speaks (§7.1); a session keeps the one its `initialize` agreed.
+// The protocol versions the endpoint speaks; a session keeps the one its `initialize` agreed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProtocolVersion {
     V2025_06_18,

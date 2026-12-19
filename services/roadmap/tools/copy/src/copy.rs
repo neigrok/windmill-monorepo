@@ -22,7 +22,7 @@ use crate::verification::cpp_answers::CppAnswers;
 use crate::verification::service_reads::ServiceReads;
 use crate::verification::verify_copy::VerifyCopy;
 
-// Copies roadmap from the C++ server's database into the service's, as roadmap-service.md §9 lays out.
+// Copies roadmap from the C++ server's database into the service's.
 pub struct CopyRoadmap {
     source: SourceDatabase,
     target: Arc<PgStore>,

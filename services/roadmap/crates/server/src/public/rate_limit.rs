@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use sync_server::client::ClientAddress;
 
-// 25 requests a second per client address in bursts of 50 (§8.1): each keeps when its allowance is whole again.
+// 25 requests a second per client address in bursts of 50: each keeps when its allowance is whole again.
 pub struct RateLimit {
     full_at: Mutex<HashMap<ClientAddress, Instant>>,
 }

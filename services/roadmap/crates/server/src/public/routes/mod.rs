@@ -40,7 +40,7 @@ pub type ServedMcp = McpRoute<
     CredentialCache<PlatformCredentials>,
 >;
 
-// The routes served beside the sync doors: MCP and its discovery (roadmap-service.md §7.1), and the apps' REST (§8.3).
+// The routes served beside the sync doors: MCP and its discovery, and the apps' REST.
 pub fn router<C: ServerCalls + 'static>(
     mcp: Arc<ServedMcp>,
     protected_resource: Arc<ProtectedResource>,

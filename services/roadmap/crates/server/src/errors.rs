@@ -398,7 +398,7 @@ impl From<StoreFault> for EngineFailure {
     }
 }
 
-// What an internal door answers in place of its success, by the class roadmap-service.md §8.5 gives it.
+// What an internal door answers in place of its success, each failure classed by its `code`.
 #[derive(Debug)]
 pub enum InternalError {
     Unauthorized,

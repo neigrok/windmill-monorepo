@@ -2,8 +2,7 @@ use crate::changes::Changes;
 use crate::ids::TreeId;
 use crate::records::Parent;
 
-// What an inverse's evidence must name before it runs: the step branches it owns, the account's tree records it
-// created unchanged, and the tree scopes it created unchanged.
+// What an inverse's evidence must name to run: its owned step branches, and the trees and scopes it created unchanged.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Proof {
     owned_branches: Vec<Parent>,

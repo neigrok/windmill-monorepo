@@ -66,7 +66,7 @@ impl<S: CredentialSource> CredentialSource for CredentialCache<S> {
     }
 }
 
-// The sync doors serve sessions alone: an MCP credential never opens one (engine.md §9.1).
+// The sync doors serve sessions alone: an MCP credential never opens one.
 impl<S: CredentialSource> Credentials for CredentialCache<S> {
     async fn resolve(&self, token: &SessionToken) -> Result<Option<Session>, CredentialsFault> {
         let credential = CredentialSource::resolve(self, token, Audience::App).await?;

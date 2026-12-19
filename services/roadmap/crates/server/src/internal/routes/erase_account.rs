@@ -11,7 +11,7 @@ use crate::internal::accounts::Accounts;
 use crate::internal::routes::{InternalDoor, InternalDoors};
 use crate::internal::signup_forks::SignupForks;
 
-// `DELETE /internal/accounts/{id}` (sync-server.md §9.4): `204` once the account is gone, also if it was already.
+// `DELETE /internal/accounts/{id}`: `204` once the account is gone, also if it was already.
 pub async fn erase_account<A: Accounts, F: SignupForks>(
     State(doors): State<Arc<InternalDoors<A, F>>>,
     Path(id): Path<String>,

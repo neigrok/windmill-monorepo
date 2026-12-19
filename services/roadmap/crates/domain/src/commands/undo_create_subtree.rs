@@ -4,8 +4,7 @@ use crate::errors::CommandRefusal;
 use crate::ids::{StepId, TreeId, TreeSeq};
 use crate::records::{Parent, Tree};
 
-// `roadmap.undoCreateSubtree {input: {tree, step, subtree}}` (R-8): while nothing reads the subtree but its own act, it
-// dies and the step's `branch` clears, together. The step keeps its life.
+// `roadmap.undoCreateSubtree` (R-8): a subtree only its act reads dies and clears its step's `branch`, not its life.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlantedSubtree {
     tree: TreeId,
@@ -42,8 +41,7 @@ impl PlantedSubtree {
         Proof::new().with_owned_branch(self.place()).with_created_tree(self.subtree)
     }
 
-    // The subtree's record as stored, its owner's overlay's seq, and the owner's steps whose pointers open it or a
-    // subtree under it, the uprooted step owning none.
+    // The stored subtree, its owner's overlay seq, and the owner's steps but `step` pointing into it or its subtrees.
     pub fn undo(
         &self,
         record: Option<&Tree>,

@@ -12,7 +12,7 @@ use crate::errors::Refusal;
 use crate::public::cors::{Cors, Exposure};
 use crate::public::rate_limit::RateLimit;
 
-// The service's own layer in front of every public route, the sync doors among them (roadmap-service.md §8.1).
+// The service's own layer in front of every public route, the sync doors among them.
 pub struct PublicLayer {
     cors: Cors,
     rate_limit: RateLimit,

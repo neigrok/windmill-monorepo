@@ -19,7 +19,7 @@ pub struct AccountIn {
     name: String,
 }
 
-// `PUT /internal/accounts/{id}`: the account's name upserted (sync-server.md §9.4), `204` the same name again too.
+// `PUT /internal/accounts/{id}`: the account's name upserted, `204` the same name again too.
 pub async fn put_account<A: Accounts, F: SignupForks>(
     State(doors): State<Arc<InternalDoors<A, F>>>,
     Path(id): Path<String>,

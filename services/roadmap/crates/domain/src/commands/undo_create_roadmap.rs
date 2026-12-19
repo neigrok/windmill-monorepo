@@ -5,8 +5,7 @@ use crate::errors::{CommandRefusal, RootWrite};
 use crate::ids::{TreeId, TreeSeq};
 use crate::records::{Parent, Tree};
 
-// `roadmap.undoCreateRoadmap {input: {tree}}` (K-3): while nothing reads the roadmap but its own act, it dies as any
-// root dies. An Undo deletes no step elsewhere.
+// `roadmap.undoCreateRoadmap` (K-3): a roadmap only its own act reads dies as any root, deleting no step elsewhere.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreatedRoadmap {
     tree: TreeId,
@@ -25,8 +24,7 @@ impl CreatedRoadmap {
         Proof::new().with_created_tree(self.tree)
     }
 
-    // The record as stored, its owner's overlay's seq, and the owner's steps elsewhere whose pointers open it or a
-    // subtree under it.
+    // The stored record, its owner's overlay seq, and the owner's steps elsewhere pointing into it or its subtrees.
     pub fn undo(
         &self,
         branches: &Branches,

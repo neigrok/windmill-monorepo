@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::catalogue::Tool;
 
-// Every refusal a call meets, worded here alone from the values that decided it (§7.3).
+// Every refusal a call meets, worded here alone from the values that decided it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     NoSuchTool,

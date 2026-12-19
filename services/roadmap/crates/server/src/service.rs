@@ -107,16 +107,16 @@ pub struct Service {
 }
 
 impl Service {
-    // Where the sync doors are mounted: `/roadmap/v1/sync/hello`, `push`, `pull` and `live` (roadmap-service.md §8.1).
+    // Where the sync doors are mounted: `/roadmap/v1/sync/hello`, `push`, `pull` and `live`.
     pub const SYNC_BASE: &str = "/roadmap";
 
     // What the doors' exchanges may hold in memory at once, their bodies and answers not yet sent.
     pub const DOORS_HELD: ByteCount = ByteCount::new(268_435_456);
 
-    // Where the edge writes the client's address over whatever the client sent (roadmap-service.md §8.1).
+    // Where the edge writes the client's address over whatever the client sent.
     pub const CLIENT_ADDRESS: &str = "cf-connecting-ip";
 
-    // How often the store's claim is asked whether it stands (sync-server.md §9.2): a service that lost it stops.
+    // How often the store's claim is asked whether it stands: a service that lost it stops.
     pub const CLAIM_CONFIRM: Duration = Duration::from_secs(5);
 
     // How long the listing worker rests while no listing is stale, and after a pass that failed or panicked.

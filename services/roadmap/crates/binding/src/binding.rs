@@ -37,7 +37,7 @@ impl RoadmapBinding {
     pub const REGISTRY: &'static [u8] =
         include_bytes!("../../../../../packages/api-contract/roadmap/sync/roadmap.registry.json");
 
-    // A step note merges against the latest head it replaced, as sync-server.md §5 has every binding choose.
+    // A step note merges against the latest head it replaced, a choice the library leaves to each binding.
     pub const REVISIONS_KEPT: RevisionsKept = RevisionsKept::Latest(1);
 
     pub fn new() -> Result<Self, BindError> {

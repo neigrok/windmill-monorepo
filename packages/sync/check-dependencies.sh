@@ -59,7 +59,7 @@ CORE_ALLOWED_CRATES='ryu-js
 sha2
 base64'
 
-# Each product crate's source in this workspace, one per line, read by check-product-source.pl (sync-server.md §5.3); a
+# Each product crate's source in this workspace, one per line, read by check-product-source.pl; a
 # product crate outside it runs that file from its own service's script. Its migrations, which run on the pool before
 # a service serves, are not read.
 PRODUCT_SOURCES='crates/probe/src'
@@ -138,7 +138,7 @@ if [[ -z "$rust_sources" ]]; then
   echo "check-dependencies.sh: crates holds no .rs file, so no comment is checked" >&2
   exit 1
 fi
-xargs awk -f check-comments.awk <<<"$rust_sources" >&2 || broken=1
+xargs awk -v place='the library' -f check-comments.awk <<<"$rust_sources" >&2 || broken=1
 
 if (( broken )); then
   exit 1
