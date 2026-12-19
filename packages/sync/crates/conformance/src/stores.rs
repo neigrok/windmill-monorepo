@@ -53,7 +53,7 @@ impl<P: ProductSection> CorpusStore<P> for InMemory {
         store: &MemoryStore<P>,
         clock: ServerClock,
     ) -> Result<ServerState<P>, StateError> {
-        let held = MemoryStore::new(Arc::clone(store.registry()), store.snapshot()?);
+        let held = MemoryStore::new(Arc::clone(store.registry()), store.snapshot()?)?;
         Ok(ServerState::new(held, clock))
     }
 

@@ -6,9 +6,10 @@ use std::panic::{self, AssertUnwindSafe};
 use std::pin::pin;
 use std::task::Poll;
 
+use sync_core::digest::RegistryFingerprint;
 use sync_core::errors::{
-    AccountNameError, CanonicalError, CursorError, FoundText, JsonError, RecordError,
-    RefFieldError, StampError,
+    AccountNameError, CanonicalError, CursorError, ForeignDeclaration, FoundText, JsonError,
+    RecordError, RefFieldError, StampError,
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
@@ -16,6 +17,7 @@ use sync_core::limits::{ADMISSION_READS, ByteCount, ENGINE_QUEUE, HELLO_RESPONSE
 use sync_core::seq::{IntentNumber, Seq};
 
 use crate::admission::lifecycle::{ScopeEvent, ScopeLife};
+use crate::ports::product::BindingPart;
 use crate::ports::store::{Epoch, RowAddress};
 use crate::refusal::Refusal;
 
@@ -102,9 +104,9 @@ pub enum FaultCause {
     },
     RefField(RefFieldError),
     MisbuiltEffect(RecordError),
-    ForeignEffect {
-        type_name: Box<str>,
-    },
+    ForeignEffect(Box<ForeignDeclaration>),
+    ForeignRow(Box<ForeignDeclaration>),
+    ForeignRead(Box<ForeignDeclaration>),
     CounterBelowAlive {
         scope: Box<ScopeKey>,
         type_name: Box<str>,
@@ -193,6 +195,13 @@ impl fmt::Display for Panic {
             Some(message) => write!(formatter, "a panic: {message}"),
             None => formatter.write_str("a panic without a message"),
         }
+    }
+}
+
+impl StoreFault {
+    // A read asked by a declaration of another registry than the store's, which every read port refuses alike.
+    pub fn foreign_read(foreign: ForeignDeclaration) -> Self {
+        Self::Fault(FaultCause::ForeignRead(Box::new(foreign)))
     }
 }
 
@@ -355,9 +364,26 @@ impl fmt::Display for StoreFault {
                 formatter,
                 "fault: the product built an effect its record's type cannot hold: {error}"
             ),
-            Self::Fault(FaultCause::ForeignEffect { type_name }) => write!(
+            Self::Fault(FaultCause::ForeignEffect(foreign)) => write!(
                 formatter,
-                "fault: the product built a {type_name} effect under another registry than the engine's"
+                "fault: the product built a {} effect under the registry {}, not the engine's {}",
+                foreign.name(),
+                foreign.foreign_registry(),
+                foreign.registry()
+            ),
+            Self::Fault(FaultCause::ForeignRow(foreign)) => write!(
+                formatter,
+                "fault: a {} row built under the registry {} met a store of {}",
+                foreign.name(),
+                foreign.foreign_registry(),
+                foreign.registry()
+            ),
+            Self::Fault(FaultCause::ForeignRead(foreign)) => write!(
+                formatter,
+                "fault: {} rows were asked for by a declaration of the registry {}, not the store's {}",
+                foreign.name(),
+                foreign.foreign_registry(),
+                foreign.registry()
             ),
             Self::Fault(FaultCause::CounterBelowAlive {
                 scope,
@@ -741,14 +767,21 @@ impl fmt::Display for EngineRefusal {
 
 impl Error for EngineRefusal {}
 
-// Why an engine does not start: its commands and registry disagree, it holds two loads, or its hello is too wide.
+// Why a binding or an engine does not start: commands and registry disagree, two registries meet, or a hello is too wide.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingError {
     UnboundCommand(Box<str>),
     UndeclaredCommand(Box<str>),
     ForeignRegistry {
         store: Box<str>,
+        foreign_registry: RegistryFingerprint,
         binding: Box<str>,
+        registry: RegistryFingerprint,
+    },
+    ForeignPart {
+        part: BindingPart,
+        foreign_registry: RegistryFingerprint,
+        registry: RegistryFingerprint,
     },
     WideHello {
         registry: Box<str>,
@@ -767,10 +800,24 @@ impl fmt::Display for BindingError {
                 formatter,
                 "the product runs the command {name:?}, which its registry does not declare"
             ),
-            Self::ForeignRegistry { store, binding } => write!(
+            Self::ForeignRegistry {
+                store,
+                foreign_registry,
+                binding,
+                registry,
+            } => write!(
                 formatter,
-                "the store reads rows under one load of a registry ({store:?}) and the binding under \
-                 another ({binding:?}): one load is shared by both"
+                "the store reads rows under the registry {store:?} {foreign_registry} and the binding under \
+                 {binding:?} {registry}: both read under one registry"
+            ),
+            Self::ForeignPart {
+                part,
+                foreign_registry,
+                registry,
+            } => write!(
+                formatter,
+                "the product's {part} part resolved its declarations under the registry {foreign_registry}, and its \
+                 binding holds {registry}: every part resolves under the binding's registry"
             ),
             Self::WideHello { registry, widest } => write!(
                 formatter,

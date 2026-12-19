@@ -6,6 +6,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::AccountMark;
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, TypeId};
 use sync_core::limits::{ByteCount, LOCK_TIMEOUT, STATEMENT_TIMEOUT, SWEEP_TIMEOUT};
@@ -237,6 +238,8 @@ impl WriteTransaction for PgWrite {
 
     // A purge first, then one statement per touched table: scopes before their rows, and dying heads after their rows.
     async fn apply(&mut self, batch: Batch) -> Result<(), StoreFault> {
+        batch.check_registry(&self.registry)?;
+
         if !batch.purges().is_empty() {
             let purged: BTreeSet<ScopeKey> = batch.purges().keys().cloned().collect();
             let purged = self.scopes().find_ids(&purged).await?;
@@ -408,19 +411,27 @@ impl<C: DerefMut<Target = PgConnection> + Send> ReadTransaction for PgRead<C> {
     async fn holds_visible(
         &mut self,
         scope: &ScopeKey,
-        types: &[TypeId],
+        types: &[&TypeDecl],
     ) -> Result<bool, StoreFault> {
+        types
+            .iter()
+            .try_for_each(|declared| self.registry.check_declared(declared))
+            .map_err(StoreFault::foreign_read)?;
+
+        let type_ids: Vec<TypeId> = types.iter().map(|declared| declared.id()).collect();
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.holds_visible(scope, types).await
+        rows.holds_visible(scope, &type_ids).await
     }
 
     async fn tally_visible(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
     ) -> Result<Tally, StoreFault> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
+
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.tally_visible(scope, type_id).await
+        rows.tally_visible(scope, type_decl.id()).await
     }
 
     async fn count_boot_rows(&mut self, scope: &ScopeKey, as_of: Seq) -> Result<u64, StoreFault> {
@@ -441,44 +452,60 @@ impl<C: DerefMut<Target = PgConnection> + Send> ReadTransaction for PgRead<C> {
     async fn find_rows(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
     ) -> Result<Vec<Row>, StoreFault> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
+
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.find_rows(scope, type_id, None).await
+        rows.find_rows(scope, type_decl.id(), None).await
     }
 
     async fn find_rows_by_ids(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
         ids: &[RecordId],
     ) -> Result<Vec<Row>, StoreFault> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
+
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.find_rows(scope, type_id, Some(ids)).await
+        rows.find_rows(scope, type_decl.id(), Some(ids)).await
     }
 
     async fn find_owned_rows(
         &mut self,
         owner: &AccountId,
-        types: &[TypeId],
+        types: &[&TypeDecl],
     ) -> Result<OwnedRows, StoreFault> {
+        types
+            .iter()
+            .try_for_each(|declared| self.registry.check_declared(declared))
+            .map_err(StoreFault::foreign_read)?;
+
         let mut scopes = PgScopes::new(&mut self.transaction, &self.registry);
         let scope_ids = scopes.find_alive_owned_ids(owner).await?;
 
+        let type_ids: Vec<TypeId> = types.iter().map(|declared| declared.id()).collect();
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.find_in_scopes(&scope_ids, types).await
+        rows.find_in_scopes(&scope_ids, &type_ids).await
     }
 
     async fn find_rows_in_scopes(
         &mut self,
         scopes: &[ScopeKey],
-        types: &[TypeId],
+        types: &[&TypeDecl],
     ) -> Result<OwnedRows, StoreFault> {
+        types
+            .iter()
+            .try_for_each(|declared| self.registry.check_declared(declared))
+            .map_err(StoreFault::foreign_read)?;
+
         let mut heads = PgScopes::new(&mut self.transaction, &self.registry);
         let scope_ids = heads.find_alive_ids(scopes).await?;
 
+        let type_ids: Vec<TypeId> = types.iter().map(|declared| declared.id()).collect();
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.find_in_scopes(&scope_ids, types).await
+        rows.find_in_scopes(&scope_ids, &type_ids).await
     }
 
     async fn find_owned_by_ref(

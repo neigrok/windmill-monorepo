@@ -52,6 +52,13 @@ links it yet: the C++ server in `backend/platform` serves every product.
     and commands are interned by their rank in those maps, so an id's order is its name's; each
     declaration carries the id it got, and past an id's `MAX_COUNT` there are no names to load. A type
     holds its own fields, which take consecutive field ids, and its identity holds the ids it accepts.
+    A registry is what the engine reads of its document, whichever load holds it: `RegistryFingerprint`
+    is the first 128 bits of the SHA-256 of the canonical text of that reading, which leaves `$schema` out
+    and keys products, types and commands by name, as ids are given; the registry, each `TypeDecl` and
+    each `FieldDecl` carry the one their load computed. Every check of whether a declaration is a
+    registry's own compares fingerprints and ids, so two loads of one document, or of one reordering its
+    types or commands, are one registry, and two documents the engine reads apart never alias; any other
+    array is fingerprinted in its order.
     The refusals are the reference's and the schema's, never more: every member is read for its shape,
     and one another identity or kind uses is otherwise ignored, as the reference ignores it. The
     commands each kind of scope runs before a pull are found once, at load.
@@ -72,7 +79,16 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Arc<TypeDecl>`: its life, its `Born` and its registers), its texts and its serial values, each in
     a sorted vector (`Fields`) keyed by the declaration's own fields. A record carries its declaration,
     so nothing pairs a record with a registry again: `Lattices::with_register` refuses a field of
-    another type or another registry's load, and a lookup by a foreign field finds nothing.
+    another type or of another registry, naming both fingerprints. A lookup reads a field of the record's
+    type through any load of its registry, and finds nothing for another type's field, which the record
+    lacks. A lookup by another registry's field is never answered: it stops at a `panic!`, worded from
+    the type, the field and both fingerprints. Every meeting of two registries the engine sees is refused
+    first: `Binding::new` a part (`ForeignPart`), `Engine::new` and `EngineActions::new` a store
+    (`ForeignRegistry`), the read ports a declaration (`ForeignRead`), `EffectShape` an effect
+    (`ForeignEffect`), and the stores and `MemoryStore::new` a row (`ForeignRow`). So the stop is a
+    precondition: a part answering one registry and reading by another's field reaches it, as does a
+    caller holding two registries, and admission catches it as a counted `Panicked` fault.
+    `Record::opens(registry)` checks the registry's opener field the same way before it compares ids.
     `Record::decode` reads a row's JSON against its declaration through `ObjectMembers`, which refuses
     any member the shape does not name, and refuses what the field's kind refuses (a register that is
     not `[value, stamp]`, a ranked value without a rank, a field in the wrong part, a life on a
@@ -105,14 +121,13 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `join`: §3.2. Each lattice (`LwwLattice`, `FwwLattice`, `RankedLattice`, `LifeLattice`,
     `BornLattice`) is a total order whose maximum is its join, with absence as bottom;
     `RegisterLattice::new` chooses a field's by its kind. `Joined::new(before, delta)` is `joinRecord`:
-    it refuses a delta whose declaration is not the record's own (`Arc::ptr_eq`), naming both types,
-    or naming the one type when two registry loads declared it, walks the delta's registers and holds
-    only the parts of the delta that win and change the record, so a delta that loses or ties
-    allocates nothing but the walk of two different container values at a stamp tie. `after()` builds
-    the joined record. `Canonical::compare` orders two values by their canonical bytes without
-    writing either, walking containers in step on an explicit stack. `Canonical::write` and `Json`'s
-    derived clone, equality and drop recurse on depth, which `JSON_MAX_DEPTH` bounds: a join of
-    values that deep runs on a 2 MiB thread, as a test pins.
+    it refuses a delta of another registry, naming both fingerprints, or of another type, naming both
+    types, walks the delta's registers and holds only the parts of the delta that win and change the
+    record, so a delta that loses or ties allocates nothing but the walk of two different container
+    values at a stamp tie. `after()` builds the joined record. `Canonical::compare` orders two values
+    by their canonical bytes without writing either, walking containers in step on an explicit stack.
+    `Canonical::write` and `Json`'s derived clone, equality and drop recurse on depth, which
+    `JSON_MAX_DEPTH` bounds: a join of values that deep runs on a 2 MiB thread, as a test pins.
   - `text`: §6.11. `tokens` (ECMAScript `\s` runs), `script` (the least shortest edit script, traced
     on demand, and each side's hunks, built as the trace goes and made nowhere else; `ScriptWork`
     admits a script within `MERGE_WORK_CELLS` before any work, so no script is computed past it),
@@ -159,7 +174,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     alive: `ScopeHead::erased` takes the `ClosedAccount` only act 1 makes. `put_account` and
     `erase_account` write the accounts; the latter deletes the account's row and keeps its erasure
     (`Batch::erasures`), which a store writes as its mark. `count_removals` counts what a batch's deletes and
-    purges take (`Removals`); `apply` writes a batch ahead of its commit, as a sweep does;
+    purges take (`Removals`); `apply` writes a batch ahead of its commit, as a sweep does, and both
+    refuse a batch holding a row of another registry (`Batch::check_registry`, `FaultCause::ForeignRow`,
+    naming the type and both fingerprints), so neither store keeps a row its reads would misplace, and
+    PostgreSQL's ref entries fault on one before they ask whether a field is read owner-wide;
     `rollback` ends a write undone once the store has freed its locks, which every stopped admission
     attempt awaits before it answers or waits.
     A store opens a write as an account's, `write(&AccountId)`, refused `OpenError::Erased` once the
@@ -195,9 +213,14 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Epoch::new` refuses what D-18 does not allow (`EpochError`), so a store reads an epoch past it as a
     fault; a client's claim of one is an `ExpectedEpoch`, any text but an empty one, compared with it.
   - `ports::product`: `Binding` composes a product's `Rules`, `Commands`, `Inverses`, `Elsewhere` and
-    `Projection` with its registry. Each is generic over the store's product storage `T`, which the product
-    bounds by its own storage trait, so the library never names a product table and a product's
-    writes land in admission's commit. `OwnScope<T>` is what step 7 gives a replay rule: the heads, rows,
+    `Projection` with its registry. Each part answers the registry it resolved its declarations under
+    (`ResolvedPart`, explicit per part, none for one holding no declaration), and `Binding::new` refuses
+    one of another (`BindingError::ForeignPart`, naming the part and both fingerprints). Every read port,
+    the product's and the store's `ReadTransaction` alike, takes the `TypeDecl` it reads by, never a bare
+    `TypeId`, and `LockedView`, `PgRead` and `MemoryRead` fault on one of another registry
+    (`FaultCause::ForeignRead`) before they read. Each product port is generic over the store's product
+    storage `T`, which the product bounds by its own storage trait, so the library never names a product
+    table and a product's writes land in admission's commit. `OwnScope<T>` is what step 7 gives a replay rule: the heads, rows,
     stored records and alive rows of the intent's own scope (`own_scope`), and `storage()`, the product storage, as
     every `Projection` method is handed it. `Locked<T>`, an `OwnScope<T>` with the other scopes admission cleared,
     is what it gives a rule, a command's answer or a builder: id states, and the scopes behind each other
@@ -333,8 +356,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     product the registry declares, taken by its `ProductId`, or for no one (`anonymous`), and
     `HelloAnswer::widest`, the longest a registry answers (§9.7).
   - `engine`: `Engine` joins a store, a binding and the runtime parts, and refuses a store and a binding
-    over two loads of a registry (`BindingError::ForeignRegistry`), whose records would join nothing, and a
-    registry whose widest hello passes `HELLO_RESPONSE_MAX_BYTES` (`BindingError::WideHello`).
+    over two registries (`BindingError::ForeignRegistry`, naming both fingerprints), whose records would
+    join nothing, but takes two loads of one registry, and a registry whose widest hello passes
+    `HELLO_RESPONSE_MAX_BYTES` (`BindingError::WideHello`).
     `Engine::new` takes a `ServedStore`, the store with the epoch its composition read once it had the
     store's claim, and `Engine::write` opens every account's write under that epoch, which the store proves.
   - `admission`: sync-server.md §7's stages, one file each. `sender` holds who sends an intent, a
@@ -411,7 +435,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
   and its lock passes' inserts stay its own, overlays indexed by tree as the store's are; a commit copies a table only while an open snapshot
   still shares it, and the first of two overlapping writers wins, the other failing transient
   (`Serialization`); a transaction that wrote nothing commits without moving the store on. The
-  store names its registry and reads no row by it. `gates` holds `MemoryKeyHash`, which gives each owner
+  store names its registry and reads no row by it, and `MemoryStore::new` refuses tables holding a row of
+  another (`FaultCause::ForeignRow`), as PostgreSQL reads every row under its own. `MemoryWrite::new`,
+  `MemoryRead::new` and `CommittedTables::new` are `pub(crate)`, so no code outside the crate begins a
+  transaction over tables no store checked, as three `compile_fail` doctests beside `MemoryStore` pin
+  (`constructor_bounds.md`). `gates` holds `MemoryKeyHash`, which gives each owner
   its own number, so no two owners of a test share a stripe. `state` is the codec with the corpus's server
   state: `ServerState` seeds a store and the engine's clock from it and dumps them back,
   delegating the product section to the product's `ProductSection`, which reads the section, the

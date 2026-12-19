@@ -25,7 +25,7 @@ impl StoredMarks {
             return Ok(StoredMarks { marks: Vec::new() });
         };
         let overlay = codec.overlay_scope(&account, tree);
-        let progress = codec.type_decl(RoadmapType::Progress).id();
+        let progress = codec.type_decl(RoadmapType::Progress);
         let rows = read.find_rows(&overlay, progress).await?;
 
         let mut marks = Vec::new();

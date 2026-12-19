@@ -4,7 +4,7 @@ use std::sync::Arc;
 use domain::ids::TreeId;
 use domain::roadmap::Roadmap;
 use domain::time::EpochMillis;
-use sync_core::id::{AccountId, RecordKey, ScopeKey, TypeId};
+use sync_core::id::{AccountId, RecordKey, ScopeKey};
 use sync_core::row::Row;
 use sync_server::ports::store::{OwnedRows, ReadTransaction, RowAddress};
 
@@ -118,15 +118,14 @@ impl StoredRoadmap {
             RoadmapType::Progress,
             RoadmapType::Pointer,
         ];
-        let type_ids: Vec<TypeId> =
-            types.map(|roadmap_type| codec.type_decl(roadmap_type).id()).to_vec();
+        let declared = types.map(|roadmap_type| codec.type_decl(roadmap_type).as_ref());
 
         let mut scopes = Vec::new();
         for &tree in trees {
             scopes.push(codec.tree_scope(tree));
             scopes.push(codec.overlay_scope(owner, tree));
         }
-        let found = read.find_rows_in_scopes(&scopes, &type_ids).await?;
+        let found = read.find_rows_in_scopes(&scopes, &declared).await?;
 
         let mut roadmaps = Vec::new();
         for &tree in trees {

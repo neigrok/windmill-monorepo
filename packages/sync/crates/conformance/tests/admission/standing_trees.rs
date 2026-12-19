@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sync_core::clock::EpochMs;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -16,8 +17,8 @@ use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    Binding, Commands, Declared, Discovery, Elsewhere, Locked, Origin, Projection, RevisionsKept,
-    Rules,
+    Binding, Commands, Declared, Discovery, Elsewhere, Locked, Origin, Projection, ResolvedPart,
+    RevisionsKept, Rules,
 };
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
@@ -32,6 +33,12 @@ use crate::{ProbeEngine, Unanswered};
 // An unbranch declares its named trees only in place, as roadmap's subtree Undo declares its input's trees.
 struct Standing {
     inverses: ProbeInverses,
+}
+
+impl ResolvedPart for Standing {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        self.inverses.registry_fingerprint()
+    }
 }
 
 impl<T: ProbeTables> Inverses<T> for Standing {
@@ -75,6 +82,7 @@ fn standing() -> Binding<ProbeRules, ProbeCommands, Standing, ProbeElsewhere, Pr
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
+    .unwrap()
 }
 
 // John's board 1 and its branches 2, 5 and 6, Jane's private 3 and open 4, each with its tree.

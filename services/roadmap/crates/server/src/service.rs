@@ -171,7 +171,7 @@ impl Service {
             PgForks::new(),
             PgBatchWriter::tables(),
         );
-        let binding = binding.into_binding(projection);
+        let binding = binding.into_binding(projection).map_err(StartError::Binding)?;
         let registry = Arc::clone(binding.registry());
 
         let platform = PlatformCredentials::new(config.platform()).map_err(StartError::Platform)?;

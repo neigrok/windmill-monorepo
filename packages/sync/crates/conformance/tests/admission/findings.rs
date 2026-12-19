@@ -126,7 +126,7 @@ async fn postgres_finds_what_memory_finds_as_records_are_found_otherwise_and_no_
             AccountTable::default(),
             MemoryProbeTables::default(),
         );
-        let memory = MemoryStore::new(registry, tables);
+        let memory = MemoryStore::new(registry, tables).unwrap();
 
         let scopes = ["John Doe", "Jane Doe"].map(|name| {
             let account = AccountId::new(name).unwrap();

@@ -35,7 +35,7 @@ pub trait Store: Send + Sync + 'static {
     type Write: WriteTransaction<ProductStorage = Self::ProductStorage>;
     type Read: ReadTransaction;
 
-    // The one load of the registry its rows are read under: a type of another load is a foreign one.
+    // The registry its rows are read under: a type of another registry is a foreign one, of another load of it is not.
     fn registry(&self) -> &Arc<Registry>;
 
     // Holds the account whole to its end; refused transient under another epoch, and once an erasure committed.
@@ -389,14 +389,14 @@ pub trait ReadTransaction: Send {
     fn holds_visible(
         &mut self,
         scope: &ScopeKey,
-        types: &[TypeId],
+        types: &[&TypeDecl],
     ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
 
     // A hello's holdings: the scope's visible rows of the type, tallied where they are stored.
     fn tally_visible(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
     ) -> impl Future<Output = Result<Tally, StoreFault>> + Send;
 
     // The rows a boot at `as_of` keeps, counted.
@@ -418,13 +418,13 @@ pub trait ReadTransaction: Send {
     fn find_rows(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
 
     fn find_rows_by_ids(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
 
@@ -432,14 +432,14 @@ pub trait ReadTransaction: Send {
     fn find_owned_rows(
         &mut self,
         owner: &AccountId,
-        types: &[TypeId],
+        types: &[&TypeDecl],
     ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send;
 
     // The types' present and dead rows of each alive scope asked, each type in the scopes of its kind.
     fn find_rows_in_scopes(
         &mut self,
         scopes: &[ScopeKey],
-        types: &[TypeId],
+        types: &[&TypeDecl],
     ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send;
 
     // The field's alive rows naming an id in each alive overlay he keeps of a tree he owns; `OwnerWideRef` proves it.
@@ -946,6 +946,13 @@ impl StoredRow {
 
     pub fn type_decl(&self) -> &Arc<TypeDecl> {
         &self.type_decl
+    }
+
+    // A row built under the store's registry, by any load of it, passes; one of another is a fault naming both.
+    pub fn check_registry(&self, registry: &Registry) -> Result<(), StoreFault> {
+        registry
+            .check_declared(&self.type_decl)
+            .map_err(|foreign| StoreFault::Fault(FaultCause::ForeignRow(Box::new(foreign))))
     }
 
     pub fn seq(&self) -> Seq {
@@ -2112,6 +2119,11 @@ impl Batch {
 
     pub fn rows(&self) -> &BTreeMap<RowAddress, RowWrite> {
         &self.rows
+    }
+
+    // Every row is of the store's registry, built by any load of it; the first of another is a fault naming both.
+    pub fn check_registry(&self, registry: &Registry) -> Result<(), StoreFault> {
+        self.rows.values().try_for_each(|write| write.stored_row().check_registry(registry))
     }
 
     pub fn revisions(&self) -> &BTreeMap<RevisionKey, TableWrite<Revision>> {

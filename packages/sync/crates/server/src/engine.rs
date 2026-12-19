@@ -29,7 +29,7 @@ pub struct Engine<S, R, C, I, E, P, Rt> {
 }
 
 impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
-    // The store and the binding hold one load of the registry, whose widest hello is within its bound.
+    // The store and the binding hold one registry, whichever loads, whose widest hello is within its bound.
     pub fn new(
         store: ServedStore<S>,
         binding: Binding<R, C, I, E, P>,
@@ -40,10 +40,13 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
         runtime: Rt,
     ) -> Result<Self, BindingError> {
         let registry = store.store().registry();
-        if !Arc::ptr_eq(registry, binding.registry()) {
+        let bound = binding.registry();
+        if registry.fingerprint() != bound.fingerprint() {
             return Err(BindingError::ForeignRegistry {
                 store: registry.name().into(),
-                binding: binding.registry().name().into(),
+                foreign_registry: registry.fingerprint(),
+                binding: bound.name().into(),
+                registry: bound.fingerprint(),
             });
         }
 

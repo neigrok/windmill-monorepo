@@ -8,7 +8,8 @@ use domain::ids::{AccountId as DomainAccount, TreeId};
 use domain::reads::summaries::TreeDates;
 use domain::records::Life;
 use domain::time::EpochMillis;
-use sync_core::id::{AccountId, RecordKey, TypeId};
+use sync_core::declarations::types::TypeDecl;
+use sync_core::id::{AccountId, RecordKey};
 use sync_core::row::Row;
 use sync_server::ports::store::{ReadTransaction, RowAddress};
 
@@ -57,8 +58,9 @@ impl StoredAccount {
             AccountRead::Roadmaps => {}
             AccountRead::RoadmapsAndFolders => types.push(RoadmapType::Folder),
         }
-        let type_ids: Vec<TypeId> = types.into_iter().map(type_id).collect();
-        let owned = read.find_owned_rows(owner, &type_ids).await?;
+        let declared: Vec<&TypeDecl> =
+            types.into_iter().map(|roadmap_type| codec.type_decl(roadmap_type).as_ref()).collect();
+        let owned = read.find_owned_rows(owner, &declared).await?;
 
         let mut trees = Vec::new();
         let mut roadmaps = Vec::new();

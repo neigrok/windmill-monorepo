@@ -224,7 +224,7 @@ impl<P: PgSection> CorpusStore<P> for InPostgres {
         let tables = Self::read(&self.direct.with_registry(Arc::clone(registry))).await?;
         let left_floors: BTreeMap<ScopeKey, u64> =
             tables.scopes().all().map(|head| (head.key().clone(), head.clock_ms())).collect();
-        let state = ServerState::new(MemoryStore::new(Arc::clone(registry), tables), clock);
+        let state = ServerState::new(MemoryStore::new(Arc::clone(registry), tables)?, clock);
 
         let again = ServerState::<P>::seeded(&state.to_json()?, Arc::clone(registry))?;
         for head in again.store().snapshot()?.scopes().all() {
@@ -264,7 +264,7 @@ impl<P: PgSection> CorpusStore<P> for InPostgres {
         let registry = store.registry();
         let tables = Self::read(&self.direct.with_registry(Arc::clone(registry))).await?;
         Ok(ServerState::new(
-            MemoryStore::new(Arc::clone(registry), tables),
+            MemoryStore::new(Arc::clone(registry), tables)?,
             clock,
         ))
     }

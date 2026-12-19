@@ -4,9 +4,11 @@ use std::sync::{Arc, Mutex};
 
 use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::errors::RefFieldError;
+use sync_core::digest::RegistryFingerprint;
+use sync_core::errors::{ForeignDeclaration, RefFieldError};
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -15,11 +17,12 @@ use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
-use sync_server::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFault};
+use sync_server::errors::{AdmitError, FaultCause, FaultCount, Panic, RuleError, StoreFault};
 use sync_server::ports::inverse::Inverses;
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    Elsewhere, IntentView, Locked, Origin, OwnScope, Projection, RevisionsKept, Rules, ServerDelta,
+    Elsewhere, IntentView, Locked, Origin, OwnScope, Projection, ResolvedPart, RevisionsKept,
+    Rules, ServerDelta,
 };
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
@@ -124,6 +127,12 @@ impl Discovering {
     }
 }
 
+impl ResolvedPart for Discovering {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.tree_type.registry_fingerprint())
+    }
+}
+
 impl<T: Send> Rules<T> for Discovering {
     async fn declare<D: Discovery<T>>(
         &self,
@@ -208,7 +217,7 @@ impl<T: Send> Commands<T> for Discovering {
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
         let tree = locked.own_scope();
-        let tags = locked.find_rows(&tree, self.tag.id()).await?;
+        let tags = locked.find_rows(&tree, &self.tag).await?;
 
         let tags: Vec<String> = tags.iter().map(|tag| Self::noted(tree.key(), tag)).collect();
         let detail = Json::String(tags.join(", ").into());
@@ -224,6 +233,12 @@ impl<T: Send> Commands<T> for Discovering {
 struct Reaching {
     board: Arc<TypeDecl>,
     notes: Arc<Mutex<Vec<String>>>,
+}
+
+impl ResolvedPart for Reaching {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.board.registry_fingerprint())
+    }
 }
 
 impl<T: Send> Rules<T> for Reaching {
@@ -260,7 +275,7 @@ impl<T: Send> Rules<T> for Reaching {
     ) -> Result<Effects<ServerDelta>, RuleError> {
         let product = ScopeKey::new(&ScopeRef::new("self/probe").unwrap(), Some(intent.caller()));
         let product = locked.declared(&product.unwrap())?;
-        let boards = locked.find_rows(&product, self.board.id()).await?;
+        let boards = locked.find_rows(&product, &self.board).await?;
 
         let notes = boards
             .iter()
@@ -431,6 +446,71 @@ fn discovering(
     bound(&registry, discovering)
 }
 
+// Each port that reads by a declaration, as a rule's discovery may call it.
+#[derive(Clone, Copy)]
+enum ReadPort {
+    Children,
+    Stored,
+    Rows,
+    OwnRows,
+    OwnTreeRows,
+}
+
+// Rules that read by one declaration at one port before anything else, answering the registry they are told.
+struct ReadingBy {
+    port: ReadPort,
+    declaration: Arc<TypeDecl>,
+    registry_fingerprint: RegistryFingerprint,
+}
+
+impl ResolvedPart for ReadingBy {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.registry_fingerprint)
+    }
+}
+
+impl<T: Send> Rules<T> for ReadingBy {
+    async fn declare<D: Discovery<T>>(
+        &self,
+        _intent: &IntentView<'_>,
+        discovery: &mut D,
+    ) -> Result<Declared, RuleError> {
+        let own = discovery.own_scope();
+        let board = RecordId::named("b_00000001");
+        let tree = TreeId::new("b_00000001").unwrap();
+
+        match self.port {
+            ReadPort::Children => {
+                let parents = [(own, RecordKey::new(self.declaration.id(), board))];
+                discovery.find_children(&parents, &self.declaration).await?;
+            }
+            ReadPort::Stored => {
+                discovery.find_stored(&own, &self.declaration, &[board]).await?;
+            }
+            ReadPort::Rows => {
+                discovery.find_rows(&own, &self.declaration).await?;
+            }
+            ReadPort::OwnRows => {
+                discovery.find_own_rows(&self.declaration).await?;
+            }
+            ReadPort::OwnTreeRows => {
+                let ids = BTreeMap::from([(tree, BTreeSet::from([board]))]);
+                discovery.find_own_tree_rows(&self.declaration, &ids).await?;
+            }
+        }
+        Ok(Declared::default())
+    }
+
+    async fn check<L: Locked<T>>(
+        &self,
+        _intent: &IntentView<'_>,
+        _joined: &[Change],
+        _locked: &mut L,
+    ) -> Result<Effects<ServerDelta>, RuleError> {
+        Ok(Effects::new())
+    }
+}
+
 // The product bound over this registry, which the types it reads are of.
 fn bound(
     registry: &Arc<Registry>,
@@ -445,6 +525,7 @@ fn bound(
         ProbeProjection::new(registry).unwrap(),
         RevisionsKept::Latest(1),
     )
+    .unwrap()
 }
 
 // John's card and tag adopted in his tree 1: what discovery noted, the rows calls for the card, and each answer.
@@ -562,6 +643,77 @@ fn discovery_of_every_row_of_a_tree_type_is_a_fault_naming_the_type() {
         count: FaultCount::Counted(1),
     }));
     assert_eq!(carded, faulted);
+}
+
+#[test]
+fn a_read_by_a_declaration_of_another_registry_shifting_its_ids_is_a_fault_at_every_port_naming_the_type_and_both()
+ {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let probe = str::from_utf8(ProbeBinding::REGISTRY).unwrap();
+    let almanac = r#"{"type": "almanac", "scope": "product:probe", "identity": "keyed", "idPattern": "^a[0-9]$",
+        "life": false, "origins": ["replica"], "fields": {"done": {"kind": "lww", "writer": "client"}}},"#;
+    let with_almanac = probe.replacen(r#""types": ["#, &format!(r#""types": [{almanac}"#), 1);
+    let other_registry = Registry::load(&Json::parse(with_almanac.as_bytes()).unwrap()).unwrap();
+    let others_board = other_registry.type_decl("board").unwrap();
+    assert_ne!(
+        others_board.id(),
+        registry.type_decl("board").unwrap().id(),
+        "the almanac shifts the ids of the types after it"
+    );
+
+    let john = AccountId::new("John Doe").unwrap();
+    let card = r#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": "5000:0:r_aaaaaaaaaaaa",
+        "life": ["alive", "5000:0:r_aaaaaaaaaaaa"], "f": {"title": ["Big task", "5000:0:r_aaaaaaaaaaaa"]}}]}"#;
+    let card = Json::parse(card.as_bytes()).unwrap();
+    let ports = [
+        ReadPort::Children,
+        ReadPort::Stored,
+        ReadPort::Rows,
+        ReadPort::OwnRows,
+        ReadPort::OwnTreeRows,
+    ];
+    let carded = ports.map(|port| {
+        let reading = ReadingBy {
+            port,
+            declaration: Arc::clone(others_board),
+            registry_fingerprint: registry.fingerprint(),
+        };
+        let binding = Binding::new(
+            Arc::clone(&registry),
+            reading,
+            ProbeCommands::new(&registry).unwrap(),
+            ProbeInverses::new(&registry).unwrap(),
+            ProbeElsewhere::new(),
+            ProbeProjection::new(&registry).unwrap(),
+            RevisionsKept::Latest(1),
+        )
+        .unwrap();
+        let engine = ProbeEngine::new(
+            &johns_and_janes_boards(),
+            EpochMs::new(1_000_000).unwrap(),
+            &Arc::new(Watch::default()),
+            binding,
+            InlineRuntime::new(),
+        )
+        .unwrap();
+        crate::finished(engine.admit(&john, &johns_phone(1), &card))
+    });
+
+    let faulted = || {
+        let foreign = ForeignDeclaration::new(
+            "board",
+            registry.fingerprint(),
+            other_registry.fingerprint(),
+        );
+        Err(Unanswered::Replica(AdmitError::Faulted {
+            fault: StoreFault::foreign_read(foreign),
+            count: FaultCount::Counted(1),
+        }))
+    };
+    assert_eq!(
+        carded,
+        [faulted(), faulted(), faulted(), faulted(), faulted()]
+    );
 }
 
 #[test]
@@ -787,6 +939,7 @@ fn reaching() -> Binding<Reaching, ProbeCommands, ProbeInverses, ProbeElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
+    .unwrap()
 }
 
 // No gate is shared: John's account lock, held by his card from BEGIN to commit, holds his mark off on the second.
@@ -1085,4 +1238,91 @@ async fn a_board_planted_on_a_second_server_waits_for_the_intent_whose_discovery
         );
     })
     .await;
+}
+
+// Rules that answer the registry of the boards they find, then read each by a field of another registry.
+struct ReadingAnothersField {
+    board: Arc<TypeDecl>,
+    others_parent: FieldDecl,
+}
+
+impl ResolvedPart for ReadingAnothersField {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.board.registry_fingerprint())
+    }
+}
+
+impl<T: Send> Rules<T> for ReadingAnothersField {
+    async fn declare<D: Discovery<T>>(
+        &self,
+        _intent: &IntentView<'_>,
+        discovery: &mut D,
+    ) -> Result<Declared, RuleError> {
+        let boards = discovery.find_own_rows(&self.board).await?;
+        for board in boards.values() {
+            board.record().lattices().register(&self.others_parent);
+        }
+        Ok(Declared::default())
+    }
+
+    async fn check<L: Locked<T>>(
+        &self,
+        _intent: &IntentView<'_>,
+        _joined: &[Change],
+        _locked: &mut L,
+    ) -> Result<Effects<ServerDelta>, RuleError> {
+        Ok(Effects::new())
+    }
+}
+
+#[test]
+fn a_part_answering_its_registry_falsely_that_reads_a_field_of_another_stops_its_admission_as_a_counted_fault()
+ {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let probe = str::from_utf8(ProbeBinding::REGISTRY).unwrap();
+    let almanac = r#"{"type": "almanac", "scope": "product:probe", "identity": "keyed", "idPattern": "^a[0-9]$",
+        "life": false, "origins": ["replica"], "fields": {"done": {"kind": "lww", "writer": "client"}}},"#;
+    let with_almanac = probe.replacen(r#""types": ["#, &format!(r#""types": [{almanac}"#), 1);
+    let other_registry = Registry::load(&Json::parse(with_almanac.as_bytes()).unwrap()).unwrap();
+
+    let reading = ReadingAnothersField {
+        board: Arc::clone(registry.type_decl("board").unwrap()),
+        others_parent: other_registry.type_decl("board").unwrap().field("parent").unwrap().clone(),
+    };
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        reading,
+        ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
+        ProbeElsewhere::new(),
+        ProbeProjection::new(&registry).unwrap(),
+        RevisionsKept::Latest(1),
+    )
+    .unwrap();
+    let engine = ProbeEngine::new(
+        &johns_and_janes_boards(),
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        binding,
+        InlineRuntime::new(),
+    )
+    .unwrap();
+
+    let john = AccountId::new("John Doe").unwrap();
+    let card = r#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": "5000:0:r_aaaaaaaaaaaa",
+        "life": ["alive", "5000:0:r_aaaaaaaaaaaa"], "f": {"title": ["Big task", "5000:0:r_aaaaaaaaaaaa"]}}]}"#;
+    let card = Json::parse(card.as_bytes()).unwrap();
+    let carded = crate::finished(engine.admit(&john, &johns_phone(1), &card));
+
+    let stopped = format!(
+        "the field parent read by a declaration of the registry {} on a board record of {}: a product part answered \
+         its registry falsely, or its caller holds two registries",
+        other_registry.fingerprint(),
+        registry.fingerprint()
+    );
+    let faulted = Err(Unanswered::Replica(AdmitError::Faulted {
+        fault: StoreFault::from(Panic::new(&stopped)),
+        count: FaultCount::Counted(1),
+    }));
+    assert_eq!(carded, faulted);
 }

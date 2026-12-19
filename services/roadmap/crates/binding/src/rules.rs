@@ -11,10 +11,12 @@ use domain::records::{Parent, Touched, Tree};
 use domain::rules::consequences::{Consequences, Joined, Seat, Written};
 use domain::rules::reach::Reach;
 use domain::rules::roadmap_death::RoadmapDeath;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{RecordId, ScopePlace};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    Change, Declared, Discovery, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
+    Change, Declared, Discovery, Effects, IntentView, Locked, Origin, ResolvedPart, Rules,
+    ServerDelta,
 };
 
 use crate::codec::{RecordCodec, RoadmapType};
@@ -209,7 +211,7 @@ impl RoadmapRules {
         }
 
         let own = locked.own_scope();
-        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let tree_type = self.codec.type_decl(RoadmapType::Tree);
         let trees = locked.find_rows(&own, tree_type).await?;
         let rows = rows.with_stored(own.key(), trees);
         let branches = rows.stored(&self.codec)?.branches();
@@ -229,8 +231,8 @@ impl RoadmapRules {
         locked: &mut L,
     ) -> Result<HeldRows, RuleError> {
         let meta = self.codec.meta_id();
-        let meta_type = self.codec.type_decl(RoadmapType::Meta).id();
-        let node_type = self.codec.type_decl(RoadmapType::Node).id();
+        let meta_type = self.codec.type_decl(RoadmapType::Meta);
+        let node_type = self.codec.type_decl(RoadmapType::Node);
 
         let mut rows = rows;
         for &tree in reached {
@@ -253,6 +255,12 @@ impl RoadmapRules {
             rows = rows.with_found(holder.key(), steps);
         }
         Ok(rows)
+    }
+}
+
+impl ResolvedPart for RoadmapRules {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.codec.registry_fingerprint())
     }
 }
 
@@ -315,7 +323,7 @@ impl<T: Send> Rules<T> for RoadmapRules {
             ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
         });
         let meta = self.codec.meta_id();
-        let meta_type = self.codec.type_decl(RoadmapType::Meta).id();
+        let meta_type = self.codec.type_decl(RoadmapType::Meta);
         for scope in changed_trees.collect::<BTreeSet<_>>() {
             let scope = locked.declared(scope)?;
             let metas = locked.find_stored(&scope, meta_type, slice::from_ref(&meta)).await?;
@@ -369,7 +377,7 @@ impl<T: Send> Rules<T> for RoadmapRules {
         };
         if republished.is_some() || !places.is_empty() {
             let account = locked.declared(&account)?;
-            let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+            let tree_type = self.codec.type_decl(RoadmapType::Tree);
             let trees = locked.find_rows(&account, tree_type).await?;
             rows = rows.with_stored(account.key(), trees);
             let branches = rows.stored(&self.codec)?.branches();

@@ -93,7 +93,7 @@ impl UndoCreateSubtree {
         let owner = call.intent().caller();
 
         let own = locked.own_scope();
-        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let tree_type = self.codec.type_decl(RoadmapType::Tree);
         let rows = HeldRows::new().with_stored(own.key(), locked.find_rows(&own, tree_type).await?);
 
         let overlay = locked.declared(&self.codec.overlay_scope(owner, planted.subtree()))?;
@@ -106,7 +106,7 @@ impl UndoCreateSubtree {
         if branches.tree(planted.tree()).is_some_and(Life::present) {
             let holder = locked.declared(&self.codec.tree_scope(planted.tree()))?;
             let step = RecordId::named(planted.step().as_str());
-            let node_type = self.codec.type_decl(RoadmapType::Node).id();
+            let node_type = self.codec.type_decl(RoadmapType::Node);
             let steps = locked.find_stored(&holder, node_type, slice::from_ref(&step)).await?;
             rows = rows.with_found(holder.key(), steps);
         }

@@ -1,10 +1,9 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use crate::declarations::fields::{FieldDecl, FieldKind};
 use crate::delta::Delta;
-use crate::errors::JoinError;
+use crate::errors::{ForeignDeclaration, JoinError};
 use crate::record::{Born, Fields, Life, Record, Register};
 
 // Each join is the maximum of a total order, with the absent element as bottom.
@@ -138,19 +137,21 @@ pub struct Joined<'a> {
 
 impl<'a> Joined<'a> {
     pub fn new(before: &'a Record, delta: &'a Delta) -> Result<Self, JoinError> {
-        let type_decl = before.type_decl();
-        if !Arc::ptr_eq(type_decl, delta.type_decl()) {
-            let record = type_decl.name();
-            let delta = delta.type_decl().name();
-            if record == delta {
-                return Err(JoinError::OtherRegistry {
-                    type_name: record.into(),
-                });
-            }
+        let record_type = before.type_decl();
+        let delta_type = delta.type_decl();
+        if record_type.registry_fingerprint() != delta_type.registry_fingerprint() {
+            let foreign = ForeignDeclaration::new(
+                record_type.name(),
+                record_type.registry_fingerprint(),
+                delta_type.registry_fingerprint(),
+            );
+            return Err(JoinError::ForeignRegistry(Box::new(foreign)));
+        }
 
+        if record_type.id() != delta_type.id() {
             return Err(JoinError::OtherType {
-                record: record.into(),
-                delta: delta.into(),
+                record: record_type.name().into(),
+                delta: delta_type.name().into(),
             });
         }
 
@@ -446,28 +447,45 @@ mod tests {
     }
 
     #[test]
-    fn a_delta_joins_only_a_record_of_its_own_declaration() {
+    fn a_delta_joins_a_record_of_its_own_type_in_whichever_load_of_its_registry() {
         let registry = task_registry();
-        let other_registry = task_registry();
+        let second_load = task_registry();
+        let next_version = Json::parse(
+            br#"{
+                "registry": "mini", "version": 2, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "task", "scope": "product:p", "identity": "minted", "idSpace": "global",
+                     "idPattern": "^[a-z0-9]{8}$", "mint": {"prefix": "", "alphabet": "abcdefgh", "length": 8},
+                     "life": true, "revivable": false, "deadRows": "spent", "origins": ["replica"],
+                     "fields": {"title": {"kind": "lww", "writer": "client"}}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let other_registry = Registry::load(&next_version).unwrap();
         let task = registry.type_decl("task").unwrap();
-        let pin = registry.type_decl("pin").unwrap();
-        let other_task = other_registry.type_decl("task").unwrap();
 
         let record = Record::new(Lattices::new(task));
         let deltas = [
-            Delta::new(Lattices::new(pin)),
-            Delta::new(Lattices::new(other_task)),
+            Delta::new(Lattices::new(second_load.type_decl("task").unwrap())),
+            Delta::new(Lattices::new(registry.type_decl("pin").unwrap())),
+            Delta::new(Lattices::new(other_registry.type_decl("task").unwrap())),
         ];
-        let refusals: Vec<String> = deltas
+        let joins: Vec<Result<(), String>> = deltas
             .iter()
-            .map(|delta| Joined::new(&record, delta).map(|_| ()).unwrap_err().to_string())
+            .map(|delta| Joined::new(&record, delta).map(|_| ()).map_err(|error| error.to_string()))
             .collect();
 
         assert_eq!(
-            refusals,
+            joins,
             [
-                "a delta of the type pin joins no record of the type task",
-                "the record and the delta of the type task were read against two registries",
+                Ok(()),
+                Err("a delta of the type pin joins no record of the type task".into()),
+                Err(format!(
+                    "the record of the type task is of the registry {} and the delta of {}",
+                    registry.fingerprint(),
+                    other_registry.fingerprint()
+                )),
             ]
         );
     }

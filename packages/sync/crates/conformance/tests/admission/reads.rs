@@ -4,6 +4,7 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, RecordId, ScopeKey, ScopePlace, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -16,7 +17,8 @@ use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, Origin, OwnScope, ReadScope, RevisionsKept, Rules, ServerDelta,
+    IntentView, Locked, Origin, OwnScope, ReadScope, ResolvedPart, RevisionsKept, Rules,
+    ServerDelta,
 };
 use sync_server::runtimes::InlineRuntime;
 
@@ -49,6 +51,12 @@ async fn read<T, L: Locked<T>>(scope: &ReadScope<L>, locked: &mut L) -> Result<J
 struct Asking {
     at: AskedAt,
     tree: TreeId,
+}
+
+impl ResolvedPart for Asking {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
 }
 
 impl<T: Send> Commands<T> for Asking {
@@ -321,7 +329,8 @@ fn asked(at: AskedAt, named: &str, tree: &str) -> String {
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
-    );
+    )
+    .unwrap();
     let engine = ProbeEngine::new(
         &four_trees(),
         EpochMs::new(1_000_000).unwrap(),
@@ -519,7 +528,8 @@ fn a_read_by_ref_answers_in_one_store_read_the_alive_rows_naming_the_ids_and_any
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         ProbeBinding::REVISIONS_KEPT,
-    );
+    )
+    .unwrap();
     let watch = Arc::new(Watch::default());
     let engine = ProbeEngine::new(
         &state,
@@ -529,7 +539,8 @@ fn a_read_by_ref_answers_in_one_store_read_the_alive_rows_naming_the_ids_and_any
         InlineRuntime::new(),
     )
     .unwrap();
-    let another_registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let second_load = Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap();
+    let other_registry = Arc::clone(ProbeBinding::new().unwrap().registry());
 
     let john = AccountId::new("John Doe").unwrap();
     let first_board = RecordId::new(&Json::String("b_00000001".into())).unwrap();
@@ -553,16 +564,30 @@ fn a_read_by_ref_answers_in_one_store_read_the_alive_rows_naming_the_ids_and_any
     let by_run = read(registry.type_decl("lap").unwrap(), "runId");
     let by_title = read(registry.type_decl("card").unwrap(), "title");
     let by_memo = read(registry.type_decl("mark").unwrap(), "memo");
-    let by_anothers_opens = read(another_registry.type_decl("mark").unwrap(), "opens");
+    let by_second_loads_opens = read(second_load.type_decl("mark").unwrap(), "opens");
+    let by_other_registrys_opens = read(other_registry.type_decl("mark").unwrap(), "opens");
 
+    let foreign = format!(
+        r#"0 reads by ref: {{"detail":"a product's rule or command stopped: fault: the product asked for rows by their opens, a field of the registry {}, which is not the store's registry {}","s":"ok","seq":1}}"#,
+        other_registry.fingerprint(),
+        registry.fingerprint()
+    );
     assert_eq!(
-        [by_opens, by_run, by_title, by_memo, by_anothers_opens],
+        [
+            by_opens,
+            by_run,
+            by_title,
+            by_memo,
+            by_second_loads_opens,
+            by_other_registrys_opens
+        ],
         [
             r#"1 reads by ref: {"detail":"\"ash\" \"oak\"","s":"ok","seq":1}"#,
             r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for lap rows by their runId, their parent, which a read of children answers","s":"ok","seq":1}"#,
             r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for card rows by their title, which declares no `ref`","s":"ok","seq":1}"#,
             r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for mark rows by their memo, a text field, whose `ref` holds no id: only an lww, fww or const one does","s":"ok","seq":1}"#,
-            r#"0 reads by ref: {"detail":"a product's rule or command stopped: fault: the product asked for rows by their opens, a field of another registry than the engine's","s":"ok","seq":1}"#,
+            r#"1 reads by ref: {"detail":"\"ash\" \"oak\"","s":"ok","seq":1}"#,
+            &foreign,
         ]
     );
 }

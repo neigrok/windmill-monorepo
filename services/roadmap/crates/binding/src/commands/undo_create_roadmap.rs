@@ -75,7 +75,7 @@ impl UndoCreateRoadmap {
         let owner = call.intent().caller();
 
         let own = locked.own_scope();
-        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let tree_type = self.codec.type_decl(RoadmapType::Tree);
         let rows = HeldRows::new().with_stored(own.key(), locked.find_rows(&own, tree_type).await?);
 
         let overlay = locked.declared(&self.codec.overlay_scope(owner, created.tree()))?;

@@ -4,7 +4,7 @@ use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdSpace;
 use sync_core::declarations::registry::{FindableRef, Registry};
 use sync_core::declarations::types::{ScopeKind, TypeDecl};
-use sync_core::id::{RecordId, RecordKey, ScopeKey, ScopePlace, TreeId, TypeId};
+use sync_core::id::{RecordId, RecordKey, ScopeKey, ScopePlace, TreeId};
 use sync_core::row::Row;
 
 use crate::access::Reader;
@@ -67,16 +67,19 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductSt
     async fn find_children(
         &mut self,
         parents: &[(ReadScope<Self>, RecordKey)],
-        child_type: TypeId,
+        child_type: &TypeDecl,
     ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
+        self.registry.check_declared(child_type).map_err(StoreFault::foreign_read)?;
+
         let parents: Vec<RowAddress> = parents
             .iter()
             .map(|(scope, parent)| RowAddress::new(scope.key().clone(), parent.clone()))
             .collect();
 
         let scopes = self.working.scopes();
-        let found =
-            KnownRows::new(self.transaction, scopes).find_children(&parents, child_type).await?;
+        let found = KnownRows::new(self.transaction, scopes)
+            .find_children(&parents, child_type.id())
+            .await?;
         self.moment.stand_beside(&found, scopes);
         let stored = found.readable(scopes.reader())?;
 
@@ -86,9 +89,12 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductSt
     async fn find_stored(
         &mut self,
         scope: &ReadScope<Self>,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
         ids: &[RecordId],
     ) -> Result<Vec<Stored>, RuleError> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
+
+        let type_id = type_decl.id();
         let addresses: Vec<RowAddress> = ids
             .iter()
             .map(|id| RowAddress::new(scope.key().clone(), RecordKey::new(type_id, id.clone())))
@@ -140,11 +146,14 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductSt
     async fn find_rows(
         &mut self,
         scope: &ReadScope<Self>,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
     ) -> Result<Vec<Row>, RuleError> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
+
         let scopes = self.working.scopes();
-        let found =
-            KnownRows::new(self.transaction, scopes).find_by_type(scope.key(), type_id).await?;
+        let found = KnownRows::new(self.transaction, scopes)
+            .find_by_type(scope.key(), type_decl.id())
+            .await?;
         self.moment.stand_beside(&found, scopes);
         let stored = found.readable(scopes.reader())?;
 
@@ -220,7 +229,7 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
         ids: &[RecordId],
     ) -> Result<BTreeMap<RecordId, IdState>, RuleError> {
         let mut states = BTreeMap::new();
-        for stored in self.find_stored(scope, type_decl.id(), ids).await? {
+        for stored in self.find_stored(scope, type_decl, ids).await? {
             states.insert(stored.id().clone(), IdState::new(&stored));
         }
 
@@ -273,6 +282,8 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductS
         &mut self,
         type_decl: &TypeDecl,
     ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
+
         let caller = self.working.caller();
         let found = match type_decl.scope() {
             ScopeKind::Product(product) => {
@@ -300,6 +311,8 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductS
         type_decl: &TypeDecl,
         ids: &BTreeMap<TreeId, BTreeSet<RecordId>>,
     ) -> Result<BTreeMap<RowAddress, Row>, RuleError> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
+
         match type_decl.scope() {
             ScopeKind::Tree => {}
             ScopeKind::Product(_) | ScopeKind::Overlay => {

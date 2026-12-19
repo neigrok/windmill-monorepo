@@ -121,7 +121,7 @@ async fn a_spent_id_is_held_but_reads_as_no_row_and_a_dead_revivable_row_reads_w
     with_store("dead_rows", async |store, _pool| {
         let registry = probe_registry();
         let card = registry.type_decl("card").unwrap();
-        let tag = registry.type_id("tag").unwrap();
+        let tag = registry.type_decl("tag").unwrap();
 
         let head = probe_scope("John Doe").with_seq(Seq::new(2).unwrap());
         let scope = head.key().clone();
@@ -148,7 +148,7 @@ async fn a_spent_id_is_held_but_reads_as_no_row_and_a_dead_revivable_row_reads_w
         let mut write = store.maintain().await.unwrap();
         let holders = write.rows().find_holders(slice::from_ref(address.key())).await;
         let mut read = store.read().await.unwrap();
-        let cards = read.find_rows_by_ids(&scope, card.id(), &[spent_id]).await.unwrap();
+        let cards = read.find_rows_by_ids(&scope, card, &[spent_id]).await.unwrap();
         let tags = read.find_rows(&scope, tag).await.unwrap();
 
         let tag_forms: Vec<Canonical> = tags.iter().map(Row::full_form).collect();

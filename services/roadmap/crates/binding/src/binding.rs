@@ -9,11 +9,12 @@ use domain::records::Touched;
 use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
 use domain::time::EpochMillis;
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, RecordKey, ScopeKey, ScopePlace};
 use sync_core::json::Json;
 use sync_server::errors::StoreFault;
 use sync_server::ports::product::{
-    Binding, Change, Committed, Elsewhere, Locked, Projection, RevisionsKept,
+    Binding, Change, Committed, Elsewhere, Locked, Projection, ResolvedPart, RevisionsKept,
 };
 
 use crate::codec::{RecordCodec, RoadmapType};
@@ -83,11 +84,15 @@ impl RoadmapBinding {
         &self.codec
     }
 
-    pub fn into_binding<P>(
+    // A projection resolved under another registry than the rails' is refused, naming it and both registries.
+    pub fn into_binding<P: ResolvedPart>(
         self,
         projection: P,
-    ) -> Binding<RoadmapRules, RoadmapCommands, RoadmapInverses, RoadmapElsewhere, P> {
-        Binding::new(
+    ) -> Result<
+        Binding<RoadmapRules, RoadmapCommands, RoadmapInverses, RoadmapElsewhere, P>,
+        BindError,
+    > {
+        let binding = Binding::new(
             self.registry,
             self.rules,
             self.commands,
@@ -95,12 +100,19 @@ impl RoadmapBinding {
             RoadmapElsewhere,
             projection,
             Self::REVISIONS_KEPT,
-        )
+        )?;
+        Ok(binding)
     }
 }
 
 // Roadmap holds no global id outside its scopes.
 pub struct RoadmapElsewhere;
+
+impl ResolvedPart for RoadmapElsewhere {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
+}
 
 impl<T> Elsewhere<T> for RoadmapElsewhere {
     fn held<L: Locked<T>>(
@@ -237,6 +249,12 @@ impl<A, F, W> RoadmapProjection<A, F, W> {
         let at = EpochMillis::new(committed.server_now().get());
 
         Ok(Commit::new(actor, gesture, at, trees, roadmaps, overlays))
+    }
+}
+
+impl<A, F, W> ResolvedPart for RoadmapProjection<A, F, W> {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.codec.registry_fingerprint())
     }
 }
 

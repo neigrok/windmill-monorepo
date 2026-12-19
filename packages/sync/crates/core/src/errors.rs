@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use crate::digest::RowHash;
+use crate::digest::{RegistryFingerprint, RowHash};
 use crate::id::AccountName;
 use crate::jcs::Canonical;
 use crate::json::Json;
@@ -286,9 +286,7 @@ impl Error for AccountNameError {}
 // Why rows are not found by a field: another registry's, their parent, no `ref`, or a kind whose `ref` holds no id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RefFieldError {
-    Foreign {
-        field: Box<str>,
-    },
+    Foreign(Box<ForeignDeclaration>),
     Parent {
         type_name: Box<str>,
         field: Box<str>,
@@ -307,9 +305,13 @@ pub enum RefFieldError {
 impl fmt::Display for RefFieldError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Foreign { field } => write!(
+            Self::Foreign(foreign) => write!(
                 formatter,
-                "the product asked for rows by their {field}, a field of another registry than the engine's"
+                "the product asked for rows by their {}, a field of the registry {}, which is not the store's \
+                 registry {}",
+                foreign.name(),
+                foreign.foreign_registry(),
+                foreign.registry()
             ),
             Self::Parent { type_name, field } => write!(
                 formatter,
@@ -1210,8 +1212,8 @@ pub enum ValueFault {
     MissingArgument(Box<str>),
     UnderNonObject,
     NamesNoTree(Box<str>),
-    ForeignType(Box<str>),
-    ForeignField(Box<str>),
+    ForeignType(Box<ForeignDeclaration>),
+    ForeignField(Box<ForeignDeclaration>),
 }
 
 impl ValueError {
@@ -1327,15 +1329,20 @@ impl fmt::Display for ValueError {
             ValueFault::NamesNoTree(source) => {
                 write!(formatter, "names no tree: {source} is absent")
             }
-            ValueFault::ForeignType(name) => {
-                write!(formatter, "the type {name} is declared by another registry")
-            }
-            ValueFault::ForeignField(name) => {
-                write!(
-                    formatter,
-                    "the field {name} is declared by another registry"
-                )
-            }
+            ValueFault::ForeignType(foreign) => write!(
+                formatter,
+                "the type {} is declared by the registry {}, not by {}",
+                foreign.name(),
+                foreign.foreign_registry(),
+                foreign.registry()
+            ),
+            ValueFault::ForeignField(foreign) => write!(
+                formatter,
+                "the field {} is declared by the registry {}, not by {}",
+                foreign.name(),
+                foreign.foreign_registry(),
+                foreign.registry()
+            ),
         }
     }
 }
@@ -1484,10 +1491,11 @@ pub enum RecordFault {
         type_name: Box<str>,
         field: Box<str>,
     },
-    ForeignField {
+    OtherTypeField {
         type_name: Box<str>,
         field: Box<str>,
     },
+    ForeignField(Box<ForeignField>),
     NotARegister(Json),
     NotRanked(Json),
     BothBases,
@@ -1604,10 +1612,11 @@ impl fmt::Display for RecordError {
                     FoundText::string(field)
                 )
             }
-            RecordFault::ForeignField { type_name, field } => write!(
+            RecordFault::OtherTypeField { type_name, field } => write!(
                 formatter,
-                "the field {field} is not the type {type_name}'s own but another type's or registry's"
+                "the field {field} is not the type {type_name}'s own but another type's"
             ),
+            RecordFault::ForeignField(foreign) => foreign.fmt(formatter),
             RecordFault::NotARegister(found) => write!(
                 formatter,
                 "{} is not a register [value, stamp]",
@@ -1625,10 +1634,79 @@ impl fmt::Display for RecordError {
 
 impl Error for RecordError {}
 
+// A field of one registry met by a type of another, each named with its registry's fingerprint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignField {
+    type_name: Box<str>,
+    registry: RegistryFingerprint,
+    field: Box<str>,
+    foreign_registry: RegistryFingerprint,
+}
+
+impl ForeignField {
+    pub fn new(
+        type_name: &str,
+        registry: RegistryFingerprint,
+        field: &str,
+        foreign_registry: RegistryFingerprint,
+    ) -> Self {
+        Self {
+            type_name: type_name.into(),
+            registry,
+            field: field.into(),
+            foreign_registry,
+        }
+    }
+}
+
+impl fmt::Display for ForeignField {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the field {} is of the registry {}, and the type {} of {}",
+            self.field, self.foreign_registry, self.type_name, self.registry
+        )
+    }
+}
+
+// A type or field declared by one registry met by another: its name, the meeting registry's fingerprint and its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignDeclaration {
+    name: Box<str>,
+    registry: RegistryFingerprint,
+    foreign_registry: RegistryFingerprint,
+}
+
+impl ForeignDeclaration {
+    pub fn new(
+        name: &str,
+        registry: RegistryFingerprint,
+        foreign_registry: RegistryFingerprint,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            registry,
+            foreign_registry,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn registry(&self) -> RegistryFingerprint {
+        self.registry
+    }
+
+    pub fn foreign_registry(&self) -> RegistryFingerprint {
+        self.foreign_registry
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JoinError {
     OtherType { record: Box<str>, delta: Box<str> },
-    OtherRegistry { type_name: Box<str> },
+    ForeignRegistry(Box<ForeignDeclaration>),
 }
 
 impl fmt::Display for JoinError {
@@ -1638,9 +1716,12 @@ impl fmt::Display for JoinError {
                 formatter,
                 "a delta of the type {delta} joins no record of the type {record}"
             ),
-            Self::OtherRegistry { type_name } => write!(
+            Self::ForeignRegistry(foreign) => write!(
                 formatter,
-                "the record and the delta of the type {type_name} were read against two registries"
+                "the record of the type {} is of the registry {} and the delta of {}",
+                foreign.name(),
+                foreign.registry(),
+                foreign.foreign_registry()
             ),
         }
     }

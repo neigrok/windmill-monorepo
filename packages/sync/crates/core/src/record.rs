@@ -62,10 +62,18 @@ impl<T> Fields<T> {
         }
     }
 
-    // The value of a field the declaration declares; none for a field of any other.
+    // The value of a field, none for one these values lack, another type's included; another registry's stops the read.
     pub fn get(&self, declared: &TypeDecl, field: &FieldDecl) -> Option<&T> {
-        if !declared.declares(field) {
-            return None;
+        // A part answering another registry than it reads by, or a caller holding two, stops here; admission counts it a fault.
+        if declared.check_registry(field).is_err() {
+            panic!(
+                "the field {} read by a declaration of the registry {} on a {} record of {}: a product part answered \
+                 its registry falsely, or its caller holds two registries",
+                field.name(),
+                field.registry_fingerprint(),
+                declared.name(),
+                declared.registry_fingerprint()
+            );
         }
 
         let found = self.entries.binary_search_by_key(&field.id(), |(held, _)| *held).ok()?;
@@ -844,13 +852,27 @@ impl Record {
         stamps.filter_map(ServerStamp::new).max()
     }
 
-    // Whether the record opens its tree: none when its type holds no opener field.
+    // Whether the record opens its tree: none when its type is not the one holding the registry's opener field.
     pub fn opens(&self, registry: &Registry) -> Option<bool> {
         let opener = registry.opener()?;
-        let field = self.type_decl().field_by_id(opener)?;
+        // A part answering another registry than it reads by, or a caller holding two, stops here; admission counts it a fault.
+        if self.type_decl().check_registry(opener).is_err() {
+            panic!(
+                "the field {} read by a declaration of the registry {} on a {} record of {}: a product part answered \
+                 its registry falsely, or its caller holds two registries",
+                opener.name(),
+                opener.registry_fingerprint(),
+                self.type_decl().name(),
+                self.type_decl().registry_fingerprint()
+            );
+        }
 
-        let value = self.lattices.register(field).and_then(|register| register.value().as_str());
-        let opening_values = field.opens().unwrap_or_default();
+        if opener.owner() != self.type_decl().id() {
+            return None;
+        }
+
+        let value = self.lattices.register(opener).and_then(|register| register.value().as_str());
+        let opening_values = opener.opens().unwrap_or_default();
         let opens =
             value.is_some_and(|value| opening_values.iter().any(|opening| **opening == *value));
         Some(opens)
@@ -956,6 +978,8 @@ impl PeerSerial {
 
 #[cfg(test)]
 mod tests {
+    use std::panic;
+
     use super::*;
 
     fn task_registry() -> Registry {
@@ -1185,26 +1209,29 @@ mod tests {
     }
 
     #[test]
-    fn lattices_hold_registers_only_of_their_own_declarations_lattice_fields() {
+    fn lattices_hold_registers_of_their_own_types_lattice_fields_in_whichever_load_of_their_registry()
+     {
         let registry = task_registry();
-        let other_registry = task_registry();
+        let second_load = task_registry();
         let task = registry.type_decl("task").unwrap();
         let pin = registry.type_decl("pin").unwrap();
-        let other_task = other_registry.type_decl("task").unwrap();
+        let second_task = second_load.type_decl("task").unwrap();
         let stamp = Stamp::parse("5:0:r_aaaaaaaaaaaa").unwrap();
         let register = Register::new(Json::String("Big task".into()), stamp);
 
         let title = task.field("title").unwrap();
-        let held = Lattices::new(task).with_register(title, register.clone()).unwrap();
+        let second_title = second_task.field("title").unwrap();
+        let held = Lattices::new(task).with_register(second_title, register.clone()).unwrap();
         let lookups = [
             held.register(title),
-            held.register(other_task.field("title").unwrap()),
+            held.register(second_title),
+            held.register(task.field("stage").unwrap()),
+            held.register(pin.field("done").unwrap()),
         ];
-        assert_eq!(lookups, [Some(&register), None]);
+        assert_eq!(lookups, [Some(&register), Some(&register), None, None]);
 
         let fields = [
             pin.field("done").unwrap(),
-            other_task.field("title").unwrap(),
             task.field("notes").unwrap(),
             task.field("stage").unwrap(),
         ];
@@ -1217,11 +1244,90 @@ mod tests {
         assert_eq!(
             refusals,
             [
-                "the field done is not the type task's own but another type's or registry's",
-                "the field title is not the type task's own but another type's or registry's",
+                "the field done is not the type task's own but another type's",
                 "a text field is not carried in f",
                 r#""Big task" is not a ranked value"#,
             ]
         );
+    }
+
+    #[test]
+    fn a_record_opens_its_tree_by_the_opener_of_any_load_of_its_registry_and_stops_under_another_registry()
+     {
+        let document = include_str!("../../../../api-contract/sync/probe.registry.json");
+        let next_version = document.replacen(r#""version": 6"#, r#""version": 7"#, 1);
+        let probe = Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap();
+        let second_load = Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap();
+        let other_registry =
+            Registry::load(&Json::parse(next_version.as_bytes()).unwrap()).unwrap();
+
+        let record = |type_name: &str, text: &str| {
+            let json = Json::parse(text.as_bytes()).unwrap();
+            Record::decode(probe.type_decl(type_name).unwrap(), &json).unwrap()
+        };
+        let public = record(
+            "meta",
+            r#"{"f":{"visibility":["public","5:0:r_aaaaaaaaaaaa"]}}"#,
+        );
+        let private = record(
+            "meta",
+            r#"{"f":{"visibility":["private","5:0:r_aaaaaaaaaaaa"]}}"#,
+        );
+        let card = record("card", r#"{"life":["alive","5:0:r_aaaaaaaaaaaa"]}"#);
+
+        let opens = [&public, &private, &card].map(|record| record.opens(&second_load));
+        let stopped = panic::catch_unwind(|| card.opens(&other_registry)).unwrap_err();
+
+        let foreign = format!(
+            "the field visibility read by a declaration of the registry {} on a card record of {}: a product part \
+             answered its registry falsely, or its caller holds two registries",
+            other_registry.fingerprint(),
+            probe.fingerprint()
+        );
+        assert_eq!(opens, [Some(true), Some(false), None]);
+        assert_eq!(stopped.downcast_ref::<String>(), Some(&foreign));
+    }
+
+    #[test]
+    fn a_field_of_another_registry_is_refused_on_a_write_and_stops_a_read_naming_both_registries() {
+        let registry = task_registry();
+        let next_version = Json::parse(
+            br#"{
+                "registry": "mini", "version": 2, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "task", "scope": "product:p", "identity": "minted", "idSpace": "global",
+                     "idPattern": "^[a-z0-9]{8}$", "mint": {"prefix": "", "alphabet": "abcdefgh", "length": 8},
+                     "life": true, "revivable": false, "deadRows": "spent", "origins": ["replica"],
+                     "fields": {"title": {"kind": "lww", "writer": "client"}}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let other_registry = Registry::load(&next_version).unwrap();
+        let task = registry.type_decl("task").unwrap();
+        let other_title = other_registry.type_decl("task").unwrap().field("title").unwrap();
+
+        let stamp = Stamp::parse("5:0:r_aaaaaaaaaaaa").unwrap();
+        let register = Register::new(Json::String("Big task".into()), stamp);
+        let held = Lattices::new(task)
+            .with_register(task.field("title").unwrap(), register.clone())
+            .unwrap();
+
+        let written = Lattices::new(task).with_register(other_title, register).unwrap_err();
+        let read = panic::catch_unwind(|| held.register(other_title).cloned()).unwrap_err();
+
+        let refused = format!(
+            "the field title is of the registry {}, and the type task of {}",
+            other_registry.fingerprint(),
+            registry.fingerprint()
+        );
+        let stopped = format!(
+            "the field title read by a declaration of the registry {} on a task record of {}: a product part \
+             answered its registry falsely, or its caller holds two registries",
+            other_registry.fingerprint(),
+            registry.fingerprint()
+        );
+        assert_eq!(written.to_string(), refused);
+        assert_eq!(read.downcast_ref::<String>(), Some(&stopped));
     }
 }

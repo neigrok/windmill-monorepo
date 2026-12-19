@@ -88,9 +88,8 @@ impl<'e> EffectShape<'e> {
         let mut bytes = generated.get();
         for effect in effects {
             let type_decl = effect.delta().type_decl();
-            if !self.registry.declares(type_decl) {
-                let type_name = type_decl.name().into();
-                let fault = StoreFault::Fault(FaultCause::ForeignEffect { type_name });
+            if let Err(foreign) = self.registry.check_declared(type_decl) {
+                let fault = StoreFault::Fault(FaultCause::ForeignEffect(Box::new(foreign)));
                 return Err(RuleError::Store(fault));
             }
 
@@ -134,6 +133,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use sync_core::id::AccountId;
+
+    use sync_core::errors::ForeignDeclaration;
 
     use super::*;
     use crate::admission::effects::Declarations;
@@ -183,6 +184,41 @@ mod tests {
         assert_eq!(stopped, [(); 8].map(|()| invalid()));
         let counted = r#"{"delta":{"f":{"visibility":["public",null]},"id":"meta","t":"meta"},"scope":"tree:b_00000001"}"#;
         assert_eq!(shaped, Ok(ByteCount::new(counted.len())));
+    }
+
+    #[test]
+    fn an_effect_built_under_any_load_of_the_registry_is_shaped_and_under_another_is_a_fault_naming_both()
+     {
+        let registry = probe();
+        let document = include_str!("../../../../../api-contract/sync/probe.registry.json");
+        let done_domain = r#"{ "type": "boolean", "nullable": true } }"#;
+        let defaulted_done = r#"{ "type": "boolean", "nullable": true }, "default": false }"#;
+        let other_document = document.replacen(done_domain, defaulted_done, 1);
+        let other_registry =
+            Registry::load(&Json::parse(other_document.as_bytes()).unwrap()).unwrap();
+
+        let product = ScopeKey::parse("acct:John Doe/probe").unwrap();
+        let tree = ScopeKey::parse("tree:b_00000001").unwrap();
+        let declared = Declared::new(BTreeSet::from([tree.clone()]));
+        let johns_scopes = KnownScopes::new(&AccountId::new("John Doe").unwrap());
+        let targets = Declarations::new(&product, &[declared], None).settled(&johns_scopes);
+        let shape = EffectShape::new(&registry, &product, &targets, ByteCount::new(1_000));
+
+        let title = r#"{"t": "meta", "id": "meta", "f": {"title": ["Plan", null]}}"#;
+        let second_load = shape.shape_scope(&tree, &[check(&probe(), title)], ByteCount::new(0));
+        let other = shape.shape_scope(&tree, &[check(&other_registry, title)], ByteCount::new(0));
+
+        let counted = r#"{"delta":{"f":{"title":["Plan",null]},"id":"meta","t":"meta"},"scope":"tree:b_00000001"}"#;
+        let foreign =
+            ForeignDeclaration::new("meta", registry.fingerprint(), other_registry.fingerprint());
+        let fault = StoreFault::Fault(FaultCause::ForeignEffect(Box::new(foreign)));
+        assert_eq!(
+            [second_load, other],
+            [
+                Ok(ByteCount::new(counted.len())),
+                Err(RuleError::Store(fault))
+            ]
+        );
     }
 
     #[test]

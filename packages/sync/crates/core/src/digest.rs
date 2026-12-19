@@ -199,6 +199,37 @@ impl fmt::Display for PayloadDigest {
     }
 }
 
+// What a registry is, whichever load holds it: the first 128 bits of the SHA-256 of the canonical text the engine reads.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RegistryFingerprint([u8; 16]);
+
+impl RegistryFingerprint {
+    pub fn new(read: &Canonical) -> Self {
+        let hash: [u8; 32] = Sha256::digest(read.as_str().as_bytes()).into();
+
+        let mut first_half = [0; 16];
+        first_half.copy_from_slice(&hash[..16]);
+        Self(first_half)
+    }
+}
+
+impl fmt::Display for RegistryFingerprint {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(formatter, "{byte:02x}")?;
+        }
+
+        Ok(())
+    }
+}
+
+// The hex a fault names it by, so an assertion's diff reads as its message does.
+impl fmt::Debug for RegistryFingerprint {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "RegistryFingerprint({self})")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::collection::vec;

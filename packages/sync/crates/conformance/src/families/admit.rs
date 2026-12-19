@@ -144,7 +144,7 @@ impl AdmitProduct<PlannedRules, PlannedCommands, PlannedInverses, ProbeElsewhere
             ProbeProjection::new(registry).map_err(unbound)?,
             ProbeBinding::REVISIONS_KEPT,
         );
-        Ok(binding)
+        binding.map_err(|error| unbound(ProbeError::Binding(error)))
     }
 
     // Every section, and no finding its rows do not project.

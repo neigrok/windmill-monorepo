@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::row::Row;
-use sync_server::errors::RuleError;
+use sync_server::errors::{BindingError, RuleError};
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked, OwnScope,
-    ProductCommand,
+    BindingPart, CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked,
+    OwnScope, ProductCommand, ResolvedPart,
 };
 
 use crate::codec::RecordCodec;
@@ -64,6 +65,7 @@ impl ProductCommand for RoadmapInverse {
 
 pub struct RoadmapCommands {
     table: CommandTable<RoadmapCommand>,
+    codec: Arc<RecordCodec>,
     create_subtree: CreateSubtree,
     recolour_kind: RecolourKind,
 }
@@ -75,10 +77,20 @@ impl RoadmapCommands {
         reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Result<Self, BindError> {
+        let table = CommandTable::new(registry)?;
+        if table.registry_fingerprint() != codec.registry_fingerprint() {
+            return Err(BindError::Binding(BindingError::ForeignPart {
+                part: BindingPart::Commands,
+                foreign_registry: codec.registry_fingerprint(),
+                registry: table.registry_fingerprint(),
+            }));
+        }
+
         Ok(Self {
-            table: CommandTable::new(registry)?,
+            table,
             create_subtree: CreateSubtree::new(Arc::clone(&codec), reached, Arc::clone(&refusals)),
-            recolour_kind: RecolourKind::new(codec, refusals),
+            recolour_kind: RecolourKind::new(Arc::clone(&codec), refusals),
+            codec,
         })
     }
 
@@ -90,6 +102,12 @@ impl RoadmapCommands {
             );
         };
         command
+    }
+}
+
+impl ResolvedPart for RoadmapCommands {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.codec.registry_fingerprint())
     }
 }
 
@@ -145,6 +163,7 @@ impl<T: Send> Commands<T> for RoadmapCommands {
 
 pub struct RoadmapInverses {
     table: CommandTable<RoadmapInverse>,
+    codec: Arc<RecordCodec>,
     undo_create_roadmap: UndoCreateRoadmap,
     undo_create_subtree: UndoCreateSubtree,
     redo_create_subtree: RedoCreateSubtree,
@@ -157,8 +176,17 @@ impl RoadmapInverses {
         reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Result<Self, BindError> {
+        let table = CommandTable::new(registry)?;
+        if table.registry_fingerprint() != codec.registry_fingerprint() {
+            return Err(BindError::Binding(BindingError::ForeignPart {
+                part: BindingPart::Inverses,
+                foreign_registry: codec.registry_fingerprint(),
+                registry: table.registry_fingerprint(),
+            }));
+        }
+
         Ok(Self {
-            table: CommandTable::new(registry)?,
+            table,
             undo_create_roadmap: UndoCreateRoadmap::new(
                 Arc::clone(&codec),
                 Arc::clone(&reached),
@@ -169,7 +197,8 @@ impl RoadmapInverses {
                 Arc::clone(&reached),
                 Arc::clone(&refusals),
             ),
-            redo_create_subtree: RedoCreateSubtree::new(codec, reached, refusals),
+            redo_create_subtree: RedoCreateSubtree::new(Arc::clone(&codec), reached, refusals),
+            codec,
         })
     }
 
@@ -178,6 +207,12 @@ impl RoadmapInverses {
             unreachable!("admission asks no other command as an inverse");
         };
         inverse
+    }
+}
+
+impl ResolvedPart for RoadmapInverses {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.codec.registry_fingerprint())
     }
 }
 
@@ -218,5 +253,64 @@ impl<T: Send> Inverses<T> for RoadmapInverses {
             RoadmapInverse::UndoCreateSubtree => self.undo_create_subtree.undo(call, locked).await,
             RoadmapInverse::RedoCreateSubtree => self.redo_create_subtree.undo(call, locked).await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::json::Json;
+
+    use super::*;
+    use crate::binding::RoadmapBinding;
+
+    #[test]
+    fn commands_and_inverses_read_by_their_codec_and_are_refused_over_a_table_of_another_registry_naming_both()
+     {
+        let binding = RoadmapBinding::new().unwrap();
+        let document = String::from_utf8(RoadmapBinding::REGISTRY.to_vec()).unwrap();
+        let next_version = document.replacen(r#""version": 17"#, r#""version": 18"#, 1);
+        let second_load = Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap();
+        let other_registry =
+            Registry::load(&Json::parse(next_version.as_bytes()).unwrap()).unwrap();
+
+        let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
+        let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
+        let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
+        let built = |table_registry: &Registry| {
+            let commands = RoadmapCommands::new(
+                table_registry,
+                Arc::clone(&codec),
+                Arc::clone(&reached),
+                Arc::clone(&refusals),
+            );
+            let inverses = RoadmapInverses::new(
+                table_registry,
+                Arc::clone(&codec),
+                Arc::clone(&reached),
+                Arc::clone(&refusals),
+            );
+            [
+                commands
+                    .map(|commands| commands.registry_fingerprint())
+                    .map_err(|error| error.to_string()),
+                inverses
+                    .map(|inverses| inverses.registry_fingerprint())
+                    .map_err(|error| error.to_string()),
+            ]
+        };
+        let over_second_load = built(&second_load);
+        let over_other = built(&other_registry);
+
+        let refused = |part: &str| {
+            Err(format!(
+                "the product's {part} part resolved its declarations under the registry {}, and its binding holds {}: \
+                 every part resolves under the binding's registry",
+                binding.registry().fingerprint(),
+                other_registry.fingerprint()
+            ))
+        };
+        let answered = Ok(Some(binding.registry().fingerprint()));
+        assert_eq!(over_second_load, [answered.clone(), answered]);
+        assert_eq!(over_other, [refused("commands"), refused("inverses")]);
     }
 }

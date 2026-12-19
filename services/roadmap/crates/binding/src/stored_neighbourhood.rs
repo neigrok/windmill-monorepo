@@ -39,7 +39,7 @@ impl StoredNeighbourhood {
         mut neighbourhood: Neighbourhood,
     ) -> Result<StoredNeighbourhood, StoredAccountError> {
         let account_scope = codec.account_scope(owner);
-        let tree_type = codec.type_decl(RoadmapType::Tree).id();
+        let tree_type = codec.type_decl(RoadmapType::Tree);
         let opens = codec.ref_field(RoadmapLink::PointerOpens);
         let tree = neighbourhood.tree();
 
@@ -57,7 +57,7 @@ impl StoredNeighbourhood {
 
                     let mut trees = Vec::new();
                     for row in &rows {
-                        let key = RecordKey::new(tree_type, row.id().clone());
+                        let key = RecordKey::new(tree_type.id(), row.id().clone());
                         let address = RowAddress::new(account_scope.clone(), key);
                         trees.push(codec.tree(&address, row.record())?);
                     }

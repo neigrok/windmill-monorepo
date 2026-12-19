@@ -27,7 +27,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         let registry = probe_registry();
         let card = registry.type_decl("card").unwrap();
         let board = registry.type_id("board").unwrap();
-        let mark = registry.type_id("mark").unwrap();
+        let mark = registry.type_decl("mark").unwrap();
 
         let john = AccountId::new("John Doe").unwrap();
         let jane = AccountId::new("Jane Doe").unwrap();
@@ -166,7 +166,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             write.rows().find_by_type(&scope, lap_type).await.unwrap();
             counted.push(format!("find a scope's rows of a type: {}", relay.take().trips()));
 
-            write.rows().find_in_overlays(&john, mark).await.unwrap();
+            write.rows().find_in_overlays(&john, mark.id()).await.unwrap();
             counted.push(format!("find a type's rows in an owner's overlays: {}", relay.take().trips()));
 
             let trees = slice::from_ref(&tree_id);
@@ -259,10 +259,10 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             read.read_boot_page(&scope, &whole, budget).await.unwrap();
             counted.push(format!("read a boot page: {}", relay.take().trips()));
 
-            read.holds_visible(&scope, &[card.id(), lap_type]).await.unwrap();
+            read.holds_visible(&scope, &[card, first_lap.type_decl()]).await.unwrap();
             counted.push(format!("ask two types for a visible row: {}", relay.take().trips()));
 
-            read.tally_visible(&scope, card.id()).await.unwrap();
+            read.tally_visible(&scope, card).await.unwrap();
             counted.push(format!("tally a type's visible rows: {}", relay.take().trips()));
 
             read.count_boot_rows(&scope, Seq::new(2).unwrap()).await.unwrap();
@@ -271,17 +271,17 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             read.read_live_page(&scope, &from_start, budget).await.unwrap();
             counted.push(format!("read a live page: {}", relay.take().trips()));
 
-            read.find_rows(&scope, card.id()).await.unwrap();
+            read.find_rows(&scope, card).await.unwrap();
             counted.push(format!("read a type's rows: {}", relay.take().trips()));
 
-            read.find_rows_by_ids(&scope, card.id(), slice::from_ref(&card_id)).await.unwrap();
+            read.find_rows_by_ids(&scope, card, slice::from_ref(&card_id)).await.unwrap();
             counted.push(format!("read rows by id: {}", relay.take().trips()));
 
             read.find_owned_by_ref(&jane, opens, slice::from_ref(&opened)).await.unwrap();
             counted.push(format!("read the marks in an owner's overlays that open a board: {}", relay.take().trips()));
 
             let both_scopes = [scope.clone(), overlay_key.clone()];
-            read.find_rows_in_scopes(&both_scopes, &[card.id(), mark]).await.unwrap();
+            read.find_rows_in_scopes(&both_scopes, &[card, mark]).await.unwrap();
             counted.push(format!("read two types' rows in two scopes: {}", relay.take().trips()));
 
             drop(read);

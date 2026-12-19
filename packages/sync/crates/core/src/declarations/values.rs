@@ -5,7 +5,7 @@ use crate::declarations::identity::{IdRule, Identity};
 use crate::declarations::leaves::{Found, Leaf, LeafBase, LeafScope};
 use crate::declarations::registry::Registry;
 use crate::declarations::types::{ScopeKind, TypeDecl};
-use crate::errors::{ValueError, ValueFault};
+use crate::errors::{ForeignDeclaration, ValueError, ValueFault};
 use crate::id::{CommandId, ScopeRef};
 use crate::json::Json;
 use crate::seq::Serial;
@@ -47,8 +47,8 @@ impl Registry {
 
     // D-8: an id of the type, followed through keys down to the singleton, pattern or domain ids they name.
     pub fn check_id(&self, declared: &TypeDecl, id: &Json) -> Result<(), ValueError> {
-        if !self.declares(declared) {
-            let fault = ValueFault::ForeignType(declared.name().into());
+        if let Err(foreign) = self.check_declared(declared) {
+            let fault = ValueFault::ForeignType(Box::new(foreign));
             return Err(ValueError::new(fault));
         }
 
@@ -118,7 +118,12 @@ impl Registry {
     // A field's value by its kind, and for a value kind by its ref, domain, bounds and typed leaves.
     pub fn check_field_value(&self, field: &FieldDecl, value: &Json) -> Result<(), ValueError> {
         let Some(owner) = self.owner(field) else {
-            let fault = ValueFault::ForeignField(field.name().into());
+            let foreign = ForeignDeclaration::new(
+                field.name(),
+                self.fingerprint(),
+                field.registry_fingerprint(),
+            );
+            let fault = ValueFault::ForeignField(Box::new(foreign));
             return Err(ValueError::new(fault));
         };
 
@@ -362,46 +367,39 @@ mod tests {
     }
 
     #[test]
-    fn a_registry_checks_ids_and_values_only_of_the_declarations_it_loaded() {
-        let document = Json::parse(
-            br#"{
-                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
-                "types": [
-                    {"type": "task", "scope": "product:p", "identity": "keyed", "idPattern": "^t[0-9]$",
-                     "life": false, "origins": ["replica"], "fields": {"title": {"kind": "lww", "writer": "client"}}}
-                ]
-            }"#,
-        )
-        .unwrap();
-        let registry = Registry::load(&document).unwrap();
-        let other_registry = Registry::load(&document).unwrap();
-        let task = registry.type_decl("task").unwrap();
-        let other_task = other_registry.type_decl("task").unwrap();
+    fn a_registry_checks_ids_and_values_of_its_declarations_whichever_load_made_them_and_no_other_registrys()
+     {
+        let document = r#"{
+            "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+            "types": [
+                {"type": "task", "scope": "product:p", "identity": "keyed", "idPattern": "^t[0-9]$",
+                 "life": false, "origins": ["replica"], "fields": {"title": {"kind": "lww", "writer": "client"}}}
+            ]
+        }"#;
+        let next_version = document.replacen(r#""version": 1"#, r#""version": 2"#, 1);
+        let registry = Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap();
+        let second_load = Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap();
+        let other_registry =
+            Registry::load(&Json::parse(next_version.as_bytes()).unwrap()).unwrap();
+        let tasks = [&registry, &second_load, &other_registry]
+            .map(|loaded| loaded.type_decl("task").unwrap());
 
         let id = Json::String("t1".into());
         let title = Json::String("Big task".into());
-        let ids = [
-            registry.check_id(task, &id),
-            registry.check_id(other_task, &id),
-        ];
-        let values = [
-            registry.check_field_value(task.field("title").unwrap(), &title),
-            registry.check_field_value(other_task.field("title").unwrap(), &title),
-        ];
+        let ids = tasks.map(|task| registry.check_id(task, &id));
+        let values =
+            tasks.map(|task| registry.check_field_value(task.field("title").unwrap(), &title));
 
-        assert_eq!(
-            ids,
-            [
-                Ok(()),
-                Err(ValueError::new(ValueFault::ForeignType("task".into())))
-            ]
+        let foreign_type =
+            ForeignDeclaration::new("task", registry.fingerprint(), other_registry.fingerprint());
+        let foreign_field = ForeignDeclaration::new(
+            "title",
+            registry.fingerprint(),
+            other_registry.fingerprint(),
         );
-        assert_eq!(
-            values,
-            [
-                Ok(()),
-                Err(ValueError::new(ValueFault::ForeignField("title".into())))
-            ]
-        );
+        let foreign_type = ValueError::new(ValueFault::ForeignType(Box::new(foreign_type)));
+        let foreign_field = ValueError::new(ValueFault::ForeignField(Box::new(foreign_field)));
+        assert_eq!(ids, [Ok(()), Ok(()), Err(foreign_type)]);
+        assert_eq!(values, [Ok(()), Ok(()), Err(foreign_field)]);
     }
 }

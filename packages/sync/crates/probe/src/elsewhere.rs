@@ -1,8 +1,9 @@
 use std::future::{Future, ready};
 
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::RecordKey;
 use sync_server::errors::StoreFault;
-use sync_server::ports::product::{Elsewhere, Locked};
+use sync_server::ports::product::{Elsewhere, Locked, ResolvedPart};
 
 use crate::tables::ProbeTables;
 
@@ -13,6 +14,12 @@ pub struct ProbeElsewhere;
 impl ProbeElsewhere {
     pub fn new() -> Self {
         Self
+    }
+}
+
+impl ResolvedPart for ProbeElsewhere {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
     }
 }
 

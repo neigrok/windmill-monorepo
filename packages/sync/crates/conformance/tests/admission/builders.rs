@@ -6,6 +6,7 @@ use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, GestureId, RecordId, ScopeKey, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -20,7 +21,7 @@ use sync_server::ports::call::{
 };
 use sync_server::ports::product::{
     Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Discovery, Effects,
-    IdState, Locked, OwnScope, Projection,
+    IdState, Locked, OwnScope, Projection, ResolvedPart,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -159,6 +160,12 @@ impl<T> CallAdmits<T> for TwoCards<'_> {
 // Commands that write nothing and say who answered.
 struct SilentCommands;
 
+impl ResolvedPart for SilentCommands {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
+}
+
 impl<T: Send> Commands<T> for SilentCommands {
     type Replay = Infallible;
 
@@ -211,6 +218,12 @@ impl Told {
         Self {
             committed: Arc::clone(committed),
         }
+    }
+}
+
+impl ResolvedPart for Told {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
     }
 }
 
@@ -279,7 +292,8 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
         ProbeElsewhere::new(),
         Told::new(&Arc::default()),
         ProbeBinding::REVISIONS_KEPT,
-    );
+    )
+    .unwrap();
     let now = EpochMs::new(1_000_000).unwrap();
     let engine = ProbeEngine::new(state, now, &watch, binding, InlineRuntime::new()).unwrap();
     let john = AccountId::new("John Doe").unwrap();
@@ -446,7 +460,8 @@ fn a_builder_with_nothing_to_write_advances_and_publishes_nothing_and_its_answer
         ProbeElsewhere::new(),
         Told::new(&committed),
         ProbeBinding::REVISIONS_KEPT,
-    );
+    )
+    .unwrap();
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
         EpochMs::new(1_000_000).unwrap(),
@@ -668,7 +683,8 @@ fn every_intent_of_a_call_carries_the_calls_gesture_whatever_it_names_itself() {
         ProbeElsewhere::new(),
         Told::new(&committed),
         ProbeBinding::REVISIONS_KEPT,
-    );
+    )
+    .unwrap();
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
         EpochMs::new(1_000_000).unwrap(),

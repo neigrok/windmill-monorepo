@@ -51,7 +51,7 @@ impl DecisionStages {
         accounts.insert(Account::new(john.clone(), AccountName::new("John Doe")?));
         let epoch = Epoch::new("Epoch one")?;
         let tables = Tables::new(epoch.clone(), accounts, MemoryProbeTables::default());
-        let store = MemoryStore::new(Arc::clone(binding.registry()), tables);
+        let store = MemoryStore::new(Arc::clone(binding.registry()), tables)?;
 
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
         let engine = Engine::new(

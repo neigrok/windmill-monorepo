@@ -329,7 +329,7 @@ impl<'t> PgRows<'t> {
         for write in batch.rows().values() {
             columns.push(write);
             serials.push(write);
-            refs.push(write);
+            refs.push(write)?;
         }
 
         let write = sqlx::query(
@@ -1014,23 +1014,26 @@ impl<'r> SlicedRow<'r> {
     }
 
     // The first column beside the row's own that this write of it would leave otherwise.
-    pub fn find_other_column(&self, written: &RowWrite) -> Option<&'static str> {
+    pub fn find_other_column(
+        &self,
+        written: &RowWrite,
+    ) -> Result<Option<&'static str>, StoreFault> {
         if self.boot != Feed::Boot.keeps(written.stored_row()) {
-            return Some("boot");
+            return Ok(Some("boot"));
         }
         if self.visible != written.visible() {
-            return Some("visible");
+            return Ok(Some("visible"));
         }
 
         let parent = written.parent().map(|parent| parent.canonical().as_str().as_bytes());
         if self.parent.as_deref() != parent {
-            return Some("parent");
+            return Ok(Some("parent"));
         }
 
-        let refs = RefColumns::entries(self.registry, written);
+        let refs = RefColumns::entries(self.registry, written)?;
         let refs = refs.iter().map(|entry| entry.as_str().as_bytes());
         let stored = self.refs.iter().flatten().map(Vec::as_slice);
-        (!stored.eq(refs)).then_some("refs")
+        Ok((!stored.eq(refs)).then_some("refs"))
     }
 }
 
@@ -1306,8 +1309,10 @@ impl<'r> RefColumns<'r> {
     }
 
     // A row write's entries, in the order of its fields: each by its scope, and by its owner's where read owner-wide.
-    pub fn entries(registry: &Registry, write: &RowWrite) -> Vec<Canonical> {
+    pub fn entries(registry: &Registry, write: &RowWrite) -> Result<Vec<Canonical>, StoreFault> {
         let row = write.stored_row();
+        row.check_registry(registry)?;
+
         let type_decl = row.type_decl();
         let scope = row.address().scope();
 
@@ -1318,6 +1323,7 @@ impl<'r> RefColumns<'r> {
             };
             entries.push(Self::entry(scope, type_decl, field, named));
 
+            // The row is of this registry, so every refusal left means a field not read owner-wide.
             let owner_wide = OwnerWideRef::new(registry, field).is_ok();
             match scope.place() {
                 ScopePlace::Overlay { account, .. } if owner_wide => {
@@ -1326,15 +1332,15 @@ impl<'r> RefColumns<'r> {
                 ScopePlace::Overlay { .. } | ScopePlace::Product { .. } | ScopePlace::Tree(_) => {}
             }
         }
-        entries
+        Ok(entries)
     }
 
-    pub fn push(&mut self, write: &RowWrite) {
-        let entries = Self::entries(self.registry, write);
+    pub fn push(&mut self, write: &RowWrite) -> Result<(), StoreFault> {
+        let entries = Self::entries(self.registry, write)?;
         if entries.is_empty() {
             self.firsts.push(None);
             self.lasts.push(None);
-            return;
+            return Ok(());
         }
 
         let Ok(first) = i32::try_from(self.entries.len() + 1) else {
@@ -1346,6 +1352,7 @@ impl<'r> RefColumns<'r> {
         };
         self.firsts.push(Some(first));
         self.lasts.push(Some(last));
+        Ok(())
     }
 
     // The entries, then each row's first and last place, after the serials' six arrays.
@@ -1408,7 +1415,8 @@ impl<'r> SerialColumns<'r> {
 #[cfg(test)]
 mod tests {
     use sqlx::Executor;
-    use sync_server::ports::store::Store;
+    use sync_core::errors::ForeignDeclaration;
+    use sync_server::ports::store::{ScopeHead, Store};
 
     use super::*;
     use crate::measured::IndexReads;
@@ -1484,5 +1492,41 @@ mod tests {
             );
         })
         .await;
+    }
+
+    #[test]
+    fn a_write_of_another_registry_has_no_ref_entries_but_a_fault_naming_both() {
+        let probe = include_str!("../../../../api-contract/sync/probe.registry.json");
+        let next_version = probe.replacen(r#""version": 6"#, r#""version": 7"#, 1);
+        let registry = Registry::load(&Json::parse(probe.as_bytes()).unwrap()).unwrap();
+        let other_registry =
+            Registry::load(&Json::parse(next_version.as_bytes()).unwrap()).unwrap();
+
+        let overlay = ScopeHead::overlay(
+            AccountId::new("John Doe").unwrap(),
+            TreeId::new("b_00000001").unwrap(),
+        );
+        let oak = r#"{"t": "mark", "id": "oak", "f": {"opens": ["b_00000002", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1,
+            "rc": 1000, "ru": 1000}"#;
+        let write = |loaded: &Registry| {
+            let row = SyncRow::decode(loaded, &Json::parse(oak.as_bytes()).unwrap()).unwrap();
+            RowWrite::new(overlay.key().clone(), &row)
+        };
+        let entries = |written: &RowWrite| {
+            let entries = RefColumns::entries(&registry, written)?;
+            Ok(entries.iter().map(|entry| entry.as_str().to_owned()).collect::<Vec<_>>())
+        };
+        let own = entries(&write(&registry));
+        let others = entries(&write(&other_registry));
+
+        let foreign =
+            ForeignDeclaration::new("mark", registry.fingerprint(), other_registry.fingerprint());
+        let by_scope = r#"["acct:John Doe/overlay/b_00000001","mark","opens","b_00000002"]"#;
+        let by_owner = r#"["John Doe","overlays","mark","opens","b_00000002"]"#;
+        assert_eq!(own, Ok(vec![by_scope.to_owned(), by_owner.to_owned()]));
+        assert_eq!(
+            others,
+            Err(StoreFault::Fault(FaultCause::ForeignRow(Box::new(foreign))))
+        );
     }
 }

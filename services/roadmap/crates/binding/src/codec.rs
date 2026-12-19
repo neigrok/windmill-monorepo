@@ -25,6 +25,7 @@ use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{Delta, TextBase, TextWrite};
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{
     AccountId, ProductName, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId as ScopeTree, TypeId,
 };
@@ -427,6 +428,7 @@ impl StoredStamps {
 // The one place that knows both shapes: engine records and deltas on one side, domain records and changes on the
 // other.
 pub struct RecordCodec {
+    registry_fingerprint: RegistryFingerprint,
     types: BTreeMap<RoadmapType, Arc<TypeDecl>>,
     by_id: BTreeMap<TypeId, RoadmapType>,
     product: ProductName,
@@ -468,6 +470,7 @@ impl RecordCodec {
             unreachable!("roadmap is a product name");
         };
         let codec = Self {
+            registry_fingerprint: registry.fingerprint(),
             types,
             by_id,
             product,
@@ -480,6 +483,11 @@ impl RecordCodec {
         }
 
         Ok(codec)
+    }
+
+    // The registry every declaration the codec holds was resolved under.
+    pub fn registry_fingerprint(&self) -> RegistryFingerprint {
+        self.registry_fingerprint
     }
 
     pub fn type_decl(&self, roadmap_type: RoadmapType) -> &Arc<TypeDecl> {
@@ -502,8 +510,8 @@ impl RecordCodec {
     }
 
     // The type of the children found under a parent of its target type.
-    pub fn child_type(&self, link: RoadmapLink) -> TypeId {
-        self.type_decl(link.roadmap_type()).id()
+    pub fn child_type(&self, link: RoadmapLink) -> &Arc<TypeDecl> {
+        self.type_decl(link.roadmap_type())
     }
 
     // The record ids refs to these trees hold.

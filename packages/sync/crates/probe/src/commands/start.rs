@@ -47,7 +47,7 @@ impl<T: ProbeTables> Commands<T> for StartRun {
         let Some(resolved) = own.storage().find_receipt(scope.key(), called).await? else {
             return Ok(None);
         };
-        let run_type = self.started_at.type_decl().id();
+        let run_type = self.started_at.type_decl();
         let resolved = RecordId::named(&resolved);
         let stored = own.find_stored(&scope, run_type, slice::from_ref(&resolved)).await?;
 
@@ -98,7 +98,7 @@ impl<T: ProbeTables> Commands<T> for StartRun {
             };
             locked.storage().write(&[receipt]).await?;
 
-            let stored = locked.find_stored(&scope, run_type.id(), slice::from_ref(&open)).await?;
+            let stored = locked.find_stored(&scope, run_type, slice::from_ref(&open)).await?;
             let run = stored.iter().find_map(Stored::alive_row);
             let write = run.map(|run| WriteEntry::resolved(run, &called_id).with_from(called_id));
             return Ok(CommandOutcome::resolved(write));

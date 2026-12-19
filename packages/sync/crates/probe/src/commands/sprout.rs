@@ -60,7 +60,7 @@ impl SproutBoard {
 
         let tree = locked.declared(&tree)?;
         let tag = args.id("tag")?;
-        let stored = locked.find_stored(&tree, self.tag.id(), slice::from_ref(&tag)).await?;
+        let stored = locked.find_stored(&tree, &self.tag, slice::from_ref(&tag)).await?;
         let dead = stored.iter().find_map(|stored| match stored {
             Stored::Row(row) => Some(row).filter(|row| !row.record().is_alive()),
             Stored::Spent(_) => None,
@@ -95,7 +95,7 @@ impl<T: ProbeTables> Commands<T> for SproutBoard {
         let Some(owned) = own.storage().find_by_value(scope.key(), "board", &step).await? else {
             return Ok(None);
         };
-        let board_type = self.owner.type_decl().id();
+        let board_type = self.owner.type_decl();
         let stored = own.find_stored(&scope, board_type, slice::from_ref(&owned)).await?;
 
         let child = args.id("child")?;

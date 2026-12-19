@@ -117,7 +117,7 @@ impl ReachedScopes {
         }
 
         let opens = self.codec.ref_field(RoadmapLink::PointerOpens);
-        let node_type = self.codec.type_decl(RoadmapType::Node).id();
+        let node_type = self.codec.type_decl(RoadmapType::Node);
         let lost_ids = self.codec.tree_record_ids(lost);
         let staying = RoadmapDeath::new(branches, Vec::new()).staying(lost);
 

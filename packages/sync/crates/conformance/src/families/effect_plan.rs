@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::errors::{RecordError, RecordFault};
 use sync_core::id::{RecordId, ScopeKey, TypeId};
 use sync_core::json::{Json, Object};
@@ -13,7 +14,7 @@ use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Change, CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, OwnScope, Rules, ServerDelta, TextReplacement, WriteStamp,
+    IntentView, Locked, OwnScope, ResolvedPart, Rules, ServerDelta, TextReplacement, WriteStamp,
 };
 
 // An admit vector's `effectPlan` added to the probe; a wire no server delta holds stands as a delta step 8 refuses.
@@ -168,6 +169,12 @@ impl PlannedCommands {
     }
 }
 
+impl ResolvedPart for PlannedCommands {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        self.commands.registry_fingerprint()
+    }
+}
+
 impl<T: ProbeTables> Commands<T> for PlannedCommands {
     type Replay = CommandOutcome;
 
@@ -219,6 +226,12 @@ impl PlannedInverses {
     }
 }
 
+impl ResolvedPart for PlannedInverses {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        self.inverses.registry_fingerprint()
+    }
+}
+
 impl<T: ProbeTables> Inverses<T> for PlannedInverses {
     async fn declare<D: Discovery<T>>(
         &self,
@@ -261,6 +274,12 @@ pub struct PlannedRules {
 impl PlannedRules {
     pub fn new(rules: ProbeRules, plan: Arc<EffectPlan>) -> Self {
         Self { rules, plan }
+    }
+}
+
+impl ResolvedPart for PlannedRules {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        self.rules.registry_fingerprint()
     }
 }
 

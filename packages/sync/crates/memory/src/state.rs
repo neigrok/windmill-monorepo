@@ -164,7 +164,9 @@ impl<P: ProductSection> ServerState<P> {
         let mut tables = Tables::new(epoch, accounts, product);
         tables.apply(&batch);
 
-        Ok(Self::new(MemoryStore::new(registry, tables), clock))
+        let store = MemoryStore::new(registry, tables)
+            .map_err(|fault| StateError::new("state.rows", StateFault::Store(fault)))?;
+        Ok(Self::new(store, clock))
     }
 
     // The state as the corpus writes one, in its canonical text.

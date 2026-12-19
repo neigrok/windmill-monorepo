@@ -28,8 +28,8 @@ impl StoredSources {
 
         let scopes: Vec<_> = trees.iter().map(|tree| codec.tree_scope(*tree)).collect();
         let heads = read.find_scopes(&scopes).await?;
-        let meta_type = codec.type_decl(RoadmapType::Meta).id();
-        let tree_type = codec.type_decl(RoadmapType::Tree).id();
+        let meta_type = codec.type_decl(RoadmapType::Meta);
+        let tree_type = codec.type_decl(RoadmapType::Tree);
 
         let mut sources = Vec::new();
         for head in heads.iter().filter(|head| head.is_alive()) {
@@ -38,7 +38,7 @@ impl StoredSources {
             let Some(meta_row) = metas.iter().find(|row| row.record().is_alive()) else {
                 continue;
             };
-            let meta_key = RecordKey::new(meta_type, meta_row.id().clone());
+            let meta_key = RecordKey::new(meta_type.id(), meta_row.id().clone());
             let meta = codec.meta(
                 &RowAddress::new(head.key().clone(), meta_key),
                 meta_row.record(),
@@ -50,7 +50,7 @@ impl StoredSources {
             let Some(tree_row) = records.first() else {
                 continue;
             };
-            let tree_key = RecordKey::new(tree_type, tree_row.id().clone());
+            let tree_key = RecordKey::new(tree_type.id(), tree_row.id().clone());
             let record =
                 codec.tree(&RowAddress::new(account_scope, tree_key), tree_row.record())?;
 

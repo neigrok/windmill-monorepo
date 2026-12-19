@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, HashMap};
-use std::ptr;
 use std::sync::Arc;
 
 use crate::declarations::commands::{CommandDecl, EngineCommand};
@@ -9,13 +8,16 @@ use crate::declarations::names::{Name, Names};
 use crate::declarations::products::ProductDecl;
 use crate::declarations::reader::Members;
 use crate::declarations::types::{ScopeKind, TypeDecl};
-use crate::errors::{RefFieldError, RegistryError, Violation};
-use crate::id::{CommandId, FieldId, ProductId, TypeId};
-use crate::json::Json;
+use crate::digest::RegistryFingerprint;
+use crate::errors::{ForeignDeclaration, RefFieldError, RegistryError, Violation};
+use crate::id::{CommandId, ProductId, TypeId};
+use crate::jcs::Canonical;
+use crate::json::{Json, Object, ObjectBuilder};
 
 // A deployment's registry, loaded once: every name interned, every declaration typed and checked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Registry {
+    fingerprint: RegistryFingerprint,
     name: Box<str>,
     version: u64,
     min_version: u64,
@@ -23,7 +25,7 @@ pub struct Registry {
     types: Box<[Arc<TypeDecl>]>,
     commands: Box<[CommandDecl]>,
     governor: Option<TypeId>,
-    opener: Option<FieldId>,
+    opener: Option<FieldDecl>,
     before_pull: HashMap<ScopeKind, Box<[CommandId]>>,
 }
 
@@ -83,6 +85,22 @@ impl Registry {
         let type_documents = Registry::by_name(type_list, "type", Name::Member, "types")?;
         let command_documents = Registry::by_name(command_list, "name", Name::Command, "commands")?;
 
+        // The document as the engine reads it: no `$schema`, products, types and commands each by name, as ids are given.
+        let by_name = |documents: &BTreeMap<&str, &Json>| -> Json {
+            let named =
+                documents.iter().map(|(name, document)| ((*name).into(), (*document).clone()));
+            Json::Object(Object::new(named.collect()))
+        };
+        let read = ObjectBuilder::new()
+            .str("registry", name)
+            .count("version", version)
+            .count("minVersion", min_version)
+            .json("products", by_name(&product_documents))
+            .json("types", by_name(&type_documents))
+            .json("commands", by_name(&command_documents))
+            .object();
+        let fingerprint = RegistryFingerprint::new(&Canonical::new(&read));
+
         let names = Names::new(&product_documents, &type_documents, &command_documents)?;
 
         let mut products = Vec::with_capacity(product_documents.len());
@@ -93,7 +111,7 @@ impl Registry {
         let mut types = Vec::with_capacity(type_documents.len());
         let mut first_field = 0;
         for type_document in type_documents.values() {
-            let declared = TypeDecl::new(type_document, &names, first_field)?;
+            let declared = TypeDecl::new(type_document, fingerprint, &names, first_field)?;
             first_field += declared.fields().len();
             types.push(declared);
         }
@@ -106,7 +124,7 @@ impl Registry {
         let governor = Registry::check_types(&types)?;
         Registry::check_commands(&commands, &types)?;
         Registry::check_codes(&products)?;
-        let opener = Registry::find_opener(&types)?;
+        let opener = Registry::find_opener(&types)?.cloned();
 
         let compiler = LeafCompiler::new(&names, &types, governor);
         let mut type_leaves: BTreeMap<TypeId, Vec<Leaf>> = BTreeMap::new();
@@ -133,6 +151,7 @@ impl Registry {
         }
 
         let registry = Self {
+            fingerprint,
             name: name.into(),
             version,
             min_version,
@@ -283,7 +302,7 @@ impl Registry {
     }
 
     // D-4: the one field whose values open a tree to every reader, if the registry declares it.
-    pub fn find_opener(types: &[TypeDecl]) -> Result<Option<FieldId>, RegistryError> {
+    pub fn find_opener(types: &[TypeDecl]) -> Result<Option<&FieldDecl>, RegistryError> {
         let openers: Vec<&FieldDecl> = types
             .iter()
             .flat_map(TypeDecl::fields)
@@ -292,7 +311,7 @@ impl Registry {
 
         match openers.as_slice() {
             [] => Ok(None),
-            [opener] => Ok(Some(opener.id())),
+            [opener] => Ok(Some(opener)),
             [first, second, ..] => {
                 let first_owner = types[first.owner().index()].name();
                 let second_owner = types[second.owner().index()].name();
@@ -320,6 +339,10 @@ impl Registry {
         }
 
         Ok(())
+    }
+
+    pub fn fingerprint(&self) -> RegistryFingerprint {
+        self.fingerprint
     }
 
     pub fn name(&self) -> &str {
@@ -366,16 +389,26 @@ impl Registry {
         &self.types[id.index()]
     }
 
-    // Whether the declaration is this registry's own, not an equal one another load made.
-    pub fn declares(&self, declared: &TypeDecl) -> bool {
-        let own = self.types.get(declared.id().index());
-        own.is_some_and(|own| ptr::eq(&**own, declared))
+    // A declaration of this registry, by this load or another of the same document, passes; another's is named.
+    pub fn check_declared(&self, declared: &TypeDecl) -> Result<(), ForeignDeclaration> {
+        if declared.registry_fingerprint() == self.fingerprint {
+            return Ok(());
+        }
+
+        Err(ForeignDeclaration::new(
+            declared.name(),
+            self.fingerprint,
+            declared.registry_fingerprint(),
+        ))
     }
 
-    // The declaration that declares the field, when the field is this registry's own.
+    // The declaration that declares the field, when the field is this registry's.
     pub fn owner(&self, field: &FieldDecl) -> Option<&Arc<TypeDecl>> {
-        let owner = self.types.get(field.owner().index());
-        owner.filter(|owner| owner.declares(field))
+        if field.registry_fingerprint() != self.fingerprint {
+            return None;
+        }
+
+        self.types.get(field.owner().index())
     }
 
     pub fn commands(&self) -> &[CommandDecl] {
@@ -395,22 +428,23 @@ impl Registry {
         self.governor
     }
 
-    pub fn opener(&self) -> Option<FieldId> {
-        self.opener
+    // The one field whose values open a tree, if the registry declares it.
+    pub fn opener(&self) -> Option<&FieldDecl> {
+        self.opener.as_ref()
     }
 
     // The product's primary types, a visible record of any of which holds records.
-    pub fn primary_types(&self, product: ProductId) -> Vec<TypeId> {
+    pub fn primary_types(&self, product: ProductId) -> Vec<&TypeDecl> {
         let declared =
             self.types.iter().filter(|declared| declared.scope() == ScopeKind::Product(product));
-        declared.filter(|declared| declared.primary()).map(|declared| declared.id()).collect()
+        declared.filter(|declared| declared.primary()).map(Arc::as_ref).collect()
     }
 
     // The product's one headline type, whose visible records a hello tallies.
-    pub fn headline_type(&self, product: ProductId) -> Option<TypeId> {
+    pub fn headline_type(&self, product: ProductId) -> Option<&TypeDecl> {
         let declared =
             self.types.iter().filter(|declared| declared.scope() == ScopeKind::Product(product));
-        declared.filter(|declared| declared.headline()).map(|declared| declared.id()).next()
+        declared.filter(|declared| declared.headline()).map(Arc::as_ref).next()
     }
 
     // The server-internal commands that run before every pull of a scope of this kind.
@@ -434,9 +468,12 @@ pub struct FindableRef<'r> {
 impl<'r> FindableRef<'r> {
     pub fn new(registry: &'r Registry, field: &'r FieldDecl) -> Result<Self, RefFieldError> {
         let Some(type_decl) = registry.owner(field) else {
-            return Err(RefFieldError::Foreign {
-                field: field.name().into(),
-            });
+            let foreign = ForeignDeclaration::new(
+                field.name(),
+                registry.fingerprint(),
+                field.registry_fingerprint(),
+            );
+            return Err(RefFieldError::Foreign(Box::new(foreign)));
         };
         if field.parent() {
             return Err(RefFieldError::Parent {
@@ -482,6 +519,7 @@ impl<'r> FindableRef<'r> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::id::FieldId;
 
     #[test]
     fn a_registry_interns_products_types_fields_and_commands_in_name_order() {
@@ -938,5 +976,76 @@ mod tests {
                 None,
             ]
         );
+    }
+
+    #[test]
+    fn a_registry_is_fingerprinted_as_the_engine_reads_it_so_only_an_edit_it_reads_is_another_registry()
+     {
+        let task = r#"{"type": "task", "scope": "product:p", "identity": "keyed", "idPattern": "^t[0-9]$",
+            "life": false, "origins": ["replica"], "fields": {"title": {"kind": "lww", "writer": "client"}}}"#;
+        let pin = r#"{"type": "pin", "scope": "product:p", "identity": "keyed", "idPattern": "^p[0-9]$",
+            "life": false, "origins": ["replica"], "fields": {"done": {"kind": "lww", "writer": "client"}}}"#;
+        let respelled_task = r#"{ "fields": {"title": {"writer": "client", "kind": "lww"}}, "origins": ["replica"],
+            "life": false, "idPattern": "^t[0-9]$", "identity": "keyed", "scope": "product:p", "type": "\u0074ask" }"#;
+        let renamed_pin = pin.replacen(r#""type": "pin""#, r#""type": "zap""#, 1);
+
+        let document = |types: &str| {
+            format!(
+                r#"{{"registry": "mini", "version": 2, "minVersion": 1, "products": {{"p": {{}}}}, "commands": [],
+                "types": [{types}]}}"#
+            )
+        };
+        let original = document(&format!("{task}, {pin}"));
+        let reordered = document(&format!("{pin}, {task}"));
+        let schema_named = original.replacen('{', r#"{"$schema": "./registry.schema.json", "#, 1);
+        let respelled = document(&format!("{respelled_task}, {pin}")).replacen(
+            r#""version": 2"#,
+            r#""version": 2e0"#,
+            1,
+        );
+        let renamed = document(&format!("{task}, {renamed_pin}"));
+        let min_raised = original.replacen(r#""minVersion": 1"#, r#""minVersion": 2"#, 1);
+
+        let loaded = [
+            original,
+            reordered,
+            schema_named,
+            respelled,
+            renamed,
+            min_raised,
+        ]
+        .map(|text| Registry::load(&Json::parse(text.as_bytes()).unwrap()).unwrap());
+        let read = |registry: &Registry| -> Vec<String> {
+            let mut read = Vec::new();
+            for declared in registry.types() {
+                for field in declared.fields() {
+                    let type_id = declared.id();
+                    let field_id = field.id();
+                    let name = declared.name();
+                    read.push(format!("{name} {type_id:?} {} {field_id:?}", field.name()));
+                }
+            }
+            read
+        };
+
+        let alike = [
+            "pin TypeId(0) done FieldId(0)",
+            "task TypeId(1) title FieldId(1)",
+        ];
+        let renamed_read = [
+            "task TypeId(0) title FieldId(0)",
+            "zap TypeId(1) done FieldId(1)",
+        ];
+        assert_eq!(
+            loaded.each_ref().map(read),
+            [alike, alike, alike, alike, renamed_read, alike]
+                .map(|read| read.map(String::from).to_vec())
+        );
+
+        let original = loaded[0].fingerprint();
+        let fingerprints = loaded.each_ref().map(Registry::fingerprint);
+        assert_eq!(fingerprints[..4], [original; 4]);
+        assert_ne!(fingerprints[4], original);
+        assert_ne!(fingerprints[5], original);
     }
 }

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -19,7 +20,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, Origin, OwnScope, RevisionsKept, Rules, ServerDelta,
+    IntentView, Locked, Origin, OwnScope, ResolvedPart, RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::ports::store::Stored;
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -95,7 +96,7 @@ impl Reading {
 
     // The ids it read.
     async fn read<T, L: Locked<T>>(&self, locked: &mut L) -> Result<Json, RuleError> {
-        let tag = self.registry.type_decl("tag").unwrap().id();
+        let tag = self.registry.type_decl("tag").unwrap();
         let oak = RecordId::named("oak");
         let elm = RecordId::named("elm");
 
@@ -108,7 +109,7 @@ impl Reading {
             }
             Read::Children => {
                 self.watch.pass("its last read").await;
-                let parents = [(tree, RecordKey::new(tag, oak))];
+                let parents = [(tree, RecordKey::new(tag.id(), oak))];
                 let children = locked.find_children(&parents, tag).await?;
                 children.keys().map(|child| child.key().id().clone()).collect()
             }
@@ -133,6 +134,7 @@ impl Reading {
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
         )
+        .unwrap()
     }
 }
 
@@ -151,6 +153,12 @@ impl<T> IntentBuilder<T> for Reading {
     ) -> Result<Built, RuleError> {
         let read = self.read(locked).await?;
         Ok(Built::Nothing { detail: Some(read) })
+    }
+}
+
+impl ResolvedPart for Reading {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.registry.fingerprint())
     }
 }
 

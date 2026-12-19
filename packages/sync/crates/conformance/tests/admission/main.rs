@@ -177,7 +177,7 @@ where
         let registry = Arc::clone(self.engine.binding().registry());
         let tables = self.engine.store().store().snapshot()?;
         let clock = self.engine.clock().current();
-        let state = ServerState::new(MemoryStore::new(registry, tables), clock);
+        let state = ServerState::new(MemoryStore::new(registry, tables).unwrap(), clock);
         Ok(state.dump()?.as_str().to_string())
     }
 }
@@ -241,7 +241,7 @@ where
         let registry = Arc::clone(self.engine.binding().registry());
         let tables = InPostgres::read::<MemoryProbeTables>(self.engine.store().store()).await?;
         let clock = self.engine.clock().current();
-        let state = ServerState::new(MemoryStore::new(registry, tables), clock);
+        let state = ServerState::new(MemoryStore::new(registry, tables).unwrap(), clock);
         Ok(state.dump()?.as_str().to_string())
     }
 }

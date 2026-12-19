@@ -1,21 +1,26 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{self, AssertUnwindSafe};
 use std::slice;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::PayloadDigest;
+use sync_core::errors::ForeignDeclaration;
 use sync_core::id::{
     AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, TreeId, TypeId,
 };
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
+use sync_core::record::Register;
 use sync_core::row::Row;
 use sync_core::seq::{Seq, Serial};
 use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_server::access::{Reader, Writable};
+use sync_server::errors::StoreFault;
 use sync_server::ports::store::{
     Batch, Epoch, FoundRows, HeldScope, LockMode, OwnedRows, ReadTransaction, Replica, Request,
     RequestKey, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowState,
@@ -136,12 +141,29 @@ async fn found_in_each<S: Store>(
     found
 }
 
+// What each store read that takes a declaration refuses, asked by one in the scope and of its owner.
+async fn refused_at_each_read<S: Store>(
+    store: &S,
+    owner: &AccountId,
+    scope: &ScopeKey,
+    declared: &TypeDecl,
+) -> Vec<Option<StoreFault>> {
+    let mut read = store.read().await.unwrap();
+    vec![
+        read.holds_visible(scope, &[declared]).await.err(),
+        read.tally_visible(scope, declared).await.err(),
+        read.find_rows(scope, declared).await.err(),
+        read.find_rows_by_ids(scope, declared, &[]).await.err(),
+        read.find_owned_rows(owner, &[declared]).await.err(),
+        read.find_rows_in_scopes(slice::from_ref(scope), &[declared]).await.err(),
+    ]
+}
+
 // Each batch committed on its own, then each scope's hello reads of its types and its boot's count.
 async fn hello_reads_after_each<S: Store>(
     store: &S,
-    registry: &Registry,
     batches: Vec<Batch>,
-    asked: &[(ScopeKey, Vec<TypeId>)],
+    asked: &[(ScopeKey, Vec<&TypeDecl>)],
 ) -> Vec<Vec<String>> {
     let mut answered = Vec::new();
     for batch in batches {
@@ -154,9 +176,9 @@ async fn hello_reads_after_each<S: Store>(
             let boot_rows = read.count_boot_rows(scope, Seq::new(9).unwrap()).await.unwrap();
             reads.push(format!("{scope}: holds {holds}, boots {boot_rows}"));
 
-            for type_id in types {
-                let tally = read.tally_visible(scope, *type_id).await.unwrap();
-                let name = registry.type_decl_by_id(*type_id).name();
+            for type_decl in types {
+                let tally = read.tally_visible(scope, type_decl).await.unwrap();
+                let name = type_decl.name();
                 let last = tally.last_written_at().map(EpochMs::get);
                 reads.push(format!(
                     "{scope} {name}: {} visible, last {last:?}",
@@ -243,7 +265,7 @@ async fn the_ports_admission_added_answer_as_the_memory_store_does_for_one_store
             batch.keep_revision(revision(&body, 1, "Original body"));
             batch
         };
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
         memory.maintain().await.unwrap().commit(seeded()).await.unwrap();
         store.maintain().await.unwrap().commit(seeded()).await.unwrap();
 
@@ -408,7 +430,7 @@ async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_
 
             vec![kept, pruned_with_writes, pruned_alone]
         };
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
         let kept_by_memory = kept_after_each(&memory, batches(), &every_key).await;
         let kept_by_postgres = kept_after_each(&store, batches(), &every_key).await;
 
@@ -444,7 +466,7 @@ async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_
 async fn row_serials_follow_the_memory_store_through_four_hundred_random_commits() {
     let registry = serial_registry();
     with_registry_store("parity_random", Arc::clone(&registry), async |store, pool| {
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
         let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
         let jane = probe_scope("Jane Doe").with_seq(Seq::new(1).unwrap());
         let heads = [&john, &jane];
@@ -603,6 +625,7 @@ async fn hello_reads_follow_the_memory_store_as_rows_are_written_killed_spent_an
     let registry = serial_registry();
     with_registry_store("parity_hello", Arc::clone(&registry), async |store, _pool| {
         let type_id = |name: &str| registry.type_id(name).unwrap();
+        let type_decl = |name: &str| registry.type_decl(name).unwrap().as_ref();
         let card = registry.type_decl("card").unwrap();
         let tree_id = TreeId::new("b_00000001").unwrap();
         let john = probe_scope("John Doe");
@@ -676,17 +699,17 @@ async fn hello_reads_follow_the_memory_store_as_rows_are_written_killed_spent_an
             vec![written, killed, revived]
         };
         let asked = [
-            (john.key().clone(), vec![type_id("board"), type_id("card"), type_id("lap")]),
-            (john.key().clone(), vec![type_id("board")]),
-            (john.key().clone(), vec![type_id("run")]),
+            (john.key().clone(), vec![type_decl("board"), type_decl("card"), type_decl("lap")]),
+            (john.key().clone(), vec![type_decl("board")]),
+            (john.key().clone(), vec![type_decl("run")]),
             (john.key().clone(), vec![]),
-            (tree.key().clone(), vec![type_id("meta"), type_id("tag")]),
-            (overlay.key().clone(), vec![type_id("mark")]),
+            (tree.key().clone(), vec![type_decl("meta"), type_decl("tag")]),
+            (overlay.key().clone(), vec![type_decl("mark")]),
         ];
 
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
-        let in_memory = hello_reads_after_each(&memory, &registry, batches(), &asked).await;
-        let in_postgres = hello_reads_after_each(&store, &registry, batches(), &asked).await;
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
+        let in_memory = hello_reads_after_each(&memory, batches(), &asked).await;
+        let in_postgres = hello_reads_after_each(&store, batches(), &asked).await;
 
         assert_eq!(in_postgres, in_memory);
         assert_eq!(
@@ -756,7 +779,7 @@ async fn a_row_that_holds_an_undeclared_field_alone_is_counted_by_both_stores() 
         let jane = AccountId::new("Jane Doe").unwrap();
         let overlay = ScopeHead::overlay(jane, TreeId::new("t_0000000000000001").unwrap());
         let overlay = overlay.with_seq(Seq::new(4).unwrap());
-        let progress = registry.type_id("progress").unwrap();
+        let progress = registry.type_decl("progress").unwrap().as_ref();
         let rows = [
             r#"{"t": "progress", "id": "n_1", "f": {"mark": ["done", "1100:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1100, "ru": 1100}"#,
             r#"{"t": "progress", "id": "n_2", "f": {"seen": [null, "1200:0:r_aaaaaaaaaaaa"]}, "seq": 2, "rc": 1200, "ru": 1200}"#,
@@ -773,9 +796,9 @@ async fn a_row_that_holds_an_undeclared_field_alone_is_counted_by_both_stores() 
         };
         let asked = [(overlay.key().clone(), vec![progress])];
 
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
-        let in_memory = hello_reads_after_each(&memory, &registry, batches(), &asked).await;
-        let in_postgres = hello_reads_after_each(&store, &registry, batches(), &asked).await;
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
+        let in_memory = hello_reads_after_each(&memory, batches(), &asked).await;
+        let in_postgres = hello_reads_after_each(&store, batches(), &asked).await;
 
         assert_eq!(in_postgres, in_memory);
         assert_eq!(
@@ -794,7 +817,7 @@ async fn a_row_that_holds_an_undeclared_field_alone_is_counted_by_both_stores() 
 async fn a_group_whose_next_value_is_long_is_stored_and_found_as_the_memory_store_does() {
     let registry = serial_registry();
     with_registry_store("parity_long_group", Arc::clone(&registry), async |store, _pool| {
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
         let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
 
         let mut state: u64 = 0x2545_F491_4F6C_DD1D;
@@ -885,7 +908,8 @@ async fn prunes_and_finds_keep_apart_the_scopes_holding_one_card() {
         let memory = MemoryStore::new(
             Arc::clone(store.registry()),
             Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()),
-        );
+        )
+        .unwrap();
         let kept_by_memory = kept_after_each(&memory, batches(), &every_key).await;
         let kept_by_postgres = kept_after_each(&store, batches(), &every_key).await;
 
@@ -1001,7 +1025,7 @@ async fn children_alive_rows_and_governed_overlays_follow_memory_as_children_mov
         let trees = trees.map(|tree| writable(&probe_tree("John Doe", tree)));
         let scopes = [john.key().clone(), jane.key().clone(), tree.key().clone()];
 
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
         let in_memory = related_after_each(&memory, batches(), &asked, &scopes, &trees).await;
         let in_postgres = related_after_each(&store, batches(), &asked, &scopes, &trees).await;
 
@@ -1085,7 +1109,7 @@ async fn rows_read_without_a_lock_come_with_the_head_of_every_scope_asked_and_no
             batch
         };
         let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
-        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let memory = MemoryStore::new(Arc::clone(&registry), tables).unwrap();
         memory.maintain().await.unwrap().commit(batch()).await.unwrap();
         store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
@@ -1160,7 +1184,7 @@ async fn an_owners_overlay_rows_are_those_of_his_open_overlays_of_his_own_trees_
             batch
         };
         let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
-        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let memory = MemoryStore::new(Arc::clone(&registry), tables).unwrap();
         memory.maintain().await.unwrap().commit(batch()).await.unwrap();
         store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
@@ -1279,11 +1303,11 @@ async fn an_accounts_rows_are_those_of_the_asked_types_in_his_alive_scopes_in_ei
         };
 
         let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
-        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let memory = MemoryStore::new(Arc::clone(&registry), tables).unwrap();
         memory.maintain().await.unwrap().commit(batch()).await.unwrap();
         store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
-        let types = [type_id("mark"), type_id("tag"), type_id("board"), type_id("tag")];
+        let types = ["mark", "tag", "board", "tag"].map(|name| registry.type_decl(name).unwrap().as_ref());
         let in_postgres = store.read().await.unwrap().find_owned_rows(&john, &types).await.unwrap();
         let in_memory = memory.read().await.unwrap().find_owned_rows(&john, &types).await.unwrap();
 
@@ -1395,7 +1419,7 @@ async fn some_scopes_rows_are_those_of_the_asked_types_in_each_alive_one_asked_i
         };
 
         let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
-        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let memory = MemoryStore::new(Arc::clone(&registry), tables).unwrap();
         memory.maintain().await.unwrap().commit(batch()).await.unwrap();
         store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
@@ -1410,7 +1434,7 @@ async fn some_scopes_rows_are_those_of_the_asked_types_in_each_alive_one_asked_i
             janes_of_johns.key().clone(),
         ];
         let asked_with_a_repeat = [asked.as_slice(), slice::from_ref(johns_tree.key())].concat();
-        let types = [type_id("board"), type_id("tag"), type_id("mark")];
+        let types = ["board", "tag", "mark"].map(|name| registry.type_decl(name).unwrap().as_ref());
         let in_postgres =
             store.read().await.unwrap().find_rows_in_scopes(&asked_with_a_repeat, &types).await.unwrap();
         let in_memory =
@@ -1456,7 +1480,7 @@ async fn an_account_holds_data_by_a_scope_alive_or_dead_a_replica_or_a_request_i
     with_store("parity_account_data", async |store, _pool| {
         let registry = Arc::clone(store.registry());
         let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
-        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let memory = MemoryStore::new(Arc::clone(&registry), tables).unwrap();
         let names = [
             "Jim Doe", "John Doe", "Jane Doe", "Joan Doe", "Mary Doe", "Mark Doe", "John",
         ];
@@ -1538,14 +1562,14 @@ async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built
             batch.put_row(lap("lap00002", "alive"));
             batch
         };
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
         memory.maintain().await.unwrap().commit(batch()).await.unwrap();
         store.maintain().await.unwrap().commit(batch()).await.unwrap();
 
         let dump = store.read().await.unwrap().find_all().await.unwrap();
         let mut tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
         tables.apply(&dump);
-        let from_dump = MemoryStore::new(Arc::clone(store.registry()), tables);
+        let from_dump = MemoryStore::new(Arc::clone(store.registry()), tables).unwrap();
 
         let address = |type_name: &str, id: &str| {
             let id = RecordId::new(&Json::String(id.into())).unwrap();
@@ -1630,7 +1654,7 @@ async fn a_read_by_ref_follows_memory_through_writes_moves_nulls_kept_deaths_rev
         let memory = MemoryStore::new(
             Arc::clone(store.registry()),
             Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()),
-        );
+        ).unwrap();
         let first = probe_tree("John Doe", "b_ffff0001");
         let second = probe_tree("John Doe", "b_ffff0002");
         let tag = |scope: &ScopeHead, id: &str, life: &str, board: &str, seq: u64| {
@@ -1772,7 +1796,7 @@ async fn a_read_by_ref_in_an_owners_overlays_answers_as_the_memory_store_does_wh
             batch.put_row(mark(&janes, "elder", "b_\"8\""));
             batch
         };
-        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ()));
+        let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
         memory.maintain().await.unwrap().commit(seeded()).await.unwrap();
         store.maintain().await.unwrap().commit(seeded()).await.unwrap();
 
@@ -1832,7 +1856,7 @@ async fn a_read_across_an_owners_overlays_by_a_field_it_cannot_find_by_is_a_faul
     with_registry_store("owned_by_ref_refused", Arc::clone(&registry), async |store, _pool| {
         let john = AccountId::new("John Doe").unwrap();
         let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
-        let memory = MemoryStore::new(Arc::clone(&registry), tables);
+        let memory = MemoryStore::new(Arc::clone(&registry), tables).unwrap();
         let refused = [
             registry.type_decl("lap").unwrap().field("runId").unwrap(),
             registry.type_decl("mark").unwrap().field("done").unwrap(),
@@ -1849,16 +1873,268 @@ async fn a_read_across_an_owners_overlays_by_a_field_it_cannot_find_by_is_a_faul
             faults.push(in_postgres.unwrap_err().to_string());
         }
 
+        let foreign = format!(
+            "fault: the product asked for rows by their slot, a field of the registry {}, which is not the store's \
+             registry {}",
+            other_registry.fingerprint(),
+            registry.fingerprint()
+        );
         assert_eq!(
             faults,
             [
                 "fault: the product asked for lap rows by their runId, their parent, which a read of children answers",
                 "fault: the product asked for mark rows by their done, which declares no `ref`",
-                "fault: the product asked for rows by their slot, a field of another registry than the engine's",
+                &foreign,
                 "fault: a read across an owner's overlays asked for card rows by their pinned, a type no overlay holds",
                 "fault: a read across an owner's overlays asked for mark rows by their tagged, whose tag ids name a record within one scope only",
             ]
         );
     })
+    .await;
+}
+
+// Two loads of one registry read each other's rows in either store; another registry's field and row are refused, naming both.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn rows_read_alike_through_any_load_of_their_registry_and_another_registry_is_refused_alike_in_either_store()
+ {
+    let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
+    let done_domain = r#"{ "type": "boolean", "nullable": true } }"#;
+    let defaulted_done = r#"{ "type": "boolean", "nullable": true }, "default": false }"#;
+    let document = probe.replacen(done_domain, defaulted_done, 1);
+    assert_ne!(
+        document, probe,
+        "the probe declares mark.done as this test defaults it"
+    );
+    let first_load = Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap());
+    let second_load = Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap());
+    let other_registry = serial_registry();
+
+    with_registry_store("two_loads", Arc::clone(&first_load), async |store, _pool| {
+        let john = AccountId::new("John Doe").unwrap();
+        let overlay = ScopeHead::overlay(john.clone(), TreeId::new("b_00000001").unwrap());
+        let seeded = || {
+            let done = r#"{"t": "mark", "id": "oak", "f": {"done": [true, "1000:0:r_aaaaaaaaaaaa"],
+                "opens": ["b_00000002", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
+            let undone = r#"{"t": "mark", "id": "elm", "f": {"opens": ["b_00000002", "1000:0:r_aaaaaaaaaaaa"]},
+                "seq": 1, "rc": 1000, "ru": 1000}"#;
+
+            let mut batch = Batch::new();
+            batch.put_scope(probe_tree("John Doe", "b_00000001"));
+            batch.put_scope(overlay.clone());
+            batch.put_row(row_write(&first_load, overlay.key(), done));
+            batch.put_row(row_write(&second_load, overlay.key(), undone));
+            batch
+        };
+        let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
+        let memory = MemoryStore::new(Arc::clone(&first_load), tables).unwrap();
+        memory.maintain().await.unwrap().commit(seeded()).await.unwrap();
+        store.maintain().await.unwrap().commit(seeded()).await.unwrap();
+
+        let mark = second_load.type_decl("mark").unwrap();
+        let done = mark.field("done").unwrap();
+        let opens = mark.field("opens").unwrap();
+        let others_done = other_registry.type_decl("mark").unwrap().field("done").unwrap();
+
+        let shown = |value: Option<&Json>| {
+            value.map_or("unset".into(), |value| Canonical::new(value).into_string())
+        };
+        let read = |rows: Vec<&Row>| -> Vec<String> {
+            rows.into_iter()
+                .map(|row| {
+                    let lattices = row.record().lattices();
+                    let held_done = lattices.register(done).map(Register::value).or(done.default());
+                    let held_opens = lattices.register(opens).map(Register::value);
+                    let id = row.id().canonical().as_str().to_owned();
+                    format!("{id} done {} opens {}", shown(held_done), shown(held_opens))
+                })
+                .collect()
+        };
+        let stopped = |rows: &[Row]| -> Vec<String> {
+            rows.iter()
+                .map(|row| {
+                    let lattices = row.record().lattices();
+                    let read = panic::catch_unwind(AssertUnwindSafe(|| lattices.register(others_done).cloned()));
+                    read.unwrap_err().downcast_ref::<String>().unwrap().clone()
+                })
+                .collect()
+        };
+
+        let rows_in_memory = memory.read().await.unwrap().find_rows(overlay.key(), mark).await.unwrap();
+        let rows_in_postgres = store.read().await.unwrap().find_rows(overlay.key(), mark).await.unwrap();
+        let asked = [RecordId::new(&Json::String("b_00000002".into())).unwrap()];
+        let owned_in_memory = memory.read().await.unwrap().find_owned_by_ref(&john, opens, &asked).await.unwrap();
+        let owned_in_postgres = store.read().await.unwrap().find_owned_by_ref(&john, opens, &asked).await.unwrap();
+
+        let foreign_row = || {
+            let ash = r#"{"t": "mark", "id": "ash", "seq": 2, "rc": 1000, "ru": 1000}"#;
+            let mut batch = Batch::new();
+            batch.put_row(row_write(&other_registry, overlay.key(), ash));
+            batch
+        };
+        let committed_in_memory = memory.maintain().await.unwrap().commit(foreign_row()).await;
+        let committed_in_postgres = store.maintain().await.unwrap().commit(foreign_row()).await;
+        let over_other = MemoryStore::new(Arc::clone(&other_registry), memory.snapshot().unwrap());
+
+        let both_read = [
+            r#""elm" done false opens "b_00000002""#,
+            r#""oak" done true opens "b_00000002""#,
+        ];
+        let foreign_field = format!(
+            "the field done read by a declaration of the registry {} on a mark record of {}: a product part answered \
+             its registry falsely, or its caller holds two registries",
+            other_registry.fingerprint(),
+            first_load.fingerprint()
+        );
+        let row_refused = format!(
+            "fault: a mark row built under the registry {} met a store of {}",
+            other_registry.fingerprint(),
+            first_load.fingerprint()
+        );
+        let tables_refused = format!(
+            "fault: a mark row built under the registry {} met a store of {}",
+            first_load.fingerprint(),
+            other_registry.fingerprint()
+        );
+
+        assert_eq!(read(rows_in_memory.iter().collect()), read(rows_in_postgres.iter().collect()));
+        assert_eq!(read(rows_in_postgres.iter().collect()), both_read);
+        assert_eq!(stopped(&rows_in_memory), stopped(&rows_in_postgres));
+        assert_eq!(stopped(&rows_in_postgres), [foreign_field.clone(), foreign_field]);
+        assert_eq!(read(owned_in_memory.values().collect()), read(owned_in_postgres.values().collect()));
+        assert_eq!(read(owned_in_postgres.values().collect()), both_read);
+        assert_eq!(committed_in_memory, committed_in_postgres);
+        assert_eq!(committed_in_postgres.map_err(|fault| fault.to_string()), Err(row_refused));
+        assert_eq!(over_other.err().map(|fault| fault.to_string()), Some(tables_refused));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_store_read_by_a_declaration_of_another_registry_is_a_fault_alike_at_every_read_naming_the_type_and_both()
+ {
+    let registry = probe_registry();
+    let second_load = probe_registry();
+    let other_registry = serial_registry();
+
+    with_registry_store(
+        "foreign_reads",
+        Arc::clone(&registry),
+        async |store, _pool| {
+            let john = AccountId::new("John Doe").unwrap();
+            let overlay = ScopeHead::overlay(john.clone(), TreeId::new("b_00000001").unwrap());
+            let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
+            let memory = MemoryStore::new(Arc::clone(&registry), tables).unwrap();
+
+            let own_mark = second_load.type_decl("mark").unwrap();
+            let others_mark = other_registry.type_decl("mark").unwrap();
+            let own_in_memory = refused_at_each_read(&memory, &john, overlay.key(), own_mark).await;
+            let own_in_postgres =
+                refused_at_each_read(&store, &john, overlay.key(), own_mark).await;
+            let others_in_memory =
+                refused_at_each_read(&memory, &john, overlay.key(), others_mark).await;
+            let others_in_postgres =
+                refused_at_each_read(&store, &john, overlay.key(), others_mark).await;
+
+            let foreign = || {
+                let foreign = ForeignDeclaration::new(
+                    "mark",
+                    registry.fingerprint(),
+                    other_registry.fingerprint(),
+                );
+                Some(StoreFault::foreign_read(foreign))
+            };
+            assert_eq!(own_in_memory, own_in_postgres);
+            assert_eq!(own_in_postgres, [None, None, None, None, None, None]);
+            assert_eq!(others_in_memory, others_in_postgres);
+            assert_eq!(
+                others_in_postgres,
+                [
+                    foreign(),
+                    foreign(),
+                    foreign(),
+                    foreign(),
+                    foreign(),
+                    foreign()
+                ]
+            );
+        },
+    )
+    .await;
+}
+
+// A batch applied ahead of its commit, as the sweep applies one, is refused whole and alike for its one row of another registry.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_applied_batch_holding_a_row_of_another_registry_after_its_own_is_refused_alike_and_leaves_nothing()
+ {
+    let registry = probe_registry();
+    let other_registry = serial_registry();
+
+    with_registry_store(
+        "applied_foreign",
+        Arc::clone(&registry),
+        async |store, _pool| {
+            let john = AccountId::new("John Doe").unwrap();
+            let overlay = ScopeHead::overlay(john.clone(), TreeId::new("b_00000001").unwrap());
+            let seeded = || {
+                let mut batch = Batch::new();
+                batch.put_scope(probe_tree("John Doe", "b_00000001"));
+                batch.put_scope(overlay.clone());
+                batch
+            };
+            let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
+            let memory = MemoryStore::new(Arc::clone(&registry), tables).unwrap();
+            memory.maintain().await.unwrap().commit(seeded()).await.unwrap();
+            store.maintain().await.unwrap().commit(seeded()).await.unwrap();
+
+            let second_tree = probe_tree("John Doe", "b_00000002");
+            let foreign = || {
+                let elm = r#"{"t": "mark", "id": "elm", "seq": 2, "rc": 1000, "ru": 1000}"#;
+                let oak = r#"{"t": "mark", "id": "oak", "seq": 2, "rc": 1000, "ru": 1000}"#;
+                let mut batch = Batch::new();
+                batch.put_scope(second_tree.clone());
+                batch.put_row(row_write(&registry, overlay.key(), elm));
+                batch.put_row(row_write(&other_registry, overlay.key(), oak));
+                batch
+            };
+            let mut memory_write = memory.maintain().await.unwrap();
+            let in_memory = memory_write.apply(foreign()).await;
+            memory_write.commit(Batch::new()).await.unwrap();
+            let mut postgres_write = store.maintain().await.unwrap();
+            let in_postgres = postgres_write.apply(foreign()).await;
+            postgres_write.commit(Batch::new()).await.unwrap();
+
+            let refused = format!(
+                "fault: a mark row built under the registry {} met a store of {}",
+                other_registry.fingerprint(),
+                registry.fingerprint()
+            );
+            assert_eq!(
+                in_memory.map_err(|fault| fault.to_string()),
+                Err(refused.clone())
+            );
+            assert_eq!(in_postgres.map_err(|fault| fault.to_string()), Err(refused));
+
+            let mark = registry.type_decl("mark").unwrap();
+            let ids = |rows: Vec<Row>| -> Vec<String> {
+                rows.iter().map(|row| row.id().canonical().as_str().to_owned()).collect()
+            };
+            let kept_in_memory =
+                memory.read().await.unwrap().find_rows(overlay.key(), mark).await.unwrap();
+            let kept_in_postgres =
+                store.read().await.unwrap().find_rows(overlay.key(), mark).await.unwrap();
+            let second_key = slice::from_ref(second_tree.key());
+            let scope_in_memory =
+                memory.read().await.unwrap().find_scopes(second_key).await.unwrap();
+            let scope_in_postgres =
+                store.read().await.unwrap().find_scopes(second_key).await.unwrap();
+            assert_eq!(ids(kept_in_memory), Vec::<String>::new());
+            assert_eq!(ids(kept_in_postgres), Vec::<String>::new());
+            assert_eq!(scope_in_memory, []);
+            assert_eq!(scope_in_postgres, []);
+        },
+    )
     .await;
 }

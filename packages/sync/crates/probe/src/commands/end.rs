@@ -71,7 +71,7 @@ impl<T: ProbeTables> Commands<T> for EndRun {
         let scope = locked.own_scope();
         let run_type = self.ended_at.type_decl();
 
-        let stored = locked.find_stored(&scope, run_type.id(), slice::from_ref(&run_id)).await?;
+        let stored = locked.find_stored(&scope, run_type, slice::from_ref(&run_id)).await?;
         let Some(stored) = stored.first() else {
             return Err(Refusal::new(RefusalCode::UnknownRecord).into());
         };

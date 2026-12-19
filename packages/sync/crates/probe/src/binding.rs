@@ -35,7 +35,8 @@ impl ProbeBinding {
             ProbeElsewhere::new(),
             projection,
             Self::REVISIONS_KEPT,
-        );
+        )
+        .map_err(ProbeError::Binding)?;
         Ok(Self { binding })
     }
 
@@ -104,7 +105,7 @@ mod tests {
         );
         let binding = ProbeBinding::new().unwrap().into_binding();
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1000).unwrap()));
-        let store = MemoryStore::new(Arc::clone(binding.registry()), tables);
+        let store = MemoryStore::new(Arc::clone(binding.registry()), tables).unwrap();
         let engine = Engine::new(
             ServedStore::new(store, Epoch::new("ep-1").unwrap()),
             binding,
