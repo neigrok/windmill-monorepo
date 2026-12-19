@@ -140,9 +140,12 @@ public final class SyncEngine: Replica {
     return answer
   }
 
-  // §9.2 what the last hello served as `account` tallied of each product's headline records: empty before one answers.
+  // §9.2 what the last hello served as `account` tallied of the headline records of each product this replica serves:
+  // empty before one answers.
   public func holdings(of account: String) -> [String: HelloResponse.Holding] {
-    holdingsByAccount.withLock { $0[account] ?? [:] }
+    let served = Set(servedProducts)
+    let holdings = holdingsByAccount.withLock { $0[account] ?? [:] }
+    return holdings.filter { served.contains($0.key) }
   }
 
   // MARK: Replica
@@ -310,6 +313,8 @@ public final class SyncEngine: Replica {
 
   // The composition this engine syncs, its store, and the session tokens it keeps beside it.
   public var registry: Registry { core.registry }
+  // The products of the composition this replica serves (`EngineConfig.products(of:)`); every product of it decodes.
+  public var servedProducts: [String] { core.config.products(of: core.registry) }
   public var store: Store { core.store }
   public var tokens: any TokenStore { core.tokens }
 

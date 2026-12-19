@@ -27,7 +27,8 @@ Every event carries `platform=ios`, `version`, `build`, release `ios-<version>-<
 (`Locale.app`: `en`, `de`, `es`, `fr`, `pt`, `ru`, `bn` or `id`), so a report says which language's screens it came from. Sentry uses the same release, environment and build as its distribution. Revision
 comes from `WM_SOURCE_REVISION`, `GITHUB_SHA`, or the local Git HEAD. Release defaults to `production`,
 Debug to `development`. The default API base is `https://windmill.works`; local verification overrides
-`WM_SERVER_BASE_URL` or uses `-server http://127.0.0.1:8089`.
+`WM_SERVER_BASE_URL` or uses `-server http://127.0.0.1:8089`, and a build at `WM_ROADMAP_RAILS=own` names a local
+roadmap service with `WM_ROADMAP_SERVER_BASE_URL` or `-roadmap-server`.
 
 `Tools/prepare_build.py` validates and embeds configuration before compilation. CI and the manual
 release workflow use `Tools/generate_project.py` to configure the app target before XcodeGen;
@@ -55,7 +56,9 @@ in any replica) opens anyway and reports `storage_read` as decode with `reads_fa
 `200` naming another composition or none (engine §2.4 Product rails), reports `sync_composition` with failure_kind
 composition-missing or composition-mismatch and, for a mismatch, `served`, the composition the server named (a
 composition's name alone, at most 64 characters, as the web bounds it), once as the stop begins, however many hellos keep
-it, until one that names the composition clears it; the status shows the stop meanwhile. A
+it, until one that names the composition clears it; the status shows the stop meanwhile. Every event and failure of a
+replica on rails of its own (roadmap's, in a build at `WM_ROADMAP_RAILS=own`), from its engine, transport, storage and
+Keychain alike, carries `rails`, its composition's name (`roadmap`); the shared replica's carry none, as before. A
 notices view that finds stored notices it cannot decode lists the rest and reports `storage_read` as decode with `reads_failed`,
 their count alone (at most 1,000), once that count changes to a new non-zero value (engine §7.6). Only a notices view's read
 reports it: notices no view reads report nothing. The report stands as sent once queued; one the bounded queue drops at

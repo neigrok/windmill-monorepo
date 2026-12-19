@@ -131,18 +131,20 @@ extension SyncEngine {
     }
   }
 
-  // §9.2 a hello as `account`: the products in which it holds records. Sign-in runs only after a hello served as the
-  // account (§7.10): one served as anonymous carries no `holdsRecords`, which would read as "holds nothing" and add
-  // the signed-out work silently, and one served as another account says nothing of this one. Either refuses the
-  // sign-in as a 401 does. A hello that stops the store (§2.4 Product rails) throws the stop, and a store that cannot take
-  // the hello throws its failure.
+  // §9.2 a hello as `account`: the products this replica serves in which it holds records. Sign-in runs only after a
+  // hello served as the account (§7.10): one served as anonymous carries no `holdsRecords`, which would read as "holds
+  // nothing" and add the signed-out work silently, and one served as another account says nothing of this one. Either
+  // refuses the sign-in as a 401 does. A product the composition composes but another replica serves (§2.4 Product
+  // rails) is judged there, never here. A hello that stops the store throws the stop, and a store that cannot take the
+  // hello throws its failure.
   func holdsRecords(of account: String) async throws -> [String: Bool] {
     guard let token = core.tokens.token(for: account) else { throw EngineError.unauthenticated }
     switch try await hello(token: token) {
     case .named(let hello):
       guard !core.upgradeRequired else { throw EngineError.upgradeRequired }
       guard hello.isServed(to: account), let holdsRecords = hello.holdsRecords else { throw EngineError.unauthenticated }
-      return holdsRecords
+      let served = Set(servedProducts)
+      return holdsRecords.filter { served.contains($0.key) }
     case .stopped(let stop): throw EngineError.compositionStopped(stop)
     case .upgrade: throw EngineError.upgradeRequired
     case .unnamed(.answered(.failed(let failure))) where failure.status == 401: throw EngineError.unauthenticated
@@ -184,6 +186,25 @@ extension SyncEngine {
         throw error
       }
     }
+  }
+
+  // A sign-out with Keep at the store alone, for a replica its replica list opens bound to an account the seat does not
+  // hold (`SyncReplicas.init`): the list opens before engine start, so no push is in flight to wait for, and before any
+  // product reads, so no product holds anything of the account. Every unsent entry stays dormant for the account, held
+  // entries released first, and its token goes, as a sign-out finished with Keep leaves them.
+  func setAside() throws {
+    guard let seat = try core.seat(), seat.state == .bound, let account = seat.account else { throw EngineError.notSignedIn }
+
+    _ = try core.write { store, _ in try store.releaseAll(.signOutRelease) }
+    guard let counted = try core.write({ store, _ in try store.countUnsent(signingOut: account) }) else {
+      throw EngineError.notSignedIn
+    }
+    let finished = try core.write { [core] store, _ in
+      try store.finishSignOut(account: account, choice: .keep, counted: counted.counted, identities: core.identities)
+    }
+    guard case .finished = finished else { throw EngineError.notSignedIn }
+
+    try? core.tokens.delete(for: account)
   }
 
   // One drain of the outbox, joined with the sender's loop, for at most `ms` on the engine's sleeper; a push still in

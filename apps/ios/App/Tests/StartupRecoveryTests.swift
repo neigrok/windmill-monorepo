@@ -16,12 +16,12 @@ import Synchronization
   // Simulator disposal removes UUID databases after engine tasks and SQLite handles have ended.
   func pendingRuntime(transport: RecoveryTransport, directory: URL, service: String) async throws -> (AppRuntime, AuthIdentity) {
     let settings = AppSettings(arguments: ["app"])
-    var initial: AppRuntime? = try AppRuntime(settings: settings, directory: directory, service: service, syncTransport: transport)
+    var initial: AppRuntime? = try AppRuntime(settings: settings, directory: directory, service: service, transports: GivenTransports(shared: transport))
     let identity = transport.base.identity(email: "startup@example.com")
     await #expect(throws: EngineError.unreachable) { try await initial!.replicas.signIn(account: identity.account, token: identity.token) }
     #expect(try initial!.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == identity.account)
     initial = nil
-    return (try AppRuntime(settings: settings, directory: directory, service: service, syncTransport: transport), identity)
+    return (try AppRuntime(settings: settings, directory: directory, service: service, transports: GivenTransports(shared: transport)), identity)
   }
 
   func waiting(_ transport: RecoveryTransport) async throws {
@@ -113,7 +113,7 @@ import Synchronization
   @Test func upgradedPreviouslyOpenedInstallDoesNotShowInkDuringRealStartup() async throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), service = "works.windmill.ink-upgrade-tests.\(UUID())"
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: service,
-                                 syncTransport: JournalModelTransport())
+                                 transports: GivenTransports(shared: JournalModelTransport()))
     let preferences = UserDefaults(suiteName: service)!, recorder = TelemetryRecorder()
     preferences.set(true, forKey: "journalOpened")
     #expect(preferences.object(forKey: "inkShown") == nil)

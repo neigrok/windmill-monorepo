@@ -63,6 +63,10 @@ ALLOWED = [
     ("WorkoutActivityShared/WorkoutIntents.swift", "Start my workout in %@", SHORTCUT),
     ("WorkoutActivityShared/WorkoutIntents.swift", "%@ start workout", SHORTCUT),
     ("Sources/AppRuntime.swift", "Simulator Apple sign-in requires the local model server.", "the simulator's Apple sign-in, which no person meets"),
+    ("Sources/RoadmapRails.swift", 'WMRoadmapRails is "%@", where roadmap syncs on the "shared" composition or on its "own" rails',
+     "a build's own misconfiguration, which prepare_build.py refuses before a build is made"),
+    ("Sources/RoadmapRails.swift", 'The model server plays the shared composition alone, so a model-server launch syncs roadmap on the '
+     '"shared" composition, not on its "own" rails', "a simulator's Debug launch, which no person meets"),
 ]
 
 

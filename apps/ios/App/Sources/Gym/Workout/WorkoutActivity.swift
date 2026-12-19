@@ -407,7 +407,7 @@ enum WorkoutDoor: String { case workout = "open_workout", routines = "start_work
     let telemetry = Self.telemetry ?? AppTelemetry(info: settings.telemetryInfo, baseURL: settings.baseURL,
       directory: URL.applicationSupportDirectory.appending(path: "WindmillTelemetry"), debug: debug)
     Self.telemetry = telemetry
-    let runtime = try AppRuntime(settings: settings, telemetry: telemetry)
+    let runtime = try AppRuntime.launch(settings: settings, telemetry: telemetry)
     let app = try AppModel(runner: runtime.runner, preferences: .standard, runtime: runtime, telemetry: runtime.telemetry)
     model = app; app.gym.startWorkoutActivity()
     return app

@@ -20,8 +20,8 @@ struct PackagePlacement: Sendable {
     PackagePlacement(
       name: "WindmillSync", directory: "Sync", dependencies: ["grdb.swift": .onlyByTarget("SyncStore")],
       modules: [
-        "SyncCore", "SyncAPI", "SyncSchema", "SyncReplica", "SyncStore", "SyncModelServer", "SyncEngine", "SyncIOS", "SyncSchemaGen",
-        "SyncTesting",
+        "SyncCore", "SyncAPI", "SyncSchema", "RoadmapSchema", "SyncReplica", "SyncStore", "SyncModelServer", "SyncEngine", "SyncIOS",
+        "SyncSchemaGen", "SyncTesting",
       ]),
     PackagePlacement(
       name: "WindmillDomain", directory: "Domain", dependencies: ["Sync": .any, "swift-syntax": .onlyByTarget("LayeringTests")],

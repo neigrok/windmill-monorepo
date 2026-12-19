@@ -182,7 +182,11 @@ class CopyLiteralTests(unittest.TestCase):
         allowed = check_copy_literals.check(Path(check_copy_literals.__file__).resolve().parents[1])
         self.assertEqual(sorted({re.sub(r":\d+: ", ": ", line) for line in allowed}), sorted(
             [f"Sources/AppRuntime.swift: allowed 'Simulator Apple sign-in requires the local model server.': the simulator's Apple sign-in, "
-             "which no person meets"]
+             "which no person meets",
+             """Sources/RoadmapRails.swift: allowed 'WMRoadmapRails is "%@", where roadmap syncs on the "shared" composition or on its """
+             """"own" rails': a build's own misconfiguration, which prepare_build.py refuses before a build is made""",
+             """Sources/RoadmapRails.swift: allowed 'The model server plays the shared composition alone, so a model-server launch syncs """
+             """roadmap on the "shared" composition, not on its "own" rails': a simulator's Debug launch, which no person meets"""]
             + [f"WorkoutActivityShared/WorkoutIntents.swift: allowed {text!r}: {check_copy_literals.SHORTCUT}"
                for text in ("Log a set in %@", "Log my set in %@", "%@ log set", "Start a workout in %@", "Start my workout in %@", "%@ start workout")]))
 

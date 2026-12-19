@@ -41,7 +41,7 @@ struct OwedDiscard: Codable, Equatable {
 
 extension AppModel {
   // What the engine has not had confirmed: entries ready to send and sent without an answer.
-  var unsentChanges: Int { (runtime?.replicas.primary.status.ready ?? 0) + (runtime?.replicas.primary.status.sent ?? 0) }
+  var unsentChanges: Int { runtime?.unsentChanges ?? 0 }
 
   func openAccountDeletion() {
     deletion = .confirming

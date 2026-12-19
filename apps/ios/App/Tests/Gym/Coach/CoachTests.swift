@@ -442,7 +442,7 @@ import SyncTesting
     let transport = WorkoutFaultTransport()
     let settings = AppSettings(arguments: ["app", "-server", "https://gym.invalid"])
     let owner = transport.model.identity(email: "durable-removal@example.com")
-    var runtime: AppRuntime? = try AppRuntime(settings: settings, directory: directory, service: service, syncTransport: transport)
+    var runtime: AppRuntime? = try AppRuntime(settings: settings, directory: directory, service: service, transports: GivenTransports(shared: transport))
     #expect(try await runtime!.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     await runtime!.gymEngine.start()
     var warm: GymModel? = GymModel(runner: runtime!.runner, aiServices: .answered(on: []), runtime: runtime!)
@@ -473,7 +473,7 @@ import SyncTesting
     try #require(closed())
     let closedReopened: () -> Bool
     do {
-      let reopened = try AppRuntime(settings: settings, directory: directory, service: service, syncTransport: transport)
+      let reopened = try AppRuntime(settings: settings, directory: directory, service: service, transports: GivenTransports(shared: transport))
       await reopened.gymEngine.start()
       let gym = GymModel(runner: reopened.runner, aiServices: .answered(on: []), runtime: reopened)
       gym.start()

@@ -11,6 +11,29 @@ with `-server` followed by that URL. The engine appends `/v1/sync`; native authe
 `/v1/auth`. See [the full local server recipe](../../../backend/RUNNING.md). Sessions come from the response body
 and are kept in Keychain; native authentication does not retain cookies.
 
+Roadmap syncs where `WM_ROADMAP_RAILS` says (engine §2.4 Product rails). `shared`, the default, keeps today's one
+replica: gym, journal and roadmap in the shared composition, through the platform's server. `own` adds roadmap's own
+replica, composition `roadmap`, which syncs through the roadmap service's doors under `<base>/roadmap/v1/sync` and sends
+a roadmap's progress and fork requests there too; the shared replica keeps its store, its names and its whole registry,
+and serves the products the rails do not compose, gym and journal (`RoadmapRails.replicas` derives both lists from the
+registries). Each replica syncs through the transport its recipe asks of one factory (`ReplicaTransports`): HTTP to its
+server at its registry's version, or the in-app model server. Roadmap's store is `WindmillSync.rails.roadmap` beside the
+shared one, its sessions under the Keychain service `works.windmill.app.rails.roadmap`, and each of its reports carries
+`rails: roadmap`. The shared replica is the seat: the replica list, as it opens and before anything reads a store, sets
+aside with Keep any other replica holding an account the seat does not, and follows the seat again before every
+sign-in, sign-out and catch-up (`SyncReplicas`), so a store a build at the other position left behind never speaks
+for a former account. The shell reads the account across every replica: Backed up,
+kept work, a session refused, an update needed, offline. Production serves the roadmap service on the platform's host,
+so a Release build refuses `WM_ROADMAP_SERVER_BASE_URL`; a Debug build points at a local one with it (an origin with a
+valid port, refused at `shared`, where nothing reaches it) or a Debug simulator launch with `-roadmap-server`, and a
+Debug simulator launch may name the position with `-roadmap-rails`. `Tools/prepare_build.py` refuses any other value
+when the app is built, and a bundle whose `WMRoadmapRails` says another fails at launch, before any store opens, naming
+the value. Only the launch reads the built position (`AppRuntime.launch`); a runtime made anywhere else, the unit tests'
+among them, is at `shared` unless handed `own`, so the tests pass whatever position the host app was built at. The
+cut-over's TestFlight build sets `WM_ROADMAP_RAILS: own` beside `WM_APPLE_SIGN_IN_ENABLED` in the upload job of
+`.github/workflows/ios-release.yml`. Debug boards and scenarios on the in-app model server serve the shared composition
+alone, so a model-server launch at `own` is refused, naming why.
+
 Apple sign-in is off by default and the built app declares no Sign in with Apple entitlement.
 Set `WM_APPLE_SIGN_IN_ENABLED=YES` only for a server configured for native Apple verification; the
 release workflow reads it from the repository variable `IOS_APPLE_SIGN_IN_ENABLED` (default NO). Device

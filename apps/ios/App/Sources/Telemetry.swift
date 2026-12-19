@@ -2,6 +2,7 @@ import struct Agent.AiFailure
 import Foundation
 import Sentry
 import JournalDomain
+import RoadmapSchema
 import SyncCore
 import SyncEngine
 import SyncIOS
@@ -138,13 +139,15 @@ nonisolated enum TelemetryPrivacy {
     "code": Set(["already-decided", "gone", "debt_outstanding", "coach-turn-volume", "transport", "decode", "storage", "refusal", "other", "invalid_network", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "no-draft", "product-refused", "one-proposal", "one-note", "unknown", "not-offered", "invalid-input", "seat-required", "not-writable", "bound_to_another_account", "invalid_transaction", "subscriptions_unavailable", "unauthorized", "timeout", "tls"])
       // The codes the Coach engine ends a turn with.
       .union(AiFailure.codes)
-      // A notice's refusal code: the engine's, and each product's its registry declares.
+      // A notice's refusal code: the engine's, and each product's its registry declares (roadmap's rails declare the same).
       .union(RefusalCode.engine.map(\.text)).union(SyncSchema.registry.products.flatMap(\.codes).map(\.text))
       // What a roadmap Coach turn's own record refused its write with, where roadmap has a kind for it (`RoadmapRefusal.label`).
       .union(["invalid", "taken", "tooLarge", "full", "roadmapGone", "unreachable", "notARoot", "stepOpensARoadmap", "depthLimit"])
       // The wire codes a Talk refusal names.
       .union(TalkRefusal.codes),
     "surface": ["activity", "control", "shortcut", "document", "board", "history"],
+    // The rails whose replica reported (`RailsTelemetry`): absent from the shared replica's reports.
+    "rails": [RoadmapSchema.registry.name],
     // Whether a set logged outside the app completed its movement's plan and moved the rack on to the next movement.
     "moved_on": ["true", "false"],
     "intent": ["start_workout", "open_workout"],
@@ -463,5 +466,28 @@ nonisolated final class AppTelemetry: Telemetry, Sendable {
     let props = properties.merging(["operation": operation, "failure_kind": kind]) { _, new in new }
     CrashReports.failure(operation, kind: kind, properties: properties, durationMs: durationMs)
     event("client_error", properties: props, durationMs: durationMs)
+  }
+}
+
+// A rails replica's telemetry: every event and failure its engine, transport, storage and tokens report carries the
+// rails' name, so its store's reports stand apart from the shared store's, which go out as they always have.
+nonisolated struct RailsTelemetry: Telemetry {
+  let sink: any Telemetry
+  let rails: String
+
+  func event(_ name: String, properties: [String: String], durationMs: Int64?) {
+    sink.event(name, properties: properties.merging(["rails": rails]) { reported, _ in reported }, durationMs: durationMs)
+  }
+
+  func failure(_ operation: String, kind: String, properties: [String: String], durationMs: Int64?) {
+    sink.failure(operation, kind: kind, properties: properties.merging(["rails": rails]) { reported, _ in reported }, durationMs: durationMs)
+  }
+}
+
+extension StoreName {
+  // The telemetry this store's replica reports through: the shared store's the app's own, a rails store's naming its rails.
+  nonisolated func telemetry(_ sink: any Telemetry) -> any Telemetry {
+    guard self != .shared else { return sink }
+    return RailsTelemetry(sink: sink, rails: description)
   }
 }
