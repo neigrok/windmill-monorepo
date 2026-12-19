@@ -189,10 +189,11 @@ extension SyncEngine {
   }
 
   // A sign-out with Keep at the store alone, for a replica its replica list opens bound to an account the seat does not
-  // hold (`SyncReplicas.init`): the list opens before engine start, so no push is in flight to wait for, and before any
-  // product reads, so no product holds anything of the account. Every unsent entry stays dormant for the account, held
-  // entries released first, and its token goes, as a sign-out finished with Keep leaves them.
+  // hold (`SyncReplicas.init`), before any product reads. Refused once engine start has run, when a push may be in flight
+  // and products may hold the account, which only `signOut()` waits for and tells. Every unsent entry stays dormant for
+  // the account, held entries released first, and its token goes, as a sign-out finished with Keep leaves them.
   func setAside() throws {
+    guard !loops.withLock(\.startRan) else { throw ReplicasError.setAsideAfterStart(composition: registry.name) }
     guard let seat = try core.seat(), seat.state == .bound, let account = seat.account else { throw EngineError.notSignedIn }
 
     _ = try core.write { store, _ in try store.releaseAll(.signOutRelease) }

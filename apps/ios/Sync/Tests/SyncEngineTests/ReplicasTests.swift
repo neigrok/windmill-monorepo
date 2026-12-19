@@ -36,8 +36,8 @@ struct ReplicasTests {
     #expect(apart?.description == "probe syncs through probe and shelf through shelf, but the two share one replica")
   }
 
-  // A replica a hello holds stopped is left out of the sign-in before its products hear of a seat change, its token is
-  // saved or its store is written; the others sign in.
+  // A replica beside the seat a hello holds stopped is left out of the sign-in before its products hear of a seat change,
+  // its token is saved or its store is written; the seat signs in.
   @Test func aStoppedReplicaIsLeftOutOfTheSignInBeforeAnythingOfItChanges() async throws {
     let seatChanges = SeatChanges()
     let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), bindings: [seatChanges], freshHelloFallback: false)
@@ -46,7 +46,7 @@ struct ReplicasTests {
 
     let shared = try Rig(registry: Rig.shelf, freshHelloFallback: false)
     shared.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
-    let replicas = try SyncReplicas([rails.engine, shared.engine])
+    let replicas = try SyncReplicas([shared.engine, rails.engine])
 
     let signIn = try await replicas.signIn(account: "A", token: SessionToken("token-1"))
 
@@ -57,6 +57,48 @@ struct ReplicasTests {
     #expect(rails.tokens.accounts() == [])
     #expect(seatChanges.count == 0)
     #expect(rails.transport.calls == [.hello(token: nil)])
+  }
+
+  // The seat leads the sign-in: a seat a hello holds stopped throws its stop before any replica changes, so none binds
+  // apart from it and no catch-up has a sign-in to undo. The replica beside it says no hello and keeps no token.
+  @Test func aStoppedSeatThrowsItsStopBeforeAnyReplicaBinds() async throws {
+    let seat = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    seat.transport.willAnswerHello(200, HelloTests.hello(composition: "roadmap", as: nil))
+    await seat.engine.start()
+
+    let other = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+    other.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
+    let replicas = try SyncReplicas([seat.engine, other.engine])
+
+    await #expect(throws: EngineError.compositionStopped(.compositionMismatch(expected: "probe", served: "roadmap"))) {
+      try await replicas.signIn(account: "A", token: SessionToken("token-1"))
+    }
+
+    #expect(try [seat.engine.signedInAccount(), other.engine.signedInAccount()] == [nil, nil])
+    #expect(try [seat.engine.pendingSignIn(), other.engine.pendingSignIn()] == [nil, nil])
+    #expect([seat.tokens.accounts(), other.tokens.accounts()] == [[], []])
+    #expect(other.transport.calls == [])
+    #expect(try await replicas.catchUp() == nil)
+    #expect(try other.engine.dormantReplicas() == [])
+  }
+
+  // A stop the seat's own sign-in hello finds is the sign-in's: the seat gives its sign-in up and throws the stop, and
+  // the replica beside it, which comes after, is never reached.
+  @Test func aStopTheSeatsOwnSignInHelloFindsIsThrownBeforeTheReplicaBesideIt() async throws {
+    let seat = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    seat.transport.willAnswerHello(200, HelloTests.hello(composition: "roadmap", as: "A"))
+
+    let other = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+    other.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
+    let replicas = try SyncReplicas([seat.engine, other.engine])
+
+    await #expect(throws: EngineError.compositionStopped(.compositionMismatch(expected: "probe", served: "roadmap"))) {
+      try await replicas.signIn(account: "A", token: SessionToken("token-1"))
+    }
+
+    #expect(try [seat.engine.pendingSignIn(), other.engine.signedInAccount()] == [nil, nil])
+    #expect(seat.tokens.accounts() == [])
+    #expect(other.transport.calls == [])
   }
 
   // A Cancel undoes what the sign-in did: the replica it bound at once signs out again with Keep, and the one still asking
@@ -363,6 +405,125 @@ struct ReplicasTests {
     #expect(try [shared.engine.signedInAccount(), rails.engine.signedInAccount()] == [nil, nil])
     #expect(try rails.engine.dormantReplicas().map(\.account) == ["A"])
     #expect(rails.tokens.accounts() == [])
+  }
+
+  // The seat leads the session credential too (roadmap-service.md §10). The way back leaves a rails store bound to the
+  // seat's own account under a token the seat no longer holds: the account signed in again on the shared store alone.
+  // Opening the list hands it the seat's token, so its first hello goes under it; it is not behind, and a catch-up
+  // changes nothing.
+  @Test func aRailsStoreOnTheSeatsAccountTakesTheSeatsTokenAsTheListOpens() async throws {
+    let shared = try Rig(account: "A", token: SessionToken("token-A2"), registry: Rig.shelf, freshHelloFallback: false)
+    let rails = try Rig(account: "A", token: SessionToken("token-A1"), registry: Rig.probe.composed(atVersionOf: ["version": 17]),
+                        freshHelloFallback: false)
+
+    let replicas = try SyncReplicas([shared.engine, rails.engine])
+
+    #expect(rails.tokens.token(for: "A") == SessionToken("token-A2"))
+    #expect(try replicas.leftBehind().isEmpty)
+    #expect(try await replicas.catchUp() == nil)
+    #expect(rails.transport.calls == [])
+
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: rails.engine.registry))
+    await rails.engine.start()
+    #expect(rails.transport.calls == [.hello(token: SessionToken("token-A2"))])
+    #expect(try !rails.meta().authPaused)
+  }
+
+  // A rails store on the seat's account whose Keychain lost the token starts paused, as a launch with no token pauses a
+  // bound replica. Opening the list hands it the seat's token and lifts the pause, so it syncs under the seat's session.
+  @Test func aRailsStoreOnTheSeatsAccountWithNoTokenTakesTheSeatsAndIsNoLongerPaused() async throws {
+    let shared = try Rig(account: "A", token: SessionToken("token-A"), registry: Rig.shelf, freshHelloFallback: false)
+    let rails = try Rig(account: "A", token: nil, registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    #expect(try rails.meta().authPaused)
+
+    _ = try SyncReplicas([shared.engine, rails.engine])
+
+    #expect(rails.tokens.token(for: "A") == SessionToken("token-A"))
+    #expect(try !rails.meta().authPaused)
+
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: rails.engine.registry))
+    await rails.engine.start()
+    #expect(rails.transport.calls == [.hello(token: SessionToken("token-A"))])
+  }
+
+  // While the list runs, a replica on the seat's account that a 401 paused under another token than the seat's (signed
+  // in on its own here) takes the seat's token before the next account change, and its pause lifts. Its account needs no
+  // change, so it is not left behind.
+  @Test func aReplicaOnTheSeatsAccountUnderAnotherTokenTakesTheSeatsBeforeTheNextChange() async throws {
+    let shared = try Rig(account: "A", token: SessionToken("token-A2"), registry: Rig.shelf)
+    let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    let replicas = try SyncReplicas([shared.engine, rails.engine])
+
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: rails.engine.registry))
+    #expect(try await rails.engine.signIn(account: "A", token: SessionToken("token-A1")).isComplete)
+    rails.transport.willAnswerHello(401, ["error": "unauthorized"])
+    _ = try? await rails.engine.hello(token: SessionToken("token-A1"))
+    #expect(try rails.meta().authPaused)
+    #expect(try replicas.leftBehind().isEmpty)
+
+    #expect(try await replicas.catchUp() == nil)
+
+    #expect(rails.tokens.token(for: "A") == SessionToken("token-A2"))
+    #expect(try !rails.meta().authPaused)
+  }
+
+  // A sign-in pending on the rails store alone as another account than the seat's is given up as the list opens, its
+  // token with it. The way back leaves one: the rails hello failed during A's sign-in at `own`, then the seat switched to
+  // B. The engine start resumes nothing, so a hello served as A binds nothing.
+  @Test func aRailsSignInPendingAsAnotherAccountIsGivenUpAsTheListOpensAndNeverBinds() async throws {
+    let shared = try Rig(account: "B", token: SessionToken("token-B"), registry: Rig.shelf, freshHelloFallback: false)
+    let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    rails.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await rails.engine.signIn(account: "A", token: SessionToken("token-A")) }
+    #expect(try rails.engine.pendingSignIn() == "A")
+
+    _ = try SyncReplicas([shared.engine, rails.engine])
+
+    #expect(try rails.engine.pendingSignIn() == nil)
+    #expect(rails.tokens.accounts() == [])
+
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: rails.engine.registry))
+    await rails.engine.start()
+    #expect(try [shared.engine.signedInAccount(), rails.engine.signedInAccount()] == ["B", nil])
+  }
+
+  // A seat signing in holds the account it signs in as: a rails store already bound to it (the seat's sign-in still waits
+  // on its own hello or the person's answer, the rails store's completed) is on the seat, and stays bound as the list
+  // opens.
+  @Test func aRailsStoreBoundToTheAccountTheSeatSignsInAsStays() async throws {
+    let shared = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+    shared.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await shared.engine.signIn(account: "B", token: SessionToken("token-B")) }
+    let rails = try Rig(account: "B", token: SessionToken("token-B"), registry: Rig.probe.composed(atVersionOf: ["version": 17]),
+                        freshHelloFallback: false)
+
+    _ = try SyncReplicas([shared.engine, rails.engine])
+
+    #expect(try rails.engine.signedInAccount() == "B")
+    #expect(rails.tokens.token(for: "B") == SessionToken("token-B"))
+  }
+
+  // Setting a replica aside at its store holds only before engine start, since only a sign-out tells a started engine's
+  // products and waits for its push. A list opened over a started replica bound off the seat refuses, naming it, with
+  // nothing of it changed.
+  @Test func aListOpenedOverAStartedReplicaBoundOffTheSeatIsRefused() async throws {
+    let seatChanges = SeatChanges()
+    let shared = try Rig(account: "B", token: SessionToken("token-B"), registry: Rig.shelf)
+    let rails = try Rig(account: "A", token: SessionToken("token-A"), registry: Rig.probe.composed(atVersionOf: ["version": 17]),
+                        bindings: [seatChanges], freshHelloFallback: false)
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: rails.engine.registry))
+    await rails.engine.start()
+    try rails.commit(Gesture(changes: [Rig.card("card0001", "A's roadmap")], gestureId: "g1"))
+
+    let refused = #expect(throws: ReplicasError.self) { try SyncReplicas([shared.engine, rails.engine]) }
+
+    #expect(refused == .setAsideAfterStart(composition: "probe"))
+    #expect(refused?.description
+      == "probe is bound to another account than the seat's and has started, so it cannot be set aside at its store; open the replica list before engine start")
+    #expect(try rails.engine.signedInAccount() == "A")
+    #expect(try rails.outbox() == ["g1/0 ready"])
+    #expect(rails.tokens.token(for: "A") == SessionToken("token-A"))
+    #expect(seatChanges.count == 0)
   }
 
   // A sign-in still pending when a hello stops its replica (one asked at the engine start, not by the sign-in) goes on at

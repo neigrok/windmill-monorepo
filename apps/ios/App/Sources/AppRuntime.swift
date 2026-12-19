@@ -213,7 +213,7 @@ final class AppRuntime {
        connectivity: (any Connectivity)? = nil, authSession: URLSession? = nil, installation: AiInstallation? = nil,
        wall: (any WallClock)? = nil) throws {
     self.settings = settings; self.telemetry = telemetry
-    if settings.modelServer && rails == .own { throw RoadmapRailsError.modelServer }
+    if settings.modelServer && rails == .own { throw RoadmapRailsError.modelServer(board: settings.board) }
     // With no server configured, every replica asks a closed port, and stays unreachable.
     let unreachable = try URL("http://127.0.0.1:1", strategy: .url)
     self.rails = rails
@@ -345,8 +345,9 @@ final class AppRuntime {
   // A server needs a newer app: a 426, or a hello that names another composition or none (engine §2.4 The stop).
   var upgradeRequired: Bool { replicas.engines.contains { $0.status.upgradeRequired || $0.status.compositionStop != nil } }
 
-  // Every server is in reach: a sign-in, which reaches each replica's, needs all of them.
-  var online: Bool { replicas.engines.allSatisfy { $0.status.online } }
+  // The device's network path, as the seat reports it: every replica reads the one connectivity the runtime hands them,
+  // so the seat's reading is every replica's.
+  var online: Bool { replicas.primary.status.online }
 
   // The base of roadmap's own requests (a roadmap's progress, a fork): the server that syncs roadmap.
   var roadmapRequestsBase: URL? {

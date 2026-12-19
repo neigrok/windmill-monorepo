@@ -185,8 +185,12 @@ class CopyLiteralTests(unittest.TestCase):
              "which no person meets",
              """Sources/RoadmapRails.swift: allowed 'WMRoadmapRails is "%@", where roadmap syncs on the "shared" composition or on its """
              """"own" rails': a build's own misconfiguration, which prepare_build.py refuses before a build is made""",
-             """Sources/RoadmapRails.swift: allowed 'The model server plays the shared composition alone, so a model-server launch syncs """
-             """roadmap on the "shared" composition, not on its "own" rails': a simulator's Debug launch, which no person meets"""]
+             """Sources/RoadmapRails.swift: allowed 'The board "%@" plays the model server, which serves the "shared" composition alone, """
+             """so it does not launch with roadmap on its "own" rails; launch it with -roadmap-rails shared': a simulator's Debug launch, """
+             """which no person meets""",
+             """Sources/RoadmapRails.swift: allowed '-model-server plays the model server, which serves the "shared" composition alone, """
+             """so it does not launch with roadmap on its "own" rails; launch it with -roadmap-rails shared': a simulator's Debug launch, """
+             """which no person meets"""]
             + [f"WorkoutActivityShared/WorkoutIntents.swift: allowed {text!r}: {check_copy_literals.SHORTCUT}"
                for text in ("Log a set in %@", "Log my set in %@", "%@ log set", "Start a workout in %@", "Start my workout in %@", "%@ start workout")]))
 
