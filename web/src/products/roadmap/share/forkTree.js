@@ -1,12 +1,12 @@
 import { AuthError } from '../../../shell/auth/AuthClient.js';
-import { API_BASE } from '../../../shell/apiBase.js';
+import { ROADMAP_API_BASE } from '../../../shell/apiBase.js';
 
 // Forks a shared roadmap → { treeId }. The server mints the id; progress starts cleared. `requestId` names the fork:
 // sent again with it — after a lost answer, or a copy the server cut short — the call answers the same copy.
 export async function forkTree(sourceId, requestId = crypto.randomUUID()) {
   let response;
   try {
-    response = await fetch(`${API_BASE}/v1/trees/${sourceId}/fork`, {
+    response = await fetch(`${ROADMAP_API_BASE}/v1/trees/${sourceId}/fork`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ requestId }),

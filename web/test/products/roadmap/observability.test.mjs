@@ -247,7 +247,7 @@ test('the doors into a step’s tree, what an owner’s room knows of its trees,
 
 // Each function a roadmap source reports through, by where its operation stands among its arguments.
 const REPORTERS = new Map([['reportRoadmapFailure', 0], ['reportUnexpectedFailure', 0], ['report', 0], ['reportFailure', 0],
-  ['reportExportFailure', 0], ['writeFailure', 0], ['capture', 1], ['captureError', 1]]);
+  ['reportExportFailure', 0], ['capture', 1], ['captureError', 1]]);
 const OPERATION = /^roadmap-[a-z]+(?:-[a-z]+)*$/;
 
 // The operations a static operation names: a literal, none at all, or the name `operation` standing for one written

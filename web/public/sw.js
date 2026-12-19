@@ -13,6 +13,8 @@ const MODEL_CACHE = `${MODEL_CACHE_PREFIX}v1`;
 const LIBRARY_MODEL_CACHE = 'transformers-cache';
 const GENERATION_PREFIX = 'windmill-generation-';
 const POINTER = '/offline-generation';
+// The servers' API paths, the C++ backend's and the roadmap service's rails, which the worker never handles.
+const API_PATHS = ['/v1/', '/roadmap/v1/'];
 const ICON_PATHS = [
   '/brand-logo.svg', '/brand-mark.svg', '/brand-mark-night.svg', '/site.webmanifest', '/icon-192.png', '/icon-512.png',
   '/apple-touch-icon.png', '/favicon.ico', '/favicon.svg', '/favicon-32.png',
@@ -25,7 +27,8 @@ let priming;
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   if (event.addRoutes) {
-    event.waitUntil(event.addRoutes({ condition: { urlPattern: new URLPattern({ pathname: '/v1/*' }) }, source: 'network' }).catch(() => {}));
+    const routes = API_PATHS.map((path) => ({ condition: { urlPattern: new URLPattern({ pathname: `${path}*` }) }, source: 'network' }));
+    event.waitUntil(event.addRoutes(routes).catch(() => {}));
   }
 });
 self.addEventListener('activate', (event) => {
@@ -65,7 +68,7 @@ async function shell() {
 
 function localAsset(raw) {
   const url = new URL(raw, self.location.origin);
-  return url.origin === self.location.origin && !url.pathname.startsWith('/v1/')
+  return url.origin === self.location.origin && !API_PATHS.some((path) => url.pathname.startsWith(path))
     && !url.pathname.startsWith('/models/') ? url.pathname + url.search : null;
 }
 
@@ -146,7 +149,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/v1/')) return;
+  if (url.origin !== self.location.origin || API_PATHS.some((path) => url.pathname.startsWith(path))) return;
   if (url.pathname.startsWith('/models/')) {
     event.respondWith(modelFile(event));
     return;

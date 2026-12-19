@@ -44,13 +44,15 @@ refusal text never enter telemetry properties.
 | `sync-refused`, `sync-push-malformed` | Terminal refusals, and malformed push responses or receipts: a 400, or a `200` whose receipt or inverse outcomes the replica cannot read, which still acknowledges its entry |
 | `sync-writer` | Transaction enqueue-to-durability latency and initial queue/read latency, sampled: the first 10 writes of each minute that change the store |
 | `sync-digest-mismatch` | Confirmed scope digest disagreed with the server |
-| `sync-store-cleared` | The browser cleared the device's store, as the backend reported it (web-device-parity.md §7 Cleared): an account read whose `syncReplica`, the replica its session last pushed for, is none of the replica ids this store holds or let go of lately, while the store keeps the device past the page and the active replica is bound to that account, at the read or at the sign-in that binds it after a question. Once per clear, by the write that marks the store with the account, in one tab; a reload, another tab and the next read find the mark. No property |
+| `sync-store-cleared` | The browser cleared a device store, as the backend reported it (web-device-parity.md §7 Cleared): an account read whose replica for the store's composition, the one its session last pushed for there (`syncReplica` for the shared store, `roadmapReplica` for roadmap's own), is none of the replica ids this store holds or let go of lately, while the store keeps the device past the page and the active replica is bound to that account, at the read or at the sign-in that binds it after a question. Once per clear, by the write that marks the store with the account, in one tab; a reload, another tab and the next read find the mark. No property but roadmap's own store's `rails` (`roadmap`) |
 
 Properties are restricted to `scopeKind` (`product`, `tree`, `overlay`, `device`), a nonnegative safe
 integer `seq`, `durationMs` and `queueMs` (capped at 60,000), `applied`, `skipped` and `waiting` (capped at
 1,000), `ageMs` (capped at 30 days), and `outcome` (`ok`, `denied`, `unavailable`, `pending`, `settled`,
-`paused`, `failed`, `acquired`, `released`, `superseded`, `reloaded`, `not-writable`). No id or value of an act, request or record enters them.
-Failures reach Sentry with kind `sync`, route `/sync` and no stack, under these static operations only:
+`paused`, `failed`, `acquired`, `released`, `superseded`, `reloaded`, `not-writable`), and, from the store of a product's own
+rails alone, `rails` (`roadmap`), which the shared store's events never carry. No id or value of an act, request or record enters them.
+Failures reach Sentry with kind `sync`, route `/sync` and no stack, under these static operations only, a rails store's
+tagged `rails` the same way:
 
 | Failure | When |
 |---|---|
@@ -74,8 +76,8 @@ asks no one whose credential the browser holds: the shell tells it what each rea
 20-second poll among them), and that read is what releases a paused anon replica. Each read also tells it whether the
 server answered (an answer under 500), so a signed-out page, whose engine sends nothing of its own, reads `unreachable`
 when the server is out of reach while the browser reports itself online, and journal search's first use of meaning there
-is `needs_connection`, no Issue. After each read for an account the shell tells the engine the read's `syncReplica`, which
-it keeps until the seat is bound to that account: a store the browser cleared emits `sync-store-cleared`, whose mark a
+is `needs_connection`, no Issue. After each read for an account the shell tells each store's engine the replica the read
+names for its composition, which it keeps until the seat is bound to that account: a store the browser cleared emits `sync-store-cleared`, whose mark a
 write that fails leaves for the next read or sign-in, reported as `sync-storage`; no replica id, session or account enters
 either. A page in the back/forward cache reports nothing new: its rooms stand, and a write it
 holds until the restore lands then, under the binding it was issued under, or fails as the `store` failure the restore already
@@ -589,7 +591,6 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Discard a changed guide draft, by choice or because the room closed the note over it (the tree changed or the guide stopped being shown), or take the guide saved elsewhere with Load latest | `roadmap_guide` | `step: discard/loadLatest` |
 | Export this roadmap | `roadmap_export` | `outcome: done/failed`, `door: more` |
 | Settings' Export all: `done` where the zip holds every roadmap of the list (a list with none among them), `partial` where it holds some, `failed` where it holds none of several, and `unopened` where the device's copy did not open in time to read the list | `roadmap_export` | `outcome: done/partial/failed/unopened`, `door: settings` |
-| Settings' Weekly reminder switched: `on` or `off` once the server took it, `no_timezone` where the browser names no timezone and nothing is sent, `lapsed` where the session had ended (a 401, the row saying to sign in again), `failed` where the save did not land otherwise | `roadmap_reminder` | `outcome: on/off/no_timezone/lapsed/failed` |
 | Shortcut help | `roadmap_shortcuts_open` | `view: board/graph` |
 | Fork submitted | `fork_attempt` | `mode: email/instant/browse` |
 | Fork's email answered with a refusal or a failure | `fork_attempt` | `mode: email`, `outcome: invalid/rate_limited/failed` |
@@ -722,7 +723,6 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 | `roadmap-step-restore` | A completion's Undo: a Board or Graph toast, or the step page's | The offer leaves |
 | `roadmap-graph-undo` | A Graph toast's Undo, or the Board's Undo of a pasted plan, reverting its receipt | The toast closes |
 | `roadmap-export` | Building or downloading an export | `roadmap_export` `failed`, no file |
-| `roadmap-reminder-save` | Settings' Weekly reminder save (`PATCH /v1/reminders`) answered a 5xx; tag `status`, no stack, as Settings and Connect (below) says of each `account-*`. A 401, another 4xx and a request lost report nothing | *Couldn't save just now — try again.* in the reminder's row, the switch as it was |
 | `roadmap-export-load` | Settings' Export all reading the device's copy: a roadmap whose read through the domain threw. A roadmap the device has not read and could not read within ten seconds, and a copy that did not open within them, are no Issue, as they are none for the room's load of the device's copy; the sync engine reports its own failures, and `roadmap_export` tells a copy that did not open as `unopened` | *Exported 1 of 2 roadmaps.*, or the export's error when none could be read or the copy did not open |
 | `roadmap-opens-load` | The server could not follow the trees an owner's steps open (`503 opens-unavailable`), on the load or on the read that follows a pointer set while the roadmap is open | On the load: this device's copy of the roadmap, each such step shown as opening a tree with nothing said of it, or the load error where the device holds none. On the later read: the step keeps the tree's mark with nothing said of it until a reload |
 | `roadmap-progress-load` | A reader's read of the owner's marks (`GET /v1/trees/{id}/progress`), once a visit: the server answering 5xx or a 200 that is not JSON, or a request lost while visible, online and still wanted (a refused connection, a CORS refusal or a DNS failure among them); a 4xx and a request lost offline, behind a hidden page or aborted report nothing | The reader's room opens on the steps' seeds, and the demo on its staged marks |
