@@ -45,7 +45,7 @@ struct GymNumeral: ViewModifier {
   }
 }
 
-enum RoomSpace {
+nonisolated enum RoomSpace {
   static let small: CGFloat = 4
   static let related: CGFloat = 8
   static let inset: CGFloat = 16

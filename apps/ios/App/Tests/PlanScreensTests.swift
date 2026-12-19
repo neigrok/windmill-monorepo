@@ -3,6 +3,7 @@ import DomainKitTesting
 import SyncCore
 import SyncEngine
 import Testing
+import UIKit
 import WindmillPlatform
 @testable import Windmill
 
@@ -298,6 +299,31 @@ import WindmillPlatform
       .claimUnavailable, .claimStopped, .claimFailed, .bought,
     ]
     #expect(offering.map { BuySheetPresentation($0).offersBuying } == [true, true, true, true, true, false, false, false, false, false])
+  }
+
+  // 31a, 31h: the offer's picture stands over the offer alone, at its first sight and on its return after a cancelled purchase.
+  @Test func onlyTheOfferItselfShowsThePicture() {
+    let activities: [SubscriptionModel.ActivityState] = [
+      .idle, .cancelled, .signedOut, .purchaseFailed, .restoreFailed(.nothingFound), .restoreFailed(.storeUnreachable),
+      .restoreFailed(.notEntitled), .restoring, .purchasing, .claiming, .pending, .confirming, .confirmingDelayed, .claimUnavailable,
+      .claimStopped, .claimFailed, .bought, .restored, .boundToAnotherAccount,
+    ]
+
+    #expect(activities.filter { BuySheetPresentation($0).showsPicture } == [.idle, .cancelled, .signedOut])
+  }
+
+  // 31a: the picture takes only the room F the sheet leaves free under the offer's words, 16 pt of it over the heading, in whole
+  // points: 240 pt at most and never wider than the column. Under 86 pt it is left out, as on an iPhone SE, whose words
+  // already fill the sheet. An iPhone 17 leaves 170.67 pt in English, 126.67 in German, 108.67 in Russian and 103.67 in
+  // Bengali, which still holds an 87 pt picture.
+  @Test func theOfferPictureTakesOnlyTheRoomTheSheetLeavesFree() {
+    let rooms: [(free: CGFloat, width: CGFloat)] = [
+      (600, 370), (600, 200), (170.67, 370), (126.67, 370), (108.67, 370), (104, 370), (103.67, 370), (101.67, 370), (0, 343),
+      (-8, 343),
+    ]
+
+    #expect(rooms.map { OfferColumn.pictureDiameter(free: $0.free, width: $0.width) } == [240, 200, 154, 110, 92, 88, 87, nil, nil, nil])
+    #expect(UIImage(named: OfferColumn.picture)?.size == CGSize(width: 934, height: 934))
   }
 
   @Test func thePlanPageSaysEachStateUnderItsTitleAndNamesAppleOnlyForTheAppStore() {

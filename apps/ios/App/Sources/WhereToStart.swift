@@ -137,8 +137,7 @@ struct WhereToStart: View {
     case .gym: .gym
     }
     return HStack(spacing: RoomSpace.inset) {
-      Image(decorative: page.picture).resizable().interpolation(.high).clipShape(Circle())
-        .overlay(Circle().strokeBorder(OnboardingPage.rim, lineWidth: Windows.rim)).frame(width: Rows.picture, height: Rows.picture)
+      Roundel(picture: Image(decorative: page.picture)).frame(width: Rows.picture, height: Rows.picture)
       Shrunk(to: rows.wordScale) { rowLabel(room).scaleEffect(rows.wordScale, anchor: .topLeading) }
     }.padding(RoomSpace.inset).frame(maxWidth: .infinity, minHeight: Rows.leastHeight, alignment: .leading)
       .background(ShellPalette.card, in: .card).overlay(RoundedRectangle.card.strokeBorder(ShellPalette.line, lineWidth: 1))

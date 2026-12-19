@@ -81,4 +81,4 @@ class ThemeAssetsTests(unittest.TestCase):
         self.assertNotIn("Resources", widget)
         groups = lambda catalogue: sorted(path.name for path in catalogue.iterdir() if path.is_dir() and not path.suffix)
         self.assertEqual(["gym", "journal", "roadmap", "shell"], groups(THEME))
-        self.assertEqual(["onboarding"], groups(APP / "Resources/Assets.xcassets"))
+        self.assertEqual(["onboarding", "windmill-one"], groups(APP / "Resources/Assets.xcassets"))
