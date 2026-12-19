@@ -115,9 +115,8 @@ jobs:
             echo "== §1 the backend's feed cursor and the entitlement copy of the account nobody holds"
             docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 \
               -c "SELECT epoch, seq FROM subscription_feed_cursor;"
-            docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 \
-              -v acct="$nobody" \
-              -c "SELECT seq, production_access_until, sandbox_access_until FROM account_entitlements WHERE account_id = :'acct';"
+            printf '%s\n' "SELECT seq, production_access_until, sandbox_access_until FROM account_entitlements WHERE account_id = :'acct';" \
+              | docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 -v acct="$nobody"
             echo "== §1 the ledger's diagnostics"
             ledger_diagnostics
 
@@ -154,6 +153,7 @@ jobs:
             replay_check
 
             echo "== §6 step 1: the newest subscription dump, verified"
+            echo "pg_restore on the host: $(command -v pg_restore || echo none)"
             shopt -s nullglob
             dumps=(backups/subscriptions-*.dump)
             shopt -u nullglob
