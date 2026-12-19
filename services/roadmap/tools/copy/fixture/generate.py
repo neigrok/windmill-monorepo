@@ -46,7 +46,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cpp_answers"))
-from capture import ANONYMOUS, Answers, Mcp, Reader, Refused, Server, capture_reader, gallery_pages  # noqa: E402
+from capture import ANONYMOUS, Answers, Reader, capture_reader, gallery_pages  # noqa: E402
+from doors import Mcp, Refused, Server  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[5]
 
@@ -174,7 +175,7 @@ def sign_in(database: str, account: Account):
 
 
 def connect(server: Server, account: Account, schema: int):
-    account.mcp = Mcp.new_key(server, account.session, "Copy fixture")
+    account.mcp = Mcp.new_key(server, account.session, "Copy fixture", "copy-fixture")
     account.sync = Replica(server, account, schema)
 
 

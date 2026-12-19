@@ -9,6 +9,23 @@ if ! docker compose version > /dev/null 2>&1; then
   printf 'FAIL required host command unavailable: docker compose\n' >&2
   exit 1
 fi
+if ! command -v flock > /dev/null 2>&1; then
+  printf 'FAIL required host command missing: flock\n' >&2
+  exit 1
+fi
+
+# One operation on the host at a time (README.md, "One operation on the host at a time"). Ops · roadmap copy holds
+# .vps-ops.lock for its whole run on the host, which goes on to its end when its connection is lost. The deploy takes
+# the lock before it touches compose or any image and keeps it to its end, waiting 20 minutes at most for a run that
+# holds it, so it never prunes or recreates under a copy.
+exec 9> .vps-ops.lock
+if ! flock -n 9; then
+  printf 'NOTE Ops · roadmap copy holds the host (~/windmill/.vps-ops.lock); the deploy waits for it to end, 20 minutes at most\n'
+  if ! flock -w 1200 9; then
+    printf 'FAIL Ops · roadmap copy still holds the host (~/windmill/.vps-ops.lock) after 20 minutes, so nothing was deployed: run Deploy to VPS again once that run has ended\n' >&2
+    exit 1
+  fi
+fi
 
 # Run from ~/windmill. All candidate files are uploaded under separate names so a rejected
 # image/configuration cannot change the live environment or recreate any old container.

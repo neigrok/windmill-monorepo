@@ -197,6 +197,22 @@ def compose(state, arguments):
     raise AssertionError("unmodeled docker command: " + repr(arguments))
 
 
+# The host's lock (deploy-production.sh, "One operation on the host at a time"), as `vpsOpsLock` holds it: free, held by
+# Ops · roadmap copy past the deploy's wait, or released by it while the deploy waits. The calls on a lock a copy
+# holds are kept, apart from docker's.
+def flock_shim(arguments):
+    path = Path(os.environ["WM_DEPLOY_STATE"])
+    state = json.loads(path.read_text())
+    holder = state.get("vpsOpsLock", "free")
+    if holder == "free":
+        return 0
+    state.setdefault("locks", []).append(arguments)
+    path.write_text(json.dumps(state))
+    if holder == "released":
+        return 1 if arguments[0] == "-n" else 0
+    return 1
+
+
 def docker_shim(arguments):
     path = Path(os.environ["WM_DEPLOY_STATE"])
     state = json.loads(path.read_text())
@@ -288,6 +304,10 @@ class DeployProductionTest(unittest.TestCase):
         shim.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(Path(__file__).resolve()), "--docker-shim"])
                         + ' "$@"\n')
         shim.chmod(0o700)
+        lock = self.bin / "flock"
+        lock.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(Path(__file__).resolve()), "--flock-shim"])
+                        + ' "$@"\n')
+        lock.chmod(0o700)
         # Every wait in the script is a loop of `sleep 1`; here a second passes at once.
         (self.bin / "sleep").write_text("#!/bin/sh\nexit 0\n")
         (self.bin / "sleep").chmod(0o700)
@@ -309,7 +329,8 @@ class DeployProductionTest(unittest.TestCase):
 
     def files(self):
         return {path.name: path.read_text() if path.is_file() else
-                {child.name: child.read_text() for child in path.iterdir()} for path in self.work.iterdir()}
+                {child.name: child.read_text() for child in path.iterdir()} for path in self.work.iterdir()
+                if path.name != ".vps-ops.lock"}
 
     def state(self, **changes):
         state = json.loads(self.state_path.read_text())
@@ -1180,6 +1201,35 @@ class DeployProductionTest(unittest.TestCase):
         limited.mkdir()
         (limited / "python3").symlink_to(shutil.which("python3"))
         self.assert_refused_before_any_change(limited, "FAIL required host command unavailable: docker compose\n", [])
+
+    def test_a_host_without_flock_refuses_before_any_change(self):
+        limited = self.bin.parent / "limited"
+        limited.mkdir()
+        (limited / "docker").symlink_to(self.bin / "docker")
+        (limited / "python3").symlink_to(shutil.which("python3"))
+        self.assert_refused_before_any_change(limited, "FAIL required host command missing: flock\n",
+                                              [["compose", "version"]])
+
+    def test_a_deploy_takes_the_host_lock_and_waits_for_a_copy_that_holds_it(self):
+        self.state(vpsOpsLock="released")
+        result = self.deploy()
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, "NOTE Ops · roadmap copy holds the host (~/windmill/.vps-ops.lock); the deploy waits for it "
+                             "to end, 20 minutes at most\n" + PROVISIONED + "\n" + DEPLOYED, ""))
+        self.assertEqual(self.state()["locks"], [["-n", "9"], ["-w", "1200", "9"]])
+        self.assertTrue((self.work / ".vps-ops.lock").is_file())
+
+    def test_a_copy_that_holds_the_host_past_the_wait_stops_the_deploy_before_any_change(self):
+        self.state(vpsOpsLock="held")
+        uploaded = self.files()
+        result = self.deploy()
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, "NOTE Ops · roadmap copy holds the host (~/windmill/.vps-ops.lock); the deploy waits for it "
+                             "to end, 20 minutes at most\n",
+                          "FAIL Ops · roadmap copy still holds the host (~/windmill/.vps-ops.lock) after 20 minutes, so "
+                          "nothing was deployed: run Deploy to VPS again once that run has ended\n"))
+        self.assertEqual(self.files(), uploaded)
+        self.assertEqual(self.state()["commands"], [["compose", "version"]])
 
     def test_a_host_without_docker_compose_refuses_before_any_change(self):
         self.state(composeUnavailable=True)
@@ -2269,4 +2319,6 @@ if __name__ == "__main__":
         sys.exit(web_shim(sys.argv[2], sys.argv[3:]))
     if sys.argv[1:2] == ["--docker-shim"]:
         sys.exit(docker_shim(sys.argv[2:]))
+    if sys.argv[1:2] == ["--flock-shim"]:
+        sys.exit(flock_shim(sys.argv[2:]))
     unittest.main()

@@ -1,13 +1,20 @@
-# By hand only, from main, never during a deploy: copies roadmap's data from the C++ server's database into the roadmap
-# service's (roadmap-service.md §9; services/roadmap/RUNBOOK.md, "Copy roadmap's data"). The copy runs on the host, so
-# roadmap's rows never leave it; the copy's report and every command's output are sealed on the runner to the owner's
-# certificate, .github/ops/inventory-recipient.pem, and leave it only as the run's artifact, since this repository's logs
-# and artifacts are public. Opening the bundle is in backend/deploy/README.md.
+# By hand only, from main, never beside a deploy: copies roadmap's data from the C++ server's database into the roadmap
+# service's (roadmap-service.md §9; services/roadmap/RUNBOOK.md, "Copy roadmap's data"), or starts the roadmap service
+# a run left stopped. The copy runs on the host, so roadmap's rows never leave it; the copy's report and every command's
+# output are sealed on the runner to the owner's certificate, .github/ops/inventory-recipient.pem, and leave it only as
+# the run's artifact, since this repository's logs and artifacts are public. Opening the bundle is in
+# backend/deploy/README.md.
 name: Ops · roadmap copy
 
 on:
   workflow_dispatch:
     inputs:
+      action:
+        description: copy, roadmap's data as rehearse and target say; or start-roadmap, the roadmap service a run left stopped
+        required: true
+        default: copy
+        type: choice
+        options: [copy, start-roadmap]
       rehearse:
         description: Rehearse, rolling the copy back once every check has passed; a rehearsal writes nothing
         required: true
@@ -34,23 +41,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  copy:
+  # Refuses before the host job queues for the deploy lock. A run waiting for a concurrency group gives way to a newer
+  # one, so the host job may wait for that lock only when no deploy waits for it: queued behind a deploy, it would
+  # cancel the deploy waiting there; and a deploy queued after it would cancel it.
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
+    outputs:
+      deploys: ${{ steps.deploys.outputs.deploys }}
+      checked-at: ${{ steps.deploys.outputs.checked-at }}
     env:
+      ACTION: ${{ inputs.action }}
       REHEARSE: ${{ inputs.rehearse }}
       TARGET: ${{ inputs.target }}
-      IMAGE: windmill-roadmap-copy:${{ github.sha }}
-      CAPTURE_IMAGE: windmill-roadmap-capture:${{ github.sha }}
     steps:
       - name: Refuse from anything but main
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "Refusing: the copy sends a script to production, so it runs from main alone." >&2
+            echo "Refusing: the run sends a script to production, so it runs from main alone." >&2
             exit 1
           fi
 
       - name: Refuse a copy that is not the cut-over's
+        if: inputs.action == 'copy'
         env:
           CONFIRM: ${{ inputs.confirm }}
         run: |
@@ -71,36 +84,87 @@ jobs:
           persist-credentials: false
 
       - name: Refuse while a deploy runs or waits to run
+        id: deploys
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          checked_at=$(date -u +%FT%TZ)
           # A deploy is a run of a workflow whose concurrency can take the deploy-vps lock, read from the
           # workflows themselves; a pull request's run takes no lock and reaches no server, so it is not one.
           deploys=$(awk '/^concurrency:/ { inside = 1; next } /^[^ ]/ { inside = 0 } inside && /deploy-vps/ { print FILENAME }' \
-            .github/workflows/*.yml | sort -u)
-          if ! printf '%s\n' "$deploys" | grep -qx '.github/workflows/deploy.yml'; then
+            .github/workflows/*.yml | xargs -r -n 1 basename | sort -u)
+          if ! printf '%s\n' "$deploys" | grep -qx deploy.yml; then
             echo "Deploy to VPS no longer names the deploy-vps lock where this looks, so a deploy cannot be told apart: refusing to run." >&2
             exit 1
           fi
           for workflow in $deploys; do
             for status in queued in_progress waiting requested pending; do
-              runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$(basename "$workflow")" --status "$status" \
+              runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --status "$status" \
                 --json event --jq '[.[] | select(.event != "pull_request")] | length')
               if [ "$runs" -ne 0 ]; then
-                echo "Not during a deploy: $(basename "$workflow") has a run $status. Dispatch the copy again once it has finished." >&2
+                echo "Not during a deploy: $workflow has a run $status. Dispatch again once it has finished." >&2
                 exit 1
               fi
             done
           done
+          {
+            echo "deploys=$(tr '\n' ' ' <<< "$deploys")"
+            echo "checked-at=$checked_at"
+          } >> "$GITHUB_OUTPUT"
+
+  # Holds the deploy lock from before the images build until the host's run has ended, so no deploy starts beside it:
+  # a deploy dispatched or merged meanwhile waits for it, then runs.
+  host:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: vps
+    concurrency:
+      group: deploy-vps
+      cancel-in-progress: false
+    env:
+      ACTION: ${{ inputs.action }}
+      REHEARSE: ${{ inputs.rehearse }}
+      TARGET: ${{ inputs.target }}
+      IMAGE: windmill-roadmap-copy:${{ github.sha }}
+      CAPTURE_IMAGE: windmill-roadmap-capture:${{ github.sha }}
+    steps:
+      - name: Refuse when waiting for the deploy lock cancelled a deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYS: ${{ needs.check.outputs.deploys }}
+          CHECKED_AT: ${{ needs.check.outputs.checked-at }}
+        run: |
+          set -euo pipefail
+          for workflow in $DEPLOYS; do
+            cancelled=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --status cancelled \
+              --json event,updatedAt --jq "[.[] | select(.event != \"pull_request\" and .updatedAt >= \"$CHECKED_AT\")] | length")
+            if [ "$cancelled" -ne 0 ]; then
+              echo "Refusing: a run of $workflow was cancelled after the check, as taking the deploy lock cancels a run waiting for it. Run it again, then dispatch again." >&2
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Refuse a certificate that cannot seal
+        run: |
+          if ! openssl x509 -noout -checkend 0 -in .github/ops/inventory-recipient.pem > /dev/null; then
+            echo "Refusing: .github/ops/inventory-recipient.pem is no certificate in force, so the run's report could not be sealed." >&2
+            exit 1
+          fi
 
       # Into a scratch database the copy runs from the image of the commit dispatched, built here as Roadmap CI builds
-      # it; into the service's, from the image compose runs the service from, which is already on the host.
-      - if: inputs.target == 'scratch'
+      # it; into the service's, from the image the service runs, which is already on the host. The builder is a
+      # container, so every image is loaded into the runner's docker by name.
+      - if: inputs.action == 'copy'
         uses: docker/setup-buildx-action@v4
 
       - name: Build the roadmap image the scratch copy runs from
-        if: inputs.target == 'scratch'
+        if: inputs.action == 'copy' && inputs.target == 'scratch'
         uses: docker/build-push-action@v7
         with:
           context: services/roadmap
@@ -114,10 +178,11 @@ jobs:
 
       # The capture of the C++ server's answers runs on the host in an image of its own, Python's standard library alone.
       - name: Build the capture image
-        run: docker build --quiet --tag "$CAPTURE_IMAGE" services/roadmap/tools/copy/cpp_answers
+        if: inputs.action == 'copy'
+        run: docker buildx build --load --quiet --tag "$CAPTURE_IMAGE" services/roadmap/tools/copy/cpp_answers
 
-      - name: Copy on the host, sealed to the owner
-        id: copy
+      - name: Run on the host, sealed to the owner
+        id: host
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -129,50 +194,78 @@ jobs:
           umask 077
           key=$(mktemp)
           shipped=$(mktemp -d)
-          trap 'rm -rf "$key" "$shipped"' EXIT
+          parcel=$(mktemp)
+          trap 'rm -rf "$key" "$shipped" "$parcel"' EXIT
           sealed="$RUNNER_TEMP/roadmap-copy"
           mkdir "$sealed"
           printf '%s\n' "$SSH_KEY" > "$key"
           chmod 600 "$key"
 
-          # What crosses to the host: the host's part of the copy, the capture image and, for a scratch target, the
+          # What crosses to the host: its scripts and, for a copy, the capture image and, for a scratch target, the
           # roadmap image the copy runs from.
           cp -R services/roadmap/tools/copy/host/. "$shipped/"
-          docker save "$CAPTURE_IMAGE" | gzip -1 > "$shipped/capture-image.tar.gz"
-          arguments=(--rehearse "$REHEARSE" --target "$TARGET" --app-origin "$ORIGIN" --capture capture-cpp-answers
-            --capture-image-archive capture-image.tar.gz)
-          if [ "$TARGET" = scratch ]; then
-            docker save "$IMAGE" | gzip -1 > "$shipped/roadmap-image.tar.gz"
-            arguments+=(--image-archive roadmap-image.tar.gz)
+          if [ "$ACTION" = start-roadmap ]; then
+            run=(start-roadmap.sh)
+          else
+            docker save "$CAPTURE_IMAGE" | gzip -1 > "$shipped/capture-image.tar.gz"
+            run=(copy-roadmap.sh --rehearse "$REHEARSE" --target "$TARGET" --app-origin "$ORIGIN"
+              --capture capture-cpp-answers.sh --capture-image-archive capture-image.tar.gz)
+            if [ "$TARGET" = scratch ]; then
+              docker save "$IMAGE" | gzip -1 > "$shipped/roadmap-image.tar.gz"
+              run+=(--image-archive roadmap-image.tar.gz)
+            fi
           fi
-          # On the host the files land in a folder of the run's own, removed however the run ends; the host expands it.
+          tar -C "$shipped" -cf "$parcel" .
+          room=$(($(wc -c < "$parcel") + 64 * 1048576))
+
+          # On the host the files land in a folder of the run's own, removed however the run ends, once the host has
+          # the room for them. The host's shell expands these lines.
           # shellcheck disable=SC2016
-          launch='set -eu; dir=$(mktemp -d); trap "rm -rf $dir" EXIT; tar -xf - -C "$dir"; cd "$dir"; bash copy-on-host.sh --deployment "$HOME/windmill" "$@"'
-          printf -v remote '%q ' bash -c "$launch" copy-on-host "${arguments[@]}"
+          launch_lines=(
+            'set -eu'
+            'room=$1'
+            'shift'
+            'dir=$(mktemp -d)'
+            'trap "rm -rf $dir" EXIT'
+            'if [ "$(df --output=avail -B1 "$dir" | tail -n 1)" -lt "$room" ]; then echo "Refused: the host has too little room in its temporary folder for what the run brings." >&2; exit 1; fi'
+            'tar -xf - -C "$dir"'
+            'cd "$dir"'
+            'bash "$@" --deployment "$HOME/windmill"'
+          )
+          printf -v launch '%s; ' "${launch_lines[@]}"
+          printf -v remote '%q ' bash -c "$launch" roadmap-copy "$room" "${run[@]}"
 
           # The bundle goes from ssh straight into the seal, so no plaintext reaches a file or the log. A copy that
-          # stopped is kept sealed too: its report names the step and the reason.
+          # stopped is kept sealed too: its report names the step and the reason. The host's sentences come once its
+          # run has ended, so the log's times show no stage's length.
           set +e
-          tar -C "$shipped" -cf - . |
-            ssh -i "$key" -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 \
-              -o ServerAliveCountMax=6 "$SSH_USER@$SSH_HOST" "$remote" |
+          ssh -i "$key" -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=6 "$SSH_USER@$SSH_HOST" "$remote" < "$parcel" |
             openssl smime -encrypt -aes256 -binary -outform PEM -out "$sealed/bundle.pem" .github/ops/inventory-recipient.pem
           statuses=("${PIPESTATUS[@]}")
           set -e
-          if [ "${statuses[2]}" -ne 0 ]; then
+          connection=${statuses[0]}
+          seal=${statuses[1]}
+          if [ "$seal" -ne 0 ]; then
             rm -f "$sealed/bundle.pem"
             echo "The bundle could not be sealed, so nothing is kept." >&2
             exit 1
           fi
           (cd "$sealed" && sha256sum bundle.pem)
-          if [ "${statuses[1]}" -ne 0 ]; then
-            echo "The run on the host ended with exit ${statuses[1]}: the sealed bundle says why." >&2
+          if [ "$connection" -eq 255 ]; then
+            echo "ssh ended with 255 of its own: the connection to the host failed or was lost, and the bundle holds what came before." >&2
+            echo "A run whose connection was lost goes on to its end on the host, and a copy that commits may still commit; it removes what it made and starts the roadmap service again if it stopped it." >&2
+            echo "Next: dispatch a rehearsal into service. It refuses while that run still holds the host's lock, and once the run has ended it reads the store: one that holds roadmap refuses, so the copy committed. If the roadmap service stays stopped, dispatch action start-roadmap." >&2
             exit 1
           fi
-          echo "The run on the host ended clean: the sealed bundle holds the copy's report."
+          if [ "$connection" -ne 0 ]; then
+            echo "The run on the host ended with exit $connection: the sentences above and the sealed bundle say why." >&2
+            exit 1
+          fi
+          echo "The run on the host ended clean: the sealed bundle holds its report."
 
       - name: Keep the sealed bundle for a day
-        if: ${{ !cancelled() && steps.copy.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.host.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
         with:
           name: roadmap-copy-${{ github.run_id }}-${{ github.run_attempt }}
