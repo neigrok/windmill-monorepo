@@ -107,13 +107,13 @@ test('Chromium: explicit refresh promotes a complete deployment and preserves th
   } finally { await context.close(); }
 });
 
-// The beacon's last batch and the engine's last push leave as the page hides, while it is going away.
+// The beacon's last batch and each store's last push, the shared one's and roadmap's rails', leave as the page hides.
 for (const [engine, launcher] of [['Chromium', chromium], ['WebKit', webkit]]) {
   test(`${engine}: a page the worker controls delivers the beacon and the keepalive request it sends as it hides`, { timeout: 90_000 }, async (t) => {
     const delivered = [];
     const site = createServer(async (request, response) => {
       response.setHeader('Cache-Control', 'no-store');
-      if (request.url === '/v1/events') {
+      if (request.url === '/v1/events' || request.url === '/roadmap/v1/sync/push') {
         const chunks = [];
         for await (const chunk of request) chunks.push(chunk);
         delivered.push(...JSON.parse(Buffer.concat(chunks).toString()).events.map((event) => event.name));
@@ -151,8 +151,9 @@ for (const [engine, launcher] of [['Chromium', chromium], ['WebKit', webkit]]) {
         const body = (name) => JSON.stringify({ sessionKey: 'leaving', events: [{ name, clientMs: Date.now() }] });
         navigator.sendBeacon('/v1/events', new Blob([body(`beacon_${trial}`)], { type: 'application/json' }));
         fetch('/v1/events', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: body(`keepalive_${trial}`) }).catch(() => {});
+        fetch('/roadmap/v1/sync/push', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: body(`rails_${trial}`) }).catch(() => {});
       }), trial);
-      wanted.push(`beacon_${trial}`, `keepalive_${trial}`);
+      wanted.push(`beacon_${trial}`, `keepalive_${trial}`, `rails_${trial}`);
     }
     await page.goto(`${at}/elsewhere`);
 
@@ -164,7 +165,7 @@ for (const [engine, launcher] of [['Chromium', chromium], ['WebKit', webkit]]) {
 }
 
 // The worker behind a listener of its own that answers `seen` with every request the worker was handed since it last asked.
-test('Chromium: only /v1/ skips the worker; the rest still reaches its fetch handler, the shell still serves offline, and an API request offline still fails', { timeout: 90_000 }, async (t) => {
+test('Chromium: only the APIs, /v1/ and /roadmap/v1/, skip the worker; the rest still reaches its fetch handler, the shell still serves offline, and an API request offline still fails', { timeout: 90_000 }, async (t) => {
   await ready;
   const observed = `const seen = [];
 self.addEventListener('fetch', (event) => { seen.push(\`\${event.request.mode === 'navigate' ? 'navigate' : event.request.method} \${new URL(event.request.url).pathname}\`); });
@@ -178,7 +179,7 @@ ${worker}`;
     if (path === '/sw.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(observed); return; }
     if (path === '/offline-assets.json') { response.setHeader('Content-Type', 'application/json'); response.end('{"shell":["/assets/room.js"],"locales":{"en":[]}}'); return; }
     if (path === '/assets/room.js') { response.setHeader('Content-Type', 'text/javascript'); response.end('document.body.dataset.room = "ready";'); return; }
-    if (/^\/(v1|mcp|oauth\/token|og|models|favicon)/.test(path) && request.headers['sec-fetch-mode'] !== 'navigate') {
+    if (/^\/(v1|roadmap\/v1|mcp|oauth\/token|og|models|favicon)/.test(path) && request.headers['sec-fetch-mode'] !== 'navigate') {
       response.setHeader('Content-Type', 'application/json'); response.end('{}'); return;
     }
     response.setHeader('Content-Type', 'text/html');
@@ -206,13 +207,13 @@ ${worker}`;
   await seen();
 
   const fetched = await page.evaluate(async () => {
-    const asked = [['GET', '/v1/me'], ['POST', '/v1/sync/push'], ['GET', '/mcp'], ['POST', '/oauth/token'], ['GET', '/og/t_one.png'],
+    const asked = [['GET', '/v1/me'], ['POST', '/v1/sync/push'], ['GET', '/roadmap/v1/sync/hello'], ['GET', '/mcp'], ['POST', '/oauth/token'], ['GET', '/og/t_one.png'],
       ['GET', '/models/model.onnx'], ['GET', '/assets/room.js'], ['GET', '/favicon.svg']];
     const answered = [];
     for (const [method, path] of asked) answered.push(`${method} ${path} ${(await fetch(path, { method, ...(method === 'POST' ? { body: '{}' } : {}) })).status}`);
     return answered;
   });
-  assert.deepEqual(fetched, ['GET /v1/me 200', 'POST /v1/sync/push 200', 'GET /mcp 200', 'POST /oauth/token 200', 'GET /og/t_one.png 200',
+  assert.deepEqual(fetched, ['GET /v1/me 200', 'POST /v1/sync/push 200', 'GET /roadmap/v1/sync/hello 200', 'GET /mcp 200', 'POST /oauth/token 200', 'GET /og/t_one.png 200',
     'GET /models/model.onnx 200', 'GET /assets/room.js 200', 'GET /favicon.svg 200']);
   const served = [];
   for (const path of ['/oauth/authorize', '/og/t_one', '/mcp', '/v1/auth/google/start', '/app/roadmap']) {

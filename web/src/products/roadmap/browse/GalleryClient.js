@@ -1,4 +1,4 @@
-import { API_BASE } from '../../../shell/apiBase.js';
+import { ROADMAP_API_BASE } from '../../../shell/apiBase.js';
 import { AuthError } from '../../../shell/auth/AuthClient.js';
 import { ShareStats } from '../share/ShareStats.js';
 
@@ -10,7 +10,7 @@ export async function fetchGallery({ cursor = '' } = {}) {
   if (cursor) query.set('cursor', cursor);
   let response;
   try {
-    response = await fetch(`${API_BASE}/v1/gallery?${query}`, { credentials: 'include' });
+    response = await fetch(`${ROADMAP_API_BASE}/v1/gallery?${query}`, { credentials: 'include' });
   } catch {
     throw new AuthError('Network request failed', { code: 'unreachable', status: 0 });
   }
@@ -50,5 +50,5 @@ function entryOf(row) {
 }
 
 export function portraitUrl(treeId) {
-  return `${API_BASE}/og/${encodeURIComponent(treeId)}.png`;
+  return `${ROADMAP_API_BASE}/og/${encodeURIComponent(treeId)}.png`;
 }

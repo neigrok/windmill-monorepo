@@ -7,7 +7,7 @@
 import { compareText } from '../../../../platform/domain-kit/entities.js';
 import { Reader, Views } from '../../../../platform/domain-kit/reading.js';
 import { precondition } from '../../../../platform/domain-kit/values.js';
-import { registry } from '../../../../platform/sync/schema.js';
+import limits from '../../../../../../packages/api-contract/roadmap/limits.json' with { type: 'json' };
 import { RoadmapAccount } from '../account.js';
 import { diagnose, pointerDiagnostics } from '../diagnostics.js';
 import { FollowGraph } from '../graph.js';
@@ -287,14 +287,13 @@ export class StandingRoadmaps {
   }
 }
 
-// §6 rule 4: the sync registry's caps of a roadmap's steps, links and kinds, and of the subtasks of its owner's checklists.
-/** @param {{ type: string }} entity */
-function capOf(entity) {
-  const cap = registry.type(entity.type)?.cap;
-  precondition(cap !== undefined, `the sync registry caps ${entity.type}`);
-  return cap;
-}
-export const RoadmapCaps = Object.freeze({ steps: capOf(RoadmapStep), links: capOf(RoadmapLink), kinds: capOf(RoadmapKind), subtasks: capOf(Subtask) });
+// §6 rule 4: the caps of a roadmap's steps, links and kinds, and of its owner's checklists' subtasks, as roadmap's limits state them.
+export const RoadmapCaps = Object.freeze({
+  steps: limits.limits.steps.max,
+  links: limits.limits.links.max,
+  kinds: limits.limits.kinds.max,
+  subtasks: limits.limits.subtasks.max,
+});
 
 // §5.1 The fields a step comes with where a call names none: the context's line.
 export const STEP_LINE = Object.freeze(['id', 'label', 'kind', 'state', 'prerequisites', 'unlockCount', 'summary']);
