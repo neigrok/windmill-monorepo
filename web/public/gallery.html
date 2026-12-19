@@ -35,8 +35,9 @@
       /* This page's own type only — the family chrome and the faces arrive on the sheets linked
          above, served by scripts/staticPageAssets.js, and colour is theirs in both themes — /boot.js
          stamps the visitor's choice on <html> before first paint.
-         The server (adapters/http/GalleryApi.cpp) fills the fenced block below with one
-         <a class="card"> per listed tree; everything else on this page is static. */
+         The roadmap service (services/roadmap) fills the fenced block below with one
+         <a class="card"> per listed tree, or a notice that the wall didn't load; everything
+         else on this page is static. */
       .lede { max-width: 640px; padding: 40px 0 30px; }
       .lede h1 { font-family: var(--font-text); font-weight: 700; font-size: 38px; letter-spacing: -0.02em; margin: 0; }
       .lede p { font-size: 16.5px; line-height: 1.6; color: var(--text-secondary); margin: 14px 0 0; }

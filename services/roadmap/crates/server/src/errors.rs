@@ -2,6 +2,7 @@ use std::error::Error;
 use std::fmt;
 use std::io;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use actions::errors::{CallFailure, ForkFailure, GalleryFailure, ReadFailure};
 use axum::http::StatusCode;
@@ -22,6 +23,7 @@ use url::Url;
 use crate::credentials::admission::AppInadmissible;
 use crate::credentials::credential::McpKind;
 use crate::credentials::platform::PlatformCredentials;
+use crate::public::pages::shell::ShellFile;
 use crate::service::Listener;
 
 // A variable the service cannot start by, named with what it must hold. No value is repeated: some are secrets.
@@ -92,6 +94,8 @@ pub enum StartError {
     Claim(ServeError),
     Platform(reqwest::Error),
     PlatformUrl(Url),
+    WebRootUnread(UnreadShell),
+    WebRootUnmarked(ShellError),
     Bind {
         listener: Listener,
         address: SocketAddr,
@@ -148,6 +152,14 @@ impl fmt::Display for StartError {
                 formatter,
                 "the platform's url {url} takes no path, so its doors cannot be named under it"
             ),
+            Self::WebRootUnread(unread) => write!(
+                formatter,
+                "WINDMILL_WEB_ROOT holds no web the pages can be served from: {unread}"
+            ),
+            Self::WebRootUnmarked(error) => write!(
+                formatter,
+                "WINDMILL_WEB_ROOT holds no web the pages can be served from: {error}"
+            ),
             Self::Bind {
                 listener,
                 address,
@@ -174,6 +186,139 @@ impl From<ServeError> for StartError {
         Self::Claim(error)
     }
 }
+
+impl From<UnreadShell> for StartError {
+    fn from(unread: UnreadShell) -> Self {
+        Self::WebRootUnread(unread)
+    }
+}
+
+impl From<ShellError> for StartError {
+    fn from(error: ShellError) -> Self {
+        Self::WebRootUnmarked(error)
+    }
+}
+
+// A page's shell the web root could not give: the file, where it was looked for, and why. No roadmap's text.
+#[derive(Debug)]
+pub struct UnreadShell {
+    file: ShellFile,
+    path: PathBuf,
+    error: io::Error,
+}
+
+impl UnreadShell {
+    pub fn new(file: ShellFile, path: PathBuf, error: io::Error) -> Self {
+        Self { file, path, error }
+    }
+}
+
+impl fmt::Display for UnreadShell {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the web root's {} was not read from {}: {}",
+            self.file.name(),
+            self.path.display(),
+            self.error
+        )
+    }
+}
+
+impl Error for UnreadShell {}
+
+// Why a shell as read holds no place for a page's content: its start marker missing, or no end marker after it.
+#[derive(Debug)]
+pub enum ShellError {
+    NoStart { file: ShellFile },
+    NoEnd { file: ShellFile },
+}
+
+impl fmt::Display for ShellError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoStart { file } => write!(
+                formatter,
+                "the web root's {} holds no {}",
+                file.name(),
+                file.start_marker()
+            ),
+            Self::NoEnd { file } => write!(
+                formatter,
+                "the web root's {} holds no {} after its {}",
+                file.name(),
+                file.end_marker(),
+                file.start_marker()
+            ),
+        }
+    }
+}
+
+impl Error for ShellError {}
+
+// Why a page's content was not made: the read that fills it failed.
+#[derive(Debug)]
+pub enum ContentFault {
+    Share(ReadFailure),
+    Gallery(GalleryFailure),
+}
+
+impl fmt::Display for ContentFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Share(failure) => write!(formatter, "the shared roadmap was not read: {failure}"),
+            Self::Gallery(failure) => write!(formatter, "the gallery was not read: {failure}"),
+        }
+    }
+}
+
+impl Error for ContentFault {}
+
+// Why a page went out without its content: the read failed, or a deploy lost a marker and the read failed too or not.
+#[derive(Debug)]
+pub enum PageFault {
+    Content(ContentFault),
+    Shell {
+        lost: ShellError,
+        content: Option<ContentFault>,
+    },
+}
+
+impl PageFault {
+    pub fn content(&self) -> Option<&ContentFault> {
+        match self {
+            Self::Content(content) => Some(content),
+            Self::Shell { content, .. } => content.as_ref(),
+        }
+    }
+}
+
+impl fmt::Display for PageFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Content(ContentFault::Share(failure)) => write!(
+                formatter,
+                "the shared roadmap was not read, so {} went out as read: {failure}",
+                ShellFile::Index.name()
+            ),
+            Self::Content(ContentFault::Gallery(failure)) => write!(
+                formatter,
+                "the gallery was not read, so {} went out saying the wall didn't load: {failure}",
+                ShellFile::Gallery.name()
+            ),
+            Self::Shell {
+                lost,
+                content: None,
+            } => write!(formatter, "{lost}, so it went out as read"),
+            Self::Shell {
+                lost,
+                content: Some(content),
+            } => write!(formatter, "{lost}, so it went out as read, and {content}"),
+        }
+    }
+}
+
+impl Error for PageFault {}
 
 // Why the service stopped serving before it was told to.
 #[derive(Debug)]
@@ -686,6 +831,7 @@ impl Outcome {
 #[derive(Debug)]
 pub enum SentError {
     Tree(String),
+    Card(String),
     Body(serde_json::Error),
     CopyId(DomainIdError),
     CopyTitle(TextError),
@@ -701,6 +847,10 @@ impl fmt::Display for SentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Tree(sent) => write!(formatter, "no such tree: {sent} is no tree id"),
+            Self::Card(sent) => write!(
+                formatter,
+                "no such card: {sent} is no tree id followed by .png"
+            ),
             Self::Body(error) => {
                 write!(
                     formatter,
@@ -823,6 +973,23 @@ impl ApiError {
             Self::Fault { .. } => Self::FAULT,
         }
     }
+
+    // One line for the operation it ended, at the level its outcome takes: a failure's reaches Sentry.
+    pub fn log(&self, operation: &'static str, micros: u128) {
+        let status = self.status().as_u16();
+        let outcome = self.outcome();
+        match outcome {
+            Outcome::Refused => {
+                tracing::info!(operation, outcome = outcome.name(), status, micros, error = %self);
+            }
+            Outcome::Transient => {
+                tracing::warn!(operation, outcome = outcome.name(), status, micros, error = %self);
+            }
+            Outcome::Failed | Outcome::Fault => {
+                tracing::error!(operation, outcome = outcome.name(), status, micros, error = %self);
+            }
+        }
+    }
 }
 
 impl fmt::Display for ApiError {
@@ -844,6 +1011,7 @@ impl From<SentError> for ApiError {
     fn from(error: SentError) -> Self {
         match error {
             SentError::Tree(_) => Self::refused(StatusCode::NOT_FOUND, "no-such-tree", &error),
+            SentError::Card(_) => Self::refused(StatusCode::NOT_FOUND, "no-such-card", &error),
             SentError::Body(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-body", &error),
             SentError::CopyId(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-id", &error),
             SentError::CopyTitle(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-title", &error),
@@ -924,6 +1092,12 @@ impl From<GalleryFailure> for ApiError {
                 | StoredAccountError::Folders(_),
             ) => Self::fault(&failure),
         }
+    }
+}
+
+impl From<UnreadShell> for ApiError {
+    fn from(unread: UnreadShell) -> Self {
+        Self::fault(&unread)
     }
 }
 

@@ -41,6 +41,11 @@ impl TreeHead {
         self.seq
     }
 
+    // The roadmap its meta says it was forked from, whose title its share page may name.
+    pub fn forked_from(&self) -> Option<TreeId> {
+        self.meta.as_ref().and_then(Meta::forked_from)
+    }
+
     // Whether the caller reads on; whether the tree stands is for the roadmaps around it to tell.
     pub fn is_readable_by(&self, reader: &Reader) -> bool {
         reader.may_read(&self.owner, self.meta.as_ref())

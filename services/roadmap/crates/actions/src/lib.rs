@@ -13,6 +13,7 @@ pub mod list_trees;
 pub mod read_activity;
 pub mod read_gallery;
 pub mod read_progress;
+pub mod read_shared_roadmap;
 pub mod read_tree;
 pub mod reads;
 pub mod refresh_listing;

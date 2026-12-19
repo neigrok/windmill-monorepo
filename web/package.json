@@ -13,7 +13,7 @@
     "prebuild": "node scripts/fetch-model.mjs",
     "build": "npm run check:domain && node scripts/install-sync-browser.mjs && node scripts/test.mjs && npm run bundle",
     "prebundle": "node scripts/fetch-model.mjs",
-    "bundle": "node scripts/check-sync-browser.mjs && vite build && node scripts/build-landing-shells.mjs",
+    "bundle": "node scripts/check-sync-browser.mjs && vite build && node scripts/build-landing-shells.mjs && node scripts/check-shell-markers.mjs",
     "preview": "vite preview",
     "test:model": "node scripts/verify-model.mjs",
     "pretest": "node scripts/install-sync-browser.mjs",

@@ -187,6 +187,7 @@ mod tests {
     use binding::codec::RoadmapType;
     use binding::errors::{CodecError, StoredAccountError};
     use domain::account::Account;
+    use domain::addresses::AppOrigin;
     use domain::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
     use domain::plans::planned::{Caller, Grant};
     use domain::reads::head::Around;
@@ -195,7 +196,6 @@ mod tests {
     use domain::records::{Meta, Step, Tree};
     use domain::roadmap::Roadmap;
     use domain::time::RecordStamp;
-    use mcp::shapes::AppOrigin;
     use serde_json::Value;
     use sync_core::id::{AccountId as EngineAccount, RecordId, RecordKey};
     use sync_core::json::Json;

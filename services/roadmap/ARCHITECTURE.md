@@ -28,6 +28,10 @@ I/O, the one crate `check-dependencies.sh` allows it.
   constant: `StepLabel`, `StepIcon`, `StepDescription` (with the blank line an appended one follows),
   `KindLabel`, `KindDescription`, `TreeTitle`, `GuideText` (blank reads as cleared), and `Links`, which also
   says which urls a person is shown and how added links join the held ones.
+- **Addresses** (`addresses.rs`): `AppOrigin`, the app's origin and the addresses on it that
+  `packages/api-contract/roadmap-addresses.json` holds: a tree and a step, the owner's in the app and anyone else's
+  on its share page, encoded as the web's router decodes them; `tests/vectors/addresses.rs` claims the file. MCP's
+  answers and the pages link by it alike, one value the service builds once from `WINDMILL_APP_URL`.
 - **Intent** (`intent.rs`): what an intent says, as the rules read it: its `Origin` and what it writes. A `Write<R>` is a record and the registers written on it, an equal value included; `merge`
   folds a later write's registers onto it, `onto` lands it on the held record, `touched` reads it as the rules'
   `Touched` and `life` as its `WrittenLife`. `Record` is the trait each written record implements once (`Tree`,
@@ -88,7 +92,9 @@ I/O, the one crate `check-dependencies.sh` allows it.
   of the tree and a `Shown` refresh, and for a `Counted` refresh besides every tree record and each root its
   counts may reach, with the trees under each by `parent` and those whose pointers open one; `reading`'s
   `TreeRead` is one roadmap as its caller reads it, what each step opens to him decided there; `summaries` lists
-  an owner's top-level roadmaps from their dates.
+  an owner's top-level roadmaps from their dates; `share`'s `SharedRoadmap` is what a roadmap's share page tells
+  anyone with its link (its title, present steps, forks and `Lineage`, the source named only as `Source` names it),
+  none where that reader may not read it or it does not stand.
 - **Branches** (`branches.rs`): the owner's tree records, held and read as branches: where a subtree hangs, its
   root, the alive subtrees under a roadmap and under a step (each seat mapped to its live trees), and how deep a
   subtree sits; `with_writes` lands a gesture's tree writes and indexes them again. The account holds one, and the
@@ -309,7 +315,10 @@ answers the domain's `ShownProgress`; `ReadActivity` (`read_activity.rs`) reads 
 from `roadmap.activity` and tells each by the roadmap as it stands; `ReadGallery` (`read_gallery.rs`) reads the
 count, one page past the cursor's rank, the signed-in asker's forks and the page's sources (1 statement for the
 heads, then 2 for each living source: the engine's read port reads rows of one scope at a time). The copy's
-verification calls `ReadActivity` and `ReadGallery` inside its own read (`run_in`). `tests/postgres/app_reads.rs`
+verification calls `ReadActivity` and `ReadGallery` inside its own read (`run_in`). `ReadSharedRoadmap`
+(`read_shared_roadmap.rs`) is the share page's read, as anyone with the link reads: the tree's head, refusing a
+closed one as an absent one after the head alone, then the roadmaps around it, its fork count from `roadmap.forks`
+and its source's head and meta, and the domain's `SharedRoadmap`. `tests/postgres/app_reads.rs`
 pins progress as owner and as reader with a subtree, a closed tree's refusal in as many statements as an absent
 one's, a signed-in stranger shown what anyone is, the feed paged by `since` and `limit` and told by the roadmap now,
 and the gallery walked page by page by its cursor, signed in and anonymous, a cursor whose listing moved up or
@@ -369,7 +378,8 @@ it agreed; it holds
 the `Sessions` (`sessions.rs`), each bound to the credential that opened it and to its `ProtocolVersion`
 (`protocol_version.rs`), capped per credential and in all, each eviction through idle-ordered indexes;
 `catalogue.rs` declares the tools and their schemas, `gate.rs` checks a tool's grant before its arguments,
-`arguments.rs` reads them and words each refusal from what was sent, `shapes.rs` shapes the domain's answers, and
+`arguments.rs` reads them and words each refusal from what was sent, `shapes.rs` shapes the domain's answers (its
+links by the domain's `AppOrigin`), and
 `tools/` holds one file per tool. `resources.rs` serves `quickstart.md`, which the crate embeds. Its tests
 replay the C++ transcript's read steps byte for byte.
 
@@ -442,6 +452,34 @@ reads one concern; the composition root hands each part only its piece of the co
   did. The answers' shapes, `ProgressOut`, `ActivityOut`, `GalleryOut` and `ForkOut`, live in the `rest` crate, so
   the copy's verification compares the very wire the routes ship. The public layer's CORS and rate limit hold for
   them as for every public route.
+- **The pages** (`public/pages/`): roadmap-service.md §8.4's pages, whole in one feature module. `routes/` holds one
+  file per page: `share.rs` (`GET /t/{id}`), `gallery.rs` (`GET /gallery`) and `og_card.rs` (`GET /og/{id}.png`,
+  a `302` to the site's card, reading nothing; a name that is no tree id and `.png` is `404 no-such-card`).
+  `PageRoutes` is what they act through: the `WebRoot`, the `AppOrigin` and the reads `ReadSharedRoadmap` and
+  `ReadGallery`. A route reads what goes between its shell's markers, or nothing, or the `ContentFault` that read
+  failed with, and hands that to `WebRoot::page`; `Page::html` answers what it made. A page reads no credential:
+  it is what anyone with its link reads, the same for every asker, and it says `Cache-Control: no-cache`, since
+  its shell names the hashed assets the next web deploy deletes; the card's `302` alone says
+  `public, max-age=300`. A page without its content says `no-store`, and so does a failure, its status and
+  sentence in plain text. `Page` logs each answer
+  once by its `Outcome`, as `roadmap.page.<page>`. A tree closed to anyone with the link, an absent one and an id
+  that is no tree id are all answered the shell as it is, `200`, alike.
+  - `shell.rs`: the deployed web and what a page makes of it. `ShellFile`, each shell's file and markers;
+    `Shell`, a shell cut once at its markers, refused (`ShellError`) unless the start one is there and the end one
+    follows it, then spliced between them; `WebRoot`, the deployed web mounted read-only at `WINDMILL_WEB_ROOT`,
+    read per request, since the web deploys on its own. `WebRoot::new` reads every shell at start and refuses one
+    unread or without its markers (`StartError::WebRootUnread`, `StartError::WebRootUnmarked`). `WebRoot::page` is
+    the pages' one fallback, `PageText::Fallback`: content whose read failed goes out with what
+    `ShellFile::unloaded` stands in its place, the gallery's notice that the wall didn't load, or nothing for the
+    index, whose own meta holds; a shell that lost a marker after start goes out as read, its `PageFault` naming
+    the failed read too. `Page::html` answers a fallback `no-store` with one `fault` line at error level, `503` and
+    `Retry-After: 60` where the gallery's read failed and `200` otherwise, so the front door opens whenever the
+    file can be read; only an `UnreadShell` answers `500`, and the types hold it. `WebRoot::card_url` is the site's card
+    (`/og-image.png`) on the app's origin, which every share page and gallery card shows. `HtmlContext` escapes a
+    value for where it lands: `& < >` in text, and the quotes besides in a quoted attribute.
+  - `share_meta.rs`: `ShareMeta`, the title, description, address and card a shared roadmap's unfurl reads, as
+    C++ `SharePageApi` wrote them; `wall_cards.rs`: `WallCards`, the gallery's first page as `GalleryApi`'s
+    cards, each over the site's card. Both are `format!` templates over values escaped where they land.
 - **The internal listener** (`internal/`): the doors the C++ backend calls (roadmap-service.md §8.5), one file per
   route under `routes/`, and `GET /health`, `{"status":"ready"}` while the database answers within
   `Health::WAIT`, else `503 {"status":"unavailable"}`, each with a `roadmap.internal.health` line.
@@ -482,12 +520,15 @@ reads one concern; the composition root hands each part only its piece of the co
   the worker before another rest or pass, and ends a rest at once. `PgListingPass` is the pass `Service::start`
   gives it: the longest stale listing claimed at its `Clock`'s now, then refreshed. Unit tests run the worker on a
   scripted pass under tokio's paused clock.
-- **Errors** (`errors.rs`): `ConfigError`, `StartError`, `RunError`, `ServiceError`, `PlatformError` (mapped to
+- **Errors** (`errors.rs`): `ConfigError`, `StartError`, `UnreadShell` (a page's shell the web root could not
+  give), `ShellError` (a shell without its markers in order, by the file and marker), `ContentFault` (the read
+  that fills a page, failed), `PageFault` (why a page went out without its content), `RunError`, `ServiceError`, `PlatformError` (mapped to
   the port's `CredentialsFault` once), `Refusal`, what the layer answers itself, `PutAccountFailure` and
   `EngineFailure`, why an `Accounts` operation failed, `InternalError`, what an internal door answers in place
   of its success, by its `InternalCode`: the code its body names, its status and its `Outcome` (refused, failed,
-  transient or fault), and `ApiError`, a REST route's. `ForkCode` is a fork's failure as both its doors answer it,
-  one classification of `ForkFailure` the REST fork and the sign-up plant read alike.
+  transient or fault), and `ApiError`, a REST route's or a page's, which `ApiError::log` logs by its outcome.
+  `ForkCode` is a fork's failure as both its doors answer it, one classification of `ForkFailure` the REST fork
+  and the sign-up plant read alike.
 
 Unit tests pin each decision in its module, the internal doors' secret, status classes and failure bodies over a
 fake `Accounts` and a fake `SignupForks` among them; the credentials vectors of
@@ -499,7 +540,13 @@ back through the doors. The functional tests in
 `tests/api/public` drives each REST route's happy path whole against what the apps parse, on a clock the test sets
 (`Service::start` takes the `Clock` every part reads): a fork from the web, its resend from the iPhone and one asking
 another copy under the same request, progress as owner and as reader, the feed paged with `since`, and the gallery
-paged anonymous and signed in. Beside them, a long fork on an engine of two workers holds the one fork place, so a
+paged anonymous and signed in; `tests/api/public/pages` serves each page from a fixture web root
+(`tests/api/web/`) and pins it byte for byte: a public roadmap's share page and its published fork's, naming its
+source, escaped; a private, an absent and a malformed id answered the shell as it is; the gallery's wall, empty
+and walled, and 60 cards of 61 listings; the card's `302` and a malformed card's `404`; each page's headers. The
+share page's test asks the gallery's page too, once the listings are fresh, then both again with the tables they
+read renamed away, the share page answered its shell as read and the gallery `503` with its notice; it captures every line the service writes meanwhile, as production keeps them, pins each page's
+line, the two faults at error level, and finds the roadmaps' identifying titles in none. Beside them, a long fork on an engine of two workers holds the one fork place, so a
 second account's fork is busy, and its caller's one turn, so his own pushes wait it out, while another account's
 pushes go on beside it, each in under a quarter of the fork's time; the second account asks once a push of the
 forker's stalls on his held turn.
@@ -514,8 +561,7 @@ the token resolved again after it.
 
 ## What is to come
 
-In the order of the design: the sign-up fork doors, the pages, and the copy from the C++ database
-(`tools/copy`).
+In the order of the design: the sign-up fork doors and the copy from the C++ database (`tools/copy`).
 
 ## Dependency rule
 
