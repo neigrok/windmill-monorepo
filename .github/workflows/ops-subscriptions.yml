@@ -1,13 +1,30 @@
-# By hand only: asks Apple for a test notification in one environment, through the subscription service's own key
-# (`subscriptions test-notification`, RUNBOOK.md), then shows whether the notification door took it. The repository is
-# public, so only allowlisted fields of the service's log lines are printed: never a payload, id, token or span.
+# By hand only: the subscription service's host operations (services/subscriptions/RUNBOOK.md), run over SSH because
+# the deploy key is the one way onto the host.
+# - test-notification asks Apple for a test notification in one environment, through the service's own key, then shows
+#   whether the notification door took it.
+# - runbook-reads runs the runbook's read-only steps as written, for an account and a subscription nobody holds.
+# - each drill-* fires one alert of the runbook's §7 on purpose and puts back what it moved before it ends.
+# The repository is public, so only allowlisted fields of the service's log lines, counts, labels and the drills' own
+# synthetic ids are printed: never a payload, account, transaction, token, key or span.
 name: Ops · subscriptions
 
 on:
   workflow_dispatch:
     inputs:
+      task:
+        description: What to run on the host
+        required: true
+        default: test-notification
+        type: choice
+        options:
+          - test-notification
+          - runbook-reads
+          - drill-refused-rate
+          - drill-inbox
+          - drill-sweep-monitor
+          - drill-follower-stall
       environment:
-        description: App Store environment to ask for a test notification
+        description: App Store environment to ask for a test notification (test-notification only)
         required: true
         default: sandbox
         type: choice
@@ -21,47 +38,332 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  test-notification:
+  host:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Request a test notification and read the door's lines
+      - name: Run the task on the host
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT }}
+          TASK: ${{ inputs.task }}
           STORE_ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
           printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
           trap 'rm -f deploy_key' EXIT
           ssh -i deploy_key -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" \
-            "STORE_ENVIRONMENT=$STORE_ENVIRONMENT bash -s" <<'REMOTE'
+            "TASK=$TASK STORE_ENVIRONMENT=$STORE_ENVIRONMENT bash -s" <<'REMOTE'
           set -u
           # The script reaches bash on stdin, and `docker compose exec` reads stdin even with -T, so main runs with
           # stdin from /dev/null, as in gym-backup.yml.
           main() {
             cd ~/windmill || exit 1
-            since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            case "$TASK" in
+              test-notification) test_notification ;;
+              runbook-reads) runbook_reads ;;
+              drill-refused-rate) drill_refused_rate ;;
+              drill-inbox) drill_inbox ;;
+              drill-sweep-monitor) drill_sweep_monitor ;;
+              drill-follower-stall) drill_follower_stall ;;
+              *) echo "unknown task: $TASK" >&2; exit 2 ;;
+            esac
+          }
+
+          test_notification() {
+            local since status
+            since=$(now)
             echo "== test notification ($STORE_ENVIRONMENT)"
-            docker compose exec -T subscriptions subscriptions test-notification "$STORE_ENVIRONMENT" 2>&1 | allowlisted
+            docker compose exec -T subscriptions subscriptions test-notification "$STORE_ENVIRONMENT" 2>&1 \
+              | allowlisted store.test_notification
             status=${PIPESTATUS[0]}
             sleep 5
             echo "== the service's lines since the request"
-            docker compose logs --since "$since" --no-log-prefix subscriptions 2>&1 | allowlisted
+            service_lines "$since" | allowlisted store.notification sweep.inbox
             echo "== exit $status"
             exit "$status"
           }
-          # Prints the allowlisted fields of the service's lines for these operations, and a configuration refusal's
-          # variable name; says so when nothing passed, as when the CLI or docker fails before the service writes a line.
+
+          # The runbook's read-only steps in its order, each as written. The account and the subscription asked about
+          # are a canonical UUID nobody holds, so every answer is one the runbook names and nothing is written.
+          runbook_reads() {
+            local nobody=00000000-0000-4000-8000-000000000000 unsettled synced dumps status
+            echo "== Topology: docker compose ps subscriptions"
+            docker compose ps subscriptions
+            echo "== Topology: the internal listener's /health"
+            docker compose exec -T subscriptions curl -fsS http://subscriptions-internal:8083/health
+            echo " (exit $?)"
+            echo "== Topology: docker compose logs --tail 100 subscriptions, counted by level, operation, outcome and code"
+            docker compose logs --tail 100 --no-log-prefix subscriptions 2>&1 | counted
+
+            echo "== §1 the account read from the service, for an account nobody holds"
+            docker compose exec -T subscriptions sh -ec \
+              'curl -fsS -H "Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN" \
+                "http://subscriptions-internal:8083/internal/v1/accounts/$1"' _ "$nobody"
+            echo " (exit $?)"
+            echo "== §1 the same read over the backend's path, from server"
+            docker compose exec -T server sh -ec \
+              'curl -fsS -H "Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN" \
+                "$SUBSCRIPTIONS_INTERNAL_URL/internal/v1/accounts/$1"' _ "$nobody"
+            echo " (exit $?)"
+            echo "== §1 a non-canonical account id"
+            docker compose exec -T subscriptions sh -ec \
+              'curl -sS -w "\nHTTP %{http_code}\n" -H "Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN" \
+                "http://subscriptions-internal:8083/internal/v1/accounts/$1"' _ "NOT-A-UUID"
+            echo "== §1 the backend's feed cursor and the entitlement copy of the account nobody holds"
+            docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 \
+              -c "SELECT epoch, seq FROM subscription_feed_cursor;"
+            printf '%s\n' "SELECT seq, production_access_until, sandbox_access_until FROM account_entitlements WHERE account_id = :'acct';" \
+              | docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 -v acct="$nobody"
+            echo "== §1 the ledger's diagnostics"
+            ledger_diagnostics
+
+            echo "== §2 refresh a subscription nobody holds"
+            docker compose exec -T subscriptions sh -ec \
+              'curl -sS -w "\nHTTP %{http_code}\n" -X POST \
+                -H "Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN" \
+                "http://subscriptions-internal:8083/internal/v1/subscriptions/$1/refresh"' _ "$nobody"
+            echo "== §2 refresh a non-canonical subscription id"
+            docker compose exec -T subscriptions sh -ec \
+              'curl -sS -w "\nHTTP %{http_code}\n" -X POST \
+                -H "Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN" \
+                "http://subscriptions-internal:8083/internal/v1/subscriptions/$1/refresh"' _ "NOT-A-UUID"
+
+            echo "== §3 the watermarks and the inbox before the replays"
+            replay_check
+            echo "== §3 replay-history production --since-hours 24"
+            docker compose exec -T subscriptions subscriptions replay-history production --since-hours 24 2>&1 \
+              | allowlisted sweep.history
+            echo "== exit ${PIPESTATUS[0]}"
+            # A window wholly behind sandbox's watermark holds only what the hourly sweep already kept, so with no row
+            # unsettled every notification it reads back is a settled duplicate and nothing is written.
+            unsettled=$(ledger_sql -At -c "select count(*) from inbox where settled_at is null")
+            synced=$(ledger_sql -At -c "select synced_through from history_watermarks where store = 'app_store' and environment = 'sandbox'")
+            if [ "$unsettled" = 0 ] && [ -n "$synced" ]; then
+              echo "== §3 replay-history sandbox over the 24 hours before its watermark"
+              docker compose exec -T subscriptions subscriptions replay-history sandbox \
+                --from-ms "$((synced - 86400000))" --to-ms "$synced" 2>&1 | allowlisted sweep.history
+              echo "== exit ${PIPESTATUS[0]}"
+            else
+              echo "== §3 sandbox replay skipped: $unsettled unsettled rows, watermark '${synced}'"
+            fi
+            echo "== §3 the watermarks and the inbox after the replays"
+            replay_check
+
+            echo "== §6 step 1: the newest subscription dump, verified"
+            shopt -s nullglob
+            dumps=(backups/subscriptions-*.dump)
+            shopt -u nullglob
+            if [ "${#dumps[@]}" = 0 ]; then
+              echo "no backups/subscriptions-*.dump on the host"
+            else
+              RESTORE_DUMP="$PWD/${dumps[-1]}"
+              echo "dump: ${dumps[-1]}"
+              sha256sum -c "${RESTORE_DUMP}.sha256"
+              docker compose exec -T db pg_restore --list < "$RESTORE_DUMP" | head -n 20
+              status=${PIPESTATUS[0]}
+              echo "== exit $status"
+            fi
+          }
+
+          # §7 alert 2: twenty deliveries refused before any signature, posted from inside the container and so past
+          # Caddy's 17.0.0.0/8 allow-list. A refused delivery is never kept.
+          drill_refused_rate() {
+            local since kept_before kept_after
+            since=$(now)
+            kept_before=$(ledger_sql -At -c "select count(*) from inbox")
+            echo "== 20 refused deliveries; their answers, counted"
+            docker compose exec -T subscriptions sh -ec '
+              for _ in $(seq 20); do
+                curl -sS -o /dev/null -w "%{http_code}\n" -X POST -H "content-type: application/json" \
+                  --data "{\"drill\":\"refused rate\"}" http://127.0.0.1:8082/v1/stores/app-store/notifications
+              done' | sort | uniq -c
+            sleep 3
+            echo "== the door's lines since"
+            service_lines "$since" | allowlisted store.notification
+            kept_after=$(ledger_sql -At -c "select count(*) from inbox")
+            echo "== inbox rows: $kept_before before, $kept_after after"
+            verdict "the refused-rate Warning" has_line "$since" operation=store.notification outcome=refused_rate
+          }
+
+          # §7 alerts 1 and 3: two synthetic sandbox rows in the inbox. The sweep's next pass settles the first as
+          # unverifiable (an Error under sweep.inbox) and finds the second, 16 minutes old and waiting an hour, a
+          # backlog (a Warning). Both rows are deleted whatever happens after they are written.
+          drill_inbox() {
+            local stamp since unverifiable backlog waited
+            stamp=$(date -u +%Y%m%dT%H%M%SZ)
+            unverifiable="drill-$stamp-unverifiable"
+            backlog="drill-$stamp-backlog"
+            DRILL_ROWS="'$unverifiable', '$backlog'"
+            trap remove_drill_rows EXIT
+            trap 'exit 1' HUP INT TERM
+            since=$(now)
+            echo "== write the drill's two rows"
+            ledger_sql -c "insert into inbox (store, notification_id, environment, signed_payload, received_at, next_attempt_at)
+              values ('app_store', '$unverifiable', 'sandbox', 'drill: not a signed payload', now_millis(), null),
+                     ('app_store', '$backlog', 'sandbox', 'drill: not a signed payload', now_millis() - 16 * 60000,
+                      now_millis() + 60 * 60000)
+              returning notification_id, environment, received_at, next_attempt_at;"
+            echo "== wait for the sweep's pass (at most 150 s)"
+            for ((waited = 0; waited < 150; waited += 5)); do
+              if has_line "$since" operation=sweep.inbox refused=1 && has_line "$since" operation=sweep.inbox outcome=backlog; then
+                break
+              fi
+              sleep 5
+            done
+            echo "== the sweep's lines since"
+            service_lines "$since" | allowlisted sweep.inbox
+            remove_drill_rows
+            echo "== the inbox after"
+            ledger_sql -c "select count(*) filter (where settled_at is null) as unsettled,
+              count(*) filter (where notification_id like 'drill-%') as drill_rows from inbox;"
+            verdict "the unverifiable row's Error" has_line "$since" operation=sweep.inbox refused=1 level=ERROR
+            verdict "the backlog Warning" has_line "$since" operation=sweep.inbox outcome=backlog
+          }
+
+          remove_drill_rows() {
+            [ -n "${DRILL_ROWS:-}" ] || return 0
+            echo "== delete the drill's rows"
+            ledger_sql -c "delete from inbox where store = 'app_store' and notification_id in ($DRILL_ROWS)
+              returning notification_id, outcome;"
+            DRILL_ROWS=
+          }
+
+          # §7 alert 4: one error check-in for the hourly sweep's monitor, sent with the service's own DSN as a failed
+          # pass sends it. The next pass's ok check-in clears it.
+          drill_sweep_monitor() {
+            local answer
+            echo "== one error check-in for subscriptions-hourly-sweep"
+            answer=$(docker compose exec -T subscriptions sh -ec '
+              [ -n "$SENTRY_DSN" ] || { echo "SENTRY_DSN is empty"; exit 1; }
+              rest=${SENTRY_DSN#*://}
+              key=${rest%%@*}
+              rest=${rest#*@}
+              host=${rest%%/*}
+              project=${rest##*/}
+              curl -sS -o /dev/null -w "HTTP %{http_code}\n" \
+                "https://$host/api/$project/cron/subscriptions-hourly-sweep/$key/?status=error&environment=${SENTRY_ENVIRONMENT:-production}"' 2>&1)
+            echo "$answer"
+            verdict "Sentry took the check-in" grep -q '^HTTP 202$' <<< "$answer"
+          }
+
+          # §7 alert 5: the subscription service paused until the backend's follower reports the stall, at most three
+          # minutes; the door and the sweep wait with it. A detached unpause after four minutes stands beside the trap,
+          # so the service runs again whatever ends this session. An hourly pass due meanwhile runs on the unpause,
+          # within its monitor's 10-minute margin.
+          drill_follower_stall() {
+            local paused_at resumed waited
+            setsid nohup sh -c 'sleep 240; cd ~/windmill && docker compose unpause subscriptions' >/dev/null 2>&1 < /dev/null &
+            trap 'docker compose unpause subscriptions >/dev/null 2>&1' EXIT
+            trap 'exit 1' HUP INT TERM
+            paused_at=$(now)
+            echo "== pause the subscription service at $paused_at"
+            docker compose pause subscriptions
+            for ((waited = 0; waited < 180; waited += 5)); do
+              stall_reported "$paused_at" && break
+              sleep 5
+            done
+            docker compose unpause subscriptions
+            resumed=$(date +%s)
+            echo "== unpaused at $(date -u +%Y-%m-%dT%H:%M:%SZ); the follower's lines since the pause"
+            follower_lines "$paused_at"
+            echo "== 75 s later, the follower's lines from 15 s after the unpause (none: it reads the feed again)"
+            sleep 75
+            follower_lines "$(date -u -d "@$((resumed + 15))" +%Y-%m-%dT%H:%M:%SZ)"
+            echo "== the service's health, the backend's cursor and the ledger's newest event"
+            docker compose exec -T subscriptions curl -fsS http://subscriptions-internal:8083/health
+            echo
+            echo "cursor seq: $(docker compose exec -T db psql -U windmill -d windmill -XAt -c 'select seq from subscription_feed_cursor')"
+            echo "ledger latest_seq: $(ledger_sql -At -c 'select latest_seq from ledger')"
+            verdict "the stall's report" stall_reported "$paused_at"
+          }
+
+          now() {
+            date -u +%Y-%m-%dT%H:%M:%SZ
+          }
+
+          ledger_sql() {
+            PGPASSWORD=$(sed -n 's/^SUBSCRIPTIONS_DB_PASSWORD=//p' .env) \
+              docker compose exec -T -e PGPASSWORD db psql -U windmill_subscriptions -d windmill_subscriptions -X \
+              -v ON_ERROR_STOP=1 "$@"
+          }
+
+          # The runbook's §1 diagnostics, as written.
+          ledger_diagnostics() {
+            ledger_sql \
+              -c "SELECT epoch, latest_seq FROM ledger;" \
+              -c "SELECT store, environment, state, count(*) FROM subscriptions GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;" \
+              -c "SELECT count(*) AS unsettled, count(*) FILTER (WHERE attempts > 0) AS retrying, \
+                         CASE WHEN count(*) > 0 THEN greatest((now_millis() - min(received_at)) / 1000, 0) END AS oldest_age_s \
+                  FROM inbox WHERE settled_at IS NULL;" \
+              -c "SELECT store, environment, synced_through FROM history_watermarks ORDER BY 1, 2;"
+          }
+
+          # The runbook's §3 check, as written.
+          replay_check() {
+            ledger_sql \
+              -c "SELECT store, environment, synced_through FROM history_watermarks ORDER BY 1, 2;" \
+              -c "SELECT environment, outcome, count(*) FROM inbox GROUP BY 1, 2 ORDER BY 1, 2;"
+          }
+
+          service_lines() {
+            docker compose logs --since "$1" --no-log-prefix subscriptions 2>&1
+          }
+
+          stall_reported() {
+            follower_lines "$1" | grep -q 'the cursor has stalled'
+          }
+
+          # The backend's follower lines since $1, each after its Docker timestamp.
+          follower_lines() {
+            docker compose logs --since "$1" --timestamps --no-log-prefix server 2>&1 \
+              | sed -nE 's/^([^ ]+) .*(subscription follow: .*)$/\1 \2/p'
+          }
+
+          # Whether a service line since $1 carries every key=value that follows.
+          has_line() {
+            local since=$1
+            shift
+            service_lines "$since" | python3 -c '
+          import json, sys
+          wanted = [argument.split("=", 1) for argument in sys.argv[1:]]
+          for line in sys.stdin:
+              try:
+                  entry = json.loads(line)
+              except ValueError:
+                  continue
+              if isinstance(entry, dict) and all(str(entry.get(key)) == value for key, value in wanted):
+                  sys.exit(0)
+          sys.exit(1)
+          ' "$@"
+          }
+
+          # PASS or FAIL for what $1 names, as the command that follows answers; a FAIL fails the run.
+          verdict() {
+            local what=$1
+            shift
+            if "$@"; then
+              echo "PASS $what"
+            else
+              echo "FAIL $what"
+              VERDICT_FAILED=1
+            fi
+          }
+
+          # Prints the allowlisted fields of the service's lines for the operations named, and a configuration
+          # refusal's variable name; says so when nothing passed, as when the CLI or docker fails before the service
+          # writes a line.
           allowlisted() {
             python3 -c '
           import json, sys
-          keep = ("timestamp", "level", "operation", "store", "environment", "outcome", "code", "variable",
-                  "send_attempt_result", "attempts", "answered", "redelivered", "events", "duration_ms",
-                  "rows", "applied", "settled", "awaiting", "duplicate", "failed", "refused", "without_door")
-          operations = ("store.test_notification", "store.notification", "sweep.inbox")
+          keep = ("timestamp", "level", "message", "operation", "store", "environment", "store_environment", "outcome",
+                  "code", "sqlstate", "variable", "send_attempt_result", "attempts", "answered", "redelivered", "events",
+                  "duration_ms", "rows", "applied", "settled", "awaiting", "duplicate", "duplicates", "failed", "refused",
+                  "without_door", "refusals", "window_s", "unsettled", "oldest_age_s", "pages", "fetched", "truncated",
+                  "sentry_event_id")
+          operations = tuple(sys.argv[1:])
           printed = 0
           for line in sys.stdin:
               try:
@@ -75,7 +377,28 @@ jobs:
                   printed += 1
           if printed == 0:
               print("(no line passed the allowlist: read docker compose logs subscriptions on the host)")
+          ' "$@"
+          }
+
+          # The service's lines counted by level, operation, outcome and code: labels only.
+          counted() {
+            python3 -c '
+          import collections, json, sys
+          counts = collections.Counter()
+          for line in sys.stdin:
+              try:
+                  entry = json.loads(line)
+              except ValueError:
+                  counts[("(not json)",)] += 1
+                  continue
+              if isinstance(entry, dict):
+                  counts[tuple(str(entry.get(key)) for key in ("level", "operation", "outcome", "code"))] += 1
+          for labels, count in sorted(counts.items()):
+              print(count, *labels)
           '
           }
+
+          VERDICT_FAILED=0
           main < /dev/null
+          exit "$VERDICT_FAILED"
           REMOTE
