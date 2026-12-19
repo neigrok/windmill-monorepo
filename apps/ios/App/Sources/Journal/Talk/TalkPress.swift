@@ -7,15 +7,19 @@ nonisolated enum TalkPress: String, CaseIterable, Equatable, Sendable {
   case tap, hold, lock
 }
 
-// What opens at a press's lift: the sign-in door signed out, the ask to turn Talk on while it is not on; none otherwise.
+// What opens at a press's lift in the band's place: the sign-in door signed out, the ask to turn Talk on while it is not on,
+// and without Windmill One the store door, the buy sheet, where the account may buy it on this phone (03.26P row 4, INV-12);
+// none otherwise, and the band says why.
 nonisolated enum TalkLift: Equatable, Sendable {
-  case signIn, ask
+  case signIn, ask, windmillOne
 
-  init?(_ refusal: TalkRefusal?) {
+  init?(_ refusal: TalkRefusal?, canBuyWindmillOne: Bool) {
     switch refusal {
     case .signedOut?: self = .signIn
     case .notTurnedOn?: self = .ask
-    case .offline?, .updateRequired?, .noWindmillOne?, .notFunded?, .allowanceUsed?, .microphone?, .anotherRequest?, .busy?, .off?, .defect?, nil:
+    case .noWindmillOne? where canBuyWindmillOne: self = .windmillOne
+    case .noWindmillOne?, .offline?, .updateRequired?, .notFunded?, .allowanceUsed?, .microphone?, .anotherRequest?, .busy?, .off?, .defect?,
+         nil:
       return nil
     }
   }
