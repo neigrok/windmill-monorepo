@@ -1,3 +1,6 @@
+rustdoc passes a `compile_fail` snippet on any error, whatever code it names, so each snippet below calls its
+constructor with the arguments it takes today: one that goes stale passes whether or not the constructor is private.
+
 The store's transactions and its committed tables are `sync_memory`'s own: their constructors are `pub(crate)`.
 No code outside the crate begins a write over tables it holds, which no store checked against its registry:
 

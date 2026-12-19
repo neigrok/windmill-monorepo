@@ -1508,14 +1508,16 @@ mod tests {
         );
         let oak = r#"{"t": "mark", "id": "oak", "f": {"opens": ["b_00000002", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1,
             "rc": 1000, "ru": 1000}"#;
+
         let write = |loaded: &Registry| {
             let row = SyncRow::decode(loaded, &Json::parse(oak.as_bytes()).unwrap()).unwrap();
             RowWrite::new(overlay.key().clone(), &row)
         };
         let entries = |written: &RowWrite| {
-            let entries = RefColumns::entries(&registry, written)?;
-            Ok(entries.iter().map(|entry| entry.as_str().to_owned()).collect::<Vec<_>>())
+            let found = RefColumns::entries(&registry, written)?;
+            Ok(found.iter().map(|entry| entry.as_str().to_owned()).collect::<Vec<_>>())
         };
+
         let own = entries(&write(&registry));
         let others = entries(&write(&other_registry));
 

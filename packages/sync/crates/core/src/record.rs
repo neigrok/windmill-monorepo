@@ -65,14 +65,9 @@ impl<T> Fields<T> {
     // The value of a field, none for one these values lack, another type's included; another registry's stops the read.
     pub fn get(&self, declared: &TypeDecl, field: &FieldDecl) -> Option<&T> {
         // A part answering another registry than it reads by, or a caller holding two, stops here; admission counts it a fault.
-        if declared.check_registry(field).is_err() {
+        if let Err(foreign) = declared.check_registry(field) {
             panic!(
-                "the field {} read by a declaration of the registry {} on a {} record of {}: a product part answered \
-                 its registry falsely, or its caller holds two registries",
-                field.name(),
-                field.registry_fingerprint(),
-                declared.name(),
-                declared.registry_fingerprint()
+                "{foreign}: a product part answered its registry falsely, or its caller holds two registries"
             );
         }
 
@@ -856,14 +851,9 @@ impl Record {
     pub fn opens(&self, registry: &Registry) -> Option<bool> {
         let opener = registry.opener()?;
         // A part answering another registry than it reads by, or a caller holding two, stops here; admission counts it a fault.
-        if self.type_decl().check_registry(opener).is_err() {
+        if let Err(foreign) = self.type_decl().check_registry(opener) {
             panic!(
-                "the field {} read by a declaration of the registry {} on a {} record of {}: a product part answered \
-                 its registry falsely, or its caller holds two registries",
-                opener.name(),
-                opener.registry_fingerprint(),
-                self.type_decl().name(),
-                self.type_decl().registry_fingerprint()
+                "{foreign}: a product part answered its registry falsely, or its caller holds two registries"
             );
         }
 
@@ -1279,7 +1269,7 @@ mod tests {
         let stopped = panic::catch_unwind(|| card.opens(&other_registry)).unwrap_err();
 
         let foreign = format!(
-            "the field visibility read by a declaration of the registry {} on a card record of {}: a product part \
+            "the field visibility is of the registry {}, and the type card of {}: a product part \
              answered its registry falsely, or its caller holds two registries",
             other_registry.fingerprint(),
             probe.fingerprint()
@@ -1322,7 +1312,7 @@ mod tests {
             registry.fingerprint()
         );
         let stopped = format!(
-            "the field title read by a declaration of the registry {} on a task record of {}: a product part \
+            "the field title is of the registry {}, and the type task of {}: a product part \
              answered its registry falsely, or its caller holds two registries",
             other_registry.fingerprint(),
             registry.fingerprint()

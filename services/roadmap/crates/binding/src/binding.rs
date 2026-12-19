@@ -44,7 +44,7 @@ impl RoadmapBinding {
         let document = Json::parse(Self::REGISTRY).map_err(BindError::NotJson)?;
         let registry = Arc::new(Registry::load(&document).map_err(BindError::Registry)?);
 
-        let codec = Arc::new(RecordCodec::new(&registry)?);
+        let codec = Arc::new(RecordCodec::new(Arc::clone(&registry))?);
         let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let refusals = Arc::new(WireRefusals::new(&registry)?);
 
@@ -55,17 +55,11 @@ impl RoadmapBinding {
             Arc::clone(&refusals),
         );
         let commands = RoadmapCommands::new(
-            &registry,
             Arc::clone(&codec),
             Arc::clone(&reached),
             Arc::clone(&refusals),
         )?;
-        let inverses = RoadmapInverses::new(
-            &registry,
-            Arc::clone(&codec),
-            Arc::clone(&reached),
-            refusals,
-        )?;
+        let inverses = RoadmapInverses::new(Arc::clone(&codec), Arc::clone(&reached), refusals)?;
 
         Ok(Self {
             registry,

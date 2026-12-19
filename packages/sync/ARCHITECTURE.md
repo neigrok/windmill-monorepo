@@ -220,7 +220,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `TypeId`, and `LockedView`, `PgRead` and `MemoryRead` fault on one of another registry
     (`FaultCause::ForeignRead`) before they read. Each product port is generic over the store's product
     storage `T`, which the product bounds by its own storage trait, so the library never names a product
-    table and a product's writes land in admission's commit. `OwnScope<T>` is what step 7 gives a replay rule: the heads, rows,
+    table and a product's writes land in admission's commit.
+    `OwnScope<T>` is what step 7 gives a replay rule: the heads, rows,
     stored records and alive rows of the intent's own scope (`own_scope`), and `storage()`, the product storage, as
     every `Projection` method is handed it. `Locked<T>`, an `OwnScope<T>` with the other scopes admission cleared,
     is what it gives a rule, a command's answer or a builder: id states, and the scopes behind each other

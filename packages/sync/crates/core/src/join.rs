@@ -141,7 +141,7 @@ impl<'a> Joined<'a> {
         let delta_type = delta.type_decl();
         if record_type.registry_fingerprint() != delta_type.registry_fingerprint() {
             let foreign = ForeignDeclaration::new(
-                record_type.name(),
+                delta_type.name(),
                 record_type.registry_fingerprint(),
                 delta_type.registry_fingerprint(),
             );

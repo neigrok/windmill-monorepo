@@ -1981,7 +1981,7 @@ async fn rows_read_alike_through_any_load_of_their_registry_and_another_registry
             r#""oak" done true opens "b_00000002""#,
         ];
         let foreign_field = format!(
-            "the field done read by a declaration of the registry {} on a mark record of {}: a product part answered \
+            "the field done is of the registry {}, and the type mark of {}: a product part answered \
              its registry falsely, or its caller holds two registries",
             other_registry.fingerprint(),
             first_load.fingerprint()
@@ -2029,6 +2029,7 @@ async fn a_store_read_by_a_declaration_of_another_registry_is_a_fault_alike_at_e
 
             let own_mark = second_load.type_decl("mark").unwrap();
             let others_mark = other_registry.type_decl("mark").unwrap();
+
             let own_in_memory = refused_at_each_read(&memory, &john, overlay.key(), own_mark).await;
             let own_in_postgres =
                 refused_at_each_read(&store, &john, overlay.key(), own_mark).await;

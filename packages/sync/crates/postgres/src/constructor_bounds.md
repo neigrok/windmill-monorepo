@@ -1,3 +1,6 @@
+rustdoc passes a `compile_fail` snippet on any error, whatever code it names, so each snippet below calls its
+constructor with the arguments it takes today: one that goes stale passes whether or not the constructor is private.
+
 The engine's repositories and its write are `sync_postgres`'s own: their constructors are `pub(crate)`. A product
 handed a `PgProductStorage` builds no repository on the connection it lends:
 

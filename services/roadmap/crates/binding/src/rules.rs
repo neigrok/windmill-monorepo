@@ -409,7 +409,7 @@ mod tests {
     use crate::binding::RoadmapBinding;
 
     fn rules(binding: &RoadmapBinding) -> RoadmapRules {
-        let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
+        let codec = Arc::new(RecordCodec::new(Arc::clone(binding.registry())).unwrap());
         let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let conversations = EndedConversations::new(Arc::clone(&codec));
         let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());

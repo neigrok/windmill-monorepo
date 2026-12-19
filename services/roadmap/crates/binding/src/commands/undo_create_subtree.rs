@@ -149,7 +149,7 @@ mod tests {
     fn the_undo_is_proven_by_evidence_that_the_step_s_branch_and_the_subtree_s_record_and_scope_are_unchanged()
      {
         let binding = RoadmapBinding::new().unwrap();
-        let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
+        let codec = Arc::new(RecordCodec::new(Arc::clone(binding.registry())).unwrap());
         let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
         let inverse = UndoCreateSubtree::new(Arc::clone(&codec), reached, refusals);
