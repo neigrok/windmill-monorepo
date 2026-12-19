@@ -302,7 +302,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     admission and for `locked`'s view of it alike: locked in a held scope of the caller's, and in any other
     read with the scope's head, which judges them (engine.md §6.1 step 8). `moment` is `Moment`, the head
     each of a product's reads through `locked` first found beside such rows, or the one another's evidence
-    was read beside before them, a head it read alone, and a tree it found absent: before the commit one
+    was read beside before them, and a head a `head` or `readable` read alone judged by, found or absent,
+    of a scope another account may move (`KnownScopes::another_may_move`: not his product scope, his trees
+    or his overlay of his own tree, which he writes under his account's lock alone): before the commit one
     `scopes().find` reads them all again, and where one moved, written, come, gone or dead since, the
     transaction is made again; it is made at most `ADMISSION_READS` times, then the intent is transient
     (`TransientCause::Moved`).

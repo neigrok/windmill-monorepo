@@ -33,13 +33,17 @@ use sqlx::postgres::PgPoolOptions;
 use sync_conformance::postgres::InPostgres;
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId as EngineAccount;
+use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_postgres::store::PgStore;
 use sync_server::errors::{AdapterReport, CallError, RuleError, StoreFault, TransientCause};
-use sync_server::ports::call::{Built, CallAdmits, Initial, IntentBuilder};
+use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::Locked;
 
-use crate::support::{EngineCalls, admit_as, anns_roadmap, engine, json, tree, with_postgres};
+use crate::support::{
+    EngineBeside, EngineCalls, admit_as, anns_roadmap, engine, engine_beside, json, tree,
+    with_postgres,
+};
 
 // Answers where the edit landed, which is all a resend has to repeat.
 struct LandedAt;
@@ -114,6 +118,35 @@ impl PlannedCalls for Racing<'_, '_> {
         }
 
         self.calls.call(caller, request, call).await
+    }
+}
+
+// Bob's mark sent as written, Ann's write of the tree it marks landing from another process inside his first build.
+#[derive(Clone)]
+struct MarkUnderAnnsWrite<'t> {
+    mark: &'t Json,
+    anns: &'t EngineBeside,
+    anns_write: &'t Json,
+    built: &'t AtomicUsize,
+}
+
+impl<T> IntentBuilder<T> for MarkUnderAnnsWrite<'_> {
+    fn initial(&self) -> Initial<'_> {
+        Initial::Intent(self.mark)
+    }
+
+    async fn build<L: Locked<T>>(
+        &self,
+        _server_now: EpochMs,
+        _locked: &mut L,
+    ) -> Result<Built, RuleError> {
+        if self.built.fetch_add(1, Ordering::SeqCst) == 0 {
+            let ann = EngineAccount::new("A").unwrap();
+            let write = InOrder::new(FixedIntent::new(self.anns_write));
+            let written = self.anns.call(&ann, None, "write", &json("{}"), &write).await.unwrap();
+            assert!(!written.is_refused(), "{written:?}");
+        }
+        Ok(Built::Initial)
     }
 }
 
@@ -933,6 +966,43 @@ async fn a_readers_mark_planned_before_the_owner_moved_the_tree_is_planned_again
         assert_eq!(answered(marked), "b met=true unchanged=false");
         assert_eq!(called.load(Ordering::SeqCst), 2);
         assert_eq!(bobs, ["b"]);
+    })
+    .await;
+}
+
+// Ann renames her tree under Bob's mark: his seat reads only who owns it, so nothing he read moved, and it lands once.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_readers_mark_lands_once_while_the_owner_writes_the_tree_under_it() {
+    with_postgres("edits_reader_seat", async |stores, _tables, options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let anns = engine_beside(options).await;
+
+        let bob = EngineAccount::new("B").unwrap();
+        let args = json("{}");
+        let mark = json(
+            r#"{"scope": "self/overlay/t_0000000000000001", "d": [{"t": "progress", "id": "a",
+                "f": {"mark": [{"status": "complete", "outOfOrder": false}, null]}}]}"#,
+        );
+        let anns_write = json(
+            r#"{"scope": "tree/t_0000000000000001", "d": [{"t": "meta", "id": "meta",
+                "f": {"title": ["Renamed plan", null]}}]}"#,
+        );
+        let built = AtomicUsize::new(0);
+
+        let marking = MarkUnderAnnsWrite {
+            mark: &mark,
+            anns: &anns,
+            anns_write: &anns_write,
+            built: &built,
+        };
+        let marked = engine.engine().call(&bob, None, "mark", &args, &InOrder::new(marking)).await;
+        let marked = Canonical::new(&marked.unwrap().to_json()).as_str().to_string();
+        let bobs = completed_by(stores, "B").await;
+
+        assert_eq!(marked, r#"{"s":"ok","seq":1}"#);
+        assert_eq!(built.load(Ordering::SeqCst), 1);
+        assert_eq!(bobs, ["a"]);
     })
     .await;
 }

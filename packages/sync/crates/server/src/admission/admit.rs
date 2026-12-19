@@ -168,8 +168,10 @@ where
         });
         let intent = match opened.await {
             Ok(Ok(intent)) => admission.signed(intent),
-            Ok(Err(refusal)) => return self.refuse(admission, refusal).await,
-            Err(fault) => return self.count_fault(admission, fault).await,
+            Ok(Err(RuleError::Refused(refusal))) => return self.refuse(admission, refusal).await,
+            Ok(Err(RuleError::Store(fault))) | Err(fault) => {
+                return self.count_fault(admission, fault).await;
+            }
         };
 
         let mut attempts = Attempts::new(admission.caller());
@@ -177,7 +179,8 @@ where
             let held = self.gates().hold(attempts.owners()).await;
             let mut held = held.map_err(AdmitError::Transient)?;
 
-            let attempted = self.attempt(admission, builder, &intent, &mut held);
+            // Boxed: an attempt's future is the largest of the engine's, and a caller awaits several.
+            let attempted = Box::pin(self.attempt(admission, builder, &intent, &mut held));
             let contention = match Panic::catch(attempted).await {
                 Ok(result) => return Ok(Outcome::Intent(Admitted::Answered(result))),
                 Err(Stop::Refused(refusal)) => return self.refuse(admission, refusal).await,

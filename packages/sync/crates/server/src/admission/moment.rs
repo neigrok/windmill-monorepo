@@ -36,13 +36,13 @@ impl Moment {
         }
     }
 
-    // A head read alone: as locked, else the one the admission's reads stood on or saw, which then stands too.
+    // A head read alone: as known where no other may move it, else as the admission's reads stood on it, standing too.
     pub fn stand_head<'m>(
         &'m mut self,
         scope: &ScopeKey,
         scopes: &'m KnownScopes,
     ) -> Option<&'m ScopeHead> {
-        if !scopes.only_sees(scope) && !scopes.finds_absent(scope) {
+        if !scopes.another_may_move(scope) {
             return scopes.known_head(scope);
         }
 
@@ -185,6 +185,7 @@ mod tests {
         let jane = AccountId::new("Jane Doe").unwrap();
         let janes_product = ScopeKey::parse("acct:Jane Doe/probe").unwrap();
         let johns_product = ScopeKey::parse("acct:John Doe/probe").unwrap();
+
         let tree = |id: &str, owner: &AccountId, product: &ScopeKey| {
             let id = TreeId::new(id).unwrap();
             let head = ScopeHead::tree(id, owner.clone(), product.clone(), governor).unwrap();
@@ -207,6 +208,7 @@ mod tests {
                 LockMode::NoKeyUpdate,
                 false,
             )]);
+
         let found = |head: ScopeHead| {
             let key = head.key().clone();
             FoundRows::new(&BTreeSet::from([&key]), vec![head], Vec::new())
@@ -219,6 +221,7 @@ mod tests {
             .iter()
             .map(|scope| moment.stand_head(scope, &scopes).map(|head| head.seq().get()))
             .collect();
+
         let closing = [
             written(&alone),
             written(&beside),

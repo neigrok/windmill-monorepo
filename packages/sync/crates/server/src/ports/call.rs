@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 
 use sync_core::clock::EpochMs;
-use sync_core::id::{ScopeKey, ScopeRef, TreeId};
+use sync_core::id::{ScopeRef, TreeId};
 use sync_core::json::{Json, Object};
 
 use crate::errors::RuleError;
@@ -21,14 +21,14 @@ pub trait IntentBuilder<T>: Send + Sync {
     ) -> impl Future<Output = Result<Built, RuleError>> + Send;
 }
 
-// A builder's initial intent: one whole, or the scope to write, the trees to hold for it and own scopes it reads.
+// A builder's initial intent: one whole, or the scope to write, the trees to hold for it and its caller's own it reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Initial<'b> {
     Intent(&'b Json),
     Scope {
         scope: &'b ScopeRef,
         trees: &'b [TreeId],
-        own: &'b [ScopeKey],
+        own: &'b [ScopeRef],
     },
 }
 

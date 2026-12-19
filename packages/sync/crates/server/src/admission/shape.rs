@@ -16,6 +16,7 @@ use sync_core::versions::Slot;
 
 use crate::admission::delta_shape::DeltaShape;
 use crate::admission::restore_shape::Restore;
+use crate::errors::{FaultCause, RuleError, StoreFault};
 use crate::ports::call::Initial;
 use crate::ports::inverse::Evidence;
 use crate::ports::product::{Guard, IntentDelta, Origin, ServerDelta, WriteStamp};
@@ -65,7 +66,7 @@ impl Intent {
         }
     }
 
-    // The caller's own scopes but trees whose heads its builder reads, seen with the trees it names.
+    // His product and overlay scopes whose heads its builder reads, as the library keyed them, seen with its trees.
     pub fn with_own_scopes(self, own_scopes: BTreeSet<ScopeKey>) -> Self {
         Self { own_scopes, ..self }
     }
@@ -234,25 +235,36 @@ impl IntentCommand {
     }
 }
 
-// A call's initial intent: one whole through steps 1 and 2, or the scope a builder opens and its trees.
+// A call's initial intent: one whole through steps 1 and 2, or the scope a builder opens, its trees and own scopes.
 pub fn open(
     registry: &Registry,
     caller: &AccountId,
     origin: &Origin,
     initial: &Initial<'_>,
     server_now: EpochMs,
-) -> Result<Intent, Refusal> {
+) -> Result<Intent, RuleError> {
     let (scope, trees, own) = match initial {
-        Initial::Intent(intent) => return check(registry, caller, origin, intent, server_now),
+        Initial::Intent(intent) => return Ok(check(registry, caller, origin, intent, server_now)?),
         Initial::Scope { scope, trees, own } => (scope, trees, own),
     };
 
-    let shape = Shape::new(registry, &scope.to_string(), caller, origin, server_now)?;
-    let unowned = own.iter().any(|scope| scope.place().account() != Some(caller));
-    if unowned {
-        return Err(Shape::invalid());
+    // The caller's own scopes are the library's to key, so a builder naming another's or a tree breaks its contract.
+    let mut own_scopes = BTreeSet::new();
+    for own in *own {
+        let keyed = match registry.scope_kind(own) {
+            Some(ScopeKind::Product(_) | ScopeKind::Overlay) => {
+                ScopeKey::new(own, Some(caller)).ok()
+            }
+            Some(ScopeKind::Tree) | None => None,
+        };
+        let Some(keyed) = keyed else {
+            let scope = own.to_string().into();
+            return Err(StoreFault::Fault(FaultCause::UndeclaredOwnScope { scope }).into());
+        };
+        own_scopes.insert(keyed);
     }
 
+    let shape = Shape::new(registry, &scope.to_string(), caller, origin, server_now)?;
     let opened = Intent::new(
         shape.scope().clone(),
         shape.kind(),
@@ -262,7 +274,7 @@ pub fn open(
         None,
     );
     let opened = opened.with_argument_trees(trees.iter().cloned().collect());
-    Ok(opened.with_own_scopes(own.iter().cloned().collect()))
+    Ok(opened.with_own_scopes(own_scopes))
 }
 
 // Steps 1 and 2: the scope reference, then every shape and value, then the skew bound and clamps.
@@ -635,6 +647,54 @@ mod tests {
         assert_eq!(
             unbranched("A title past its bound"),
             Err(Refusal::new(RefusalCode::Invalid))
+        );
+    }
+
+    #[test]
+    fn a_builders_own_scopes_are_keyed_for_its_caller_and_one_no_product_or_overlay_is_a_fault() {
+        let registry = probe();
+        let john = AccountId::new("John Doe").unwrap();
+        let server = Origin::Server { request: None };
+        let opened = |own: &[&str]| {
+            let scope = ScopeRef::new("tree/b_00000001").unwrap();
+            let own: Vec<ScopeRef> = own.iter().map(|own| ScopeRef::new(own).unwrap()).collect();
+            let initial = Initial::Scope {
+                scope: &scope,
+                trees: &[],
+                own: &own,
+            };
+            let server_now = EpochMs::new(1_000_000).unwrap();
+            let opened = open(&registry, &john, &server, &initial, server_now);
+            opened.map(|intent| {
+                intent.own_scopes().iter().map(ScopeKey::to_string).collect::<Vec<_>>()
+            })
+        };
+        let undeclared = |scope: &str| {
+            let scope = scope.into();
+            Err(RuleError::Store(StoreFault::Fault(
+                FaultCause::UndeclaredOwnScope { scope },
+            )))
+        };
+
+        let keyed = opened(&["self/probe", "self/overlay/b_00000002"]);
+        let named_tree = opened(&["self/probe", "tree/b_00000002"]);
+        let named_device = opened(&["device/probe"]);
+        let named_elsewhere = opened(&["self/elsewhere"]);
+
+        assert_eq!(
+            keyed,
+            Ok(vec![
+                "acct:John Doe/overlay/b_00000002".to_string(),
+                "acct:John Doe/probe".to_string()
+            ])
+        );
+        assert_eq!(
+            [named_tree, named_device, named_elsewhere],
+            [
+                undeclared("tree/b_00000002"),
+                undeclared("device/probe"),
+                undeclared("self/elsewhere")
+            ]
         );
     }
 }

@@ -13,7 +13,7 @@ use sync_core::digest::RegistryFingerprint;
 use sync_core::errors::{RecordError, RecordFault};
 use sync_core::id::{
     AccountId, CommandId, FieldId, GestureId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey,
-    TreeId,
+    ScopeRef, TreeId,
 };
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
@@ -239,11 +239,14 @@ pub trait Locked<T>: OwnScope<T> {
     // Whether `declared` answers the scope: a rule that reads what its discovery chose asks first.
     fn declares(&self, scope: &ScopeKey) -> bool;
 
-    // The intent's scope, a builder's own one, or one step 8 declared and cleared, evidence's included; else a fault.
+    // The intent's own scope or one step 8 declared and cleared, evidence's included; an undeclared scope is a fault.
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
 
-    // A named tree the caller reads; private, dead or absent alike answer `not-found`, and an unnamed one is a fault.
+    // A named tree he reads, held to the commit as `head` is; private, dead or absent: `not-found`; unnamed: a fault.
     fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
+
+    // One of his scopes its builder named as own, keyed for him by the library; one it never named is a fault.
+    fn named_own(&self, scope: &ScopeRef) -> Result<ReadScope<Self>, StoreFault>;
 
     // Each id's state in the scope; a global id the scope does not hold is locked, then looked up elsewhere.
     fn find_id_states(

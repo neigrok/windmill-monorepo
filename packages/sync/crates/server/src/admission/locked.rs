@@ -4,7 +4,7 @@ use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdSpace;
 use sync_core::declarations::registry::{FindableRef, Registry};
 use sync_core::declarations::types::{ScopeKind, TypeDecl};
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, ScopeRef, TreeId};
 use sync_core::row::Row;
 
 use crate::access::Reader;
@@ -195,10 +195,7 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
     for LockedView<'_, W, E>
 {
     fn declares(&self, scope: &ScopeKey) -> bool {
-        let intent = self.working.intent();
-        scope == intent.scope()
-            || intent.own_scopes().contains(scope)
-            || self.targets.declares(scope)
+        scope == self.working.intent().scope() || self.targets.declares(scope)
     }
 
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault> {
@@ -210,23 +207,45 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
         Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
     }
 
-    // Step 3 or 8 judged each tree the intent names; one found absent stands while the closing read finds it absent.
+    // Step 3 or 8 judged each tree the intent names; the head it is judged by stands as `head`'s does, but its own.
     fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
         let intent = self.working.intent();
-        let named = intent.tree() == Some(tree)
-            || intent.argument_trees().contains(tree)
-            || self.targets.names(tree);
+        let own = intent.tree() == Some(tree);
+        let named = own || intent.argument_trees().contains(tree) || self.targets.names(tree);
         if !named {
             let scope = Box::new(ScopeKey::tree(tree));
             return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }).into());
         }
 
+        // The intent's own tree is locked, or guarded and judged after its lock: a reader's mark never retries on it.
+        let key = ScopeKey::tree(tree);
         let scopes = self.working.scopes();
-        let Some(readable) = scopes.readable(tree) else {
-            self.moment.stand_absent(&ScopeKey::tree(tree), scopes);
+        if own {
+            let Some(readable) = scopes.readable(tree) else {
+                self.moment.stand_absent(&key, scopes);
+                return Err(Refusal::new(RefusalCode::NotFound).into());
+            };
+            return Ok(ReadScope::new(readable.tree().clone()));
+        }
+
+        let judged = self.moment.stand_head(&key, scopes);
+        let Some(readable) = judged.and_then(|tree| scopes.reader().readable(tree)) else {
             return Err(Refusal::new(RefusalCode::NotFound).into());
         };
         Ok(ReadScope::new(readable.tree().clone()))
+    }
+
+    fn named_own(&self, scope: &ScopeRef) -> Result<ReadScope<Self>, StoreFault> {
+        let Ok(keyed) = ScopeKey::new(scope, Some(self.working.caller())) else {
+            let scope = scope.to_string().into();
+            return Err(StoreFault::Fault(FaultCause::UndeclaredOwnScope { scope }));
+        };
+
+        if !self.working.intent().own_scopes().contains(&keyed) {
+            let scope = Box::new(keyed);
+            return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }));
+        }
+        Ok(ReadScope::new(keyed))
     }
 
     async fn find_id_states(

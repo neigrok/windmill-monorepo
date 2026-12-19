@@ -36,6 +36,10 @@ pub struct ReadHeads {
 }
 
 impl ReadHeads {
+    pub fn new(seqs: BTreeMap<ScopeKey, Seq>) -> Self {
+        Self { seqs }
+    }
+
     pub async fn find<R: ReadTransaction>(
         read: &mut R,
         scopes: &[ScopeKey],
@@ -51,9 +55,7 @@ impl ReadHeads {
             let seq = alive.get(scope).copied().unwrap_or(Seq::ZERO);
             (scope.clone(), seq)
         });
-        Ok(ReadHeads {
-            seqs: seqs.collect(),
-        })
+        Ok(ReadHeads::new(seqs.collect()))
     }
 
     // The head the read found the scope at; none where it never asked, which no admit may pin.
@@ -88,23 +90,22 @@ impl ReadHeads {
             seqs.insert(ScopeKey::parse(scope).ok()?, Seq::parse(seq)?);
         }
 
-        Some(ReadHeads { seqs })
+        Some(ReadHeads::new(seqs))
     }
 }
 
-// One admit a plan fixed: the scope it writes, the trees it names, the caller's own scopes it pins, and its deltas.
+// One admit a plan fixed: the scope it writes, the trees it names, his own scopes it pins as the first, and its deltas.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlannedAdmit {
     scope: ScopeRef,
     trees: Vec<ScopeTree>,
-    own: Vec<ScopeKey>,
+    own: Vec<ScopeRef>,
     deltas: Vec<Json>,
 }
 
 impl PlannedAdmit {
     const SCOPE: &str = "scope";
     const TREES: &str = "trees";
-    const OWN: &str = "own";
     const DELTAS: &str = "d";
 
     pub fn new(scope: ScopeRef, trees: Vec<ScopeTree>, deltas: Vec<Json>) -> Self {
@@ -161,12 +162,15 @@ impl PlannedAdmit {
     pub fn pinning(self, heads: &ReadHeads) -> Self {
         let mut trees = self.trees;
         let mut own = Vec::new();
+        // A plan reads trees and its caller's own scopes alone, so a scope's reference names it among them.
         let others =
             heads.scopes().into_iter().filter(|scope| scope.place().reference() != self.scope);
         for scope in others {
             match scope.place() {
                 ScopePlace::Tree(tree) => trees.push(tree),
-                ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => own.push(scope.clone()),
+                ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => {
+                    own.push(scope.place().reference());
+                }
             }
         }
 
@@ -182,7 +186,7 @@ impl PlannedAdmit {
         &self.trees
     }
 
-    pub fn own(&self) -> &[ScopeKey] {
+    pub fn own(&self) -> &[ScopeRef] {
         &self.own
     }
 
@@ -193,11 +197,9 @@ impl PlannedAdmit {
     pub fn to_json(&self) -> Json {
         let text = |text: &str| Json::String(text.into());
         let trees = self.trees.iter().map(|tree| text(tree.as_str())).collect();
-        let own = self.own.iter().map(|scope| text(scope.as_str())).collect();
         let admit = BTreeMap::from([
             (Box::from(Self::SCOPE), text(&self.scope.to_string())),
             (Box::from(Self::TREES), Json::Array(trees)),
-            (Box::from(Self::OWN), Json::Array(own)),
             (
                 Box::from(Self::DELTAS),
                 Json::Array(self.deltas.clone().into_boxed_slice()),
@@ -212,14 +214,9 @@ impl PlannedAdmit {
         for tree in kept.get(Self::TREES)?.as_array()? {
             trees.push(ScopeTree::new(tree.as_str()?).ok()?);
         }
-        let mut own = Vec::new();
-        for scope in kept.get(Self::OWN)?.as_array()? {
-            own.push(ScopeKey::parse(scope.as_str()?).ok()?);
-        }
         let deltas = kept.get(Self::DELTAS)?.as_array()?.to_vec();
 
-        let decoded = PlannedAdmit::new(scope, trees, deltas);
-        Some(Self { own, ..decoded })
+        Some(PlannedAdmit::new(scope, trees, deltas))
     }
 }
 
@@ -282,7 +279,7 @@ impl CallProgress {
         self.declined.store(true, Ordering::SeqCst);
 
         let scopes = vec![scope];
-        RuleError::Store(StoreFault::Transient(TransientCause::Moved { scopes }))
+        RuleError::Store(StoreFault::Transient(TransientCause::Declined { scopes }))
     }
 }
 
@@ -470,8 +467,8 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
                     return Err(progress.decline(own.key().clone()));
                 }
 
-                for scope in admit.own() {
-                    let scope = locked.declared(scope)?;
+                for own in admit.own() {
+                    let scope = locked.named_own(own)?;
                     if !heads.holds(scope.key(), locked.head(&scope)) {
                         return Err(progress.decline(scope.key().clone()));
                     }
@@ -522,13 +519,6 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
                 let own = locked.own_scope();
                 if !heads.holds(own.key(), locked.head(&own)) {
                     return Err(RuleError::Refused(Refusal::new(RefusalCode::Stale)));
-                }
-
-                for scope in admit.own() {
-                    let scope = locked.declared(scope)?;
-                    if !heads.holds(scope.key(), locked.head(&scope)) {
-                        return Err(RuleError::Refused(Refusal::new(RefusalCode::Stale)));
-                    }
                 }
 
                 let detail = BTreeMap::from([(Box::from(CallPlan::REPLY), reply.clone())]);

@@ -242,9 +242,10 @@ alone.
   tree, each overlay naming the trees its pointers open), so no write can miss its admit. Every admit pins its own
   scope at the head its plan read (`ReadHeads`, where a scope the read never asked is no head at all); the first
   also pins every other scope the plan read (`PlannedAdmit::pinning`): the trees it names, and the caller's own
-  scopes it names to the engine as `Initial::Scope::own`. It declines, transient and unstored, where one moved
-  or turned unreadable. It keeps the rest with the reply and the heads, and each kept admit refuses `stale`,
-  stored, where a tree it opens no longer stands (`{"tree": id}`) or a scope it pins moved.
+  scopes it names to the engine as `Initial::Scope::own`, which no kept admit carries. It declines
+  (`TransientCause::Declined`), unstored, where one moved or turned unreadable. It keeps the rest with the
+  reply and the heads, and each kept admit refuses `stale`, stored, where a tree it opens no longer stands
+  (`{"tree": id}`) or its own scope moved.
   `PlannedAdmits::answer` tells the action a decline from the engine's own failure, and how many admits landed
   before a refusal (`LandedAdmits`): counted by the send, or unknown where a request's stored answer is
   replayed. `edit.rs` makes one tree's edit such a call
@@ -340,8 +341,9 @@ no `CallPlace`: a near-cap import holds its worker about 2.2 times a push's larg
 of the turns bounds it. Its request is optional, and a send without one that may have landed its tree alone says so.
 `tests/postgres/edit_tree.rs` pins each tool's landing, a resend's one write, races on one tree, a dying target, a
 reader's own marks, a call cut between its admits and finished by its resend, a kept pointer whose tree died since,
-a kept admit whose own scope moved, an edit replanned on its caller's account moved since its read, the replay of
-a stored refusal, an answer lost after its commit, and the three-plan bound.
+a kept admit whose own scope moved, an edit replanned on its caller's account moved since its read, a reader's
+mark landing once while the owner writes the tree, the replay of a stored refusal, an answer lost after its
+commit, and the three-plan bound.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`

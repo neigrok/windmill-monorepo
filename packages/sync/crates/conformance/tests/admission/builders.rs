@@ -31,12 +31,13 @@ use crate::database::with_database;
 use crate::watched::{Injected, Watch};
 use crate::{ProbeEngine, finished};
 
-// Opens a scope and answers as scripted, counting each time it is asked.
+// Opens a scope, reads the own scopes it reads, and answers as scripted, counting each time it is asked.
 #[derive(Clone)]
 struct Scripted {
     scope: ScopeRef,
     trees: Vec<TreeId>,
-    own: Vec<ScopeKey>,
+    own: Vec<ScopeRef>,
+    reads: Vec<ScopeRef>,
     built: Result<Built, Refusal>,
     asked: Arc<AtomicUsize>,
 }
@@ -47,14 +48,24 @@ impl Scripted {
             scope: ScopeRef::new(scope).unwrap(),
             trees: trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect(),
             own: Vec::new(),
+            reads: Vec::new(),
             built,
             asked: Arc::new(AtomicUsize::new(0)),
         }
     }
 
     fn reading(self, own: &[&str]) -> Self {
+        let own: Vec<ScopeRef> = own.iter().map(|scope| ScopeRef::new(scope).unwrap()).collect();
         Self {
-            own: own.iter().map(|scope| ScopeKey::parse(scope).unwrap()).collect(),
+            reads: own.clone(),
+            own,
+            ..self
+        }
+    }
+
+    fn reading_unnamed(self, reads: &[&str]) -> Self {
+        Self {
+            reads: reads.iter().map(|scope| ScopeRef::new(scope).unwrap()).collect(),
             ..self
         }
     }
@@ -80,9 +91,13 @@ impl<T> IntentBuilder<T> for Scripted {
     async fn build<L: Locked<T>>(
         &self,
         _server_now: EpochMs,
-        _locked: &mut L,
+        locked: &mut L,
     ) -> Result<Built, RuleError> {
         self.asked.fetch_add(1, Ordering::Relaxed);
+
+        for own in &self.reads {
+            locked.named_own(own)?;
+        }
         self.built.clone().map_err(RuleError::Refused)
     }
 }
@@ -380,9 +395,14 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
             Scripted::new("self/probe", &[], Ok(Built::Initial)),
         ),
         (
-            "another's scope read as own",
+            "a tree read as own",
             Scripted::new("self/probe", &[], Ok(Built::Nothing { detail: None }))
-                .reading(&["acct:Jane Doe/probe"]),
+                .reading(&["tree/b_00000001"]),
+        ),
+        (
+            "an own scope read unnamed",
+            Scripted::new("self/probe", &[], Ok(Built::Nothing { detail: None }))
+                .reading_unnamed(&["self/probe"]),
         ),
     ];
     let args = Json::parse(b"{}").unwrap();
@@ -407,7 +427,8 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
             r#"a lap of no run, asked 1: {"code":"parent-dead","s":"refused"}"#,
             r#"a guard no stored day meets, asked 1: {"code":"stale","detail":{"current":null,"field":"score","id":"2000-01-01","t":"day"},"s":"refused"}"#,
             r#"nothing of a bare scope, asked 1: {"code":"invalid","s":"refused"}"#,
-            r#"another's scope read as own, asked 0: {"code":"invalid","s":"refused"}"#,
+            r#"a tree read as own, asked 0: {"code":"internal","s":"refused"}"#,
+            r#"an own scope read unnamed, asked 1: {"code":"internal","s":"refused"}"#,
         ]
     );
     assert!(engine.frames().is_empty());

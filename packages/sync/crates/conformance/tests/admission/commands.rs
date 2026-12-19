@@ -776,6 +776,8 @@ async fn two_accounts_copying_onto_one_fresh_board_on_two_servers_at_once_make_i
                 "rows.lock_ids",
                 "rows.find_holders",
                 "scopes.find",
+                // The closing read: her refusal was judged once Jane's tree, which Jane may close, was readable.
+                "scopes.find",
                 "rollback",
                 "write",
                 "replicas.bind",

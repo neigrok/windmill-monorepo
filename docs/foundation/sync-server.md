@@ -854,8 +854,9 @@ pub trait OwnScope<T>: Send + Sized {               // what a replay rule alone 
 
 pub trait Locked<T>: OwnScope<T> {                 // what a check, a command's answer, an undo and a builder are handed
     fn declares(&self, scope: &ScopeKey) -> bool;   // whether `declared` answers it
-    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;   // the own one, a builder's own, or a target step 8 cleared
-    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;   // a tree the intent names, or `not-found`
+    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;   // the own one, or a target step 8 cleared
+    fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;   // a tree the intent names, held as `head` is, or `not-found`
+    fn named_own(&self, scope: &ScopeRef) -> Result<ReadScope<Self>, StoreFault>;  // one of his own its builder named, keyed for him
     fn find_id_states(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
 }
 
@@ -1139,10 +1140,14 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 - **One moment.** A scope the admission only sees, an argument tree, an overlay's tree or another's
   evidence, is never locked to be read: its owner may write it, close it or kill it meanwhile. A product
   reads such a scope through `LockedView` in as many statements as it likes, so `Moment` keeps the head each
-  of those reads first found beside its rows, or the one `hold_rows` found there before them, the head a
-  `head` read alone answered, and a scope `readable` or `head` found absent that another may make: a tree,
-  never the caller's own, which he makes under his gate alone. Before the commit one
-  `ScopeRepository::find` reads them all again. The answer, an `ok` or a refusal, stands only while each
+  of those reads first found beside its rows, or the one `hold_rows` found there before them. A `head` or
+  `readable` read alone stands too, found or absent, where another account may move the scope
+  (`KnownScopes::another_may_move`): any scope of another account, a tree absent, which another may make, and
+  the caller's overlay of a tree not known to be his, which dies with it. His product scope, his trees and his
+  overlay of his own tree are written only under his account's lock, an advisory lock across processes in
+  PostgreSQL, and no scope of his comes but by his write, so none of those stands. `readable` judges the intent's own tree as locked, or as guarded and judged
+  after its lock, so a reader's mark never reads it again. Before the commit one `ScopeRepository::find`
+  reads them all again. The answer, an `ok` or a refusal, stands only while each
   is where it stood: present or absent alike, at the same seq, and alive or dead alike, as a death changes
   no seq (`ScopeHead::stands_in`). Where one moved, the attempt rolls back and makes its transaction again,
   under the gates it holds; it is made at most `ADMISSION_READS` times, past which the intent is transient,
@@ -1668,7 +1673,7 @@ pub trait CallAdmits<T>: Send + Sync {
 }
 
 pub trait IntentBuilder<T>: Send + Sync {
-    fn initial(&self) -> Initial<'_>;                             // a whole intent, or a scope, its trees and own scopes it reads
+    fn initial(&self) -> Initial<'_>;                             // a whole intent, or a scope, its trees and his own it reads
     fn build<L: Locked<T>>(&self, server_now: EpochMs, locked: &mut L) -> impl Future<Output = Result<Built, RuleError>> + Send;
 }
 ```
@@ -1684,10 +1689,14 @@ pub trait IntentBuilder<T>: Send + Sync {
 - **A builder** opens a scope and the trees its command will name, judged and locked at step 3, then builds from
   what `Locked` shows it, as a rule does and by the same proofs (`own_scope`, `readable`), so an MCP tool
   reads and writes one state of its scope and of the trees it named. A builder that plans on its caller's
-  other scopes, his account's or an overlay, names them in `Initial::Scope::own`: step 3.4 reads their heads
-  with the trees, `declared` answers each, and `head` reads it held to the closing read, while his account's
-  lock holds off every write of his but this one. So it declines where one moved since its plan read it; a
-  scope named there that is not his own, a tree among them, is `invalid`. It answers `Built::Initial` (the
+  other scopes, his account's or an overlay, names them in `Initial::Scope::own` as references, which the
+  library keys for him: step 3.4 reads their heads with the trees, `named_own` answers each, and `head` reads
+  it as `KnownScopes` says another may move it, while his account's lock holds off every write of his but
+  this one. So it declines where one moved since its plan read it, with `TransientCause::Declined` naming
+  them, which the engine does not attempt again: its caller plans anew. A reference there that is no declared
+  product or overlay, a tree or a device among them, breaks the builder's contract, a fault
+  (`FaultCause::UndeclaredOwnScope`) before it is asked, as `named_own` of one it never named is
+  (`UnconfinedRead`). It answers `Built::Initial` (the
   intent it opened with), `Built::Intent` (another whole intent), `Built::Deltas` (deltas and guards of its
   own), or `Built::Nothing`, which advances and publishes nothing. The last two alone may carry a `detail`, the
   output a later admit or the caller needs: an intent that calls a command answers with the command's.

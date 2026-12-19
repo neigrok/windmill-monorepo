@@ -134,6 +134,7 @@ mod tests {
     use domain::records::{Mark, MarkStatus, Meta, Tree};
     use domain::time::RecordStamp;
     use sync_core::id::{AccountId, TreeId as ScopeTree};
+    use sync_core::seq::Seq;
 
     use crate::binding::RoadmapBinding;
 
@@ -165,9 +166,9 @@ mod tests {
 
         let tree = EditedTree::new(edited, true, BTreeSet::from([opened]));
         let read = tree.read_scopes(codec, &DomainAccount::new("u-john-doe"));
-        let heads: Vec<String> = read.iter().map(|scope| format!(r#""{scope}": 1"#)).collect();
-        let heads = Json::parse(format!("{{{}}}", heads.join(", ")).as_bytes()).unwrap();
-        let heads = ReadHeads::decode(&heads).unwrap();
+        let heads = ReadHeads::new(
+            read.iter().map(|scope| (scope.clone(), Seq::new(1).unwrap())).collect(),
+        );
         let call = EditCall::new(
             codec,
             "create_subtree",
@@ -188,7 +189,7 @@ mod tests {
             .map(|admit| ScopeKey::new(admit.scope(), Some(&john)).unwrap().to_string())
             .collect();
         let named: Vec<&str> = first.trees().iter().map(ScopeTree::as_str).collect();
-        let own: Vec<&str> = first.own().iter().map(ScopeKey::as_str).collect();
+        let own: Vec<String> = first.own().iter().map(ScopeRef::to_string).collect();
         let read: Vec<String> = read.iter().map(ScopeKey::to_string).collect();
 
         assert_eq!(
@@ -200,7 +201,7 @@ mod tests {
             ]
         );
         assert_eq!(named, ["t_0000000000000001", "t_0000000000000002"]);
-        assert_eq!(own, ["acct:u-john-doe/overlay/t_0000000000000001"]);
+        assert_eq!(own, ["self/overlay/t_0000000000000001"]);
         assert_eq!(
             read,
             [

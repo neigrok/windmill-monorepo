@@ -127,7 +127,7 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
             };
             let declined = matches!(
                 fault,
-                StoreFault::Transient(TransientCause::Moved { scopes })
+                StoreFault::Transient(TransientCause::Declined { scopes })
                     if scopes.as_slice() == std::slice::from_ref(&source_scope)
             );
             if let Some(refusal) = refused.filter(|_| declined) {
