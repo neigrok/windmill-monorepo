@@ -101,6 +101,7 @@ impl<T> IntentBuilder<T> for Faulty {
         Initial::Scope {
             scope: &self.scope,
             trees: &[],
+            own: &[],
         }
     }
 

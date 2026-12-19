@@ -162,10 +162,11 @@ impl KnownScopes {
         }
     }
 
-    // Whether it was read and not found: no lock holds what is not there, so its owner may make it meanwhile.
+    // Whether it was read and not found, and another may make it meanwhile: his own he makes under his gate alone.
     pub fn finds_absent(&self, scope: &ScopeKey) -> bool {
+        let own = scope.place().account() == Some(&self.caller);
         match self.scopes.get(scope) {
-            Some(KnownScope::Absent) => true,
+            Some(KnownScope::Absent) => !own,
             Some(KnownScope::Hidden | KnownScope::Seen(_) | KnownScope::Held(_)) | None => false,
         }
     }

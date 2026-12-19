@@ -5,7 +5,7 @@ use sync_core::id::ScopeKey;
 use crate::admission::scopes::KnownScopes;
 use crate::ports::store::{FoundRows, ScopeHead};
 
-// The first head a product's reads found of each scope no lock holds, or the evidence's, for the closing read.
+// The first head a product read of each scope no lock holds, alone or beside rows, or evidence's, for the closing read.
 #[derive(Default)]
 pub struct Moment {
     heads: BTreeMap<ScopeKey, Option<ScopeHead>>,
@@ -34,6 +34,23 @@ impl Moment {
                 self.heads.entry(scope.clone()).or_insert_with(|| kept.clone());
             }
         }
+    }
+
+    // A head read alone: as locked, else the one the admission's reads stood on or saw, which then stands too.
+    pub fn stand_head<'m>(
+        &'m mut self,
+        scope: &ScopeKey,
+        scopes: &'m KnownScopes,
+    ) -> Option<&'m ScopeHead> {
+        if !scopes.only_sees(scope) && !scopes.finds_absent(scope) {
+            return scopes.known_head(scope);
+        }
+
+        let stood = self.heads.entry(scope.clone()).or_insert_with(|| match self.kept.get(scope) {
+            Some(kept) => kept.clone(),
+            None => scopes.known_head(scope).cloned(),
+        });
+        stood.as_ref()
     }
 
     // A tree found absent, which its owner may make meanwhile; one hidden from the caller stays hidden (INV-7(e)).
@@ -155,6 +172,75 @@ mod tests {
                 "tree:b_00000003",
                 "tree:b_00000006"
             ]
+        );
+    }
+
+    #[test]
+    fn a_head_read_alone_stands_where_the_reads_beside_it_stood_and_one_a_lock_holds_never_stands()
+    {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let governor = registry.governor().unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let janes_product = ScopeKey::parse("acct:Jane Doe/probe").unwrap();
+        let johns_product = ScopeKey::parse("acct:John Doe/probe").unwrap();
+        let tree = |id: &str, owner: &AccountId, product: &ScopeKey| {
+            let id = TreeId::new(id).unwrap();
+            let head = ScopeHead::tree(id, owner.clone(), product.clone(), governor).unwrap();
+            head.with_open(true).with_seq(Seq::new(5).unwrap())
+        };
+        let alone = tree("b_00000001", &jane, &janes_product);
+        let beside = tree("b_00000002", &jane, &janes_product);
+        let kept = tree("b_00000003", &jane, &janes_product);
+        let held = tree("b_00000004", &john, &johns_product);
+        let absent = tree("b_00000005", &jane, &janes_product);
+        let private = tree("b_00000006", &jane, &janes_product).with_open(false);
+        let written = |head: &ScopeHead| head.clone().with_seq(Seq::new(6).unwrap());
+
+        let asked =
+            [&alone, &beside, &kept, &held, &absent, &private].map(|head| head.key().clone());
+        let seen = vec![alone.clone(), beside.clone(), kept.clone(), private.clone()];
+        let scopes =
+            KnownScopes::new(&john).with_seen(&asked, seen).with_held(vec![HeldScope::new(
+                held.clone(),
+                LockMode::NoKeyUpdate,
+                false,
+            )]);
+        let found = |head: ScopeHead| {
+            let key = head.key().clone();
+            FoundRows::new(&BTreeSet::from([&key]), vec![head], Vec::new())
+        };
+        let mut moment = Moment::new();
+        moment.keep_beside(&found(written(&kept)), &scopes);
+        moment.stand_beside(&found(written(&beside)), &scopes);
+
+        let read: Vec<Option<u64>> = asked
+            .iter()
+            .map(|scope| moment.stand_head(scope, &scopes).map(|head| head.seq().get()))
+            .collect();
+        let closing = [
+            written(&alone),
+            written(&beside),
+            written(&kept),
+            written(&held),
+            absent,
+            private,
+        ];
+
+        assert_eq!(read, [Some(5), Some(6), Some(6), Some(5), None, None]);
+        assert_eq!(
+            moment.scopes().iter().map(ScopeKey::as_str).collect::<Vec<_>>(),
+            [
+                "tree:b_00000001",
+                "tree:b_00000002",
+                "tree:b_00000003",
+                "tree:b_00000005"
+            ]
+        );
+        assert_eq!(
+            moment.moved(&closing).iter().map(ScopeKey::as_str).collect::<Vec<_>>(),
+            ["tree:b_00000001", "tree:b_00000005"]
         );
     }
 }

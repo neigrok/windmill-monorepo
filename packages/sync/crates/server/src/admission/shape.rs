@@ -31,6 +31,7 @@ pub struct Intent {
     guards: Vec<Guard>,
     command: Option<IntentCommand>,
     argument_trees: BTreeSet<TreeId>,
+    own_scopes: BTreeSet<ScopeKey>,
     gesture: Option<GestureId>,
 }
 
@@ -51,6 +52,7 @@ impl Intent {
             guards,
             command,
             argument_trees: BTreeSet::new(),
+            own_scopes: BTreeSet::new(),
             gesture: None,
         }
     }
@@ -61,6 +63,11 @@ impl Intent {
             argument_trees,
             ..self
         }
+    }
+
+    // The caller's own scopes but trees whose heads its builder reads, seen with the trees it names.
+    pub fn with_own_scopes(self, own_scopes: BTreeSet<ScopeKey>) -> Self {
+        Self { own_scopes, ..self }
     }
 
     pub fn with_gesture(self, gesture: Option<GestureId>) -> Self {
@@ -96,10 +103,15 @@ impl Intent {
         &self.argument_trees
     }
 
-    // Every tree its access hangs on: the one its scope is or is an overlay of, and those its arguments name.
-    pub fn named_trees(&self) -> Vec<ScopeKey> {
+    // Every scope step 3.4 reads before any lock: the trees its access hangs on, and its builder's own scopes.
+    pub fn named_scopes(&self) -> Vec<ScopeKey> {
         let trees: BTreeSet<&TreeId> = self.tree.iter().chain(&self.argument_trees).collect();
-        trees.into_iter().map(ScopeKey::tree).collect()
+        let trees = trees.into_iter().map(ScopeKey::tree);
+        trees.chain(self.own_scopes.iter().cloned()).collect()
+    }
+
+    pub fn own_scopes(&self) -> &BTreeSet<ScopeKey> {
+        &self.own_scopes
     }
 
     pub fn gesture(&self) -> Option<&GestureId> {
@@ -230,12 +242,17 @@ pub fn open(
     initial: &Initial<'_>,
     server_now: EpochMs,
 ) -> Result<Intent, Refusal> {
-    let (scope, trees) = match initial {
+    let (scope, trees, own) = match initial {
         Initial::Intent(intent) => return check(registry, caller, origin, intent, server_now),
-        Initial::Scope { scope, trees } => (scope, trees),
+        Initial::Scope { scope, trees, own } => (scope, trees, own),
     };
 
     let shape = Shape::new(registry, &scope.to_string(), caller, origin, server_now)?;
+    let unowned = own.iter().any(|scope| scope.place().account() != Some(caller));
+    if unowned {
+        return Err(Shape::invalid());
+    }
+
     let opened = Intent::new(
         shape.scope().clone(),
         shape.kind(),
@@ -244,7 +261,8 @@ pub fn open(
         Vec::new(),
         None,
     );
-    Ok(opened.with_argument_trees(trees.iter().cloned().collect()))
+    let opened = opened.with_argument_trees(trees.iter().cloned().collect());
+    Ok(opened.with_own_scopes(own.iter().cloned().collect()))
 }
 
 // Steps 1 and 2: the scope reference, then every shape and value, then the skew bound and clamps.

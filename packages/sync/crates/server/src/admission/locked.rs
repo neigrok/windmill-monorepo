@@ -4,7 +4,7 @@ use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdSpace;
 use sync_core::declarations::registry::{FindableRef, Registry};
 use sync_core::declarations::types::{ScopeKind, TypeDecl};
-use sync_core::id::{RecordId, RecordKey, ScopeKey, ScopePlace, TreeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId};
 use sync_core::row::Row;
 
 use crate::access::Reader;
@@ -60,8 +60,12 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductSt
         ReadScope::new(self.working.intent().scope().clone())
     }
 
-    fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead> {
-        self.working.scopes().known_head(scope.key())
+    fn head(&mut self, scope: &ReadScope<Self>) -> Option<&ScopeHead> {
+        self.moment.stand_head(scope.key(), self.working.scopes())
+    }
+
+    fn owner(&self, scope: &ReadScope<Self>) -> Option<&AccountId> {
+        self.working.scopes().known_head(scope.key()).map(ScopeHead::owner)
     }
 
     async fn find_children(
@@ -191,7 +195,10 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
     for LockedView<'_, W, E>
 {
     fn declares(&self, scope: &ScopeKey) -> bool {
-        scope == self.working.intent().scope() || self.targets.declares(scope)
+        let intent = self.working.intent();
+        scope == intent.scope()
+            || intent.own_scopes().contains(scope)
+            || self.targets.declares(scope)
     }
 
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault> {

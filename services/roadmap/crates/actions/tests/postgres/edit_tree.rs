@@ -937,6 +937,27 @@ async fn a_readers_mark_planned_before_the_owner_moved_the_tree_is_planned_again
     .await;
 }
 
+// Ann plants a tree between a rename's read and its lock: it writes only the tree, yet declines on her account.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn an_edit_planned_before_its_callers_account_moved_is_planned_again_though_it_writes_only_the_tree()
+ {
+    with_postgres("edits_account_race", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let plant = r#"{"scope": "self/roadmap", "d": [{"t": "tree", "id": "t_0000000000000009", "born": null,
+            "life": ["alive", null]}]}"#;
+        let racing = Racing::new(EngineCalls::new(&engine), vec![json(plant)], false);
+        let called = Arc::clone(&racing.called);
+        let edits = edit_tree(stores, racing);
+
+        let renamed = edits.run(&ann(), &sent("rename a"), &rename("a", "Renamed task"), &LandedAt).await;
+
+        assert_eq!(answered(renamed), "written at 2");
+        assert_eq!(called.load(Ordering::SeqCst), 2);
+    })
+    .await;
+}
+
 // Cut between admits: Finish, then running inside the lease, then past it the kept overlay lands once.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]

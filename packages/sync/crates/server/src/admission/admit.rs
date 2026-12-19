@@ -644,8 +644,8 @@ where
     ) -> Result<Working, Stop> {
         let registry = self.binding().registry();
 
-        let trees = working.intent().named_trees();
-        let working = self.see(transaction, working, &trees).await?;
+        let named = working.intent().named_scopes();
+        let working = self.see(transaction, working, &named).await?;
         let cleared = Clearance::new(registry, &working, origin)?;
 
         let working = self.hold(transaction, working, &cleared.passes()).await?;

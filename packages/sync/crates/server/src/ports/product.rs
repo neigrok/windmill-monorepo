@@ -191,8 +191,11 @@ pub trait OwnScope<T>: Send + Sized {
     // The intent's own scope, which step 3.7 cleared.
     fn own_scope(&self) -> ReadScope<Self>;
 
-    // The scope's head as locked, or as seen before any row of it was read; none where no scope stands yet.
-    fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
+    // The scope's head as locked, or as the admission's reads of it stand to the closing read; none where none stands.
+    fn head(&mut self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
+
+    // The account the scope belongs to, which no write changes, so reading it stands on nothing.
+    fn owner(&self, scope: &ReadScope<Self>) -> Option<&AccountId>;
 
     // A child type's rows as stored under these parents, each in its parent's scope; a foreign type is a fault.
     fn find_children(
@@ -236,7 +239,7 @@ pub trait Locked<T>: OwnScope<T> {
     // Whether `declared` answers the scope: a rule that reads what its discovery chose asks first.
     fn declares(&self, scope: &ScopeKey) -> bool;
 
-    // The intent's own scope or one step 8 declared and cleared, evidence's included; an undeclared scope is a fault.
+    // The intent's scope, a builder's own one, or one step 8 declared and cleared, evidence's included; else a fault.
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
 
     // A named tree the caller reads; private, dead or absent alike answer `not-found`, and an unnamed one is a fault.

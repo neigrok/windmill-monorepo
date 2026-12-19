@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use domain::ids::{AccountId as DomainAccount, TreeId};
 use domain::intent::Writes;
-use sync_core::id::{ScopeKey, ScopeRef, TreeId as ScopeTree};
+use sync_core::id::{ScopeKey, ScopeRef};
 use sync_core::json::Json;
 
 use crate::calls::planned::{CallPlan, PlannedAdmit, PlannedCall, ReadHeads};
@@ -57,7 +57,7 @@ impl EditedTree {
     }
 }
 
-// An edit of one tree as its call: its writes' admits, the first pinning every tree it read at its head.
+// An edit of one tree as its call: its writes' admits, the first pinning every scope it read at its head.
 pub struct EditCall {
     tool: &'static str,
     args: Json,
@@ -74,16 +74,13 @@ impl EditCall {
         writes: &Writes,
         reply: String,
     ) -> Self {
-        let pinned: Vec<ScopeTree> =
-            edited.pinned().into_iter().map(|tree| codec.scope_tree(tree)).collect();
-
         let mut admits = PlannedAdmit::all(codec, writes).into_iter();
         let writeless = || PlannedAdmit::new(edited.scope(codec), Vec::new(), Vec::new());
         let first = admits.next().unwrap_or_else(writeless);
 
         let plan = CallPlan::Admits {
+            first: first.pinning(&heads),
             heads,
-            first: first.naming(&pinned),
             kept: admits.collect(),
             reply,
         };
@@ -136,14 +133,15 @@ mod tests {
     };
     use domain::records::{Mark, MarkStatus, Meta, Tree};
     use domain::time::RecordStamp;
-    use sync_core::id::AccountId;
+    use sync_core::id::{AccountId, TreeId as ScopeTree};
 
     use crate::binding::RoadmapBinding;
 
     use super::*;
 
     #[test]
-    fn an_edits_read_takes_the_head_of_every_scope_its_admits_write() {
+    fn an_edits_read_takes_the_head_of_every_scope_its_admits_write_and_its_first_admit_pins_each()
+    {
         let binding = RoadmapBinding::new().unwrap();
         let codec = binding.codec();
         let edited = TreeId::new("t_0000000000000001").unwrap();
@@ -167,7 +165,9 @@ mod tests {
 
         let tree = EditedTree::new(edited, true, BTreeSet::from([opened]));
         let read = tree.read_scopes(codec, &DomainAccount::new("u-john-doe"));
-        let heads = ReadHeads::default();
+        let heads: Vec<String> = read.iter().map(|scope| format!(r#""{scope}": 1"#)).collect();
+        let heads = Json::parse(format!("{{{}}}", heads.join(", ")).as_bytes()).unwrap();
+        let heads = ReadHeads::decode(&heads).unwrap();
         let call = EditCall::new(
             codec,
             "create_subtree",
@@ -188,6 +188,7 @@ mod tests {
             .map(|admit| ScopeKey::new(admit.scope(), Some(&john)).unwrap().to_string())
             .collect();
         let named: Vec<&str> = first.trees().iter().map(ScopeTree::as_str).collect();
+        let own: Vec<&str> = first.own().iter().map(ScopeKey::as_str).collect();
         let read: Vec<String> = read.iter().map(ScopeKey::to_string).collect();
 
         assert_eq!(
@@ -199,6 +200,7 @@ mod tests {
             ]
         );
         assert_eq!(named, ["t_0000000000000001", "t_0000000000000002"]);
+        assert_eq!(own, ["acct:u-john-doe/overlay/t_0000000000000001"]);
         assert_eq!(
             read,
             [

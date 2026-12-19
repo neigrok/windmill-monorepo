@@ -461,15 +461,17 @@ whose holder C++ reads in a separate snapshot today.
   answers that it may have been written.
 - **Each admit decides from what its lock shows.** Every admit pins its own scope at the head the plan
   read, and the plan reads the head of every scope an admit of it can write: the edited tree, the caller's
-  account and his overlay of the tree. The first admit also pins every tree the plan opens. A head that
-  moved, or a tree that is no longer readable, declines the first admit, and the call plans again on what
-  stands. A later admit lands after the first, so it refuses instead, stored: under its own lock, on the
-  first send and on a resend alike, every tree its pointers open is still readable and its own scope
-  stands where the plan read it, or the call ends there. Two holds wait on the library
-  (`builder-head-reads-hold-to-commit`): a head a builder reads alone is not held to the closing read, so a
-  reader's pin on the owner's tree holds as of his admission's start, not its commit; and an admit can pin
-  no scope of its caller's but its own, so a change to his account rows between the plan's read and its
-  lock goes unseen where the plan does not write them.
+  account and his overlay of the tree. The first admit pins every other scope the plan read too: each tree
+  it opens, through the engine's `readable`, and the caller's account and overlay, which it names as his
+  own (`Initial::Scope::own`). A head that moved, or a tree that is no longer readable, declines the first
+  admit, and the call plans again on what stands; so a change to his account rows between the plan's read
+  and its lock replans an edit that writes only the tree. Each head a builder reads holds to its admission's
+  commit: a tree the caller only reads, as a reader's pin on the owner's tree, is read again before the
+  commit, and the admission made again where it moved. A later admit lands after the first, so it refuses
+  instead, stored: under its own lock, on the first send and on a resend alike, every tree its pointers
+  open is still readable and every scope it pins stands where the plan read it, or the call ends there.
+  The openers a plan finds by ref in the owner's other overlays are not pinned: a head per scope cannot
+  name an overlay that gains one after the read.
 - **Three plans at most.** A call whose tree moves under each of its three plans answers `busy`: nothing
   was written, send the same call again.
 - **`busy`.** It is answered when the engine answers `503 unavailable`: "send the same call again". A call

@@ -143,6 +143,7 @@ impl<T> IntentBuilder<T> for Reading {
         Initial::Scope {
             scope: &self.scope,
             trees: &self.named,
+            own: &[],
         }
     }
 

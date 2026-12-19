@@ -36,6 +36,7 @@ use crate::{ProbeEngine, finished};
 struct Scripted {
     scope: ScopeRef,
     trees: Vec<TreeId>,
+    own: Vec<ScopeKey>,
     built: Result<Built, Refusal>,
     asked: Arc<AtomicUsize>,
 }
@@ -45,8 +46,16 @@ impl Scripted {
         Self {
             scope: ScopeRef::new(scope).unwrap(),
             trees: trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect(),
+            own: Vec::new(),
             built,
             asked: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn reading(self, own: &[&str]) -> Self {
+        Self {
+            own: own.iter().map(|scope| ScopeKey::parse(scope).unwrap()).collect(),
+            ..self
         }
     }
 
@@ -64,6 +73,7 @@ impl<T> IntentBuilder<T> for Scripted {
         Initial::Scope {
             scope: &self.scope,
             trees: &self.trees,
+            own: &self.own,
         }
     }
 
@@ -107,6 +117,7 @@ impl<T> IntentBuilder<T> for NextRecord {
         Initial::Scope {
             scope: &self.scope,
             trees: &[],
+            own: &[],
         }
     }
 
@@ -368,6 +379,11 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
             "nothing of a bare scope",
             Scripted::new("self/probe", &[], Ok(Built::Initial)),
         ),
+        (
+            "another's scope read as own",
+            Scripted::new("self/probe", &[], Ok(Built::Nothing { detail: None }))
+                .reading(&["acct:Jane Doe/probe"]),
+        ),
     ];
     let args = Json::parse(b"{}").unwrap();
     let answers: Vec<String> = admits
@@ -391,6 +407,7 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
             r#"a lap of no run, asked 1: {"code":"parent-dead","s":"refused"}"#,
             r#"a guard no stored day meets, asked 1: {"code":"stale","detail":{"current":null,"field":"score","id":"2000-01-01","t":"day"},"s":"refused"}"#,
             r#"nothing of a bare scope, asked 1: {"code":"invalid","s":"refused"}"#,
+            r#"another's scope read as own, asked 0: {"code":"invalid","s":"refused"}"#,
         ]
     );
     assert!(engine.frames().is_empty());

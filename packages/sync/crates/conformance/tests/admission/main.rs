@@ -13,6 +13,7 @@ mod erasures;
 mod faults;
 mod findings;
 mod guarded;
+mod head_reads;
 mod imports;
 #[path = "../../../postgres/tests/support/measured.rs"]
 mod measured;

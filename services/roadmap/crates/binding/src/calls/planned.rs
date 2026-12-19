@@ -6,7 +6,7 @@ use domain::ids::{TreeId, TreeSeq};
 use domain::intent::Writes;
 use domain::records::Life;
 use sync_core::clock::EpochMs;
-use sync_core::id::{ScopeKey, ScopeRef, TreeId as ScopeTree};
+use sync_core::id::{ScopeKey, ScopePlace, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::seq::Seq;
 use sync_server::admission::result::Admitted;
@@ -61,6 +61,10 @@ impl ReadHeads {
         self.seqs.get(scope).copied()
     }
 
+    pub fn scopes(&self) -> Vec<&ScopeKey> {
+        self.seqs.keys().collect()
+    }
+
     // Whether the scope stands, as an admit locked it, where the read found it; dead or absent alike at zero.
     pub fn holds(&self, scope: &ScopeKey, locked: Option<&ScopeHead>) -> bool {
         let Some(read) = self.seq(scope) else {
@@ -88,17 +92,19 @@ impl ReadHeads {
     }
 }
 
-// One admit a plan fixed: the scope it writes, the trees it names, and its deltas as the wire writes them.
+// One admit a plan fixed: the scope it writes, the trees it names, the caller's own scopes it pins, and its deltas.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlannedAdmit {
     scope: ScopeRef,
     trees: Vec<ScopeTree>,
+    own: Vec<ScopeKey>,
     deltas: Vec<Json>,
 }
 
 impl PlannedAdmit {
     const SCOPE: &str = "scope";
     const TREES: &str = "trees";
+    const OWN: &str = "own";
     const DELTAS: &str = "d";
 
     pub fn new(scope: ScopeRef, trees: Vec<ScopeTree>, deltas: Vec<Json>) -> Self {
@@ -107,6 +113,7 @@ impl PlannedAdmit {
         Self {
             scope,
             trees: trees.into_iter().collect(),
+            own: Vec::new(),
             deltas,
         }
     }
@@ -150,16 +157,21 @@ impl PlannedAdmit {
         account.into_iter().chain(roadmaps).chain(overlays).collect()
     }
 
-    // The same admit naming these trees besides its own, but the one its scope is: the trees it pins as the first.
-    pub fn naming(self, trees: &[ScopeTree]) -> Self {
-        let own = match &self.scope {
-            ScopeRef::Tree(tree) => Some(tree),
-            ScopeRef::Overlay(_) | ScopeRef::Product(_) | ScopeRef::Device(_) => None,
-        };
-        let named = trees.iter().filter(|&tree| Some(tree) != own).cloned();
-        let trees = self.trees.into_iter().chain(named).collect();
+    // The same admit pinning every scope its plan read but its own: the trees it names, and the caller's own others.
+    pub fn pinning(self, heads: &ReadHeads) -> Self {
+        let mut trees = self.trees;
+        let mut own = Vec::new();
+        let others =
+            heads.scopes().into_iter().filter(|scope| scope.place().reference() != self.scope);
+        for scope in others {
+            match scope.place() {
+                ScopePlace::Tree(tree) => trees.push(tree),
+                ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => own.push(scope.clone()),
+            }
+        }
 
-        PlannedAdmit::new(self.scope, trees, self.deltas)
+        let named = PlannedAdmit::new(self.scope, trees, self.deltas);
+        Self { own, ..named }
     }
 
     pub fn scope(&self) -> &ScopeRef {
@@ -170,6 +182,10 @@ impl PlannedAdmit {
         &self.trees
     }
 
+    pub fn own(&self) -> &[ScopeKey] {
+        &self.own
+    }
+
     pub fn deltas(&self) -> &[Json] {
         &self.deltas
     }
@@ -177,9 +193,11 @@ impl PlannedAdmit {
     pub fn to_json(&self) -> Json {
         let text = |text: &str| Json::String(text.into());
         let trees = self.trees.iter().map(|tree| text(tree.as_str())).collect();
+        let own = self.own.iter().map(|scope| text(scope.as_str())).collect();
         let admit = BTreeMap::from([
             (Box::from(Self::SCOPE), text(&self.scope.to_string())),
             (Box::from(Self::TREES), Json::Array(trees)),
+            (Box::from(Self::OWN), Json::Array(own)),
             (
                 Box::from(Self::DELTAS),
                 Json::Array(self.deltas.clone().into_boxed_slice()),
@@ -194,9 +212,14 @@ impl PlannedAdmit {
         for tree in kept.get(Self::TREES)?.as_array()? {
             trees.push(ScopeTree::new(tree.as_str()?).ok()?);
         }
+        let mut own = Vec::new();
+        for scope in kept.get(Self::OWN)?.as_array()? {
+            own.push(ScopeKey::parse(scope.as_str()?).ok()?);
+        }
         let deltas = kept.get(Self::DELTAS)?.as_array()?.to_vec();
 
-        Some(PlannedAdmit::new(scope, trees, deltas))
+        let decoded = PlannedAdmit::new(scope, trees, deltas);
+        Some(Self { own, ..decoded })
     }
 }
 
@@ -421,6 +444,7 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
         Initial::Scope {
             scope: admit.scope(),
             trees: admit.trees(),
+            own: admit.own(),
         }
     }
 
@@ -444,6 +468,13 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
                 let own = locked.own_scope();
                 if !heads.holds(own.key(), locked.head(&own)) {
                     return Err(progress.decline(own.key().clone()));
+                }
+
+                for scope in admit.own() {
+                    let scope = locked.declared(scope)?;
+                    if !heads.holds(scope.key(), locked.head(&scope)) {
+                        return Err(progress.decline(scope.key().clone()));
+                    }
                 }
 
                 for tree in admit.trees() {
@@ -491,6 +522,13 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
                 let own = locked.own_scope();
                 if !heads.holds(own.key(), locked.head(&own)) {
                     return Err(RuleError::Refused(Refusal::new(RefusalCode::Stale)));
+                }
+
+                for scope in admit.own() {
+                    let scope = locked.declared(scope)?;
+                    if !heads.holds(scope.key(), locked.head(&scope)) {
+                        return Err(RuleError::Refused(Refusal::new(RefusalCode::Stale)));
+                    }
                 }
 
                 let detail = BTreeMap::from([(Box::from(CallPlan::REPLY), reply.clone())]);

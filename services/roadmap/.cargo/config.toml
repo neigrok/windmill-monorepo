@@ -1,0 +1,3 @@
+# Edits racing on one tree hold several admissions, which an unoptimized test copies past its thread's 2 MiB stack.
+[env]
+RUST_MIN_STACK = "8388608"

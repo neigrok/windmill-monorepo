@@ -129,6 +129,7 @@ mod tests {
             let initial = Initial::Scope {
                 scope: &scope,
                 trees,
+                own: &[],
             };
             let server_now = EpochMs::new(1_000_000).unwrap();
             shape::open(&registry, &john, &server, &initial, server_now).unwrap()
@@ -185,6 +186,7 @@ mod tests {
             let initial = Initial::Scope {
                 scope: &scope,
                 trees,
+                own: &[],
             };
             let intent = shape::open(&registry, &john, &server, &initial, server_now).unwrap();
             let working = Working::new(&john, intent, server_now).with_seen(&known, heads.clone());
