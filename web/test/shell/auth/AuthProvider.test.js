@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { registerNavigationGuard } from '../../../src/shell/navigation.js';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { elementsOf, loadScreen, renderHook, textOf } from '../../products/gym/harness.mjs';
 import { environment, tick, until } from '../../platform/sync/fakes.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
@@ -14,6 +15,7 @@ import { PRODUCTS } from '../../../src/shell/products.js';
 import { ANONYMOUS_OWNER, LAPSED_SESSION, SYNC_STATUS } from '../../../src/products/roadmap/copy.js';
 import { registryAt } from '../../platform/sync/oracle-adapters/fixtures.js';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
+import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
 
 // Roadmap's sign-in and sign-out hooks load their module through Node's loader, which can take a hundred turns of the
 // event loop or more, even once loaded: a wait for a question awaits each hook the shell has called before it counts.
@@ -270,6 +272,39 @@ test('a read that binds the seat tells the engine the replica its session last p
   await state.auth().refresh();
   assert.deepEqual({ storeCleared: state.engine.getSnapshot().storeCleared, told: told(), status: state.auth().status, failures: state.env.failures },
     { storeCleared: true, told: [{ name: 'sync-store-cleared', props: {} }], status: 'signed-in', failures: [] });
+});
+
+test('each replica is told the replica its session last pushed for under its own composition, and only a store that holds none of it was cleared', async (t) => {
+  const rails = environment();
+  const railsEngine = await BrowserSyncEngine.open({ ...rails.options, storeName: new StoreName('roadmap') });
+  t.after(() => railsEngine.close());
+  rails.transport.account = 'A';
+
+  const probe = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/sync/probe.registry.json', import.meta.url), 'utf8'));
+  const railsRegistry = new Registry({ ...probe, registry: 'roadmap' });
+  const railsSession = new SyncSession({ registry: railsRegistry, storeName: new StoreName('roadmap'), base: '', products: ['probe'] });
+  t.mock.method(railsSession, 'open', () => Promise.resolve(railsEngine));
+  railsSession.engine = railsEngine;
+  railsSession.opening = Promise.resolve(railsEngine);
+  railsSession.publish({ engine: railsEngine, ready: true });
+
+  const state = await account(t, { alongside: [railsSession] });
+  const answer = (replicas) => t.mock.method(globalThis, 'fetch', async () => ({ ok: true, status: 200,
+    json: async () => ({ user: { id: 'A', name: 'Ada' }, signInMethods: [], ...replicas }) }));
+  const cleared = () => ({ shared: state.engine.getSnapshot().storeCleared, rails: railsEngine.getSnapshot().storeCleared,
+    told: [...state.env.events, ...rails.events].filter(({ name }) => name === 'sync-store-cleared') });
+
+  answer({ syncReplica: state.engine.activeReplica(), roadmapReplica: railsEngine.activeReplica() });
+  await state.auth().refresh();
+  const eachHeld = cleared();
+
+  answer({ syncReplica: state.engine.activeReplica(), roadmapReplica: `rp_${'e'.repeat(32)}` });
+  await state.auth().refresh();
+
+  assert.deepEqual({ eachHeld, roadmapLost: cleared() }, {
+    eachHeld: { shared: false, rails: false, told: [] },
+    roadmapLost: { shared: false, rails: true, told: [{ name: 'sync-store-cleared', props: { rails: 'roadmap' } }] },
+  });
 });
 
 test('the seat-change hook runs before a sign-out finishes and before a sign-in binds the device, never at a refresh of the bound account', async (t) => {

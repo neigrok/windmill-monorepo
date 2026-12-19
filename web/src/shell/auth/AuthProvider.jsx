@@ -268,9 +268,8 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     }
     if (me) {
       settleSignIn(await transitions.continueSignIn(me, confirmedRevision));
-      // The replica the session last pushed for, of the seat's composition: the engine keeps it and finds a cleared store
-      // under the account's seat, now or once a sign-in question's answer binds it (web-device-parity.md §7 Cleared).
-      await engine.sessionReplica(me.id, read.syncReplica);
+      // Each store hears the replica its composition's session last pushed for, and finds itself cleared by it.
+      for (const session of replicas.sessions) await session.engine.sessionReplica(me.id, read.pushedReplicas[session.registry.name]);
       return me;
     }
     const ended = signedOut || Boolean(seat.previousAccount && engine.device.activeReplica.meta.state === 'anon');

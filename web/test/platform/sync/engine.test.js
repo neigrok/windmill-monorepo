@@ -1944,29 +1944,29 @@ const noClear = {
     env.transport.account = 'A'; await engine.signIn('A');
     const old = engine.activeReplica();
     await engine.write(null, (device, ctx) => reidentify(device.activeReplica, ctx));
-    return { engine, account: 'A', syncReplica: old };
+    return { engine, account: 'A', pushedReplica: old };
   },
   'a new sign-in, whose session has pushed for no replica': async (env) => {
     const engine = await open(env);
     env.transport.account = 'A'; await engine.signIn('A');
-    return { engine, account: 'A', syncReplica: null };
+    return { engine, account: 'A', pushedReplica: null };
   },
   'an answer for another account than the one the replica is bound to': async (env) => {
     const engine = await open(env);
     env.transport.account = 'A'; await engine.signIn('A');
-    return { engine, account: 'B', syncReplica: unknownReplica };
+    return { engine, account: 'B', pushedReplica: unknownReplica };
   },
-  'a signed-out replica': async (env) => ({ engine: await open(env), account: 'A', syncReplica: unknownReplica }),
+  'a signed-out replica': async (env) => ({ engine: await open(env), account: 'A', pushedReplica: unknownReplica }),
   'the bound replica\'s own id, which its pushes carry': async (env) => {
     const engine = await open(env);
     env.transport.account = 'A'; await engine.signIn('A');
-    return { engine, account: 'A', syncReplica: engine.activeReplica() };
+    return { engine, account: 'A', pushedReplica: engine.activeReplica() };
   },
 };
 for (const [name, arrange] of Object.entries(noClear)) test(`no cleared store is told for ${name}`, async () => {
   const env = environment();
-  const { engine, account, syncReplica } = await arrange(env);
-  await engine.sessionReplica(account, syncReplica);
+  const { engine, account, pushedReplica } = await arrange(env);
+  await engine.sessionReplica(account, pushedReplica);
   assert.deepEqual({ storeCleared: engine.getSnapshot().storeCleared, marked: engine.device.meta.storeCleared,
     told: env.events.filter(({ name }) => name === 'sync-store-cleared'), failures: env.failures },
   { storeCleared: false, marked: undefined, told: [], failures: [] });
