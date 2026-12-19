@@ -910,7 +910,6 @@ mod tests {
 
     use super::*;
     use crate::arguments::Arguments;
-    use crate::shapes::AppOrigin;
     use crate::tools::change_edges::ChangeEdges;
     use crate::tools::create_node::CreateNode;
     use crate::tools::delete_node::DeleteNode;
@@ -922,6 +921,7 @@ mod tests {
     use crate::tools::import_subgraph::ImportSubgraph;
     use crate::tools::list_trees::ListTrees;
     use crate::tools::update_nodes::UpdateNodes;
+    use domain::addresses::AppOrigin;
 
     // Each path where a value breaks the schema subset the output schemas use.
     fn violations(schema: &Value, value: &Value, path: &str) -> Vec<String> {

@@ -1,4 +1,5 @@
 pub mod account;
+pub mod addresses;
 pub mod batch;
 pub mod branches;
 pub mod changes;

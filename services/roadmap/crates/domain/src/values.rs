@@ -265,7 +265,7 @@ pub struct PageLimit(usize);
 impl PageLimit {
     pub fn new(asked: Option<&str>, default: usize, most: usize) -> Result<PageLimit, AskError> {
         let Some(asked) = asked.filter(|asked| !asked.is_empty()) else {
-            return Ok(PageLimit(default));
+            return Ok(PageLimit::unasked(default));
         };
         let refused = || AskError::Limit {
             got: asked.to_owned(),
@@ -278,6 +278,11 @@ impl PageLimit {
         }
 
         Ok(PageLimit(limit))
+    }
+
+    // The limit a page takes where none is asked: its read's default.
+    pub fn unasked(default: usize) -> PageLimit {
+        PageLimit(default)
     }
 
     pub fn count(self) -> usize {

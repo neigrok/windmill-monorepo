@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use binding::binding::RoadmapBinding;
 use binding::stored_account::{AccountRead, StoredAccount};
+use domain::addresses::AppOrigin;
 use domain::ids::TreeId;
-use mcp::shapes::AppOrigin;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::batch::PgBatchWriter;
 use sync_core::clock::EpochMs;

@@ -9,4 +9,5 @@ pub mod progress;
 pub mod reader;
 pub mod reading;
 pub mod search;
+pub mod share;
 pub mod summaries;

@@ -54,7 +54,8 @@ services/
   roadmap/                  Rust workspace of roadmap's backend, rewritten from backend/products/roadmap:
                             the crate domain, which claims the server's roadmap read vectors, and server,
                             the binary windmill-roadmap: config, both listeners, health, CORS, rate limit,
-                            the credentials port and the store's claim; functional tests in tests/api
+                            the credentials port, the store's claim and the share and gallery pages;
+                            functional tests in tests/api
 tools/                     standalone operational tools
   lift-import/              imports Lift training history over the gym API
   resend-webhook-probe/     sends a signed synthetic bounce to verify webhook configuration

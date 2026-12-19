@@ -29,7 +29,7 @@ use crate::credentials::admission::AppAdmission;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
 use crate::engine_calls::ServedCalls;
-use crate::errors::{ApiError, Outcome};
+use crate::errors::ApiError;
 use crate::public::routes::mcp::McpRoute;
 use crate::public::routes::protected_resource::ProtectedResource;
 
@@ -155,19 +155,7 @@ impl AppRoute {
             Err(error) => error,
         };
 
-        let status = error.status().as_u16();
-        let outcome = error.outcome();
-        match outcome {
-            Outcome::Refused => {
-                tracing::info!(operation, outcome = outcome.name(), status, micros, %error);
-            }
-            Outcome::Transient => {
-                tracing::warn!(operation, outcome = outcome.name(), status, micros, %error);
-            }
-            Outcome::Failed | Outcome::Fault => {
-                tracing::error!(operation, outcome = outcome.name(), status, micros, %error);
-            }
-        }
+        error.log(operation, micros);
         (error.status(), Json(ErrorOut::from(&error))).into_response()
     }
 }

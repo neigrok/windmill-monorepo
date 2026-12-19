@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
 
 use actions::edits::Landed;
+use domain::addresses::AppOrigin;
 use domain::errors::PlanRefusal;
-use domain::ids::{StepId, TreeId};
+use domain::ids::StepId;
 use domain::plans::marks::{MarkAnswer, MarksAnswered};
 use domain::plans::planned::Introduced;
 use domain::reads::graph::{FollowGraph, StepState};
@@ -267,40 +268,6 @@ impl ProgressField {
 
     pub fn by_default() -> BTreeSet<ProgressField> {
         BTreeSet::from([ProgressField::Completed, ProgressField::OutOfOrder])
-    }
-}
-
-// Where the app opens a tree and its steps: the owner's in the app, anyone else's on its share page.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AppOrigin(String);
-
-impl AppOrigin {
-    pub fn new(origin: &str) -> AppOrigin {
-        AppOrigin(origin.trim_end_matches('/').to_owned())
-    }
-
-    pub fn tree_url(&self, tree: TreeId, owned: bool) -> String {
-        match owned {
-            true => format!("{}/#/app/{}", self.0, tree.text()),
-            false => format!("{}/t/{}", self.0, tree.text()),
-        }
-    }
-
-    // The step's id as encodeURIComponent writes it, which the web's router decodes.
-    pub fn step_url(&self, tree: TreeId, owned: bool, step: &StepId) -> String {
-        let mut encoded = String::new();
-        for byte in step.as_str().bytes() {
-            match byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
-                true => encoded.push(char::from(byte)),
-                false => encoded.push_str(&format!("%{byte:02X}")),
-            }
-        }
-
-        let separator = match owned {
-            true => "?",
-            false => "#?",
-        };
-        format!("{}{separator}step={encoded}", self.tree_url(tree, owned))
     }
 }
 
@@ -756,7 +723,7 @@ impl<'a> ProgressView<'a> {
 #[cfg(test)]
 mod tests {
     use domain::account::Account;
-    use domain::ids::{AccountId, FracKey, TreeSeq};
+    use domain::ids::{AccountId, FracKey, TreeId, TreeSeq};
     use domain::plans::planned::{Caller, Grant};
     use domain::records::{Meta, Tree};
     use domain::roadmap::Roadmap;
@@ -893,30 +860,6 @@ mod tests {
                 None,
                 None
             )
-        );
-    }
-
-    #[test]
-    fn the_owner_is_linked_into_the_app_and_anyone_else_to_the_share_page_with_the_step_encoded() {
-        let origin = AppOrigin::new("https://app.example/");
-        let tree = TreeId::new("t_0000000000000001").unwrap();
-        let step = StepId::new("Big (task)/1?é~").unwrap();
-
-        let urls = [
-            origin.tree_url(tree, true),
-            origin.tree_url(tree, false),
-            origin.step_url(tree, true, &step),
-            origin.step_url(tree, false, &step),
-        ];
-
-        assert_eq!(
-            urls,
-            [
-                "https://app.example/#/app/t_0000000000000001",
-                "https://app.example/t/t_0000000000000001",
-                "https://app.example/#/app/t_0000000000000001?step=Big%20(task)%2F1%3F%C3%A9~",
-                "https://app.example/t/t_0000000000000001#?step=Big%20(task)%2F1%3F%C3%A9~",
-            ]
         );
     }
 
