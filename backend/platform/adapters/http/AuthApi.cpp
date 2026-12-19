@@ -389,15 +389,20 @@ void AuthApi::respondSignedIn(const AuthService::SignedIn& signedIn, const std::
   if (appleAttached) body["appleAttached"] = true;
   if (bearerSession) body["session"] = signedIn.sessionSecret;
 
-  // A failed plant degrades to a plain sign-in — the fork never blocks the door — and the port owns the logging.
-  if (!forkSource.empty() && signupFork_) {
-    if (std::optional<std::string> planted = signupFork_->plant(forkSource, signedIn.user.id))
-      body["forkedTree"] = *planted;
+  auto answer = [body, secret = signedIn.sessionSecret, secure = secureCookies_, scopes = cookieScopes_,
+                 callback = std::move(callback)](const std::optional<std::string>& planted) mutable {
+    if (planted) body["forkedTree"] = *planted;
+    auto response = jsonResponse(body);
+    setSessionCookie(response, secret, secure, scopes);
+    callback(response);
+  };
+  if (forkSource.empty() || !signupFork_) {
+    answer(std::nullopt);
+    return;
   }
 
-  auto response = jsonResponse(body);
-  setSessionCookie(response, signedIn.sessionSecret, secureCookies_, cookieScopes_);
-  callback(response);
+  // A plant that fails or runs late answers a plain sign-in, from whichever thread it ends on; the port logs why.
+  signupFork_->plant(forkSource, signedIn.user.id, std::move(answer));
 }
 
 // Google door one: mint a CSRF state, stash it in a short-lived HttpOnly cookie, 302 to consent.

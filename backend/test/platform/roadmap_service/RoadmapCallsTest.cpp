@@ -1,3 +1,5 @@
+#include "platform/application/WorkerPool.h"
+#include "platform/roadmap_service/RoadmapCallAttempts.h"
 #include "platform/roadmap_service/RoadmapCallSweep.h"
 #include "platform/roadmap_service/RoadmapCalls.h"
 #include "platform/roadmap_service/RoadmapDoorsClient.h"
@@ -6,6 +8,7 @@
 #include "test/PlayedDoor.h"
 #include "test/testing.h"
 
+#include <trantor/net/EventLoopThread.h>
 #include <trantor/utils/Logger.h>
 
 #include <algorithm>
@@ -13,10 +16,12 @@
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <future>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -57,11 +62,16 @@ struct FakeCalls : OwedRoadmapCalls {
     return found;
   }
   std::vector<std::string> otherKindsDue(std::int64_t) override { return otherKinds; }
-  std::optional<OwedRoadmapCall> unclaimedPlant(const UserId& account, const std::string& source) override {
-    for (const auto& [id, call] : rows)
+  std::optional<OwedRoadmapCall> claimUnclaimedPlant(const UserId& account, const std::string& source,
+                                                     std::int64_t nowMs) override {
+    for (auto& [id, call] : rows)
       if (call.kind == CallKind::plantSignupFork && call.target == OwedRoadmapCall::plantTarget(account, source) &&
-          call.version == 0)
-        return call;
+          call.version == 0) {
+        OwedRoadmapCall claimed = call.claimed(nowMs);
+        claimed.version = call.version + 1;
+        call = claimed;
+        return claimed;
+      }
     return std::nullopt;
   }
   std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) override {
@@ -111,6 +121,20 @@ struct FakeAcknowledgements : RoadmapAcknowledgements {
 OwedRoadmapCall owed(std::int64_t id, CallKind kind, const std::string& target, std::int64_t nextAtMs) {
   return OwedRoadmapCall{id, kind, target, "", 0, nextAtMs, "", 0};
 }
+
+// What a sign-in's plant hands on, waited for 10 s: the copy, `none`, or `unanswered`.
+struct Answered {
+  std::promise<std::optional<std::string>> promise;
+  std::future<std::optional<std::string>> future = promise.get_future();
+
+  SignupFork::Planted planted() {
+    return [this](const std::optional<std::string>& copy) { promise.set_value(copy); };
+  }
+  std::string copy() {
+    if (future.wait_for(std::chrono::seconds(10)) != std::future_status::ready) return "unanswered";
+    return future.get().value_or("none");
+  }
+};
 
 // Each row as kind, target, attempts, next attempt and last outcome.
 std::vector<std::string> rowsAsText(const FakeCalls& calls) {
@@ -311,7 +335,8 @@ TEST(roadmap_call_the_sweep_finishes_what_an_answer_ended_and_moves_what_it_left
   doors.answers = {DoorAnswer::answered(204), DoorAnswer::answered(400), DoorAnswer::unanswered("cut"),
                    DoorAnswer::answered(503)};
   FakeAcknowledgements acknowledgements;
-  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  RoadmapCallSweep sweep{calls, attempts, clock};
 
   sweep.pass(Lane::prompt);
   sweep.pass(Lane::erasures);
@@ -337,7 +362,8 @@ TEST(roadmap_call_a_call_another_backend_moved_meanwhile_is_neither_finished_nor
   doors.answers = {DoorAnswer::answered(204)};
   doors.meanwhile = [&] { calls.rows.at(1).version += 1; };
   FakeAcknowledgements acknowledgements;
-  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  RoadmapCallSweep sweep{calls, attempts, clock};
 
   sweep.pass(Lane::erasures);
 
@@ -372,7 +398,8 @@ TEST(roadmap_call_the_sweep_reports_each_kind_it_does_not_call_once) {
   calls.otherKinds = {"release-fence"};
   FakeDoors doors;
   FakeAcknowledgements acknowledgements;
-  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  RoadmapCallSweep sweep{calls, attempts, clock};
 
   std::string logged;
   {
@@ -393,84 +420,17 @@ TEST(roadmap_call_the_sweep_reports_each_kind_it_does_not_call_once) {
   CHECK_EQ(reported, (std::vector<std::string>{"release-fence", "later-kind"}));
 }
 
-TEST(roadmap_call_plants_run_in_a_lane_of_their_own_and_end_on_a_receipt_or_a_refusal) {
-  FakeClock clock;
-  const auto now = static_cast<std::int64_t>(clock.now);
-  FakeCalls calls;
-  calls.rows.emplace(1, owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", now));
-  calls.rows.emplace(2, owed(2, CallKind::plantSignupFork, kAda + "/t_0000000000000002", now));
-  calls.rows.emplace(3, owed(3, CallKind::plantSignupFork, kAda + "/t_0000000000000003", now));
-  calls.rows.emplace(4, owed(4, CallKind::plantSignupFork, kAda + "/t_0000000000000004", now));
-  calls.rows.emplace(5, owed(5, CallKind::putAccount, kAda, now));
-  calls.rows.emplace(6, owed(6, CallKind::revokeCredential, kSession, now));
-  calls.rows.emplace(7, owed(7, CallKind::eraseAccount, kAda, now));
-  FakeDoors doors;
-  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})"), DoorAnswer::answered(409),
-                   DoorAnswer::answered(503), DoorAnswer::unanswered("timeout")};
-  FakeAcknowledgements acknowledgements;
-  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
-
-  sweep.pass(Lane::plants);
-
-  CHECK_EQ(doors.asked, (std::vector<std::string>{
-                            "plant-signup-fork " + kAda + "/t_0000000000000001", "plant-signup-fork " + kAda + "/t_0000000000000002",
-                            "plant-signup-fork " + kAda + "/t_0000000000000003", "plant-signup-fork " + kAda + "/t_0000000000000004"}));
-  CHECK(acknowledgements.finished.empty());
-  CHECK_EQ(rowsAsText(calls), (std::vector<std::string>{
-                                  "plant-signup-fork " + kAda + "/t_0000000000000003 attempts=1 next=" +
-                                      std::to_string(now + 1'000) + " last=503",
-                                  "plant-signup-fork " + kAda + "/t_0000000000000004 attempts=1 next=" +
-                                      std::to_string(now + 1'000) + " last=timeout",
-                                  "put-account " + kAda + " attempts=0 next=" + std::to_string(now) + " last=",
-                                  "revoke-credential " + kSession + " attempts=0 next=" + std::to_string(now) + " last=",
-                                  "erase-account " + kAda + " attempts=0 next=" + std::to_string(now) + " last="}));
-}
-
-// Only a receipt names the copy; a 503, a 200 with no tree, a plant claimed before and none owed answer nothing.
-TEST(roadmap_call_a_sign_in_makes_its_owed_plant_once_and_names_the_copy_only_from_a_receipt) {
-  FakeClock clock;
-  const auto now = static_cast<std::int64_t>(clock.now);
-  FakeCalls calls;
-  calls.rows.emplace(1, owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", now + 15'000));
-  calls.rows.emplace(2, owed(2, CallKind::plantSignupFork, kAda + "/t_0000000000000002", now + 15'000));
-  OwedRoadmapCall attempted = owed(3, CallKind::plantSignupFork, kAda + "/t_0000000000000003", now + 1'000);
-  attempted.attempts = 1;
-  attempted.version = 2;
-  calls.rows.emplace(3, attempted);
-  calls.rows.emplace(4, owed(4, CallKind::plantSignupFork, kAda + "/t_0000000000000004", now + 15'000));
-  FakeDoors doors;
-  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})"), DoorAnswer::answered(503),
-                   DoorAnswer::answered(200, "PRIVATE not a receipt")};
-  FakeAcknowledgements acknowledgements;
-  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
-  ServiceSignupFork fork{calls, sweep, doors};
-
-  std::vector<std::string> planted;
-  for (const std::string source : {"t_0000000000000001", "t_0000000000000002", "t_0000000000000003", "t_0000000000000004",
-                                   "t_0000000000000005"})
-    planted.push_back(fork.plant(source, UserId{kAda}).value_or("none"));
-
-  CHECK_EQ(planted, (std::vector<std::string>{"t_0000000000000009", "none", "none", "none", "none"}));
-  CHECK_EQ(doors.asked, (std::vector<std::string>{"plant-signup-fork " + kAda + "/t_0000000000000001",
-                                                  "plant-signup-fork " + kAda + "/t_0000000000000002",
-                                                  "plant-signup-fork " + kAda + "/t_0000000000000004"}));
-  CHECK_EQ(rowsAsText(calls), (std::vector<std::string>{
-                                  "plant-signup-fork " + kAda + "/t_0000000000000002 attempts=1 next=" +
-                                      std::to_string(now + 1'000) + " last=503",
-                                  "plant-signup-fork " + kAda + "/t_0000000000000003 attempts=1 next=" +
-                                      std::to_string(now + 1'000) + " last="}));
-}
-
 namespace {
-// Each describe-signup-fork line `logged` holds, as its level, the answer's word and the outcome.
-std::vector<std::string> describeLines(const std::string& logged) {
+// Each line `logged` holds of a `kind` call, as its level and its fields up to the outcome.
+std::vector<std::string> callLines(const std::string& logged, const std::string& kind) {
   std::vector<std::string> lines;
-  const std::string marker = "roadmap call=describe-signup-fork ";
+  const std::string marker = "roadmap call=" + kind + " ";
   std::size_t from = 0;
   for (std::size_t end = logged.find('\n'); end != std::string::npos; from = end + 1, end = logged.find('\n', from)) {
     const std::string line = logged.substr(from, end - from);
     const std::size_t at = line.find(marker);
     if (at == std::string::npos) continue;
+
     std::string level = "-";
     for (const char* known : {"INFO", "WARN", "ERROR"})
       if (line.find(std::string(" ") + known + " ") != std::string::npos) level = known;
@@ -482,6 +442,147 @@ std::vector<std::string> describeLines(const std::string& logged) {
 }
 }
 
+// Every refusal ends a plant, logged by its code: a bug of ours as an error, a copy the person never gets as a warning.
+TEST(roadmap_call_plants_run_in_a_lane_of_their_own_and_end_on_a_receipt_or_a_refusal) {
+  FakeClock clock;
+  const auto now = static_cast<std::int64_t>(clock.now);
+  FakeCalls calls;
+  for (std::int64_t id = 1; id <= 7; ++id)
+    calls.rows.emplace(id, owed(id, CallKind::plantSignupFork, kAda + "/t_000000000000000" + std::to_string(id), now));
+  calls.rows.emplace(8, owed(8, CallKind::putAccount, kAda, now));
+  calls.rows.emplace(9, owed(9, CallKind::revokeCredential, kSession, now));
+  calls.rows.emplace(10, owed(10, CallKind::eraseAccount, kAda, now));
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})"),
+                   DoorAnswer::answered(409, R"({"code":"not-a-root","error":"PRIVATE"})"),
+                   DoorAnswer::answered(409, R"({"code":"source-moved","error":"PRIVATE"})"),
+                   DoorAnswer::answered(409, R"({"code":"copy-gone","error":"PRIVATE"})"),
+                   DoorAnswer::answered(409, R"({"code":"fork-failed","error":"PRIVATE"})"),
+                   DoorAnswer::answered(503, R"({"code":"busy","error":"PRIVATE"})"), DoorAnswer::unanswered("timeout")};
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  RoadmapCallSweep sweep{calls, attempts, clock};
+
+  std::string logged;
+  {
+    const Logged capture{logged};
+    sweep.pass(Lane::plants);
+  }
+
+  std::vector<std::string> plants;
+  for (int planted = 1; planted <= 7; ++planted)
+    plants.push_back("plant-signup-fork " + kAda + "/t_000000000000000" + std::to_string(planted));
+  CHECK_EQ(doors.asked, plants);
+  CHECK(acknowledgements.finished.empty());
+  CHECK_EQ(rowsAsText(calls), (std::vector<std::string>{
+                                  "plant-signup-fork " + kAda + "/t_0000000000000006 attempts=1 next=" +
+                                      std::to_string(now + 1'000) + " last=503",
+                                  "plant-signup-fork " + kAda + "/t_0000000000000007 attempts=1 next=" +
+                                      std::to_string(now + 1'000) + " last=timeout",
+                                  "put-account " + kAda + " attempts=0 next=" + std::to_string(now) + " last=",
+                                  "revoke-credential " + kSession + " attempts=0 next=" + std::to_string(now) + " last=",
+                                  "erase-account " + kAda + " attempts=0 next=" + std::to_string(now) + " last="}));
+  CHECK_EQ(callLines(logged, "plant-signup-fork"),
+           (std::vector<std::string>{"INFO answer=200 outcome=done", "INFO answer=409 code=not-a-root outcome=done",
+                                     "WARN answer=409 code=source-moved outcome=done",
+                                     "WARN answer=409 code=copy-gone outcome=done",
+                                     "ERROR answer=409 code=fork-failed outcome=done",
+                                     "WARN answer=503 code=busy outcome=owed", "WARN answer=timeout outcome=owed"}));
+  CHECK_EQ(logged.find("PRIVATE"), std::string::npos);
+}
+
+// Only a receipt names the copy: a 503, a 200 with no tree, a refusal naming a tree, a claimed plant and none owed do not.
+TEST(roadmap_call_a_sign_in_makes_its_owed_plant_once_and_names_the_copy_only_from_a_receipt) {
+  FakeClock clock;
+  const auto now = static_cast<std::int64_t>(clock.now);
+  FakeCalls calls;
+  calls.rows.emplace(1, owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", now + 15'000));
+  calls.rows.emplace(2, owed(2, CallKind::plantSignupFork, kAda + "/t_0000000000000002", now + 15'000));
+  OwedRoadmapCall attempted = owed(3, CallKind::plantSignupFork, kAda + "/t_0000000000000003", now + 1'000);
+  attempted.attempts = 1;
+  attempted.version = 2;
+  calls.rows.emplace(3, attempted);
+  calls.rows.emplace(4, owed(4, CallKind::plantSignupFork, kAda + "/t_0000000000000004", now + 15'000));
+  calls.rows.emplace(5, owed(5, CallKind::plantSignupFork, kAda + "/t_0000000000000005", now + 15'000));
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})"), DoorAnswer::answered(503),
+                   DoorAnswer::answered(200, "PRIVATE not a receipt"),
+                   DoorAnswer::answered(409, R"({"code":"id-taken","tree":"t_0000000000000008"})")};
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  WorkerPool workers{"sign-in-plants-test", 1, 8};
+  trantor::EventLoopThread deadlines;
+  deadlines.run();
+  ServiceSignupFork fork{attempts, doors, workers, *deadlines.getLoop()};
+
+  std::vector<std::string> planted;
+  for (const std::string source : {"t_0000000000000001", "t_0000000000000002", "t_0000000000000003", "t_0000000000000004",
+                                   "t_0000000000000005", "t_0000000000000006"}) {
+    Answered answered;
+    fork.plant(source, UserId{kAda}, answered.planted());
+    planted.push_back(answered.copy());
+  }
+
+  CHECK_EQ(planted, (std::vector<std::string>{"t_0000000000000009", "none", "none", "none", "none", "none"}));
+  CHECK_EQ(doors.asked, (std::vector<std::string>{"plant-signup-fork " + kAda + "/t_0000000000000001",
+                                                  "plant-signup-fork " + kAda + "/t_0000000000000002",
+                                                  "plant-signup-fork " + kAda + "/t_0000000000000004",
+                                                  "plant-signup-fork " + kAda + "/t_0000000000000005"}));
+  CHECK_EQ(rowsAsText(calls), (std::vector<std::string>{
+                                  "plant-signup-fork " + kAda + "/t_0000000000000002 attempts=1 next=" +
+                                      std::to_string(now + 1'000) + " last=503",
+                                  "plant-signup-fork " + kAda + "/t_0000000000000003 attempts=1 next=" +
+                                      std::to_string(now + 1'000) + " last="}));
+}
+
+// A sign-in the plant workers cannot take answers plain at once, its plant left unclaimed for the sweep.
+TEST(roadmap_call_a_sign_in_the_plant_workers_cannot_take_answers_plain_at_once_and_leaves_its_plant_owed) {
+  FakeClock clock;
+  const auto now = static_cast<std::int64_t>(clock.now);
+  FakeCalls calls;
+  for (std::int64_t id = 1; id <= 3; ++id)
+    calls.rows.emplace(id, owed(id, CallKind::plantSignupFork, kAda + "/t_000000000000000" + std::to_string(id),
+                                now + 15'000));
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000008"})"),
+                   DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})")};
+  doors.meanwhile = [released] { released.wait(); };
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  WorkerPool workers{"sign-in-plants-test", 1, 1};
+  trantor::EventLoopThread deadlines;
+  deadlines.run();
+  ServiceSignupFork fork{attempts, doors, workers, *deadlines.getLoop()};
+
+  std::string logged;
+  Answered first;
+  Answered second;
+  Answered third;
+  {
+    const Logged capture{logged};
+    fork.plant("t_0000000000000001", UserId{kAda}, first.planted());
+    while (workers.queued() != 0) std::this_thread::yield();
+    fork.plant("t_0000000000000002", UserId{kAda}, second.planted());
+    fork.plant("t_0000000000000003", UserId{kAda}, third.planted());
+  }
+  const bool thirdAnsweredAtOnce = third.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+  release.set_value();
+
+  CHECK(thirdAnsweredAtOnce);
+  CHECK_EQ((std::vector<std::string>{first.copy(), second.copy(), third.copy()}),
+           (std::vector<std::string>{"t_0000000000000008", "t_0000000000000009", "none"}));
+  CHECK_EQ(doors.asked, (std::vector<std::string>{"plant-signup-fork " + kAda + "/t_0000000000000001",
+                                                  "plant-signup-fork " + kAda + "/t_0000000000000002"}));
+  CHECK_EQ(rowsAsText(calls), (std::vector<std::string>{"plant-signup-fork " + kAda +
+                                                        "/t_0000000000000003 attempts=0 next=" +
+                                                        std::to_string(now + 15'000) + " last="}));
+  CHECK_EQ(calls.rows.at(3).version, std::int64_t{0});
+  CHECK(logged.find("roadmap service: a sign-in answers plain and leaves its plant owed to the sweep, the plant workers "
+                    "full with 1 waiting") != std::string::npos);
+}
+
 // Only a 200 with both words describes a fork; every other answer is one line naming neither the source nor the words.
 TEST(roadmap_call_a_fork_is_described_only_by_the_services_words_and_every_other_answer_is_one_line) {
   FakeClock clock;
@@ -491,8 +592,11 @@ TEST(roadmap_call_a_fork_is_described_only_by_the_services_words_and_every_other
                    DoorAnswer::answered(400), DoorAnswer::answered(503), DoorAnswer::unanswered("timeout"),
                    DoorAnswer::answered(500), DoorAnswer::answered(200, R"({"title":"Big task"})")};
   FakeAcknowledgements acknowledgements;
-  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
-  ServiceSignupFork fork{calls, sweep, doors};
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  WorkerPool workers{"sign-in-plants-test", 1, 8};
+  trantor::EventLoopThread deadlines;
+  deadlines.run();
+  ServiceSignupFork fork{attempts, doors, workers, *deadlines.getLoop()};
 
   std::string logged;
   std::vector<std::string> described;
@@ -506,11 +610,11 @@ TEST(roadmap_call_a_fork_is_described_only_by_the_services_words_and_every_other
 
   CHECK_EQ(described, (std::vector<std::string>{"Big task, 2 steps", "none", "none", "none", "none", "none", "none"}));
   CHECK_EQ(doors.asked, std::vector<std::string>(7, "describe t_0000000000000001"));
-  CHECK_EQ(describeLines(logged), (std::vector<std::string>{
-                                      "INFO answer=200 outcome=described", "INFO answer=404 outcome=none",
-                                      "INFO answer=400 outcome=none", "WARN answer=503 outcome=none",
-                                      "WARN answer=timeout outcome=none", "ERROR answer=500 outcome=none",
-                                      "ERROR answer=200 outcome=unreadable"}));
+  CHECK_EQ(callLines(logged, "describe-signup-fork"),
+           (std::vector<std::string>{"INFO answer=200 outcome=described", "INFO answer=404 outcome=none",
+                                     "INFO answer=400 outcome=none", "WARN answer=503 outcome=none",
+                                     "WARN answer=timeout outcome=none", "ERROR answer=500 outcome=none",
+                                     "ERROR answer=200 outcome=unreadable"}));
   CHECK_EQ(logged.find("t_0000000000000001"), std::string::npos);
   CHECK_EQ(logged.find("Big task"), std::string::npos);
 }

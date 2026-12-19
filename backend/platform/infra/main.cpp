@@ -95,6 +95,7 @@
 #include "products/gym/routes.h"
 #include "platform/roadmap_service/PgRoadmapCalls.h"
 #include "platform/roadmap_service/PgRoadmapOwing.h"
+#include "platform/roadmap_service/RoadmapCallAttempts.h"
 #include "platform/roadmap_service/RoadmapCallSweep.h"
 #include "platform/roadmap_service/RoadmapDoorsClient.h"
 #include "platform/roadmap_service/ServiceSignupFork.h"
@@ -439,11 +440,14 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       mcpKeyRepo, owing);
   // Every call owed to the roadmap service, made from start until its answer ends it, a restart's included. Its doors stop
   // before the sweep does, so a call in flight at the stop ends at once and stays owed.
+  std::shared_ptr<roadmap_service::RoadmapCallAttempts> roadmapCallAttempts;
   std::shared_ptr<roadmap_service::RoadmapCallSweep> roadmapCallSweep;
   if (roadmapDoors) {
-    roadmapCallSweep =
-        std::make_shared<roadmap_service::RoadmapCallSweep>(*roadmapCalls, *roadmapDoors, *authRepo, *systemClock);
-    lifetime.watch(roadmapCallSweep, roadmapCalls, roadmapDoors, authRepo, systemClock);
+    roadmapCallAttempts =
+        std::make_shared<roadmap_service::RoadmapCallAttempts>(*roadmapCalls, *roadmapDoors, *authRepo, *systemClock);
+    roadmapCallSweep = std::make_shared<roadmap_service::RoadmapCallSweep>(*roadmapCalls, *roadmapCallAttempts,
+                                                                           *systemClock);
+    lifetime.watch(roadmapCallSweep, roadmapCallAttempts, roadmapCalls, roadmapDoors, authRepo, systemClock);
     lifetime.watch(roadmapDoors);
   }
   // The sessions live sync sockets hold: every session AuthService revokes closes its sockets at once.
@@ -625,8 +629,18 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto forks = std::make_shared<DoorForks>(*roadmapDoor, *tokens);
   // A sign-up's fork is the roadmap service's to describe and plant once it is configured, else roadmap's own door's.
   std::shared_ptr<SignupFork> signupFork = std::make_shared<ForkSignup>(*forks);
-  if (roadmapCallSweep)
-    signupFork = std::make_shared<roadmap_service::ServiceSignupFork>(*roadmapCalls, *roadmapCallSweep, *roadmapDoors);
+  if (roadmapCallAttempts) {
+    // Its plants run on 4 threads of their own, 16 more waiting at most, so no IO thread waits on the service.
+    auto plantWorkers = std::make_shared<WorkerPool>("sign-in-plants", 4, 16,
+                                                     std::make_shared<FailureWindow>(*sentry, "worker_pool.saturated"));
+    signupFork = std::make_shared<roadmap_service::ServiceSignupFork>(*roadmapCallAttempts, *roadmapDoors,
+                                                                      *plantWorkers, *drogon::app().getLoop());
+    // The doors stop first, so a plant in flight ends at once and the join waits on none.
+    lifetime.onStop([plantWorkers, roadmapDoors] {
+      roadmapDoors->stop();
+      plantWorkers->stopAndJoin();
+    }, signupFork, roadmapCallAttempts, roadmapCalls, authRepo, systemClock, sentry);
+  }
   auto authApi = std::make_shared<AuthApi>(authService, signupFork, secureCookies, *cookieScopes,
                                            googleClient, appBaseUrl, appleClient, appleNativeVerifier, allowedOrigins);
 

@@ -178,18 +178,24 @@ value. With both set:
 - both link doors ask the service's footprint with both accounts' rows locked, and one that gives no `200` with an
   answer fails the link;
 - the service describes a sign-up's fork for its mail (`POST /internal/signup-forks/describe`, 2 s, anything but a `200`
-  a plain mail) and plants it in place of the backend's own `ForkSignup`. A fork sign-in owes its plant claimed by
-  itself and makes it once before it answers, within 5 s; a `200` names the copy (`forkedTree`), anything else answers a
-  plain sign-in and leaves the plant to the sweep;
+  a plain mail) and plants it in place of the backend's own `ForkSignup`. A fork sign-in owes its plant held by itself
+  and makes it once before it answers, on the `sign-in-plants` workers (4 threads, 16 more waiting at most, set in
+  `main.cpp`), never on an IO thread: the request waits on it 5 s at most. A `200` names the copy (`forkedTree`);
+  anything else, or the deadline passing first, answers a plain sign-in and leaves the plant to the sweep, and workers
+  too full to take it answer plain at once. The description and a link's footprint are still asked on the request's IO
+  thread, 2 s each at most;
 - `RoadmapCallSweep` makes every due call each second from start, a restart's owed ones included, in three lanes on
   threads of their own: `roadmap-calls` for the `PUT`s and revocations, `roadmap-plants` for the plants,
   `roadmap-erasures` for the `DELETE`s, so a sign-out's revocation never waits behind a plant's 5 s or an erasure's
-  30 s. It claims a call by a versioned write, calls with the door's deadline (2 s, 5 s for a plant, 30 s for an
-  erasure), and finishes it with the version it claimed; a sign-in's own plant is the same claim, call and finish. An
-  answer that ends a call deletes it once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling
-  to 5 min; a `400` of a `PUT` or a `DELETE` parks it, reported, for an operator. One line an attempt,
-  `roadmap call=<kind> answer=<status or fault> outcome=<done|owed|stopped> attempt=<n> <ms>ms`, names no id, name or
-  secret;
+  30 s. `RoadmapCallAttempts` makes each attempt, the sweep's and a sign-in's: it claims the call in one write, calls
+  with the door's deadline (2 s, 5 s for a plant, 30 s for an erasure), and finishes it with the version it claimed. The
+  sweep claims a due call over the version it read, which any claim since has moved; a sign-in claims its plant only
+  while it is at version 0, which every claim moves past and owing it again keeps. An answer that ends a call deletes it
+  once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling to 5 min; a `400` of a `PUT` or a
+  `DELETE` parks it, reported, for an operator. One line an attempt,
+  `roadmap call=<kind> answer=<status or fault> [code=<the service's code>] outcome=<done|owed|stopped> attempt=<n>
+  <ms>ms`, names no id, name or secret. A plant's `409` ends it at its code's level: `fork-failed` an error (a bug of
+  ours), `source-moved` and `copy-gone` a warning (the person gets no copy), the rest info;
 - a row of a kind this image does not call, one a later image owes and a rollback left, is left alone: each pass of
   `roadmap-calls` reports how many are due, once, and makes every other call.
 
@@ -213,9 +219,13 @@ it was deleted then and owes nothing; an account made or renamed before it owes 
 (`copy-workflow`) carries every account's name; an account erased before it is gone here and was never at the service.
 Turned off again, it leaves its marked rows unusable and its owed calls waiting.
 
-An image older than the one that brought these calls reads no `revoked_ms`: deployed after the switch went on, every
-marked session, key and grant would authenticate again. So `cutover`, which sets the two variables, moves `IMAGE_FLOOR`
-in `.github/workflows/deploy.yml` to that commit in the same change, and no rollback reaches below it.
+An image older than the latest that owes a call kind is unsafe once the switch is on, so `cutover`, which sets the two
+variables, moves `IMAGE_FLOOR` in `.github/workflows/deploy.yml` in the same change to that image, today the merge of
+the sign-up fork's plant, and no rollback reaches below it:
+- an image before the calls reads no `revoked_ms`, so every marked session, key and grant would authenticate again;
+- an image before the plant neither knows its kind nor drops owed plants at an erasure, so a plant left owed reaches an
+  erased account, whose `500` keeps it owed for good; and with the switch on it plants through the backend's own
+  `ForkSignup`, into the store nothing reads after the cut-over.
 
 ```sh
 DATABASE_URL="postgresql:///windmill?host=/tmp" PORT=8088 \

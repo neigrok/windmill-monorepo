@@ -35,6 +35,8 @@ struct DoorAnswer {
 
   // The status as text, or the fault.
   std::string word() const;
+  // The service's code for its answer, a word of lowercase letters and hyphens, or empty where the body names none.
+  std::string code() const;
 };
 
 // What an answer makes of the call that asked it, by §8.5's status classes: `done` ends it, `transient` and `fault` leave
@@ -50,6 +52,8 @@ struct OwedRoadmapCall {
   // lease ends. The lease bounds the call, not the follow-up after it: one that outlasts the slack lets another sweep call
   // the door again, which every door takes as the same call.
   static constexpr std::int64_t kLeaseSlackMs = 10'000;
+  // A plant's whole exchange, which a sign-in waits on at most.
+  static constexpr std::int64_t kPlantDeadlineMs = 5'000;
 
   std::int64_t id = 0;
   CallKind kind = CallKind::putAccount;
@@ -62,6 +66,8 @@ struct OwedRoadmapCall {
 
   // The target of the plant of `source` into `account`, `<account>/<source>`: one owed plant an account and source.
   static std::string plantTarget(const UserId& account, const std::string& source);
+  // What every plant target into `account` starts with, `<account>/`.
+  static std::string plantTargetPrefix(const UserId& account);
 
   // The whole exchange's deadline: 30 s for an erasure's three acts a tree, 5 s for a plant, 2 s for every other.
   std::int64_t deadlineMs() const;
@@ -88,8 +94,9 @@ struct OwedRoadmapCalls {
   virtual std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) = 0;
   // The kinds of the calls due at `nowMs` that this backend does not call: owed by a later backend, left for it.
   virtual std::vector<std::string> otherKindsDue(std::int64_t nowMs) = 0;
-  // The plant of `source` into `account` while no attempt has claimed it since its sign-in owed it.
-  virtual std::optional<OwedRoadmapCall> unclaimedPlant(const UserId& account, const std::string& source) = 0;
+  // The plant of `source` into `account` claimed at `nowMs` in one write while no attempt has claimed it, else nullopt.
+  virtual std::optional<OwedRoadmapCall> claimUnclaimedPlant(const UserId& account, const std::string& source,
+                                                             std::int64_t nowMs) = 0;
   // `call` written over the row it was read from, at the next version; nullopt, with nothing written, where the row moved
   // past `call.version` or is gone.
   virtual std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) = 0;

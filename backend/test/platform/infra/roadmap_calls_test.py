@@ -26,13 +26,14 @@ def free_port():
 
 class PlayedRoadmapService:
     # The roadmap service's internal doors on loopback (roadmap-service.md §8.5): every request kept as its method, path and
-    # the bearer it carried, and its body beside it, each answered with the status `answer` holds at the time and, where
-    # `receipts` holds its path, that JSON.
+    # the bearer it carried, and its body beside it, each answered after `hang` seconds with the status `answer` holds at
+    # the time and, where `receipts` holds its path, that JSON.
     def __init__(self):
         self.requests = []
         self.bodies = []
         self.answer = 503
         self.receipts = {}
+        self.hang = 0
         self.lock = threading.Lock()
         played = self
 
@@ -45,10 +46,15 @@ class PlayedRoadmapService:
                     played.bodies.append((self.path, body))
                     status = played.answer
                     receipt = played.receipts.get(self.path, "").encode()
-                self.send_response(status)
-                self.send_header("Content-Length", str(len(receipt)))
-                self.end_headers()
-                self.wfile.write(receipt)
+                    hang = played.hang
+                time.sleep(hang)
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Length", str(len(receipt)))
+                    self.end_headers()
+                    self.wfile.write(receipt)
+                except OSError:
+                    pass
 
             do_POST = do_PUT = do_DELETE = do_GET = answer
 
@@ -79,8 +85,9 @@ class PlayedRoadmapService:
 class RoadmapCallsTest(unittest.TestCase):
     # The real server with a roadmap service configured: a sign-out owes the service its session's revocation, called
     # with the service's secret until the service acknowledges it, across a restart; a sign-in at the address of an
-    # account whose erasure is owed waits for the service with its link unspent; and a fork sign-up owes its plant until
-    # the service plants it, across a restart, answering with the copy only when its own attempt is planted.
+    # account whose erasure is owed waits for the service with its link unspent; a fork sign-up owes its plant until
+    # the service plants it, across a restart, answering with the copy only when its own attempt is planted; and fork
+    # sign-ins against a service that hangs answer plain by their deadline while the server answers everything else.
 
     def sql(self, statement):
         result = subprocess.run(["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement],
@@ -274,6 +281,53 @@ class RoadmapCallsTest(unittest.TestCase):
         self.assertIn("roadmap call=plant-signup-fork answer=200 outcome=done attempt=", logged)
         self.assertEqual([marker for marker in (first_link, first_digest, second_link, second_digest, self.secret, source,
                                                 copy) if marker in logged], [])
+        self.passed = True
+
+    def test_fork_sign_ins_against_a_hanging_service_answer_plain_by_the_deadline_and_hold_no_io_thread(self):
+        self.service.hang = 6
+        emails = [f"roadmap-calls-hang-{uuid.uuid4().hex[:12]}@example.test" for _ in range(24)]
+        for email in emails:
+            self.addCleanup(self.sql, f"delete from users where email = '{email}'")
+        sources = ["t_" + uuid.uuid4().hex[:16] for _ in emails]
+        links = [self.owe_link(email, source)[0] for email, source in zip(emails, sources)]
+        port = self.start()
+
+        answers = [None] * len(links)
+
+        def follow(index):
+            began = time.time()
+            status, _, body = self.verify(port, links[index])
+            answers[index] = (status, "forkedTree" in body, time.time() - began)
+
+        followers = [threading.Thread(target=follow, args=(index,)) for index in range(len(links))]
+        for follower in followers:
+            follower.start()
+        self.wait_for(lambda: "the plant workers full with" in self.logged(), "the plant workers filled")
+
+        began = time.time()
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        connection.request("GET", "/v1/me", headers={"Origin": ORIGIN})
+        plain = connection.getresponse()
+        plain.read()
+        connection.close()
+        plain_took = time.time() - began
+        for follower in followers:
+            follower.join()
+        self.stop()
+
+        self.assertEqual(plain.status, 401)
+        self.assertLess(plain_took, 2)
+
+        logged = self.logged()
+        turned_away = logged.count("the plant workers full with")
+        waited = [took for _, _, took in answers if took >= 5]
+        self.assertEqual({(status, forked) for status, forked, _ in answers}, {(200, False)})
+        self.assertGreater(turned_away, 0)
+        self.assertEqual(len(answers) - len(waited), turned_away)
+        self.assertLess(max(waited), 10)
+        self.assertEqual(self.sql("select count(*) from owed_roadmap_calls where kind = 'plant-signup-fork'"), "24")
+
+        self.assertEqual([marker for marker in links + sources + [self.secret] if marker in logged], [])
         self.passed = True
 
 

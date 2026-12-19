@@ -10,7 +10,7 @@ namespace wm::roadmap_service {
 namespace {
 const char* kCallColumns = "id, kind, target, body, attempts, next_at_ms, last_outcome, version";
 
-// A row `due` or `unclaimedPlant` read, whose kind the read named, so one this backend calls.
+// A row a read or a claim returned, whose kind it named, so one this backend calls.
 OwedRoadmapCall callFrom(const auto& row) {
   const std::optional<CallKind> kind = kindFrom(row["kind"].template as<std::string>());
   if (!kind) throw std::logic_error("owed_roadmap_calls answered a kind its read did not name");
@@ -42,7 +42,7 @@ void PgRoadmapCalls::owePut(pqxx::work& txn, const UserId& account, const std::s
 void PgRoadmapCalls::oweErasure(pqxx::work& txn, const UserId& account) {
   txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'put-account' AND target = $1", pqxx::params{account.str()});
   txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'plant-signup-fork' AND starts_with(target, $1)",
-           pqxx::params{OwedRoadmapCall::plantTarget(account, "")});
+           pqxx::params{OwedRoadmapCall::plantTargetPrefix(account)});
   txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('erase-account', $1, 0) "
            "ON CONFLICT (kind, target) DO NOTHING",
            pqxx::params{account.str()});
@@ -112,13 +112,18 @@ std::vector<std::string> PgRoadmapCalls::otherKindsDue(std::int64_t nowMs) {
   return others;
 }
 
-std::optional<OwedRoadmapCall> PgRoadmapCalls::unclaimedPlant(const UserId& account, const std::string& source) {
+std::optional<OwedRoadmapCall> PgRoadmapCalls::claimUnclaimedPlant(const UserId& account, const std::string& source,
+                                                                   std::int64_t nowMs) {
+  const OwedRoadmapCall plant{0, CallKind::plantSignupFork, OwedRoadmapCall::plantTarget(account, source)};
+  const OwedRoadmapCall claim = plant.claimed(nowMs);
+
   PgLease lease{*pool_};
-  pqxx::read_transaction txn{*lease};
-  const pqxx::result rows = txn.exec("SELECT " + std::string(kCallColumns) +
-                                         " FROM owed_roadmap_calls WHERE kind = 'plant-signup-fork' AND target = $1 "
-                                         "AND version = 0",
-                                     pqxx::params{OwedRoadmapCall::plantTarget(account, source)});
+  pqxx::work txn{*lease};
+  const pqxx::result rows =
+      txn.exec("UPDATE owed_roadmap_calls SET next_at_ms = $2, version = version + 1 "
+               "WHERE kind = 'plant-signup-fork' AND target = $1 AND version = 0 RETURNING " + std::string(kCallColumns),
+               pqxx::params{claim.target, claim.nextAtMs});
+  txn.commit();
   if (rows.empty()) return std::nullopt;
   return callFrom(rows[0]);
 }

@@ -69,6 +69,7 @@ add_library(windmill_platform
   platform/roadmap_service/PgRoadmapCalls.cpp
   platform/roadmap_service/PgRoadmapOwing.cpp
   platform/roadmap_service/RoadmapCalls.cpp
+  platform/roadmap_service/RoadmapCallAttempts.cpp
   platform/roadmap_service/RoadmapCallSweep.cpp
   platform/roadmap_service/RoadmapDoorsClient.cpp
   platform/roadmap_service/ServiceSignupFork.cpp

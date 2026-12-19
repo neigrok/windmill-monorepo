@@ -1,8 +1,8 @@
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/roadmap_service/PgRoadmapCalls.h"
 #include "platform/roadmap_service/PgRoadmapOwing.h"
+#include "platform/roadmap_service/RoadmapCallAttempts.h"
 #include "platform/roadmap_service/RoadmapCallSweep.h"
-#include "platform/roadmap_service/ServiceSignupFork.h"
 
 #include "test/PgTestPool.h"
 #include "test/testing.h"
@@ -338,7 +338,8 @@ TEST(pg_roadmap_calls_a_new_sweep_over_the_same_database_finishes_the_calls_owed
     PgRoadmapCalls calls{pgTestPool()};
     FakeDoors doors;
     doors.answers = {DoorAnswer::answered(503), DoorAnswer::unanswered("unreachable")};
-    RoadmapCallSweep sweep{calls, doors, repo, clock};
+    RoadmapCallAttempts attempts{calls, doors, repo, clock};
+    RoadmapCallSweep sweep{calls, attempts, clock};
     sweep.pass(Lane::prompt);
     CHECK_EQ(doors.asked, (std::vector<std::string>{"put-account " + ada.id.str(), "revoke-credential " + out}));
   }
@@ -350,7 +351,8 @@ TEST(pg_roadmap_calls_a_new_sweep_over_the_same_database_finishes_the_calls_owed
   PgRoadmapCalls restartedCalls{pgTestPool()};
   FakeDoors restartedDoors;
   restartedDoors.answers = {DoorAnswer::answered(204), DoorAnswer::answered(204)};
-  RoadmapCallSweep restarted{restartedCalls, restartedDoors, repo, clock};
+  RoadmapCallAttempts restartedAttempts{restartedCalls, restartedDoors, repo, clock};
+  RoadmapCallSweep restarted{restartedCalls, restartedAttempts, clock};
   restarted.pass(Lane::prompt);
 
   CHECK_EQ(restartedDoors.asked, (std::vector<std::string>{"put-account " + ada.id.str(), "revoke-credential " + out}));
@@ -421,14 +423,14 @@ TEST(pg_roadmap_calls_a_plant_cut_short_is_finished_by_a_new_sweep_after_a_resta
     PgRoadmapCalls calls{pgTestPool()};
     FakeDoors doors;
     doors.answers = {DoorAnswer::answered(503), DoorAnswer::unanswered("timeout")};
-    RoadmapCallSweep sweep{calls, doors, repo, clock};
-    ServiceSignupFork fork{calls, sweep, doors};
+    RoadmapCallAttempts attempts{calls, doors, repo, clock};
+    RoadmapCallSweep sweep{calls, attempts, clock};
 
-    const std::optional<std::string> planted = fork.plant("t_0000000000000001", ada.id);
+    const std::optional<DoorAnswer> signedIn = attempts.attemptUnclaimedPlant(ada.id, "t_0000000000000001");
     clock.now += 1'000;
     sweep.pass(Lane::plants);
 
-    CHECK(!planted.has_value());
+    CHECK_EQ(signedIn.has_value() ? signedIn->word() : "-", std::string("503"));
     CHECK_EQ(doors.asked, std::vector<std::string>(2, "plant-signup-fork " + ada.id.str() + "/t_0000000000000001"));
     CHECK_EQ(doors.bodies, std::vector<std::string>(2, body));
   }
@@ -440,7 +442,8 @@ TEST(pg_roadmap_calls_a_plant_cut_short_is_finished_by_a_new_sweep_after_a_resta
   PgRoadmapCalls restartedCalls{pgTestPool()};
   FakeDoors restartedDoors;
   restartedDoors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})")};
-  RoadmapCallSweep restarted{restartedCalls, restartedDoors, repo, clock};
+  RoadmapCallAttempts restartedAttempts{restartedCalls, restartedDoors, repo, clock};
+  RoadmapCallSweep restarted{restartedCalls, restartedAttempts, clock};
   restarted.pass(Lane::plants);
 
   CHECK_EQ(restartedDoors.asked, (std::vector<std::string>{"plant-signup-fork " + ada.id.str() + "/t_0000000000000001"}));
@@ -449,7 +452,7 @@ TEST(pg_roadmap_calls_a_plant_cut_short_is_finished_by_a_new_sweep_after_a_resta
   fresh();
 }
 
-// The sweep waits out a sign-in's claim, a sign-in reads only an unclaimed plant, and of two reads one claim lands.
+// A claim refuses a plant another caller holds: the sign-in's at version 0, which a re-owe keeps; the sweep's at its read.
 TEST(pg_roadmap_calls_one_owed_plant_is_made_by_one_caller_whichever_claims_it_first) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
@@ -460,43 +463,53 @@ TEST(pg_roadmap_calls_one_owed_plant_is_made_by_one_caller_whichever_claims_it_f
   PgRoadmapCalls calls{pgTestPool()};
   WallClock clock;
   FakeDoors doors;
-  RoadmapCallSweep sweep{calls, doors, repo, clock};
-  ServiceSignupFork fork{calls, sweep, doors};
+  RoadmapCallAttempts attempts{calls, doors, repo, clock};
+  RoadmapCallSweep sweep{calls, attempts, clock};
   const std::string first = "plant-signup-fork " + ada.id.str() + "/t_0000000000000001";
   const std::string second = "plant-signup-fork " + ada.id.str() + "/t_0000000000000002";
   const std::string third = "plant-signup-fork " + ada.id.str() + "/t_0000000000000003";
+  const std::string heldFirst = "SELECT version || ' ' || attempts FROM owed_roadmap_calls WHERE target = '" +
+                                ada.id.str() + "/t_0000000000000001'";
 
   sweep.pass(Lane::plants);
   clock.now = now + 15'000;
-  std::optional<std::string> plantedWhileTheSweepWaited;
-  doors.answers = {DoorAnswer::answered(503)};
-  doors.meanwhile = [&] { plantedWhileTheSweepWaited = fork.plant("t_0000000000000001", ada.id); };
+  std::optional<DoorAnswer> signedInWhileTheSweepWaited;
+  std::string heldWhileTheSweepWaited;
+  doors.answers = {DoorAnswer::answered(503), DoorAnswer::answered(503)};
+  doors.meanwhile = [&] {
+    repo.insertForkedSession("pg-roadmap-calls-ada-again", ada.id, now + 3'600'000, "", clock.now, "t_0000000000000001");
+    signedInWhileTheSweepWaited = attempts.attemptUnclaimedPlant(ada.id, "t_0000000000000001");
+    heldWhileTheSweepWaited = scalar(heldFirst);
+  };
   sweep.pass(Lane::plants);
 
-  CHECK(!plantedWhileTheSweepWaited.has_value());
+  CHECK(!signedInWhileTheSweepWaited.has_value());
+  CHECK_EQ(heldWhileTheSweepWaited, std::string("1 0"));
   CHECK_EQ(doors.asked, (std::vector<std::string>{first}));
+  CHECK_EQ(scalar(heldFirst), std::string("2 1"));
 
   doors.asked.clear();
   repo.insertForkedSession("pg-roadmap-calls-ada-second", ada.id, now + 3'600'000, "", clock.now, "t_0000000000000002");
   doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})")};
   doors.meanwhile = [&] { sweep.pass(Lane::plants); };
-  const std::optional<std::string> planted = fork.plant("t_0000000000000002", ada.id);
+  const std::optional<DoorAnswer> signedIn = attempts.attemptUnclaimedPlant(ada.id, "t_0000000000000002");
 
-  CHECK_EQ(planted, std::optional<std::string>{"t_0000000000000009"});
+  CHECK_EQ(signedIn.has_value() ? signedIn->word() : "-", std::string("200"));
   CHECK_EQ(doors.asked, (std::vector<std::string>{second}));
 
   doors.asked.clear();
   repo.insertForkedSession("pg-roadmap-calls-ada-third", ada.id, now + 3'600'000, "", clock.now, "t_0000000000000003");
-  const std::optional<OwedRoadmapCall> readByOne = calls.unclaimedPlant(ada.id, "t_0000000000000003");
-  const std::optional<OwedRoadmapCall> readByAnother = calls.unclaimedPlant(ada.id, "t_0000000000000003");
-  REQUIRE(readByOne.has_value());
-  REQUIRE(readByAnother.has_value());
+  std::optional<OwedRoadmapCall> readBySweep;
+  for (const OwedRoadmapCall& due : calls.due(Lane::plants, clock.now + 15'000, 10))
+    if (due.target == ada.id.str() + "/t_0000000000000003") readBySweep = due;
+  REQUIRE(readBySweep.has_value());
   doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000008"})")};
-  const std::optional<DoorAnswer> oneAnswer = sweep.attempt(*readByOne);
-  const std::optional<DoorAnswer> anotherAnswer = sweep.attempt(*readByAnother);
+  std::optional<DoorAnswer> sweepAnswer;
+  doors.meanwhile = [&] { sweepAnswer = attempts.attempt(*readBySweep); };
+  const std::optional<DoorAnswer> signInAnswer = attempts.attemptUnclaimedPlant(ada.id, "t_0000000000000003");
 
-  CHECK_EQ(oneAnswer.has_value() ? oneAnswer->word() : "-", std::string("200"));
-  CHECK(!anotherAnswer.has_value());
+  CHECK_EQ(signInAnswer.has_value() ? signInAnswer->word() : "-", std::string("200"));
+  CHECK(!sweepAnswer.has_value());
   CHECK_EQ(doors.asked, (std::vector<std::string>{third}));
   CHECK_EQ(owedAsText({{ada.id.str(), "ada"}, {ada.id.str() + "/t_0000000000000001", "ada/t1"}}),
            (std::vector<std::string>{R"(put-account ada {"name":"Ada"} attempts=0)",
@@ -762,8 +775,10 @@ TEST(pg_roadmap_calls_a_sign_outs_revocation_is_not_queued_behind_erasures_owed_
   UnavailableDoors erasures;
   NoAcknowledgements acknowledgements;
   WallClock clock;
-  RoadmapCallSweep promptSweep{calls, prompt, acknowledgements, clock};
-  RoadmapCallSweep erasureSweep{calls, erasures, acknowledgements, clock};
+  RoadmapCallAttempts promptAttempts{calls, prompt, acknowledgements, clock};
+  RoadmapCallAttempts erasureAttempts{calls, erasures, acknowledgements, clock};
+  RoadmapCallSweep promptSweep{calls, promptAttempts, clock};
+  RoadmapCallSweep erasureSweep{calls, erasureAttempts, clock};
 
   promptSweep.pass(Lane::prompt);
   erasureSweep.pass(Lane::erasures);
@@ -862,7 +877,8 @@ TEST(pg_roadmap_calls_a_kind_this_image_does_not_call_holds_back_no_other_call) 
   UnavailableDoors doors;
   NoAcknowledgements acknowledgements;
   WallClock clock;
-  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  RoadmapCallSweep sweep{calls, attempts, clock};
 
   sweep.pass(Lane::prompt);
   sweep.pass(Lane::erasures);

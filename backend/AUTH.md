@@ -63,9 +63,11 @@ The account is created here on first sign-in. Expired, already-used and unknown 
 screen, so nothing leaks. A successful verify may also carry `"forkedTree": "<tree id>"` when the
 link rode in with a `forkOf`; a fork that cannot be planted degrades to a plain sign-in rather than
 blocking the door. With the roadmap service configured, the session's transaction owes the plant
-(one an account and source) and the answer makes it once within 5 s: `forkedTree` comes from its
-`200`, and a busy or slow service answers a plain sign-in while the plant stays owed and the copy
-arrives by sync ([RUNNING.md](RUNNING.md) §4, the calls owed to the roadmap service).
+(one an account and source) and the answer makes it once: `forkedTree` comes from its `200`, and a
+busy or slow service answers a plain sign-in while the plant stays owed and the copy arrives by
+sync ([RUNNING.md](RUNNING.md) §4, the calls owed to the roadmap service). The request waits on the
+plant 5 s at most and holds no IO thread meanwhile: the plant runs on workers of its own, and when they are too
+full to take it the sign-in answers plain at once.
 
 ### `POST /v1/auth/verify-code` — complete a code (the app door)
 

@@ -15,21 +15,28 @@ std::optional<ForkDescription> ForkSignup::describe(const std::string& source) {
   return ForkDescription{described->title, meta};
 }
 
-std::optional<std::string> ForkSignup::plant(const std::string& source, const UserId& user) {
-  WriteObservation observation("roadmap.signup.fork", "roadmap", "server-origin");
-  WriteContext context(observation);
-  try {
-    // One sign-up plants one copy of its source, however often its answer is asked for again.
-    TreeForks::Result r = fork_.fork(TreeId{source}, "", "", user, "signup-" + source);
-    if (r.outcome == TreeForks::Outcome::forked) { observation.finish(); return r.data.id.str(); }
-    observation.finish("source-missing-or-id-taken");
-    LOG_WARN << "pending signup fork refused";
-    return std::nullopt;
-  } catch (const std::exception& e) {
-    observation.fail(e);
-    LOG_ERROR << "pending signup fork failed";
-    return std::nullopt;
+void ForkSignup::plant(const std::string& source, const UserId& user, Planted planted) {
+  std::optional<std::string> copy;
+  {
+    WriteObservation observation("roadmap.signup.fork", "roadmap", "server-origin");
+    WriteContext context(observation);
+    try {
+      // One sign-up plants one copy of its source, however often its answer is asked for again.
+      TreeForks::Result r = fork_.fork(TreeId{source}, "", "", user, "signup-" + source);
+      if (r.outcome == TreeForks::Outcome::forked) {
+        observation.finish();
+        copy = r.data.id.str();
+      } else {
+        observation.finish("source-missing-or-id-taken");
+        LOG_WARN << "pending signup fork refused";
+      }
+    } catch (const std::exception& e) {
+      observation.fail(e);
+      LOG_ERROR << "pending signup fork failed";
+    }
   }
+
+  planted(copy);
 }
 
 }

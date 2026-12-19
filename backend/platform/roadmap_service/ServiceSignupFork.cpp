@@ -4,13 +4,37 @@
 
 #include <trantor/utils/Logger.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <exception>
+#include <memory>
+#include <utility>
 
 namespace wm::roadmap_service {
 
 namespace {
+// The sign-in's answer, handed on once by whichever ends first: its plant, its deadline or a pool that took no more.
+class SignInAnswer {
+public:
+  explicit SignInAnswer(SignupFork::Planted planted) : planted_(std::move(planted)) {}
+
+  // False, with nothing handed on, where the answer was given already.
+  bool give(const std::optional<std::string>& copy) {
+    if (given_.exchange(true)) return false;
+
+    const SignupFork::Planted planted = std::exchange(planted_, {});
+    planted(copy);
+    return true;
+  }
+
+  bool given() const { return given_; }
+
+private:
+  std::atomic<bool> given_{false};
+  SignupFork::Planted planted_;
+};
+
 // One description's line, in the sweep's key=value form: never the source, the words or the secret.
 std::string describeLine(const DoorAnswer& answer, const char* outcome, std::chrono::steady_clock::time_point began) {
   char took[32];
@@ -20,8 +44,9 @@ std::string describeLine(const DoorAnswer& answer, const char* outcome, std::chr
 }
 }
 
-ServiceSignupFork::ServiceSignupFork(OwedRoadmapCalls& calls, RoadmapCallSweep& sweep, RoadmapDoors& doors)
-    : calls_(calls), sweep_(sweep), doors_(doors) {}
+ServiceSignupFork::ServiceSignupFork(RoadmapCallAttempts& attempts, RoadmapDoors& doors, WorkerPool& workers,
+                                     trantor::EventLoop& deadlines)
+    : attempts_(attempts), doors_(doors), workers_(workers), deadlines_(deadlines) {}
 
 std::optional<ForkDescription> ServiceSignupFork::describe(const std::string& source) {
   const auto began = std::chrono::steady_clock::now();
@@ -52,14 +77,43 @@ std::optional<ForkDescription> ServiceSignupFork::describe(const std::string& so
   return ForkDescription{(*words)["title"].asString(), (*words)["meta"].asString()};
 }
 
-std::optional<std::string> ServiceSignupFork::plant(const std::string& source, const UserId& user) {
+void ServiceSignupFork::plant(const std::string& source, const UserId& user, Planted planted) {
+  const auto answer = std::make_shared<SignInAnswer>(std::move(planted));
+
+  const bool taken = workers_.post([this, source, user, answer] {
+    if (workers_.stopping()) {
+      LOG_WARN << "roadmap service: a sign-in answers plain and leaves its plant owed, the plant workers stopping";
+      answer->give(std::nullopt);
+      return;
+    }
+    if (answer->given()) {
+      LOG_WARN << "roadmap service: a sign-in's plant reached a worker after its sign-in was answered, so it is left "
+                  "owed to the sweep";
+      return;
+    }
+    answer->give(made(source, user));
+  });
+  if (!taken) {
+    LOG_WARN << "roadmap service: a sign-in answers plain and leaves its plant owed to the sweep, the plant workers "
+             << (workers_.stopping() ? "stopping" : "full with " + std::to_string(workers_.queued()) + " waiting");
+    answer->give(std::nullopt);
+    return;
+  }
+
+  deadlines_.runAfter(OwedRoadmapCall::kPlantDeadlineMs / 1000.0, [answer] {
+    if (answer->give(std::nullopt))
+      LOG_WARN << "roadmap service: a sign-in answers plain at its plant's " << OwedRoadmapCall::kPlantDeadlineMs
+               << " ms deadline, the plant left to end on its worker or owed to the sweep";
+  });
+}
+
+std::optional<std::string> ServiceSignupFork::made(const std::string& source, const UserId& user) {
   std::optional<DoorAnswer> answer;
   try {
-    const std::optional<OwedRoadmapCall> owed = calls_.unclaimedPlant(user, source);
-    if (!owed) return std::nullopt;
-    answer = sweep_.attempt(*owed);
-  } catch (const std::exception&) {
-    LOG_ERROR << "roadmap service: a sign-in left its plant to the sweep, the store having failed under it";
+    answer = attempts_.attemptUnclaimedPlant(user, source);
+  } catch (const std::exception& error) {
+    LOG_ERROR << "roadmap service: a sign-in left its plant to the sweep, the store having failed under it: "
+              << error.what();
     return std::nullopt;
   }
 

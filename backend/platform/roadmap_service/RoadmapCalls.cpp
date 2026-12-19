@@ -1,5 +1,7 @@
 #include "platform/roadmap_service/RoadmapCalls.h"
 
+#include "platform/adapters/json/JsonText.h"
+
 #include <algorithm>
 
 namespace wm::roadmap_service {
@@ -36,14 +38,29 @@ std::string DoorAnswer::word() const {
   return fault;
 }
 
+std::string DoorAnswer::code() const {
+  const std::optional<Json::Value> failure = parseWhole(body);
+  if (!failure || !failure->isObject() || !(*failure)["code"].isString()) return "";
+
+  const std::string code = (*failure)["code"].asString();
+  const bool word = !code.empty() && code.size() <= 32 &&
+                    std::all_of(code.begin(), code.end(), [](char c) { return (c >= 'a' && c <= 'z') || c == '-'; });
+  if (!word) return "";
+  return code;
+}
+
 std::string OwedRoadmapCall::plantTarget(const UserId& account, const std::string& source) {
-  return account.str() + "/" + source;
+  return plantTargetPrefix(account) + source;
+}
+
+std::string OwedRoadmapCall::plantTargetPrefix(const UserId& account) {
+  return account.str() + "/";
 }
 
 std::int64_t OwedRoadmapCall::deadlineMs() const {
   switch (kind) {
     case CallKind::eraseAccount: return 30'000;
-    case CallKind::plantSignupFork: return 5'000;
+    case CallKind::plantSignupFork: return kPlantDeadlineMs;
     case CallKind::putAccount:
     case CallKind::revokeCredential: return 2'000;
   }

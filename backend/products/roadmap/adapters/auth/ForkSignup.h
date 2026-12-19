@@ -13,7 +13,7 @@ public:
   explicit ForkSignup(TreeForks& fork);
 
   std::optional<ForkDescription> describe(const std::string& source) override;
-  std::optional<std::string> plant(const std::string& source, const UserId& user) override;
+  void plant(const std::string& source, const UserId& user, Planted planted) override;
 
 private:
   TreeForks& fork_;

@@ -13,8 +13,8 @@ namespace wm::roadmap_service {
 
 // owed_roadmap_calls (db/schema.sql), and its only writer. The owing writes run in the caller's transaction, the change
 // that owes the call, so the call is owed exactly when that change commits; the sweep's reads and writes run in short
-// transactions of their own. A call is owed due at once, `next_at_ms` 0, so whether it is due never weighs the database's
-// clock against the sweep's.
+// transactions of their own. A call is owed due at once, `next_at_ms` 0, or a plant held by its sign-in until a lease on
+// the backend's clock ends, so whether it is due never weighs the database's clock against the sweep's.
 class PgRoadmapCalls final : public OwedRoadmapCalls {
 public:
   explicit PgRoadmapCalls(std::shared_ptr<PgPool> pool);
@@ -35,7 +35,8 @@ public:
 
   std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) override;
   std::vector<std::string> otherKindsDue(std::int64_t nowMs) override;
-  std::optional<OwedRoadmapCall> unclaimedPlant(const UserId& account, const std::string& source) override;
+  std::optional<OwedRoadmapCall> claimUnclaimedPlant(const UserId& account, const std::string& source,
+                                                     std::int64_t nowMs) override;
   std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) override;
   bool remove(const OwedRoadmapCall& call) override;
 
