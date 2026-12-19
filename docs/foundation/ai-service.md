@@ -1250,7 +1250,7 @@ designed when the service is built, one integration at a time.
 
 - **I-1 Identity.** The backend is the only issuer of passes. It signs one for a signed-in session or
   for an installation credential, stating `plan` from `Entitlements::hasWindmillOne` and `ownerGrant`
-  for owner access and for an allowlisted sandbox subscriber. It applies its network limits before it
+  for owner access and for an account only a sandbox subscription entitles. It applies its network limits before it
   signs for an installation, and signs none for an installation bound to an account. The door is
   specified in the [Coach engine](coach-engine.md) §4.1.
 - **I-2 Devices call directly.** When a person is waiting on an answer, their device calls this
