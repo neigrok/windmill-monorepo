@@ -22,8 +22,7 @@ function allowance(now, limit) {
   };
 }
 
-// Failures, step events and writer timings each spend their own allowance; writer timings sample each minute's first writes.
-// A store of a product's own rails names them, `rails`, on each event and failure; the shared store names none.
+// Failures, step events and writer timings (each minute's first writes) spend their own allowances, and a rails store's name its `rails`.
 export function syncTelemetry({ event = (name, props) => track(name.replaceAll('-', '_'), props),
   failure = (operation, tags) => captureError('sync', `sync-${operation}`, '', '/sync', tags),
   now = Date.now, limit = 30, writerLimit = 10, rails = null } = {}) {

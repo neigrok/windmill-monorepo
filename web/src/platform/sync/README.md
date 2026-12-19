@@ -14,16 +14,21 @@ reads. The app builds them once at its entry (`src/shell/replicas.js`); the auth
 through every account change, and provides them to the rooms below (`SyncReplicasContext`). A product's code that is not a
 hook takes its session or engine as a collaborator. Every replica sends the same cookie credential.
 
-Where roadmap syncs is the build's, `VITE_ROADMAP_RAILS` (`schema.js`'s `ROADMAP_RAILS`), which the cut-over sets once
-(roadmap-service.md §11): `shared`, the value unset, keeps one replica of the shared composition serving gym, journal
-and roadmap; `own` gives roadmap a replica of its own rails' composition (`roadmapRegistry`, version 17, whose hello names
-`roadmap`) in its own store, `wm-sync/roadmap`, synced under `/roadmap` of `shell/apiBase.js`'s `ROADMAP_API_BASE`
-(`VITE_ROADMAP_API_BASE_URL` pointing a build at a service elsewhere). There the shared store composes the shared composition
-without roadmap (`sharedRegistries.own`), as the C++ server then withholds it (engine.md §2.4 Product rails): still version
-16, so the C++ hello matches it and names no composition, and the first reconcile forgets the roadmap scopes the store held.
-Vite refuses to build or serve with any other value, and the module that reads it throws on one. The test runner unsets
-both values, so a suite tests the positions it names and never the build's. A rails store's telemetry names its rails
-(`rails`); the shared store's names none.
+Where roadmap syncs is the build's, `VITE_ROADMAP_RAILS` (`shell/roadmapRails.js`'s `ROADMAP_RAILS`), which the cut-over
+sets once (roadmap-service.md §11): `shared`, the value unset, keeps one replica of the shared composition serving gym,
+journal and roadmap; `own` gives roadmap a replica of its own rails' composition (`roadmapRailsRegistry()`, version 17,
+whose hello names `roadmap`) in its own store, `wm-sync/roadmap`, synced under `/roadmap` of `shell/apiBase.js`'s
+`ROADMAP_API_BASE` (`VITE_ROADMAP_API_BASE_URL` pointing a build at a service elsewhere). The shared store speaks its whole
+composition at either position (`registry`, version 16), as the C++ server composes and binds it while it withholds roadmap
+(engine.md §2.4 Moving a product): the C++ hello matches it and names no composition, and every roadmap row, cursor and
+notice the store holds still decodes. What a store serves is its session's products: the engine takes them (`products`,
+by default every product its registry carries to the web) and subscribes and judges sign-in lineage for those alone
+(§7.9), so at `own` the first reconcile forgets the roadmap scopes the shared store held, and the roadmap notices and
+device rows it kept stay as they stand, read by nothing: roadmap reads its own store, and the shared store's product hooks
+are gym's and journal's. Vite refuses to build or serve with any other value of the switch, and the module that reads it
+throws on one. The test runner unsets both values, so a suite tests the positions it names
+(`deviceReplicas({ rails, api, roadmapApi })`) and never the build's. A rails store's telemetry names its rails (`rails`);
+the shared store's names none.
 
 A store's name (`StoreName`) names its IndexedDB database and its lock and channel names. The shared composition's store
 keeps the names it always had, `wm-sync`, `wm-tab-start@4`, `wm-tab@4` and `wm-sync@4:<replica>`; a store of other rails

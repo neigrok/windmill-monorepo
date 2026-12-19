@@ -112,7 +112,9 @@ export class BrowserSyncEngine {
     draw = secureDraw, limits = CONSTANTS, appVersion = import.meta.env?.VITE_RELEASE ?? '1', liveHint = () => false,
     pendingDeviceWork = () => [], adoptDeviceRows = () => undefined, rewriteDeviceValue = (product, key, value) => value,
     renameDeviceKey = (product, key) => key, mergeDeviceRow = (product, key, kept) => kept, onPushResult = () => {},
-    credentials, base, storeName = StoreName.shared() }) {
+    credentials, base, storeName = StoreName.shared(), products = Object.keys(registry.products) }) {
+    // The store speaks its whole `registry` and serves, in the composition's order, those of `products` it carries to the web (engine.md §7.9).
+    this.products = Object.keys(registry.products).filter((product) => products.includes(product) && registry.products[product].surfaces.includes('web'));
     Object.assign(this, { registry, navigator, document, window, timers, now, monotonic,
       newReplicaId, newActor, draw, appVersion, liveHint, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, renameDeviceKey,
       mergeDeviceRow, onPushResult, credentials });
@@ -526,8 +528,7 @@ export class BrowserSyncEngine {
   }
 
   scopes(replica = this.device.activeReplica) {
-    const products = Object.keys(this.registry.products).filter((product) => this.registry.products[product].surfaces.includes('web'));
-    return subscriptionsOf(replica, this.registry, products, this.opened());
+    return subscriptionsOf(replica, this.registry, this.products, this.opened());
   }
 
   // Reconciles the replica's subscription set (engine.md §7.9), first forgetting the `not-found` of every tree no product
@@ -1400,15 +1401,17 @@ export class BrowserSyncEngine {
       if (heard === 'upgrade') return { complete: false, upgradeRequired: true };
       if (heard === 'stopped') return { complete: false, compositionStop: this.gate.stop };
       if (response.status !== 200 || response.body?.as !== account || !response.body.holdsRecords
-        || Object.keys(this.registry.products).some((product) => typeof response.body.holdsRecords[product] !== 'boolean')) {
+        || this.products.some((product) => typeof response.body.holdsRecords[product] !== 'boolean')) {
         this.telemetry.failure('auth');
         return { complete: false, authPaused: true };
       }
+      // The lineage judges the products this store serves alone: what the server holds of another is another store's to judge.
+      const holdsRecords = Object.fromEntries(this.products.map((product) => [product, response.body.holdsRecords[product]]));
       const result = await this.write('sync-signin', (device, ctx) => {
         if (device.meta.authGeneration !== generation) return { complete: false, superseded: true };
         const bound = device.activeReplica.meta.state === 'bound';
         if (bound && device.activeReplica.meta.account !== account) throw new CommitError('account changed during authentication');
-        const result = bound ? { complete: true, due: [] } : signIn(device, ctx, { account, decisions, counted, holdsRecords: response.body.holdsRecords });
+        const result = bound ? { complete: true, due: [] } : signIn(device, ctx, { account, decisions, counted, holdsRecords });
         if (!result.complete) return result;
         onHello(device.activeReplica, ctx, response, timing);
         device.activeReplica.meta.authPaused = false;
