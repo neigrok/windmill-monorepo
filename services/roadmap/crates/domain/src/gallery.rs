@@ -444,6 +444,14 @@ impl GalleryAsk {
         Ok(GalleryAsk { limit, cursor })
     }
 
+    // The first page, as long as a page may be: what the gallery's own page shows.
+    pub fn first_page() -> GalleryAsk {
+        GalleryAsk {
+            limit: PageLimit::unasked(GalleryAsk::MOST),
+            cursor: None,
+        }
+    }
+
     pub fn limit(self) -> PageLimit {
         self.limit
     }

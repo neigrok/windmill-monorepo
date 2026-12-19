@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::net::SocketAddr;
 use std::num::{NonZeroU16, NonZeroUsize};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::http::HeaderValue;
@@ -68,6 +69,7 @@ pub struct Config {
     mcp: McpConfig,
     platform: PlatformConfig,
     telemetry: TelemetryConfig,
+    web_root: PathBuf,
 }
 
 impl Config {
@@ -84,6 +86,7 @@ impl Config {
         let database = DatabaseConfig::new(variables)?;
         let origins = AllowedOrigins::new(variables)?;
         let mcp = McpConfig::new(variables, origins.app())?;
+        let web_root = PathBuf::from(variables.required("WINDMILL_WEB_ROOT")?);
 
         Ok(Self {
             public_address,
@@ -94,6 +97,7 @@ impl Config {
             mcp,
             platform: PlatformConfig::new(variables)?,
             telemetry: TelemetryConfig::new(variables)?,
+            web_root,
         })
     }
 
@@ -128,6 +132,11 @@ impl Config {
 
     pub fn telemetry(&self) -> &TelemetryConfig {
         &self.telemetry
+    }
+
+    // The deployed web, mounted read-only, whose shells the pages serve.
+    pub fn web_root(&self) -> &Path {
+        &self.web_root
     }
 }
 
@@ -457,6 +466,7 @@ mod tests {
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
             ("ROADMAP_INTERNAL_SECRET", "Big internal secret"),
             ("SENTRY_RELEASE", ""),
+            ("WINDMILL_WEB_ROOT", "/srv/windmill-web"),
         ];
         let deployment = deployment.map(|(name, value)| (name.into(), value.into()));
 
@@ -500,6 +510,7 @@ mod tests {
         assert_eq!(config.platform().secret().expose(), "Big secret");
         assert_eq!(config.internal_secret().expose(), "Big internal secret");
         assert_eq!(config.telemetry().release(), None);
+        assert_eq!(config.web_root(), Path::new("/srv/windmill-web"));
     }
 
     #[test]
@@ -511,8 +522,9 @@ mod tests {
             ("ROADMAP_PLATFORM_URL", "http://server:8081"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
             ("ROADMAP_INTERNAL_SECRET", "Big internal secret"),
+            ("WINDMILL_WEB_ROOT", "/srv/windmill-web"),
         ];
-        let changes: [(&str, Option<OsString>); 9] = [
+        let changes: [(&str, Option<OsString>); 10] = [
             ("ROADMAP_DATABASE_URL", None),
             (
                 "ROADMAP_DATABASE_URL",
@@ -537,6 +549,7 @@ mod tests {
                 Some(OsString::from_vec(b"Big \xff secret".to_vec())),
             ),
             ("ROADMAP_INTERNAL_SECRET", None),
+            ("WINDMILL_WEB_ROOT", None),
         ];
 
         let refusals = changes.map(|(name, value)| {
@@ -564,6 +577,7 @@ mod tests {
                  port at most, such as http://server:8081",
                 "ROADMAP_PLATFORM_SECRET holds bytes that are not UTF-8",
                 "ROADMAP_INTERNAL_SECRET is not set",
+                "WINDMILL_WEB_ROOT is not set",
             ]
         );
     }

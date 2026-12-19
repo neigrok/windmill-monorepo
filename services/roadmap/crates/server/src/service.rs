@@ -10,13 +10,14 @@ use actions::fork_tree::ForkTree;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
+use actions::read_shared_roadmap::ReadSharedRoadmap;
 use actions::reads::StoreReads;
 use axum::Router;
 use axum::http::HeaderName;
 use binding::binding::{RoadmapBinding, RoadmapProjection};
+use domain::addresses::AppOrigin;
 use futures_util::FutureExt;
 use mcp::protocol::Endpoint;
-use mcp::shapes::AppOrigin;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
 use storage::forks::PgForks;
@@ -61,6 +62,9 @@ use crate::internal::signup_forks::ActionForks;
 use crate::listing_worker::{ListingWorker, PgListingPass};
 use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
+use crate::public::pages;
+use crate::public::pages::routes::PageRoutes;
+use crate::public::pages::web_root::WebRoot;
 use crate::public::rate_limit::RateLimit;
 use crate::public::routes;
 use crate::public::routes::AppRoutes;
@@ -162,6 +166,8 @@ impl Service {
 
     // `clock` is the wall time every part reads: the engine, the credentials' cache, the live hub and the listings.
     pub async fn start(config: &Config, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
+        let web_root = WebRoot::new(config.web_root()).await.map_err(StartError::WebRoot)?;
+
         let database = config.database();
         let binding = RoadmapBinding::new().map_err(StartError::Binding)?;
         let codec = Arc::clone(binding.codec());
@@ -309,12 +315,24 @@ impl Service {
                 PgActivity::new(),
             ),
             ReadGallery::new(
-                app_store,
+                Arc::clone(&app_store),
                 Arc::clone(&codec),
                 PgListings::new(),
                 PgForks::new(),
             ),
         );
+
+        // The pages read the store as the apps' REST routes do, as anyone with a link reads it.
+        let shared_roadmap =
+            ReadSharedRoadmap::new(Arc::clone(&app_store), Arc::clone(&codec), PgForks::new());
+        let page_gallery = ReadGallery::new(
+            app_store,
+            Arc::clone(&codec),
+            PgListings::new(),
+            PgForks::new(),
+        );
+        let page_origin = AppOrigin::new(config.origins().app().as_str());
+        let pages = PageRoutes::new(web_root, page_origin, shared_roadmap, page_gallery);
 
         let mcp_config = config.mcp();
         let mcp_store = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
@@ -327,11 +345,14 @@ impl Service {
         let admission =
             McpAdmission::new(Arc::clone(&credentials), &protected_resource.metadata_url());
         let mcp = McpRoute::new(endpoint, admission, mcp_config.origins().clone());
-        let sync = Router::new().nest(Self::SYNC_BASE, router(doors)).merge(routes::router(
-            Arc::new(mcp),
-            Arc::new(protected_resource),
-            Arc::new(app),
-        ));
+        let sync = Router::new()
+            .nest(Self::SYNC_BASE, router(doors))
+            .merge(routes::router(
+                Arc::new(mcp),
+                Arc::new(protected_resource),
+                Arc::new(app),
+            ))
+            .merge(pages::routes::router(Arc::new(pages)));
 
         let public =
             TcpListener::bind(config.public_address()).await.map_err(|error| StartError::Bind {

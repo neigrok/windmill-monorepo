@@ -383,7 +383,8 @@ SQL
       docker run -d --name "$scratch_service" --network "$network" --memory "$service_memory" \
       --memory-swap "$service_memory" --oom-score-adj "$oom_score_adj" -e ROADMAP_DATABASE_URL \
       -e WINDMILL_APP_URL="$origin" -e WINDMILL_API_URL="$origin" -e ROADMAP_PLATFORM_URL=http://127.0.0.1:9 \
-      -e ROADMAP_PLATFORM_SECRET -e ROADMAP_INTERNAL_SECRET "$copy_image"
+      -e ROADMAP_PLATFORM_SECRET -e ROADMAP_INTERNAL_SECRET \
+      -v "$PWD/web:/srv/windmill-web:ro" -e WINDMILL_WEB_ROOT=/srv/windmill-web "$copy_image"
     for attempt in $(seq 60); do
       if [ "$(docker exec "$scratch_service" curl -fsS http://127.0.0.1:8087/health)" = '{"status":"ready"}' ]; then
         break

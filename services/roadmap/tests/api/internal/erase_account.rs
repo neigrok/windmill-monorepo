@@ -220,6 +220,7 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
 async fn erasures_hold_their_places_to_their_end_without_their_callers_so_one_past_the_ceiling_is_busy()
  {
     with_database("erase_turns", async |database_url| {
+        let web_root = Served::web_root();
         let variables = [
             ("ROADMAP_DATABASE_URL", database_url),
             ("ROADMAP_ENGINE_CONNECTIONS", "8"),
@@ -231,6 +232,7 @@ async fn erasures_hold_their_places_to_their_end_without_their_callers_so_one_pa
             ("ROADMAP_PLATFORM_URL", "http://127.0.0.1:9"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
             ("ROADMAP_INTERNAL_SECRET", "Big internal secret"),
+            ("WINDMILL_WEB_ROOT", &web_root),
         ];
         let variables = variables.map(|(name, value)| (name.into(), value.into()));
         let config = Config::new(&Variables::new(BTreeMap::from(variables))).unwrap();

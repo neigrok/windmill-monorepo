@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use domain::addresses::AppOrigin;
 use domain::ids::TreeId;
 use domain::reads::guides::GuideSource;
 use domain::reads::head::Around;
@@ -8,7 +9,7 @@ use domain::records::Step;
 use serde_json::{Map, Value, json};
 
 use crate::arguments::{Arguments, Refusal};
-use crate::shapes::{AppOrigin, KindField, NodeField, NodePage, NodeView};
+use crate::shapes::{KindField, NodeField, NodePage, NodeView};
 
 // `get_tree`: a roadmap's title, place, guides and legend, with one page of its steps.
 pub struct GetTree {

@@ -2,6 +2,7 @@ use std::error::Error;
 use std::fmt;
 use std::io;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use actions::errors::{CallFailure, ForkFailure, GalleryFailure, ReadFailure};
 use axum::http::StatusCode;
@@ -22,6 +23,7 @@ use url::Url;
 use crate::credentials::admission::AppInadmissible;
 use crate::credentials::credential::McpKind;
 use crate::credentials::platform::PlatformCredentials;
+use crate::public::pages::shell::ShellFile;
 use crate::service::Listener;
 
 // A variable the service cannot start by, named with what it must hold. No value is repeated: some are secrets.
@@ -92,6 +94,7 @@ pub enum StartError {
     Claim(ServeError),
     Platform(reqwest::Error),
     PlatformUrl(Url),
+    WebRoot(ShellError),
     Bind {
         listener: Listener,
         address: SocketAddr,
@@ -148,6 +151,10 @@ impl fmt::Display for StartError {
                 formatter,
                 "the platform's url {url} takes no path, so its doors cannot be named under it"
             ),
+            Self::WebRoot(error) => write!(
+                formatter,
+                "WINDMILL_WEB_ROOT holds no web the pages can be served from: {error}"
+            ),
             Self::Bind {
                 listener,
                 address,
@@ -174,6 +181,50 @@ impl From<ServeError> for StartError {
         Self::Claim(error)
     }
 }
+
+// Why a page's shell in the web root cannot be served: unread, or without its markers in order. No roadmap's text.
+#[derive(Debug)]
+pub enum ShellError {
+    Unread {
+        file: ShellFile,
+        path: PathBuf,
+        error: io::Error,
+    },
+    NoStart {
+        file: ShellFile,
+    },
+    NoEnd {
+        file: ShellFile,
+    },
+}
+
+impl fmt::Display for ShellError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unread { file, path, error } => write!(
+                formatter,
+                "the web root's {} was not read from {}: {error}",
+                file.name(),
+                path.display()
+            ),
+            Self::NoStart { file } => write!(
+                formatter,
+                "the web root's {} holds no {}",
+                file.name(),
+                file.start_marker()
+            ),
+            Self::NoEnd { file } => write!(
+                formatter,
+                "the web root's {} holds no {} after its {}",
+                file.name(),
+                file.end_marker(),
+                file.start_marker()
+            ),
+        }
+    }
+}
+
+impl Error for ShellError {}
 
 // Why the service stopped serving before it was told to.
 #[derive(Debug)]
@@ -686,6 +737,7 @@ impl Outcome {
 #[derive(Debug)]
 pub enum SentError {
     Tree(String),
+    Card(String),
     Body(serde_json::Error),
     CopyId(DomainIdError),
     CopyTitle(TextError),
@@ -701,6 +753,10 @@ impl fmt::Display for SentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Tree(sent) => write!(formatter, "no such tree: {sent} is no tree id"),
+            Self::Card(sent) => write!(
+                formatter,
+                "no such card: {sent} is no tree id followed by .png"
+            ),
             Self::Body(error) => {
                 write!(
                     formatter,
@@ -823,6 +879,23 @@ impl ApiError {
             Self::Fault { .. } => Self::FAULT,
         }
     }
+
+    // One line for the operation it ended, at the level its outcome takes: a failure's reaches Sentry.
+    pub fn log(&self, operation: &'static str, micros: u128) {
+        let status = self.status().as_u16();
+        let outcome = self.outcome();
+        match outcome {
+            Outcome::Refused => {
+                tracing::info!(operation, outcome = outcome.name(), status, micros, error = %self);
+            }
+            Outcome::Transient => {
+                tracing::warn!(operation, outcome = outcome.name(), status, micros, error = %self);
+            }
+            Outcome::Failed | Outcome::Fault => {
+                tracing::error!(operation, outcome = outcome.name(), status, micros, error = %self);
+            }
+        }
+    }
 }
 
 impl fmt::Display for ApiError {
@@ -844,6 +917,7 @@ impl From<SentError> for ApiError {
     fn from(error: SentError) -> Self {
         match error {
             SentError::Tree(_) => Self::refused(StatusCode::NOT_FOUND, "no-such-tree", &error),
+            SentError::Card(_) => Self::refused(StatusCode::NOT_FOUND, "no-such-card", &error),
             SentError::Body(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-body", &error),
             SentError::CopyId(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-id", &error),
             SentError::CopyTitle(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-title", &error),
@@ -924,6 +998,12 @@ impl From<GalleryFailure> for ApiError {
                 | StoredAccountError::Folders(_),
             ) => Self::fault(&failure),
         }
+    }
+}
+
+impl From<ShellError> for ApiError {
+    fn from(error: ShellError) -> Self {
+        Self::fault(&error)
     }
 }
 

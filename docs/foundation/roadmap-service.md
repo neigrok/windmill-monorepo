@@ -642,6 +642,14 @@ spliced between its markers. `og:image` is the site's card. `GET /gallery` is se
 from `roadmap.listings`, each card showing the site's card. Both read the deployed web root, which is
 mounted read-only. `GET /og/{id}.png` answers `302` to the site's card.
 
+The pages read no credential: each answers what anyone with its link reads, the same for every asker, so every
+answer may be kept (`public, max-age=300`) and a failure never is. Reach decides whether a roadmap has share meta
+at all: a tree closed to anyone with the link, an absent one and an id that is no tree id are answered the shell as
+it is, `200`, alike, so the owner's app still opens from it and nothing tells a crawler the roadmap is there. Every
+spliced value is escaped for where it lands, text or a quoted attribute. The web root is `WINDMILL_WEB_ROOT`, read
+as each page is asked, since the web deploys on its own; the service does not start unless both shells are there
+with their markers.
+
 ### §8.5 Internal doors
 
 Both services' internal listeners sit on the `internal-doors` network only, and each request carries
