@@ -13,9 +13,11 @@ public final class SyncReplicas: Sendable {
   public let primary: SyncEngine
   public let engines: [SyncEngine]
 
-  // The seat leads from the moment the list opens: before engine start and before any product reads a store, every
-  // replica holding an account the seat does not lets it go at the store alone, a pending sign-in given up, a bound
-  // replica set aside with Keep (`SyncEngine.setAside`), so nothing ever reads a store under a former account.
+  // The seat leads from the moment the list opens: before any product reads a store, every replica beside the seat lets
+  // go at the store of what the seat does not hold. A pending sign-in is given up, a binding to another account set aside
+  // with Keep (`SyncEngine.setAside`, refused once engine start has run), and the seat's account held under another token
+  // re-authenticated under the seat's, which also lifts the pause a launch with no token set. So nothing ever reads a
+  // store under a former account, or syncs under a token the seat no longer holds.
   public init(_ engines: [SyncEngine]) throws {
     guard let primary = engines.first else { throw ReplicasError.empty }
 
@@ -33,8 +35,11 @@ public final class SyncReplicas: Sendable {
     self.engines = engines
 
     for replica in try offSeat() {
-      if let pending = replica.pending { try replica.engine.cancelSignIn(account: pending) }
-      if replica.bound { try replica.engine.setAside() }
+      switch replica {
+      case .signingIn(let engine, let account): try engine.cancelSignIn(account: account)
+      case .bound(let engine): try engine.setAside()
+      case .token(let engine, let token): try engine.reauthenticate(token: token)
+      }
     }
   }
 
@@ -102,44 +107,51 @@ public final class SyncReplicas: Sendable {
 
   // MARK: The seat leads (roadmap-service.md §10)
 
-  // A replica beside the seat holding an account the seat does not hold: a sign-in pending as it, bound to it, or both.
-  struct OffSeat {
-    let engine: SyncEngine
-    let pending: String?
-    let bound: Bool
+  // What a replica beside the seat holds that the seat does not: every replica holds the seat's account under the seat's
+  // session credential, or none.
+  enum OffSeat {
+    // A sign-in pending as another account than the seat's.
+    case signingIn(SyncEngine, as: String)
+    // Bound to another account than the seat's, or bound while the seat holds none.
+    case bound(SyncEngine)
+    // Bound to the seat's account under another session token than the seat's, or under none.
+    case token(SyncEngine, seats: SessionToken)
   }
 
-  // The rule the list keeps: every replica but the seat that holds an account the seat does not, bound to it or signing
-  // in as it, the seat holding none counted. A seat signing in holds the account it signs in as. How a store comes to
-  // hold another: a build that syncs fewer compositions (roadmap on the shared one again) changed the account while it
-  // left this store unopened.
+  // The rule the list keeps, replica by replica beside the seat. A seat signing in holds the account it signs in as, and
+  // the token it signs in under; a seat with no token for its account has none to hand on. How a store comes to hold
+  // what the seat does not: a build that syncs fewer compositions (roadmap on the shared one again) changed the account,
+  // or signed it in again under a new token, while it left this store unopened.
   func offSeat() throws -> [OffSeat] {
-    let seat = try primary.signedInAccount() ?? primary.pendingSignIn()
+    let account = try primary.signedInAccount() ?? primary.pendingSignIn()
+    let token = account.flatMap { primary.tokens.token(for: $0) }
     return try engines.dropFirst().compactMap { engine in
-      let pending = try engine.pendingSignIn().flatMap { Self.same($0, seat) ? nil : $0 }
-      let bound = try engine.signedInAccount().map { !Self.same($0, seat) } ?? false
-      guard pending != nil || bound else { return nil }
+      if let pending = try engine.pendingSignIn(), !Self.same(pending, account) { return .signingIn(engine, as: pending) }
+      guard let bound = try engine.signedInAccount() else { return nil }
+      guard Self.same(bound, account) else { return .bound(engine) }
+      guard let token, engine.tokens.token(for: bound) != token else { return nil }
 
-      return OffSeat(engine: engine, pending: pending, bound: bound)
+      return .token(engine, seats: token)
     }
   }
 
-  // The rule again, for a list whose replicas run: each replica off the seat lets its account go before anything else of
-  // the account changes, a pending sign-in given up, a bound replica signed out with Keep, so its unsent work stays on
-  // this device for that account (§7.10, §8.2) and its token goes. The list opened with none off the seat; a seat a stop
-  // left out of a sign-in leaves one. Answers the compositions it set aside, in order.
-  @discardableResult
-  public func followSeat() async throws -> [String] {
-    var setAside: [String] = []
+  // The rule again while the replicas run, before every account change: a pending sign-in is given up, a binding to
+  // another account signed out with Keep, so its unsent work stays on this device for that account (§7.10, §8.2) and its
+  // token goes, and the seat's account held under another token re-authenticated under the seat's, which also clears a
+  // pause a 401 set (§8.2). The list opened with every replica on the seat; a replica signed in on its own since leaves
+  // one off it.
+  func alignWithSeat() async throws {
     for replica in try offSeat() {
-      if let pending = replica.pending { try replica.engine.cancelSignIn(account: pending) }
-      if replica.bound {
-        let signOut = try await replica.engine.signOut()
+      switch replica {
+      case .signingIn(let engine, let account):
+        try engine.cancelSignIn(account: account)
+      case .bound(let engine):
+        let signOut = try await engine.signOut()
         try await signOut.finish(.keep)
+      case .token(let engine, let token):
+        try engine.reauthenticate(token: token)
       }
-      setAside.append(replica.engine.registry.name)
     }
-    return setAside
   }
 
   static func same(_ account: String, _ seat: String?) -> Bool {
@@ -149,19 +161,21 @@ public final class SyncReplicas: Sendable {
   // MARK: Sign-in (§7.10)
 
   // Signs in as `account` on every replica, in order, once each follows the seat. Nothing begins while a replica is signed
-  // in as another account. A replica bound to the account takes the new token whether a hello holds it stopped (§2.4
-  // Product rails) or not, so the bound replicas never hold tokens apart. One stopped and not bound is left out before
-  // anything of it changes, and one whose own sign-in hello finds a stop gives that sign-in up there: either stays behind
-  // for `catchUp()` once the stop clears. The stop is thrown only when the sign-in reached no replica. A replica whose
-  // sign-in throws otherwise ends the run there: those before it stay as they reached, pending or bound, for
-  // `resumeSignIn()` or a Cancel.
+  // in as another account. The seat leads here too: a seat a hello holds stopped (§2.4 Product rails) and not bound to the
+  // account throws its stop before anything changes, and so does one whose own sign-in hello finds a stop, which, going
+  // first, leaves nothing beside it changed; no replica binds apart from the seat. A replica bound to the account takes
+  // the new token whether a hello holds it stopped or not, so the bound replicas never hold tokens apart. One beside the
+  // seat stopped and not bound is left out before anything of it changes, and one whose own sign-in hello finds a stop
+  // gives that sign-in up there: either stays behind for `catchUp()` once the stop clears. A replica whose sign-in throws
+  // otherwise ends the run there: those before it stay as they reached, pending or bound, for `resumeSignIn()` or a Cancel.
   public func signIn(account: String, token: SessionToken) async throws -> JoinedSignIn {
-    try await followSeat()
+    try await alignWithSeat()
     for engine in engines {
       if let current = try engine.signedInAccount(), !current.utf8.elementsEqual(account.utf8) {
         throw EngineError.signedIn(account: current)
       }
     }
+    if let stop = primary.compositionStop, try primary.signedInAccount() == nil { throw EngineError.compositionStopped(stop) }
 
     // A replica bound to the account while another still holds a sign-in as it pending was bound by that sign-in, which
     // this one goes on with; otherwise it was bound before, and a Cancel leaves it. A stopped replica's pending sign-in is
@@ -177,12 +191,11 @@ public final class SyncReplicas: Sendable {
       do {
         let part = try await engine.signIn(account: account, token: token)
         parts.append(part)
-      } catch EngineError.compositionStopped {
+      } catch EngineError.compositionStopped where engine !== primary {
         continue
       }
     }
 
-    if parts.isEmpty, let stop = engines.compactMap(\.compositionStop).first { throw EngineError.compositionStopped(stop) }
     return JoinedSignIn(account: account, parts: parts, unchanged: unchanged)
   }
 
@@ -261,7 +274,7 @@ public final class SyncReplicas: Sendable {
   // account under that token rather than the one it was begun under, which a sign-in since may have revoked. One whose
   // stop is back gives its sign-in up and stays behind. Nil when none joined.
   public func catchUp() async throws -> JoinedSignIn? {
-    try await followSeat()
+    try await alignWithSeat()
     let behind = try leftBehind()
     let bound = try engines.filter { try $0.signedInAccount() != nil }
     guard !behind.isEmpty, let account = try primary.signedInAccount(), let token = primary.tokens.token(for: account) else {
@@ -282,13 +295,19 @@ public final class SyncReplicas: Sendable {
     return JoinedSignIn(account: account, parts: parts, unchanged: bound)
   }
 
-  // The replicas `catchUp()` would change: every one holding an account the seat does not, and while the seat is bound,
-  // every other neither bound to its account nor held stopped by a hello.
+  // The replicas `catchUp()` would change the account of: every one holding an account the seat does not, and while the
+  // seat is bound, every other neither bound to its account nor held stopped by a hello. One holding the seat's account
+  // under another token is re-keyed, not signed in, so it is not among them.
   public func leftBehind() throws -> [SyncEngine] {
-    let offSeat = try offSeat().map(\.engine)
+    let apart = try offSeat().compactMap { replica -> SyncEngine? in
+      switch replica {
+      case .signingIn(let engine, _), .bound(let engine): engine
+      case .token: nil
+      }
+    }
     let seatBound = try primary.signedInAccount() != nil
     return try engines.dropFirst().filter { engine in
-      if offSeat.contains(where: { $0 === engine }) { return true }
+      if apart.contains(where: { $0 === engine }) { return true }
 
       return try seatBound && engine.signedInAccount() == nil && engine.compositionStop == nil
     }
@@ -305,7 +324,7 @@ public final class SyncReplicas: Sendable {
   // begin side by side, so their flushes wait together, and one that cannot begin cancels those that began, and throws.
   // Throws `notSignedIn` when the seat is not bound.
   public func signOut() async throws -> JoinedSignOut {
-    try await followSeat()
+    try await alignWithSeat()
     guard let account = try primary.signedInAccount() else { throw EngineError.notSignedIn }
     let bound = try engines.filter { try $0.signedInAccount()?.utf8.elementsEqual(account.utf8) == true }
 
