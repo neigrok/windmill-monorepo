@@ -25,9 +25,9 @@ def free_port():
 
 
 class PlayedRoadmapService:
-    # The roadmap service's internal doors on loopback (roadmap-service.md §8.5): every request kept as its method, path and
-    # the bearer it carried, and its body beside it, each answered after `hang` seconds with the status `answer` holds at
-    # the time and, where `receipts` holds its path, that JSON.
+    # The roadmap service's internal doors and Resend's mail door on loopback (roadmap-service.md §8.5): every
+    # request kept as its method, path and the bearer it carried, and its body beside it, each answered after `hang`
+    # seconds with the status `answer` holds at the time and, where `receipts` holds its path, that JSON.
     def __init__(self):
         self.requests = []
         self.bodies = []
@@ -88,7 +88,7 @@ class RoadmapCallsTest(unittest.TestCase):
     # account whose erasure is owed waits for the service with its link unspent; a fork sign-up owes its plant until
     # the service plants it, across a restart, answering with the copy only when its own attempt is planted; and fork
     # sign-ins against a service that hangs answer plain by their deadline while the server answers everything else, and
-    # a stop answers every one still waiting.
+    # a stop answers every one still waiting and writes the link of a fork link waiting on its description.
 
     def sql(self, statement):
         result = subprocess.run(["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement],
@@ -134,7 +134,8 @@ class RoadmapCallsTest(unittest.TestCase):
         self.logs.append(log)
         environment = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "DATABASE_URL": self.database,
                        "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_ALLOWED_ORIGINS": ORIGIN,
-                       "ROADMAP_INTERNAL_URL": self.service.url(), "ROADMAP_INTERNAL_SECRET": self.secret}
+                       "ROADMAP_INTERNAL_URL": self.service.url(), "ROADMAP_INTERNAL_SECRET": self.secret,
+                       "RESEND_API_KEY": "roadmap-calls-test-key", "RESEND_BASE_URL": self.service.url()}
         self.server = subprocess.Popen([SERVER], stdout=log, stderr=subprocess.STDOUT, env=environment)
         until = time.time() + 120
         while True:
@@ -334,8 +335,10 @@ class RoadmapCallsTest(unittest.TestCase):
     def test_a_stop_answers_every_fork_sign_in_waiting_on_its_plant_and_leaves_the_plants_owed(self):
         self.service.hang = 6
         emails = [f"roadmap-calls-stop-{uuid.uuid4().hex[:12]}@example.test" for _ in range(6)]
-        for email in emails:
+        linked = f"roadmap-calls-stop-link-{uuid.uuid4().hex[:12]}@example.test"
+        for email in emails + [linked]:
             self.addCleanup(self.sql, f"delete from users where email = '{email}'")
+        self.addCleanup(self.sql, f"delete from magic_links where email = '{linked}'")
         links = [self.owe_link(email, "t_" + uuid.uuid4().hex[:16])[0] for email in emails]
         port = self.start()
 
@@ -351,14 +354,41 @@ class RoadmapCallsTest(unittest.TestCase):
             cookie = answer.getheader("Set-Cookie") or ""
             answers[index] = (answer.status, cookie.startswith("wm_session="), "forkedTree" in body)
 
+        # The link's answer waits on its mail, which the played service holds past the stop, so it is lost.
+        def ask_link():
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+            try:
+                connection.request("POST", "/v1/auth/magic-link",
+                                   body=json.dumps({"email": linked, "forkOf": "t_" + uuid.uuid4().hex[:16]}),
+                                   headers={"Content-Type": "application/json", "Origin": ORIGIN})
+                connection.getresponse().read()
+            except (OSError, http.client.HTTPException):
+                pass
+            finally:
+                connection.close()
+
         followers = [threading.Thread(target=follow, args=(index,)) for index in range(len(links))]
         for follower in followers:
             follower.start()
         self.wait_for(lambda: len(self.service.sent("/internal/signup-forks")) == 4, "four plants in flight")
+        self.wait_for(lambda: self.sql("select count(*) from owed_roadmap_calls "
+                                       "where kind = 'plant-signup-fork'") == "6", "six plants owed")
+
+        # The link's write waits 2 s on a lock across the stop: only a stop that waits for it leaves its link.
+        locker = subprocess.Popen(["psql", self.database, "-XAtq", "-c",
+                                   "begin; lock table magic_links in share mode; select pg_sleep(2); commit;"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.wait_for(lambda: self.sql("select count(*) from pg_locks where relation = 'magic_links'::regclass "
+                                       "and mode = 'ShareLock' and granted") == "1", "the link writes held")
+        asker = threading.Thread(target=ask_link)
+        asker.start()
+        self.wait_for(lambda: len(self.service.sent("/internal/signup-forks/describe")) == 1, "a description in flight")
 
         self.stop()
         for follower in followers:
             follower.join()
+        asker.join()
+        locker.wait(timeout=30)
 
         self.assertEqual(answers, [(200, True, False)] * 6)
         self.assertEqual(self.sql("select string_agg(attempts || ' ' || coalesce(nullif(last_outcome, ''), '-'), ', ' "
@@ -366,9 +396,16 @@ class RoadmapCallsTest(unittest.TestCase):
                                   "where kind = 'plant-signup-fork'"),
                          "0 -, 0 -, 1 stopping, 1 stopping, 1 stopping, 1 stopping")
 
+        self.assertEqual(self.sql(f"select count(*) || ' ' || count(fork_source) from magic_links "
+                                  f"where email = '{linked}'"), "1 1")
+        # A mail handed to Resend in the stop's last moment can be lost: its loop quits without letting the send leave.
+        mails = [json.loads(body) for body in self.service.sent("/emails")]
+        self.assertIn([(mail["to"], mail["template"]["id"]) for mail in mails], ([], [(linked, "magic-link")]))
+
         logged = self.logged()
         self.assertEqual(logged.count("roadmap call=plant-signup-fork answer=stopping outcome=owed"), 4)
-        self.assertEqual(logged.count("leaves its plant owed, the plant workers stopping"), 2)
+        self.assertEqual(logged.count("the plant workers stopping"), 2)
+        self.assertEqual(logged.count("roadmap call=describe-signup-fork answer=stopping outcome=none"), 1)
         self.assertNotIn("cut-at-deadline", logged)
         self.passed = True
 

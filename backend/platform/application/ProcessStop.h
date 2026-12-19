@@ -11,9 +11,10 @@
 namespace wm {
 
 // The order a process stops in and the time it stops by. A thread of its own waits to be told the process was
-// signalled. Told, it runs `closeDoors` at once — no door takes a write after it — and waits for the stop to finish. If
-// `budget` passes first, counted from the signal, it runs `giveUp`, which stops waiting for whatever is still
-// running: it says what is lost, flushes what the process has to say and ends the process.
+// signalled. Told, it runs `closeDoors` at once on a thread of its own — no door takes a write after it — and waits for
+// the stop to finish, closing the doors included. If `budget` passes first, counted from the signal, it runs `giveUp`,
+// which stops waiting for whatever is still running, `closeDoors` too: it says what is lost, flushes what the process
+// has to say and ends the process.
 //
 // `signalled` is all a signal handler may call: it sets one flag and writes one byte to a pipe. Nothing here owns what
 // the steps touch, so whoever makes one keeps it alive until `finished`, and takes the handlers that call it away

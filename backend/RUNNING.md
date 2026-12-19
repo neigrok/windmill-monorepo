@@ -201,10 +201,14 @@ value. With both set:
   ours), `source-moved` and `copy-gone` a warning (the person gets no copy), the rest info;
 - a row of a kind this image does not call, one a later image owes and a rollback left, is left alone: each pass of
   `roadmap-calls` reports how many are due, once, and makes every other call;
-- a stop runs in one order at the signal, while the server's loops still run to send what it answers: the sweep takes no
-  more calls, the doors end every call in flight at once, then the sweep and both pools join, so every sign-in waiting
-  on a plant is answered plain, every link request waiting on a description goes on to its plain mail, every call stays
-  owed, and a link door still asking the footprint fails with nothing changed.
+- a stop runs in one order at the signal, on a thread of its own inside the stop's 5 s budget, while the server's loops
+  still run to send what it answers. First the sweep and both pools take nothing more, and a job still queued answers
+  plain without calling. Then the doors end every call in flight at once. Then the sweep and both pools join. Every
+  sign-in waiting on a plant is answered plain, and every call stays owed. A fork link waiting on its description goes
+  on to its link and hands its plain mail to Resend. The mail is lost if Resend's loop stops before it leaves
+  (`ResendClient::stop` does not wait for it), and the link's answer is lost if the mail answers after the loops stop,
+  as a plain link's is. A link door still asking the footprint answers `500`, reported: at the first read its link stays
+  unspent, and at the second, inside the fold, the link is spent and the account it links to is made if it was new.
 
 A parked call (`next_at_ms` null, `last_outcome` `400`) waits for an operator: mend what the service refused, then make
 it due again, and the next pass calls it:

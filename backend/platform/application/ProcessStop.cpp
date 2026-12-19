@@ -50,10 +50,17 @@ void ProcessStop::watch() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (finished_) return;
   }
-  steps_.closeDoors();
+  // The doors close on a thread of their own, with a copy of the step, so the budget counts whatever closing waits on.
+  std::thread closing(steps_.closeDoors);
   std::unique_lock<std::mutex> lock(mutex_);
-  if (changed_.wait_until(lock, deadline, [this] { return finished_; })) return;
+  if (changed_.wait_until(lock, deadline, [this] { return finished_; })) {
+    lock.unlock();
+    closing.join();
+    return;
+  }
+
   lock.unlock();
+  closing.detach();
   steps_.giveUp();
 }
 

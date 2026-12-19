@@ -19,7 +19,7 @@ public:
   ServiceSignupFork(RoadmapCallAttempts& attempts, RoadmapDoors& doors, WorkerPool& descriptionWorkers,
                     WorkerPool& plantWorkers, trantor::EventLoop& deadlines, std::chrono::milliseconds plantDeadline);
 
-  // The service's words asked on `descriptionWorkers`, never an IO thread; workers that refuse it describe none at once.
+  // The service's words asked on `descriptionWorkers`, never an IO thread; workers that refuse or stop describe none.
   void describe(const std::string& source, Described described) override;
   // The sign-in's plant made on `plantWorkers`, never an IO thread, and handed on when it ends or its deadline passes.
   void plant(const std::string& source, const UserId& user, Planted planted) override;

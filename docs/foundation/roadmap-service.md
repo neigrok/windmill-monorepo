@@ -869,8 +869,8 @@ service's.
     threads, 4 more waiting at most), never on an IO thread, and waits 2 s. Only a `200` with both strings describes the
     fork; `404`, `400`, `503`, `500`, any other status, no connection and no whole answer within the deadline each mean
     no description, logged in one line (`roadmap call=describe-signup-fork answer=<status or fault> outcome=none`), and
-    the mail goes plain. Workers too full to take it, or stopping, mean no description at once, in one warning. It never
-    fails the request and is never owed.
+    the mail goes plain. Workers too full to take it, or stopping, mean no description at once, in one warning, and so
+    does a stop for a request still waiting for a worker. It never fails the request and is never owed.
 - **Plant.** `POST /internal/signup-forks` with the same headers:
 
   ```json

@@ -635,7 +635,11 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
         std::chrono::milliseconds{roadmap_service::OwedRoadmapCall::kPlantDeadlineMs});
     stopRoadmapCalls = [roadmapCallSweep, roadmapDoors, descriptionWorkers, plantWorkers] {
       roadmapCallSweep->close();
+      descriptionWorkers->close();
+      plantWorkers->close();
+
       roadmapDoors->stop();
+
       roadmapCallSweep->stop();
       descriptionWorkers->stopAndJoin();
       plantWorkers->stopAndJoin();
@@ -810,9 +814,11 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   WriteRoutes routes(app, "platform");
   WriteRoutes mcpRoutes(app, "platform", "mcp");
-  // The stop of the process (ProcessStop), in this order. At the signal the roadmap service's calls end, answering every
-  // request that waits on one while the loops still run, then every door stops taking writes: the framework closes its
-  // listener and its connections and stops its loops, each once the request it is serving has been answered.
+  // The stop of the process (ProcessStop), in this order. At the signal the roadmap service's calls end while the loops
+  // still run: a sign-in waiting on its plant is answered plain, and a fork link waiting on its description goes on to
+  // its link and its plain mail. The mail is lost if Resend's loop stops before it leaves, and the answer if the mail
+  // answers after the loops stop. Then every door stops taking writes: the framework closes its listener and its
+  // connections and stops its loops, each once the request it is serving has been answered.
   // The rest follows as this function ends. When the budget passes with any of that still running — a request, a worker,
   // a join — the process stops waiting: it writes out its log and its failure reports within kExitFlushLimit, and ends.
   // A request cut there was never answered.

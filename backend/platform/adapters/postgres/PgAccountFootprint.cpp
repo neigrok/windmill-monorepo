@@ -36,7 +36,7 @@ PgAccountFootprint::PgAccountFootprint(std::shared_ptr<PgPool> pool, std::vector
 bool PgAccountFootprint::lockAndCheck(pqxx::transaction_base& txn, const UserId& userId) {
   txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR UPDATE", userId.str());
   if (!txn.exec_params(query_, userId.str()).empty()) return true;
-  // On the link's IO thread, inside a transaction and locks no worker can carry: a hung service holds all three 2 s.
+  // No worker can carry the link's transaction and row locks, so a hang holds its IO thread, transaction and locks 2 s.
   return elsewhere_ && elsewhere_->anyData(userId);
 }
 

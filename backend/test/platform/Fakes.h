@@ -182,6 +182,7 @@ struct FakeAuthRepository : AuthRepository {
   struct CloseRow { UserId account; AccountClosure operation; ClosureReceipt receipt; };
   std::map<std::string, CloseRow> closures;
   bool failClosure = false;
+  bool failLinks = false;
   std::vector<std::string> erased;                  // ids, in the order eraseAccount took them
   std::vector<std::string> followedForks;           // "<account> <source>", each as a sign-in's session owed its plant
   bool refuseTakeOver = false;
@@ -407,6 +408,7 @@ struct FakeAuthRepository : AuthRepository {
 
   void insertLink(const std::string& digest, const std::string& codeDigest, const Email& email,
                   UnixMs createdAt, UnixMs expiresAt, const std::string& forkSource) override {
+    if (failLinks) throw std::runtime_error("private link storage failure");
     links[digest] = LinkRow{email, createdAt, expiresAt, std::nullopt, forkSource, codeDigest, 0};
   }
   int countRecentLinks(const Email& email, UnixMs since) override {

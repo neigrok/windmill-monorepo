@@ -386,6 +386,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/http/PageShell.cpp
   platform/adapters/http/Caller.cpp
   platform/adapters/http/AuthApi.cpp
+  platform/adapters/http/CarriedHttpAnswer.cpp
   platform/adapters/http/OAuthApi.cpp
   platform/adapters/http/McpKeyApi.cpp
   platform/adapters/http/EventsApi.cpp

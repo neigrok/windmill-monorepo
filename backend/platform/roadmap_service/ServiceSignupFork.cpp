@@ -35,15 +35,6 @@ private:
   SignupFork::Planted planted_;
 };
 
-// Why workers took no job, as a log line words it.
-const char* refusalWord(WorkerPool::Refusal refusal) {
-  switch (refusal) {
-    case WorkerPool::Refusal::full: return "full";
-    case WorkerPool::Refusal::stopping: return "stopping";
-  }
-  return "";
-}
-
 // One description's line, in the sweep's key=value form: never the source, the words or the secret.
 std::string describeLine(const DoorAnswer& answer, const char* outcome, std::chrono::steady_clock::time_point began) {
   char took[32];
@@ -62,18 +53,30 @@ ServiceSignupFork::ServiceSignupFork(RoadmapCallAttempts& attempts, RoadmapDoors
 void ServiceSignupFork::describe(const std::string& source, Described described) {
   const auto answer = std::make_shared<Described>(std::move(described));
 
-  const std::optional<WorkerPool::Refusal> refused =
-      descriptionWorkers_.offer([this, source, answer] { (*answer)(description(source)); });
-  if (!refused) return;
-
-  LOG_WARN << "roadmap service: a fork link mails plain at once, the description workers " << refusalWord(*refused);
-  (*answer)(std::nullopt);
+  const WorkerPool::Offered offered = descriptionWorkers_.offer([this, source, answer] {
+    if (descriptionWorkers_.stopping()) {
+      LOG_WARN << "roadmap service: a fork link mails plain, the description workers stopping";
+      (*answer)(std::nullopt);
+      return;
+    }
+    (*answer)(description(source));
+  });
+  switch (offered) {
+    case WorkerPool::Offered::queued:
+      return;
+    case WorkerPool::Offered::full:
+    case WorkerPool::Offered::stopping:
+      LOG_WARN << "roadmap service: a fork link mails plain at once, the description workers "
+               << std::string(offeredName(offered));
+      (*answer)(std::nullopt);
+      return;
+  }
 }
 
 void ServiceSignupFork::plant(const std::string& source, const UserId& user, Planted planted) {
   const auto answer = std::make_shared<SignInAnswer>(std::move(planted));
 
-  const std::optional<WorkerPool::Refusal> refused = plantWorkers_.offer([this, source, user, answer] {
+  const WorkerPool::Offered offered = plantWorkers_.offer([this, source, user, answer] {
     if (plantWorkers_.stopping()) {
       LOG_WARN << "roadmap service: a sign-in answers plain and leaves its plant owed, the plant workers stopping";
       answer->give(std::nullopt);
@@ -86,11 +89,15 @@ void ServiceSignupFork::plant(const std::string& source, const UserId& user, Pla
     }
     answer->give(made(source, user));
   });
-  if (refused) {
-    LOG_WARN << "roadmap service: a sign-in answers plain and leaves its plant owed to the sweep, the plant workers "
-             << refusalWord(*refused);
-    answer->give(std::nullopt);
-    return;
+  switch (offered) {
+    case WorkerPool::Offered::queued:
+      break;
+    case WorkerPool::Offered::full:
+    case WorkerPool::Offered::stopping:
+      LOG_WARN << "roadmap service: a sign-in answers plain and leaves its plant owed to the sweep, the plant workers "
+               << std::string(offeredName(offered));
+      answer->give(std::nullopt);
+      return;
   }
 
   deadlines_.runAfter(std::chrono::duration<double>(plantDeadline_).count(), [answer, deadline = plantDeadline_] {
