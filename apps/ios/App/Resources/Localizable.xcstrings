@@ -40454,7 +40454,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "30 Tage lang holt eine Anmeldung alles zurück; danach ist alles endgültig weg. Exportiere vorher eine Kopie auf windmill.works."
+            "value" : "30 Tage lang holt eine Anmeldung alles zurück, dann nie mehr. Exportiere vorher eine Kopie auf windmill.works."
           }
         },
         "es" : {
@@ -40466,7 +40466,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pendant 30 jours, reconnecte-toi pour tout récupérer ; ensuite, tout disparaît pour de bon. Exporte d’abord une copie sur windmill.works."
+            "value" : "Tout revient si tu te reconnectes sous 30 jours, puis c’est définitif. Exporte d’abord une copie sur windmill.works."
           }
         },
         "id" : {
@@ -40484,7 +40484,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В течение 30 дней можно войти и всё вернуть; потом всё исчезнет навсегда. Сначала экспортируй копию на windmill.works."
+            "value" : "30 дней вход вернёт всё, потом всё исчезнет навсегда. Сначала экспортируй копию: windmill.works."
           }
         }
       }
@@ -72841,7 +72841,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cela supprime ton compte et sa copie dans le cloud, et déconnecte immédiatement chaque appareil et outil connecté."
+            "value" : "Cela supprime ton compte et sa copie dans le cloud, et déconnecte aussitôt chaque appareil et outil connecté."
           }
         },
         "id" : {
@@ -72859,7 +72859,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Это удалит твой аккаунт и его копию в облаке, а все устройства и подключённые инструменты сразу выйдут из него."
+            "value" : "Аккаунт и копия в облаке удалятся, а все устройства и подключённые инструменты сразу выйдут из него."
           }
         }
       }
