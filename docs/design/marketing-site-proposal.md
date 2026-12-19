@@ -91,7 +91,7 @@ The page runs in this order:
    link, the composed picture ("Composed tree", "Composed page", "Composed session") and three named
    features.
 5. **Your AI, or ours.** Yours → How to connect. Ours: built in, and a free account includes some each
-   month; "Windmill One raises the ceiling for one price. It is not on sale yet." → See pricing.
+   month; "Windmill One raises the ceiling for one price. It is sold in the Windmill iPhone app." → See pricing.
 6. **Where it runs.** "Web: Roadmap, Gym and Journal. The phone apps are in beta and not public yet."
 7. **Footer.** Rooms (Roadmap, Gym, Journal) · Your own assistant (Connect) · Windmill (Pricing,
    Changelog, Gallery, Support) · Legal (Privacy, Terms, Refunds); then Feedback and Auto · Light · Dark.
@@ -153,22 +153,23 @@ browser with no account; Coach, notes and share links need a free account. Its s
 2. **Counted in dollars, at the provider's price.** The amounts: $0.25 once, signed out in a phone
    app or in Roadmap on the web; $0.50 each calendar month on a free account; $7 each paid month with Windmill One. Free AI also
    draws on one shared pool, named without its size.
-3. **Windmill One.** $12 a month, "Not on sale yet." beside the price in plain text. Where the $12
+3. **Windmill One.** $12 a month, "In the Windmill iPhone app." beside the price in plain text. Where the $12
    goes, as a bar in three parts: the AI you use, $7.00 · store and payment fees, about $1.80 ·
    Windmill, about $3.20.
 4. **Questions**, a visible list that is also the page's structured data.
 
 The split names no store: its middle part is "store and payment fees". The page promises nothing
-about refunds: it says the store you buy from takes the payment and handles cancelling and refunds.
+about refunds: it says Windmill One is bought in the Windmill iPhone app, Apple bills it, it renews
+until cancelled in the App Store, and Apple decides refunds.
 Echoes do not draw on a person's AI amount, and the page says so
 ([AI service](../foundation/ai-service.md#3-tiers), background work). No other page gives a price.
 
 ### Support `/support`
 
 `web/public/support.html`, in the family look; `/support` redirects to it. Where to write, what stays
-on the device signed out, how to export and how to close an account, and where Windmill One will be
-managed. The legal pages name no payment company and promise no refund: the store a person buys from
-takes the payment and handles cancelling and refunds.
+on the device signed out, how to export and how to close an account, and where Windmill One is
+managed. The legal pages name no payment company and promise no refund: Apple bills Windmill One,
+it is cancelled in the App Store, and Apple decides refunds.
 
 ## Proposed, not drawn
 

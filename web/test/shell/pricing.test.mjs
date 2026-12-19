@@ -10,15 +10,15 @@ const pricing = fs.readFileSync(path.join(WEB, 'public', 'pricing.html'), 'utf8'
 const body = pricing.slice(pricing.indexOf('<body>'));
 const text = (html) => html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ');
 
-// Windmill One cannot be bought anywhere: the page holds no form, no button and no link whose label carries a price,
-// and says so beside the price.
-test('the pricing page offers no purchase and says Windmill One is not on sale beside its price', () => {
+// Windmill One is bought only in the iPhone app: the page holds no form, no button and no link whose label carries a
+// price, and names the app beside the price.
+test('the pricing page offers no purchase and names the iPhone app beside Windmill One\'s price', () => {
   assert.equal(/<(form|button|input)\b/.test(body), false, 'a control on pricing.html is a door onto nothing to buy');
   assert.equal(/<a\b[^>]*>[^<]*\$\s*\d/.test(body), false, 'a priced link on pricing.html is a door onto nothing to buy');
-  assert.ok(body.includes('<p class="price-row"><span class="price-amount">$12 a month</span> <span class="price-status">Not on sale yet.</span></p>'));
+  assert.ok(body.includes('<p class="price-row"><span class="price-amount">$12 a month</span> <span class="price-status">In the Windmill iPhone app.</span></p>'));
 });
 
-// The three ways are the pricing contract's words, and the one that names Windmill One says it is not on sale.
+// The three ways are the pricing contract's words, and the one that names Windmill One says where it is sold.
 test('the three ways to use Windmill say what the pricing contract says, column by column', () => {
   const start = body.indexOf('<ul class="site-wrap site-rule price-ways"');
   const ways = body.slice(start, body.indexOf('</ul>', start));
@@ -26,7 +26,7 @@ test('the three ways to use Windmill say what the pricing contract says, column 
   assert.deepEqual(columns, [
     ['By hand', 'Free', 'Trees, steps, sharing and forking in Roadmap. Writing and search by meaning in Journal. Logging, routines and progress in Gym. A tree, a journal page or a workout needs no account.'],
     ['With your own AI', 'Free here', 'Connect the assistant you already have to Roadmap and Gym. You pay whoever provides it. Windmill charges nothing.'],
-    ['With Windmill’s AI', '$0.50 of AI a month on a free account', 'Coach in Roadmap answers from your trees, makes small edits you can undo and proposes bigger changes you apply. Coach in Gym answers from your log and proposes changes you apply. Echoes in Journal show passages you wrote before, and Windmill pays for those. Windmill One, which is not on sale yet, raises the amount to $7 a month and adds Talk.'],
+    ['With Windmill’s AI', '$0.50 of AI a month on a free account', 'Coach in Roadmap answers from your trees, makes small edits you can undo and proposes bigger changes you apply. Coach in Gym answers from your log and proposes changes you apply. Echoes in Journal show passages you wrote before, and Windmill pays for those. Windmill One, sold in the Windmill iPhone app, raises the amount to $7 a month and adds Talk.'],
   ]);
 });
 
