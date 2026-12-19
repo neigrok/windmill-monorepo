@@ -863,7 +863,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     return nullptr;
   });
 
-  // Registered first: each request keeps its route before anything reads it, and the log wraps all that follows.
+  // The route is copied at pre-handling, which drogon runs after routing, before any handler or post-handling reader.
   keepMatchedRoutes(app);
   installAccessLog(app);
 

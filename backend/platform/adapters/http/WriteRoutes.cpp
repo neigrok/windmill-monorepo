@@ -14,6 +14,7 @@
 
 namespace wm {
 namespace {
+constexpr char kMatchedRouteAttribute[] = "wm.matched_route";
 std::mutex routesMutex;
 std::vector<WriteRoute> routes;
 std::vector<WriteRoute> readRoutes;
@@ -230,13 +231,13 @@ std::string httpOperation(const drogon::HttpRequestPtr& request) {
 
 void keepMatchedRoutes(drogon::HttpAppFramework& app) {
   app.registerPreHandlingAdvice([](const drogon::HttpRequestPtr& request) {
-    request->attributes()->insert("wm.matched_route", std::string(request->matchedPathPattern()));
+    request->attributes()->insert(kMatchedRouteAttribute, std::string(request->matchedPathPattern()));
   });
 }
 
 std::string matchedRoute(const drogon::HttpRequestPtr& request) {
-  if (!request->attributes()->find("wm.matched_route")) return "unmatched";
-  const std::string& route = request->attributes()->get<std::string>("wm.matched_route");
+  if (!request->attributes()->find(kMatchedRouteAttribute)) return "unmatched";
+  const std::string& route = request->attributes()->get<std::string>(kMatchedRouteAttribute);
   return route.empty() ? "unmatched" : route;
 }
 

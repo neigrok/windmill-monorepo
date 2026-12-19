@@ -89,8 +89,8 @@ env -u WM_PG_TEST -u DATABASE_URL -u WM_SYNC_DATABASE_URL \
   ctest --test-dir backend/build --parallel 1 -V
 ```
 
-The six C++ suites are `domain`, `mcp`, `sync`, `adapters`, `period_grants` and `carried_answer`; the script checks
-beside them are listed in `backend/RUNNING.md` §7.
+The six C++ suites are `domain`, `mcp`, `sync`, `adapters`, `period_grants` and `carried_answer`;
+the script checks beside them are listed in `backend/RUNNING.md` §7.
 
 Each binary ends with `N/M cases passed, X stopped before the end, Y skipped, Z assertion(s)
 failed`. Read all four numbers: *skipped* is never a pass, and a case a `REQUIRE` cut short counts
