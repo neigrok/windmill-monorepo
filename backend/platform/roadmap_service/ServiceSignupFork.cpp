@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <typeinfo>
 #include <utility>
 
 namespace wm::roadmap_service {
@@ -141,8 +142,8 @@ std::optional<std::string> ServiceSignupFork::made(const std::string& source, co
   try {
     answer = attempts_.attemptUnclaimedPlant(user, source);
   } catch (const std::exception& error) {
-    LOG_ERROR << "roadmap service: a sign-in left its plant to the sweep, the store having failed under it: "
-              << error.what();
+    LOG_ERROR << "roadmap service: a sign-in left its plant to the sweep, the store having failed under it; type="
+              << typeid(error).name();
     return std::nullopt;
   }
 

@@ -12,15 +12,26 @@
 
 namespace wm {
 
-// A request's one answer once its work leaves the IO thread: the work's own, or the framework's 500 for a throw.
+// The cause a request's 500 names when its work ended without an answer.
+struct UnansweredRequest : std::runtime_error {
+  UnansweredRequest() : std::runtime_error("the request's work ended without an answer") {}
+};
+
+// One answer to a request whose work leaves its IO thread: the work's, or the framework's 500 if it throws or has none.
 class CarriedHttpAnswer : public std::enable_shared_from_this<CarriedHttpAnswer> {
 public:
-  CarriedHttpAnswer(drogon::HttpRequestPtr request, WriteHttpCallback callback);
+  // Runs `work` here with the request's answer, from now on its only answer: no throw reaches the framework.
+  template <typename Work>
+  static void carry(drogon::HttpRequestPtr request, WriteHttpCallback callback, Work work) {
+    const std::shared_ptr<CarriedHttpAnswer> answer(new CarriedHttpAnswer(std::move(request), std::move(callback)));
+    answer->continuation(std::move(work))(answer);
+  }
+
+  // Unanswered, it answers UnansweredRequest through the framework's handler; once the framework stopped, it only logs.
+  ~CarriedHttpAnswer();
 
   // Answers with `response`, unless the request was answered already.
   void give(const drogon::HttpResponsePtr& response);
-  // Answers `error` through the framework's exception handler, unless the request was answered already.
-  void fail(const std::exception& error);
 
   // `work`, run on whichever thread calls it as the request's own work, its exception answered through `fail`.
   template <typename Work>
@@ -37,6 +48,11 @@ public:
   }
 
 private:
+  CarriedHttpAnswer(drogon::HttpRequestPtr request, WriteHttpCallback callback);
+
+  // Answers `error` through the framework's exception handler, or logs its type when the request was answered already.
+  void fail(const std::exception& error);
+
   drogon::HttpRequestPtr request_;
   std::mutex mutex_;
   WriteHttpCallback callback_;

@@ -16,7 +16,7 @@ namespace {
 thread_local int blockingMarks = 0;
 
 // A throwing job never takes its worker or its strand down with it. The log names the exception's type, never its message.
-// A job that carries a request answers its own failure (CarriedHttpAnswer); this is for the jobs that carry none.
+// A request a throwing job carried still gets its one answer: its CarriedHttpAnswer, dropped with the job, answers 500.
 void runSurviving(const std::string& pool, std::function<void()> job) {
   try {
     job();

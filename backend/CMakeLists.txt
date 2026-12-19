@@ -770,3 +770,10 @@ target_compile_definitions(windmill_period_grants_tests PRIVATE
   WM_SUBSCRIPTIONS_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/subscriptions"
   WM_AI_GRANTS_ALLOCATION="${WM_API_CONTRACT_DIR}/ai/grants/allocation.json")
 add_test(NAME period_grants COMMAND windmill_period_grants_tests)
+
+# CarriedHttpAnswer's contract, in a process of its own: its last case stops the framework, as a server's stop does.
+add_executable(windmill_carried_answer_tests
+  test/http_main.cpp
+  test/platform/adapters/http/CarriedHttpAnswerTest.cpp)
+target_link_libraries(windmill_carried_answer_tests PRIVATE windmill_platform)
+add_test(NAME carried_answer COMMAND windmill_carried_answer_tests)

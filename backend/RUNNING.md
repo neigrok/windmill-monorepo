@@ -203,12 +203,13 @@ value. With both set:
   `roadmap-calls` reports how many are due, once, and makes every other call;
 - a stop runs in one order at the signal, on a thread of its own inside the stop's 5 s budget, while the server's loops
   still run to send what it answers. First the sweep and both pools take nothing more, and a job still queued answers
-  plain without calling. Then the doors end every call in flight at once. Then the sweep and both pools join. Every
-  sign-in waiting on a plant is answered plain, and every call stays owed. A fork link waiting on its description goes
-  on to its link and hands its plain mail to Resend. The mail is lost if Resend's loop stops before it leaves
-  (`ResendClient::stop` does not wait for it), and the link's answer is lost if the mail answers after the loops stop,
-  as a plain link's is. A link door still asking the footprint answers `500`, reported: at the first read its link stays
-  unspent, and at the second, inside the fold, the link is spent and the account it links to is made if it was new.
+  plain without calling. Then the doors end every call in flight, within about 1 s (curl's progress poll). Then the
+  sweep and both pools join. Every sign-in waiting on a plant is answered plain, and every call stays owed. A fork link
+  waiting on its description goes on to its link and hands its plain mail to Resend. The mail is lost if Resend's loop
+  stops before it leaves (`ResendClient::stop` does not wait for it), and the link's answer is lost if the mail answers
+  after the loops stop, as a plain link's is. A link door still asking the footprint answers `500`, reported: at the
+  first read its link stays unspent, and at the second, inside the fold, the link is spent and the account it links to
+  is made if it was new.
 
 A parked call (`next_at_ms` null, `last_outcome` `400`) waits for an operator: mend what the service refused, then make
 it due again, and the next pass calls it:
@@ -527,11 +528,12 @@ resolves to `http://localhost:8088` outside a production build. Run the server o
 
 ```sh
 cmake --build build -j8
-ctest --test-dir build --output-on-failure       # five C++ suites and fifteen script checks
+ctest --test-dir build --output-on-failure       # six C++ suites and fifteen script checks
 ctest --test-dir build -V                        # …and their summary lines
 ```
 
-`domain`, `mcp`, `sync`, `adapters` and `period_grants` are the C++ suites. `one_definition` checks that no two files of
+`domain`, `mcp`, `sync`, `adapters`, `period_grants` and `carried_answer` are the C++ suites; `carried_answer` runs
+alone because its last case stops the framework. `one_definition` checks that no two files of
 `platform/` and `products/` define a class or struct under one qualified name: every binary links them all, and the
 linker would keep one copy of the inline code the two share. `log_sources` checks that every file of them that writes a
 `LOG_` line is one `privacySafeLogBody` keeps the lines of, and that it names no other: a line from a file it does not

@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <typeinfo>
 #include <vector>
 
 using namespace wm;
@@ -647,9 +648,12 @@ TEST(auth_a_fork_link_whose_link_write_throws_on_a_description_worker_answers_50
 
   auto reports = std::make_shared<Reports>();
   std::vector<WriteCompletion> writes;
+  std::vector<std::string> mirrored;
   auto& app = drogon::app();
   auto previous = app.getExceptionHandler();
-  installPrivacySafeExceptionHandler(app, {}, true);
+  installPrivacySafeExceptionHandler(app, [&](const std::exception& error, const drogon::HttpRequestPtr&) {
+    mirrored.push_back(typeid(error).name());
+  }, true);
   installWriteReporter(reports);
   installWriteSink([&](const WriteCompletion& completion) { writes.push_back(completion); });
 
@@ -677,6 +681,7 @@ TEST(auth_a_fork_link_whose_link_write_throws_on_a_description_worker_answers_50
   CHECK_EQ(answers[0]->getStatusCode(), drogon::k500InternalServerError);
   CHECK_EQ(std::string(answers[0]->getBody()),
            std::string(jsonResponse(body, drogon::k500InternalServerError)->getBody()));
+  CHECK_EQ(mirrored, (std::vector<std::string>{typeid(std::runtime_error).name()}));
   CHECK_EQ(reports->failures, (std::vector<std::string>{"platform.POST.v1.auth.magic.link|platform|rest|failed"}));
   REQUIRE_EQ(writes.size(), std::size_t{1});
   CHECK_EQ(writes[0].operation, std::string("platform.POST.v1.auth.magic.link"));
