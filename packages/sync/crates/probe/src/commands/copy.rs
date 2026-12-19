@@ -84,7 +84,7 @@ impl<T: ProbeTables> Commands<T> for CopyBoard {
             return Ok(None);
         }
         let dst = args.id("dst")?;
-        let stored = own.find_stored(&scope, self.board.id(), slice::from_ref(&dst)).await?;
+        let stored = own.find_stored(&scope, &self.board, slice::from_ref(&dst)).await?;
 
         let board = stored.iter().find_map(Stored::alive_row);
         let write = board.map(|board| WriteEntry::resolved(board, &dst));

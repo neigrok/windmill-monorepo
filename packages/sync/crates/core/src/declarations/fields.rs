@@ -3,13 +3,15 @@ use std::collections::BTreeMap;
 use crate::declarations::domain::{Bounds, Domain, Shape};
 use crate::declarations::names::{FieldNames, Name, Names};
 use crate::declarations::reader::Members;
+use crate::digest::RegistryFingerprint;
 use crate::errors::{RegistryError, Violation};
 use crate::id::{FieldId, TypeId};
 use crate::json::Json;
 
-// One field of a type: its lattice or kind, its writer, and what its values may hold.
+// One field of a type of one registry: its lattice or kind, its writer, and what its values may hold.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldDecl {
+    registry_fingerprint: RegistryFingerprint,
     id: FieldId,
     name: Box<str>,
     owner: TypeId,
@@ -51,10 +53,11 @@ impl FieldDecl {
         "refPaths",
     ];
 
-    pub fn new(
+    pub(crate) fn new(
         name: &str,
         document: &Json,
         place: &str,
+        registry_fingerprint: RegistryFingerprint,
         owner: TypeId,
         names: &Names<'_>,
         siblings: &FieldNames<'_>,
@@ -130,6 +133,7 @@ impl FieldDecl {
         }
 
         Ok(Self {
+            registry_fingerprint,
             id,
             name: name.into(),
             owner,
@@ -142,6 +146,10 @@ impl FieldDecl {
             opens: opens.map(|opens| opens.into_iter().map(Box::from).collect()),
             default,
         })
+    }
+
+    pub fn registry_fingerprint(&self) -> RegistryFingerprint {
+        self.registry_fingerprint
     }
 
     pub fn id(&self) -> FieldId {

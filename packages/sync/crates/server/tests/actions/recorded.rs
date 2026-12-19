@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, CommandId, RecordId, ScopeKey, ScopeRef, TypeId};
+use sync_core::declarations::types::TypeDecl;
+use sync_core::id::{AccountId, CommandId, RecordId, ScopeKey, ScopeRef};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
@@ -297,7 +298,7 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     async fn holds_visible(
         &mut self,
         scope: &ScopeKey,
-        types: &[TypeId],
+        types: &[&TypeDecl],
     ) -> Result<bool, StoreFault> {
         self.log.record("holds_visible");
         self.read.holds_visible(scope, types).await
@@ -306,10 +307,10 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     async fn tally_visible(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
     ) -> Result<Tally, StoreFault> {
         self.log.record("tally_visible");
-        self.read.tally_visible(scope, type_id).await
+        self.read.tally_visible(scope, type_decl).await
     }
 
     async fn count_boot_rows(&mut self, scope: &ScopeKey, as_of: Seq) -> Result<u64, StoreFault> {
@@ -330,26 +331,26 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     async fn find_rows(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
     ) -> Result<Vec<Row>, StoreFault> {
         self.log.record("find_rows");
-        self.read.find_rows(scope, type_id).await
+        self.read.find_rows(scope, type_decl).await
     }
 
     async fn find_rows_by_ids(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
         ids: &[RecordId],
     ) -> Result<Vec<Row>, StoreFault> {
         self.log.record("find_rows_by_ids");
-        self.read.find_rows_by_ids(scope, type_id, ids).await
+        self.read.find_rows_by_ids(scope, type_decl, ids).await
     }
 
     async fn find_owned_rows(
         &mut self,
         owner: &AccountId,
-        types: &[TypeId],
+        types: &[&TypeDecl],
     ) -> Result<OwnedRows, StoreFault> {
         self.log.record("find_owned_rows");
         self.read.find_owned_rows(owner, types).await
@@ -358,7 +359,7 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     async fn find_rows_in_scopes(
         &mut self,
         scopes: &[ScopeKey],
-        types: &[TypeId],
+        types: &[&TypeDecl],
     ) -> Result<OwnedRows, StoreFault> {
         self.log.record("find_rows_in_scopes");
         self.read.find_rows_in_scopes(scopes, types).await

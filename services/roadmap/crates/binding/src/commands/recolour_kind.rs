@@ -49,9 +49,9 @@ impl RecolourKind {
 
         let own = locked.own_scope();
         let kind = RecordId::named(recolouring.kind().as_str());
-        let kind_type = self.codec.type_decl(RoadmapType::Kind).id();
+        let kind_type = self.codec.type_decl(RoadmapType::Kind);
         let kinds = locked.find_stored(&own, kind_type, slice::from_ref(&kind)).await?;
-        let node_type = self.codec.type_decl(RoadmapType::Node).id();
+        let node_type = self.codec.type_decl(RoadmapType::Node);
         let steps = locked.find_rows(&own, node_type).await?;
         let rows = HeldRows::new().with_found(own.key(), kinds).with_stored(own.key(), steps);
 

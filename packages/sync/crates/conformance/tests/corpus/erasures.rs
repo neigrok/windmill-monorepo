@@ -152,7 +152,10 @@ fn at(ms: u64) -> EpochMs {
 // Tables as a server state writes them, its clock left out.
 fn written(registry: &Arc<Registry>, tables: Tables<MemoryProbeTables>) -> String {
     let clock = ServerClock::new(0, 0).unwrap();
-    let state = ServerState::new(MemoryStore::new(Arc::clone(registry), tables), clock);
+    let state = ServerState::new(
+        MemoryStore::new(Arc::clone(registry), tables).unwrap(),
+        clock,
+    );
     Canonical::new(&state.to_json().unwrap()).as_str().to_string()
 }
 

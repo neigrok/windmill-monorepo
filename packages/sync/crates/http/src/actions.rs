@@ -66,7 +66,7 @@ pub struct EngineActions<Rd, E, Cr, V> {
 impl<Rd: Store, S: Store, R, C, I, E, P, Rt, Cr, V>
     EngineActions<Rd, Engine<S, R, C, I, E, P, Rt>, Cr, V>
 {
-    // Both stores read rows under one load of the registry.
+    // Both stores read rows under one registry, whichever loads.
     pub fn new(
         reads: Rd,
         engine: Arc<Engine<S, R, C, I, E, P, Rt>>,
@@ -74,11 +74,14 @@ impl<Rd: Store, S: Store, R, C, I, E, P, Rt, Cr, V>
         session_replicas: V,
         hub: Arc<LiveHub>,
     ) -> Result<Self, BindingError> {
+        let registry = reads.registry();
         let bound = engine.binding().registry();
-        if !Arc::ptr_eq(reads.registry(), bound) {
+        if registry.fingerprint() != bound.fingerprint() {
             return Err(BindingError::ForeignRegistry {
-                store: reads.registry().name().into(),
+                store: registry.name().into(),
+                foreign_registry: registry.fingerprint(),
                 binding: bound.name().into(),
+                registry: bound.fingerprint(),
             });
         }
 

@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Debug;
+use std::fmt::{self, Debug};
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -9,10 +9,11 @@ use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{Delta, TextWrite};
+use sync_core::digest::RegistryFingerprint;
 use sync_core::errors::{RecordError, RecordFault};
 use sync_core::id::{
     AccountId, CommandId, FieldId, GestureId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey,
-    TreeId, TypeId,
+    TreeId,
 };
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
@@ -36,7 +37,15 @@ pub struct Binding<R, C, I, E, P> {
     revisions_kept: RevisionsKept,
 }
 
-impl<R, C, I, E, P> Binding<R, C, I, E, P> {
+impl<R, C, I, E, P> Binding<R, C, I, E, P>
+where
+    R: ResolvedPart,
+    C: ResolvedPart,
+    I: ResolvedPart,
+    E: ResolvedPart,
+    P: ResolvedPart,
+{
+    // Every part resolved under the binding's registry, whichever load; a part of another is refused, named.
     pub fn new(
         registry: Arc<Registry>,
         rules: R,
@@ -45,8 +54,28 @@ impl<R, C, I, E, P> Binding<R, C, I, E, P> {
         elsewhere: E,
         projection: P,
         revisions_kept: RevisionsKept,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, BindingError> {
+        for part in BindingPart::all() {
+            let resolved = match part {
+                BindingPart::Rules => rules.registry_fingerprint(),
+                BindingPart::Commands => commands.registry_fingerprint(),
+                BindingPart::Inverses => inverses.registry_fingerprint(),
+                BindingPart::Elsewhere => elsewhere.registry_fingerprint(),
+                BindingPart::Projection => projection.registry_fingerprint(),
+            };
+            match resolved {
+                Some(foreign_registry) if foreign_registry != registry.fingerprint() => {
+                    return Err(BindingError::ForeignPart {
+                        part,
+                        foreign_registry,
+                        registry: registry.fingerprint(),
+                    });
+                }
+                Some(_) | None => {}
+            }
+        }
+
+        Ok(Self {
             registry,
             rules,
             commands,
@@ -54,9 +83,46 @@ impl<R, C, I, E, P> Binding<R, C, I, E, P> {
             elsewhere,
             projection,
             revisions_kept,
-        }
+        })
     }
+}
 
+// A part of a binding, as a refusal names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindingPart {
+    Rules,
+    Commands,
+    Inverses,
+    Elsewhere,
+    Projection,
+}
+
+impl BindingPart {
+    pub fn all() -> [Self; 5] {
+        [
+            Self::Rules,
+            Self::Commands,
+            Self::Inverses,
+            Self::Elsewhere,
+            Self::Projection,
+        ]
+    }
+}
+
+impl fmt::Display for BindingPart {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            Self::Rules => "rules",
+            Self::Commands => "commands",
+            Self::Inverses => "inverses",
+            Self::Elsewhere => "elsewhere",
+            Self::Projection => "projection",
+        };
+        formatter.write_str(name)
+    }
+}
+
+impl<R, C, I, E, P> Binding<R, C, I, E, P> {
     pub fn registry(&self) -> &Arc<Registry> {
         &self.registry
     }
@@ -84,6 +150,11 @@ impl<R, C, I, E, P> Binding<R, C, I, E, P> {
     pub fn revisions_kept(&self) -> RevisionsKept {
         self.revisions_kept
     }
+}
+
+// The registry a product part resolved its declarations under, none for a part that holds no declaration.
+pub trait ResolvedPart {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint>;
 }
 
 // How many superseded heads of one text field the revision table keeps: every one, or the latest.
@@ -123,18 +194,18 @@ pub trait OwnScope<T>: Send + Sized {
     // The scope's head as locked, or as seen before any row of it was read; none where no scope stands yet.
     fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
 
-    // A child type's rows as stored under these parents, each in its parent's scope.
+    // A child type's rows as stored under these parents, each in its parent's scope; a foreign type is a fault.
     fn find_children(
         &mut self,
         parents: &[(ReadScope<Self>, RecordKey)],
-        child_type: TypeId,
+        child_type: &TypeDecl,
     ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
 
-    // Records by id as the scope holds them, staged or stored, spent ids included.
+    // Records by id as the scope holds them, staged or stored, spent ids included; a foreign type is a fault.
     fn find_stored(
         &mut self,
         scope: &ReadScope<Self>,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<Vec<Stored>, RuleError>> + Send;
 
@@ -144,11 +215,11 @@ pub trait OwnScope<T>: Send + Sized {
         scope: &ReadScope<Self>,
     ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 
-    // Every row of one type the scope stores, dead ones included, by id.
+    // Every row of one type the scope stores, dead ones included, by id; a foreign type is a fault.
     fn find_rows(
         &mut self,
         scope: &ReadScope<Self>,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
     ) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 
     // The scope's alive rows whose field names one of the ids; any field but a declared non-parent ref is a fault.
@@ -323,6 +394,7 @@ pub trait ProductCommand: Copy + Debug + Send + Sync + 'static {
 // The registry's product commands of one port, resolved to the product's enum as the binding is built.
 #[derive(Debug)]
 pub struct CommandTable<K> {
+    registry_fingerprint: RegistryFingerprint,
     commands: BTreeMap<CommandId, K>,
 }
 
@@ -344,7 +416,14 @@ impl<K: ProductCommand> CommandTable<K> {
             return Err(BindingError::UndeclaredCommand(undeclared.into()));
         }
 
-        Ok(Self { commands })
+        Ok(Self {
+            registry_fingerprint: registry.fingerprint(),
+            commands,
+        })
+    }
+
+    pub fn registry_fingerprint(&self) -> RegistryFingerprint {
+        self.registry_fingerprint
     }
 
     // The product's command for an id; one of the engine's or of the other port answers none.
@@ -1367,7 +1446,7 @@ mod tests {
         ]
         .map(|refused| refused.map(|error| error.to_string()));
 
-        let foreign = "the field title is not the type mark's own but another type's or registry's";
+        let foreign = "the field title is not the type mark's own but another type's";
         assert_eq!(
             delta.registers(),
             &BTreeMap::from([(done.id(), Stamped::new(Json::Bool(true), carried))])

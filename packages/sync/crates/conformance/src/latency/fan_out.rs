@@ -64,7 +64,7 @@ impl FanOut {
             MemoryProbeTables::default(),
         );
         tables.apply(&batch);
-        let store = MemoryStore::new(registry, tables);
+        let store = MemoryStore::new(registry, tables)?;
 
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
         let hub = Arc::new(LiveHub::new(wall as Arc<dyn Clock>));

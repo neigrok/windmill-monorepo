@@ -1,18 +1,18 @@
-use std::ptr;
-
 use crate::declarations::domain::Shape;
 use crate::declarations::fields::{FieldDecl, FieldKind, Writer};
 use crate::declarations::identity::{IdSpace, Identity, IdentityKind};
 use crate::declarations::leaves::Leaf;
 use crate::declarations::names::{FieldNames, Name, Names};
 use crate::declarations::reader::Members;
-use crate::errors::{IdError, RecordError, RecordFault, RegistryError, Violation};
+use crate::digest::RegistryFingerprint;
+use crate::errors::{ForeignField, IdError, RecordError, RecordFault, RegistryError, Violation};
 use crate::id::{FieldId, ProductId, ScopePlace, SeededId, TypeId};
 use crate::json::Json;
 
-// One record type: where its records live, how their ids are made and checked, and its fields.
+// One record type of one registry: where its records live, how their ids are made and checked, and its fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypeDecl {
+    registry_fingerprint: RegistryFingerprint,
     id: TypeId,
     name: Box<str>,
     scope: ScopeKind,
@@ -89,8 +89,9 @@ impl TypeDecl {
     ];
 
     // The type at `document` with its fields, which take the ids from `first_field` on in name order.
-    pub fn new(
+    pub(crate) fn new(
         document: &Json,
+        registry_fingerprint: RegistryFingerprint,
         names: &Names<'_>,
         first_field: usize,
     ) -> Result<Self, RegistryError> {
@@ -203,8 +204,15 @@ impl TypeDecl {
         let mut fields = Vec::new();
         for (field, field_document) in &field_documents {
             let field_place = format!("{place}.{field}");
-            let declared =
-                FieldDecl::new(field, field_document, &field_place, id, names, &field_names)?;
+            let declared = FieldDecl::new(
+                field,
+                field_document,
+                &field_place,
+                registry_fingerprint,
+                id,
+                names,
+                &field_names,
+            )?;
 
             let ordered =
                 declared.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
@@ -247,6 +255,7 @@ impl TypeDecl {
         }
 
         Ok(Self {
+            registry_fingerprint,
             id,
             name: name.into(),
             scope,
@@ -337,6 +346,10 @@ impl TypeDecl {
         }
     }
 
+    pub fn registry_fingerprint(&self) -> RegistryFingerprint {
+        self.registry_fingerprint
+    }
+
     pub fn id(&self) -> TypeId {
         self.id
     }
@@ -407,19 +420,30 @@ impl TypeDecl {
         })
     }
 
-    // Whether the field is this declaration's own, not an equal field of another type or registry.
-    pub fn declares(&self, field: &FieldDecl) -> bool {
-        let own = self.field_by_id(field.id());
-        own.is_some_and(|own| ptr::eq(own, field))
-    }
-
-    // A field this declaration owns passes; any other is refused, named with this type.
-    pub fn check_own(&self, field: &FieldDecl) -> Result<(), RecordError> {
-        if self.declares(field) {
+    // A field of this registry passes, another type's too; one of another registry is refused, naming both.
+    pub fn check_registry(&self, field: &FieldDecl) -> Result<(), RecordError> {
+        if field.registry_fingerprint() == self.registry_fingerprint {
             return Ok(());
         }
 
-        let fault = RecordFault::ForeignField {
+        let foreign = ForeignField::new(
+            &self.name,
+            self.registry_fingerprint,
+            field.name(),
+            field.registry_fingerprint(),
+        );
+        let fault = RecordFault::ForeignField(Box::new(foreign));
+        Err(RecordError::new("", fault))
+    }
+
+    // A field of this type, in whichever load of this registry, passes; any other is refused, named with this type.
+    pub fn check_own(&self, field: &FieldDecl) -> Result<(), RecordError> {
+        self.check_registry(field)?;
+        if field.owner() == self.id {
+            return Ok(());
+        }
+
+        let fault = RecordFault::OtherTypeField {
             type_name: self.name.clone(),
             field: field.name().into(),
         };

@@ -1,10 +1,11 @@
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::row::Row;
 use sync_server::errors::StoreFault;
-use sync_server::ports::product::{Change, Committed, Projection};
+use sync_server::ports::product::{Change, Committed, Projection, ResolvedPart};
 
 use crate::errors::ProbeError;
 use crate::fields::ProbeField;
@@ -30,6 +31,17 @@ impl ProbeProjection {
 
     // An alive run without an end, or an alive board or tag by the value its field holds.
     pub fn finding(&self, row: &Row) -> Option<Finding> {
+        let registry = self.owner.type_decl().registry_fingerprint();
+        let row_registry = row.type_decl().registry_fingerprint();
+        // The engine hands the projection rows its batches checked; a caller holding two registries stops here.
+        if row_registry != registry {
+            panic!(
+                "a {} row of the registry {row_registry} read by the projection of {registry}: its caller holds \
+                 two registries",
+                row.type_decl().name()
+            );
+        }
+
         let record = row.record();
         if !record.is_alive() {
             return None;
@@ -65,6 +77,12 @@ impl ProbeProjection {
             });
         }
         writes
+    }
+}
+
+impl ResolvedPart for ProbeProjection {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.owner.type_decl().registry_fingerprint())
     }
 }
 

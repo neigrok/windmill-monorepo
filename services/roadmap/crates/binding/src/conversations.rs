@@ -85,7 +85,12 @@ impl EndedConversations {
             .collect();
         let messages: Vec<_> = ending_messages
             .into_iter()
-            .map(|message| (locked.own_scope(), RecordKey::new(message_type, message)))
+            .map(|message| {
+                (
+                    locked.own_scope(),
+                    RecordKey::new(message_type.id(), message),
+                )
+            })
             .collect();
         let write_fate_type = self.codec.child_type(RoadmapLink::WriteFateMessage);
         let write_fates = locked.find_children(&messages, write_fate_type).await?;

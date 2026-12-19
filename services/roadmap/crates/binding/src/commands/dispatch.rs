@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::row::Row;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked, OwnScope,
-    ProductCommand,
+    ProductCommand, ResolvedPart,
 };
 
 use crate::codec::RecordCodec;
@@ -64,21 +64,24 @@ impl ProductCommand for RoadmapInverse {
 
 pub struct RoadmapCommands {
     table: CommandTable<RoadmapCommand>,
+    codec: Arc<RecordCodec>,
     create_subtree: CreateSubtree,
     recolour_kind: RecolourKind,
 }
 
 impl RoadmapCommands {
     pub fn new(
-        registry: &Registry,
         codec: Arc<RecordCodec>,
         reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Result<Self, BindError> {
+        let table = CommandTable::new(codec.registry())?;
+
         Ok(Self {
-            table: CommandTable::new(registry)?,
+            table,
             create_subtree: CreateSubtree::new(Arc::clone(&codec), reached, Arc::clone(&refusals)),
-            recolour_kind: RecolourKind::new(codec, refusals),
+            recolour_kind: RecolourKind::new(Arc::clone(&codec), refusals),
+            codec,
         })
     }
 
@@ -90,6 +93,12 @@ impl RoadmapCommands {
             );
         };
         command
+    }
+}
+
+impl ResolvedPart for RoadmapCommands {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.codec.registry_fingerprint())
     }
 }
 
@@ -145,6 +154,7 @@ impl<T: Send> Commands<T> for RoadmapCommands {
 
 pub struct RoadmapInverses {
     table: CommandTable<RoadmapInverse>,
+    codec: Arc<RecordCodec>,
     undo_create_roadmap: UndoCreateRoadmap,
     undo_create_subtree: UndoCreateSubtree,
     redo_create_subtree: RedoCreateSubtree,
@@ -152,13 +162,14 @@ pub struct RoadmapInverses {
 
 impl RoadmapInverses {
     pub fn new(
-        registry: &Registry,
         codec: Arc<RecordCodec>,
         reached: Arc<ReachedScopes>,
         refusals: Arc<WireRefusals>,
     ) -> Result<Self, BindError> {
+        let table = CommandTable::new(codec.registry())?;
+
         Ok(Self {
-            table: CommandTable::new(registry)?,
+            table,
             undo_create_roadmap: UndoCreateRoadmap::new(
                 Arc::clone(&codec),
                 Arc::clone(&reached),
@@ -169,7 +180,8 @@ impl RoadmapInverses {
                 Arc::clone(&reached),
                 Arc::clone(&refusals),
             ),
-            redo_create_subtree: RedoCreateSubtree::new(codec, reached, refusals),
+            redo_create_subtree: RedoCreateSubtree::new(Arc::clone(&codec), reached, refusals),
+            codec,
         })
     }
 
@@ -178,6 +190,12 @@ impl RoadmapInverses {
             unreachable!("admission asks no other command as an inverse");
         };
         inverse
+    }
+}
+
+impl ResolvedPart for RoadmapInverses {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.codec.registry_fingerprint())
     }
 }
 

@@ -1,9 +1,10 @@
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     CommandCall, CommandOutcome, CommandTable, Commands, Declared, Discovery, Locked, OwnScope,
-    ProductCommand,
+    ProductCommand, ResolvedPart,
 };
 
 use crate::commands::adopt::AdoptTag;
@@ -108,6 +109,12 @@ impl ProbeCommands {
     }
 }
 
+impl ResolvedPart for ProbeCommands {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.table.registry_fingerprint())
+    }
+}
+
 impl<T: ProbeTables> Commands<T> for ProbeCommands {
     // A replay's answer as the intent's own scope gives it, which `probe.sprout` completes in its step's tree.
     type Replay = CommandOutcome;
@@ -197,6 +204,12 @@ impl ProbeInverses {
             unreachable!("admission asks no other command as an inverse");
         };
         inverse
+    }
+}
+
+impl ResolvedPart for ProbeInverses {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.table.registry_fingerprint())
     }
 }
 

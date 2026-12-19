@@ -9,6 +9,7 @@ use sqlx::postgres::PgPoolOptions;
 use sync_conformance::relay::Relay;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -23,8 +24,8 @@ use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    Binding, Change, Declared, Discovery, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
-    WriteStamp,
+    Binding, Change, Declared, Discovery, Effects, IntentView, Locked, Origin, ResolvedPart, Rules,
+    ServerDelta, WriteStamp,
 };
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 use tokio::sync::Mutex;
@@ -235,6 +236,12 @@ struct Rummaging {
     tree: TreeId,
 }
 
+impl ResolvedPart for Rummaging {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.registry.fingerprint())
+    }
+}
+
 impl<T: Send> Inverses<T> for Rummaging {
     async fn declare<D: Discovery<T>>(
         &self,
@@ -253,13 +260,13 @@ impl<T: Send> Inverses<T> for Rummaging {
         _call: &InverseCall<'_>,
         locked: &mut L,
     ) -> Result<Undo, RuleError> {
-        let tag = self.registry.type_decl("tag").unwrap().id();
+        let tag = self.registry.type_decl("tag").unwrap();
         let oak = RecordId::named("oak");
         let tree = locked.declared(&ScopeKey::tree(&self.tree))?;
 
         locked.find_alive_rows(&tree).await?;
         locked.find_stored(&tree, tag, slice::from_ref(&oak)).await?;
-        locked.find_children(&[(tree, RecordKey::new(tag, oak))], tag).await?;
+        locked.find_children(&[(tree, RecordKey::new(tag.id(), oak))], tag).await?;
 
         Ok(Undo::Applied {
             effects: Effects::new(),
@@ -290,7 +297,8 @@ fn an_inverse_reads_no_row_twice_and_none_of_a_tree_its_caller_cannot_read_whate
                 ProbeElsewhere::new(),
                 ProbeProjection::new(&registry).unwrap(),
                 ProbeBinding::REVISIONS_KEPT,
-            ),
+            )
+            .unwrap(),
             InlineRuntime::new(),
         )
         .unwrap();
@@ -373,7 +381,8 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
                 ProbeElsewhere::new(),
                 ProbeProjection::new(&registry).unwrap(),
                 ProbeBinding::REVISIONS_KEPT,
-            ),
+            )
+            .unwrap(),
             InlineRuntime::new(),
         )
         .unwrap();
@@ -498,6 +507,12 @@ struct Following {
     binding: ProbeBinding,
 }
 
+impl ResolvedPart for Following {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.binding.registry().fingerprint())
+    }
+}
+
 impl<T: Send> Rules<T> for Following {
     async fn declare<D: Discovery<T>>(
         &self,
@@ -559,7 +574,8 @@ fn a_rule_declares_the_scopes_a_restore_reaches_as_it_does_for_the_deltas_of_an_
             ProbeElsewhere::new(),
             ProbeProjection::new(&registry).unwrap(),
             ProbeBinding::REVISIONS_KEPT,
-        ),
+        )
+        .unwrap(),
         InlineRuntime::new(),
     )
     .unwrap();
@@ -1161,6 +1177,12 @@ struct Rereading {
     tree: TreeId,
 }
 
+impl ResolvedPart for Rereading {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
+}
+
 impl<T: Send> Inverses<T> for Rereading {
     async fn declare<D: Discovery<T>>(
         &self,
@@ -1211,7 +1233,7 @@ async fn answered_as_its_owner_retitles(database: &str, at: &'static str) -> Str
                 ProbeElsewhere::new(),
                 ProbeProjection::new(&registry).unwrap(),
                 ProbeBinding::REVISIONS_KEPT,
-            )
+            ).unwrap()
         };
 
         let state = four_trees();

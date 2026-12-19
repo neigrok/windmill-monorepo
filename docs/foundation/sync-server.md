@@ -185,15 +185,33 @@ packages/sync/
 
 - `Record` is a record of one declaration, which it carries as an `Arc<TypeDecl>`: its life, born and
   lattice registers, its text values and its serial values, keyed by the declaration's own fields in
-  small sorted vectors. A field of another type or of another registry load is refused, so no record
-  is read by a registry that did not load its declaration. `Delta` is a partial record of one
-  declaration, and `Row` a record in its place (`id`, `seq`, `rc`, `ru`) with its page form and, for a
-  dead row of a revivable type, its `body`. `Joined::new(before, delta)` is engine.md's `joinRecord`.
-  It is pure, refuses a delta whose declaration is not the record's own, allocates nothing for a
-  delta that loses or ties (but for comparing two different container values at a stamp tie) and
-  only for the fields it changes otherwise, and property tests prove it associative, commutative and
-  idempotent. `Record::encode()` writes a record by its own declaration. Nothing recurses on a
-  value's depth past what `JSON_MAX_DEPTH` keeps within a 2 MiB thread.
+  small sorted vectors. A registry is what the engine reads of its document: `RegistryFingerprint`, the
+  first 128 bits of the SHA-256 of the canonical text of that reading (no `$schema`, and products, types
+  and commands each keyed by name, since ids are given by name and never by place), is carried by the
+  registry and by each of its type and field declarations. So every load of one document, and of one
+  that reorders its types or commands, is one registry, and two documents the engine reads apart never
+  alias; any other array keeps its order in the fingerprint, so reordering one is another registry. A
+  write of another type's field is refused, naming the type and the field, and one of another
+  registry's, naming both fingerprints too. A read through any load of the record's registry finds its
+  fields, and finds nothing for a field the record lacks, another type's included. Every meeting of two
+  registries the engine can see is refused: `Binding::new` refuses a product part that answers another
+  (`BindingError::ForeignPart`), `Engine::new` and `EngineActions::new` a store of another
+  (`BindingError::ForeignRegistry`), every read port, the product's and the store's, a declaration of
+  another (`FaultCause::ForeignRead`), `EffectShape` an effect of another (`FaultCause::ForeignEffect`),
+  and both stores a row of another on `apply` and `commit`, as `MemoryStore::new` refuses tables holding
+  one (`FaultCause::ForeignRow`). A read of another registry's field, and `Record::opens` under another
+  registry, is a precondition the engine cannot check: a part that answers one registry and reads a row
+  it found honestly by a field of another reaches it, as does a caller holding two registries. It stops
+  at a `panic!` worded from the type, the field and both fingerprints, never a silent default; admission
+  runs every part inside `Panic::catch`, so the intent is a counted `FaultCause::Panicked` fault naming
+  them, and the process goes on. `Delta` is a partial record of one declaration, and `Row`
+  a record in its place (`id`, `seq`, `rc`, `ru`) with its page form and, for a dead row of a revivable
+  type, its `body`. `Joined::new(before, delta)` is engine.md's `joinRecord`. It is pure, refuses a
+  delta of another registry, naming both fingerprints, or of another type, allocates nothing for a delta
+  that loses or ties (but for comparing two different container values at a stamp tie) and only for the
+  fields it changes otherwise, and property tests prove it associative, commutative and idempotent.
+  `Record::encode()` writes a record by its own declaration. Nothing recurses on a value's depth past
+  what `JSON_MAX_DEPTH` keeps within a 2 MiB thread.
 - Text merge implements engine.md §6.11 (token diff3 bounded by `MERGE_WORK_CELLS`).
 - `Digest` is a 256-bit unsigned integer held as four `u64` limbs, with `add_hash` and `sub_hash`
   modulo 2^256.
@@ -572,11 +590,18 @@ pub trait Store: Send + Sync + 'static {
   before it loses at its commit to the erasure that committed first. It takes no account's lock: it serves
   one process, whose gates order an account's admissions.
 
-- **One load of one registry.** A record carries the declaration it was read under, and one of another
-  load joins nothing (§4.3). So `Engine::new` takes a store and a binding over one `Arc<Registry>`, and
-  answers `BindingError::ForeignRegistry` for two loads, even of one document. The endpoints read the
-  store's own registry and take no other. It answers `BindingError::WideHello` for a registry whose widest
-  hello (`HelloAnswer::widest`) passes `HELLO_RESPONSE_MAX_BYTES`, so no service answers a longer one.
+- **One registry, whichever loads it.** A record carries the declaration it was read under, and one of
+  another registry joins nothing (§4.3). So `Engine::new` takes a store and a binding whose registries
+  have one fingerprint, two loads of one document included, and answers `BindingError::ForeignRegistry`,
+  naming both registries and both fingerprints, for two documents. `EngineActions::new` holds the
+  endpoints' store to the same check, and `Binding::new` each product part: a part answers the registry
+  it resolved its declarations under (`ResolvedPart`, none for a part holding no declaration), and one
+  of another is `BindingError::ForeignPart`, naming the part and both fingerprints. Every read port, the
+  product's and the store's `ReadTransaction` alike, takes the `TypeDecl` it reads by, never a bare
+  `TypeId`, so another registry's id cannot travel without its fingerprint, and faults on one of another
+  (`FaultCause::ForeignRead`) before it reads. `Engine::new` answers `BindingError::WideHello` for a
+  registry whose widest hello (`HelloAnswer::widest`) passes `HELLO_RESPONSE_MAX_BYTES`, so no service
+  answers a longer one.
 - **Owned transactions.** A transaction borrows nothing of the store. A PostgreSQL write is an
   `sqlx::Transaction<'static, Postgres>` begun on the pool, and a memory write holds an `Arc` of the
   store's committed tables. So the engine bounds a binding by `S::ProductStorage`, which the write owns, with
@@ -746,7 +771,8 @@ pub trait Store: Send + Sync + 'static {
     dead or spent of a derived type. A `BootPosition` refuses a mark past its `as_of`;
   - `count_boot_rows(scope, as_of)`: those rows counted;
   - `read_live_page(scope, &FeedMark, budget)`: every row, dead ones thin;
-  - `holds_visible(scope, types)` and `tally_visible(scope, type)`: a hello's visible rows.
+  - `holds_visible(scope, types)` and `tally_visible(scope, type)`: a hello's visible rows, by the
+    declarations of the product's primary and headline types.
 
   No read walks a row it does not answer with, beyond what engine.md forces: a boot's `total` counts
   its kept rows and a tally its visible ones. Both stores keep one shape: each scope's rows carry a
@@ -755,6 +781,7 @@ pub trait Store: Send + Sync + 'static {
 
   For products there are the typed range reads `find_rows(scope, type)` and
   `find_rows_by_ids(scope, type, ids)`, which return decoded `Row`s, and an account read whole,
+  each taking the declarations it reads by and faulting on one of another registry (§6.1),
   `find_owned_rows(owner, types) -> OwnedRows`: the types' rows of every alive scope he owns, by scope and type, in a
   statement for his scopes and one for each slice of them (§5.3), and `find_rows_in_scopes(scopes, types) ->
   OwnedRows`, the same for the alive scopes asked, whoever owns them: a statement for their ids, each key probed in
@@ -817,10 +844,10 @@ pub trait OwnScope<T>: Send + Sized {               // what a replay rule alone 
     fn storage(&mut self) -> &mut T;                // the store's product storage, no transaction
     fn own_scope(&self) -> ReadScope<Self>;         // the intent's own, which step 3.7 cleared, and its one scope
     fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
-    fn find_children(&mut self, parents: &[(ReadScope<Self>, RecordKey)], child_type: TypeId) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
-    fn find_stored(&mut self, scope: &ReadScope<Self>, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, RuleError>> + Send;
+    fn find_children(&mut self, parents: &[(ReadScope<Self>, RecordKey)], child_type: &TypeDecl) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
+    fn find_stored(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, RuleError>> + Send;
     fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
-    fn find_rows(&mut self, scope: &ReadScope<Self>, type_id: TypeId) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
+    fn find_rows(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
     fn find_by_ref(&mut self, scope: &ReadScope<Self>, field: &FieldDecl, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Row>, RuleError>> + Send;
 }
 
@@ -837,6 +864,12 @@ pub trait Discovery<T>: Locked<T> {                // what a `declare` alone is 
     fn find_own_by_ref(&mut self, trees: &[TreeId], field: &FieldDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
     fn find_own_trees(&mut self, trees: &[TreeId]) -> impl Future<Output = Result<Vec<ScopeHead>, RuleError>> + Send;
 }
+
+pub trait ResolvedPart {                            // what `Binding::new` holds each part to
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint>;              // the registry it resolved under, none if it holds no declaration
+}
+
+pub enum BindingPart { Rules, Commands, Inverses, Elsewhere, Projection }       // the part a `ForeignPart` names
 
 pub trait Rules<T>: Send + Sync {
     fn declare<D: Discovery<T>>(&self, intent: &IntentView<'_>, discovery: &mut D) -> impl Future<Output = Result<Declared, RuleError>> + Send;
@@ -1118,7 +1151,8 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
   op. Step 2 checks an intent's deltas with it and step 8 every generated one, so both refuse in one
   order. `EffectShape` adds what only generated deltas have: a declared scope, no NUL, and one
   `EFFECT_MAX_BYTES` budget that `Working` carries from the command's pass into the check's.
-  A delta built under another load of the registry is a fault, never a refusal of the caller's.
+  A delta built under another registry is a fault naming both fingerprints, never a refusal of the
+  caller's; one built under another load of the engine's registry is the engine's.
 - **One pass over a delta's texts.** `Pending::texts` orders a delta's merges and replacements by field, and
   step 9 writes each head in that one order, so two texts of one delta refuse as the reference does.
 - **One `ok`.** `Engine::settle` alone builds an admission's `ok`, stores it and hands the projection its
@@ -1311,8 +1345,8 @@ that has begun runs to its end whoever still waits for it, so no transaction is 
 at once, and never less than one. Its further work waits for one of them in the order it came and has no
 place in the queue meanwhile, so one client's largest pulls leave the other workers to everyone else.
 
-**Two pools.** Each runtime has a store of its own over one pool of connections, both under one load of
-the registry:
+**Two pools.** Each runtime has a store of its own over one pool of connections, both under one
+registry, whichever load each holds:
 - **The engine's** holds a connection for each worker, as a push or a pull uses one at a time.
 - **The doors'** holds a few, as a hello, an upgrade and a `sub` are each one short snapshot. With one pool
   for both, they would wait behind every admission that waits for a lock.

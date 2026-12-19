@@ -47,7 +47,7 @@ impl<T: ProbeTables> Commands<T> for AdoptTag {
         let Some(labelled) = labelled else {
             return Ok(None);
         };
-        let tag_type = self.label.type_decl().id();
+        let tag_type = self.label.type_decl();
         let stored = own.find_stored(&scope, tag_type, slice::from_ref(&labelled)).await?;
 
         let called = args.id("tag")?;

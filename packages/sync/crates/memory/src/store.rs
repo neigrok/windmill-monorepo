@@ -7,6 +7,7 @@ use std::task::{Context, Poll, Waker};
 
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::TypeDecl;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
@@ -32,6 +33,11 @@ pub fn finished<F: Future>(future: F) -> F::Output {
     }
 }
 
+// Three `compile_fail` doctests pin that no code outside the crate begins a transaction over tables it holds.
+#[cfg(doctest)]
+#[doc = include_str!("constructor_bounds.md")]
+pub struct ConstructorBounds;
+
 // The store in memory: snapshot reads, and the first of two overlapping commits wins.
 pub struct MemoryStore<P> {
     registry: Arc<Registry>,
@@ -39,11 +45,14 @@ pub struct MemoryStore<P> {
 }
 
 impl<P: Clone + Send + Sync + 'static> MemoryStore<P> {
-    pub fn new(registry: Arc<Registry>, tables: Tables<P>) -> Self {
-        Self {
+    // Tables holding a row of another registry than the store's are refused, as PostgreSQL never reads one.
+    pub fn new(registry: Arc<Registry>, tables: Tables<P>) -> Result<Self, StoreFault> {
+        tables.rows().all().try_for_each(|write| write.stored_row().check_registry(&registry))?;
+
+        Ok(Self {
             registry,
             committed: Arc::new(CommittedTables::new(tables)),
-        }
+        })
     }
 
     pub fn snapshot(&self) -> Result<Tables<P>, StoreFault> {
@@ -66,6 +75,7 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
         account: &AccountId,
         epoch: &Epoch,
     ) -> impl Future<Output = Result<Self::Write, OpenError>> + Send {
+        let registry = Arc::clone(&self.registry);
         let committed = Arc::clone(&self.committed);
         let began = match self.snapshot() {
             Ok(tables) if tables.meta().epoch() != epoch => {
@@ -76,15 +86,16 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
                 Err(OpenError::Store(StoreFault::Transient(changed)))
             }
             Ok(tables) if tables.erased_accounts().is_erased(account) => Err(OpenError::Erased),
-            Ok(tables) => Ok(MemoryWrite::new(committed, tables)),
+            Ok(tables) => Ok(MemoryWrite::new(registry, committed, tables)),
             Err(fault) => Err(OpenError::Store(fault)),
         };
         ready(began)
     }
 
     fn maintain(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send {
+        let registry = Arc::clone(&self.registry);
         let committed = Arc::clone(&self.committed);
-        let began = self.snapshot().map(|tables| MemoryWrite::new(committed, tables));
+        let began = self.snapshot().map(|tables| MemoryWrite::new(registry, committed, tables));
         ready(began)
     }
 
@@ -103,7 +114,7 @@ pub struct CommittedTables<P> {
 impl<P: Clone + Send + Sync + 'static> CommittedTables<P> {
     pub const ADAPTER: &str = "memory";
 
-    pub fn new(tables: Tables<P>) -> Self {
+    pub(crate) fn new(tables: Tables<P>) -> Self {
         Self {
             tables: Mutex::new(tables),
         }
@@ -161,6 +172,7 @@ impl<P: Clone + Send + Sync + 'static> CommittedTables<P> {
 
 // A write transaction over its snapshot, its early writes and the product's storage; its batches wait for the commit.
 pub struct MemoryWrite<P> {
+    registry: Arc<Registry>,
     committed: Arc<CommittedTables<P>>,
     tables: Tables<P>,
     early: EarlyWrites,
@@ -169,9 +181,14 @@ pub struct MemoryWrite<P> {
 }
 
 impl<P: Clone + Send + Sync + 'static> MemoryWrite<P> {
-    pub fn new(committed: Arc<CommittedTables<P>>, tables: Tables<P>) -> Self {
+    pub(crate) fn new(
+        registry: Arc<Registry>,
+        committed: Arc<CommittedTables<P>>,
+        tables: Tables<P>,
+    ) -> Self {
         let storage = MemoryProductStorage::new(Arc::clone(tables.shared_product()));
         Self {
+            registry,
             committed,
             tables,
             early: EarlyWrites::default(),
@@ -258,14 +275,23 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
     }
 
     fn apply(&mut self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        if let Err(fault) = batch.check_registry(&self.registry) {
+            return ready(Err(fault));
+        }
+
         self.applied.push(batch);
         ready(Ok(()))
     }
 
     // The snapshot goes before the batches apply, so no table is copied for this transaction.
     fn commit(self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        if let Err(fault) = batch.check_registry(&self.registry) {
+            return ready(Err(fault));
+        }
+
         let began_at = self.tables.commit();
         let Self {
+            registry: _,
             committed,
             tables,
             early,
@@ -323,7 +349,8 @@ pub struct MemoryRead<P> {
 }
 
 impl<P: Clone + Send + Sync + 'static> MemoryRead<P> {
-    pub fn new(registry: Arc<Registry>, tables: Tables<P>) -> Self {
+    // Only the store reads its own tables, which it checked when it was made and checks on every write.
+    pub(crate) fn new(registry: Arc<Registry>, tables: Tables<P>) -> Self {
         Self { registry, tables }
     }
 
@@ -389,20 +416,28 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         ready(Ok(page))
     }
 
-    fn holds_visible(
+    async fn holds_visible(
         &mut self,
         scope: &ScopeKey,
-        types: &[TypeId],
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
-        ready(Ok(self.tables.rows().holds_visible(scope, types)))
+        types: &[&TypeDecl],
+    ) -> Result<bool, StoreFault> {
+        types
+            .iter()
+            .try_for_each(|declared| self.registry.check_declared(declared))
+            .map_err(StoreFault::foreign_read)?;
+
+        let type_ids: Vec<TypeId> = types.iter().map(|declared| declared.id()).collect();
+        Ok(self.tables.rows().holds_visible(scope, &type_ids))
     }
 
-    fn tally_visible(
+    async fn tally_visible(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
-    ) -> impl Future<Output = Result<Tally, StoreFault>> + Send {
-        ready(Ok(self.tables.rows().tally_visible(scope, type_id)))
+        type_decl: &TypeDecl,
+    ) -> Result<Tally, StoreFault> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
+
+        Ok(self.tables.rows().tally_visible(scope, type_decl.id()))
     }
 
     fn count_boot_rows(
@@ -425,40 +460,47 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         ready(Ok(page))
     }
 
-    fn find_rows(
+    async fn find_rows(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
-    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send {
-        let stored = self.tables.rows().find_by_type(scope, type_id);
-        let decoded: Result<Vec<Option<Row>>, StoreFault> =
-            stored.iter().map(|row| row.row()).collect();
+        type_decl: &TypeDecl,
+    ) -> Result<Vec<Row>, StoreFault> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
 
-        ready(decoded.map(|rows| rows.into_iter().flatten().collect()))
+        let stored = self.tables.rows().find_by_type(scope, type_decl.id());
+        let decoded: Vec<Option<Row>> =
+            stored.iter().map(|row| row.row()).collect::<Result<_, _>>()?;
+        Ok(decoded.into_iter().flatten().collect())
     }
 
-    fn find_rows_by_ids(
+    async fn find_rows_by_ids(
         &mut self,
         scope: &ScopeKey,
-        type_id: TypeId,
+        type_decl: &TypeDecl,
         ids: &[RecordId],
-    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send {
+    ) -> Result<Vec<Row>, StoreFault> {
+        self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
+
         let wanted: BTreeSet<&RecordId> = ids.iter().collect();
         let addresses = wanted
             .into_iter()
-            .map(|id| RowAddress::new(scope.clone(), RecordKey::new(type_id, id.clone())));
+            .map(|id| RowAddress::new(scope.clone(), RecordKey::new(type_decl.id(), id.clone())));
         let stored = addresses.filter_map(|address| self.tables.rows().find(&address));
-        let decoded: Result<Vec<Option<Row>>, StoreFault> = stored.map(|row| row.row()).collect();
-
-        ready(decoded.map(|rows| rows.into_iter().flatten().collect()))
+        let decoded: Vec<Option<Row>> = stored.map(|row| row.row()).collect::<Result<_, _>>()?;
+        Ok(decoded.into_iter().flatten().collect())
     }
 
-    fn find_owned_rows(
+    async fn find_owned_rows(
         &mut self,
         owner: &AccountId,
-        types: &[TypeId],
-    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send {
-        let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
+        types: &[&TypeDecl],
+    ) -> Result<OwnedRows, StoreFault> {
+        types
+            .iter()
+            .try_for_each(|declared| self.registry.check_declared(declared))
+            .map_err(StoreFault::foreign_read)?;
+
+        let wanted: BTreeSet<TypeId> = types.iter().map(|declared| declared.id()).collect();
         let tables = &self.tables;
         let owned = tables.scopes().find_owned(owner);
 
@@ -473,15 +515,20 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
             })
             .try_for_each(|stored| rows.add(&stored));
 
-        ready(added.map(|()| rows))
+        added.map(|()| rows)
     }
 
-    fn find_rows_in_scopes(
+    async fn find_rows_in_scopes(
         &mut self,
         scopes: &[ScopeKey],
-        types: &[TypeId],
-    ) -> impl Future<Output = Result<OwnedRows, StoreFault>> + Send {
-        let wanted: BTreeSet<TypeId> = types.iter().copied().collect();
+        types: &[&TypeDecl],
+    ) -> Result<OwnedRows, StoreFault> {
+        types
+            .iter()
+            .try_for_each(|declared| self.registry.check_declared(declared))
+            .map_err(StoreFault::foreign_read)?;
+
+        let wanted: BTreeSet<TypeId> = types.iter().map(|declared| declared.id()).collect();
         let tables = &self.tables;
         let asked: BTreeSet<&ScopeKey> = scopes.iter().collect();
 
@@ -497,7 +544,7 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
             })
             .try_for_each(|stored| rows.add(&stored));
 
-        ready(added.map(|()| rows))
+        added.map(|()| rows)
     }
 
     fn find_owned_by_ref(
@@ -541,6 +588,7 @@ mod tests {
 
     use sync_core::clock::EpochMs;
     use sync_core::digest::PayloadDigest;
+    use sync_core::errors::ForeignDeclaration;
     use sync_core::id::{ProductName, ReplicaId, TreeId};
     use sync_core::jcs::Canonical;
     use sync_core::json::{Json, Object};
@@ -569,7 +617,7 @@ mod tests {
             AccountTable::default(),
             KeptSection::default(),
         );
-        MemoryStore::new(probe_registry(), tables)
+        MemoryStore::new(probe_registry(), tables).unwrap()
     }
 
     fn seeded(state: &[u8]) -> ServerState<KeptSection> {
@@ -967,6 +1015,44 @@ mod tests {
     }
 
     #[test]
+    fn a_store_starts_over_tables_of_any_load_of_its_registry_and_is_refused_over_another_registrys()
+     {
+        let state = seeded(
+            br#"{
+                "epoch": "ep-1",
+                "clock": {"ms": 10000, "counter": 0},
+                "scopes": {"tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1,
+                    "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "acct:John Doe/probe#board#b_00000001"}},
+                "rows": {"tree:b_00000001": [
+                    {"t": "meta", "id": "meta", "f": {"title": ["Plan", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}
+                ]}
+            }"#,
+        );
+
+        let probe = include_str!("../../../../api-contract/sync/probe.registry.json");
+        let done_domain = r#"{ "type": "boolean", "nullable": true } }"#;
+        let defaulted_done = r#"{ "type": "boolean", "nullable": true }, "default": false }"#;
+        let document = probe.replacen(done_domain, defaulted_done, 1);
+        let other_registry =
+            Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap());
+
+        let second_load = MemoryStore::new(probe_registry(), state.store().snapshot().unwrap());
+        let other = MemoryStore::new(
+            Arc::clone(&other_registry),
+            state.store().snapshot().unwrap(),
+        );
+
+        let foreign = ForeignDeclaration::new(
+            "meta",
+            other_registry.fingerprint(),
+            state.store().registry().fingerprint(),
+        );
+        let foreign = StoreFault::Fault(FaultCause::ForeignRow(Box::new(foreign)));
+        assert_eq!([second_load.err(), other.err()], [None, Some(foreign)]);
+    }
+
+    #[test]
     fn a_rewritten_row_leaves_its_old_place_in_the_feed() {
         let state = seeded(
             br#"{
@@ -1015,7 +1101,7 @@ mod tests {
             }"#,
         );
         let tree = ScopeKey::parse("tree:b_00000001").unwrap();
-        let tag = state.store().registry().type_id("tag").unwrap();
+        let tag = state.store().registry().type_decl("tag").unwrap();
 
         let mut read = finished(state.store().read()).unwrap();
         let rows = finished(read.find_rows(&tree, tag)).unwrap();
@@ -1181,7 +1267,7 @@ mod tests {
         let spent_key = RecordKey::new(card.id(), spent_id.clone());
         let holders = finished(write.rows().find_holders(slice::from_ref(&spent_key)));
         let mut read = finished(store.read()).unwrap();
-        let rows = finished(read.find_rows_by_ids(&scope, card.id(), &[spent_id])).unwrap();
+        let rows = finished(read.find_rows_by_ids(&scope, card, &[spent_id])).unwrap();
 
         assert_eq!(holders.unwrap(), [address]);
         assert_eq!(rows, []);

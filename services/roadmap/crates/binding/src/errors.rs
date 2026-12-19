@@ -52,7 +52,7 @@ pub enum BindError {
         type_name: &'static str,
         field: &'static str,
     },
-    Commands(BindingError),
+    Binding(BindingError),
     Code(ProductCodeError),
 }
 
@@ -108,7 +108,7 @@ impl fmt::Display for BindError {
                 formatter,
                 "the registry's {type_name:?} field {field:?} is not its type's parent, and roadmap reads its records as children under it"
             ),
-            Self::Commands(error) => write!(formatter, "{error}"),
+            Self::Binding(error) => write!(formatter, "{error}"),
             Self::Code(error) => write!(formatter, "{error}"),
         }
     }
@@ -118,7 +118,7 @@ impl Error for BindError {}
 
 impl From<BindingError> for BindError {
     fn from(error: BindingError) -> Self {
-        Self::Commands(error)
+        Self::Binding(error)
     }
 }
 

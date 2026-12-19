@@ -373,7 +373,7 @@ async fn found<S: Store>(store: &S) -> Vec<String> {
 async fn a_sweep_finds_the_oldest_first_in_either_store_and_a_bind_moves_only_its_own_replica_on() {
     with_store("sweep_finds", async |store, _| {
         let tables = Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ());
-        let memory = MemoryStore::new(Arc::clone(store.registry()), tables);
+        let memory = MemoryStore::new(Arc::clone(store.registry()), tables).unwrap();
 
         let expected = [
             "seen at [86400100, 200, 300, 100]",

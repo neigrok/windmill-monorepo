@@ -4,13 +4,14 @@ use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{RecordId, RecordKey};
 use sync_core::record::LifeState;
 use sync_core::row::Row;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    Change, Declared, Discovery, Effects, IntentView, Locked, Rules, ServerDelta, Source,
-    WriteStamp,
+    Change, Declared, Discovery, Effects, IntentView, Locked, ResolvedPart, Rules, ServerDelta,
+    Source, WriteStamp,
 };
 use sync_server::ports::store::RowAddress;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -101,6 +102,12 @@ impl ProbeRules {
     }
 }
 
+impl ResolvedPart for ProbeRules {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.run.registry_fingerprint())
+    }
+}
+
 impl<T: ProbeTables> Rules<T> for ProbeRules {
     fn declare<D: Discovery<T>>(
         &self,
@@ -123,7 +130,7 @@ impl<T: ProbeTables> Rules<T> for ProbeRules {
             let key = RecordKey::new(self.run.id(), run.after().id().clone());
             runs.push((locked.declared(run.scope())?, key));
         }
-        let laps = locked.find_children(&runs, self.lap.id()).await?;
+        let laps = locked.find_children(&runs, &self.lap).await?;
 
         let mut effects = Effects::new();
         for run in dying {

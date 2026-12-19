@@ -482,15 +482,15 @@ async fn answered_reads_beside(
     }
     sqlx::query("analyze").execute(pool).await.unwrap();
 
-    let board = registry.type_id("board").unwrap();
-    let run = registry.type_id("run").unwrap();
+    let board = registry.type_decl("board").unwrap();
+    let run = registry.type_decl("run").unwrap();
     let whole = BootPosition::new(Seq::new(4001).unwrap(), None).unwrap();
     let keyed_tables = ["rows", "row_serials", "text_revisions"];
     let mut read = store.read().await.unwrap();
     let mut reads = Vec::new();
 
     let before = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
-    let holds = read.holds_visible(john.key(), &[board, card.id()]).await.unwrap();
+    let holds = read.holds_visible(john.key(), &[board, card]).await.unwrap();
     let after = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
     let walked = after.since(&before);
     reads.push(format!(
@@ -504,7 +504,7 @@ async fn answered_reads_beside(
     reads.push(format!("holds_visible of a run, {holds}: {walked}"));
 
     let before = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
-    let tally = read.tally_visible(john.key(), card.id()).await.unwrap();
+    let tally = read.tally_visible(john.key(), card).await.unwrap();
     let after = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
     let walked = after.since(&before);
     let last = tally.last_written_at().map_or(0, EpochMs::get);
@@ -708,7 +708,7 @@ async fn rows_in_scopes_reads_beside(store: &PgStore, pool: &PgPool, others: u64
     let some = asked(&johns_trees[..2]);
     let all = asked(&johns_trees);
 
-    let types = ["tag", "mark"].map(|name| registry.type_id(name).unwrap());
+    let types = ["tag", "mark"].map(|name| registry.type_decl(name).unwrap().as_ref());
     let mut reads = Vec::new();
     for analyzed in ["before analyze", "after analyze"] {
         if analyzed == "after analyze" {
@@ -728,7 +728,9 @@ async fn rows_in_scopes_reads_beside(store: &PgStore, pool: &PgPool, others: u64
 
                 let answered: usize = keys
                     .iter()
-                    .flat_map(|key| types.iter().map(|type_id| found.rows(key, *type_id).len()))
+                    .flat_map(|key| {
+                        types.iter().map(|type_decl| found.rows(key, type_decl.id()).len())
+                    })
                     .sum();
                 reads.push(format!(
                     "{plan}, {analyzed}: {} keys, {answered} rows: {}",
@@ -862,7 +864,7 @@ async fn owned_rows_reads_beside(
     sqlx::query("analyze").execute(pool).await.unwrap();
 
     let john = account("John Doe");
-    let types = ["board", "tag", "mark"].map(|name| registry.type_id(name).unwrap());
+    let types = ["board", "tag", "mark"].map(|name| registry.type_decl(name).unwrap().as_ref());
     let mut read = store.read().await.unwrap();
     let mut reads = Vec::new();
     for plan in ["force_custom_plan", "force_generic_plan"] {
@@ -877,7 +879,9 @@ async fn owned_rows_reads_beside(
         let read_entries = after.since(&before);
         let answered: usize = his_alive
             .iter()
-            .flat_map(|scope| types.iter().map(|type_id| found.rows(scope.key(), *type_id).len()))
+            .flat_map(|scope| {
+                types.iter().map(|type_decl| found.rows(scope.key(), type_decl.id()).len())
+            })
             .sum();
         reads.push(format!(
             "{plan}: his boards, tags and marks beside 20,000 cards and a closed tree's 1,000 tags, {answered} rows: \

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey, ScopePlace};
 use sync_core::json::Json;
 use sync_core::seq::IntentNumber;
@@ -17,7 +18,8 @@ use sync_probe::projection::ProbeProjection;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    self, Binding, Declared, Discovery, Effects, IntentView, Locked, Origin, Rules, ServerDelta,
+    self, Binding, Declared, Discovery, Effects, IntentView, Locked, Origin, ResolvedPart, Rules,
+    ServerDelta,
 };
 use sync_server::runtimes::TokioRuntime;
 use tokio::sync::Mutex;
@@ -908,6 +910,12 @@ async fn a_copy_of_a_tree_written_under_each_attempt_is_made_three_times_and_ans
 // Rules by which a tag named as a tree reaches its writer's overlay of that tree.
 struct ReachingTags;
 
+impl ResolvedPart for ReachingTags {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
+}
+
 impl<T: Send> Rules<T> for ReachingTags {
     async fn declare<D: Discovery<T>>(
         &self,
@@ -951,7 +959,7 @@ async fn a_target_that_closes_or_dies_before_it_is_locked_is_refused_as_one_that
             ProbeElsewhere::new(),
             ProbeProjection::new(&registry).unwrap(),
             ProbeBinding::REVISIONS_KEPT,
-        );
+        ).unwrap();
         let runtime = TokioRuntime::new();
         let one =
             ProbeEngine::in_postgres(options.clone(), &state, now, &watch, reaching, runtime);

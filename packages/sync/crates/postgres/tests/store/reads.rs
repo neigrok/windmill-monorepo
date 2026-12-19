@@ -139,7 +139,7 @@ async fn a_read_answers_a_row_as_stored_and_only_a_decoded_read_decodes_it() {
         let children = write.rows().find_children(slice::from_ref(&run), lap.id()).await.unwrap();
 
         let mut read = store.read().await.unwrap();
-        let decoded = read.find_rows(&scope, lap.id()).await.unwrap_err();
+        let decoded = read.find_rows(&scope, lap).await.unwrap_err();
 
         let john = AccountId::new("John Doe").unwrap();
         let children = children.read_by(Reader::new(Some(&john)));
@@ -321,12 +321,13 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
         let found: Vec<&str> = found.iter().map(|account| account.id().as_str()).collect();
         assert_eq!(found, names);
 
-        let laps = read.find_rows(scopes[0].key(), type_id("lap")).await.unwrap();
+        let lap = registry.type_decl("lap").unwrap();
+        let laps = read.find_rows(scopes[0].key(), lap).await.unwrap();
         let laps: Vec<&str> = laps.iter().map(|row| row.id().canonical().as_str()).collect();
         assert_eq!(laps, [r#""lap00001""#, r#""lap00002""#, r#""lap00003""#]);
 
         let ids = ["lap00003", "lap00001"].map(record_id);
-        let laps = read.find_rows_by_ids(scopes[0].key(), type_id("lap"), &ids).await.unwrap();
+        let laps = read.find_rows_by_ids(scopes[0].key(), lap, &ids).await.unwrap();
         let laps: Vec<&str> = laps.iter().map(|row| row.id().canonical().as_str()).collect();
         assert_eq!(laps, [r#""lap00001""#, r#""lap00003""#]);
 
@@ -380,7 +381,7 @@ async fn a_proven_text_that_is_no_record_of_its_row_is_a_fault_where_it_is_decod
             let mut read = store.read().await.unwrap();
             let page = read.read_live_page(&scope, &start, budget).await;
             let mut read = store.read().await.unwrap();
-            let decoded = read.find_rows(&scope, card.id()).await;
+            let decoded = read.find_rows(&scope, card).await;
 
             let locked = locked.map(|rows| {
                 let wires: Vec<&str> = rows.iter().map(|row| row.wire().as_str()).collect();

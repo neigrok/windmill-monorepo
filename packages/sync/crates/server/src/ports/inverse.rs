@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::future::Future;
 
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, CommandId, RecordId, RecordKey, ScopeKey, ScopePlace, ScopeRef};
 use sync_core::json::Json;
 use sync_core::record::ObjectMembers;
@@ -10,7 +11,7 @@ use sync_core::versions::{Footprint, Slot, SlotVersion};
 
 use crate::errors::{BindingError, RuleError};
 use crate::ports::product::{
-    CommandDelta, Declared, Discovery, Effects, IntentView, Locked, WriteEntry,
+    CommandDelta, Declared, Discovery, Effects, IntentView, Locked, ResolvedPart, WriteEntry,
 };
 use crate::ports::store::{ExpectedEpoch, RowAddress};
 
@@ -35,14 +36,20 @@ pub trait Inverses<T>: Send + Sync {
 }
 
 // For a product declaring no inverse; a registry that declares one is refused, so no call reaches it unbound.
-pub struct NoInverses(());
+pub struct NoInverses(RegistryFingerprint);
 
 impl NoInverses {
     pub fn new(registry: &Registry) -> Result<Self, BindingError> {
         match registry.commands().iter().find(|command| command.inverse()) {
             Some(unbound) => Err(BindingError::UnboundCommand(unbound.name().into())),
-            None => Ok(Self(())),
+            None => Ok(Self(registry.fingerprint())),
         }
+    }
+}
+
+impl ResolvedPart for NoInverses {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.0)
     }
 }
 
@@ -299,7 +306,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_product_binds_no_inverse_only_where_its_registry_declares_none() {
+    fn a_product_binds_no_inverse_only_where_its_registry_declares_none_and_answers_that_registry()
+    {
         let documents = [
             include_bytes!("../../../../../api-contract/sync/probe.registry.json").as_slice(),
             include_bytes!("../../../../../api-contract/sync/roadmap.registry.json").as_slice(),
@@ -308,9 +316,10 @@ mod tests {
 
         let bound = documents.map(|document| {
             let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
-            NoInverses::new(&registry).map(|_| ())
+            NoInverses::new(&registry).map(|inverses| inverses.registry_fingerprint())
         });
 
+        let gym = Registry::load(&Json::parse(documents[2]).unwrap()).unwrap();
         assert_eq!(
             bound,
             [
@@ -318,7 +327,7 @@ mod tests {
                 Err(BindingError::UnboundCommand(
                     "roadmap.redoCreateSubtree".into()
                 )),
-                Ok(()),
+                Ok(Some(gym.fingerprint())),
             ]
         );
     }

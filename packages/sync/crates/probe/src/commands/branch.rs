@@ -67,7 +67,7 @@ impl<T: ProbeTables> Commands<T> for BranchBoard {
             return Ok(None);
         }
         let child = args.id("child")?;
-        let stored = own.find_stored(&scope, self.board.id(), slice::from_ref(&child)).await?;
+        let stored = own.find_stored(&scope, &self.board, slice::from_ref(&child)).await?;
 
         let board = stored.iter().find_map(Stored::alive_row);
         let write = board.map(|board| WriteEntry::resolved(board, &child));
@@ -108,7 +108,7 @@ impl<T: ProbeTables> Commands<T> for BranchBoard {
         }
 
         let scope = locked.own_scope();
-        let stored = locked.find_stored(&scope, self.board.id(), slice::from_ref(&child)).await?;
+        let stored = locked.find_stored(&scope, &self.board, slice::from_ref(&child)).await?;
         if !stored.is_empty() {
             return Err(Refusal::new(RefusalCode::IdTaken).into());
         }

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
@@ -26,9 +27,9 @@ use sync_server::errors::{
 };
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    Binding, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed, Declared,
-    Discovery, Effects, Elsewhere, IntentView, Locked, Origin, OwnScope, Projection, RevisionsKept,
-    Rules, ServerDelta, WriteEntry, WriteStamp,
+    Binding, BindingPart, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed,
+    Declared, Discovery, Effects, Elsewhere, IntentView, Locked, Origin, OwnScope, Projection,
+    ResolvedPart, RevisionsKept, Rules, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Epoch;
@@ -50,6 +51,12 @@ impl HeldElsewhere {
     }
 }
 
+impl ResolvedPart for HeldElsewhere {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
+}
+
 impl<T> Elsewhere<T> for HeldElsewhere {
     async fn held<L: Locked<T>>(
         &self,
@@ -68,6 +75,12 @@ struct CreatedScopes {
 impl CreatedScopes {
     fn new(created: Arc<Mutex<Vec<ScopeKey>>>) -> Self {
         Self { created }
+    }
+}
+
+impl ResolvedPart for CreatedScopes {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
     }
 }
 
@@ -121,6 +134,12 @@ impl ScriptedRules {
             read: read.to_vec(),
             titled,
         }
+    }
+}
+
+impl ResolvedPart for ScriptedRules {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.registry.fingerprint())
     }
 }
 
@@ -181,6 +200,12 @@ impl CardTitling {
     }
 }
 
+impl ResolvedPart for CardTitling {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.registry.fingerprint())
+    }
+}
+
 impl<T: Send> Rules<T> for CardTitling {
     async fn declare<D: Discovery<T>>(
         &self,
@@ -238,7 +263,8 @@ fn the_product_sees_the_scopes_an_admission_created_and_its_ids_held_elsewhere_s
         HeldElsewhere::new(vec![held_elsewhere]),
         CreatedScopes::new(Arc::clone(&created_scopes)),
         RevisionsKept::Latest(1),
-    );
+    )
+    .unwrap();
     let watch = Arc::new(Watch::default());
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
@@ -342,7 +368,8 @@ fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_a
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
-    );
+    )
+    .unwrap();
     let watch = Arc::new(Watch::default());
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
@@ -458,7 +485,8 @@ fn a_check_writing_a_card_its_intent_killed_finds_it_dead_and_the_intent_is_refu
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
-    );
+    )
+    .unwrap();
     let watch = Arc::new(Watch::default());
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}},
@@ -502,6 +530,12 @@ fn a_check_writing_a_card_its_intent_killed_finds_it_dead_and_the_intent_is_refu
 // Edits a card's body under a carried stamp, its write map minting the card's title where no delta mints.
 struct CarriedEdit {
     registry: Arc<Registry>,
+}
+
+impl ResolvedPart for CarriedEdit {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.registry.fingerprint())
+    }
 }
 
 impl<T: Send> Commands<T> for CarriedEdit {
@@ -576,7 +610,8 @@ fn a_command_write_map_that_mints_ticks_the_clock_once_on_the_first_pass() {
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
-    );
+    )
+    .unwrap();
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}},
             "scopes": {"acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1,
@@ -625,7 +660,8 @@ fn a_product_reaching_past_what_its_intent_declared_is_a_fault_naming_the_scope(
             ProbeElsewhere::new(),
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
-        );
+        )
+        .unwrap();
         ProbeEngine::new(
             r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
             "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}}}"#,
@@ -682,81 +718,104 @@ fn a_product_reaching_past_what_its_intent_declared_is_a_fault_naming_the_scope(
 }
 
 #[test]
-fn a_rule_building_a_delta_under_another_load_of_the_registry_is_a_fault_naming_its_type() {
+fn a_binding_takes_parts_of_any_load_of_its_registry_and_refuses_one_of_another_naming_the_part_and_both()
+ {
     let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
-    let other_load = Arc::clone(ProbeBinding::new().unwrap().registry());
-    let johns_tree = ScopeKey::new(&ScopeRef::new("tree/b_0000000a").unwrap(), None).unwrap();
-    let binding = Binding::new(
-        Arc::clone(&registry),
-        ScriptedRules::new(
-            &other_load,
-            std::slice::from_ref(&johns_tree),
-            &[],
-            Some(johns_tree.clone()),
-        ),
-        ProbeCommands::new(&registry).unwrap(),
-        ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
-        ProbeProjection::new(&registry).unwrap(),
-        RevisionsKept::Latest(1),
+    let second_load = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let probe = str::from_utf8(ProbeBinding::REGISTRY).unwrap();
+    let done_domain = r#"{ "type": "boolean", "nullable": true } }"#;
+    let defaulted_done = r#"{ "type": "boolean", "nullable": true }, "default": false }"#;
+    let other_document = probe.replacen(done_domain, defaulted_done, 1);
+    assert_ne!(
+        other_document, probe,
+        "the probe declares mark.done as this test defaults it"
     );
-    let engine = ProbeEngine::new(
-        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
-        EpochMs::new(1_000_000).unwrap(),
-        &Arc::new(Watch::default()),
-        binding,
-        InlineRuntime::new(),
-    )
-    .unwrap();
+    let other_registry =
+        Arc::new(Registry::load(&Json::parse(other_document.as_bytes()).unwrap()).unwrap());
 
-    let john = AccountId::new("John Doe").unwrap();
-    let origin = Origin::Replica {
-        replica: ReplicaId::new("rp_0000000000000000000000000000000a").unwrap(),
-        n: IntentNumber::new(1).unwrap(),
-    };
-    let board = Json::parse(
-        br#"{"scope": "self/probe", "d": [{"t": "board", "id": "b_0000000a", "born": "5000:0:r_aaaaaaaaaaaa",
-            "life": ["alive", "5000:0:r_aaaaaaaaaaaa"]}]}"#,
-    )
-    .unwrap();
-    let created = finished(engine.admit(&john, &origin, &board));
+    let bound =
+        |rules: &Registry, commands: &Registry, inverses: &Registry, projection: &Registry| {
+            let binding = Binding::new(
+                Arc::clone(&registry),
+                ProbeRules::new(rules).unwrap(),
+                ProbeCommands::new(commands).unwrap(),
+                ProbeInverses::new(inverses).unwrap(),
+                ProbeElsewhere::new(),
+                ProbeProjection::new(projection).unwrap(),
+                RevisionsKept::Latest(1),
+            );
+            binding.err()
+        };
+    let refused = [
+        bound(&second_load, &second_load, &second_load, &second_load),
+        bound(&other_registry, &registry, &registry, &registry),
+        bound(&registry, &other_registry, &registry, &registry),
+        bound(&registry, &registry, &other_registry, &registry),
+        bound(&registry, &registry, &registry, &other_registry),
+    ];
 
-    let foreign = FaultCause::ForeignEffect {
-        type_name: "meta".into(),
+    let foreign = |part: BindingPart| {
+        Some(BindingError::ForeignPart {
+            part,
+            foreign_registry: other_registry.fingerprint(),
+            registry: registry.fingerprint(),
+        })
     };
     assert_eq!(
-        created,
-        Err(Unanswered::Replica(AdmitError::Faulted {
-            fault: StoreFault::Fault(foreign),
-            count: FaultCount::Counted(1),
-        }))
+        refused,
+        [
+            None,
+            foreign(BindingPart::Rules),
+            foreign(BindingPart::Commands),
+            foreign(BindingPart::Inverses),
+            foreign(BindingPart::Projection),
+        ]
     );
 }
 
 #[test]
-fn an_engine_whose_store_reads_under_another_load_of_the_registry_does_not_start() {
-    let other_load = Arc::clone(ProbeBinding::new().unwrap().registry());
-    let tables = Tables::new(
-        Epoch::new("ep-1").unwrap(),
-        AccountTable::default(),
-        MemoryProbeTables::default(),
+fn an_engine_starts_over_a_store_reading_under_any_load_of_its_registry_and_not_under_another_registry()
+ {
+    let binding = ProbeBinding::new().unwrap();
+    let probe = str::from_utf8(ProbeBinding::REGISTRY).unwrap();
+    let done_domain = r#"{ "type": "boolean", "nullable": true } }"#;
+    let defaulted_done = r#"{ "type": "boolean", "nullable": true }, "default": false }"#;
+    let other_document = probe.replacen(done_domain, defaulted_done, 1);
+    assert_ne!(
+        other_document, probe,
+        "the probe declares mark.done as this test defaults it"
     );
-    let store = MemoryStore::new(other_load, tables);
+    let other_registry =
+        Arc::new(Registry::load(&Json::parse(other_document.as_bytes()).unwrap()).unwrap());
+    let second_load = Arc::clone(ProbeBinding::new().unwrap().registry());
 
-    let store = WatchedStore::new(store, Arc::new(Watch::default()));
-    let engine = ProbeEngine::over(
-        ServedStore::new(store, Epoch::new("ep-1").unwrap()),
-        ServerClock::new(0, 0).unwrap(),
-        EpochMs::new(1_000_000).unwrap(),
-        ProbeBinding::new().unwrap().into_binding(),
-        InlineRuntime::new(),
-    );
+    let started = [second_load, Arc::clone(&other_registry)].map(|registry| {
+        let tables = Tables::new(
+            Epoch::new("ep-1").unwrap(),
+            AccountTable::default(),
+            MemoryProbeTables::default(),
+        );
+        let store = WatchedStore::new(
+            MemoryStore::new(registry, tables).unwrap(),
+            Arc::new(Watch::default()),
+        );
+        let engine = ProbeEngine::over(
+            ServedStore::new(store, Epoch::new("ep-1").unwrap()),
+            ServerClock::new(0, 0).unwrap(),
+            EpochMs::new(1_000_000).unwrap(),
+            ProbeBinding::new().unwrap().into_binding(),
+            InlineRuntime::new(),
+        );
+        engine.err()
+    });
 
     let foreign = BindingError::ForeignRegistry {
         store: "probe".into(),
+        foreign_registry: other_registry.fingerprint(),
         binding: "probe".into(),
+        registry: binding.registry().fingerprint(),
     };
-    assert_eq!(engine.err(), Some(foreign));
+    assert_eq!(started, [None, Some(foreign)]);
 }
 
 #[test]
@@ -786,7 +845,8 @@ fn an_engine_starts_while_its_registrys_widest_hello_is_within_hello_response_ma
             ProbeElsewhere::new(),
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
-        );
+        )
+        .unwrap();
 
         let engine = ProbeEngine::new(
             r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {}}"#,
@@ -825,7 +885,8 @@ fn a_command_finds_an_id_the_product_holds_elsewhere_taken_before_its_writes_are
         HeldElsewhere::new(held_elsewhere.to_vec()),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
-    );
+    )
+    .unwrap();
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
         EpochMs::new(1_000_000).unwrap(),
@@ -870,7 +931,8 @@ fn the_deltas_a_command_and_a_check_generate_share_one_bound() {
             ProbeElsewhere::new(),
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
-        );
+        )
+        .unwrap();
         let engine = ProbeEngine::new(
             r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
             EpochMs::new(1_000_000).unwrap(),
@@ -906,6 +968,12 @@ fn the_deltas_a_command_and_a_check_generate_share_one_bound() {
 // Commands that run a call once and answer it sent again, arguments for arguments, as a replay.
 struct RunOnce {
     ran: Mutex<Option<Json>>,
+}
+
+impl ResolvedPart for RunOnce {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
 }
 
 impl<T: Send> Commands<T> for RunOnce {
@@ -967,7 +1035,8 @@ fn a_command_tells_a_call_sent_again_by_its_arguments_as_sent_while_it_writes_th
         ProbeElsewhere::new(),
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
-    );
+    )
+    .unwrap();
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
         EpochMs::new(1_000_000).unwrap(),
@@ -1023,6 +1092,12 @@ impl Retitling {
         let meta = self.registry.type_decl("meta").unwrap();
         let written = WriteEntry::new(Arc::clone(meta), RecordId::named("meta"));
         vec![written.with_field(meta.field("title").unwrap(), WriteStamp::Minted).unwrap()]
+    }
+}
+
+impl ResolvedPart for Retitling {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.registry.fingerprint())
     }
 }
 
@@ -1106,7 +1181,8 @@ fn a_replay_of_a_command_and_an_inverse_write_the_deltas_and_the_write_map_they_
             ProbeElsewhere::new(),
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
-        );
+        )
+        .unwrap();
         let engine = ProbeEngine::new(
             &four_trees(),
             EpochMs::new(1_000_000).unwrap(),

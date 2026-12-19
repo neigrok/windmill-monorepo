@@ -469,7 +469,7 @@ mod tests {
             MemoryProbeTables::default(),
         );
         let binding = ProbeBinding::new().unwrap();
-        let store = MemoryStore::new(Arc::clone(binding.registry()), tables);
+        let store = MemoryStore::new(Arc::clone(binding.registry()), tables).unwrap();
         let projection = ProbeProjection::new(binding.registry()).unwrap();
 
         let account = AccountId::new("John Doe").unwrap();

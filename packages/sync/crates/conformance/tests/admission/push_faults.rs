@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, RecordKey};
 use sync_core::json::Json;
 use sync_probe::binding::ProbeBinding;
@@ -8,7 +9,7 @@ use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::errors::StoreFault;
-use sync_server::ports::product::{Binding, Elsewhere, Locked, Origin};
+use sync_server::ports::product::{Binding, Elsewhere, Locked, Origin, ResolvedPart};
 use sync_server::runtimes::InlineRuntime;
 
 use crate::pushes::{PhonePush, added_card, bookkeeping, push, scored_day};
@@ -99,6 +100,12 @@ fn a_fault_at_any_store_call_of_a_push_is_counted_for_its_intent_and_costs_one_m
 // A product that looks for ids it holds elsewhere past the end of its index.
 struct Panicking;
 
+impl ResolvedPart for Panicking {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
+}
+
 impl<T> Elsewhere<T> for Panicking {
     async fn held<L: Locked<T>>(
         &self,
@@ -121,7 +128,8 @@ fn an_intent_its_product_panics_at_is_refused_at_the_third_push_and_lets_the_nex
         Panicking,
         ProbeProjection::new(&registry).unwrap(),
         ProbeBinding::REVISIONS_KEPT,
-    );
+    )
+    .unwrap();
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
         EpochMs::new(1_000_000).unwrap(),

@@ -85,7 +85,7 @@ impl<T: ProbeTables> Inverses<T> for UnbranchBoard {
             return Ok(Undo::Skipped(SkipCode::ScopeChanged));
         }
 
-        let stored = locked.find_stored(&scope, self.board.id(), slice::from_ref(&child)).await?;
+        let stored = locked.find_stored(&scope, &self.board, slice::from_ref(&child)).await?;
         let board = stored.iter().find_map(Stored::alive_row).map(Row::record);
         let Some(born) = board.and_then(|board| board.lattices().born()) else {
             unreachable!("evidence that holds keeps the board it names alive");

@@ -51,7 +51,9 @@ impl
         let projection =
             RoadmapProjection::new(Arc::clone(binding.codec()), NoTables, NoTables, NoTables);
 
-        Ok(binding.into_binding(projection))
+        binding.into_binding(projection).map_err(|error| {
+            StateError::new("registry", StateFault::Product(error.to_string().into()))
+        })
     }
 
     fn state_left(&self, after: &ServerState<KeptSection>) -> Result<Json, StateError> {

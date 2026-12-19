@@ -25,6 +25,7 @@ use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{Delta, TextBase, TextWrite};
+use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{
     AccountId, ProductName, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId as ScopeTree, TypeId,
 };
@@ -427,13 +428,14 @@ impl StoredStamps {
 // The one place that knows both shapes: engine records and deltas on one side, domain records and changes on the
 // other.
 pub struct RecordCodec {
+    registry: Arc<Registry>,
     types: BTreeMap<RoadmapType, Arc<TypeDecl>>,
     by_id: BTreeMap<TypeId, RoadmapType>,
     product: ProductName,
 }
 
 impl RecordCodec {
-    pub fn new(registry: &Registry) -> Result<Self, BindError> {
+    pub fn new(registry: Arc<Registry>) -> Result<Self, BindError> {
         // Every type and field the registry holds is one the codec decodes, so no row it meets is of an unknown type.
         for decl in registry.types() {
             let named = RoadmapType::ALL.into_iter().find(|known| known.name() == decl.name());
@@ -468,6 +470,7 @@ impl RecordCodec {
             unreachable!("roadmap is a product name");
         };
         let codec = Self {
+            registry,
             types,
             by_id,
             product,
@@ -480,6 +483,15 @@ impl RecordCodec {
         }
 
         Ok(codec)
+    }
+
+    // The registry every declaration the codec holds was resolved under.
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    pub fn registry_fingerprint(&self) -> RegistryFingerprint {
+        self.registry.fingerprint()
     }
 
     pub fn type_decl(&self, roadmap_type: RoadmapType) -> &Arc<TypeDecl> {
@@ -502,8 +514,8 @@ impl RecordCodec {
     }
 
     // The type of the children found under a parent of its target type.
-    pub fn child_type(&self, link: RoadmapLink) -> TypeId {
-        self.type_decl(link.roadmap_type()).id()
+    pub fn child_type(&self, link: RoadmapLink) -> &Arc<TypeDecl> {
+        self.type_decl(link.roadmap_type())
     }
 
     // The record ids refs to these trees hold.
@@ -2356,7 +2368,7 @@ mod tests {
     #[test]
     fn every_account_record_encodes_whole_and_decodes_back_to_itself() {
         let binding = RoadmapBinding::new().unwrap();
-        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let codec = RecordCodec::new(Arc::clone(binding.registry())).unwrap();
         let scope = codec.account_scope(&AccountId::new("A").unwrap());
         let tree = stored(
             &binding,
@@ -2478,7 +2490,7 @@ mod tests {
     #[test]
     fn every_tree_record_encodes_whole_and_decodes_back_to_itself() {
         let binding = RoadmapBinding::new().unwrap();
-        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let codec = RecordCodec::new(Arc::clone(binding.registry())).unwrap();
         let scope = codec.tree_scope(TreeId::new("t_0000000000000002").unwrap());
         let meta = stored(
             &binding,
@@ -2556,7 +2568,7 @@ mod tests {
     #[test]
     fn every_overlay_record_encodes_whole_and_decodes_back_to_itself() {
         let binding = RoadmapBinding::new().unwrap();
-        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let codec = RecordCodec::new(Arc::clone(binding.registry())).unwrap();
         let account = AccountId::new("A").unwrap();
         let scope = codec.overlay_scope(&account, TreeId::new("t_0000000000000001").unwrap());
         let mark = stored(
@@ -2651,7 +2663,7 @@ mod tests {
     #[test]
     fn a_plain_update_of_each_born_type_carries_the_born_its_row_holds() {
         let binding = RoadmapBinding::new().unwrap();
-        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let codec = RecordCodec::new(Arc::clone(binding.registry())).unwrap();
         let tree_scope = codec.tree_scope(TreeId::new("t_0000000000000001").unwrap());
         let account_scope = codec.account_scope(&AccountId::new("A").unwrap());
 
@@ -2698,7 +2710,7 @@ mod tests {
     #[test]
     fn a_register_written_on_a_dead_step_keeps_its_stored_life_and_a_revival_does_not() {
         let binding = RoadmapBinding::new().unwrap();
-        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let codec = RecordCodec::new(Arc::clone(binding.registry())).unwrap();
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let scope = codec.tree_scope(tree);
         let dead = r#"{"t":"node","id":"basics","born":"1000:0:r_aaaaaaaaaaaa","life":["dead","1500:0:r_aaaaaaaaaaaa"],
@@ -2738,7 +2750,7 @@ mod tests {
     #[test]
     fn a_planted_subtree_encodes_its_record_and_meta_at_the_server_stamp() {
         let binding = RoadmapBinding::new().unwrap();
-        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let codec = RecordCodec::new(Arc::clone(binding.registry())).unwrap();
         let holder = TreeId::new("t_0000000000000001").unwrap();
         let subtree = TreeId::new("t_0000000000000002").unwrap();
         let place = Parent::new(holder, StepId::new("basics").unwrap());
@@ -2770,7 +2782,7 @@ mod tests {
     #[test]
     fn an_unset_colour_and_order_stay_unset_where_a_written_colour_reads_as_written() {
         let binding = RoadmapBinding::new().unwrap();
-        let codec = RecordCodec::new(binding.registry()).unwrap();
+        let codec = RecordCodec::new(Arc::clone(binding.registry())).unwrap();
         let scope = codec.tree_scope(TreeId::new("t_0000000000000001").unwrap());
         let decoded = |row: &str| {
             let row =
@@ -2799,7 +2811,7 @@ mod tests {
         let registry = String::from_utf8(RoadmapBinding::REGISTRY.to_vec()).unwrap();
         let refused = |registry: &str| {
             let registry = Registry::load(&Json::parse(registry.as_bytes()).unwrap()).unwrap();
-            RecordCodec::new(&registry).err().map(|error| error.to_string())
+            RecordCodec::new(Arc::new(registry)).err().map(|error| error.to_string())
         };
 
         let memo = r#"{ "type": "stepMemo", "scope": "overlay", "identity": "keyed", "key": { "ref": "node" }, "life": false, "visibleWhen": ["text"], "origins": ["replica"], "fields": { "text": { "kind": "text", "writer": "client", "unit": "chars", "max": 100 } } },"#;
@@ -2833,7 +2845,7 @@ mod tests {
         let registry = String::from_utf8(RoadmapBinding::REGISTRY.to_vec()).unwrap();
         let refused = |registry: &str| {
             let registry = Registry::load(&Json::parse(registry.as_bytes()).unwrap()).unwrap();
-            RecordCodec::new(&registry).err().map(|error| error.to_string())
+            RecordCodec::new(Arc::new(registry)).err().map(|error| error.to_string())
         };
 
         let opens = r#""opens": { "kind": "lww", "writer": "client", "ref": "tree" }"#;

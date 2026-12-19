@@ -22,7 +22,7 @@ impl StoredTree {
         tree: TreeId,
     ) -> Result<Option<StoredTree>, StoredAccountError> {
         let scope = codec.tree_scope(tree);
-        let meta_type = codec.type_decl(RoadmapType::Meta).id();
+        let meta_type = codec.type_decl(RoadmapType::Meta);
 
         let heads = read.find_scopes(std::slice::from_ref(&scope)).await?;
         let metas = read.find_rows_by_ids(&scope, meta_type, &[codec.meta_id()]).await?;
@@ -33,8 +33,10 @@ impl StoredTree {
 
         let mut meta = None;
         for row in metas.iter().filter(|row| row.record().is_alive()) {
-            let address =
-                RowAddress::new(scope.clone(), RecordKey::new(meta_type, row.id().clone()));
+            let address = RowAddress::new(
+                scope.clone(),
+                RecordKey::new(meta_type.id(), row.id().clone()),
+            );
             meta = Some(codec.meta(&address, row.record())?);
         }
 

@@ -83,7 +83,7 @@ impl<T: ProbeTables> Commands<T> for TickRuns {
         if overdue.is_empty() {
             return Ok(CommandOutcome::resolved(None));
         }
-        let stored = locked.find_stored(&scope, run_type.id(), &overdue).await?;
+        let stored = locked.find_stored(&scope, run_type, &overdue).await?;
 
         let mut effects = Effects::new();
         for run in stored.iter().filter_map(Stored::alive_row) {

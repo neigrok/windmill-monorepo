@@ -91,7 +91,7 @@ impl CreateSubtree {
     ) -> Result<Option<Row>, RuleError> {
         let planting = self.planting(call.args())?;
         let scope = own.own_scope();
-        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let tree_type = self.codec.type_decl(RoadmapType::Tree);
         let trees = own.find_rows(&scope, tree_type).await?;
 
         let rows = HeldRows::new().with_stored(scope.key(), trees.clone());
@@ -142,7 +142,7 @@ impl CreateSubtree {
 
         let step = RecordId::named(planting.step().as_str());
         let overlay = locked.declared(&self.codec.overlay_scope(owner, planting.tree()))?;
-        let pointer_type = self.codec.type_decl(RoadmapType::Pointer).id();
+        let pointer_type = self.codec.type_decl(RoadmapType::Pointer);
         let pointers = locked.find_stored(&overlay, pointer_type, slice::from_ref(&step)).await?;
         let rows = rows.with_found(overlay.key(), pointers);
         let proposed = self.find_proposed(&planting, locked).await?;
@@ -168,10 +168,10 @@ impl CreateSubtree {
     ) -> Result<HeldRows, RuleError> {
         let holder = locked.declared(&self.codec.tree_scope(planting.tree()))?;
         let step = RecordId::named(planting.step().as_str());
-        let node_type = self.codec.type_decl(RoadmapType::Node).id();
+        let node_type = self.codec.type_decl(RoadmapType::Node);
         let steps = locked.find_stored(&holder, node_type, slice::from_ref(&step)).await?;
         let meta = self.codec.meta_id();
-        let meta_type = self.codec.type_decl(RoadmapType::Meta).id();
+        let meta_type = self.codec.type_decl(RoadmapType::Meta);
         let metas = locked.find_stored(&holder, meta_type, slice::from_ref(&meta)).await?;
         Ok(rows.with_found(holder.key(), steps).with_found(holder.key(), metas))
     }

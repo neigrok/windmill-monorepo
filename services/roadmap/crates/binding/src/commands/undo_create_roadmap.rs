@@ -75,7 +75,7 @@ impl UndoCreateRoadmap {
         let owner = call.intent().caller();
 
         let own = locked.own_scope();
-        let tree_type = self.codec.type_decl(RoadmapType::Tree).id();
+        let tree_type = self.codec.type_decl(RoadmapType::Tree);
         let rows = HeldRows::new().with_stored(own.key(), locked.find_rows(&own, tree_type).await?);
 
         let overlay = locked.declared(&self.codec.overlay_scope(owner, created.tree()))?;
@@ -123,7 +123,7 @@ mod tests {
     fn the_undo_is_proven_by_evidence_that_its_roadmap_s_record_and_scope_are_unchanged_since_it_was_created()
      {
         let binding = RoadmapBinding::new().unwrap();
-        let codec = Arc::new(RecordCodec::new(binding.registry()).unwrap());
+        let codec = Arc::new(RecordCodec::new(Arc::clone(binding.registry())).unwrap());
         let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
         let inverse = UndoCreateRoadmap::new(Arc::clone(&codec), reached, refusals);

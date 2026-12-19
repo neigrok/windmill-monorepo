@@ -736,6 +736,11 @@ pub struct RowTable {
 }
 
 impl RowTable {
+    // Every row as last written, by scope, then by type and the bytes of its id.
+    pub fn all(&self) -> impl Iterator<Item = &RowWrite> {
+        self.scopes.values().flat_map(ScopeRows::all)
+    }
+
     pub fn insert(&mut self, write: RowWrite) {
         let scope = write.stored_row().address().scope().clone();
         let key = write.stored_row().address().key().clone();

@@ -82,7 +82,7 @@ impl<T: Send> Commands<T> for Pointers {
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
         let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        locked.find_rows(&own, &self.pointer).await?;
         Ok(replay)
     }
 
@@ -92,7 +92,7 @@ impl<T: Send> Commands<T> for Pointers {
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
         let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        locked.find_rows(&own, &self.pointer).await?;
         Ok(CommandOutcome::new(Effects::new(), Vec::new(), None))
     }
 }
@@ -122,7 +122,7 @@ impl<T: Send> Commands<T> for Pointers {
         own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         let scope = own.own_scope();
-        own.find_rows(&scope, self.pointer.id()).await?;
+        own.find_rows(&scope, &self.pointer).await?;
         Ok(None)
     }
 
@@ -151,7 +151,7 @@ impl<T: Send> Commands<T> for Pointers {
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
         let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        locked.find_rows(&own, &self.pointer).await?;
         Ok(CommandOutcome::new(Effects::new(), Vec::new(), None))
     }
 }
@@ -181,7 +181,7 @@ impl<T: Send> Commands<T> for Pointers {
         own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         let scope = own.own_scope();
-        own.find_rows(&scope, self.pointer.id()).await?;
+        own.find_rows(&scope, &self.pointer).await?;
         Ok(None)
     }
 
@@ -201,7 +201,7 @@ impl<T: Send> Commands<T> for Pointers {
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
         let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        locked.find_rows(&own, &self.pointer).await?;
         Ok(replay)
     }
 
@@ -292,7 +292,7 @@ impl<T: Send> Rules<T> for Pointers {
         locked: &mut L,
     ) -> Result<Effects<ServerDelta>, RuleError> {
         let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        locked.find_rows(&own, &self.pointer).await?;
         Ok(Effects::new())
     }
 }
@@ -306,7 +306,7 @@ impl<T: Send> Commands<T> for Pointers {
         own: &mut O,
     ) -> Result<Option<CommandOutcome>, RuleError> {
         let scope = own.own_scope();
-        own.find_rows(&scope, self.pointer.id()).await?;
+        own.find_rows(&scope, &self.pointer).await?;
         Ok(None)
     }
 
@@ -326,7 +326,7 @@ impl<T: Send> Commands<T> for Pointers {
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
         let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        locked.find_rows(&own, &self.pointer).await?;
         Ok(replay)
     }
 
@@ -336,7 +336,7 @@ impl<T: Send> Commands<T> for Pointers {
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
         let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        locked.find_rows(&own, &self.pointer).await?;
         Ok(CommandOutcome::new(Effects::new(), Vec::new(), None))
     }
 }
@@ -361,7 +361,7 @@ impl<T: Send> Inverses<T> for Pointers {
         locked: &mut L,
     ) -> Result<Undo, RuleError> {
         let own = locked.own_scope();
-        locked.find_rows(&own, self.pointer.id()).await?;
+        locked.find_rows(&own, &self.pointer).await?;
         Ok(Undo::Applied {
             effects: Effects::new(),
             write: Vec::new(),

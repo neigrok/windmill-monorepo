@@ -167,7 +167,7 @@ async fn born(stores: &InPostgres, scope: &ScopeKey, row_type: RoadmapType, id: 
         PgPoolOptions::new().max_connections(1),
         Arc::clone(binding.registry()),
     );
-    let row_type = binding.codec().type_decl(row_type).id();
+    let row_type = binding.codec().type_decl(row_type);
     let mut read = store.read().await.unwrap();
     let rows = read.find_rows(scope, row_type).await.unwrap();
 
@@ -367,7 +367,7 @@ async fn alive_trees(stores: &InPostgres, account: &str) -> Vec<String> {
         Arc::clone(binding.registry()),
     );
     let account = EngineAccount::new(account).unwrap();
-    let tree_type = binding.codec().type_decl(RoadmapType::Tree).id();
+    let tree_type = binding.codec().type_decl(RoadmapType::Tree);
     let mut read = store.read().await.unwrap();
     let rows = read.find_rows(&binding.codec().account_scope(&account), tree_type).await.unwrap();
 

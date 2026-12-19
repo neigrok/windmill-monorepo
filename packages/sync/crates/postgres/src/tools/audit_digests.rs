@@ -115,8 +115,10 @@ impl<C: DerefMut<Target = PgConnection> + Send> DigestAudit<C> {
         if *written.stored_row() != stored {
             return Some(StoredRowFault::Rewritten);
         }
-        if let Some(column) = row.find_other_column(&written) {
-            return Some(StoredRowFault::Derived { column });
+        match row.find_other_column(&written) {
+            Ok(Some(column)) => return Some(StoredRowFault::Derived { column }),
+            Ok(None) => {}
+            Err(fault) => return Some(StoredRowFault::Unreadable(fault)),
         }
         let head_seq = head_seq.filter(|head_seq| read.seq() > *head_seq)?;
         Some(StoredRowFault::PastHead {
