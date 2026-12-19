@@ -652,7 +652,7 @@ struct StorePastBound: Action {
       transport: JournalModelTransport(), tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
       random: SeededRandomSource(seed: 88), connectivity: SwitchedConnectivity())
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine, auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore())
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests), engine: engine, auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore())
     let gym = GymModel(runner: runner, aiServices: .answered(on: []), runtime: runtime, telemetry: recorder)
     for (index, id) in [first, second, third].enumerated() {
       #expect(gym.run(CreateExercise(Exercise(id: id, name: "Restore movement \(index)", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
@@ -696,7 +696,7 @@ struct StorePastBound: Action {
                                 transport: fault, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: clock,
                                 random: SeededRandomSource(seed: 73), connectivity: connectivity)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
+    return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests), engine: engine,
                       auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore())
   }
 
@@ -1361,7 +1361,7 @@ struct StorePastBound: Action {
                                   transport: transport, tokens: tokens, forkGuard: forkGuard, clock: .system,
                                   random: SeededRandomSource(seed: seed), connectivity: connectivity, telemetry: telemetry)
       let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-      return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
+      return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests), engine: engine,
                         auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore(), telemetry: NoopTelemetry())
     }
     func keepOffline() async throws -> (Session, [TrainingSet], WorkoutWalk) {

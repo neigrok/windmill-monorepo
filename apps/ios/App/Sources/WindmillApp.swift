@@ -20,7 +20,7 @@ struct WindmillApp: App {
   let preferences: UserDefaults
   init() {
     OfflineFixture.install()
-    let settings = AppSettings()
+    let settings = AppSettings(bundle: .main)
     self.settings = settings
     _handed = State(initialValue: settings.roadmapLink.map { [$0] } ?? [])
     suite = settings.board.map { "board-\($0)" } ?? settings.scenario.map { "scenario-\($0)" }

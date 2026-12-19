@@ -15,9 +15,9 @@ public final class SyncReplicas: Sendable {
 
   // The seat leads from the moment the list opens: before any product reads a store, every replica beside the seat lets
   // go at the store of what the seat does not hold. A pending sign-in is given up, a binding to another account set aside
-  // with Keep (`SyncEngine.setAside`, refused once engine start has run), and the seat's account held under another token
-  // re-authenticated under the seat's, which also lifts the pause a launch with no token set. So nothing ever reads a
-  // store under a former account, or syncs under a token the seat no longer holds.
+  // with Keep (`SyncEngine.setAside`, refused once engine start has run), and the seat's account held, bound or signing
+  // in, under another token takes the seat's (`SyncEngine.takeToken`), which also lifts the pause a launch with no token
+  // set. So nothing ever reads a store under a former account, or syncs under a token the seat no longer holds.
   public init(_ engines: [SyncEngine]) throws {
     guard let primary = engines.first else { throw ReplicasError.empty }
 
@@ -38,7 +38,7 @@ public final class SyncReplicas: Sendable {
       switch replica {
       case .signingIn(let engine, let account): try engine.cancelSignIn(account: account)
       case .bound(let engine): try engine.setAside()
-      case .token(let engine, let token): try engine.reauthenticate(token: token)
+      case .token(let engine, let token): try engine.takeToken(token)
       }
     }
   }
@@ -114,7 +114,7 @@ public final class SyncReplicas: Sendable {
     case signingIn(SyncEngine, as: String)
     // Bound to another account than the seat's, or bound while the seat holds none.
     case bound(SyncEngine)
-    // Bound to the seat's account under another session token than the seat's, or under none.
+    // Holding the seat's account, bound or signing in, under another session token than the seat's, or under none.
     case token(SyncEngine, seats: SessionToken)
   }
 
@@ -127,9 +127,9 @@ public final class SyncReplicas: Sendable {
     let token = account.flatMap { primary.tokens.token(for: $0) }
     return try engines.dropFirst().compactMap { engine in
       if let pending = try engine.pendingSignIn(), !Self.same(pending, account) { return .signingIn(engine, as: pending) }
-      guard let bound = try engine.signedInAccount() else { return nil }
-      guard Self.same(bound, account) else { return .bound(engine) }
-      guard let token, engine.tokens.token(for: bound) != token else { return nil }
+      guard let held = try engine.signedInAccount() ?? engine.pendingSignIn() else { return nil }
+      guard Self.same(held, account) else { return .bound(engine) }
+      guard let token, engine.tokens.token(for: held) != token else { return nil }
 
       return .token(engine, seats: token)
     }
@@ -137,8 +137,8 @@ public final class SyncReplicas: Sendable {
 
   // The rule again while the replicas run, before every account change: a pending sign-in is given up, a binding to
   // another account signed out with Keep, so its unsent work stays on this device for that account (§7.10, §8.2) and its
-  // token goes, and the seat's account held under another token re-authenticated under the seat's, which also clears a
-  // pause a 401 set (§8.2). The list opened with every replica on the seat; a replica signed in on its own since leaves
+  // token goes, and the seat's account held, bound or signing in, under another token takes the seat's, which also clears
+  // a pause a 401 set (§8.2). The list opened with every replica on the seat; a replica signed in on its own since leaves
   // one off it.
   func alignWithSeat() async throws {
     for replica in try offSeat() {
@@ -149,7 +149,7 @@ public final class SyncReplicas: Sendable {
         let signOut = try await engine.signOut()
         try await signOut.finish(.keep)
       case .token(let engine, let token):
-        try engine.reauthenticate(token: token)
+        try engine.takeToken(token)
       }
     }
   }

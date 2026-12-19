@@ -97,7 +97,7 @@ public enum ReplicasError: Error, Equatable, CustomStringConvertible {
   case servedTwice(product: String, first: String, second: String)
   case unserved(product: String)
   case servedApart(product: String, by: String, other: String, otherBy: String)
-  // The list opened over a replica of `composition` bound to another account than the seat's after its engine started.
+  // The list opened over a replica of `composition` holding an account the seat does not, after its engine started.
   case setAsideAfterStart(composition: String)
 
   public var description: String {
@@ -108,7 +108,7 @@ public enum ReplicasError: Error, Equatable, CustomStringConvertible {
     case .servedApart(let product, let by, let other, let otherBy):
       "\(product) syncs through \(by) and \(other) through \(otherBy), but the two share one replica"
     case .setAsideAfterStart(let composition):
-      "\(composition) is bound to another account than the seat's and has started, so it cannot be set aside at its store; open the replica list before engine start"
+      "\(composition) holds an account the seat does not and has started, so it cannot be set aside at its store; open the replica list before engine start"
     }
   }
 }

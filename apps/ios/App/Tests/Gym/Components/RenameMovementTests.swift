@@ -203,7 +203,7 @@ import SyncTesting
                                 transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                 clock: .system, random: SeededRandomSource(seed: 17), connectivity: SwitchedConnectivity())
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests), engine: engine,
                              auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore())
     defer { try? engine.leave() }
     let identity = transport.identity(email: "movement-owner@example.com")

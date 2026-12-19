@@ -252,7 +252,7 @@ import Synchronization
   // Apple's promise in the footer of How you sign in stands only where this build offers Apple.
   @Test func theSignInFooterPromisesAppleOnlyWhereAppleIsOffered() {
     let email = SignInMethod(kind: "email", email: "sam@example.com"), apple = SignInMethod(kind: "apple", email: "apple@example.com")
-    let off = AppSettings(arguments: ["app"], bundle: Bundle(for: TelemetryRecorder.self)), on = AppSettings(arguments: ["app", "-model-server"])
+    let off = AppSettings(arguments: ["app"], bundle: .tests), on = AppSettings(arguments: ["app", "-model-server"], bundle: .tests)
     #expect(!off.appleEnabled && on.appleEnabled)
     #expect(off.signInFooter([email]) == nil)
     #expect(on.signInFooter([email]) == "Apple will open this same account.")

@@ -114,7 +114,7 @@ import SyncTesting
   @Test func liveActivityBoardHelloLoggingAndFinishUseTheSameClock() async throws {
     let board = "workout-live-activity-planned", suite = "activity-board-clock-" + UUID().uuidString
     let directory = FileManager.default.temporaryDirectory.appending(path: suite), preferences = UserDefaults(suiteName: suite)!
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server", "-board", board]),
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server", "-board", board], bundle: .tests),
       directory: directory, service: "works.windmill." + suite)
     defer {
       try? runtime.gymEngine.leave()
@@ -487,7 +487,7 @@ import SyncTesting
   func accountChangeEndsBeforeDormancyAndPreservesManualDismissal(systemActivityGone: Bool, alreadyDismissed: Bool) async throws {
     let transport = JournalModelTransport(), owner = transport.identity(email: "activity-owner@example.com")
     let directory = FileManager.default.temporaryDirectory.appending(path: "activity-owner-" + UUID().uuidString)
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]),
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests),
       directory: directory, service: "works.windmill.activity-test." + UUID().uuidString, transports: GivenTransports(shared: transport))
     defer { try? runtime.gymEngine.tokens.delete(for: owner.account) }
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)

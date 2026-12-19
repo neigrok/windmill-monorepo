@@ -81,7 +81,7 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
                                 transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
                                 random: SeededRandomSource(seed: 17), connectivity: network)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://echoes.invalid"]),
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://echoes.invalid"], bundle: .tests),
                              engine: engine, auth: NativeAuth(baseURL: nil, fake: server), runner: runner,
                              revocations: InMemoryTokenStore())
     if signedIn {

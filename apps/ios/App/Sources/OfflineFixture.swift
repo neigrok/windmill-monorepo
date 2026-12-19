@@ -80,12 +80,13 @@ extension OfflineFixture.Mode {
   }
 }
 
-// Each mode's loader answers every request to offline.invalid with its failure, or never, and keeps the path of every
-// request it met, so a launch can be seen asking.
+// Each mode's loader answers every request to the fixture's server, `http://127.0.0.1:9` (a loopback port nothing serves,
+// so a request no loader takes is refused on the phone), with its failure, or never, and keeps the path of every request
+// it met, so a launch can be seen asking.
 nonisolated class OfflineLoader: URLProtocol, @unchecked Sendable {
   static let asked = Mutex<[String]>([])
   class var failure: URLError.Code? { nil }
-  override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "offline.invalid" }
+  override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "127.0.0.1" && request.url?.port == 9 }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func startLoading() {
     OfflineLoader.asked.withLock { $0.append(request.url?.path ?? "") }

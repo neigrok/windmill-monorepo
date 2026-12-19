@@ -99,7 +99,9 @@ struct AppSettings {
   let telemetryInfo: [String: Any]
   // TestFlight offers this build's successor.
   static let updateDestination = URL(string: "itms-beta://")!
-  init(arguments: [String] = RelaunchArguments.current, bundle: Bundle = .main) {
+  // `bundle`: whose Info says the build's servers and switches, named by every caller: the app's own (`.main`) in the
+  // app, so a test reads its own and never the host app's production server.
+  init(arguments: [String] = RelaunchArguments.current, bundle: Bundle) {
     func argument(_ name: String) -> String? {
       guard let index = arguments.firstIndex(of: "-" + name), index + 1 < arguments.count else { return nil }
       return arguments[index + 1]
@@ -213,11 +215,14 @@ final class AppRuntime {
        connectivity: (any Connectivity)? = nil, authSession: URLSession? = nil, installation: AiInstallation? = nil,
        wall: (any WallClock)? = nil) throws {
     self.settings = settings; self.telemetry = telemetry
-    if settings.modelServer && rails == .own { throw RoadmapRailsError.modelServer(board: settings.board) }
+    if settings.modelServer && rails == .own {
+      guard let board = settings.board else { throw RoadmapRailsError.modelServer }
+      throw RoadmapRailsError.board(board)
+    }
     // With no server configured, every replica asks a closed port, and stays unreachable.
     let unreachable = try URL("http://127.0.0.1:1", strategy: .url)
     self.rails = rails
-    let recipes = try rails.replicas(shared: SyncSchema.registry, rails: RoadmapSchema.registry, platform: settings.baseURL ?? unreachable,
+    let recipes = try rails.replicas(shared: SyncSchema.registry, rails: { RoadmapSchema.registry }, platform: settings.baseURL ?? unreachable,
                                      roadmapService: settings.roadmapServiceURL)
     gymBinding = GymBinding()
     let telemetry: any Telemetry = telemetry is NoopTelemetry ? telemetry : BoundedTelemetry(telemetry)
@@ -418,6 +423,8 @@ final class AppRuntime {
     return key
   }
 
+  // Logs out every signed-out session owed it, but a token a replica still sends for the signed-in account: the seat
+  // hands its token to every replica holding its account, and one that has not taken it yet keeps its own until it does.
   func revokeSignedOutSessions(force: Bool = false) async {
     let online = replicas.primary.status.online
     defer { revocationOnline = online }
@@ -432,7 +439,7 @@ final class AppRuntime {
               let item = try JSONSerialization.jsonObject(with: Data(saved.value.utf8)) as? [String: String],
               let account = item["account"], let value = item["token"] else { continue }
         let token = SessionToken(value)
-        if try self.account() == account && replicas.primary.tokens.token(for: account) == token { continue }
+        if try self.account() == account && replicas.engines.contains(where: { $0.tokens.token(for: account) == token }) { continue }
         try await auth.logout(token: token); try revocations.delete(for: key)
       } catch {}
     }

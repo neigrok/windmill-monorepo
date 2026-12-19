@@ -15,7 +15,7 @@ import Synchronization
 @Suite(.serialized) @MainActor struct StartupRecoveryTests {
   // Simulator disposal removes UUID databases after engine tasks and SQLite handles have ended.
   func pendingRuntime(transport: RecoveryTransport, directory: URL, service: String) async throws -> (AppRuntime, AuthIdentity) {
-    let settings = AppSettings(arguments: ["app"])
+    let settings = AppSettings(arguments: ["app"], bundle: .tests)
     var initial: AppRuntime? = try AppRuntime(settings: settings, directory: directory, service: service, transports: GivenTransports(shared: transport))
     let identity = transport.base.identity(email: "startup@example.com")
     await #expect(throws: EngineError.unreachable) { try await initial!.replicas.signIn(account: identity.account, token: identity.token) }
@@ -112,7 +112,7 @@ import Synchronization
 
   @Test func upgradedPreviouslyOpenedInstallDoesNotShowInkDuringRealStartup() async throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), service = "works.windmill.ink-upgrade-tests.\(UUID())"
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: service,
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: directory, service: service,
                                  transports: GivenTransports(shared: JournalModelTransport()))
     let preferences = UserDefaults(suiteName: service)!, recorder = TelemetryRecorder()
     preferences.set(true, forKey: "journalOpened")
@@ -262,7 +262,7 @@ import Synchronization
     let preferences = UserDefaults(suiteName: service)!
     let tokens: any TokenStore, account: String?
     do {
-      let seeded = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), directory: directory, service: service)
+      let seeded = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests), directory: directory, service: service)
       tokens = seeded.replicas.primary.tokens
       let model = try AppModel(runner: seeded.runner, preferences: preferences, runtime: seeded)
       try await OfflineFixture.seed(model, signedIn: signedIn)
@@ -274,7 +274,7 @@ import Synchronization
     }
     #expect((account != nil) == signedIn)
     func launch() throws -> AppModel {
-      let runtime = try #require(try OfflineFixture.runtime(mode, settings: AppSettings(arguments: ["app", "-server", "https://offline.invalid"]),
+      let runtime = try #require(try OfflineFixture.runtime(mode, settings: AppSettings(arguments: ["app", "-server", "http://127.0.0.1:9"], bundle: .tests),
                                                             telemetry: NoopTelemetry(), directory: directory, service: service))
       return try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
     }

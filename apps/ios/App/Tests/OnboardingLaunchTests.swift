@@ -107,7 +107,7 @@ import SyncAPI
     case .storage: try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
     #expect([tokens.accounts(), revocations.accounts()] == [left == .session ? ["prior-account"] : [], left == .signedOutSession ? ["prior-session"] : []])
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), directory: directory, service: service)
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests), directory: directory, service: service)
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
     let launch = OnboardingLaunch(); launch.decide(preferences: model.preferences)
     #expect(launch.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))

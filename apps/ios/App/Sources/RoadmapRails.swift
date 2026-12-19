@@ -24,9 +24,9 @@ nonisolated enum RoadmapRails: String, Sendable {
   // The phone's replicas, the shared one first, the seat the shell reads its account and status from. Both decode the
   // whole of their composition; what each serves follows from the registries (engine.md §2.4 Moving a product): at
   // `shared` the shared one serves every product of `shared`, at `own` all but those `rails` composes, which roadmap's
-  // own replica serves. `rails` is read at `own` alone, so a `shared` launch decodes no registry it does not sync.
+  // own replica serves. `rails` is called at `own` alone, so a `shared` launch decodes no registry it does not sync.
   // `platform` is the C++ server's base, `roadmapService` the roadmap service's, the platform's when unset.
-  func replicas(shared: Registry, rails: @autoclosure () -> Registry, platform: URL, roadmapService: URL?) throws -> [ReplicaRecipe] {
+  func replicas(shared: Registry, rails: () -> Registry, platform: URL, roadmapService: URL?) throws -> [ReplicaRecipe] {
     let composed = Set(shared.products.map(\.name))
     switch self {
     case .shared:
@@ -56,16 +56,18 @@ nonisolated enum RoadmapRails: String, Sendable {
 // `own` launches no board but at `-roadmap-rails shared`.
 nonisolated enum RoadmapRailsError: Error, Equatable, LocalizedError {
   case unknown(setting: String)
-  // The launch asked for the model server: a board by name, or `-model-server` (nil).
-  case modelServer(board: String?)
+  // `-model-server` asked for the model server.
+  case modelServer
+  // A board, which plays the model server, asked for it.
+  case board(String)
 
   var errorDescription: String? {
     switch self {
     case .unknown(let setting):
       "WMRoadmapRails is \"\(setting)\", where roadmap syncs on the \"shared\" composition or on its \"own\" rails"
-    case .modelServer(let board?):
+    case .board(let board):
       "The board \"\(board)\" plays the model server, which serves the \"shared\" composition alone, so it does not launch with roadmap on its \"own\" rails; launch it with -roadmap-rails shared"
-    case .modelServer(nil):
+    case .modelServer:
       "-model-server plays the model server, which serves the \"shared\" composition alone, so it does not launch with roadmap on its \"own\" rails; launch it with -roadmap-rails shared"
     }
   }
