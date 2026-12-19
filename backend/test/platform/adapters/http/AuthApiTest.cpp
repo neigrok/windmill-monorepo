@@ -401,6 +401,19 @@ TEST(auth_the_link_door_signs_the_surviving_account_in_across_both_cookie_scopes
   checkSessionCookies(linked, true, kDomain, 7776000);
 }
 
+TEST(auth_a_link_whose_caller_another_tab_folded_first_asks_it_to_sign_in_again) {
+  Harness h;
+  h.signIn("s-live", "ada@example.com");
+  const std::string token = h.linkFor("sam@example.com");
+  h.authRepo.foldedFirst = true;
+
+  const drogon::HttpResponsePtr late =
+      call(h, &AuthApi::link, request(drogon::Post, "/v1/auth/link", kVerified + token + "\"}", "s-live"));
+
+  CHECK_EQ(late->getStatusCode(), drogon::k401Unauthorized);
+  CHECK_EQ((*late->getJsonObject())["error"].asString(), std::string("sign in to link this account"));
+}
+
 TEST(auth_closing_an_account_clears_this_device_s_cookie_and_names_the_day_it_ends) {
   Harness h;
   const UserId mine = h.signIn("s-live");
@@ -1055,7 +1068,7 @@ TEST(auth_a_failed_google_callback_expires_only_the_state_and_never_the_session)
         callbackWith("the-code", "", "aaaa"),        // no state on the query
         callbackWith("", "aaaa", "aaaa")}) {         // no code
     CHECK_EQ(bounced->getStatusCode(), drogon::k302Found);
-    CHECK_EQ(bounced->getHeader("location"), kApp + "/#/?signin=google_failed");
+    CHECK_EQ(bounced->getHeader("location"), kApp + "/?signin=google_failed");
     REQUIRE(hasCookie(bounced, "wm_oauth_state"));
     CHECK_EQ(bounced->getCookie("wm_oauth_state").getMaxAge(), std::optional<int>(0));
     CHECK(sessionCookieLines(bounced).empty());

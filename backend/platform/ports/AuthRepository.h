@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace wm {
@@ -102,9 +103,6 @@ struct AuthRepository : SessionReplicas {
   virtual ClosureReceipt closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) = 0;
   // Clears a close that is not final at `now`, and only such a close; true when it did.
   virtual bool reviveUser(const UserId& userId, UnixMs now) = 0;
-  // Hard delete; only for the link merge, whose precondition is an account proven empty. Returns the digests of the
-  // sessions the account still held, which go with it.
-  virtual std::vector<std::string> deleteUser(const UserId& userId) = 0;
 
   // Accounts whose close is final at `now`, the earliest final first, at most `limit`.
   virtual std::vector<UserId> finalClosedAccounts(UnixMs now, int limit) = 0;
@@ -112,6 +110,11 @@ struct AuthRepository : SessionReplicas {
   // final at `now`: checked under the account's row lock, so a revive that commits first keeps it. True when the
   // account was erased.
   virtual bool eraseAccount(const UserId& userId, UnixMs now) = 0;
+  // How an account whose close is final at `now` ends: erased at once, or, with a roadmap service configured, its
+  // erasure owed to the service in a transaction that read the close final under the account's lock, the account
+  // erased once the service acknowledged it (roadmap-service.md §8.5).
+  enum class AccountEnd { notFinal, erased, owed };
+  virtual AccountEnd endAccount(const UserId& userId, UnixMs now) = 0;
 
   // Keyed by the provider's subject, never by an address.
   virtual std::optional<UserId> findIdentity(Provider provider, const std::string& subject) = 0;
@@ -134,8 +137,19 @@ struct AuthRepository : SessionReplicas {
   virtual AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") = 0;
-  // Every door of `from` opens `to` afterwards. Only once `from` is provably empty.
-  virtual void moveIdentities(const UserId& from, const UserId& to) = 0;
+  // How a link's fold ended. Folded: the digests of the sessions the folded account held, which went with it. Refused: it
+  // holds data by then, or nothing can prove it empty. Gone: a concurrent link folded it first. Nothing changed but by
+  // Folded.
+  struct Folded {
+    std::vector<std::string> revokedSessions;
+  };
+  struct FoldRefused {};
+  struct FoldedAccountGone {};
+  using FoldOutcome = std::variant<Folded, FoldRefused, FoldedAccountGone>;
+  // The link's fold, in one transaction that holds both accounts: `from` is found holding nothing under its lock, every
+  // door of it opens `to` afterwards, its credentials end, its end is told the roadmap service, and its row goes. `to`
+  // gone by then throws.
+  virtual FoldOutcome foldAccount(const UserId& from, const UserId& to) = 0;
 
   // One row carries both credentials: the link digest (the key) and its 6-digit code twin's.
   // Either burns the row through the same consumed_ms flip.

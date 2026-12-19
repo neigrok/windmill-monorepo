@@ -66,6 +66,11 @@ add_library(windmill_platform
   platform/ai_installations/AiInstallations.cpp
   platform/ai_installations/PgAiInstallations.cpp
   platform/ai_installations/AiInstallationApi.cpp
+  platform/roadmap_service/PgRoadmapCalls.cpp
+  platform/roadmap_service/PgRoadmapOwing.cpp
+  platform/roadmap_service/RoadmapCalls.cpp
+  platform/roadmap_service/RoadmapCallSweep.cpp
+  platform/roadmap_service/RoadmapDoorsClient.cpp
   platform/subscriptions/Feed.cpp
   platform/subscriptions/FeedFollower.cpp
   platform/subscriptions/GrantRecorder.cpp
@@ -391,6 +396,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/postgres/PgAccountFootprint.cpp
   platform/adapters/postgres/PgOAuthRepository.cpp
   platform/adapters/postgres/PgMcpKeyRepository.cpp
+  platform/adapters/postgres/RoadmapOwing.cpp
   platform/adapters/postgres/PgEventRepository.cpp
   platform/adapters/postgres/PgFeedbackRepository.cpp
   platform/adapters/postgres/PgServerErrorRepository.cpp
@@ -552,6 +558,11 @@ set_tests_properties(retired_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 add_test(NAME internal_listener COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/platform/infra/internal_listener_test.py $<TARGET_FILE:windmill_server>)
 set_tests_properties(internal_listener PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+# The real server with a roadmap service configured, under WM_PG_TEST: a sign-out owes the service its session's
+# revocation, called with the service's secret until a 204 acknowledges it, across a restart (roadmap-service.md §8.5).
+add_test(NAME roadmap_calls COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/roadmap_calls_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(roadmap_calls PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 # The real server with Sign in with Apple's settings malformed, which refuses to start naming the variable, and under
 # WM_PG_TEST unset or in part, which starts and says in one line which is unset (AUTH.md, Apple's tokens).
 add_test(NAME apple_settings COMMAND ${Python3_EXECUTABLE}
@@ -653,6 +664,8 @@ add_executable(windmill_adapters_tests
   test/platform/ai_passes/AiPassApiTest.cpp
   test/platform/ai_service/AiGrantsClientTest.cpp
   test/platform/ai_service/AiServiceClientTest.cpp
+  test/platform/roadmap_service/PgRoadmapCallsTest.cpp
+  test/platform/roadmap_service/RoadmapCallsTest.cpp
   test/platform/ai_consent/AiConsentApiTest.cpp
   test/platform/ai_consent/PgAiConsentTest.cpp
   test/platform/ai_installations/AiInstallationApiTest.cpp

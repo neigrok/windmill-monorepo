@@ -18,19 +18,25 @@ struct OwnedTable {
 };
 
 // Every probe in one statement: a UNION ALL of bounded existence checks, so the whole question
-// costs a single round trip and stops at the first row anything returns.
+// costs a single round trip and stops at the first row anything returns. A product whose rows live elsewhere (roadmap,
+// once the roadmap service is configured) answers after the probes find the account empty; one that gives no answer
+// throws, failing the check, and never reads as holding nothing.
 class PgAccountFootprint : public AccountFootprint {
 public:
   // Identifiers cannot be bound as parameters, so they are spliced — and validated here at
   // construction against [a-z_][a-z0-9_]*. A malformed probe takes the server down at boot.
-  PgAccountFootprint(std::shared_ptr<PgPool> pool, std::vector<OwnedTable> probes);
+  PgAccountFootprint(std::shared_ptr<PgPool> pool, std::vector<OwnedTable> probes,
+                     std::shared_ptr<AccountFootprint> elsewhere = nullptr);
 
+  // Unlocked: a link's pre-check, before it spends anything.
   bool anyData(const UserId& userId) override;
+  // The account's row locked in `txn` first, so nothing of its own is written here before `txn` ends.
   bool lockAndCheck(pqxx::transaction_base& txn, const UserId& userId);
 
 private:
   std::shared_ptr<PgPool> pool_;
   std::string query_;
+  std::shared_ptr<AccountFootprint> elsewhere_;
 };
 
 }

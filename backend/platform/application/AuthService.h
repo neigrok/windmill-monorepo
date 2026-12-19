@@ -12,6 +12,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace wm {
@@ -48,6 +49,9 @@ struct PushedReplicas {
 // domain/Auth. Every session it revokes is told to `revocations` once its row is gone. A close is
 // revived by a sign-in within its grace, without the credentials the close revoked; past it, the
 // account is erased, by the sign-in that meets it first or by eraseFinalCloses.
+// Where that erasure is owed to the roadmap service, the account holds its address until the service erased it: a
+// sign-in that meets it answers AccountErasing in place of its result, before it spends the credential it came with, so
+// its retry signs in.
 class AuthService {
 public:
   AuthService(AuthRepository& repo, EmailSender& email, TokenGenerator& tokens, Clock& clock,
@@ -68,6 +72,13 @@ public:
     User user;
     std::string sessionSecret;
   };
+  // A sign-in met an account whose erasure is owed to the roadmap service: refused until the service erased it, with
+  // nothing it came with spent.
+  struct AccountErasing {};
+  // What a sign-in came to, or AccountErasing in its place.
+  template <class Result>
+  using UnlessErasing = std::variant<Result, AccountErasing>;
+
   struct Completion {
     LinkVerdict verdict;
     std::optional<SignedIn> signedIn;
@@ -75,7 +86,7 @@ public:
   };
   // A within-grace sign-in clears the close before the session is minted; past the grace the old
   // account is erased and the sign-in starts a new one.
-  Completion completeLink(const std::string& linkSecret, const SessionContext& ctx = {});
+  UnlessErasing<Completion> completeLink(const std::string& linkSecret, const SessionContext& ctx = {});
 
   // Resolves the newest live code row for the address; spends an attempt on a wrong guess, burns
   // the row on a right one.
@@ -86,7 +97,7 @@ public:
     AppleTicketOutcome appleOutcome = AppleTicketOutcome::completed;
     bool appleAttached = false;
   };
-  CodeCompletion completeCode(const std::string& rawEmail, const std::string& code,
+  UnlessErasing<CodeCompletion> completeCode(const std::string& rawEmail, const std::string& code,
                               const SessionContext& ctx = {},
                               const std::optional<std::string>& appleTicket = std::nullopt);
 
@@ -97,22 +108,22 @@ public:
     bool privateEmail = false;
   };
   // Caller must have proven the identity with the provider first. The subject resolves the account
-  // outright; only when no door is bound may the verified address find one. nullopt is a refused
-  // identity, never a storage failure.
-  std::optional<ProviderSignIn> completeProvider(const ProviderIdentity& identity,
-                                                 const SessionContext& ctx = {});
+  // outright; only when no door is bound may the verified address find one. nullopt is a refused identity, never a
+  // storage failure.
+  UnlessErasing<std::optional<ProviderSignIn>> completeProvider(const ProviderIdentity& identity,
+                                                                const SessionContext& ctx = {});
 
   struct AppleStart {
     std::optional<ProviderSignIn> signIn;
     std::string ticket;
     UnixMs expiresAt = 0;
   };
-  AppleStart beginApple(const ProviderIdentity& identity, const SessionContext& ctx = {});
+  UnlessErasing<AppleStart> beginApple(const ProviderIdentity& identity, const SessionContext& ctx = {});
   struct AppleCreation {
     AppleTicketOutcome outcome;
     std::optional<ProviderSignIn> signIn;
   };
-  AppleCreation createApple(const std::string& ticket, const SessionContext& ctx = {});
+  UnlessErasing<AppleCreation> createApple(const std::string& ticket, const SessionContext& ctx = {});
   std::vector<SignInMethod> signInMethods(const UserId& userId);
   bool removeApple(const UserId& userId);
 
@@ -121,8 +132,8 @@ public:
   AttachOutcome attachIdentity(const UserId& userId, const ProviderIdentity& identity);
 
   // Refused unless the caller's account holds nothing. `linked` carries a session for the surviving
-  // account.
-  enum class LinkOutcome { linked, sameAccount, notEmpty, badLink };
+  // account. `callerGone`: a concurrent link folded the caller's account first, and its session went with it.
+  enum class LinkOutcome { linked, sameAccount, notEmpty, badLink, erasing, callerGone };
   struct LinkResult {
     LinkOutcome outcome;
     std::optional<SignedIn> signedIn;
@@ -173,21 +184,23 @@ public:
       const std::string& proof, UnixMs requestedAt);
 
   // Erases accounts whose close is final, the earliest first and at most `limit`, each with every
-  // database row any product keys to it. Answers how many went; one that fails is reported and the
-  // rest still go.
+  // database row any product keys to it, or owes the roadmap service their erasure first. Answers how many went here;
+  // one that fails is reported and the rest still go.
   int eraseFinalCloses(int limit);
 
 private:
-  // Find-or-create by email, revive a within-grace close, mint and persist a session.
-  SignedIn mintSessionFor(const Email& email, const std::string& name, const SessionContext& ctx,
-                          UnixMs now);
-  // The account a sign-in opens: `found`, its within-grace close cleared first. nullopt when there
-  // is none, or when its close is final and it was erased here.
-  std::optional<User> standing(std::optional<User> found, UnixMs now);
-  // `found`, unless its close is final: then it is erased here and nothing is left to find.
-  std::optional<User> unlessFinal(std::optional<User> found, UnixMs now);
+  // The account a sign-in meets: the one found unless its close is final, and then erased here and none is met; or
+  // AccountErasing where that erasure is owed to the roadmap service instead.
+  using Met = UnlessErasing<std::optional<User>>;
+  Met unlessFinal(std::optional<User> found, UnixMs now);
+  // The account a sign-in opens: `met`, its within-grace close cleared first. nullopt when there is none, or when the
+  // sweep erased it between.
+  std::optional<User> standing(std::optional<User> met, UnixMs now);
+  // A session for `met` standing, or for an account made here at `email` named `name`.
+  SignedIn mintSessionFor(const std::optional<User>& met, const Email& email, const std::string& name,
+                          const SessionContext& ctx, UnixMs now);
   // `door` is who met the final close: a sign-in ("server-origin") or the sweep ("background").
-  bool erase(const UserId& userId, UnixMs now, const std::string& door);
+  AuthRepository::AccountEnd erase(const UserId& userId, UnixMs now, const std::string& door);
   SignedIn mintSession(const User& user, const SessionContext& ctx, UnixMs now);
 
   AuthRepository& repo_;

@@ -17,6 +17,7 @@
 #include <thread>
 
 using namespace wm;
+using wm::fake::completed;
 
 namespace {
 struct ClosureDatabase {
@@ -27,6 +28,8 @@ struct ClosureDatabase {
   UserId other{"a1100000-0000-4000-8000-000000000002"};
   UnixMs now = 1700000000000;
   AccountClosure operation{"a2200000-0000-4000-8000-000000000001", std::string(64, 'a'), now};
+  // The pair a refresh that is refused would have stored.
+  RefreshedPair next{"next-access", "next-refresh", 0, 0};
 
   ClosureDatabase() {
     PgLease connection{*pgTestPool()};
@@ -240,23 +243,23 @@ TEST(pg_account_closure_rejects_consumed_oauth_code_and_refresh_even_after_resto
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
   const auto code = h.oauth->takeCode("closure-code", h.now);
-  const auto refresh = h.oauth->rotateRefreshToken("closure-refresh", h.now);
   REQUIRE(code.has_value());
-  REQUIRE_EQ(refresh.outcome, RefreshOutcome::rotated);
-  REQUIRE(refresh.grant.has_value());
+  const RefreshedPair late{"late-refresh", "late-refresh-refresh", h.now + 1000000, h.now + 2000000};
   const StoredToken exchange{code->clientId, code->user, code->resource, code->scope,
                             h.now + 1000000, code->accountGeneration};
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
   CHECK_FALSE(h.oauth->insertCode("revoked-consent", *code, "closure-session", h.now));
   CHECK_FALSE(h.oauth->insertToken("late-code", "late-code-refresh", exchange, h.now + 2000000, h.now));
-  CHECK_FALSE(h.oauth->insertToken("late-refresh", "late-refresh-refresh", *refresh.grant, h.now + 2000000));
+  CHECK_EQ(h.oauth->refresh("closure-refresh", "closure-test-client", late, h.now).outcome, RefreshOutcome::unknown);
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
   CHECK_FALSE(h.oauth->insertToken("late-code", "late-code-refresh", exchange, h.now + 2000000, h.now + 1000));
-  CHECK_FALSE(h.oauth->insertToken("late-refresh", "late-refresh-refresh", *refresh.grant, h.now + 2000000));
+  CHECK_EQ(h.oauth->refresh("closure-refresh", "closure-test-client", late, h.now + 1000).outcome,
+           RefreshOutcome::unknown);
   CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
   CHECK_FALSE(h.oauth->findAccessToken("late-code"));
   CHECK_FALSE(h.oauth->findAccessToken("late-refresh"));
-  CHECK_EQ(h.oauth->rotateRefreshToken("late-code-refresh", h.now + 1000).outcome, RefreshOutcome::unknown);
+  CHECK_EQ(h.oauth->refresh("late-code-refresh", "closure-test-client", h.next, h.now + 1000).outcome,
+           RefreshOutcome::unknown);
   CHECK_FALSE(h.oauth->insertCode("revoked-consent", *code, "closure-session", h.now + 1000));
   h.auth.insertSession("restored-consent", h.account, h.now + 1000000, "", h.now + 1000);
   CHECK(h.oauth->insertCode("new-consent", *code, "restored-consent", h.now + 1000));
@@ -295,7 +298,8 @@ TEST(pg_account_closure_and_concurrent_oauth_insert_leave_no_usable_late_token) 
   CHECK_FALSE(h.oauth->findAccessToken("concurrent-token"));
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
   CHECK_FALSE(h.oauth->findAccessToken("concurrent-token"));
-  CHECK_EQ(h.oauth->rotateRefreshToken("concurrent-refresh", h.now + 1000).outcome, RefreshOutcome::unknown);
+  CHECK_EQ(h.oauth->refresh("concurrent-refresh", "closure-test-client", h.next, h.now + 1000).outcome,
+           RefreshOutcome::unknown);
 }
 
 TEST(pg_account_closure_legacy_close_leaves_no_token_usable_after_restoration) {
@@ -307,10 +311,12 @@ TEST(pg_account_closure_legacy_close_leaves_no_token_usable_after_restoration) {
   REQUIRE(consumed.has_value());
   CHECK_EQ(h.auth.closeAccount(h.account, h.now, closesAt(h.now)).closesAt, closesAt(h.now));
   CHECK_FALSE(h.oauth->findAccessToken("legacy-late"));
-  CHECK_EQ(h.oauth->rotateRefreshToken("legacy-refresh", h.now).outcome, RefreshOutcome::unknown);
+  CHECK_EQ(h.oauth->refresh("legacy-refresh", "closure-test-client", h.next, h.now).outcome,
+           RefreshOutcome::unknown);
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
   CHECK_FALSE(h.oauth->findAccessToken("legacy-late"));
-  CHECK_EQ(h.oauth->rotateRefreshToken("legacy-refresh", h.now + 1000).outcome, RefreshOutcome::unknown);
+  CHECK_EQ(h.oauth->refresh("legacy-refresh", "closure-test-client", h.next, h.now + 1000).outcome,
+           RefreshOutcome::unknown);
   // A code consumed before the close carries the generation the close moved past, so its exchange mints nothing.
   const StoredToken exchange{consumed->clientId, consumed->user, consumed->resource, consumed->scope,
                             h.now + 1000000, consumed->accountGeneration};
@@ -346,10 +352,12 @@ TEST(pg_account_closure_schema_fences_existing_closed_accounts_idempotently) {
     tx.commit();
   }
   CHECK_FALSE(h.oauth->findAccessToken("closure-token"));
-  CHECK_EQ(h.oauth->rotateRefreshToken("closure-refresh", h.now).outcome, RefreshOutcome::unknown);
+  CHECK_EQ(h.oauth->refresh("closure-refresh", "closure-test-client", h.next, h.now).outcome,
+           RefreshOutcome::unknown);
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
   CHECK_FALSE(h.oauth->findAccessToken("closure-token"));
-  CHECK_EQ(h.oauth->rotateRefreshToken("closure-refresh", h.now + 1000).outcome, RefreshOutcome::unknown);
+  CHECK_EQ(h.oauth->refresh("closure-refresh", "closure-test-client", h.next, h.now + 1000).outcome,
+           RefreshOutcome::unknown);
   // The code's session went with every session of the account, so the code is spent for nothing, and a token at its
   // generation commits nothing either.
   CHECK_FALSE(h.oauth->takeCode("closure-code", h.now + 1000));
@@ -398,7 +406,7 @@ struct AccountDoors {
   AuthService::SignedIn signIn() {
     auth.requestLink("closure-pg@example.com", "", std::nullopt, "", [](AuthService::RequestResult) {});
     const std::string& url = email.sent.back().url;
-    return *auth.completeLink(url.substr(url.find("token=") + 6)).signedIn;
+    return *completed(auth.completeLink(url.substr(url.find("token=") + 6))).signedIn;
   }
 };
 }

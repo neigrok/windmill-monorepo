@@ -52,7 +52,7 @@ struct HttpWriteFailure : std::runtime_error {
 const std::set<std::string> refusalCodes{
     "anonymous_ai_unavailable", "installation_already_present", "installation_bound", "installation_rate_limited",
     "not_found", "invalid_installation", "invalid_client_address",
-    "access_denied", "account-mismatch", "account-not-empty", "bad-id", "bad_request",
+    "access_denied", "account-erasing", "account-mismatch", "account-not-empty", "bad-id", "bad_request",
     "client-update-required",
     "clock-ahead", "no-such-tree",
     "device_bound", "expired", "gym-engine-busy", "gym-engine-unavailable", "id-taken",
@@ -200,6 +200,7 @@ std::string writeHttpOutcome(const drogon::HttpResponsePtr& response, const std:
     }
     if (operation == "auth.google.callback") {
       if (response->getHeader("location").find("signin=google_failed") != std::string::npos) return "google_failed";
+      if (response->getHeader("location").find("signin=account-erasing") != std::string::npos) return "account-erasing";
       if (response->cookies().empty()) return "unavailable";
     }
     if (operation == "auth.google.start" && response->cookies().empty()) return "unavailable";
@@ -210,7 +211,7 @@ std::string writeHttpOutcome(const drogon::HttpResponsePtr& response, const std:
   if (status != 503) return "failed";
   if (std::find(policy.unavailableRefusals.begin(), policy.unavailableRefusals.end(), code) != policy.unavailableRefusals.end()) return code;
   if (operation == "ai.installation.issue" && code == "anonymous_ai_unavailable") return code;
-  if (code == "unavailable" || code == "temporarily_unavailable" || code.rfind("gym-", 0) == 0 ||
+  if (code == "unavailable" || code == "temporarily_unavailable" || code == "account-erasing" || code.rfind("gym-", 0) == 0 ||
       code.rfind("journal-", 0) == 0) return code;
   if (operation == "subscription.claim" && code == "subscriptions_unavailable") return code;
   return "failed";

@@ -10,7 +10,7 @@ TEST(apple_ticket_is_the_only_write_before_the_answer_for_relay_and_real_address
     f.verifier->identity->relayEmail = relay;
     f.verifier->identity->email = Email{relay ? "relay@privaterelay.appleid.com" : "new@example.com"};
     f.verifier->identity->name = "  Sam Gold  ";
-    const auto start = f.auth->beginApple(f.identity());
+    const auto start = completed(f.auth->beginApple(f.identity()));
     CHECK(!start.signIn);
     REQUIRE(!start.ticket.empty());
     CHECK_EQ(start.expiresAt, f.clock.now + AuthPolicy::appleTicketLifetimeMs);
@@ -22,14 +22,14 @@ TEST(apple_ticket_is_the_only_write_before_the_answer_for_relay_and_real_address
     REQUIRE(stored);
     CHECK_EQ(stored->identity.name, std::string("Sam Gold"));
     CHECK_EQ(stored->identity.relayEmail, relay);
-    const auto created = f.auth->createApple(start.ticket, {"phone"});
+    const auto created = completed(f.auth->createApple(start.ticket, {"phone"}));
     REQUIRE(created.signIn);
     CHECK(created.signIn->created);
     CHECK_EQ(created.signIn->privateEmail, relay);
     CHECK_EQ(created.signIn->signedIn.user.name, std::string("Sam Gold"));
     CHECK_EQ(f.repo.identities.size(), std::size_t{1});
     CHECK_EQ(f.repo.sessions.size(), std::size_t{1});
-    CHECK(f.auth->createApple(start.ticket).outcome == AppleTicketOutcome::expired);
+    CHECK(completed(f.auth->createApple(start.ticket)).outcome == AppleTicketOutcome::expired);
   }
 }
 
@@ -40,7 +40,7 @@ TEST(apple_known_subject_and_verified_address_sign_in_without_a_ticket_or_rename
     if (bound) f.repo.bindIdentity(Provider::apple, f.identity().subject, user.id, user.email.value);
     f.verifier->identity->name = "Changed";
     if (bound) { f.verifier->identity->email = Email{""}; f.verifier->identity->emailVerified = false; }
-    const auto start = f.auth->beginApple(f.identity());
+    const auto start = completed(f.auth->beginApple(f.identity()));
     REQUIRE(start.signIn);
     CHECK_EQ(start.signIn->signedIn.user.id, user.id);
     CHECK_EQ(start.signIn->signedIn.user.name, user.name);
@@ -58,7 +58,7 @@ TEST(apple_unverified_empty_or_wrong_provider_identities_cannot_start) {
     if (state == 1) f.verifier->identity->emailVerified = false;
     if (state == 2) f.verifier->identity->email = Email{""};
     if (state == 3) f.verifier->identity->provider = Provider::google;
-    const auto result = f.auth->beginApple(f.identity());
+    const auto result = completed(f.auth->beginApple(f.identity()));
     CHECK(!result.signIn);
     CHECK(result.ticket.empty());
     CHECK(f.repo.appleTickets.empty());
@@ -73,12 +73,12 @@ TEST(apple_dead_ticket_precedes_code_and_spends_neither_attempt_nor_code) {
     if (state == 0) ticket = "unknown";
     if (state == 1) f.repo.spentAppleTickets.insert(f.tokens.digestOf(ticket));
     if (state == 2) f.clock.now += AuthPolicy::appleTicketLifetimeMs;
-    const auto result = f.auth->completeCode("sam@example.com", code, {}, ticket);
+    const auto result = completed(f.auth->completeCode("sam@example.com", code, {}, ticket));
     CHECK(result.appleOutcome == AppleTicketOutcome::expired);
     CHECK(!result.signedIn);
     for (const auto& [digest, row] : f.repo.links) { CHECK(!row.consumedAt); CHECK_EQ(row.attempts, 0); }
     CHECK(f.repo.usersById.empty());
-    CHECK(f.auth->createApple(ticket).outcome == AppleTicketOutcome::expired);
+    CHECK(completed(f.auth->createApple(ticket)).outcome == AppleTicketOutcome::expired);
   }
 }
 
@@ -87,12 +87,12 @@ TEST(apple_code_wrong_or_exhausted_keeps_ticket_and_creates_nothing) {
   const auto ticket = f.ticket();
   const auto code = f.code();
   for (int i = 0; i < AuthPolicy::maxCodeAttempts; ++i) {
-    const auto result = f.auth->completeCode("sam@example.com", "000000", {}, ticket);
+    const auto result = completed(f.auth->completeCode("sam@example.com", "000000", {}, ticket));
     CHECK(result.verdict == CodeVerdict::wrongCode);
     CHECK(result.appleOutcome == AppleTicketOutcome::completed);
     CHECK(!result.signedIn);
   }
-  CHECK(f.auth->completeCode("sam@example.com", code, {}, ticket).verdict == CodeVerdict::noLiveCode);
+  CHECK(completed(f.auth->completeCode("sam@example.com", code, {}, ticket)).verdict == CodeVerdict::noLiveCode);
   CHECK(f.repo.findAppleTicket(f.tokens.digestOf(ticket), f.clock.now));
   CHECK(f.repo.usersById.empty());
 }
@@ -101,7 +101,7 @@ TEST(apple_proven_address_with_no_account_spends_code_keeps_ticket_and_can_then_
   AppleLinkingFixture f;
   const auto ticket = f.ticket();
   const auto code = f.code();
-  const auto result = f.auth->completeCode("sam@example.com", code, {}, ticket);
+  const auto result = completed(f.auth->completeCode("sam@example.com", code, {}, ticket));
   CHECK(result.appleOutcome == AppleTicketOutcome::noAccount);
   CHECK(!result.signedIn);
   CHECK(!f.repo.findLiveCode(Email{"sam@example.com"}, f.clock.now, AuthPolicy::maxCodeAttempts));
@@ -109,20 +109,20 @@ TEST(apple_proven_address_with_no_account_spends_code_keeps_ticket_and_can_then_
   CHECK(f.repo.usersById.empty());
   CHECK(f.repo.identities.empty());
   CHECK(f.repo.sessions.empty());
-  CHECK(f.auth->createApple(ticket).signIn);
+  CHECK(completed(f.auth->createApple(ticket)).signIn);
 }
 
 TEST(apple_proven_address_attaches_and_signs_in_only_to_the_existing_account) {
   AppleLinkingFixture f;
   const auto user = f.user();
   const auto ticket = f.ticket();
-  const auto result = f.auth->completeCode(" SAM@example.com ", f.code(), {}, ticket);
+  const auto result = completed(f.auth->completeCode(" SAM@example.com ", f.code(), {}, ticket));
   REQUIRE(result.signedIn);
   CHECK(result.appleAttached);
   CHECK_EQ(result.signedIn->user.id, user.id);
   CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity().subject), std::optional<UserId>{user.id});
   CHECK_EQ(f.repo.usersById.size(), std::size_t{1});
-  CHECK(f.auth->createApple(ticket).outcome == AppleTicketOutcome::expired);
+  CHECK(completed(f.auth->createApple(ticket)).outcome == AppleTicketOutcome::expired);
 }
 
 TEST(apple_subject_bound_during_question_refuses_code_attachment_and_creation_without_touching_owner) {
@@ -132,8 +132,8 @@ TEST(apple_subject_bound_during_question_refuses_code_attachment_and_creation_wi
     const auto ticket = f.ticket();
     const auto other = f.user("other@example.com");
     f.repo.bindIdentity(Provider::apple, f.identity().subject, other.id, "original@example.com");
-    if (create) CHECK(f.auth->createApple(ticket).outcome == AppleTicketOutcome::identityTaken);
-    else CHECK(f.auth->completeCode(target.email.value, f.code(), {}, ticket).appleOutcome == AppleTicketOutcome::identityTaken);
+    if (create) CHECK(completed(f.auth->createApple(ticket)).outcome == AppleTicketOutcome::identityTaken);
+    else CHECK(completed(f.auth->completeCode(target.email.value, f.code(), {}, ticket)).appleOutcome == AppleTicketOutcome::identityTaken);
     CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity().subject), std::optional<UserId>{other.id});
     CHECK_EQ(f.repo.usersById.size(), std::size_t{2});
     CHECK(f.repo.sessions.empty());

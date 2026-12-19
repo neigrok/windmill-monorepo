@@ -75,10 +75,16 @@ void expireStateCookie(const drogon::HttpResponsePtr& response, const std::strin
 }
 
 drogon::HttpResponsePtr appleTicketRefusal(AppleTicketOutcome outcome) {
-  if (outcome == AppleTicketOutcome::identityTaken)
-    return error(drogon::k409Conflict, "that Apple ID already opens another account", "identity-taken");
-  if (outcome == AppleTicketOutcome::noAccount)
-    return error(drogon::k404NotFound, "No account at this email", "no-account");
+  switch (outcome) {
+    case AppleTicketOutcome::identityTaken:
+      return error(drogon::k409Conflict, "that Apple ID already opens another account", "identity-taken");
+    case AppleTicketOutcome::noAccount:
+      return error(drogon::k404NotFound, "No account at this email", "no-account");
+    case AppleTicketOutcome::expired:
+    case AppleTicketOutcome::codeRefused:
+    case AppleTicketOutcome::completed:
+      break;
+  }
   Json::Value body(Json::objectValue);
   body["error"] = "Continue with Apple again";
   body["detail"] = "Apple's sign-in lasts 15 minutes, and this one ran out. Nothing was created.";
@@ -126,18 +132,23 @@ void respondApple(AuthService& auth, bool secure, const SessionCookieScopes& sco
     return;
   }
 
-  const auto result = auth.beginApple(namedIdentity, ctx);
-  if (result.signIn) {
-    respondAppleSignIn(*result.signIn, secure, scopes, callback);
+  const auto started = auth.beginApple(namedIdentity, ctx);
+  const AuthService::AppleStart* result = std::get_if<AuthService::AppleStart>(&started);
+  if (!result) {
+    callback(accountErasing());
     return;
   }
-  if (result.ticket.empty()) {
+  if (result->signIn) {
+    respondAppleSignIn(*result->signIn, secure, scopes, callback);
+    return;
+  }
+  if (result->ticket.empty()) {
     callback(error(drogon::k401Unauthorized, "apple sign-in could not be completed"));
     return;
   }
   Json::Value body(Json::objectValue);
-  body["appleTicket"] = result.ticket;
-  body["expiresAt"] = static_cast<Json::UInt64>(result.expiresAt);
+  body["appleTicket"] = result->ticket;
+  body["expiresAt"] = static_cast<Json::UInt64>(result->expiresAt);
   callback(jsonResponse(body));
 }
 
@@ -313,8 +324,13 @@ void AuthApi::verify(const drogon::HttpRequestPtr& req, HttpCallback&& callback)
     return;
   }
 
-  AuthService::Completion completion = auth_->completeLink(token, sessionContext(req));
-  if (completion.verdict != LinkVerdict::valid) {
+  const auto completed = auth_->completeLink(token, sessionContext(req));
+  const AuthService::Completion* completion = std::get_if<AuthService::Completion>(&completed);
+  if (!completion) {
+    callback(accountErasing());
+    return;
+  }
+  if (completion->verdict != LinkVerdict::valid) {
     Json::Value body(Json::objectValue);
     body["error"] = "That link has expired";
     body["detail"] = "Links work once and last 15 minutes.";
@@ -322,7 +338,7 @@ void AuthApi::verify(const drogon::HttpRequestPtr& req, HttpCallback&& callback)
     callback(jsonResponse(body, drogon::k410Gone));
     return;
   }
-  respondSignedIn(*completion.signedIn, completion.forkSource, callback,
+  respondSignedIn(*completion->signedIn, completion->forkSource, callback,
                   (*json)["sessionTransport"].isString() && (*json)["sessionTransport"].asString() == "bearer");
 }
 
@@ -342,12 +358,17 @@ void AuthApi::verifyCode(const drogon::HttpRequestPtr& req, HttpCallback&& callb
   std::optional<std::string> ticket;
   if (json && json->isMember("appleTicket"))
     ticket = (*json)["appleTicket"].isString() ? (*json)["appleTicket"].asString() : "";
-  AuthService::CodeCompletion completion = auth_->completeCode(email, code, sessionContext(req), ticket);
-  if (completion.appleOutcome != AppleTicketOutcome::completed) {
-    callback(appleTicketRefusal(completion.appleOutcome));
+  const auto completed = auth_->completeCode(email, code, sessionContext(req), ticket);
+  const AuthService::CodeCompletion* completion = std::get_if<AuthService::CodeCompletion>(&completed);
+  if (!completion) {
+    callback(accountErasing());
     return;
   }
-  if (completion.verdict != CodeVerdict::valid) {
+  if (completion->appleOutcome != AppleTicketOutcome::completed) {
+    callback(appleTicketRefusal(completion->appleOutcome));
+    return;
+  }
+  if (completion->verdict != CodeVerdict::valid) {
     // Every failure answers one identical brick, so this endpoint is never an oracle for which
     // addresses hold pending codes or accounts.
     Json::Value body(Json::objectValue);
@@ -357,8 +378,8 @@ void AuthApi::verifyCode(const drogon::HttpRequestPtr& req, HttpCallback&& callb
     callback(jsonResponse(body, drogon::k410Gone));
     return;
   }
-  respondSignedIn(*completion.signedIn, completion.forkSource, callback,
-                  (*json)["sessionTransport"].isString() && (*json)["sessionTransport"].asString() == "bearer", completion.appleAttached);
+  respondSignedIn(*completion->signedIn, completion->forkSource, callback,
+                  (*json)["sessionTransport"].isString() && (*json)["sessionTransport"].asString() == "bearer", completion->appleAttached);
 }
 
 void AuthApi::respondSignedIn(const AuthService::SignedIn& signedIn, const std::string& forkSource,
@@ -403,8 +424,8 @@ void AuthApi::googleStart(const drogon::HttpRequestPtr&, HttpCallback&& callback
 // Any failure lands unauthenticated — the user simply isn't signed in and can retry.
 void AuthApi::googleCallback(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
   // A bounce expires only the OAuth state cookie — never wm_session.
-  auto bounce = [this](const std::string& hash) {
-    auto response = drogon::HttpResponse::newRedirectionResponse(appUrl_ + hash);
+  auto bounce = [this](const std::string& location) {
+    auto response = drogon::HttpResponse::newRedirectionResponse(appUrl_ + location);
     expireStateCookie(response, cookieScopes_.live());
     return response;
   };
@@ -417,7 +438,7 @@ void AuthApi::googleCallback(const drogon::HttpRequestPtr& req, HttpCallback&& c
   const std::string state = req->getParameter("state");
   const std::string cookieState = req->getCookie("wm_oauth_state");
   if (code.empty() || state.empty() || cookieState.empty() || state != cookieState) {
-    callback(bounce("/#/?signin=google_failed"));
+    callback(bounce("/?signin=google_failed"));
     return;
   }
 
@@ -425,16 +446,22 @@ void AuthApi::googleCallback(const drogon::HttpRequestPtr& req, HttpCallback&& c
   google_->exchangeCode(
       code, observedHttpCallback(req, [auth = auth_, secure = secureCookies_, scopes = cookieScopes_, appUrl = appUrl_,
              callback = std::move(callback), ctx](std::optional<ProviderIdentity> identity) mutable {
-        const std::optional<AuthService::ProviderSignIn> signIn =
-            identity ? auth->completeProvider(*identity, ctx) : std::nullopt;
-        if (!signIn) {
-          auto response = drogon::HttpResponse::newRedirectionResponse(appUrl + "/#/?signin=google_failed");
+        const AuthService::UnlessErasing<std::optional<AuthService::ProviderSignIn>> completion =
+            identity ? auth->completeProvider(*identity, ctx) : std::optional<AuthService::ProviderSignIn>{};
+        const std::optional<AuthService::ProviderSignIn>* signedIn =
+            std::get_if<std::optional<AuthService::ProviderSignIn>>(&completion);
+        // Google's code is spent either way, so an account still being erased bounces as a refusal does, named apart,
+        // in the query the web's sign-in door words.
+        if (!signedIn || !*signedIn) {
+          const std::string marker = signedIn ? "google_failed" : "account-erasing";
+          auto response = drogon::HttpResponse::newRedirectionResponse(appUrl + "/?signin=" + marker);
           expireStateCookie(response, scopes.live());
           callback(response);
           return;
         }
+        const AuthService::ProviderSignIn& signIn = **signedIn;
         auto response = drogon::HttpResponse::newRedirectionResponse(appUrl + "/#/");
-        setSessionCookie(response, signIn->signedIn.sessionSecret, secure, scopes);
+        setSessionCookie(response, signIn.signedIn.sessionSecret, secure, scopes);
         expireStateCookie(response, scopes.live());
         callback(response);
       }));
@@ -524,12 +551,17 @@ void AuthApi::appleCreate(const drogon::HttpRequestPtr& req, HttpCallback&& call
   if (!allowAppleMutation(req, callback)) return;
   const auto json = req->getJsonObject();
   const std::string ticket = json && (*json)["appleTicket"].isString() ? (*json)["appleTicket"].asString() : "";
-  const auto result = auth_->createApple(ticket, sessionContext(req));
-  if (result.outcome != AppleTicketOutcome::completed) {
-    callback(appleTicketRefusal(result.outcome));
+  const auto created = auth_->createApple(ticket, sessionContext(req));
+  const AuthService::AppleCreation* result = std::get_if<AuthService::AppleCreation>(&created);
+  if (!result) {
+    callback(accountErasing());
     return;
   }
-  respondAppleSignIn(*result.signIn, secureCookies_, cookieScopes_, callback);
+  if (result->outcome != AppleTicketOutcome::completed) {
+    callback(appleTicketRefusal(result->outcome));
+    return;
+  }
+  respondAppleSignIn(*result->signIn, secureCookies_, cookieScopes_, callback);
 }
 
 void AuthApi::removeApple(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
@@ -576,6 +608,14 @@ void AuthApi::link(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
   if (result.outcome == AuthService::LinkOutcome::notEmpty) {
     callback(error(drogon::k409Conflict, "this account already holds data of its own",
                    "account-not-empty"));
+    return;
+  }
+  if (result.outcome == AuthService::LinkOutcome::erasing) {
+    callback(accountErasing());
+    return;
+  }
+  if (result.outcome == AuthService::LinkOutcome::callerGone) {
+    callback(error(drogon::k401Unauthorized, "sign in to link this account"));
     return;
   }
   if (result.outcome == AuthService::LinkOutcome::sameAccount) {
@@ -790,6 +830,13 @@ void AuthApi::signOutEverywhere(const drogon::HttpRequestPtr& req, HttpCallback&
   auto response = drogon::HttpResponse::newHttpResponse();
   response->setStatusCode(drogon::k204NoContent);
   callback(response);
+}
+
+drogon::HttpResponsePtr accountErasing() {
+  auto response = error(drogon::k503ServiceUnavailable, "the account at this address is still being erased",
+                        "account-erasing");
+  response->addHeader("Retry-After", "1");
+  return response;
 }
 
 }

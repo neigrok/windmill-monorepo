@@ -1,5 +1,6 @@
 #include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "platform/adapters/http/AuthApi.h"
+#include "platform/adapters/postgres/PgAccountFootprint.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/subscriptions/PgOwedUnbinds.h"
 #include "products/roadmap/adapters/postgres/PgRoadmapErasure.h"
@@ -38,6 +39,7 @@ void reset() {
   pqxx::work w{*c};
   w.exec("DELETE FROM sessions WHERE user_id IN ('" + kSam + "', '" + kEve + "', '" + kFold + "')");
   w.exec("DELETE FROM magic_links WHERE email = 'sam-pgtest@example.com'");
+  w.exec("DELETE FROM user_identities WHERE subject LIKE 'pgtest-%'");
   w.exec("INSERT INTO users (id, email) VALUES ('" + kSam + "', 'sam-pgtest@example.com'), ('" + kEve + "', 'eve-pgtest@example.com'), ('" +
          kFold + "', 'fold-pgtest@example.com') ON CONFLICT (id) DO NOTHING");
   w.commit();
@@ -63,18 +65,27 @@ TEST(pg_auth_bulk_revocations_answer_every_digest_they_dropped_and_only_the_acco
   CHECK(repo.findSession("pgtest-eve-1").has_value());
 }
 
-TEST(pg_auth_deleting_an_account_answers_every_session_its_row_took_with_it) {
+// Folded again, as a second link of the same caller from another tab reaches it, the account is gone: nothing changes.
+TEST(pg_auth_folding_an_account_moves_its_doors_and_answers_every_session_its_row_took_with_it) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   reset();
-  PgAuthRepository repo{pgTestPool()};
+  auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"trees", "owner_id"}});
+  PgAuthRepository repo{pgTestPool(), footprint};
   for (const std::string digest : {"pgtest-fold-1", "pgtest-fold-2"}) repo.insertSession(digest, UserId{kFold}, 9'000'000'000'000, "", 1);
   repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", 1);
+  repo.bindIdentity(Provider::google, "pgtest-fold-door", UserId{kFold}, "fold-pgtest@example.com");
 
-  CHECK_EQ(sorted(repo.deleteUser(UserId{kFold})), (std::vector<std::string>{"pgtest-fold-1", "pgtest-fold-2"}));
+  const AuthRepository::FoldOutcome folded = repo.foldAccount(UserId{kFold}, UserId{kEve});
+  const AuthRepository::FoldOutcome again = repo.foldAccount(UserId{kFold}, UserId{kEve});
+
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(folded));
+  CHECK_EQ(sorted(std::get<AuthRepository::Folded>(folded).revokedSessions),
+           (std::vector<std::string>{"pgtest-fold-1", "pgtest-fold-2"}));
+  CHECK(std::holds_alternative<AuthRepository::FoldedAccountGone>(again));
   CHECK_FALSE(repo.findUserById(UserId{kFold}).has_value());
   CHECK_FALSE(repo.findSession("pgtest-fold-1").has_value());
   CHECK(repo.findSession("pgtest-eve-1").has_value());
-  CHECK(repo.deleteUser(UserId{kFold}).empty());
+  CHECK_EQ(repo.findIdentity(Provider::google, "pgtest-fold-door"), std::optional<UserId>{UserId{kEve}});
 }
 
 TEST(pg_auth_refresh_answers_whether_the_session_row_was_updated) {

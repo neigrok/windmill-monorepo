@@ -16,8 +16,9 @@ bool isIdentifier(const std::string& name) {
 }
 }
 
-PgAccountFootprint::PgAccountFootprint(std::shared_ptr<PgPool> pool, std::vector<OwnedTable> probes)
-    : pool_(std::move(pool)) {
+PgAccountFootprint::PgAccountFootprint(std::shared_ptr<PgPool> pool, std::vector<OwnedTable> probes,
+                                       std::shared_ptr<AccountFootprint> elsewhere)
+    : pool_(std::move(pool)), elsewhere_(std::move(elsewhere)) {
   if (probes.empty())
     throw std::invalid_argument("account footprint needs at least one probe — an unprobed deploy "
                                 "would report every account empty");
@@ -34,13 +35,17 @@ PgAccountFootprint::PgAccountFootprint(std::shared_ptr<PgPool> pool, std::vector
 
 bool PgAccountFootprint::lockAndCheck(pqxx::transaction_base& txn, const UserId& userId) {
   txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR UPDATE", userId.str());
-  return !txn.exec_params(query_, userId.str()).empty();
+  if (!txn.exec_params(query_, userId.str()).empty()) return true;
+  return elsewhere_ && elsewhere_->anyData(userId);
 }
 
 bool PgAccountFootprint::anyData(const UserId& userId) {
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  return !txn.exec_params(query_, userId.str()).empty();
+  {
+    PgLease conn{*pool_};
+    pqxx::work txn{*conn};
+    if (!txn.exec_params(query_, userId.str()).empty()) return true;
+  }
+  return elsewhere_ && elsewhere_->anyData(userId);
 }
 
 }

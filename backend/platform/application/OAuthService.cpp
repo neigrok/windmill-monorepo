@@ -74,28 +74,41 @@ OAuthService::TokenResult OAuthService::exchangeCode(const std::string& code, co
   // The token stays bound to the resource the code was issued for; a repeated one must match, an
   // omitted one falls back to that binding.
   if (!resource.empty() && !audienceMatches(resource, stored->resource)) return {GrantError::badResource, std::nullopt};
-  return mintPair(StoredToken{stored->clientId, stored->user, stored->resource, stored->scope,
-                             0, stored->accountGeneration}, now, now);
+  const MintedToken access = tokens_.mint();
+  const MintedToken refresh = tokens_.mint();
+  const StoredToken token{stored->clientId, stored->user, stored->resource, stored->scope, accessExpiry(now),
+                          stored->accountGeneration};
+  if (!repo_.insertToken(access.digest, refresh.digest, token, refreshExpiry(now), now))
+    return {GrantError::invalidGrant, std::nullopt};
+  return {GrantError::ok, Tokens{access.secret, refresh.secret, OAuthPolicy::accessLifetimeMs, token.scope}};
 }
 
 OAuthService::TokenResult OAuthService::refresh(const std::string& refreshToken, const std::string& clientId) {
   const UnixMs now = clock_.nowMs();
-  const RefreshRotation rotation = repo_.rotateRefreshToken(tokens_.digestOf(refreshToken), now);
-  // A refresh token presented twice revokes the whole grant and forces re-consent
-  // (OAuth 2.1 §4.14.2).
-  if (rotation.outcome == RefreshOutcome::reused) {
-    // ...unless the same client presents it again inside the rotation grace, where a retry after a
-    // lost response cannot be told from theft.
-    const bool ownRetry = rotation.grant && rotation.grant->clientId == clientId &&
-                          now - rotation.spentMs <= OAuthPolicy::refreshReplayGraceMs;
-    if (!ownRetry && rotation.grant) repo_.revokeGrant(rotation.grant->user, rotation.grant->clientId);
-    return {GrantError::invalidGrant, std::nullopt};
+  const MintedToken access = tokens_.mint();
+  const MintedToken refresh = tokens_.mint();
+  const RefreshRotation rotation = repo_.refresh(
+      tokens_.digestOf(refreshToken), clientId,
+      RefreshedPair{access.digest, refresh.digest, accessExpiry(now), refreshExpiry(now)}, now);
+
+  switch (rotation.outcome) {
+    case RefreshOutcome::rotated:
+      return {GrantError::ok, Tokens{access.secret, refresh.secret, OAuthPolicy::accessLifetimeMs, rotation.grant->scope}};
+    case RefreshOutcome::foreignClient:
+      return {GrantError::invalidClient, std::nullopt};
+    case RefreshOutcome::unknown:
+      return {GrantError::invalidGrant, std::nullopt};
+    case RefreshOutcome::reused: {
+      // A refresh token presented twice revokes the whole grant and forces re-consent (OAuth 2.1 §4.14.2) — unless the
+      // same client presents it again inside the rotation grace, where a retry after a lost response cannot be told from
+      // theft.
+      const bool ownRetry = rotation.grant && rotation.grant->clientId == clientId &&
+                            now - rotation.spentMs <= OAuthPolicy::refreshReplayGraceMs;
+      if (!ownRetry && rotation.grant) repo_.revokeGrant(rotation.grant->user, rotation.grant->clientId);
+      return {GrantError::invalidGrant, std::nullopt};
+    }
   }
-  if (rotation.outcome != RefreshOutcome::rotated || !rotation.grant)
-    return {GrantError::invalidGrant, std::nullopt};
-  const StoredToken& grant = *rotation.grant;
-  if (grant.clientId != clientId) return {GrantError::invalidClient, std::nullopt};
-  return mintPair(grant, now);
+  return {GrantError::invalidGrant, std::nullopt};
 }
 
 std::optional<AccessToken> OAuthService::useAccessToken(const std::string& accessToken,
@@ -126,15 +139,6 @@ std::vector<GrantView> OAuthService::listGrants(const UserId& user) { return rep
 
 void OAuthService::disconnect(const UserId& user, const std::string& clientId) {
   repo_.revokeGrant(user, clientId);
-}
-
-OAuthService::TokenResult OAuthService::mintPair(StoredToken grant, UnixMs now, std::optional<UnixMs> grantAt) {
-  const MintedToken access = tokens_.mint();
-  const MintedToken refresh = tokens_.mint();
-  grant.expiresAt = accessExpiry(now);
-  if (!repo_.insertToken(access.digest, refresh.digest, grant, refreshExpiry(now), grantAt))
-    return {GrantError::invalidGrant, std::nullopt};
-  return {GrantError::ok, Tokens{access.secret, refresh.secret, OAuthPolicy::accessLifetimeMs, grant.scope}};
 }
 
 }
