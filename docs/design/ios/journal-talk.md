@@ -59,7 +59,7 @@ finger lifts, which says first that Talk is part of Windmill One (03T.02), and T
 checks after sign-in. Without Windmill One a press opens the store door when the finger lifts, the
 Windmill One buy sheet that Coach's *Get Windmill One* opens, wherever the account may buy it on this
 phone ([subscriptions](../../foundation/subscriptions.md) INV-12); no band (03.26P). Where it may not,
-the band says Talk is part of Windmill One. Talk has no Live Activity and nothing in the Dynamic
+or no longer may by the time the finger lifts, the band says Talk is part of Windmill One. Talk has no Live Activity and nothing in the Dynamic
 Island, since a take ends when the app leaves the foreground.
 
 ## A tap, a hold and the lock
@@ -250,7 +250,9 @@ becomes the room's own, with no control (R-23):
 
 *Your words are saved. To write, close Windmill and open it again.*
 
-It stands until a read succeeds or the app starts again. No board draws either line over Talk yet.
+It stands until a read succeeds or the app starts again. Opened again over a store it still cannot
+read, the room shows its usual line over no page it has read, and the editor takes no typing until a
+read succeeds. No board draws either line over Talk yet.
 
 ### VoiceOver
 
@@ -281,7 +283,7 @@ One rule: the medium impact means the microphone is open.
 | One minute left | `.impact(weight: .light)` |
 | The person ends a take, with Stop or a lift, a hold let go too soon among them | `.impact(flexibility: .soft, intensity: 0.7)` |
 | A take ends by itself | `.warning` |
-| A refusal | `.error` |
+| A refusal the band says; one a door answers in the band's place, the sign-in door, the ask or the store door, plays none | `.error` |
 
 `.start` and `.stop` are not used: Apple documents them as playing only on the Apple Watch. No sound.
 

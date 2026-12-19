@@ -1331,7 +1331,8 @@ typed meanwhile; one that fails keeps the page Talk's (`PageHold.unread`), shows
 writes the page from before a take. While that read has failed Talk takes no press, and the hand-over refuses one
 (`pageUnread`); once `PageHold.unreadableAfter` (3) reads in a row have failed the store stays unreadable
 (`storeUnreadable`, journal-talk.md R-23) and the room's line becomes *Your words are saved. To write, close Windmill and
-open it again.* until a read succeeds or the app starts again. While Talk holds the page the editor takes no typing and
+open it again.* until a read succeeds or the app starts again. Leaving the foreground saves nothing under the hold, and a
+room opened over a store it still cannot read takes no typing until a read succeeds (`pageNeverRead`). While Talk holds the page the editor takes no typing and
 today is drawn from what Talk shows (`JournalModel.drawnToday`): unsettled words in ink-dim, dotted underneath under
 Differentiate Without Colour, settling to ink in a 200 ms fade unless motion is reduced, and hidden from VoiceOver, which
 reads the settled words. The room follows whether Talk runs, not each word: it reads the page when Talk lets go, after
@@ -1363,8 +1364,9 @@ Write, leaving the room or a new day, which keeps only the band of a take the da
 its Update and Open Settings are told as `journal_talk_band`. Signed out, a press opens the Shell's sign-in door
 with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One a press
 opens the store door, the buy sheet, once the finger lifts where the room `canBuyWindmillOne` (`TalkLift.windmillOne`,
-which the driver decides as it publishes the refusal, so the band and the haptic agree), and otherwise the band says
-*Talk is part of Windmill One.* with the dismiss (`TalkBand.refused`, R-13). Magic Tap starts and
+which the driver decides as it publishes the refusal, so the band and the haptic agree; a door the app keeps shut at the
+lift hands the band back, `doorStayedShut`), and otherwise the band says *Talk is part of Windmill One.* with the dismiss
+(`TalkBand.refused`, R-13). Each press forgets what the last one met, so a press let go opens no door. Magic Tap starts and
 ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design's table names
 them: an impact for the press, the microphone opening, the lock and the person's end, a warning for a take that ended
 by itself and an error for a refusal, none for one a door answers. The

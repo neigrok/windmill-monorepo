@@ -85,10 +85,15 @@ final class JournalModel {
   var authPaused: Bool { runtime?.journalEngine.status.authPaused == true }
   var compactAccountSheet: Bool { app?.compactAccountSheet == true }
   var editorReadOnly: Bool { app?.editorReadOnly == true }
-  // Write stands only over a page the person can write now: no account step, account sheet, Talk or ask about Echoes to come in front.
-  var writable: Bool { !editorReadOnly && sheet == nil && !talkHolds && !echoesAskPending }
-  // The editor takes typing on today's page: no account step, Talk not holding it, and no ask about Echoes to come.
-  var editorEditable: Bool { !editorReadOnly && !talkHolds && !echoesAskPending }
+  // Write stands only over a page the person can write now: no account step, account sheet, Talk or ask about Echoes to
+  // come in front, and a page the room has read.
+  var writable: Bool { !editorReadOnly && sheet == nil && !talkHolds && !echoesAskPending && !pageNeverRead }
+  // The editor takes typing on today's page: no account step, Talk not holding it, no ask about Echoes to come, and a page
+  // the room has read.
+  var editorEditable: Bool { !editorReadOnly && !talkHolds && !echoesAskPending && !pageNeverRead }
+  // The room opened over a store it could not read and has read nothing since: the editor shows no page it read, so typing
+  // there would save over words it never showed, as a take's after a relaunch the room's line asked for (R-23).
+  var pageNeverRead: Bool { readFailed && room == nil }
   var keepDismissed: Bool { app?.keepDismissed ?? preferences.bool(forKey: "keepDismissed") }
   var welcome: Bool { app?.welcome ?? !preferences.bool(forKey: "journalOpened") }
   var today: LocalDay { (try? runner.moment().today) ?? editorDay }
@@ -272,7 +277,9 @@ final class JournalModel {
     return false
   }
 
-  func background() { if dirty || editorDay != today { _ = save() } }
+  // Leaving the foreground saves typing that waits, or the page of a day that has ended. Nothing typed waits under Talk's
+  // hold, and the room takes the new day once the hold lifts, from a page it has read.
+  func background() { if !talkHolds && (dirty || editorDay != today) { _ = save() } }
 
   func done() { if dirty { _ = save() }; editing = false; refresh() }
 
@@ -322,12 +329,17 @@ final class JournalModel {
 
   // What a press answered in the band's place: signed out, the Shell's sign-in door with Talk's reason; while Talk is not
   // on, the ask to turn it on; without Windmill One where the account may buy it here, the store door, the buy sheet
-  // Coach's Get Windmill One opens (03.26P row 4).
+  // Coach's Get Windmill One opens (03.26P row 4). A store door the app keeps shut by the lift, its subscription read
+  // changed since the answer, leaves the band to say why (R-13).
   func open(_ lift: TalkLift) {
     switch lift {
-    case .signIn: signInForTalk()
-    case .ask: talkAsk = aiServices.ask(at: .pressTalk)
-    case .windmillOne: app?.openWindmillOneBuySheet()
+    case .signIn:
+      signInForTalk()
+    case .ask:
+      talkAsk = aiServices.ask(at: .pressTalk)
+    case .windmillOne:
+      app?.openWindmillOneBuySheet()
+      if app?.buyWindmillOneSheet != true { talk?.doorStayedShut() }
     }
   }
 
@@ -443,8 +455,10 @@ final class JournalModel {
 
   // The account changes or signs out: the take's end is saved and Talk forgets it, and the room reads the page at once,
   // before the account changes, which gives the editor the page back holding the take's words. Talk begins nothing again
-  // until the app says the seat is settled: the change finished, failed or was called off.
+  // until the app says the seat is settled: the change finished, failed or was called off. A door a press answered while
+  // the finger is still down was the old account's, and does not open at the lift.
   func talkSeatWillChange() {
+    onLift = nil
     talk?.seatWillChange()
     refresh()
   }

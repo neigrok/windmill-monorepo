@@ -307,9 +307,10 @@ import WindmillPlatform
   // quick one's take hears its answer. A quick press refused at the touch, or whose microphone did not open, reads no
   // check. A press made while another's check runs joins it, and answers that press; the app leaving, a change of seat and
   // a driver let go each let a press go, and it opens nothing. The check holds no driver, so a screen that taps and lets
-  // go keeps nothing alive. A press the store could not be read for is busy. A press that is stepped forgets what the last
-  // Undo did and what the last press met, so its own end speaks for it. Answers the press in flight, for whoever waits on
-  // it, or one already answered; nil for a press not taken.
+  // go keeps nothing alive. A press the store could not be read for is busy. A press forgets what the last press met, so
+  // a press let go opens no door the last one opened, and one that is stepped forgets what the last Undo did too, so its
+  // own end speaks for it. Answers the press in flight, for whoever waits on it, or one already answered; nil for a press
+  // not taken.
   @discardableResult
   func press() -> Task<Void, Never>? {
     if let pressing { return pressing.task }
@@ -317,10 +318,10 @@ import WindmillPlatform
     presses += 1
     pressed = .tap
     touchedAt = clock.nowMs
+    refusal = nil
     let number = presses, access = access, quick = access.opensQuick()
     if quick {
       seat = access.session().map { Agent.Seat(kind: .bound, key: $0.account) }
-      refusal = nil
       guard feed(.listen) != nil else {
         refuse(.busy)
         return Task {}
@@ -610,6 +611,13 @@ import WindmillPlatform
   private func refuse(_ refused: TalkRefusal) {
     refusal = refused
     access.telemetry.refused(refused, phase: .before, code: nil, quick: false)
+    feel(.refused)
+  }
+
+  // The door a refusal was to open in the band's place stayed shut at the lift, as the store door does once the account
+  // may no longer buy Windmill One here: the band says why instead, felt as any refusal.
+  func doorStayedShut() {
+    lift = nil
     feel(.refused)
   }
 

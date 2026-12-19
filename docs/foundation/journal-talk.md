@@ -300,7 +300,8 @@ failed, the read as the take let go and the two after it, within a second: a fai
 gone by then, and one that stays, as a record that will not decode, stays until a read succeeds or the
 app is started again. Then the room says, in place of its usual line, which tells a person to try
 again where nothing can be tried: *Your words are saved. To write, close Windmill and open it again.*
-The band and its Undo are not shown while the page is held. (R-23)
+The band and its Undo are not shown while the page is held. A room opened over a store it still cannot
+read takes no typing until a read succeeds, since it shows no page it has read. (R-23)
 
 **Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight: a
 timer orders its last save, and the margin covers a timer that comes late. An Undo and a recovery's
