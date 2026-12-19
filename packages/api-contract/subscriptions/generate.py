@@ -122,17 +122,22 @@ def period(periodId, start, end, refundedAt=None):
 
 
 # GET /v1/subscription as the backend answers it from its copy (§5.3, INV-12); `claim_recorded` is a claim the service
-# recorded that the copy has not reached yet, beside which nothing is offered
-def subscription_response(account_entitlement, now, allowlisted=False, line_open=True, owner=False, claim_recorded=False):
-    grants = lambda shown: shown["accessUntil"] is not None and now < shown["accessUntil"]
+# recorded that the copy has not reached yet, beside which nothing is offered. A sandbox purchase counts for every
+# account (§6.2) but is never shown over a production subscription that can still charge; `allowlisted` is always true,
+# kept only for iPhone builds that still decode it
+def subscription_response(account_entitlement, now, line_open=True, owner=False, claim_recorded=False):
+    grants = lambda held: held["accessUntil"] is not None and now < held["accessUntil"]
+    holds_live = lambda held: ((held["governing"] is not None and held["governing"]["state"] not in ENDED)
+                               or bool(held["others"]))
     production, sandbox = account_entitlement["production"], account_entitlement["sandbox"]
-    environment = "sandbox" if allowlisted and grants(sandbox) and not grants(production) else "production"
+    sandbox_alone = grants(sandbox) and not grants(production)
+    environment = "sandbox" if sandbox_alone and not holds_live(production) else "production"
     shown = account_entitlement[environment]
-    has_windmill_one = owner or grants(production) or (allowlisted and grants(sandbox))
+    has_windmill_one = owner or grants(production) or grants(sandbox)
     governing = shown["governing"]
-    holds_live = (governing is not None and governing["state"] not in ENDED) or bool(shown["others"])
-    purchasable = ["app_store"] if line_open and not has_windmill_one and not holds_live and not claim_recorded else []
-    return {"windmillOne": has_windmill_one, "environment": environment, "allowlisted": allowlisted, **shown,
+    offered = line_open and not has_windmill_one and not holds_live(shown) and not claim_recorded
+    purchasable = ["app_store"] if offered else []
+    return {"windmillOne": has_windmill_one, "environment": environment, "allowlisted": True, **shown,
             "manage": None if governing is None else {"store": governing["store"], "url": MANAGE_URL[governing["store"]]},
             "purchasable": purchasable, "offer": OFFER if purchasable else None}
 
@@ -317,15 +322,11 @@ responses = [
     ("expired_line_open", subscription_response(entitlements["expired"], END3 + DAY)),
     ("revoked_line_open", subscription_response(entitlements["revoked"], Q1_REFUNDED + DAY)),
     ("never_subscribed_line_open", subscription_response(entitlements["never_subscribed"], ERASED + DAY)),
-    ("allowlisted_never_subscribed_line_open",
-     subscription_response(entitlements["never_subscribed"], ERASED + DAY, allowlisted=True)),
     ("never_subscribed_line_closed",
      subscription_response(entitlements["never_subscribed"], ERASED + DAY, line_open=False)),
     ("owner_line_open", subscription_response(entitlements["never_subscribed"], ERASED + DAY, owner=True)),
     ("charged_twice", subscription_response(entitlements["charged_twice"], ms("2026-12-12T10:00:00"))),
-    ("sandbox_allowlisted", subscription_response(entitlements["sandbox_active_production_expired"],
-                                                  SANDBOX_LATER + 2 * MINUTE, allowlisted=True)),
-    ("sandbox_not_allowlisted_line_open", subscription_response(entitlements["sandbox_active_production_expired"],
+    ("sandbox_active_production_expired", subscription_response(entitlements["sandbox_active_production_expired"],
                                                                 SANDBOX_LATER + 2 * MINUTE)),
 ]
 

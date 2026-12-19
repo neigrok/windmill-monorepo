@@ -41,15 +41,16 @@ TEST(windmill_one_ends_with_the_copy_s_access_until_by_the_clock_alone) {
                              "1800000000001 free shows production\n"));
 }
 
-TEST(a_sandbox_entitlement_grants_an_allowlisted_account_and_no_other) {
+// A sandbox purchase counts for every account (§6.2). A sandbox period funds no grant, so an account only sandbox
+// entitles is funded as owner access is and shown its sandbox Entitlement; one that production entitles too is funded by
+// its periods and shown production.
+TEST(a_sandbox_entitlement_grants_any_account_until_its_access_ends) {
   FakeEntitlementCopy copy;
   FakeClock clock;
-  const Entitlements entitlements{copy, clock, {.sandboxTesters = EmailList{"Tester@Example.com, review@example.com"}}};
+  const Entitlements entitlements{copy, clock};
   const UserId tester{"tester"};
-  const UserId stranger{"stranger"};
   const UserId both{"both"};
   copy.plant(tester, std::nullopt, 1'700'000'300'000);
-  copy.plant(stranger, std::nullopt, 1'700'000'300'000);
   copy.plant(both, 1'700'000'600'000, 1'700'000'300'000);
 
   std::string seen;
@@ -57,18 +58,14 @@ TEST(a_sandbox_entitlement_grants_an_allowlisted_account_and_no_other) {
     clock.now = at;
     seen += std::to_string(at) + "\n";
     seen += "  tester " + answers(entitlements, tester, "tester@example.com") + "\n";
-    seen += "  stranger " + answers(entitlements, stranger, "stranger@example.com") + "\n";
-    seen += "  both " + answers(entitlements, both, "review@example.com") + "\n";
+    seen += "  both " + answers(entitlements, both, "both@example.com") + "\n";
   }
-  // A sandbox period funds no grant, so a tester only sandbox entitles is funded as owner access is (§6.2); one that
-  // production entitles is funded by its periods.
+
   CHECK_EQ(seen, std::string("1700000000000\n"
                              "  tester one owner-funded shows sandbox\n"
-                             "  stranger free shows production\n"
                              "  both one shows production\n"
                              "1700000300000\n"
                              "  tester free shows production\n"
-                             "  stranger free shows production\n"
                              "  both one shows production\n"));
 }
 
@@ -76,7 +73,7 @@ TEST(a_sandbox_entitlement_grants_an_allowlisted_account_and_no_other) {
 TEST(an_account_the_feed_never_named_holds_windmill_one_only_as_an_owner) {
   FakeEntitlementCopy copy;
   FakeClock clock;
-  const Entitlements entitlements{copy, clock, {.owners = EmailList{"Sam@Example.com, other@windmill.works"}}};
+  const Entitlements entitlements{copy, clock, EmailList{"Sam@Example.com, other@windmill.works"}};
 
   CHECK_EQ(answers(entitlements, UserId{"u1"}, "sam@example.com"), std::string("one owner-funded shows production"));
   CHECK_EQ(answers(entitlements, UserId{"u2"}, "stranger@example.com"), std::string("free shows production"));
@@ -102,7 +99,7 @@ TEST(an_owner_holds_windmill_one_and_its_owner_funding_without_the_copy_being_re
     }
   } copy;
   FakeClock clock;
-  const Entitlements entitlements{copy, clock, {.owners = EmailList{"owner@example.com"}}};
+  const Entitlements entitlements{copy, clock, EmailList{"owner@example.com"}};
 
   CHECK(entitlements.hasWindmillOne(UserId{"owner"}, "owner@example.com"));
   const subscriptions::Standing access = entitlements.accessOf(UserId{"owner"}, "Owner@Example.com");

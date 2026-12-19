@@ -82,8 +82,11 @@ plan did not load. A sentence that names Apple or the App Store is said of an Ap
 store's subscription keeps its fields, and its `Manage subscription` when the response's `manage` names that store with a
 URL. The lines that say AI runs on the free allowance are said of a production subscription, unless the loaded allowance
 is tier `one`. Nothing about Windmill One is shown while signed out,
-and no buy control appears while `purchasable` is empty or in a non-allowlisted sandbox build. `TalkAccess`
-(`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
+and no buy control appears while `purchasable` is empty or before the app's own `AppTransaction` verifies. A TestFlight
+or App Review build buys in sandbox as a production build buys for real: a sandbox purchase counts for every account
+(subscriptions.md §6.2), so the reviewer signs in with Sign in with Apple and buys with their own sandbox account. The
+response's `allowlisted`, always true, is no longer decoded. `TalkAccess` (`Sources/Subscription.swift`) still reads
+`GET /v1/subscription` on its own.
 
 **The answers about AI services** (`docs/design/ios/ai-consent.md`). Coach, Talk and Echoes work with an AI service, and
 each waits for the person to turn it on. The answers model is pure and product-neutral, so it lives in the platform beside

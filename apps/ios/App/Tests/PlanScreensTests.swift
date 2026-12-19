@@ -55,7 +55,6 @@ import WindmillPlatform
   private func makeResponse(
     windmillOne: Bool = false,
     environment: String = "production",
-    allowlisted: Bool = false,
     governing: SubscriptionRecord? = nil,
     others: [SubscriptionRecord] = [],
     manage: SubscriptionManage? = nil,
@@ -64,7 +63,6 @@ import WindmillPlatform
     SubscriptionResponse(
       windmillOne: windmillOne,
       environment: environment,
-      allowlisted: allowlisted,
       plan: windmillOne ? "one" : nil,
       accessUntil: governing?.accessUntil,
       governing: governing,
@@ -405,7 +403,7 @@ import WindmillPlatform
       ("other with renewal off", makeResponse(windmillOne: true, governing: renewing, others: [other(.active, false)])),
       ("governing ended", makeResponse(windmillOne: true, governing: makeRecord(state: .expired, autoRenew: false, endedAt: dec3Ms), others: [other(.active, true)])),
       ("governing with renewal off", makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: false), others: [other(.active, true)])),
-      ("sandbox pair", makeResponse(windmillOne: true, environment: "sandbox", allowlisted: true, governing: renewing, others: [other(.active, true)])),
+      ("sandbox pair", makeResponse(windmillOne: true, environment: "sandbox", governing: renewing, others: [other(.active, true)])),
       ("two others renewing", makeResponse(windmillOne: true, governing: renewing, others: [other(.active, true), other(.active, true)])),
       ("no other", makeResponse(windmillOne: true, governing: renewing)),
       ("no governing", makeResponse(windmillOne: true, others: [other(.active, true)])),
@@ -439,8 +437,8 @@ import WindmillPlatform
             == DeletionPlanFact(sentence: nil, manageStore: "play_store", manageURL: URL(string: play.url)))
     #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(store: "play_store", state: .active, autoRenew: true))) == nil)
     #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(store: "play_store", state: .active, autoRenew: false))) == nil)
-    #expect(await fact(makeResponse(windmillOne: true, environment: "sandbox", allowlisted: true, governing: makeRecord(state: .active, autoRenew: true))) == nil)
-    #expect(await fact(makeResponse(windmillOne: true, environment: "sandbox", allowlisted: true, governing: makeRecord(state: .active, autoRenew: false))) == nil)
+    #expect(await fact(makeResponse(windmillOne: true, environment: "sandbox", governing: makeRecord(state: .active, autoRenew: true))) == nil)
+    #expect(await fact(makeResponse(windmillOne: true, environment: "sandbox", governing: makeRecord(state: .active, autoRenew: false))) == nil)
     #expect(await fact(makeResponse(windmillOne: true)) == nil)
     #expect(await fact(makeResponse(windmillOne: false, governing: makeRecord(state: .expired, autoRenew: false, endReason: "cancelled"))) == nil)
     #expect(DeletionPlanFact(readState: .loading, charging: nil, locale: usLocale) == nil)
@@ -545,7 +543,7 @@ import WindmillPlatform
     #expect(otherRenewing.hasAutoRenewingSubscription)
     #expect(otherRenewing.liveOtherSubscriptions.count == 1)
 
-    let renewingSandbox = await makeModel(response: makeResponse(windmillOne: true, environment: "sandbox", allowlisted: true, governing: makeRecord(state: .active, autoRenew: true)), sandbox: true)
+    let renewingSandbox = await makeModel(response: makeResponse(windmillOne: true, environment: "sandbox", governing: makeRecord(state: .active, autoRenew: true)), sandbox: true)
     #expect(!renewingSandbox.hasAutoRenewingSubscription)
 
     let expired = await makeModel(response: makeResponse(windmillOne: false, environment: "production", governing: makeRecord(state: .expired, autoRenew: false)))

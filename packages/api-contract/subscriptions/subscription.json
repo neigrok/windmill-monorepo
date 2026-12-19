@@ -5,7 +5,7 @@
       "body": {
         "windmillOne": true,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": "windmill_one",
         "accessUntil": 1799056800000,
         "governing": {
@@ -50,7 +50,7 @@
       "body": {
         "windmillOne": true,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": "windmill_one",
         "accessUntil": 1805724000000,
         "governing": {
@@ -92,7 +92,7 @@
       "body": {
         "windmillOne": true,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": "windmill_one",
         "accessUntil": 1803031200000,
         "governing": {
@@ -134,7 +134,7 @@
       "body": {
         "windmillOne": false,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": null,
         "accessUntil": null,
         "governing": {
@@ -176,7 +176,7 @@
       "body": {
         "windmillOne": false,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": null,
         "accessUntil": null,
         "governing": {
@@ -225,7 +225,7 @@
       "body": {
         "windmillOne": false,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": null,
         "accessUntil": null,
         "governing": {
@@ -274,28 +274,6 @@
       "body": {
         "windmillOne": false,
         "environment": "production",
-        "allowlisted": false,
-        "plan": null,
-        "accessUntil": null,
-        "governing": null,
-        "others": [],
-        "manage": null,
-        "purchasable": [
-          "app_store"
-        ],
-        "offer": {
-          "aiAllowance": {
-            "amount": "7.00",
-            "currency": "USD"
-          }
-        }
-      }
-    },
-    {
-      "name": "allowlisted_never_subscribed_line_open",
-      "body": {
-        "windmillOne": false,
-        "environment": "production",
         "allowlisted": true,
         "plan": null,
         "accessUntil": null,
@@ -318,7 +296,7 @@
       "body": {
         "windmillOne": false,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": null,
         "accessUntil": null,
         "governing": null,
@@ -333,7 +311,7 @@
       "body": {
         "windmillOne": true,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": null,
         "accessUntil": null,
         "governing": null,
@@ -348,7 +326,7 @@
       "body": {
         "windmillOne": true,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": "windmill_one",
         "accessUntil": 1799654400000,
         "governing": {
@@ -418,7 +396,7 @@
       }
     },
     {
-      "name": "sandbox_allowlisted",
+      "name": "sandbox_active_production_expired",
       "body": {
         "windmillOne": true,
         "environment": "sandbox",
@@ -460,55 +438,6 @@
         },
         "purchasable": [],
         "offer": null
-      }
-    },
-    {
-      "name": "sandbox_not_allowlisted_line_open",
-      "body": {
-        "windmillOne": false,
-        "environment": "production",
-        "allowlisted": false,
-        "plan": null,
-        "accessUntil": null,
-        "governing": {
-          "subscriptionId": "87419ebd-c76e-46ec-a1b1-596f8a3d7c97",
-          "store": "app_store",
-          "state": "expired",
-          "startedAt": 1796374800000,
-          "currentPeriod": {
-            "start": 1796374800000,
-            "end": 1799053200000
-          },
-          "accessUntil": null,
-          "autoRenew": false,
-          "nextChargeAt": null,
-          "nextCharge": null,
-          "nextProductId": null,
-          "cancelRequestedAt": 1797008400000,
-          "paymentFailedAt": null,
-          "graceEndsAt": null,
-          "pauseScheduledFor": null,
-          "pausedAt": null,
-          "resumesAt": null,
-          "offerKind": null,
-          "offerEndsAt": null,
-          "endedAt": 1799053200000,
-          "endReason": "cancelled"
-        },
-        "others": [],
-        "manage": {
-          "store": "app_store",
-          "url": "https://apps.apple.com/account/subscriptions"
-        },
-        "purchasable": [
-          "app_store"
-        ],
-        "offer": {
-          "aiAllowance": {
-            "amount": "7.00",
-            "currency": "USD"
-          }
-        }
       }
     }
   ]

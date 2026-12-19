@@ -159,8 +159,8 @@ vendor credentials, admin bearers, the reminder and nudge arming pairs — is re
 `env:` but missing from the list is never written and is unsettable from GitHub. Add a key in both
 places, and describe it in `deploy/.env.example`.
 
-A key that holds an address or names accounts — `ACME_EMAIL`, `WINDMILL_OWNER_EMAILS`, `WINDMILL_SANDBOX_EMAILS`,
-`REMINDERS_ALLOWLIST`, `JOURNAL_NUDGE_ALLOWLIST` — is a secret. The repository is public, so its run logs are, and a
+A key that holds an address or names accounts — `ACME_EMAIL`, `WINDMILL_OWNER_EMAILS`, `REMINDERS_ALLOWLIST`,
+`JOURNAL_NUDGE_ALLOWLIST` — is a secret. The repository is public, so its run logs are, and a
 step's log prints every variable it reads in clear text. `test/deploy/deploy_production_test.py` fails a workflow that
 reads such a key from `vars`.
 
@@ -1292,11 +1292,9 @@ docker compose exec db psql -U windmill windmill -c \
 A backend whose follower read period events before it recorded grants records them by reading the feed again
 from zero, every consumer being idempotent: `UPDATE subscription_feed_cursor SET seq = 0`.
 
-Two GitHub settings, both empty when unset, decide what the copy is read against. `WINDMILL_SANDBOX_EMAILS`, a
-secret, names the accounts whose sandbox purchases count (the team's testers and the App Review account); every
-other sandbox purchase entitles no one (§6.2). `SUBSCRIPTIONS_PURCHASABLE_STORES`, a variable, names the stores the paid
-line is open on (`app_store`, `play_store`), the one switch that lets a surface offer a buy
-control (INV-12); empty keeps it closed on every store. The deploy refuses to render a value that names anything but
+A sandbox purchase counts for every account (§6.2), so no setting names testers. `SUBSCRIPTIONS_PURCHASABLE_STORES`,
+a variable empty when unset, names the stores the paid line is open on (`app_store`, `play_store`), the one switch that
+lets a surface offer a buy control (INV-12); empty keeps it closed on every store. The deploy refuses to render a value that names anything but
 those two, `paddle` included, before anything reaches the host; a server given one all the same keeps that name closed, serves, and
 logs and reports it at start (`subscription.paid_line`).
 
