@@ -27,6 +27,15 @@ test('roadmap shares the seat\'s store at shared, and at own syncs a store of it
   });
 });
 
+// A server whose hello leaves roadmap out of what it holds, which no server that composes roadmap answers.
+class RoadmapUnnamedServer extends WithholdingServer {
+  hello(account, serverTime) {
+    const response = super.hello(account, serverTime);
+    const { roadmap, ...holdsRecords } = response.body.holdsRecords;
+    return { ...response, body: { ...response.body, holdsRecords } };
+  }
+}
+
 // One browser against `server`: its transport answers from the server and notes each push result as `<scope> <outcome>`.
 function browserOf(server) {
   const env = environment();
@@ -175,4 +184,17 @@ test('at own the shared store\'s sign-in asks of the products it serves alone, w
   engine.close();
 
   assert.deepEqual({ complete: asked.complete, due: asked.due.map(({ kind, product }) => `${kind} ${product}`) }, { complete: false, due: ['signed-out gym'] });
+});
+
+test('at own the shared store pauses a sign-in whose hello leaves out a product its composition declares, though it serves it not', async () => {
+  const server = new RoadmapUnnamedServer(registry, { A: { name: 'John Doe' } });
+  const browser = browserOf(server);
+  const failures = [];
+  const engine = await openSeat(browser.env, 'own', failures);
+
+  browser.env.transport.account = 'A';
+  const asked = await engine.signIn('A');
+  engine.close();
+
+  assert.deepEqual({ asked, failures: failures.map(({ operation }) => operation) }, { asked: { complete: false, authPaused: true }, failures: ['auth'] });
 });

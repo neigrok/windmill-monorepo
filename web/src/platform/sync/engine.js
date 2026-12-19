@@ -1400,8 +1400,9 @@ export class BrowserSyncEngine {
       const heard = await this.hearHello(response);
       if (heard === 'upgrade') return { complete: false, upgradeRequired: true };
       if (heard === 'stopped') return { complete: false, compositionStop: this.gate.stop };
+      // Hello names what the server holds of every product the composition declares (engine.md §9.2), served here or not.
       if (response.status !== 200 || response.body?.as !== account || !response.body.holdsRecords
-        || this.products.some((product) => typeof response.body.holdsRecords[product] !== 'boolean')) {
+        || Object.keys(this.registry.products).some((product) => typeof response.body.holdsRecords[product] !== 'boolean')) {
         this.telemetry.failure('auth');
         return { complete: false, authPaused: true };
       }

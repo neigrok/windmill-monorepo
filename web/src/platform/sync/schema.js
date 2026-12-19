@@ -11,7 +11,7 @@ import { Registry } from '../../../../packages/api-contract/sync/reference/core/
 const registries = { 'gym.registry.json': gym, 'journal.registry.json': journal, 'roadmap.registry.json': roadmap };
 export const registry = new Registry(composeRegistry(composition, registries));
 
-// Roadmap's own rails' composition, built only by a build whose roadmap syncs there, so the engine's bundle never carries it.
+// Roadmap's own rails' composition, built only by a build whose roadmap syncs there; its JSON is in every page bundle, never in the engine's.
 export function roadmapRailsRegistry() {
   return new Registry(composeRegistry(railsComposition, { 'roadmap.registry.json': railsRoadmap }));
 }
