@@ -146,35 +146,108 @@ import WindmillPlatform
   }
 
   // §5.3: a scene made inactive mid-take, as the Home press, the App Switcher or Control Centre make it before the system's
-  // snapshot, draws the take's settled words alone, a turn that settles meanwhile among them, and the words still arriving
-  // come back once it is active. The store holds the settled words whatever the phase.
-  @Test func aSceneThatIsNotActiveDrawsTheTakesSettledWordsAlone() async throws {
+  // snapshot, draws the page as saved, a turn that settles meanwhile in it, and the words still arriving come back once it
+  // is active. The store holds the settled words whatever the phase, and VoiceOver reads them while words arrive.
+  @Test func aSceneThatIsNotActiveDrawsThePageAsSaved() async throws {
     let room = try room(inApp: true)
     let app = try #require(room.app)
     let socket = try await listening(room)
     socket.say(try Contract.turn(1, "Walked to the river."))
     socket.say(try Contract.text(2, "Then tea"))
     try await TalkDriverTests.waitUntil { room.model.drawnToday.unsettled.isEmpty == false }
-    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea", unsettled: [NSRange(location: 32, length: 8)], lit: nil),
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea", unsettled: [NSRange(location: 32, length: 8)], lit: nil,
+                                               saved: "Up early.\n\nWalked to the river."),
               "the page drawn while active")
 
     app.scenePhaseChanged(.inactive)
-    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river.", unsettled: [], lit: nil), "the page drawn while inactive")
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river."), "the page drawn while inactive")
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page stored while inactive")
 
     socket.say(try Contract.turn(2, "Then tea at home."))
     socket.say(try Contract.text(3, "Rain"))
     try await TalkDriverTests.waitUntil { room.driver.page?.text.hasSuffix("Rain") == true }
-    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea at home.", unsettled: [], lit: nil),
-              "the page drawn while inactive once a turn settled")
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea at home."), "the page drawn while inactive once a turn settled")
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river. Then tea at home.", "the page stored once the turn settled")
 
     app.scenePhaseChanged(.active)
-    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea at home. Rain",
-                                               unsettled: [NSRange(location: 50, length: 4)], lit: nil),
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea at home. Rain", unsettled: [NSRange(location: 50, length: 4)],
+                                               lit: nil, saved: "Up early.\n\nWalked to the river. Then tea at home."),
               "the page drawn once active again")
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river. Then tea at home.", "the page stored once active again")
     #expect(room.model.talkHolds && room.driver.phase == .listening)
+  }
+
+  // §5.3: an earlier turn still arriving while a later one settled. The inactive scene draws the page byte for byte as the
+  // store holds it, with no space left where the arriving words stood.
+  @Test func anInactiveSceneDrawsThePageAsStoredWhileAnEarlierTurnStillArrives() async throws {
+    let room = try room(inApp: true)
+    let app = try #require(room.app)
+    let socket = try await listening(room)
+    socket.say(try Contract.text(1, "Then tea"))
+    socket.say(try Contract.turn(2, "At home."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("At home.") == true }
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.text.hasSuffix("At home.") }
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nThen tea At home.", unsettled: [NSRange(location: 11, length: 8)], lit: nil,
+                                               saved: "Up early.\n\nAt home."),
+              "the page drawn while active")
+
+    app.scenePhaseChanged(.inactive)
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nAt home."), "the page drawn while inactive")
+    Self.same(try room.rig.stored().text, "Up early.\n\nAt home.", "the page stored")
+  }
+
+  // Control Centre over a take whose words are all still arriving: the take goes on listening and sending, asks for no
+  // background time, and the page drawn is the page as it was before the take, which the store still holds.
+  @Test func aTakeUnderControlCentreKeepsSendingAndDrawsThePageAsSaved() async throws {
+    let room = try room(inApp: true)
+    let app = try #require(room.app)
+    let socket = try await listening(room)
+    socket.say(try Contract.text(1, "Walked to"))
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.unsettled.isEmpty == false }
+
+    app.scenePhaseChanged(.inactive)
+    let audioBefore = TalkDriverTests.received(socket).filter { $0.hasPrefix("audio") }.count
+    for value in Int16(1)...3 { room.rig.microphone.hear?(TalkDriverTests.marked(value)) }
+    try await TalkDriverTests.waitUntil { TalkDriverTests.received(socket).filter { $0.hasPrefix("audio") }.count == audioBefore + 3 }
+    #expect(room.driver.phase == .listening && room.model.talkHolds && room.rig.lent.begun == [])
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n"), "the page drawn under Control Centre")
+    Self.same(try room.rig.stored().text, "Up early.\n", "the page stored under Control Centre")
+
+    app.scenePhaseChanged(.active)
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to", unsettled: [NSRange(location: 11, length: 9)], lit: nil, saved: "Up early.\n"),
+              "the page drawn once active")
+  }
+
+  // The Home press, with the capture hearing it first, then back while the take still ends: the arriving words come back,
+  // the take's last words are saved once, `end` is sent once and the background time is handed back once.
+  @Test func leavingAndComingBackWhileTheTakeEndsSavesItsLastWordsOnce() async throws {
+    let room = try room(inApp: true)
+    let app = try #require(room.app)
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    socket.say(try Contract.text(2, "Then tea"))
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.unsettled.isEmpty == false }
+
+    app.scenePhaseChanged(.inactive)
+    room.rig.foreground.left?()
+    app.scenePhaseChanged(.background)
+    await Self.yields()
+    #expect(room.driver.phase == .ending && room.rig.lent.begun == ["journal-talk"] && room.rig.lent.ended == [])
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river."), "the page drawn in the background")
+
+    app.scenePhaseChanged(.inactive)
+    app.scenePhaseChanged(.active)
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea", unsettled: [NSRange(location: 32, length: 8)], lit: nil,
+                                               saved: "Up early.\n\nWalked to the river."),
+              "the page drawn once back while the take ends")
+
+    socket.say(try Contract.last("completed", "Walked to the river. Then tea at home."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    try await TalkDriverTests.waitUntil { room.rig.lent.ended == [1] }
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river. Then tea at home.", "the page stored once the take ended")
+    Self.same(room.model.drawnToday.text, "Up early.\n\nWalked to the river. Then tea at home.", "the page drawn once the take ended")
+    #expect(TalkDriverTests.received(socket).filter { $0 == #"{"type":"end"}"# }.count == 1)
+    #expect(room.rig.lent.begun == ["journal-talk"])
   }
 
   // The read as Talk gives the page back fails: the page stays Talk's, holding the take's words, the room shows its usual

@@ -17,8 +17,9 @@ struct JournalBodyText: UIViewRepresentable {
   var writingBar = false
   // Talk's words on today's page (journal-talk.md §5.3): each run not yet settled in ink-dim, dotted underneath where colour
   // alone must not tell them, settling to ink in a 200 ms fade unless motion is reduced; and the take's passage lit while
-  // its Undo stands. While Talk holds the page it is still today's page, read-only, and VoiceOver reads its settled words.
+  // its Undo stands. While Talk holds the page it is still today's page, read-only, and VoiceOver reads the page as saved.
   var unsettled: [NSRange] = []
+  var savedText: String? = nil
   var underlinesUnsettled = false
   var settlesWithFade = true
   var litPassage: NSRange? = nil
@@ -98,7 +99,7 @@ struct JournalBodyText: UIViewRepresentable {
     view.accessibilityLabel = day.map { String(localized: "\(JournalEchoStamp.long($0)), read only", comment: "An earlier journal page, spoken: August 4, 2026, read only") }
       ?? (editable || talkHolds ? String(localized: "Today's page") : nil)
     view.accessibilityIdentifier = day.map { "journal-body-\($0)" } ?? (editable || talkHolds ? "journal-editor" : nil)
-    view.settledText = unsettled.isEmpty ? nil : DrawnPage(text: text, unsettled: unsettled, lit: nil).settled.text
+    view.savedText = unsettled.isEmpty ? nil : savedText
     context.coordinator.updateText(view, text: text, styling: Coordinator.Styling(fontSize: fontSize, unsettled: unsettled, underlined: underlinesUnsettled),
                                    fades: settlesWithFade)
     context.coordinator.updateHighlight(view, range: highlightedRange)
@@ -137,8 +138,11 @@ struct JournalBodyText: UIViewRepresentable {
     var highlightedRange: NSRange?
     init(_ parent: JournalBodyText) { self.parent = parent }
 
-    // A run that was unsettled and no longer is has settled: the change fades in unless motion is reduced.
+    // A run that was unsettled and no longer is has settled: the change fades in unless motion is reduced. Once fades are
+    // off, as while the scene is not active, a fade still under way ends at once, for the image it fades from may hold
+    // words that are no longer on the page.
     func updateText(_ view: UITextView, text: String, styling: Styling, fades: Bool) {
+      if !fades { view.layer.removeAnimation(forKey: kCATransition) }
       // Binding publication can reenter with the snapshot from before this keystroke.
       guard !publishingText, view.markedTextRange == nil else { return }
       let textChanged = !(view.text ?? "").utf8.elementsEqual(text.utf8)
@@ -283,11 +287,11 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
 
 class JournalTextView: UITextView {
   var inkVisible = false
-  // The settled words alone, while Talk shows words not yet settled: what VoiceOver reads of the page then.
-  var settledText: String?
+  // The page as saved, while Talk shows words not yet settled: what VoiceOver reads of the page then.
+  var savedText: String?
 
   override var accessibilityValue: String? {
-    get { settledText ?? super.accessibilityValue }
+    get { savedText ?? super.accessibilityValue }
     set { super.accessibilityValue = newValue }
   }
   var lastLineRect: CGRect {

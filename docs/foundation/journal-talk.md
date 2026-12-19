@@ -247,9 +247,9 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
 - **Showing.** The device shows the whole passage as it changes. Unsettled words are shown only:
   they are never in the editor's document or its draft. On the iPhone, while the app is not active,
   under the App Switcher, Control Centre or an alert and on its way out of the foreground, the page
-  draws its settled words alone, with no fade, and the rest return once it is active: the snapshot
-  the system keeps of the app as it leaves holds no unsettled word. Settled words are in it, as typed
-  words are, until the next snapshot replaces it.
+  draws the page as saved, byte for byte, at once and with no fade left running, and the rest return
+  once it is active: the snapshot the system keeps of the app as it leaves holds no unsettled word.
+  Settled words are in it, as typed words are, until the next snapshot replaces it.
 - **Saving.** At each `turn`, and at each session's end, `SaveSpoken` saves the page with every
   settled turn in place, and writes the mark's lengths and digest in the same local write. It
   replaces the page's text whole, as typing does, and never carries a page into another day.
@@ -420,7 +420,7 @@ What a person sees on the iPhone is built from [Journal Talk's design](../design
 and its boards, marked ✅ Ready for dev. A refusal is said in the room's band, in one sentence, never
 in a sheet or an alert. (R-12) While a take runs the Talk line holds no word; its state is given to
 the screen reader and written nowhere on screen. (R-19) While the iPhone app is not active, today's
-page shows a take's settled words alone (§5.3).
+page shows a take's page as saved (§5.3).
 
 The design MUST draw, for the iPhone and the web: a tap, a hold, its lock and its release; a quick
 open listening from the press, and one refused after the microphone opened; a slow open's
