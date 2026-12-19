@@ -528,12 +528,12 @@ resolves to `http://localhost:8088` outside a production build. Run the server o
 
 ```sh
 cmake --build build -j8
-ctest --test-dir build --output-on-failure       # six C++ suites and fifteen script checks
+ctest --test-dir build --output-on-failure       # six C++ suites and seventeen script checks
 ctest --test-dir build -V                        # …and their summary lines
 ```
 
 `domain`, `mcp`, `sync`, `adapters`, `period_grants` and `carried_answer` are the C++ suites; `carried_answer` runs
-alone because its last case stops the framework. `one_definition` checks that no two files of
+in a process of its own because its last case stops the framework. `one_definition` checks that no two files of
 `platform/` and `products/` define a class or struct under one qualified name: every binary links them all, and the
 linker would keep one copy of the inline code the two share. `log_sources` checks that every file of them that writes a
 `LOG_` line is one `privacySafeLogBody` keeps the lines of, and that it names no other: a line from a file it does not

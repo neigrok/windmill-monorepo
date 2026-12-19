@@ -509,8 +509,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   installPrivacySafeExceptionHandler(app, [serverErrors, sentry](const std::exception& error,
       const drogon::HttpRequestPtr& request) {
     const std::string method = loggableField(request->getMethodString());
-    const std::string path = request->matchedPathPattern().empty() ? "unmatched" :
-        std::string(request->matchedPathPattern());
+    const std::string path = matchedRoute(request);
     const std::string message = "unexpected request exception; type=" + std::string(typeid(error).name());
     try { serverErrors->insert(method, path, 500, message); }
     catch (...) { LOG_ERROR << "server_errors insert dropped"; }
@@ -864,7 +863,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     return nullptr;
   });
 
-  // Registered first, so it wraps everything registered after it.
+  // Registered first: each request keeps its route before anything reads it, and the log wraps all that follows.
+  keepMatchedRoutes(app);
   installAccessLog(app);
 
   // Allow-Credentials only ever rides an allow-listed Origin, never a reflected one.

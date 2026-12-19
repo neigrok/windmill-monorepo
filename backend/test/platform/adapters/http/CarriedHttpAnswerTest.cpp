@@ -21,8 +21,8 @@
 using namespace wm;
 
 namespace {
-// What the requests carried while it lives came to: their answers, the errors the framework's handler mirrored as
-// main.cpp's does, and the lines logged, each as its level and message.
+// What the requests carried while it lives came to: their answers, the routes and errors the framework's handler
+// mirrored as main.cpp's does, and the lines logged, each as its level and message.
 struct Carried {
   std::mutex mutex;
   std::vector<std::string> answers;
@@ -33,9 +33,9 @@ struct Carried {
   Carried() {
     installPrivacySafeExceptionHandler(
         drogon::app(),
-        [this](const std::exception& error, const drogon::HttpRequestPtr&) {
+        [this](const std::exception& error, const drogon::HttpRequestPtr& request) {
           std::lock_guard lock{mutex};
-          mirrored.push_back(error.what());
+          mirrored.push_back(matchedRoute(request) + ": " + error.what());
         },
         true);
     trantor::Logger::setOutputFunction(
@@ -115,7 +115,7 @@ TEST(carried_answer_answers_once_whatever_the_work_does_after_its_answer) {
 }
 
 // A throw before the answer is the framework's 500, reported: on the thread that carries the request, where it never
-// reaches the framework itself, and on the thread its continuation runs on.
+// reaches the framework itself, on the thread its continuation runs on, and for a throw not of a std::exception.
 TEST(carried_answer_a_throw_before_the_answer_is_the_framework_s_500) {
   Carried carried;
 
@@ -127,12 +127,20 @@ TEST(carried_answer_a_throw_before_the_answer_is_the_framework_s_500) {
     std::thread(answer->continuation([] { throw std::runtime_error("the continuation threw"); })).join();
   });
 
-  CHECK_EQ(carried.answers, (std::vector<std::string>{answered(500, "error", "internal error"),
-                                                      answered(500, "error", "internal error")}));
-  CHECK_EQ(carried.mirrored, (std::vector<std::string>{"the carrying thread threw", "the continuation threw"}));
-  CHECK_EQ(carried.lines(), (std::vector<std::string>{
-      std::string("ERROR unexpected request exception; route=unmatched type=") + typeid(std::runtime_error).name(),
-      std::string("ERROR unexpected request exception; route=unmatched type=") + typeid(std::runtime_error).name()}));
+  CarriedHttpAnswer::carry(carriedRequest(), carried.callback(), [](const std::shared_ptr<CarriedHttpAnswer>&) {
+    throw 7;
+  });
+
+  const std::string internalError = answered(500, "error", "internal error");
+  CHECK_EQ(carried.answers, (std::vector<std::string>{internalError, internalError, internalError}));
+  CHECK_EQ(carried.mirrored, (std::vector<std::string>{"unmatched: the carrying thread threw",
+                                                       "unmatched: the continuation threw",
+                                                       "unmatched: an exception not derived from std::exception"}));
+
+  const std::string unexpected = "ERROR unexpected request exception; route=unmatched type=";
+  CHECK_EQ(carried.lines(), (std::vector<std::string>{unexpected + typeid(std::runtime_error).name(),
+                                                      unexpected + typeid(std::runtime_error).name(),
+                                                      unexpected + typeid(std::runtime_error).name()}));
 }
 
 // Work that ends without an answer is the framework's 500, its cause named: a job that throws before it calls its
@@ -150,30 +158,39 @@ TEST(carried_answer_work_that_ends_without_an_answer_is_the_framework_s_500) {
 
   CarriedHttpAnswer::carry(carriedRequest(), carried.callback(), [](const std::shared_ptr<CarriedHttpAnswer>&) {});
 
-  CHECK_EQ(carried.answers, (std::vector<std::string>{answered(500, "error", "internal error"),
-                                                      answered(500, "error", "internal error")}));
-  CHECK_EQ(carried.mirrored, (std::vector<std::string>{"the request's work ended without an answer",
-                                                       "the request's work ended without an answer"}));
-  CHECK_EQ(carried.lines(), (std::vector<std::string>{
-      std::string("ERROR unexpected request exception; route=unmatched type=") + typeid(UnansweredRequest).name(),
-      std::string("ERROR unexpected request exception; route=unmatched type=") + typeid(UnansweredRequest).name()}));
+  const std::string internalError = answered(500, "error", "internal error");
+  const std::string unanswered = "unmatched: the request's work ended without an answer";
+  CHECK_EQ(carried.answers, (std::vector<std::string>{internalError, internalError}));
+  CHECK_EQ(carried.mirrored, (std::vector<std::string>{unanswered, unanswered}));
+
+  const std::string unexpected = "ERROR unexpected request exception; route=unmatched type=";
+  CHECK_EQ(carried.lines(), (std::vector<std::string>{unexpected + typeid(UnansweredRequest).name(),
+                                                      unexpected + typeid(UnansweredRequest).name()}));
 }
 
-// The last case, for it stops the framework this binary runs: a request dropped unanswered after the stop touches
-// nothing of the framework, whose router is gone, and is one warning.
-TEST(carried_answer_dropped_after_the_framework_stopped_answers_nothing_and_says_so) {
+// Last, for it stops the framework and quit frees its router: on routed requests, a guard dropped after the stop warns
+// and the handler run after it, as by a guard past its check just before quit, answers 500; both name the kept route.
+TEST(carried_answer_around_the_stop_reads_the_route_the_request_kept_never_the_freed_router) {
   Carried carried;
   std::function<void()> held;
 
-  CarriedHttpAnswer::carry(carriedRequest(), carried.callback(), [&](const std::shared_ptr<CarriedHttpAnswer>& answer) {
-    held = answer->continuation([answer] { answer->give(jsonResponse(Json::objectValue)); });
-  });
+  CarriedHttpAnswer::carry(wm::test::DrogonLoopback::routed("POST", {"Host: localhost"}), carried.callback(),
+                           [&](const std::shared_ptr<CarriedHttpAnswer>& answer) {
+                             held = answer->continuation([answer] { answer->give(jsonResponse(Json::objectValue)); });
+                           });
+  const drogon::HttpRequestPtr late = wm::test::DrogonLoopback::routed("POST", {"Host: localhost"});
   wm::test::DrogonLoopback::stopExisting();
+
   held = nullptr;
+  drogon::app().getExceptionHandler()(UnansweredRequest(), late, carried.callback());
 
   CHECK(!drogon::app().isRunning());
-  CHECK(carried.answers.empty());
-  CHECK(carried.mirrored.empty());
-  CHECK_EQ(carried.lines(), (std::vector<std::string>{
-      "WARN a request's work ended without an answer after the server stopped, so the request goes unanswered"}));
+  CHECK_EQ(carried.answers, (std::vector<std::string>{answered(500, "error", "internal error")}));
+  CHECK_EQ(carried.mirrored,
+           (std::vector<std::string>{"/loopback/routed: the request's work ended without an answer"}));
+
+  const std::string unanswered = "WARN a request's work ended without an answer after the server stopped, so the "
+                                 "request goes unanswered; route=/loopback/routed";
+  const std::string unexpected = "ERROR unexpected request exception; route=/loopback/routed type=";
+  CHECK_EQ(carried.lines(), (std::vector<std::string>{unanswered, unexpected + typeid(UnansweredRequest).name()}));
 }

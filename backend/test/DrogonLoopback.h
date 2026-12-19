@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/adapters/http/WriteRoutes.h"
+
 #include <drogon/HttpAppFramework.h>
 #include <drogon/utils/Utilities.h>
 
@@ -83,6 +85,11 @@ public:
     if (!exchange.request) throw std::runtime_error("Drogon answered the request without handing it over: " + exchange.answer);
     exchange.request->setPath(exchange.request->path().substr(under.size()));
     return exchange.request;
+  }
+
+  // The request Drogon parses from `method` to /loopback/routed, a route the loopback registers: the router matched it.
+  static drogon::HttpRequestPtr routed(std::string_view method, const std::vector<std::string>& fields) {
+    return received(method, "/routed", fields);
   }
 
   // The request Drogon parses from `built`, one a test assembled: its method, path, query, every header field, its cookies
@@ -174,16 +181,20 @@ public:
 
 private:
   DrogonLoopback() : port_(freePort()) {
+    const Route handOver = [this](const drogon::HttpRequestPtr& req, Answer&& answer) {
+      Route route;
+      {
+        std::lock_guard lock(mutex_);
+        handedOver_.push_back(req);
+        route = route_;
+      }
+      route(req, std::move(answer));
+    };
+    keepMatchedRoutes(drogon::app());
     drogon::app()
-        .setDefaultHandler([this](const drogon::HttpRequestPtr& req, Answer&& answer) {
-          Route route;
-          {
-            std::lock_guard lock(mutex_);
-            handedOver_.push_back(req);
-            route = route_;
-          }
-          route(req, std::move(answer));
-        })
+        // A copy, for drogon binds a handler given as an lvalue by reference.
+        .registerHandler("/loopback/routed", Route(handOver), {drogon::Get, drogon::Post})
+        .setDefaultHandler(handOver)
         .addListener("127.0.0.1", port_)
         .setThreadNum(1)
         .setClientMaxBodySize(8 * 1024 * 1024)
