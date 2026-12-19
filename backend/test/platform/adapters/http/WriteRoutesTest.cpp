@@ -517,6 +517,31 @@ TEST(write_http_inventory_covers_every_registered_mutating_route) {
   }
 }
 
+// drogon's matched pattern points into its router, which quit frees while carried work still runs: keepMatchedRoutes
+// copies it into the request, every other reader takes that copy, and this file only names the call.
+TEST(write_http_only_the_kept_route_reads_drogon_s_pattern) {
+  const auto backend = backendPath();
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(backend)) {
+    if (entry.path().extension() != ".cpp" && entry.path().extension() != ".h") continue;
+    const std::string relative = std::filesystem::relative(entry.path(), backend).generic_string();
+    if (relative == "test/platform/adapters/http/WriteRoutesTest.cpp") continue;
+
+    std::ifstream source(entry.path());
+    int number = 0;
+    for (std::string line; std::getline(source, line);) {
+      ++number;
+      if (line.find("matchedPathPattern(") == std::string::npos) continue;
+      if (relative == "platform/adapters/http/WriteRoutes.cpp" &&
+          line.find("insert(kMatchedRouteAttribute") != std::string::npos) continue;
+
+      const std::string found = relative + ":" + std::to_string(number) + " reads drogon's matchedPathPattern(), " +
+                                "which quit frees: only keepMatchedRoutes' copy may, every other reader takes " +
+                                "matchedRoute(request)";
+      ::testing::fail(found.c_str(), __FILE__, __LINE__);
+    }
+  }
+}
+
 // The framework drops the connection of a socket message past its inbound limit with no word to any handler and offers
 // no way to read the limit back, so the line that sets it is held here: main takes it from the live channel's constant.
 TEST(main_sets_the_socket_message_limit_from_the_live_channels_constant) {

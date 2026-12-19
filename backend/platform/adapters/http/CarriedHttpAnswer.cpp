@@ -12,9 +12,10 @@ CarriedHttpAnswer::CarriedHttpAnswer(drogon::HttpRequestPtr request, WriteHttpCa
 CarriedHttpAnswer::~CarriedHttpAnswer() {
   if (!callback_) return;
 
-  // Once quit is called the framework's router and loops go, and its handler would read a route that is gone.
+  // Once quit is called no answer reaches the client, so the loss is logged; either side reads only the kept route.
   if (!drogon::app().isRunning()) {
-    LOG_WARN << "a request's work ended without an answer after the server stopped, so the request goes unanswered";
+    LOG_WARN << "a request's work ended without an answer after the server stopped, so the request goes unanswered; "
+                "route=" << matchedRoute(request_);
     return;
   }
 

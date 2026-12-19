@@ -89,18 +89,19 @@ env -u WM_PG_TEST -u DATABASE_URL -u WM_SYNC_DATABASE_URL \
   ctest --test-dir backend/build --parallel 1 -V
 ```
 
-The six C++ suites are `domain`, `mcp`, `sync`, `adapters`, `period_grants` and `carried_answer`; the script checks
-beside them are listed in `backend/RUNNING.md` §7.
+The six C++ suites are `domain`, `mcp`, `sync`, `adapters`, `period_grants` and `carried_answer`;
+the script checks beside them are listed in `backend/RUNNING.md` §7.
 
 Each binary ends with `N/M cases passed, X stopped before the end, Y skipped, Z assertion(s)
 failed`. Read all four numbers: *skipped* is never a pass, and a case a `REQUIRE` cut short counts
 as *stopped before the end*. `--output-on-failure` prints nothing while green, so use `-V` when the
 skip count is what you came for.
 
-Postgres cases in the five binaries that have them (all but `carried_answer`) skip without `WM_PG_TEST`. They require two fresh databases:
-`DATABASE_URL` with `schema.sql`, and `WM_SYNC_DATABASE_URL` with both `schema.sql` and `probe.sql`.
-The sync suite and gym door cases in `mcp` and `adapters` share the latter and must run serially.
-Set `WM_VERIFY_DB_PREFIX` to choose a database prefix; its default includes the shell's process id.
+Postgres cases in the five binaries that have them (all but `carried_answer`) skip without
+`WM_PG_TEST`. They require two fresh databases: `DATABASE_URL` with `schema.sql`, and
+`WM_SYNC_DATABASE_URL` with both `schema.sql` and `probe.sql`. The sync suite and gym door cases in
+`mcp` and `adapters` share the latter and must run serially. Set `WM_VERIFY_DB_PREFIX` to choose a
+database prefix; its default includes the shell's process id.
 
 ```sh
 (
@@ -124,8 +125,9 @@ Set `WM_VERIFY_DB_PREFIX` to choose a database prefix; its default includes the 
 ```
 
 The Docker build runs the first gate without a database; backend CI then runs the five C++ suites
-with Postgres cases in that image against Postgres 16 with both databases. Run the Postgres recipe before pushing a
-change to a repository, write door or table. The subshell removes its databases on success or failure.
+with Postgres cases in that image against Postgres 16 with both databases. Run the Postgres recipe
+before pushing a change to a repository, write door or table. The subshell removes its databases on
+success or failure.
 
 ## Signing in without mail
 

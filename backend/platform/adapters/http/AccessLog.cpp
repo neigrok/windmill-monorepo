@@ -12,7 +12,6 @@ namespace wm {
 
 namespace {
 constexpr char kStartAttribute[] = "wm.received";
-constexpr char kRouteAttribute[] = "wm.route";
 
 // A probe fires every few seconds forever and says nothing when it is healthy, so it stays at debug: the public
 // listener's routes, and the internal listener's `/health`. `path` is the route a request matched.
@@ -48,16 +47,9 @@ void installAccessLog(drogon::HttpAppFramework& app) {
     req->attributes()->insert(kStartAttribute, std::chrono::steady_clock::now());
   });
 
-  // The route a request matched, copied while the framework still holds it: a request a worker answers once the
-  // framework has stopped would read the pattern out of a router that is gone.
-  app.registerPreHandlingAdvice([](const drogon::HttpRequestPtr& req) {
-    req->attributes()->insert(kRouteAttribute, std::string(req->matchedPathPattern()));
-  });
-
   app.registerPostHandlingAdvice([](const drogon::HttpRequestPtr& req,
                                     const drogon::HttpResponsePtr& resp) {
-    const std::string route = req->attributes()->find(kRouteAttribute) ? req->attributes()->get<std::string>(kRouteAttribute) : std::string{};
-    const std::string path = route.empty() ? std::string("unmatched") : route;
+    const std::string path = matchedRoute(req);
     const int status = static_cast<int>(resp->getStatusCode());
 
     long long micros = -1;

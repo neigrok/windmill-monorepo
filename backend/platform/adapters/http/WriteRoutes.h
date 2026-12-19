@@ -55,6 +55,10 @@ void applyWriteResponsePolicy(const drogon::HttpRequestPtr& request, const drogo
 void finishWriteRequest(const drogon::HttpRequestPtr& request, const drogon::HttpResponsePtr& response);
 // The static operation of the route the request matched: its write route's, else its declared read route's, else empty.
 std::string httpOperation(const drogon::HttpRequestPtr& request);
+// Keeps in each request the route it matched, copied before its handler runs, while the framework still holds it.
+void keepMatchedRoutes(drogon::HttpAppFramework& app);
+// The route the request matched as kept before its handler ran, `unmatched` without one; never the router quit frees.
+std::string matchedRoute(const drogon::HttpRequestPtr& request);
 // Whether the request's write observation failed or its request reported a failure; false without one.
 bool writeFailureReported(const drogon::HttpRequestPtr& request);
 // Whether the request's write finished at the level `ok` takes before its answer was logged; false without one.

@@ -14,6 +14,7 @@
 
 namespace wm {
 namespace {
+constexpr char kMatchedRouteAttribute[] = "wm.matched_route";
 std::mutex routesMutex;
 std::vector<WriteRoute> routes;
 std::vector<WriteRoute> readRoutes;
@@ -228,6 +229,18 @@ std::string httpOperation(const drogon::HttpRequestPtr& request) {
   return {};
 }
 
+void keepMatchedRoutes(drogon::HttpAppFramework& app) {
+  app.registerPreHandlingAdvice([](const drogon::HttpRequestPtr& request) {
+    request->attributes()->insert(kMatchedRouteAttribute, std::string(request->matchedPathPattern()));
+  });
+}
+
+std::string matchedRoute(const drogon::HttpRequestPtr& request) {
+  if (!request->attributes()->find(kMatchedRouteAttribute)) return "unmatched";
+  const std::string& route = request->attributes()->get<std::string>(kMatchedRouteAttribute);
+  return route.empty() ? "unmatched" : route;
+}
+
 bool writeFailureReported(const drogon::HttpRequestPtr& request) {
   if (!request->attributes()->find(kWriteObservationAttribute)) return false;
   return request->attributes()->get<std::shared_ptr<WriteObservation>>(kWriteObservationAttribute)->reportedFailure();
@@ -276,9 +289,7 @@ void installPrivacySafeExceptionHandler(drogon::HttpAppFramework& app,
     std::function<void(const std::exception&, const drogon::HttpRequestPtr&)> onFailure, bool jsonError) {
   app.setExceptionHandler([&app, jsonError, onFailure = std::move(onFailure)](const std::exception& error,
       const drogon::HttpRequestPtr& request, WriteHttpCallback&& callback) {
-    const std::string route = request->matchedPathPattern().empty() ? "unmatched" :
-        std::string(request->matchedPathPattern());
-    LOG_ERROR << "unexpected request exception; route=" << route << " type=" << typeid(error).name();
+    LOG_ERROR << "unexpected request exception; route=" << matchedRoute(request) << " type=" << typeid(error).name();
     const auto observation = beginWriteRequest(request);
     if (observation) observation->fail(error);
     if (!observation && !onFailure) {
