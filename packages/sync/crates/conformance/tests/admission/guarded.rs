@@ -143,6 +143,7 @@ impl<T> IntentBuilder<T> for Reading {
         Initial::Scope {
             scope: &self.scope,
             trees: &self.named,
+            own: &[],
         }
     }
 
@@ -234,7 +235,7 @@ fn told(answer: &Json) -> String {
 }
 
 #[test]
-fn a_tree_no_lock_holds_still_is_read_by_one_call_with_its_rows_and_closed_by_one_through_an_overlay_or_by_name()
+fn a_tree_no_lock_holds_still_is_read_with_its_rows_by_one_call_and_closed_by_one_where_another_may_move_it()
  {
     let calls_after_its_locks = |reading: Reading| {
         let engine = ProbeEngine::new(
@@ -272,21 +273,19 @@ fn a_tree_no_lock_holds_still_is_read_by_one_call_with_its_rows_and_closed_by_on
         (Read::OakThenElm, janes_open),
         (Read::OakThenElm, johns_own),
     ];
-    let read_and_closed = [
+    // His own tree only his lock moves while it stands, so it owes no closing read.
+    let calls = [
         vec!["rows.find_alive", "scopes.find"],
         vec!["rows.find_children", "scopes.find"],
         vec!["rows.find", "rows.find", "scopes.find"],
-        vec!["rows.find", "rows.find", "scopes.find"],
+        vec!["rows.find", "rows.find"],
     ];
 
     assert_eq!(
         reads.map(|(read, tree)| through_the_overlay(read, tree)),
-        read_and_closed
+        calls
     );
-    assert_eq!(
-        reads.map(|(read, tree)| by_its_name(read, tree)),
-        read_and_closed
-    );
+    assert_eq!(reads.map(|(read, tree)| by_its_name(read, tree)), calls);
 }
 
 #[tokio::test(flavor = "current_thread")]

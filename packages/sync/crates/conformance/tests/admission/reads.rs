@@ -186,6 +186,7 @@ impl<T> IntentBuilder<T> for AskingBuilder {
         Initial::Scope {
             scope: &self.scope,
             trees: &self.named,
+            own: &[],
         }
     }
 
@@ -214,6 +215,7 @@ impl<T> IntentBuilder<T> for ByRefBuilder {
         Initial::Scope {
             scope: &self.scope,
             trees: &[],
+            own: &[],
         }
     }
 

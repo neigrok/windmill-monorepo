@@ -368,7 +368,7 @@ Rules return `Effects {byScope: Map<ScopeKey, Delta[]>}` with an explicit origin
 `check` adapter wraps its deltas at that key. `discoverEffectScopes(ctx)` is a pure, default-empty
 hook over the raw intent and stable owner reads: the caller's own alive scopes, which only his writes change, each
 under his account's lock (§6.1 step 3.2), which his admission holds from before its discovery to its commit; a sweep
-changes only dead ones, whose rows discovery never reads. It declares the complete consequence scope closure before
+changes only dead ones, whose rows discovery never reads and whose heads it answers only as not alive. It declares the complete consequence scope closure before
 commands or joined checks run. Command discovery includes the closure of checks triggered by its generated deltas.
 The engine invokes each touched rules object once on the complete joined changes; it neither reruns discovery nor
 computes a recursive fixed point.
@@ -1308,9 +1308,11 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    is never recreated.
    Run the command once, a replay's answer or a first call's, normalize its local deltas and `into` into
    `Effects`, and load target records only after these locks. A scope the command reads that no lock holds, an argument tree among
-   them, is read beside its head, and the answer stands only while one closing read finds every head read
-   beside rows where it stood: present or absent alike, at the same `seq`, and alive or dead alike, since
-   a death changes no `seq`. Where one moved, the admission is made again whole from a new transaction, as
+   them, is read beside its head, and the answer stands only while one closing read finds every head read,
+   alone or beside rows, where it stood: present or absent alike, at the same `seq`, and alive or dead alike,
+   since a death changes no `seq`. A head read alone or beside rows of a scope only his own writes move, which
+   wait for his gate, holds without it: his alive product scope, tree and overlay of his own tree. The sweep
+   purges a dead one under no gate, so a dead one is read again. Where one moved, the admission is made again whole from a new transaction, as
    a command runs once in its transaction; it is made at most three times, past which the intent is
    transient (§6.6). So a copy holds its tree as it was or as it is, never some of each: a tree that dies
    before the copy's end lands no copy of it, and one made before its end is copied, as the copy made

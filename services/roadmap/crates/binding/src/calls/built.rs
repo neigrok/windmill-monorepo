@@ -185,8 +185,13 @@ impl<T, C: BuiltCall> IntentBuilder<T> for BuiltAdmit<'_, C> {
             Self::Opening { call, .. } => Initial::Scope {
                 scope: call.scope(),
                 trees: call.trees(),
+                own: &[],
             },
-            Self::Stage { scope, .. } => Initial::Scope { scope, trees: &[] },
+            Self::Stage { scope, .. } => Initial::Scope {
+                scope,
+                trees: &[],
+                own: &[],
+            },
         }
     }
 

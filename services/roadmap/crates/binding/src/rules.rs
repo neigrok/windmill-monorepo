@@ -344,12 +344,12 @@ impl<T: Send> Rules<T> for RoadmapRules {
             ScopePlace::Overlay { tree, .. } => {
                 let domain_tree = self.codec.domain_tree(&tree);
                 let readable = locked.readable(&tree)?;
-                let Some(head) = locked.head(&readable) else {
-                    unreachable!("a readable tree has a head");
+                let Some(owner) = locked.owner(&readable) else {
+                    unreachable!("a readable tree has an owner");
                 };
                 Seat::Overlay {
                     tree: domain_tree,
-                    owner: DomainAccount::new(head.owner().as_str()),
+                    owner: DomainAccount::new(owner.as_str()),
                 }
             }
         };

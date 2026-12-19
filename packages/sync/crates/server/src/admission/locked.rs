@@ -4,7 +4,7 @@ use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdSpace;
 use sync_core::declarations::registry::{FindableRef, Registry};
 use sync_core::declarations::types::{ScopeKind, TypeDecl};
-use sync_core::id::{RecordId, RecordKey, ScopeKey, ScopePlace, TreeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, ScopeRef, TreeId};
 use sync_core::row::Row;
 
 use crate::access::Reader;
@@ -60,8 +60,12 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> OwnScope<W::ProductSt
         ReadScope::new(self.working.intent().scope().clone())
     }
 
-    fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead> {
-        self.working.scopes().known_head(scope.key())
+    fn head(&mut self, scope: &ReadScope<Self>) -> Option<&ScopeHead> {
+        self.moment.stand_head(scope.key(), self.working.scopes())
+    }
+
+    fn owner(&self, scope: &ReadScope<Self>) -> Option<&AccountId> {
+        self.working.scopes().known_head(scope.key()).map(ScopeHead::owner)
     }
 
     async fn find_children(
@@ -203,23 +207,44 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
         Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
     }
 
-    // Step 3 or 8 judged each tree the intent names; one found absent stands while the closing read finds it absent.
+    // A tree the intent names: its own judged as its lock or guard left it, any other held to the commit as `head` is.
     fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
         let intent = self.working.intent();
-        let named = intent.tree() == Some(tree)
-            || intent.argument_trees().contains(tree)
-            || self.targets.names(tree);
+        let intents_tree = intent.tree() == Some(tree);
+        let named =
+            intents_tree || intent.argument_trees().contains(tree) || self.targets.names(tree);
         if !named {
             let scope = Box::new(ScopeKey::tree(tree));
             return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }).into());
         }
 
+        // The intent's own tree is locked, or guarded and judged after its lock: a reader's mark never retries on it.
+        let key = ScopeKey::tree(tree);
         let scopes = self.working.scopes();
-        let Some(readable) = scopes.readable(tree) else {
-            self.moment.stand_absent(&ScopeKey::tree(tree), scopes);
+        if intents_tree {
+            let Some(readable) = scopes.readable(tree) else {
+                self.moment.stand_absent(&key, scopes);
+                return Err(Refusal::new(RefusalCode::NotFound).into());
+            };
+            return Ok(ReadScope::new(readable.tree().clone()));
+        }
+
+        let judged = self.moment.stand_head(&key, scopes);
+        let Some(readable) = judged.and_then(|tree| scopes.reader().readable(tree)) else {
             return Err(Refusal::new(RefusalCode::NotFound).into());
         };
         Ok(ReadScope::new(readable.tree().clone()))
+    }
+
+    fn named_own(&self, scope: &ScopeRef) -> Result<ReadScope<Self>, StoreFault> {
+        let own_scopes = self.working.intent().own_scopes();
+        let keyed = ScopeKey::new(scope, Some(self.working.caller())).ok();
+        let Some(named) = keyed.filter(|keyed| own_scopes.contains(keyed)) else {
+            let scope = Box::new(scope.clone());
+            return Err(StoreFault::Fault(FaultCause::UnnamedOwnScope { scope }));
+        };
+
+        Ok(ReadScope::new(named))
     }
 
     async fn find_id_states(
@@ -274,7 +299,7 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
     }
 }
 
-// The caller's own scopes are written only under his account's lock, so what it finds stands to the commit.
+// What it finds alive moves only under his account's lock, so it stands to the commit; a dead tree the sweep may purge.
 impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductStorage>
     for LockedView<'_, W, E>
 {

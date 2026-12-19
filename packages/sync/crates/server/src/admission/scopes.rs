@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::id::{AccountId, ScopeKey, ScopePlace, TreeId};
 
 use crate::access::{Readable, Reader, Writable};
-use crate::ports::store::{FoundRows, HeldScope, ScopeHead, ScopeLocks};
+use crate::ports::store::{FoundRows, HeldScope, ScopeHead, ScopeLocks, ScopeState};
 use crate::refusal::Refusal;
 
 // What an admission knows of the scopes it asked for, as its caller may know it: all his access is judged by.
@@ -162,11 +162,33 @@ impl KnownScopes {
         }
     }
 
-    // Whether it was read and not found: no lock holds what is not there, so its owner may make it meanwhile.
+    // Whether it was read and not found, and another may make it meanwhile.
     pub fn finds_absent(&self, scope: &ScopeKey) -> bool {
         match self.scopes.get(scope) {
-            Some(KnownScope::Absent) => true,
+            Some(KnownScope::Absent) => self.another_may_move(scope),
             Some(KnownScope::Hidden | KnownScope::Seen(_) | KnownScope::Held(_)) | None => false,
+        }
+    }
+
+    // Whether no lock holds it and another may move it: only his lock moves his alive product, trees and their overlays.
+    pub fn another_may_move(&self, scope: &ScopeKey) -> bool {
+        let his = |owner: &AccountId| owner == &self.caller;
+        let place = scope.place();
+        match self.scopes.get(scope) {
+            Some(KnownScope::Absent) => !place.account().is_some_and(his),
+            Some(KnownScope::Seen(head)) => match head.state() {
+                // The sweep purges a dead scope, his too, under no account's lock.
+                ScopeState::Dead { .. } => true,
+                ScopeState::Alive | ScopeState::Purged { .. } => match place {
+                    ScopePlace::Product { .. } | ScopePlace::Tree(_) => !his(head.owner()),
+                    // His overlay of a tree not known to be his dies with that tree, which its owner kills.
+                    ScopePlace::Overlay { tree, .. } => {
+                        let tree = self.known_head(&ScopeKey::tree(&tree));
+                        !his(head.owner()) || !tree.is_some_and(|tree| his(tree.owner()))
+                    }
+                },
+            },
+            Some(KnownScope::Hidden | KnownScope::Held(_)) | None => false,
         }
     }
 
@@ -186,6 +208,7 @@ impl KnownScopes {
 mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::declarations::registry::Registry;
+    use sync_core::id::ProductName;
     use sync_core::json::Json;
 
     use super::*;
@@ -250,5 +273,105 @@ mod tests {
                 "hidden", "hidden", "hidden", "hidden", "hidden", "hidden"
             ]
         );
+    }
+
+    #[test]
+    fn another_may_move_hers_his_overlay_of_her_tree_an_absent_tree_and_a_dead_scope_but_none_alive_of_his_own()
+     {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let governor = registry.governor().unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let probe = ProductName::new("probe").unwrap();
+
+        let johns_product = ScopeHead::product(john.clone(), probe.clone());
+        let janes_product = ScopeHead::product(jane.clone(), probe);
+        let his_tree = TreeId::new("b_00000001").unwrap();
+        let her_tree = TreeId::new("b_00000002").unwrap();
+        let his = ScopeHead::tree(
+            his_tree.clone(),
+            john.clone(),
+            johns_product.key().clone(),
+            governor,
+        );
+        let hers = ScopeHead::tree(
+            her_tree.clone(),
+            jane.clone(),
+            janes_product.key().clone(),
+            governor,
+        );
+        let his = his.unwrap().with_open(true);
+        let hers = hers.unwrap().with_open(true);
+        let his_overlay_of_his = ScopeHead::overlay(john.clone(), his_tree);
+        let his_overlay_of_hers = ScopeHead::overlay(john.clone(), her_tree.clone());
+        let her_overlay = ScopeHead::overlay(jane, her_tree);
+
+        let seen = [
+            &johns_product,
+            &janes_product,
+            &his,
+            &hers,
+            &his_overlay_of_his,
+            &his_overlay_of_hers,
+            &her_overlay,
+        ];
+        let asked: Vec<ScopeKey> = seen.iter().map(|head| head.key().clone()).collect();
+        let found = KnownScopes::new(&john).with_seen(&asked, seen.map(ScopeHead::clone).to_vec());
+        let absent = KnownScopes::new(&john).with_seen(&asked, Vec::new());
+        let killed = seen.map(|head| head.clone().killed(EpochMs::new(5_000).unwrap()));
+        let dead = KnownScopes::new(&john).with_seen(&asked, killed.to_vec());
+        let at = EpochMs::new(9_000).unwrap();
+        let purged = seen.map(|head| head.clone().with_state(ScopeState::Purged { at }));
+        let purged = KnownScopes::new(&john).with_seen(&asked, purged.to_vec());
+        let held = KnownScopes::new(&john).with_held(
+            seen.iter()
+                .map(|head| HeldScope::new((*head).clone(), LockMode::NoKeyUpdate, false))
+                .collect(),
+        );
+
+        let moving = |scopes: &KnownScopes| {
+            let moving = asked.iter().filter(|scope| scopes.another_may_move(scope));
+            moving.map(ScopeKey::as_str).collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            moving(&found),
+            [
+                "acct:Jane Doe/probe",
+                "tree:b_00000002",
+                "acct:John Doe/overlay/b_00000002",
+                "acct:Jane Doe/overlay/b_00000002",
+            ]
+        );
+        assert_eq!(
+            moving(&absent),
+            [
+                "acct:Jane Doe/probe",
+                "tree:b_00000001",
+                "tree:b_00000002",
+                "acct:Jane Doe/overlay/b_00000002",
+            ]
+        );
+        assert_eq!(
+            moving(&dead),
+            [
+                "acct:John Doe/probe",
+                "acct:Jane Doe/probe",
+                "tree:b_00000001",
+                "acct:John Doe/overlay/b_00000001",
+                "acct:John Doe/overlay/b_00000002",
+                "acct:Jane Doe/overlay/b_00000002",
+            ]
+        );
+        assert_eq!(
+            moving(&purged),
+            [
+                "acct:Jane Doe/probe",
+                "acct:John Doe/overlay/b_00000002",
+                "acct:Jane Doe/overlay/b_00000002",
+            ]
+        );
+        assert_eq!(moving(&held), Vec::<&str>::new());
     }
 }

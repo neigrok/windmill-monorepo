@@ -97,25 +97,25 @@ impl BuiltCall for ForkCall {
         codec: &RecordCodec,
         locked: &mut L,
     ) -> Result<Opened<Forked>, RuleError> {
-        let moved = |tree: TreeId| {
+        let declined = |tree: TreeId| {
             let scopes = vec![ScopeKey::tree(&codec.scope_tree(tree))];
-            RuleError::Store(StoreFault::Transient(TransientCause::Moved { scopes }))
+            RuleError::Store(StoreFault::Transient(TransientCause::Declined { scopes }))
         };
 
         let Ok(plan) = self.read.planned() else {
-            return Err(moved(self.request.source()));
+            return Err(declined(self.request.source()));
         };
 
         for (&source, &read_at) in plan.receipt().heads().trees() {
             let scope = match locked.readable(&codec.scope_tree(source)) {
                 Ok(scope) => scope,
-                Err(RuleError::Refused(_)) => return Err(moved(source)),
+                Err(RuleError::Refused(_)) => return Err(declined(source)),
                 Err(other) => return Err(other),
             };
 
             let held = locked.head(&scope).map(|head| TreeSeq::new(head.seq().get()));
             if held != Some(read_at) {
-                return Err(moved(source));
+                return Err(declined(source));
             }
         }
 

@@ -21,13 +21,14 @@ pub trait IntentBuilder<T>: Send + Sync {
     ) -> impl Future<Output = Result<Built, RuleError>> + Send;
 }
 
-// A builder's initial intent: one already whole, or the scope to write and the trees to hold for it.
+// A builder's initial intent: one whole, or the scope to write, the trees to hold for it and its caller's own it reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Initial<'b> {
     Intent(&'b Json),
     Scope {
         scope: &'b ScopeRef,
         trees: &'b [TreeId],
+        own: &'b [ScopeRef],
     },
 }
 

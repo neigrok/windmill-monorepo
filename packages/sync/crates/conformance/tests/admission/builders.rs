@@ -28,14 +28,17 @@ use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 
 use crate::calls::{canonical, lock_waiters};
 use crate::database::with_database;
+use crate::reads::four_trees;
 use crate::watched::{Injected, Watch};
 use crate::{ProbeEngine, finished};
 
-// Opens a scope and answers as scripted, counting each time it is asked.
+// Opens a scope, reads the own scopes it reads, and answers as scripted, counting each time it is asked.
 #[derive(Clone)]
 struct Scripted {
     scope: ScopeRef,
     trees: Vec<TreeId>,
+    own: Vec<ScopeRef>,
+    reads: Vec<ScopeRef>,
     built: Result<Built, Refusal>,
     asked: Arc<AtomicUsize>,
 }
@@ -45,8 +48,26 @@ impl Scripted {
         Self {
             scope: ScopeRef::new(scope).unwrap(),
             trees: trees.iter().map(|tree| TreeId::new(tree).unwrap()).collect(),
+            own: Vec::new(),
+            reads: Vec::new(),
             built,
             asked: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn reading(self, own: &[&str]) -> Self {
+        let own: Vec<ScopeRef> = own.iter().map(|scope| ScopeRef::new(scope).unwrap()).collect();
+        Self {
+            reads: own.clone(),
+            own,
+            ..self
+        }
+    }
+
+    fn reading_unnamed(self, reads: &[&str]) -> Self {
+        Self {
+            reads: reads.iter().map(|scope| ScopeRef::new(scope).unwrap()).collect(),
+            ..self
         }
     }
 
@@ -64,16 +85,67 @@ impl<T> IntentBuilder<T> for Scripted {
         Initial::Scope {
             scope: &self.scope,
             trees: &self.trees,
+            own: &self.own,
         }
     }
 
     async fn build<L: Locked<T>>(
         &self,
         _server_now: EpochMs,
-        _locked: &mut L,
+        locked: &mut L,
     ) -> Result<Built, RuleError> {
         self.asked.fetch_add(1, Ordering::Relaxed);
+
+        for own in &self.reads {
+            locked.named_own(own)?;
+        }
         self.built.clone().map_err(RuleError::Refused)
+    }
+}
+
+// Reads each scope as John's own, naming his overlay of Jane's tree 3 alone, and tells what each read answered.
+#[derive(Clone)]
+struct ToldOwnReads {
+    scope: ScopeRef,
+    trees: Vec<TreeId>,
+    own: Vec<ScopeRef>,
+    reads: Vec<ScopeRef>,
+}
+
+impl ToldOwnReads {
+    fn new(reads: &[&str]) -> Self {
+        Self {
+            scope: ScopeRef::new("self/probe").unwrap(),
+            trees: vec![TreeId::new("b_00000003").unwrap()],
+            own: vec![ScopeRef::new("self/overlay/b_00000003").unwrap()],
+            reads: reads.iter().map(|scope| ScopeRef::new(scope).unwrap()).collect(),
+        }
+    }
+}
+
+impl<T> IntentBuilder<T> for ToldOwnReads {
+    fn initial(&self) -> Initial<'_> {
+        Initial::Scope {
+            scope: &self.scope,
+            trees: &self.trees,
+            own: &self.own,
+        }
+    }
+
+    async fn build<L: Locked<T>>(
+        &self,
+        _server_now: EpochMs,
+        locked: &mut L,
+    ) -> Result<Built, RuleError> {
+        let told = self.reads.iter().map(|scope| match locked.named_own(scope) {
+            Ok(read) => read.key().to_string(),
+            Err(fault) => fault.to_string(),
+        });
+        let told = told.map(|told| Json::String(told.into())).collect();
+
+        Ok(Built::Nothing {
+            detail: Some(Json::Array(told)),
+        })
     }
 }
 
@@ -107,6 +179,7 @@ impl<T> IntentBuilder<T> for NextRecord {
         Initial::Scope {
             scope: &self.scope,
             trees: &[],
+            own: &[],
         }
     }
 
@@ -368,6 +441,16 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
             "nothing of a bare scope",
             Scripted::new("self/probe", &[], Ok(Built::Initial)),
         ),
+        (
+            "a tree read as own",
+            Scripted::new("self/probe", &[], Ok(Built::Nothing { detail: None }))
+                .reading(&["tree/b_00000001"]),
+        ),
+        (
+            "an own scope read unnamed",
+            Scripted::new("self/probe", &[], Ok(Built::Nothing { detail: None }))
+                .reading_unnamed(&["self/probe"]),
+        ),
     ];
     let args = Json::parse(b"{}").unwrap();
     let answers: Vec<String> = admits
@@ -391,11 +474,50 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
             r#"a lap of no run, asked 1: {"code":"parent-dead","s":"refused"}"#,
             r#"a guard no stored day meets, asked 1: {"code":"stale","detail":{"current":null,"field":"score","id":"2000-01-01","t":"day"},"s":"refused"}"#,
             r#"nothing of a bare scope, asked 1: {"code":"invalid","s":"refused"}"#,
+            r#"a tree read as own, asked 0: {"code":"internal","s":"refused"}"#,
+            r#"an own scope read unnamed, asked 1: {"code":"internal","s":"refused"}"#,
         ]
     );
     assert!(engine.frames().is_empty());
     let only_the_clock_moved = state.replace(r#""ms": 0"#, r#""ms": 1000000"#);
     assert_eq!(engine.dumped().unwrap(), canonical(&only_the_clock_moved));
+}
+
+#[test]
+fn a_scope_read_as_his_own_that_its_builder_never_named_own_is_a_fault_worded_from_that_read() {
+    let engine = ProbeEngine::new(
+        &four_trees(),
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let args = Json::parse(b"{}").unwrap();
+
+    let reads = ToldOwnReads::new(&[
+        "self/overlay/b_00000003",
+        "self/probe",
+        "tree/b_00000003",
+        "device/probe",
+    ]);
+    let called = finished(engine.engine().call(&john, None, "own", &args, &InOrder::new(reads)));
+
+    let unnamed = |scope: &str| {
+        format!(
+            r#""fault: the product read {scope} as its caller's own, which its builder's `Initial::Scope::own` does not name""#
+        )
+    };
+    assert_eq!(
+        answer(called),
+        format!(
+            r#"{{"detail":["acct:John Doe/overlay/b_00000003",{},{},{}],"s":"ok","seq":1}}"#,
+            unnamed("self/probe"),
+            unnamed("tree/b_00000003"),
+            unnamed("device/probe")
+        )
+    );
 }
 
 #[test]

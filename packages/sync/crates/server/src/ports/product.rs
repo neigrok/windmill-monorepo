@@ -13,7 +13,7 @@ use sync_core::digest::RegistryFingerprint;
 use sync_core::errors::{RecordError, RecordFault};
 use sync_core::id::{
     AccountId, CommandId, FieldId, GestureId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey,
-    TreeId,
+    ScopeRef, TreeId,
 };
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
@@ -191,8 +191,11 @@ pub trait OwnScope<T>: Send + Sized {
     // The intent's own scope, which step 3.7 cleared.
     fn own_scope(&self) -> ReadScope<Self>;
 
-    // The scope's head as locked, or as seen before any row of it was read; none where no scope stands yet.
-    fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
+    // The scope's head as locked, or as the admission's reads of it stand to the closing read; none where none stands.
+    fn head(&mut self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
+
+    // The account the scope belongs to, which no write changes, so reading it stands on nothing.
+    fn owner(&self, scope: &ReadScope<Self>) -> Option<&AccountId>;
 
     // A child type's rows as stored under these parents, each in its parent's scope; a foreign type is a fault.
     fn find_children(
@@ -239,8 +242,11 @@ pub trait Locked<T>: OwnScope<T> {
     // The intent's own scope or one step 8 declared and cleared, evidence's included; an undeclared scope is a fault.
     fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
 
-    // A named tree the caller reads; private, dead or absent alike answer `not-found`, and an unnamed one is a fault.
+    // A named tree he reads, held to the commit as `head` is; private, dead or absent: `not-found`; unnamed: a fault.
     fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
+
+    // One of his scopes its builder named as own, keyed for him by the library; one it never named is a fault.
+    fn named_own(&self, scope: &ScopeRef) -> Result<ReadScope<Self>, StoreFault>;
 
     // Each id's state in the scope; a global id the scope does not hold is locked, then looked up elsewhere.
     fn find_id_states(
@@ -251,9 +257,9 @@ pub trait Locked<T>: OwnScope<T> {
     ) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
 }
 
-// Step 8's discovery: the caller's own scopes unlocked, which only his account's lock writes, so they stand to commit.
+// Step 8's discovery: his own scopes unlocked, which only his lock moves while alive; the sweep may purge a dead tree.
 pub trait Discovery<T>: Locked<T> {
-    // A type's rows, dead ones included, in his scope of its product or every alive overlay he keeps, in one read.
+    // A type's rows, dead ones included, in his product scope or each alive overlay of his own trees, in one read.
     fn find_own_rows(
         &mut self,
         type_decl: &TypeDecl,
@@ -266,7 +272,7 @@ pub trait Discovery<T>: Locked<T> {
         ids: &BTreeMap<TreeId, BTreeSet<RecordId>>,
     ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
 
-    // An overlay type's alive rows whose field, found as `find_by_ref` finds it, names an id, in his overlays of these.
+    // An overlay type's alive rows whose field (as `find_by_ref` finds it) names an id, in his overlays of his own trees.
     fn find_own_by_ref(
         &mut self,
         trees: &[TreeId],

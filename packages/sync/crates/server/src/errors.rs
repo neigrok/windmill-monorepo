@@ -11,7 +11,7 @@ use sync_core::errors::{
     AccountNameError, CanonicalError, CursorError, ForeignDeclaration, FoundText, JsonError,
     RecordError, RefFieldError, StampError,
 };
-use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
+use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::limits::{ADMISSION_READS, ByteCount, ENGINE_QUEUE, HELLO_RESPONSE_MAX_BYTES};
 use sync_core::seq::{IntentNumber, Seq};
@@ -39,6 +39,8 @@ pub enum TransientCause {
     Shutdown(AdapterReport),
     Contended { contended: Vec<AccountId> },
     Moved { scopes: Vec<ScopeKey> },
+    // A builder's answer that scopes its plan read moved since: no attempt is made again, and its caller plans anew.
+    Declined { scopes: Vec<ScopeKey> },
     // A write of an engine whose epoch the store no longer holds: it was rotated or imported since.
     EpochChanged { held: Epoch, stored: Epoch },
 }
@@ -82,6 +84,12 @@ pub enum FaultCause {
     },
     UnconfinedRead {
         scope: Box<ScopeKey>,
+    },
+    UndeclaredOwnScope {
+        scope: Box<ScopeRef>,
+    },
+    UnnamedOwnScope {
+        scope: Box<ScopeRef>,
     },
     TreeTypeDiscovered {
         type_name: Box<str>,
@@ -256,6 +264,14 @@ impl fmt::Display for StoreFault {
                     scopes.join(", ")
                 )
             }
+            Self::Transient(TransientCause::Declined { scopes }) => {
+                let scopes: Vec<&str> = scopes.iter().map(ScopeKey::as_str).collect();
+                write!(
+                    formatter,
+                    "transient decline (its builder found scopes moved since its plan read them: {})",
+                    scopes.join(", ")
+                )
+            }
             Self::Transient(TransientCause::EpochChanged { held, stored }) => write!(
                 formatter,
                 "transient epoch change (the engine serves under epoch {}, the store holds {})",
@@ -334,6 +350,14 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::UnconfinedRead { scope }) => write!(
                 formatter,
                 "fault: the product asked to read {scope}, which its intent neither names nor declared"
+            ),
+            Self::Fault(FaultCause::UndeclaredOwnScope { scope }) => write!(
+                formatter,
+                "fault: a builder named {scope} among its caller's own scopes, which only a declared product or an overlay is"
+            ),
+            Self::Fault(FaultCause::UnnamedOwnScope { scope }) => write!(
+                formatter,
+                "fault: the product read {scope} as its caller's own, which its builder's `Initial::Scope::own` does not name"
             ),
             Self::Fault(FaultCause::TreeTypeDiscovered { type_name }) => write!(
                 formatter,

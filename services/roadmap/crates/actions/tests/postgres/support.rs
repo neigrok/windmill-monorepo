@@ -32,11 +32,19 @@ use sync_conformance::postgres::InPostgres;
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId as EngineAccount;
 use sync_core::json::Json;
+use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::errors::{StateError, StateFault};
+use sync_memory::gates::MemoryKeyHash;
+use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::{KeptSection, ServerState};
 use sync_postgres::store::PgStore;
+use sync_server::admission::gates::Gates;
+use sync_server::engine::{Engine as SyncEngine, EngineClock, ServedStore};
 use sync_server::ports::call::{FixedIntent, InOrder};
+use sync_server::ports::clock::Clock;
 use sync_server::ports::product::Binding;
+use sync_server::ports::store::{ReadTransaction, Store};
+use sync_server::runtimes::InlineRuntime;
 
 // Roadmap admitting the rails vectors with its read models written to the `roadmap` schema.
 pub struct ProjectedAdmission;
@@ -385,6 +393,39 @@ pub async fn engine<'c>(stores: &'c InPostgres, state: &Json) -> Engine<'c> {
     let binding = ProjectedAdmission.binding().unwrap();
     let now = EpochMs::new(10_000).unwrap();
     CorpusEngine::new(stores, state, binding, now).await.unwrap()
+}
+
+pub type EngineBeside = SyncEngine<
+    PgStore,
+    RoadmapRules,
+    RoadmapCommands,
+    RoadmapInverses,
+    RoadmapElsewhere,
+    Projection,
+    InlineRuntime,
+>;
+
+// Another process's engine over the test database: a connection, gates and clock of its own beside the test engine's.
+pub async fn engine_beside(options: &PgConnectOptions) -> EngineBeside {
+    let binding = ProjectedAdmission.binding().unwrap();
+    let pool = PgPoolOptions::new().max_connections(1);
+    let store = PgStore::new(options.clone(), pool, Arc::clone(binding.registry()));
+
+    let mut started = store.read().await.unwrap();
+    let clock = started.find_clock_floor().await.unwrap().clock().unwrap();
+    let epoch = started.find_epoch().await.unwrap();
+
+    let wall: Arc<dyn Clock> = Arc::new(MemoryClock::new(EpochMs::new(10_000).unwrap()));
+    let engine = SyncEngine::new(
+        ServedStore::new(store, epoch),
+        binding,
+        EngineClock::new(clock, wall),
+        Gates::new(Arc::new(MemoryKeyHash::new())),
+        Arc::new(MemoryEntropy::new()),
+        Arc::new(MemoryPublisher::new()),
+        InlineRuntime::new(),
+    );
+    engine.unwrap()
 }
 
 pub fn tree(id: &str) -> TreeId {
