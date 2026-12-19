@@ -39381,52 +39381,6 @@
         }
       }
     },
-    "Every device signs out, and connected tools lose access, right away." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "প্রতিটি ডিভাইস সাইন আউট হয়ে যায়, আর যুক্ত টুলগুলো সঙ্গে সঙ্গে অনুমতি হারায়।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jedes Gerät wird abgemeldet, und verbundene Tools verlieren sofort den Zugriff."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se cierra la sesión en todos los dispositivos y las herramientas conectadas pierden el acceso, al instante."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chaque appareil est déconnecté, et les outils connectés perdent leur accès, immédiatement."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Setiap perangkat keluar, dan alat yang terhubung kehilangan akses, seketika."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos os dispositivos saem da conta, e as ferramentas conectadas perdem o acesso, na hora."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Все устройства сразу выйдут из аккаунта, а подключённые инструменты потеряют доступ."
-          }
-        }
-      }
-    },
     "Every roadmap" : {
       "localizations" : {
         "bn" : {
@@ -40489,48 +40443,48 @@
         }
       }
     },
-    "For 30 days, you can sign in again to bring it all back. After that, it is deleted for good." : {
+    "For 30 days, signing in brings it all back; then it’s gone for good. Export a copy first at windmill.works." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "30 দিন পর্যন্ত আবার সাইন ইন করে সবকিছু ফিরিয়ে আনতে পারবেন। এরপর সব চিরতরে মুছে ফেলা হয়।"
+            "value" : "30 দিনের মধ্যে সাইন ইন করলে সবকিছু ফিরে আসে; এরপর তা চিরতরে মুছে যায়। আগে windmill.works থেকে একটি কপি এক্সপোর্ট করে নিন।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "30 Tage lang kannst du dich erneut anmelden, um alles zurückzuholen. Danach wird es endgültig gelöscht."
+            "value" : "30 Tage lang holt eine Anmeldung alles zurück; danach ist alles endgültig weg. Exportiere vorher eine Kopie auf windmill.works."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Durante 30 días, puedes volver a iniciar sesión para recuperarlo todo. Después, se elimina para siempre."
+            "value" : "Durante 30 días, iniciar sesión lo recupera todo; después, todo desaparece para siempre. Exporta primero una copia en windmill.works."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pendant 30 jours, tu peux te reconnecter pour tout récupérer. Ensuite, tout est supprimé définitivement."
+            "value" : "Pendant 30 jours, reconnecte-toi pour tout récupérer ; ensuite, tout disparaît pour de bon. Exporte d’abord une copie sur windmill.works."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Selama 30 hari, kamu bisa masuk lagi untuk mengembalikan semuanya. Setelah itu, semuanya dihapus selamanya."
+            "value" : "Selama 30 hari, masuk lagi akan mengembalikan semuanya; setelah itu, semuanya hilang selamanya. Ekspor salinannya dulu di windmill.works."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Por 30 dias, você pode entrar de novo para recuperar tudo. Depois disso, tudo é excluído de vez."
+            "value" : "Por 30 dias, entrar de novo recupera tudo; depois, tudo some de vez. Exporte antes uma cópia em windmill.works."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В течение 30 дней можно снова войти и всё вернуть. После этого всё удаляется навсегда."
+            "value" : "В течение 30 дней можно войти и всё вернуть; потом всё исчезнет навсегда. Сначала экспортируй копию на windmill.works."
           }
         }
       }
@@ -72864,48 +72818,48 @@
         }
       }
     },
-    "This deletes your Windmill account and its copy in the cloud: your roadmaps, journal pages and gym log." : {
+    "This deletes your account and its copy in the cloud, and signs out every device and connected tool right away." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "এতে আপনার Windmill অ্যাকাউন্ট আর ক্লাউডে থাকা এর কপি মুছে যায়: আপনার রোডম্যাপ, জার্নালের পাতা আর জিমের লগ।"
+            "value" : "এতে আপনার অ্যাকাউন্ট আর ক্লাউডে থাকা এর কপি মুছে যায়, আর প্রতিটি ডিভাইস ও যুক্ত টুল সঙ্গে সঙ্গে সাইন আউট হয়ে যায়।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dadurch werden dein Windmill-Konto und seine Kopie in der Cloud gelöscht: deine Roadmaps, Tagebuchseiten und dein Trainingsprotokoll."
+            "value" : "Das löscht dein Konto und seine Kopie in der Cloud und meldet jedes Gerät und verbundene Tool sofort ab."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esto elimina tu cuenta de Windmill y su copia en la nube: tus hojas de ruta, tus páginas del diario y tu registro del gimnasio."
+            "value" : "Esto elimina tu cuenta y su copia en la nube, y cierra al instante la sesión en todos los dispositivos y herramientas conectadas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cela supprime ton compte Windmill et sa copie dans le cloud : tes parcours, les pages de ton journal et ton carnet d’entraînement."
+            "value" : "Cela supprime ton compte et sa copie dans le cloud, et déconnecte immédiatement chaque appareil et outil connecté."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ini menghapus akun Windmill-mu beserta salinannya di cloud: roadmap, halaman jurnal, dan log gym kamu."
+            "value" : "Ini menghapus akunmu beserta salinannya di cloud, dan setiap perangkat serta alat yang terhubung langsung keluar."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Isso exclui sua conta Windmill e a cópia dela na nuvem: seus roteiros, suas páginas do diário e seu registro de treinos."
+            "value" : "Isso exclui sua conta e a cópia dela na nuvem, e encerra na hora a sessão em todos os dispositivos e ferramentas conectadas."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Это удалит твой аккаунт Windmill и его копию в облаке: карты, страницы дневника и журнал тренировок."
+            "value" : "Это удалит твой аккаунт и его копию в облаке, а все устройства и подключённые инструменты сразу выйдут из него."
           }
         }
       }
@@ -75039,52 +74993,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Чтобы сохранить Windmill One, снова включи продление в App Store."
-          }
-        }
-      }
-    },
-    "To keep a copy, export it first at windmill.works." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "একটি কপি রাখতে চাইলে আগে windmill.works থেকে এক্সপোর্ট করুন।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wenn du eine Kopie behalten möchtest, exportiere sie vorher auf windmill.works."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para conservar una copia, primero expórtala en windmill.works."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pour en garder une copie, exporte-la d’abord sur windmill.works."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Untuk menyimpan salinan, ekspor dulu di windmill.works."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para guardar uma cópia, exporte antes em windmill.works."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чтобы сохранить копию, сначала экспортируй данные на windmill.works."
           }
         }
       }

@@ -167,10 +167,8 @@ struct DeleteAccountScreen: View {
     return Form {
       Section {
         if let plan { planFact(plan) }
-        fact("trash", Text("This deletes your Windmill account and its copy in the cloud: your roadmaps, journal pages and gym log."))
-        fact("iphone", Text("Every device signs out, and connected tools lose access, right away."))
-        fact("clock.arrow.circlepath", Text("For 30 days, you can sign in again to bring it all back. After that, it is deleted for good."))
-        fact("square.and.arrow.up", Text("To keep a copy, export it first at windmill.works."))
+        fact("trash", Text("This deletes your account and its copy in the cloud, and signs out every device and connected tool right away."))
+        fact("clock.arrow.circlepath", Text("For 30 days, signing in brings it all back; then it’s gone for good. Export a copy first at windmill.works."))
         if let unconfirmed = AccountDeletion.unconfirmedLine(model.unsentChanges) { fact("icloud.slash", Text(unconfirmed)) }
       } header: {
         Text("Delete your account?").font(.title.weight(.bold)).foregroundStyle(ShellPalette.ink).textCase(nil)

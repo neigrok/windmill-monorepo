@@ -2329,10 +2329,18 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   device check. Neither phone draws Coach's choice chips and the catalog has no `ask_setup_details`, while 01.17 reads 🚀 on
   both pages (iOS `1283:41514`, Android `1283:40111`): retire it.
 - **12k · No Erase data; Delete account removes the cloud copy.** No phone offers Erase data:
-  removing the app erases its data. Delete account's first line says *This deletes your Windmill
-  account and its copy in the cloud: your roadmaps, journal pages and gym log.* (12e).
+  removing the app erases its data. On iOS, under the charging line, Delete account says two facts
+  (owner ruling, 2026-12-19, so the email field stays in view above the pinned button): *This
+  deletes your account and its copy in the cloud, and signs out every device and connected tool
+  right away.* and *For 30 days, signing in brings it all back; then it’s gone for good. Export a copy
+  first at windmill.works.* (12e). Shell iOS 35a still draws the four facts they replace and needs
+  redrawing. Android still says the four (`apps/android/platform/src/main/res/values/strings.xml`,
+  `platform_delete_fact_*`): *This deletes your Windmill account and its copy in the cloud: your
+  roadmaps, journal pages and gym log.*, *Every device signs out, and connected tools lose access,
+  right away.*, *For 30 days, you can sign in again to bring it all back. After that, it is deleted for
+  good.* and *To keep a copy, export it first at windmill.works.*
 - **12m · Delete account with unsent changes (owner ruling, 2026-10-22).** They are deleted with the
-  account, said plainly and with no extra choice: a fifth fact *3 changes on this phone haven’t been
+  account, said plainly and with no extra choice: a last fact *3 changes on this phone haven’t been
   confirmed by your account. They are deleted too.* (Shell iOS 27f `91:5187`, 27g `91:5256`; Shell
   Android 27f `96:2122`, 27g `96:2157`). The phone flushes for up to 5 s, then calls
   `DELETE /v1/me`, then discards its copy, as the web's closure does (`AuthProvider.jsx`
