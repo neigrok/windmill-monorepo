@@ -225,7 +225,7 @@ enum RoadmapFixture {
                                   site: runtime.settings.baseURL)
     }
     #endif
-    let requests = SharingRequests(baseURL: runtime.settings.baseURL, credential: credential, online: { engine.status.online }, telemetry: telemetry)
+    let requests = SharingRequests(baseURL: runtime.roadmapRequestsBase, credential: credential, online: { engine.status.online }, telemetry: telemetry)
     return RoadmapCover.Sources(follow: { try engine.subscribe($0) }, letGo: { try engine.unsubscribe($0) }, online: { engine.status.reachable },
                                 pulls: pulls, pulled: { engine.pulledSinceStart($0) }, signedIn: { engine.status.account != nil }, credential: credential, requests: requests, site: runtime.settings.baseURL)
   }

@@ -15,6 +15,7 @@ enum SourceRules {
     "SyncAPI": ["SyncCore"],
     "Agent": ["SyncCore"],
     "SyncSchema": ["SyncCore"],
+    "RoadmapSchema": ["SyncCore"],
   ]
   static let productDomainImports: Set<String> = ["SyncCore", "SyncAPI", "SyncSchema", "DomainKit"]
   static let digestModule = "SyncCore"

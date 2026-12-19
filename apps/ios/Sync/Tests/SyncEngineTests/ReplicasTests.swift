@@ -264,6 +264,30 @@ struct ReplicasTests {
     #expect(try await replicas.catchUp() == nil)
   }
 
+  // A rails store removed while its Keychain kept the account's token starts signed out, as the launch deletes a token no
+  // seat needs, and catches up under the token the shared replica holds: each replica finds its own cleared store, so
+  // the phone reads no `/v1/me` replica id to find it.
+  @Test func aRailsStoreClearedUnderAKeptTokenStartsSignedOutAndCatchesUp() async throws {
+    let shared = try Rig(account: "A", token: SessionToken("token-1"), registry: Rig.shelf)
+
+    let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    rails.tokens.save(SessionToken("token-0"), for: "A")
+    let relaunched = try rails.relaunch()
+    #expect(rails.tokens.accounts() == [])
+    #expect(try relaunched.signedInAccount() == nil)
+
+    let replicas = try SyncReplicas([shared.engine, relaunched])
+    #expect(try replicas.leftBehind().map(\.registry.name) == ["probe"])
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: relaunched.registry))
+    let caughtUp = try await replicas.catchUp()
+
+    #expect(caughtUp?.isComplete == true)
+    #expect(try relaunched.signedInAccount() == "A")
+    #expect(rails.tokens.accounts() == ["A"])
+    #expect(rails.tokens.token(for: "A") == SessionToken("token-1"))
+    #expect(rails.transport.calls == [.hello(token: SessionToken("token-1"))])
+  }
+
   // A sign-in still pending when a hello stops its replica (one asked at the engine start, not by the sign-in) goes on at
   // the catch-up under the token the bound replicas hold by then, never the one it was begun under, which a sign-in again
   // has since replaced.

@@ -6,7 +6,8 @@ import SyncReplica
 public struct EngineConfig: Sendable {
   public var appVersion: String
   public var surface: Surface
-  // The products this build carries, of those its surface lists; nil carries them all.
+  // The products this replica serves, of those its surface lists; nil serves them all. A product on rails of its own
+  // (engine.md §2.4) is served by its rails' replica alone, while the shared registry still composes it.
   public var carried: Set<String>?
   public var drivesLoops: Bool
   // How a pull page's chunks, its settling slices and a push answer's result batches are sized (§2.5).
@@ -21,8 +22,8 @@ public struct EngineConfig: Sendable {
     self.slicing = slicing
   }
 
-  // §7.9 the products a bound replica subscribes: those whose registry `surfaces` include `surface`, of those the build
-  // carries.
+  // §7.9 the products a bound replica serves: it subscribes them, judges a sign-in by them, and tallies their holdings;
+  // those whose registry `surfaces` include `surface`, of those it carries.
   public func products(of registry: Registry) -> [String] {
     registry.products.filter { $0.surfaces.contains(surface) && (carried?.contains($0.name) ?? true) }.map(\.name)
   }

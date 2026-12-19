@@ -5,7 +5,7 @@ name: iOS CI
 # Release for the simulator; a pull request that changes only the App's own files skips them. Beside it the App's tests and SyncProbe's run in lanes (ios-app-tests.yml): a pull request and main run
 # the unit tests and the UI smoke methods over one build; iOS nightly runs every UI class. Ships nothing. The corpus runners read
 # packages/api-contract/{sync,domain-kit,catalog,gym,journal,agent,ai}, roadmap's domain, layout and plan and its Coach's catalog, abilities and limits, roadmap-addresses.json and roadmap-link-urls.json by walking up from #filePath, and the
-# SyncSchema target is generated from the registries there, so the whole repository is checked out and a
+# SyncSchema and RoadmapSchema targets are generated from the registries there and in roadmap/sync, so the whole repository is checked out and a
 # change to any of those contracts runs this workflow too.
 
 on:
@@ -14,6 +14,7 @@ on:
     paths:
       - 'apps/ios/**'
       - 'packages/api-contract/sync/**'
+      - 'packages/api-contract/roadmap/sync/**'
       - 'packages/api-contract/agent/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/domain-kit/**'
@@ -38,6 +39,7 @@ on:
     paths:
       - 'apps/ios/**'
       - 'packages/api-contract/sync/**'
+      - 'packages/api-contract/roadmap/sync/**'
       - 'packages/api-contract/agent/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/domain-kit/**'
@@ -185,7 +187,7 @@ jobs:
           key: ${{ steps.build-key.outputs.commit }}
           restore-keys: ${{ steps.build-key.outputs.family }}
 
-      # Sources/SyncSchema is generated from the product registries and checked in; a stale file fails here.
+      # Sources/SyncSchema and Sources/RoadmapSchema are generated from the product registries and checked in; a stale file fails here.
       - name: Check the generated registry
         run: swift run --explicit-target-dependency-import-check error SyncSchemaGen --check
 

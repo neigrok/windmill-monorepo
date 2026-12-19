@@ -7,7 +7,7 @@ import SyncReplica
 // which replicas a change reaches, what a change that fails part way leaves, and how a replica a stop left behind joins.
 
 // The app's replicas, one engine each, in the order the app gave them: the first is the one the shell reads its account
-// and status from. No product is served by two.
+// and status from. No product is served by two, while a composition may still compose a product another replica serves.
 public final class SyncReplicas: Sendable {
   public let primary: SyncEngine
   public let engines: [SyncEngine]
@@ -17,9 +17,9 @@ public final class SyncReplicas: Sendable {
 
     var servedBy: [String: String] = [:]
     for engine in engines {
-      for product in engine.registry.products {
-        if let first = servedBy[product.name] { throw .servedTwice(product: product.name, first: first, second: engine.registry.name) }
-        servedBy[product.name] = engine.registry.name
+      for product in engine.servedProducts {
+        if let first = servedBy[product] { throw .servedTwice(product: product, first: first, second: engine.registry.name) }
+        servedBy[product] = engine.registry.name
       }
     }
 
@@ -34,7 +34,7 @@ public final class SyncReplicas: Sendable {
   }
 
   public func serving(_ product: String) throws(ReplicasError) -> SyncEngine {
-    guard let engine = engines.first(where: { $0.registry.products.contains { $0.name.utf8.elementsEqual(product.utf8) } }) else {
+    guard let engine = engines.first(where: { $0.servedProducts.contains { $0.utf8.elementsEqual(product.utf8) } }) else {
       throw .unserved(product: product)
     }
     return engine

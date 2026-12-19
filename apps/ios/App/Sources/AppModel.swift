@@ -47,7 +47,7 @@ final class AppModel {
     }
   }
   // A replica a sign-out with Keep left still holds work, as the engine's status reads it off the main actor.
-  var keptWork: Bool { runtime?.replicas.primary.status.keptWork ?? false }
+  var keptWork: Bool { runtime?.replicas.engines.contains { $0.status.keptWork } ?? false }
   var accountName = ""
   var keepDismissed: Bool
   var keepSheetPresented = false
@@ -371,7 +371,7 @@ final class AppModel {
     if updateRequired, account != nil || signInPending { return String(localized: "Syncing paused · update Windmill") }
     guard account != nil else { return nil }
     if authPaused { return String(localized: "Syncing paused · sign in again") }
-    let unsent = (runtime?.replicas.primary.status.ready ?? 0) + (runtime?.replicas.primary.status.sent ?? 0)
+    let unsent = runtime?.unsentChanges ?? 0
     return unsent == 0 ? String(localized: "Backed up") : String(localized: "Not backed up yet")
   }
   // The address is said once: How you sign in's Email row carries it only while the identity shows a name.
@@ -1292,9 +1292,11 @@ final class AppModel {
     }
     // Added or discarded, a roadmap made and deleted signed out stays deleted, so with none standing the work joins the
     // account unasked, its conversations with it, as the web's room answers it. A conversation made and deleted is not named.
-    if session.decisions.contains(where: { $0.product == Room.roadmap.rawValue }), adoptionAnswers[Room.roadmap.rawValue] == nil {
+    // Roadmap's runner reads the store that serves roadmap, its own once roadmap syncs on its own rails.
+    if session.decisions.contains(where: { $0.product == Room.roadmap.rawValue }), adoptionAnswers[Room.roadmap.rawValue] == nil,
+      let roadmapRunner = runtime?.roadmapRunner {
       do {
-        let (standing, conversations) = try runner.read(RoadmapEntry.scope) {
+        let (standing, conversations) = try roadmapRunner.read(RoadmapEntry.scope) {
           (try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil }, try $0.repository(RoadmapDomain.CoachThread.self).all(in: .drawn).count)
         }
         roadmapsMadeSignedOut = standing

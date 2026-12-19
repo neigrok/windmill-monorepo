@@ -61,6 +61,8 @@ targets:
         product: SyncIOS
       - package: WindmillSync
         product: SyncModelServer
+      - package: WindmillSync
+        product: RoadmapSchema
       - package: WindmillDomain
         product: DomainKit
       - package: WindmillDomain
@@ -87,6 +89,9 @@ targets:
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         TARGETED_DEVICE_FAMILY: "1"
         WM_SERVER_BASE_URL: https://windmill.works
+        # Where roadmap syncs, `shared` or `own` (Tools/prepare_build.py); only a dev build sets the roadmap service's base.
+        WM_ROADMAP_RAILS: shared
+        WM_ROADMAP_SERVER_BASE_URL: ""
         WM_APPLE_SIGN_IN_ENABLED: "NO"
         IOS_SENTRY_DSN: ""
         WM_SOURCE_REVISION: ""

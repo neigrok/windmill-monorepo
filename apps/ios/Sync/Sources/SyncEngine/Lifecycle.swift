@@ -131,18 +131,20 @@ extension SyncEngine {
     }
   }
 
-  // §9.2 a hello as `account`: the products in which it holds records. Sign-in runs only after a hello served as the
-  // account (§7.10): one served as anonymous carries no `holdsRecords`, which would read as "holds nothing" and add
-  // the signed-out work silently, and one served as another account says nothing of this one. Either refuses the
-  // sign-in as a 401 does. A hello that stops the store (§2.4 Product rails) throws the stop, and a store that cannot take
-  // the hello throws its failure.
+  // §9.2 a hello as `account`: the products this replica serves in which it holds records. Sign-in runs only after a
+  // hello served as the account (§7.10): one served as anonymous carries no `holdsRecords`, which would read as "holds
+  // nothing" and add the signed-out work silently, and one served as another account says nothing of this one. Either
+  // refuses the sign-in as a 401 does. A product the composition composes but another replica serves (§2.4 Product
+  // rails) is judged there, never here. A hello that stops the store throws the stop, and a store that cannot take the
+  // hello throws its failure.
   func holdsRecords(of account: String) async throws -> [String: Bool] {
     guard let token = core.tokens.token(for: account) else { throw EngineError.unauthenticated }
     switch try await hello(token: token) {
     case .named(let hello):
       guard !core.upgradeRequired else { throw EngineError.upgradeRequired }
       guard hello.isServed(to: account), let holdsRecords = hello.holdsRecords else { throw EngineError.unauthenticated }
-      return holdsRecords
+      let served = Set(servedProducts)
+      return holdsRecords.filter { served.contains($0.key) }
     case .stopped(let stop): throw EngineError.compositionStopped(stop)
     case .upgrade: throw EngineError.upgradeRequired
     case .unnamed(.answered(.failed(let failure))) where failure.status == 401: throw EngineError.unauthenticated
