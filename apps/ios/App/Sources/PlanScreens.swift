@@ -757,17 +757,17 @@ struct WindmillOneBuySheet: View {
 
 // 31a, 31h: the offer's column, its words (the heading and the rows) over the room the sheet leaves free below them, standing
 // as a stack with a spacer at its foot would. The offer's picture, given before the words, takes that room above them where
-// it holds the picture at 88 pt or more, 16 pt over the heading, and is left out where it doesn't. The column is as tall with
+// it holds the picture at 86 pt or more, 16 pt over the heading, and is left out where it doesn't. The column is as tall with
 // the picture as without it, so the picture never moves the price or makes the sheet scroll.
 struct OfferColumn: Layout {
   static let picture = "windmill-one/offer"
   static let gap = RoomSpace.inset
 
   // The picture's diameter in the room free under the words, F: min(240, the column's width, F − 16) in whole points, or none
-  // under 88.
+  // under 86, where its people turn to specks.
   static func pictureDiameter(free: CGFloat, width: CGFloat) -> CGFloat? {
     let diameter = min(240, width, free - gap).rounded(.down)
-    return diameter >= 88 ? diameter : nil
+    return diameter >= 86 ? diameter : nil
   }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

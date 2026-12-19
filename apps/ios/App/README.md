@@ -99,7 +99,7 @@ seconds while the sheet says Windmill is still adding it, a try on a paused sess
 renders the Windmill One buy/restore sheet (`WindmillOneBuySheet`: what Windmill One adds, over a bottom band that holds the
 price with its renewal terms, where the purchase or restore stands and its action, `BuySheetPresentation`; while it offers at a
 loaded price, the offer's stained-glass `Roundel` stands over the heading in the room the sheet leaves free, which
-`OfferColumn` measures, 88 to 240 pt, and is left out where that room is smaller, so it never moves the price or makes the
+`OfferColumn` measures, 86 to 240 pt, and is left out where that room is smaller, so it never moves the price or makes the
 sheet scroll), the Plan page in every
 §3.2 state (`PlanScreen`: the sentences under the status title come from `PlanPagePresentation.statusLines` and the Manage
 section's footer from `manageFooter`; the refund row's second line, the footer of an account that has Windmill One without
