@@ -23,8 +23,11 @@ public:
   // to a new version, so a sweep calling the name before finishes nothing. It comes due at once, or once a claim's lease
   // or a wait already set ends, so two names are never in flight together from this backend.
   void owePut(pqxx::work& txn, const UserId& account, const std::string& name);
-  // The account's erasure owed in `txn`, once however often it is owed; a PUT of its name not yet sent goes.
+  // The account's erasure owed in `txn`, once however often it is owed; a PUT of its name and every plant into it not yet
+  // acknowledged go.
   void oweErasure(pqxx::work& txn, const UserId& account);
+  // The plant owed in `txn` at `nowMs`, once an account and source, held by its sign-in until the claim's lease ends.
+  void owePlant(pqxx::work& txn, const UserId& account, const std::string& source, std::int64_t nowMs);
   // One revocation owed in `txn` for each credential id, once however often it is owed.
   void oweRevokes(pqxx::work& txn, const std::vector<std::string>& credentialIds);
   // The accounts whose erasure is owed, read in `txn`.
@@ -32,6 +35,7 @@ public:
 
   std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) override;
   std::vector<std::string> otherKindsDue(std::int64_t nowMs) override;
+  std::optional<OwedRoadmapCall> unclaimedPlant(const UserId& account, const std::string& source) override;
   std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) override;
   bool remove(const OwedRoadmapCall& call) override;
 

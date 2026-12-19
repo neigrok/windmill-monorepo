@@ -9,6 +9,7 @@ std::string_view kindName(CallKind kind) {
     case CallKind::putAccount: return "put-account";
     case CallKind::eraseAccount: return "erase-account";
     case CallKind::revokeCredential: return "revoke-credential";
+    case CallKind::plantSignupFork: return "plant-signup-fork";
   }
   return "";
 }
@@ -17,12 +18,14 @@ std::optional<CallKind> kindFrom(std::string_view name) {
   if (name == "put-account") return CallKind::putAccount;
   if (name == "erase-account") return CallKind::eraseAccount;
   if (name == "revoke-credential") return CallKind::revokeCredential;
+  if (name == "plant-signup-fork") return CallKind::plantSignupFork;
   return std::nullopt;
 }
 
 std::vector<CallKind> kindsOf(Lane lane) {
   switch (lane) {
     case Lane::prompt: return {CallKind::putAccount, CallKind::revokeCredential};
+    case Lane::plants: return {CallKind::plantSignupFork};
     case Lane::erasures: return {CallKind::eraseAccount};
   }
   return {};
@@ -33,9 +36,14 @@ std::string DoorAnswer::word() const {
   return fault;
 }
 
+std::string OwedRoadmapCall::plantTarget(const UserId& account, const std::string& source) {
+  return account.str() + "/" + source;
+}
+
 std::int64_t OwedRoadmapCall::deadlineMs() const {
   switch (kind) {
     case CallKind::eraseAccount: return 30'000;
+    case CallKind::plantSignupFork: return 5'000;
     case CallKind::putAccount:
     case CallKind::revokeCredential: return 2'000;
   }
@@ -52,18 +60,22 @@ Verdict OwedRoadmapCall::verdictOn(const DoorAnswer& answer) const {
   if (!answer.status) return Verdict::transient;
 
   const int status = *answer.status;
-  if (status == 204) return Verdict::done;
   if (status == 503) return Verdict::transient;
 
   switch (kind) {
     case CallKind::putAccount:
-      if (status == 410) return Verdict::done;
+      if (status == 204 || status == 410) return Verdict::done;
       if (status == 400) return Verdict::stopped;
       return Verdict::fault;
     case CallKind::eraseAccount:
+      if (status == 204) return Verdict::done;
       if (status == 400) return Verdict::stopped;
       return Verdict::fault;
     case CallKind::revokeCredential:
+      if (status == 204) return Verdict::done;
+      return Verdict::fault;
+    case CallKind::plantSignupFork:
+      if (status == 200 || status == 400 || status == 404 || status == 409) return Verdict::done;
       return Verdict::fault;
   }
   return Verdict::fault;

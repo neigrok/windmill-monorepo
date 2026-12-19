@@ -198,10 +198,11 @@ private:
   std::optional<User> standing(std::optional<User> met, UnixMs now);
   // A session for `met` standing, or for an account made here at `email` named `name`.
   SignedIn mintSessionFor(const std::optional<User>& met, const Email& email, const std::string& name,
-                          const SessionContext& ctx, UnixMs now);
+                          const SessionContext& ctx, UnixMs now, const std::string& forkSource = "");
   // `door` is who met the final close: a sign-in ("server-origin") or the sweep ("background").
   AuthRepository::AccountEnd erase(const UserId& userId, UnixMs now, const std::string& door);
-  SignedIn mintSession(const User& user, const SessionContext& ctx, UnixMs now);
+  // A session whose credential carried a fork of `forkSource` owes the fork's plant in its own transaction.
+  SignedIn mintSession(const User& user, const SessionContext& ctx, UnixMs now, const std::string& forkSource = "");
 
   AuthRepository& repo_;
   EmailSender& email_;

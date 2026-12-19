@@ -71,6 +71,7 @@ add_library(windmill_platform
   platform/roadmap_service/RoadmapCalls.cpp
   platform/roadmap_service/RoadmapCallSweep.cpp
   platform/roadmap_service/RoadmapDoorsClient.cpp
+  platform/roadmap_service/ServiceSignupFork.cpp
   platform/subscriptions/Feed.cpp
   platform/subscriptions/FeedFollower.cpp
   platform/subscriptions/GrantRecorder.cpp

@@ -12,25 +12,26 @@
 namespace wm::roadmap_service {
 
 // The doors on the roadmap service the backend owes a call to (roadmap-service.md §8.5).
-enum class CallKind { putAccount, eraseAccount, revokeCredential };
+enum class CallKind { putAccount, eraseAccount, revokeCredential, plantSignupFork };
 
 std::string_view kindName(CallKind kind);
 std::optional<CallKind> kindFrom(std::string_view name);
 
-// The sweep's two lanes, each on a thread of its own, so a call of 2 s never waits behind an erasure's 30 s.
-enum class Lane { prompt, erasures };
+// The sweep's lanes, each on a thread of its own: a 2 s call never waits behind a plant's 5 s or an erasure's 30 s.
+enum class Lane { prompt, plants, erasures };
 
 // The kinds a lane calls, which together are every kind this backend calls.
 std::vector<CallKind> kindsOf(Lane lane);
 
-// What a door answered: its status once a whole answer came within the deadline, or else the fault that ended the call,
-// a bounded word (`timeout`, `unreachable`, `cut`, `network`). Never a body.
+// What a door answered: its status and body once a whole answer came within the deadline, or else the fault that ended
+// the call, a bounded word (`timeout`, `unreachable`, `cut`, `network`). Its word never carries the body.
 struct DoorAnswer {
   std::optional<int> status;
   std::string fault;
+  std::string body;
 
-  static DoorAnswer answered(int status) { return DoorAnswer{status, ""}; }
-  static DoorAnswer unanswered(std::string fault) { return DoorAnswer{std::nullopt, std::move(fault)}; }
+  static DoorAnswer answered(int status, std::string body = "") { return DoorAnswer{status, "", std::move(body)}; }
+  static DoorAnswer unanswered(std::string fault) { return DoorAnswer{std::nullopt, std::move(fault), ""}; }
 
   // The status as text, or the fault.
   std::string word() const;
@@ -59,7 +60,10 @@ struct OwedRoadmapCall {
   std::string lastOutcome;
   std::int64_t version = 0;
 
-  // The whole exchange's deadline: 30 s for an erasure, whose three acts take a transaction a tree; 2 s for every other.
+  // The target of the plant of `source` into `account`, `<account>/<source>`: one owed plant an account and source.
+  static std::string plantTarget(const UserId& account, const std::string& source);
+
+  // The whole exchange's deadline: 30 s for an erasure's three acts a tree, 5 s for a plant, 2 s for every other.
   std::int64_t deadlineMs() const;
 
   // The call claimed at `nowMs` for one attempt: due again only once its lease ends.
@@ -84,6 +88,8 @@ struct OwedRoadmapCalls {
   virtual std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) = 0;
   // The kinds of the calls due at `nowMs` that this backend does not call: owed by a later backend, left for it.
   virtual std::vector<std::string> otherKindsDue(std::int64_t nowMs) = 0;
+  // The plant of `source` into `account` while no attempt has claimed it since its sign-in owed it.
+  virtual std::optional<OwedRoadmapCall> unclaimedPlant(const UserId& account, const std::string& source) = 0;
   // `call` written over the row it was read from, at the next version; nullopt, with nothing written, where the row moved
   // past `call.version` or is gone.
   virtual std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) = 0;
@@ -96,6 +102,8 @@ struct OwedRoadmapCalls {
 struct RoadmapDoors {
   virtual ~RoadmapDoors() = default;
   virtual DoorAnswer call(const OwedRoadmapCall& owed) = 0;
+  // The words the magic-link mail shows of `source`, asked at the link's request and never owed.
+  virtual DoorAnswer describe(const std::string& source) = 0;
 };
 
 }

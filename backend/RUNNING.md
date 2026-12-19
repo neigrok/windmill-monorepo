@@ -168,20 +168,26 @@ value. With both set:
 - every change the service must hear of owes it a call in the change's own transaction, a row of `owed_roadmap_calls`:
   a new account's name and each rename (`PUT /internal/accounts/{id}`, one owed an account, the latest name replacing one
   not yet acknowledged), the erasure of an account whose close turned final or that a link drops
-  (`DELETE /internal/accounts/{id}`), and each session, MCP key and OAuth grant that ends
-  (`POST /internal/credentials/{id}/revoke`);
+  (`DELETE /internal/accounts/{id}`), each session, MCP key and OAuth grant that ends
+  (`POST /internal/credentials/{id}/revoke`), and the plant of a fork a sign-in followed (`POST /internal/signup-forks`,
+  owed with the sign-in's session, one an account and source, dropped by the account's erasure);
 - an ended credential is marked `revoked_ms` in its row, which every reader takes for gone and no refresh revives, and the
   row goes once the service answered `204`; an account whose close turned final keeps its rows, its address included,
   until the service answered its erasure `204`, so a sign-in at that address meanwhile answers
   `503 account-erasing` with `Retry-After: 1` and keeps the link or code it came with ([AUTH.md](AUTH.md));
 - both link doors ask the service's footprint with both accounts' rows locked, and one that gives no `200` with an
   answer fails the link;
-- `RoadmapCallSweep` makes every due call each second from start, a restart's owed ones included, in two lanes on
-  threads of their own: `roadmap-calls` for the `PUT`s and revocations, `roadmap-erasures` for the `DELETE`s, so a
-  sign-out's revocation never waits behind an erasure's 30 s. It claims a call by a versioned write, calls with the
-  door's deadline (2 s, 30 s for an erasure), and finishes it with the version it claimed. An answer that ends a call
-  deletes it once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling to 5 min; a `400`
-  parks it, reported, for an operator. One line an attempt,
+- the service describes a sign-up's fork for its mail (`POST /internal/signup-forks/describe`, 2 s, anything but a `200`
+  a plain mail) and plants it in place of the backend's own `ForkSignup`. A fork sign-in owes its plant claimed by
+  itself and makes it once before it answers, within 5 s; a `200` names the copy (`forkedTree`), anything else answers a
+  plain sign-in and leaves the plant to the sweep;
+- `RoadmapCallSweep` makes every due call each second from start, a restart's owed ones included, in three lanes on
+  threads of their own: `roadmap-calls` for the `PUT`s and revocations, `roadmap-plants` for the plants,
+  `roadmap-erasures` for the `DELETE`s, so a sign-out's revocation never waits behind a plant's 5 s or an erasure's
+  30 s. It claims a call by a versioned write, calls with the door's deadline (2 s, 5 s for a plant, 30 s for an
+  erasure), and finishes it with the version it claimed; a sign-in's own plant is the same claim, call and finish. An
+  answer that ends a call deletes it once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling
+  to 5 min; a `400` of a `PUT` or a `DELETE` parks it, reported, for an operator. One line an attempt,
   `roadmap call=<kind> answer=<status or fault> outcome=<done|owed|stopped> attempt=<n> <ms>ms`, names no id, name or
   secret;
 - a row of a kind this image does not call, one a later image owes and a rollback left, is left alone: each pass of
@@ -537,8 +543,11 @@ the secret.
 `roadmap_calls` runs only under `WM_PG_TEST`: it starts `windmill_server` with `ROADMAP_INTERNAL_URL` naming a played
 roadmap service on loopback and signs a session out. The session reads as gone at once and stays in its row, revoked;
 the service is asked to revoke it with `ROADMAP_INTERNAL_SECRET` and the session's id and answers `503`, so the call
-stays owed across a restart; the restarted server asks again, the service answers `204`, and the row goes. One line an
-attempt names the call's kind, the answer and the outcome, and no line names the session, its id or the secret.
+stays owed across a restart; the restarted server asks again, the service answers `204`, and the row goes. A sign-up
+through a fork link owes its plant: the service answers `503`, so the sign-in answers plainly and the plant stays owed
+across a restart; the restarted server plants it with the same body once the service answers `200`, the row goes, and a
+second follow of the fork answers with the copy. One line an attempt names the call's kind, the answer and the outcome,
+and no line names the session, its id, the link, the source, the copy or the secret.
 `apple_settings` starts `windmill_server` with Sign in with Apple's settings malformed, over a database nobody answers
 at: it exits 1 with one line naming the variable (`AUTH.md`, Apple's tokens). Under `WM_PG_TEST` it also starts it over
 `DATABASE_URL` with them unset or in part: it serves, and one line says which setting is unset. Its output never carries

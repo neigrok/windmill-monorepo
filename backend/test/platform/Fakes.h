@@ -183,6 +183,7 @@ struct FakeAuthRepository : AuthRepository {
   std::map<std::string, CloseRow> closures;
   bool failClosure = false;
   std::vector<std::string> erased;                  // ids, in the order eraseAccount took them
+  std::vector<std::string> followedForks;           // "<account> <source>", each as a sign-in's session owed its plant
   bool refuseTakeOver = false;
   bool refuseFold = false;
   bool foldedFirst = false;
@@ -386,6 +387,9 @@ struct FakeAuthRepository : AuthRepository {
     if (user->deletedAt) { setDeleted(user->id, std::nullopt); user->deletedAt = user->closesAt = std::nullopt; }
     tryBindIdentity(ticket->identity, user->id);
     insertSession(sessionDigest, user->id, expiresAt, userAgent, now);
+    const auto code = links.find(codeLinkDigest);
+    if (code != links.end() && !code->second.forkSource.empty())
+      followedForks.push_back(user->id.str() + " " + code->second.forkSource);
     spentAppleTickets.insert(digest);
     if (created) for (const auto& [key, stored] : appleTickets)
       if (stored.identity.subject == ticket->identity.subject) spentAppleTickets.insert(key);
@@ -449,6 +453,11 @@ struct FakeAuthRepository : AuthRepository {
                      const std::string& userAgent, UnixMs seenAt) override {
     sessions[digest] = SessionRecord{"sess" + std::to_string(++nextSessionId), user, expiresAt,
                                      userAgent, seenAt, seenAt};
+  }
+  void insertForkedSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
+                           const std::string& userAgent, UnixMs seenAt, const std::string& forkSource) override {
+    insertSession(digest, user, expiresAt, userAgent, seenAt);
+    followedForks.push_back(user.str() + " " + forkSource);
   }
   std::optional<StoredSession> findSession(const std::string& digest) override {
     auto it = sessions.find(digest);

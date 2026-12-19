@@ -62,7 +62,10 @@ Omitting this opt-in leaves the web response unchanged, including every cookie l
 The account is created here on first sign-in. Expired, already-used and unknown collapse to one
 screen, so nothing leaks. A successful verify may also carry `"forkedTree": "<tree id>"` when the
 link rode in with a `forkOf`; a fork that cannot be planted degrades to a plain sign-in rather than
-blocking the door.
+blocking the door. With the roadmap service configured, the session's transaction owes the plant
+(one an account and source) and the answer makes it once within 5 s: `forkedTree` comes from its
+`200`, and a busy or slow service answers a plain sign-in while the plant stays owed and the copy
+arrives by sync ([RUNNING.md](RUNNING.md) §4, the calls owed to the roadmap service).
 
 ### `POST /v1/auth/verify-code` — complete a code (the app door)
 
@@ -663,7 +666,7 @@ its session secret; an insert failure rolls back the binding and revival.
 | `WINDMILL_COOKIE_RETIRED_DOMAINS` | Every `Domain` the deployment set the session cookie in before the current one, comma-separated. Add the old one here whenever `WINDMILL_COOKIE_DOMAIN` changes | compose: `${WINDMILL_COOKIE_RETIRED_DOMAINS:-}`, from the GitHub variable of the same name; empty |
 | `WINDMILL_ALLOWED_ORIGINS` | Extra credentialed-CORS origins beside the app's own, comma-separated | — |
 | `ROADMAP_PLATFORM_SECRET` | The bearer the roadmap service presents to the internal listener's doors ([RUNNING.md](RUNNING.md) §4); set, it opens that listener, and it opens every path under `/internal/`. No whitespace or control characters; no minimum length, so generate it as `openssl rand -hex 32` | — (listener off) |
-| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, and a link asks it for the account's footprint. Node `deploy` sets them to the service on `internal-doors`; production sets neither yet. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
+| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Node `deploy` sets them to the service on `internal-doors`; production sets neither yet. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
 | `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; node `deploy` sets `server-internal:8081`, the server's alias on `internal-doors`; production sets no secret yet, so the listener is off there. Set without the secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; unset → the routes bounce to the app | — |
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |

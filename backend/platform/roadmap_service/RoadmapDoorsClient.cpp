@@ -1,5 +1,6 @@
 #include "platform/roadmap_service/RoadmapDoorsClient.h"
 
+#include "platform/adapters/json/JsonText.h"
 #include "platform/domain/Origin.h"
 #include "platform/domain/sync/Jcs.h"
 
@@ -73,24 +74,33 @@ RoadmapDoorsClient::RoadmapDoorsClient(const RoadmapServiceAddress& address)
 DoorAnswer RoadmapDoorsClient::call(const OwedRoadmapCall& owed) {
   switch (owed.kind) {
     case CallKind::putAccount:
-      return send("PUT", "/internal/accounts/" + segment(owed.target), owed.body, owed.deadlineMs()).answer;
+      return send("PUT", "/internal/accounts/" + segment(owed.target), owed.body, owed.deadlineMs());
     case CallKind::eraseAccount:
-      return send("DELETE", "/internal/accounts/" + segment(owed.target), "", owed.deadlineMs()).answer;
+      return send("DELETE", "/internal/accounts/" + segment(owed.target), "", owed.deadlineMs());
     case CallKind::revokeCredential:
-      return send("POST", "/internal/credentials/" + segment(owed.target) + "/revoke", "", owed.deadlineMs()).answer;
+      return send("POST", "/internal/credentials/" + segment(owed.target) + "/revoke", "", owed.deadlineMs());
+    case CallKind::plantSignupFork:
+      return send("POST", "/internal/signup-forks", owed.body, owed.deadlineMs());
   }
   return DoorAnswer::unanswered("network");
 }
 
+DoorAnswer RoadmapDoorsClient::describe(const std::string& source) {
+  Json::Value asked(Json::objectValue);
+  asked["source"] = source;
+
+  return send("POST", "/internal/signup-forks/describe", dump(asked), kDescribeDeadlineMs);
+}
+
 bool RoadmapDoorsClient::anyData(const UserId& account) {
-  const Exchange exchange =
+  const DoorAnswer footprint =
       send("GET", "/internal/accounts/" + segment(account.str()) + "/footprint", "", kFootprintDeadlineMs);
-  if (exchange.answer.status != 200)
-    throw std::runtime_error("the roadmap service's footprint door answered " + exchange.answer.word() + ", not 200");
+  if (footprint.status != 200)
+    throw std::runtime_error("the roadmap service's footprint door answered " + footprint.word() + ", not 200");
 
   Json::Value answer;
   try {
-    answer = sync::parseJson(exchange.body);
+    answer = sync::parseJson(footprint.body);
   } catch (const sync::JsonError&) {
     throw std::runtime_error("the roadmap service's footprint door answered 200 with no JSON object");
   }
@@ -99,11 +109,11 @@ bool RoadmapDoorsClient::anyData(const UserId& account) {
   return answer["holds"].asBool();
 }
 
-RoadmapDoorsClient::Exchange RoadmapDoorsClient::send(const char* method, const std::string& path,
-                                                      const std::string& body, long deadlineMs) const {
-  if (stopping_) return Exchange{DoorAnswer::unanswered("stopping"), ""};
+DoorAnswer RoadmapDoorsClient::send(const char* method, const std::string& path, const std::string& body,
+                                    long deadlineMs) const {
+  if (stopping_) return DoorAnswer::unanswered("stopping");
   const auto handle = std::unique_ptr<CURL, decltype(&curl_easy_cleanup)>(curl_easy_init(), curl_easy_cleanup);
-  if (!handle) return Exchange{DoorAnswer::unanswered("network"), ""};
+  if (!handle) return DoorAnswer::unanswered("network");
   const std::string url = url_ + path;
 
   curl_slist* lines = nullptr;
@@ -140,11 +150,11 @@ RoadmapDoorsClient::Exchange RoadmapDoorsClient::send(const char* method, const 
                    });
 
   const CURLcode result = curl_easy_perform(handle.get());
-  if (result != CURLE_OK) return Exchange{DoorAnswer::unanswered(faultWord(result)), ""};
+  if (result != CURLE_OK) return DoorAnswer::unanswered(faultWord(result));
 
   long status = 0;
   curl_easy_getinfo(handle.get(), CURLINFO_RESPONSE_CODE, &status);
-  return Exchange{DoorAnswer::answered(static_cast<int>(status)), answer};
+  return DoorAnswer::answered(static_cast<int>(status), answer);
 }
 
 }

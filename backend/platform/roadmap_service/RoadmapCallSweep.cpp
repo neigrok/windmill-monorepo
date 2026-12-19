@@ -26,14 +26,16 @@ RoadmapCallSweep::RoadmapCallSweep(OwedRoadmapCalls& calls, RoadmapDoors& doors,
 
 void RoadmapCallSweep::start() {
   LOG_INFO << "roadmap service: each call owed to it is made until its answer ends it, every " << kPeriodSeconds
-           << " s, erasures on a lane of their own";
+           << " s, plants and erasures each on a lane of their own";
   prompt_.start(kPeriodSeconds, kPeriodSeconds, [this] { pass(Lane::prompt); });
+  plants_.start(kPeriodSeconds, kPeriodSeconds, [this] { pass(Lane::plants); });
   erasures_.start(kPeriodSeconds, kPeriodSeconds, [this] { pass(Lane::erasures); });
 }
 
 void RoadmapCallSweep::stop() {
   stopping_ = true;
   prompt_.stop();
+  plants_.stop();
   erasures_.stop();
 }
 
@@ -46,11 +48,17 @@ void RoadmapCallSweep::pass(Lane lane) {
         LOG_WARN << "roadmap service: owed calls of kind " << kind << ", which this backend does not call, are left "
                  << "for the backend that owes them";
 
-  for (const OwedRoadmapCall& due : calls_.due(lane, now, kPerPass))
-    if (stopping_ || !attempt(due)) return;
+  for (const OwedRoadmapCall& due : calls_.due(lane, now, kPerPass)) {
+    if (stopping_) return;
+    try {
+      attempt(due);
+    } catch (const std::exception&) {
+      return;
+    }
+  }
 }
 
-bool RoadmapCallSweep::attempt(const OwedRoadmapCall& due) {
+std::optional<DoorAnswer> RoadmapCallSweep::attempt(const OwedRoadmapCall& due) {
   const auto began = std::chrono::steady_clock::now();
   const auto tookMs = [&] {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
@@ -59,7 +67,7 @@ bool RoadmapCallSweep::attempt(const OwedRoadmapCall& due) {
   std::optional<DoorAnswer> answered;
   try {
     const std::optional<OwedRoadmapCall> claimed = calls_.update(due.claimed(static_cast<std::int64_t>(clock_.nowMs())));
-    if (!claimed) return true;
+    if (!claimed) return std::nullopt;
 
     answered = doors_.call(*claimed);
     const DoorAnswer& answer = *answered;
@@ -71,28 +79,28 @@ bool RoadmapCallSweep::attempt(const OwedRoadmapCall& due) {
         followUp(*claimed);
         const bool finished = calls_.remove(*claimed);
         LOG_INFO << attemptLine(claimed->kind, answer.word(), finished ? "done" : "done-moved", attempt, tookMs());
-        return true;
+        return answered;
       }
       case Verdict::transient: {
         const bool kept = calls_.update(claimed->retried(answer, answeredAt)).has_value();
         LOG_WARN << attemptLine(claimed->kind, answer.word(), kept ? "owed" : "owed-moved", attempt, tookMs());
-        return true;
+        return answered;
       }
       case Verdict::fault: {
         const bool kept = calls_.update(claimed->retried(answer, answeredAt)).has_value();
         LOG_ERROR << attemptLine(claimed->kind, answer.word(), kept ? "owed" : "owed-moved", attempt, tookMs());
-        return true;
+        return answered;
       }
       case Verdict::stopped: {
         const bool parked = calls_.update(claimed->stopped(answer)).has_value();
         LOG_ERROR << attemptLine(claimed->kind, answer.word(), parked ? "stopped" : "stopped-moved", attempt, tookMs());
-        return true;
+        return answered;
       }
     }
-    return true;
+    return answered;
   } catch (const std::exception&) {
     LOG_ERROR << attemptLine(due.kind, answered ? answered->word() : "-", "failed", due.attempts + 1, tookMs());
-    return false;
+    throw;
   }
 }
 
@@ -105,6 +113,8 @@ void RoadmapCallSweep::followUp(const OwedRoadmapCall& call) {
       return;
     case CallKind::revokeCredential:
       acknowledgements_.credentialRevoked(call.target);
+      return;
+    case CallKind::plantSignupFork:
       return;
   }
 }

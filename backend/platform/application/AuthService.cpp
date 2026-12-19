@@ -63,7 +63,9 @@ AuthService::UnlessErasing<AuthService::Completion> AuthService::completeLink(co
   // Spend it atomically before minting anything: losing the race is an already-used link.
   if (!repo_.consumeLink(digest, now)) return Completion{LinkVerdict::alreadyUsed, std::nullopt, ""};
 
-  return Completion{verdict, mintSessionFor(*found, link->email, nameFromEmail(link->email), ctx, now), link->forkSource};
+  return Completion{verdict,
+                    mintSessionFor(*found, link->email, nameFromEmail(link->email), ctx, now, link->forkSource),
+                    link->forkSource};
 }
 
 AuthService::UnlessErasing<AuthService::CodeCompletion> AuthService::completeCode(const std::string& rawEmail,
@@ -105,7 +107,8 @@ AuthService::UnlessErasing<AuthService::CodeCompletion> AuthService::completeCod
     return CodeCompletion{verdict, SignedIn{*result.user, session.secret}, stored->forkSource, result.outcome, true};
   }
   if (!repo_.consumeLink(stored->linkDigest, now)) return CodeCompletion{CodeVerdict::noLiveCode, std::nullopt, ""};
-  return CodeCompletion{verdict, mintSessionFor(*found, *email, nameFromEmail(*email), ctx, now), stored->forkSource};
+  return CodeCompletion{verdict, mintSessionFor(*found, *email, nameFromEmail(*email), ctx, now, stored->forkSource),
+                        stored->forkSource};
 }
 
 AuthService::UnlessErasing<std::optional<AuthService::ProviderSignIn>> AuthService::completeProvider(
@@ -278,9 +281,10 @@ AuthService::LinkResult AuthService::linkAccount(const UserId& caller, const std
 }
 
 AuthService::SignedIn AuthService::mintSessionFor(const std::optional<User>& met, const Email& email,
-                                                  const std::string& name, const SessionContext& ctx, UnixMs now) {
-  if (const std::optional<User> existing = standing(met, now)) return mintSession(*existing, ctx, now);
-  return mintSession(repo_.createUser(email, name), ctx, now);
+                                                  const std::string& name, const SessionContext& ctx, UnixMs now,
+                                                  const std::string& forkSource) {
+  if (const std::optional<User> existing = standing(met, now)) return mintSession(*existing, ctx, now, forkSource);
+  return mintSession(repo_.createUser(email, name), ctx, now, forkSource);
 }
 
 std::optional<User> AuthService::standing(std::optional<User> met, UnixMs now) {
@@ -338,9 +342,15 @@ AuthRepository::AccountEnd AuthService::erase(const UserId& userId, UnixMs now, 
   }
 }
 
-AuthService::SignedIn AuthService::mintSession(const User& user, const SessionContext& ctx, UnixMs now) {
+AuthService::SignedIn AuthService::mintSession(const User& user, const SessionContext& ctx, UnixMs now,
+                                               const std::string& forkSource) {
   const MintedToken session = tokens_.mint();
-  repo_.insertSession(session.digest, user.id, sessionExpiry(now), ctx.userAgent, now);
+  if (forkSource.empty()) {
+    repo_.insertSession(session.digest, user.id, sessionExpiry(now), ctx.userAgent, now);
+    return SignedIn{user, session.secret};
+  }
+
+  repo_.insertForkedSession(session.digest, user.id, sessionExpiry(now), ctx.userAgent, now, forkSource);
   return SignedIn{user, session.secret};
 }
 

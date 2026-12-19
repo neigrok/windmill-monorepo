@@ -97,6 +97,7 @@
 #include "platform/roadmap_service/PgRoadmapOwing.h"
 #include "platform/roadmap_service/RoadmapCallSweep.h"
 #include "platform/roadmap_service/RoadmapDoorsClient.h"
+#include "platform/roadmap_service/ServiceSignupFork.h"
 #include "platform/subscriptions/FeedFollower.h"
 #include "platform/subscriptions/GrantRecorder.h"
 #include "platform/subscriptions/GrantSweep.h"
@@ -261,9 +262,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   // The roadmap service's internal doors (roadmap-service.md §8.5). With ROADMAP_INTERNAL_URL and ROADMAP_INTERNAL_SECRET
   // set, every session, key and grant that ends is marked and its revocation owed to the service, each new account's
-  // name, rename and end are owed to it, and a link asks it for the account's footprint. Off while neither is set:
-  // nothing is owed and every credential goes at once. One without the other refuses to start. Which one of the two
-  // `owing` is, is decided here once.
+  // name, rename and end are owed to it, so is the plant of a fork a sign-in followed, and a link asks it for the
+  // account's footprint. Off while neither is set: nothing is owed and every credential goes at once. One without the
+  // other refuses to start. Which one of the two `owing` is, is decided here once.
   std::shared_ptr<roadmap_service::RoadmapDoorsClient> roadmapDoors;
   try {
     if (const auto address = roadmap_service::RoadmapServiceAddress::from(std::getenv("ROADMAP_INTERNAL_URL"),
@@ -622,8 +623,11 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                                                            syncEngine->serverClock, *systemClock, *sentry);
   lifetime.watch(roadmapDoor, syncEngine, systemClock, sentry);
   auto forks = std::make_shared<DoorForks>(*roadmapDoor, *tokens);
-  auto forkSignup = std::make_shared<ForkSignup>(*forks);
-  auto authApi = std::make_shared<AuthApi>(authService, forkSignup, secureCookies, *cookieScopes,
+  // A sign-up's fork is the roadmap service's to describe and plant once it is configured, else roadmap's own door's.
+  std::shared_ptr<SignupFork> signupFork = std::make_shared<ForkSignup>(*forks);
+  if (roadmapCallSweep)
+    signupFork = std::make_shared<roadmap_service::ServiceSignupFork>(*roadmapCalls, *roadmapCallSweep, *roadmapDoors);
+  auto authApi = std::make_shared<AuthApi>(authService, signupFork, secureCookies, *cookieScopes,
                                            googleClient, appBaseUrl, appleClient, appleNativeVerifier, allowedOrigins);
 
   // Accepted funnel events forward to Amplitude with the session-resolved user_id when

@@ -10,10 +10,10 @@ namespace wm::roadmap_service {
 namespace {
 const char* kCallColumns = "id, kind, target, body, attempts, next_at_ms, last_outcome, version";
 
-// A row `due` read, whose kind its lane named, so one this backend calls.
+// A row `due` or `unclaimedPlant` read, whose kind the read named, so one this backend calls.
 OwedRoadmapCall callFrom(const auto& row) {
   const std::optional<CallKind> kind = kindFrom(row["kind"].template as<std::string>());
-  if (!kind) throw std::logic_error("owed_roadmap_calls answered a kind its lane did not name");
+  if (!kind) throw std::logic_error("owed_roadmap_calls answered a kind its read did not name");
   return OwedRoadmapCall{row["id"].template as<std::int64_t>(),
                          *kind,
                          row["target"].template as<std::string>(),
@@ -41,9 +41,23 @@ void PgRoadmapCalls::owePut(pqxx::work& txn, const UserId& account, const std::s
 
 void PgRoadmapCalls::oweErasure(pqxx::work& txn, const UserId& account) {
   txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'put-account' AND target = $1", pqxx::params{account.str()});
+  txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'plant-signup-fork' AND starts_with(target, $1)",
+           pqxx::params{OwedRoadmapCall::plantTarget(account, "")});
   txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('erase-account', $1, 0) "
            "ON CONFLICT (kind, target) DO NOTHING",
            pqxx::params{account.str()});
+}
+
+void PgRoadmapCalls::owePlant(pqxx::work& txn, const UserId& account, const std::string& source, std::int64_t nowMs) {
+  Json::Value body(Json::objectValue);
+  body["source"] = source;
+  body["account"] = account.str();
+  const OwedRoadmapCall plant{0, CallKind::plantSignupFork, OwedRoadmapCall::plantTarget(account, source), dump(body)};
+  const OwedRoadmapCall heldBySignIn = plant.claimed(nowMs);
+
+  txn.exec("INSERT INTO owed_roadmap_calls (kind, target, body, next_at_ms) VALUES ('plant-signup-fork', $1, $2, $3) "
+           "ON CONFLICT (kind, target) DO NOTHING",
+           pqxx::params{heldBySignIn.target, heldBySignIn.body, heldBySignIn.nextAtMs});
 }
 
 void PgRoadmapCalls::oweRevokes(pqxx::work& txn, const std::vector<std::string>& credentialIds) {
@@ -84,7 +98,7 @@ std::vector<UserId> PgRoadmapCalls::erasuresOwed(pqxx::work& txn) {
 
 std::vector<std::string> PgRoadmapCalls::otherKindsDue(std::int64_t nowMs) {
   Json::Value kinds(Json::arrayValue);
-  for (const Lane lane : {Lane::prompt, Lane::erasures})
+  for (const Lane lane : {Lane::prompt, Lane::plants, Lane::erasures})
     for (const CallKind kind : kindsOf(lane)) kinds.append(std::string(kindName(kind)));
 
   PgLease lease{*pool_};
@@ -96,6 +110,17 @@ std::vector<std::string> PgRoadmapCalls::otherKindsDue(std::int64_t nowMs) {
   std::vector<std::string> others;
   for (const auto& row : rows) others.push_back(row["kind"].as<std::string>());
   return others;
+}
+
+std::optional<OwedRoadmapCall> PgRoadmapCalls::unclaimedPlant(const UserId& account, const std::string& source) {
+  PgLease lease{*pool_};
+  pqxx::read_transaction txn{*lease};
+  const pqxx::result rows = txn.exec("SELECT " + std::string(kCallColumns) +
+                                         " FROM owed_roadmap_calls WHERE kind = 'plant-signup-fork' AND target = $1 "
+                                         "AND version = 0",
+                                     pqxx::params{OwedRoadmapCall::plantTarget(account, source)});
+  if (rows.empty()) return std::nullopt;
+  return callFrom(rows[0]);
 }
 
 std::optional<OwedRoadmapCall> PgRoadmapCalls::update(const OwedRoadmapCall& call) {

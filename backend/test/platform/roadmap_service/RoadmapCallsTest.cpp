@@ -1,6 +1,7 @@
 #include "platform/roadmap_service/RoadmapCallSweep.h"
 #include "platform/roadmap_service/RoadmapCalls.h"
 #include "platform/roadmap_service/RoadmapDoorsClient.h"
+#include "platform/roadmap_service/ServiceSignupFork.h"
 
 #include "test/PlayedDoor.h"
 #include "test/testing.h"
@@ -8,6 +9,7 @@
 #include <trantor/utils/Logger.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <deque>
 #include <functional>
@@ -18,8 +20,8 @@
 #include <utility>
 #include <vector>
 
-// The calls owed to the roadmap service: their backoff and status classes, the client over a played door, and the sweep
-// over fakes of the store, the doors and the platform's follow-ups.
+// The calls owed to the roadmap service: their backoff and status classes, the client over a played door, the sweep over
+// fakes of the store, the doors and the platform's follow-ups, and the sign-up fork the service describes and plants.
 using namespace wm;
 using namespace wm::roadmap_service;
 
@@ -55,6 +57,13 @@ struct FakeCalls : OwedRoadmapCalls {
     return found;
   }
   std::vector<std::string> otherKindsDue(std::int64_t) override { return otherKinds; }
+  std::optional<OwedRoadmapCall> unclaimedPlant(const UserId& account, const std::string& source) override {
+    for (const auto& [id, call] : rows)
+      if (call.kind == CallKind::plantSignupFork && call.target == OwedRoadmapCall::plantTarget(account, source) &&
+          call.version == 0)
+        return call;
+    return std::nullopt;
+  }
   std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) override {
     const auto row = rows.find(call.id);
     if (row == rows.end() || row->second.version != call.version) return std::nullopt;
@@ -80,6 +89,13 @@ struct FakeDoors : RoadmapDoors {
   DoorAnswer call(const OwedRoadmapCall& owed) override {
     asked.push_back(std::string(kindName(owed.kind)) + " " + owed.target);
     if (meanwhile) std::exchange(meanwhile, {})();
+    DoorAnswer answer = answers.front();
+    answers.pop_front();
+    return answer;
+  }
+  // A description, answered from the same queue and kept as the source described.
+  DoorAnswer describe(const std::string& source) override {
+    asked.push_back("describe " + source);
     DoorAnswer answer = answers.front();
     answers.pop_front();
     return answer;
@@ -125,23 +141,69 @@ TEST(roadmap_call_an_owed_call_waits_a_second_doubling_to_five_minutes) {
 }
 
 TEST(roadmap_call_each_kind_reads_its_doors_status_classes) {
-  const std::vector<DoorAnswer> answers{DoorAnswer::answered(204), DoorAnswer::answered(410), DoorAnswer::answered(400),
+  const std::vector<DoorAnswer> answers{DoorAnswer::answered(200), DoorAnswer::answered(204), DoorAnswer::answered(404),
+                                        DoorAnswer::answered(409), DoorAnswer::answered(410), DoorAnswer::answered(400),
                                         DoorAnswer::answered(503), DoorAnswer::answered(401), DoorAnswer::answered(500),
                                         DoorAnswer::unanswered("timeout")};
   std::vector<std::string> read;
-  for (const CallKind kind : {CallKind::putAccount, CallKind::eraseAccount, CallKind::revokeCredential}) {
+  for (const CallKind kind : {CallKind::putAccount, CallKind::eraseAccount, CallKind::revokeCredential,
+                              CallKind::plantSignupFork}) {
     std::string line(kindName(kind));
     for (const DoorAnswer& answer : answers) line += " " + answer.word() + "=" + verdictWord(owed(1, kind, kAda, 0).verdictOn(answer));
     read.push_back(line);
   }
 
   CHECK_EQ(read, (std::vector<std::string>{
-                     "put-account 204=done 410=done 400=stopped 503=transient 401=fault 500=fault timeout=transient",
-                     "erase-account 204=done 410=fault 400=stopped 503=transient 401=fault 500=fault timeout=transient",
-                     "revoke-credential 204=done 410=fault 400=fault 503=transient 401=fault 500=fault timeout=transient"}));
+                     "put-account 200=fault 204=done 404=fault 409=fault 410=done 400=stopped 503=transient 401=fault "
+                     "500=fault timeout=transient",
+                     "erase-account 200=fault 204=done 404=fault 409=fault 410=fault 400=stopped 503=transient 401=fault "
+                     "500=fault timeout=transient",
+                     "revoke-credential 200=fault 204=done 404=fault 409=fault 410=fault 400=fault 503=transient 401=fault "
+                     "500=fault timeout=transient",
+                     "plant-signup-fork 200=done 204=fault 404=done 409=done 410=fault 400=done 503=transient 401=fault "
+                     "500=fault timeout=transient"}));
   CHECK_EQ(owed(1, CallKind::eraseAccount, kAda, 0).deadlineMs(), std::int64_t{30'000});
+  CHECK_EQ(owed(1, CallKind::plantSignupFork, kAda, 0).deadlineMs(), std::int64_t{5'000});
   CHECK_EQ(owed(1, CallKind::putAccount, kAda, 0).deadlineMs(), std::int64_t{2'000});
   CHECK_EQ(owed(1, CallKind::revokeCredential, kAda, 0).deadlineMs(), std::int64_t{2'000});
+}
+
+// Both fork doors send the secret and JSON and keep a whole answer's body; a cut body is a fault, a hang ends at 2 s.
+TEST(roadmap_call_the_client_plants_and_describes_a_fork_and_keeps_only_a_whole_answers_body) {
+  Json::Value receipt(Json::objectValue);
+  receipt["tree"] = "t_0000000000000002";
+  Json::Value words(Json::objectValue);
+  words["title"] = "Big task";
+  words["meta"] = "2 steps";
+  const std::string cut = "HTTP/1.1 200 Played\r\nContent-Length: 40\r\nConnection: close\r\n\r\n{\"tree\"";
+  PlayedDoor door{{PlayedDoor::reply(200, receipt), cut, PlayedDoor::reply(200, words), std::nullopt}};
+  RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
+  OwedRoadmapCall plant = owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", 0);
+  plant.body = R"({"account":")" + kAda + R"(","source":"t_0000000000000001"})";
+
+  const DoorAnswer planted = client.call(plant);
+  const DoorAnswer cutShort = client.call(plant);
+  const DoorAnswer described = client.describe("t_0000000000000001");
+  const auto began = std::chrono::steady_clock::now();
+  const DoorAnswer hung = client.describe("t_0000000000000001");
+  const auto waited = std::chrono::steady_clock::now() - began;
+  const std::vector<PlayedDoor::Request> requests = door.requests();
+
+  CHECK_EQ(planted.word() + " " + planted.body, std::string(R"(200 {"tree":"t_0000000000000002"})"));
+  CHECK_EQ(cutShort.word() + " " + cutShort.body, std::string("cut "));
+  CHECK_EQ(described.word() + " " + described.body, std::string(R"(200 {"meta":"2 steps","title":"Big task"})"));
+  CHECK_EQ(hung.word() + " " + hung.body, std::string("timeout "));
+  CHECK(waited < std::chrono::milliseconds(RoadmapDoorsClient::kDescribeDeadlineMs + 1'000));
+  REQUIRE_EQ(requests.size(), std::size_t{4});
+  CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")), std::string("post /internal/signup-forks http/1.1"));
+  CHECK((requests[0].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
+  CHECK(requests[0].head.find("\r\ncontent-type: application/json") != std::string::npos);
+  CHECK_EQ(requests[0].body, plant.body);
+  CHECK_EQ(requests[1].body, plant.body);
+  CHECK_EQ(requests[2].head.substr(0, requests[2].head.find("\r\n")),
+           std::string("post /internal/signup-forks/describe http/1.1"));
+  CHECK((requests[2].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
+  CHECK_EQ(requests[2].body, std::string(R"({"source":"t_0000000000000001"})"));
 }
 
 TEST(roadmap_call_the_client_calls_each_door_with_the_secret_and_reads_every_answer_in_turn) {
@@ -329,4 +391,126 @@ TEST(roadmap_call_the_sweep_reports_each_kind_it_does_not_call_once) {
     reported.push_back(logged.substr(from, logged.find(',', from) - from));
   }
   CHECK_EQ(reported, (std::vector<std::string>{"release-fence", "later-kind"}));
+}
+
+TEST(roadmap_call_plants_run_in_a_lane_of_their_own_and_end_on_a_receipt_or_a_refusal) {
+  FakeClock clock;
+  const auto now = static_cast<std::int64_t>(clock.now);
+  FakeCalls calls;
+  calls.rows.emplace(1, owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", now));
+  calls.rows.emplace(2, owed(2, CallKind::plantSignupFork, kAda + "/t_0000000000000002", now));
+  calls.rows.emplace(3, owed(3, CallKind::plantSignupFork, kAda + "/t_0000000000000003", now));
+  calls.rows.emplace(4, owed(4, CallKind::plantSignupFork, kAda + "/t_0000000000000004", now));
+  calls.rows.emplace(5, owed(5, CallKind::putAccount, kAda, now));
+  calls.rows.emplace(6, owed(6, CallKind::revokeCredential, kSession, now));
+  calls.rows.emplace(7, owed(7, CallKind::eraseAccount, kAda, now));
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})"), DoorAnswer::answered(409),
+                   DoorAnswer::answered(503), DoorAnswer::unanswered("timeout")};
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
+
+  sweep.pass(Lane::plants);
+
+  CHECK_EQ(doors.asked, (std::vector<std::string>{
+                            "plant-signup-fork " + kAda + "/t_0000000000000001", "plant-signup-fork " + kAda + "/t_0000000000000002",
+                            "plant-signup-fork " + kAda + "/t_0000000000000003", "plant-signup-fork " + kAda + "/t_0000000000000004"}));
+  CHECK(acknowledgements.finished.empty());
+  CHECK_EQ(rowsAsText(calls), (std::vector<std::string>{
+                                  "plant-signup-fork " + kAda + "/t_0000000000000003 attempts=1 next=" +
+                                      std::to_string(now + 1'000) + " last=503",
+                                  "plant-signup-fork " + kAda + "/t_0000000000000004 attempts=1 next=" +
+                                      std::to_string(now + 1'000) + " last=timeout",
+                                  "put-account " + kAda + " attempts=0 next=" + std::to_string(now) + " last=",
+                                  "revoke-credential " + kSession + " attempts=0 next=" + std::to_string(now) + " last=",
+                                  "erase-account " + kAda + " attempts=0 next=" + std::to_string(now) + " last="}));
+}
+
+// Only a receipt names the copy; a 503, a 200 with no tree, a plant claimed before and none owed answer nothing.
+TEST(roadmap_call_a_sign_in_makes_its_owed_plant_once_and_names_the_copy_only_from_a_receipt) {
+  FakeClock clock;
+  const auto now = static_cast<std::int64_t>(clock.now);
+  FakeCalls calls;
+  calls.rows.emplace(1, owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", now + 15'000));
+  calls.rows.emplace(2, owed(2, CallKind::plantSignupFork, kAda + "/t_0000000000000002", now + 15'000));
+  OwedRoadmapCall attempted = owed(3, CallKind::plantSignupFork, kAda + "/t_0000000000000003", now + 1'000);
+  attempted.attempts = 1;
+  attempted.version = 2;
+  calls.rows.emplace(3, attempted);
+  calls.rows.emplace(4, owed(4, CallKind::plantSignupFork, kAda + "/t_0000000000000004", now + 15'000));
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})"), DoorAnswer::answered(503),
+                   DoorAnswer::answered(200, "PRIVATE not a receipt")};
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
+  ServiceSignupFork fork{calls, sweep, doors};
+
+  std::vector<std::string> planted;
+  for (const std::string source : {"t_0000000000000001", "t_0000000000000002", "t_0000000000000003", "t_0000000000000004",
+                                   "t_0000000000000005"})
+    planted.push_back(fork.plant(source, UserId{kAda}).value_or("none"));
+
+  CHECK_EQ(planted, (std::vector<std::string>{"t_0000000000000009", "none", "none", "none", "none"}));
+  CHECK_EQ(doors.asked, (std::vector<std::string>{"plant-signup-fork " + kAda + "/t_0000000000000001",
+                                                  "plant-signup-fork " + kAda + "/t_0000000000000002",
+                                                  "plant-signup-fork " + kAda + "/t_0000000000000004"}));
+  CHECK_EQ(rowsAsText(calls), (std::vector<std::string>{
+                                  "plant-signup-fork " + kAda + "/t_0000000000000002 attempts=1 next=" +
+                                      std::to_string(now + 1'000) + " last=503",
+                                  "plant-signup-fork " + kAda + "/t_0000000000000003 attempts=1 next=" +
+                                      std::to_string(now + 1'000) + " last="}));
+}
+
+namespace {
+// Each describe-signup-fork line `logged` holds, as its level, the answer's word and the outcome.
+std::vector<std::string> describeLines(const std::string& logged) {
+  std::vector<std::string> lines;
+  const std::string marker = "roadmap call=describe-signup-fork ";
+  std::size_t from = 0;
+  for (std::size_t end = logged.find('\n'); end != std::string::npos; from = end + 1, end = logged.find('\n', from)) {
+    const std::string line = logged.substr(from, end - from);
+    const std::size_t at = line.find(marker);
+    if (at == std::string::npos) continue;
+    std::string level = "-";
+    for (const char* known : {"INFO", "WARN", "ERROR"})
+      if (line.find(std::string(" ") + known + " ") != std::string::npos) level = known;
+    const std::string fields = line.substr(at + marker.size());
+    const std::size_t outcome = fields.find("outcome=");
+    lines.push_back(level + " " + fields.substr(0, fields.find(' ', outcome)));
+  }
+  return lines;
+}
+}
+
+// Only a 200 with both words describes a fork; every other answer is one line naming neither the source nor the words.
+TEST(roadmap_call_a_fork_is_described_only_by_the_services_words_and_every_other_answer_is_one_line) {
+  FakeClock clock;
+  FakeCalls calls;
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(200, R"({"meta":"2 steps","title":"Big task"})"), DoorAnswer::answered(404),
+                   DoorAnswer::answered(400), DoorAnswer::answered(503), DoorAnswer::unanswered("timeout"),
+                   DoorAnswer::answered(500), DoorAnswer::answered(200, R"({"title":"Big task"})")};
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
+  ServiceSignupFork fork{calls, sweep, doors};
+
+  std::string logged;
+  std::vector<std::string> described;
+  {
+    const Logged capture{logged};
+    for (int asked = 0; asked < 7; ++asked) {
+      const std::optional<ForkDescription> description = fork.describe("t_0000000000000001");
+      described.push_back(description ? description->title + ", " + description->meta : "none");
+    }
+  }
+
+  CHECK_EQ(described, (std::vector<std::string>{"Big task, 2 steps", "none", "none", "none", "none", "none", "none"}));
+  CHECK_EQ(doors.asked, std::vector<std::string>(7, "describe t_0000000000000001"));
+  CHECK_EQ(describeLines(logged), (std::vector<std::string>{
+                                      "INFO answer=200 outcome=described", "INFO answer=404 outcome=none",
+                                      "INFO answer=400 outcome=none", "WARN answer=503 outcome=none",
+                                      "WARN answer=timeout outcome=none", "ERROR answer=500 outcome=none",
+                                      "ERROR answer=200 outcome=unreadable"}));
+  CHECK_EQ(logged.find("t_0000000000000001"), std::string::npos);
+  CHECK_EQ(logged.find("Big task"), std::string::npos);
 }

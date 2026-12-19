@@ -133,7 +133,7 @@ struct AuthRepository : SessionReplicas {
   // Spends every ticket of `subject` not yet spent, the sign-in a ticket held having ended on the subject's bound door
   // another way, and a door that holds no token takes the newest live ticket's. One transaction.
   virtual void spendAppleTicketsOnDoor(const std::string& subject, UnixMs now) = 0;
-  // Ticket spend, account creation/revival, conditional binding and session insertion commit together.
+  // Ticket spend, account creation/revival, binding, session insertion and the spent code's fork plant commit together.
   virtual AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") = 0;
@@ -169,6 +169,9 @@ struct AuthRepository : SessionReplicas {
 
   virtual void insertSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
                              const std::string& userAgent, UnixMs seenAt) = 0;
+  // insertSession for a sign-in that followed a fork of `forkSource`, its plant owed in the session's transaction.
+  virtual void insertForkedSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
+                                   const std::string& userAgent, UnixMs seenAt, const std::string& forkSource) = 0;
   virtual std::optional<StoredSession> findSession(const std::string& digest) = 0;
   // Rolls the window forward, stamps last_seen, and heals user_agent when non-empty (empty leaves the stored value).
   // True only when a session row was updated.
