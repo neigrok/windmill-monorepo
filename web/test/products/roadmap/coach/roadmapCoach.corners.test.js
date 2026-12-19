@@ -11,7 +11,6 @@ const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
 const { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, EndTurn, OpenTurn, WithdrawTurn } = await import('../../../../src/products/roadmap/domain/conversation.js');
 const { ApplyProposal, ApplyingRow } = await import('../../../../src/products/roadmap/domain/apply.js');
 const { CreateRoadmap } = await import('../../../../src/products/roadmap/domain/roadmaps.js');
-const { ChangeStep } = await import('../../../../src/products/roadmap/domain/steps.js');
 const { RoadmapScopes } = await import('../../../../src/products/roadmap/domain/roadmapRules.js');
 const { BeginRound, DeleteConversation, ForgetRunningTurn, RecordWriteFate, StreamTurnText } = await import('../../../../src/products/roadmap/domain/turnRecords.js');
 const { HostUnavailable } = await import('../../../../src/platform/agent/turn.js');
@@ -652,37 +651,6 @@ test('the states the builder did not run: a truncated turn, the shared capacity 
   const failed = messageOf(a, broke.turn.coach);
   assert.deepEqual({ state: failed.state, refusal: failed.refusal, text: failed.text, calls: failed.calls.length, snapshot: broke.coach.getSnapshot().refusal, draft: broke.coach.getSnapshot().draft },
     { state: 'failed', refusal: 'provider-failed', text: 'Let me look. ', calls: 2, snapshot: null, draft: '' });
-});
-
-test('an Apply\'s Undo on an account\'s copy answers once its server has settled it: a rename another device sent meanwhile stands, and the Undo took nothing back', async (t) => {
-  const { a, tree, steps } = await sailing(t);
-  const ai = playedAi([
-    async () => ended('tool_calls', [called('propose_roadmap_change', { treeId: tree, changes: [{ op: 'rename', nodeId: steps.dock, label: 'Cast off' }] })]),
-    async ({ onText }) => { await onText('Suggested.'); return ended('completed', [{ text: 'Suggested.' }]); },
-  ]);
-  const { coach } = coachOver(a, ai);
-  coach.enterRoom(await openRoom(t, a, tree));
-  await coach.send({ question: 'Rename the first step', about: { treeId: tree } });
-  await settle(coach);
-  const [proposal] = a.drawn(CoachProposal);
-  const applied = await coach.records().act(new ApplyProposal(proposal.id));
-  committed(applied);
-  await a.sync();
-
-  // Another device renames the step and sends it; this one has not pulled it when its Undo is asked.
-  const b = await a.device();
-  while (await b.pullerStep());
-  committed(await b.runner.runAct(new ChangeStep(tree, steps.dock, { label: 'Push off' })));
-  await b.senderStep();
-
-  const asked = coach.records().undo(applied.receipt.undo);
-  await until(() => a.engine.device.activeReplica.inverses.length > 0, 'the Undo\'s request');
-  const drawn = labelOf(a, tree, steps.dock);
-  await a.senderStep();
-  const undone = await asked;
-  await a.sync();
-  assert.deepEqual({ drawn, undone: { kind: undone.kind, appliedCount: undone.appliedCount, skippedCount: undone.skippedCount }, label: labelOf(a, tree, steps.dock) },
-    { drawn: 'Leave the dock', undone: { kind: 'settled', appliedCount: 0, skippedCount: 1 }, label: 'Push off' });
 });
 
 test('a row found applying is settled as the room mounts on a seat: its Apply landed in a tab that closed before it could say so, and the proposal reads applied', async (t) => {

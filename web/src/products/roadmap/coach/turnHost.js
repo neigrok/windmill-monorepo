@@ -61,29 +61,10 @@ export class SeatRecords {
     return this.runner.read(scope, body);
   }
 
-  // The kit's Undo of an act, by the handle its receipt carries, answered once the engine has settled it. An account's copy
-  // is settled by its server, where a later write another device made may still stand in its way, so its Undo is followed
-  // as the copy changes until it has; the signed-out browser's own copy sends nothing until a sign-in adds its work, so its
-  // Undo answers at once, as the device draws it. A seat that changes while it waits is the seat having changed.
-  async undo(handle) {
+  // The kit's Undo of an act, by the handle its receipt carries, and the cancel of a delete still held.
+  undo(handle) {
     this.onSeat();
-    const asked = await this.runner.undo(handle);
-    if (asked.kind !== 'pending' || this.engine.getSnapshot().state !== 'bound') return asked;
-    return new Promise((resolve, reject) => {
-      const follow = () => {
-        if (this.engine.activeBinding() !== this.binding) {
-          stop();
-          reject(new HostUnavailable('seat'));
-          return;
-        }
-        const result = this.runner.inverseResult(asked.requestId);
-        if (result.kind === 'pending') return;
-        stop();
-        resolve(result);
-      };
-      const stop = this.engine.observeEngine(follow);
-      follow();
-    });
+    return this.runner.undo(handle);
   }
 
   cancelHeld(gestureId) {

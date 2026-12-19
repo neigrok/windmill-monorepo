@@ -695,9 +695,6 @@ import WindmillPlatform
     #expect(events(phone, "roadmap_proposal_decided") == [["decision": "applied", "door": "review"]])
 
     phone.room.undo()
-    #expect(try labels(phone) == before, "the Undo draws at once")
-    #expect(proposals(phone).first?.outcome == .applied && events(phone, "roadmap_proposal_undone").isEmpty,
-            "signed in, what the Undo came to is told once the server has settled it")
     await settle(phone) { proposals(phone).first?.outcome == .undone }
     #expect(try labels(phone) == before)
     #expect(proposals(phone).first?.outcome == .undone && phone.room.band?.says == .coachUndone)
@@ -705,7 +702,7 @@ import WindmillPlatform
   }
 
   // Signed out, the phone's own copy sends nothing until a sign-in adds its work: an Apply's Undo is told at once as the phone
-  // draws it, so the card reads Undone with no server to wait for.
+  // draws it, which the engine has held to the server's rule as it was asked, so the card reads Undone.
   @Test func aSignedOutUndoOfAnApplyIsFinalAsThePhoneDrawsIt() async throws {
     let phone = try await phone(account: nil, seat: { Agent.Seat(kind: .anon, key: "installation") })
     let before = try labels(phone)

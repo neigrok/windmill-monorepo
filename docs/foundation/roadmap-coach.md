@@ -701,11 +701,13 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
    A held Apply is cancelled in place; any other is restored, drawn at once and settled as its writes
    are. The Undo reads the legend as it would leave it, each kind the act recoloured back on its hue
    and each kind it made taken away, and is refused, taking nothing back, only where a kind outside
-   the act has come to wear a hue it would give back. Where the Undo took something back, the record
-   takes `undone` (`ProposalUndone`): signed in, once the server has settled it, as a later write another
-   device made may still stand in its way; signed out, as the device draws it, the copy sending nothing
-   until a sign-in adds its work. An undone proposal is not offered again; the person asks Coach for
-   another.
+   the act has come to wear a hue it would give back. Where the Undo took something back as the device
+   draws it, the record takes `undone` (`ProposalUndone`); signed out, the engine has already held that
+   Undo to the server's rule, so it spares what the device wrote since. A write another device made
+   meanwhile may still make the server skip it; reading the Undo once the server has settled it,
+   durably across a seat change and a closed tab, is the node
+   `coach-proposal-undo-reads-what-the-server-settled` of the Roadmap Coach roadmap tree
+   (`t_0a2c521ceb13e900`). An undone proposal is not offered again; the person asks Coach for another.
 
 - **INV-3.** A proposal applies whole or not at all on the device. On the wire it is the person's
   own writes: structure and marks are separate intents, and a large act travels as several.
@@ -947,8 +949,7 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
     longer holds the write;
   - `roadmap_proposal_undone`, with `outcome`, what the Undo of an applied proposal came to in the
     same words, `undone`, `skipped` or `unavailable` (`ProposalUndone`'s answer), told by the surface
-    that offered the Undo once the engine has settled it, or, on a signed-out device's own copy, as the
-    device draws it; the proposal reads Undone only then;
+    that offered the Undo;
   - `roadmap_coach_draft`, of the New step form's draft (§6.2), with `step`: `requested`, a sentence sent from the form,
     with `via`, `typed` or `suggestion`; `filled`, a turn that filled the draft ended, with `fields`, how many it
     changed; `undone`, the band's Undo put them back; and `retired`, a hand edit of a field Coach wrote took the band

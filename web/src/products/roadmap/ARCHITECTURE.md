@@ -1287,9 +1287,7 @@ pressed Reviewing end a preview, and so does Coach closing.
 Apply runs `ApplyProposal`: the act lands whole, the room's band says how many changes and offers Undo for six
 seconds, and `SettleApplying` then settles the device's row; a row a closed tab left is settled as the room mounts on
 a seat. A second tab's Apply finds the proposal decided and writes nothing. Undo, once an Apply, is the kit's Undo of the
-act, answered once the engine has settled it (`SeatRecords.undo`: on an account's copy as its server settled it, so a
-later write another device made still stands; on the signed-out browser's own copy as the device draws it), and then,
-where it took the roadmap back, `SettleApplying` and `ProposalUndone`, so an Undo pressed before the
+act and then, where it took the roadmap back, `SettleApplying` and `ProposalUndone`, so an Undo pressed before the
 Apply's settle still leaves the card reading Undone on every device; the band says *Couldn’t undo* where nothing was
 taken back. A proposal whose picture cannot be built shows its recorded changes, as one that no longer folds. Reject runs `RejectProposal`, from the card or the review. A
 refusal a moment may lift stays in the review with Apply on, and a roadmap gone turns Apply off. On a roadmap the

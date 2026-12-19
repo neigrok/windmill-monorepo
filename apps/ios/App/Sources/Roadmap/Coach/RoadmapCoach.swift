@@ -182,15 +182,6 @@ import WindmillPlatform
     var undoing: [CoachWrite] = []
   }
 
-  // An Apply's Undo a server still settles: the proposal it takes back, the request the engine answers, the Undo's own act,
-  // held until it has, and the changes the Apply made, which the band names where it took none back.
-  struct UndoingApply {
-    let proposal: ID<CoachProposal>
-    let request: String
-    let inverse: String
-    let changes: Int
-  }
-
   // The engine and its ports: the AI client keeps the failure a turn's last request ended in, with the allowance that came
   // beside it.
   struct Engine {
@@ -248,7 +239,6 @@ import WindmillPlatform
   private(set) var form: StepDraft?
   @ObservationIgnored var held: Composing?
   @ObservationIgnored var hosts: [ID<CoachMessage>: Host] = [:]
-  @ObservationIgnored var undoingApplies: [UndoingApply] = []
   @ObservationIgnored var sweep: Task<Void, Never>?
   // While a turn this replica marked is read back, or the seat changes, Coach holds: a question waits in the field and
   // nothing is written. A seat change may be announced more than once before it finishes.
@@ -631,22 +621,11 @@ import WindmillPlatform
     room?.show(.init(told: .coachUndone))
   }
 
-  // The copy changed: each Undo the engine has settled since it was asked is told, a write's and an Apply's. A read that
-  // throws reports once for each kind of failure while the room lives, not on every read.
+  // The copy changed: each Undo the engine has settled since it was asked is told. A read that throws reports once for each
+  // kind of failure while the room lives, not on every read.
   func follow() {
     for host in hosts.values where !host.undoing.isEmpty {
       do { try host.tools.follow() } catch {
-        guard followFailures.insert((error as? CommitFailure)?.kind == .storeFailure ? "storage" : "unexpected").inserted else { continue }
-        room?.report(error, write: "coachUndo")
-      }
-    }
-    for undoing in undoingApplies {
-      do {
-        let result = try runner.inverseResult(undoing.request)
-        if case .pending = result { continue }
-        undoingApplies.removeAll { $0.request == undoing.request }
-        tellUndo(of: undoing.proposal, result, changes: undoing.changes)
-      } catch {
         guard followFailures.insert((error as? CommitFailure)?.kind == .storeFailure ? "storage" : "unexpected").inserted else { continue }
         room?.report(error, write: "coachUndo")
       }
@@ -868,22 +847,9 @@ import WindmillPlatform
     if reviewing?.proposal == id { reviewing = nil }
   }
 
-  // The band's Undo of an Apply, as the engine answered it (11.24). On an account's copy a server settles it, so a later
-  // write another device made may still stand in its way: what it came to is told once the engine has settled it, at once
-  // or as the copy changes (`follow`), its own act held until then, as the engine forgets an Undo whose act it let go of.
-  // The phone's own copy signed out sends nothing until a sign-in adds its work, so its Undo is told at once, as the phone
-  // draws it.
+  // The band's Undo of an Apply took what it could back (11.24): the record takes `undone` where it took something, so the card
+  // reads Undone on every device, and the band says what the Undo came to.
   func undid(_ id: ID<CoachProposal>, _ result: InverseResult, changes: Int) {
-    if case .pending(let request, let inverse, _) = result, (try? seat())?.kind == .bound {
-      undoingApplies.append(UndoingApply(proposal: id, request: request, inverse: inverse, changes: changes))
-      return
-    }
-    tellUndo(of: id, result, changes: changes)
-  }
-
-  // What an Apply's Undo came to: the record takes `undone` where it took something back, so the card reads Undone on every
-  // device, the band says what the Undo came to, and the engine keeps nothing more of the Undo's act.
-  func tellUndo(of id: ID<CoachProposal>, _ result: InverseResult, changes: Int) {
     do {
       switch try runner.runAct(ProposalUndone(id, undo: result)) {
       case .committed(let outcome, _), .unchanged(let outcome):
@@ -894,11 +860,6 @@ import WindmillPlatform
       }
     } catch {
       telemetry.failure("roadmap-coach-apply", kind: Self.kind(error))
-    }
-    switch result {
-    case .cancelled(_, let inverse, _), .pending(_, let inverse, _), .settled(_, let inverse, _, _, _):
-      do { try runner.release(inverse) } catch { room?.report(error, write: "coachUndo") }
-    case .unavailable: break
     }
   }
 
@@ -1002,8 +963,6 @@ import WindmillPlatform
     await engine.turn.seatWillChange()
     engine.host.seatDidChange()
     for message in Array(hosts.keys) { close(message) }
-    for undoing in undoingApplies { try? runner.release(undoing.inverse) }
-    undoingApplies = []
     notice = nil
     // The draft is the seat's: its words, its photo, the question a turn took, the conversation and the review open go with it,
     // and the room's composer held behind the New step form's.

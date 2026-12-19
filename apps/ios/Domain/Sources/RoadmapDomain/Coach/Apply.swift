@@ -376,9 +376,9 @@ public struct RejectProposal: ActAction {
 }
 
 // What an Undo came to, a direct write's or an Apply's, as the device draws it: `undone` where it took something back,
-// cancelled in its hold, settled, or drawn while it is pending on a copy no server settles yet, the phone's own signed out,
-// as an account's Undo is read once settled; `skipped` where it took nothing back, a later write in its way; `unavailable`
-// where there was none to ask, the engine no longer holding the act or a check its act named refusing what stands.
+// cancelled in its hold, settled, or drawn while it is pending; `skipped` where it took nothing back, a later write in its
+// way; `unavailable` where there was none to ask, the engine no longer holding the act or a check its act named refusing
+// what stands.
 public enum UndoOutcome: String, Sendable {
   case undone, skipped, unavailable
 
@@ -393,8 +393,8 @@ public enum UndoOutcome: String, Sendable {
 }
 
 // §7 step 5: an applied proposal undone. The kit's Undo of its act takes it back; this marks the record `undone` once that
-// Undo took something back (`UndoOutcome`), so an undone proposal is not offered again, and a card never says Undone of
-// changes that stand. It answers what the Undo came to, as `roadmap_proposal_undone` tells it.
+// Undo took something back as the device draws it, so an undone proposal is not offered again, and a card never says Undone
+// of changes that stand. It answers what the Undo came to, as `roadmap_proposal_undone` tells it.
 public struct ProposalUndone: ActAction {
   public let proposal: ID<CoachProposal>
   public let outcome: UndoOutcome
