@@ -524,6 +524,7 @@ TEST(a_pending_fork_rides_the_link_from_request_to_completion) {
   CHECK(done.verdict == LinkVerdict::valid);
   CHECK(done.signedIn.has_value());
   CHECK_EQ(done.forkSource, std::string("t_source"));
+  CHECK_EQ(h.repo.followedForks, (std::vector<std::string>{"u1 t_source"}));
 }
 
 TEST(a_plain_link_completes_with_no_pending_fork) {
@@ -532,6 +533,7 @@ TEST(a_plain_link_completes_with_no_pending_fork) {
   AuthService::Completion done = completed(h.service.completeLink("s1"));
   CHECK(done.verdict == LinkVerdict::valid);
   CHECK_EQ(done.forkSource, std::string(""));
+  CHECK(h.repo.followedForks.empty());
 }
 
 TEST(complete_link_is_single_use) {
@@ -1225,6 +1227,7 @@ TEST(a_pending_fork_rides_the_row_whichever_credential_spends_it) {
   AuthService::CodeCompletion done = completed(h.service.completeCode("sam@example.com", h.lastCode()));
   CHECK(done.verdict == CodeVerdict::valid);
   CHECK_EQ(done.forkSource, std::string("t_source"));
+  CHECK_EQ(h.repo.followedForks, (std::vector<std::string>{"u1 t_source"}));
 }
 
 namespace {

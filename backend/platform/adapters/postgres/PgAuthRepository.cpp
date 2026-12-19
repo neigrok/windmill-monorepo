@@ -500,12 +500,14 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
   if (tickets.empty()) return {AppleTicketOutcome::expired, std::nullopt};
   const auto& ticket = tickets[0];
   const bool linking = !codeLinkDigest.empty();
+  std::string forkSource;
   if (linking) {
     const auto code = txn.exec_params(
         "UPDATE magic_links SET consumed_ms=$2 WHERE token_hash=$1 AND consumed_ms IS NULL "
-        "AND expires_ms>$2 AND attempts<$3 RETURNING token_hash",
+        "AND expires_ms>$2 AND attempts<$3 RETURNING coalesce(fork_source, '') AS fork_source",
         codeLinkDigest, static_cast<long long>(now), AuthPolicy::maxCodeAttempts);
     if (code.empty()) return {AppleTicketOutcome::codeRefused, std::nullopt};
+    forkSource = code[0]["fork_source"].as<std::string>();
     if (!target) {
       txn.commit();
       return {AppleTicketOutcome::noAccount, std::nullopt};
@@ -544,6 +546,7 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
   if (users.empty()) return {AppleTicketOutcome::noAccount, std::nullopt};
   txn.exec_params(kInsertSession, sessionDigest, account, static_cast<long long>(expiresAt), userAgent,
       static_cast<long long>(now));
+  if (!forkSource.empty()) owing_->forkFollowed(txn, UserId{account}, forkSource, now);
   if (created)
     txn.exec_params(kSpendSubjectTickets, ticket["subject"].as<std::string>(), static_cast<long long>(now));
   else
@@ -638,6 +641,16 @@ void PgAuthRepository::insertSession(const std::string& digest, const UserId& us
   pqxx::work txn{*conn};
   txn.exec_params(kInsertSession, digest, user.str(), static_cast<long long>(expiresAt), userAgent,
       static_cast<long long>(seenAt));
+  txn.commit();
+}
+
+void PgAuthRepository::insertForkedSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
+                                          const std::string& userAgent, UnixMs seenAt, const std::string& forkSource) {
+  PgLease conn{*pool_};
+  pqxx::work txn{*conn};
+  txn.exec_params(kInsertSession, digest, user.str(), static_cast<long long>(expiresAt), userAgent,
+      static_cast<long long>(seenAt));
+  owing_->forkFollowed(txn, user, forkSource, seenAt);
   txn.commit();
 }
 

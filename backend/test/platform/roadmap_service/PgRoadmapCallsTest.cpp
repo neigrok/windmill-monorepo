@@ -1,6 +1,7 @@
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/roadmap_service/PgRoadmapCalls.h"
 #include "platform/roadmap_service/PgRoadmapOwing.h"
+#include "platform/roadmap_service/RoadmapCallAttempts.h"
 #include "platform/roadmap_service/RoadmapCallSweep.h"
 
 #include "test/PgTestPool.h"
@@ -29,7 +30,8 @@
 // one PUT an account, every credential's end marked and owed and deleted once acknowledged, nothing owed with no service,
 // a refresh that cannot revive a revoked session or grant, an erasure that waits for the service's and holds no sweep
 // back, erasures in a lane of their own, a restart that finishes what was owed before it, a kind this image does not
-// call, and both link doors, whose footprint the service must answer under the accounts' locks.
+// call, both link doors, whose footprint the service must answer under the accounts' locks, and the plant a forked
+// sign-in owes with its session, made once by the sign-in or the sweep and dropped by its account's erasure.
 using namespace wm;
 using namespace wm::roadmap_service;
 
@@ -45,15 +47,21 @@ struct WallClock : Clock {
   std::uint64_t nowMs() override { return now; }
 };
 
+// The service in a queue of answers, keeping each call's kind, target and body; `meanwhile` runs inside the first call.
 struct FakeDoors : RoadmapDoors {
   std::deque<DoorAnswer> answers;
   std::vector<std::string> asked;
+  std::vector<std::string> bodies;
+  std::function<void()> meanwhile;
   DoorAnswer call(const OwedRoadmapCall& owed) override {
     asked.push_back(std::string(kindName(owed.kind)) + " " + owed.target);
+    bodies.push_back(owed.body);
+    if (meanwhile) std::exchange(meanwhile, {})();
     DoorAnswer answer = answers.front();
     answers.pop_front();
     return answer;
   }
+  DoorAnswer describe(const std::string&) override { return DoorAnswer::answered(404); }
 };
 
 // The service's footprint, answering as `answer` does each time it is asked.
@@ -78,6 +86,8 @@ void fresh() {
   txn.exec("DELETE FROM owed_roadmap_calls");
   txn.exec("DELETE FROM user_identities WHERE subject LIKE 'pg-roadmap-calls-%'");
   txn.exec("DELETE FROM users WHERE email LIKE 'pg-roadmap-calls-%'");
+  txn.exec("DELETE FROM magic_links WHERE token_hash LIKE 'pg-roadmap-calls-%'");
+  txn.exec("DELETE FROM apple_tickets WHERE token_hash LIKE 'pg-roadmap-calls-%'");
   txn.commit();
 }
 
@@ -278,13 +288,18 @@ TEST(pg_roadmap_calls_a_refresh_that_read_the_session_before_its_revocation_leav
   fresh();
 }
 
-TEST(pg_roadmap_calls_a_final_close_owes_its_erasure_in_place_of_its_name_and_is_erased_only_once_acknowledged) {
+TEST(pg_roadmap_calls_a_final_close_owes_its_erasure_in_place_of_its_name_and_plants_and_is_erased_only_once_acknowledged) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
   PgAuthRepository repo{pgTestPool(), nullptr, {}, nullptr, nullptr, owing()};
   const UnixMs now = wallMs();
   const User ada = repo.createUser(Email{"pg-roadmap-calls-ada@example.com"}, "Ada");
   const User bo = repo.createUser(Email{"pg-roadmap-calls-bo@example.com"}, "Bo");
+  owe([&](PgRoadmapCalls& calls, pqxx::work& txn) {
+    calls.owePlant(txn, ada.id, "t_0000000000000001", now);
+    calls.owePlant(txn, ada.id, "t_0000000000000002", now);
+    calls.owePlant(txn, bo.id, "t_0000000000000001", now);
+  });
   repo.closeAccount(ada.id, now - 120'000, now - 60'000);
   repo.closeAccount(bo.id, now - 120'000, now + 60'000);
 
@@ -294,8 +309,11 @@ TEST(pg_roadmap_calls_a_final_close_owes_its_erasure_in_place_of_its_name_and_is
   CHECK(adaEnd == AuthRepository::AccountEnd::owed);
   CHECK(boEnd == AuthRepository::AccountEnd::notFinal);
   CHECK(repo.findUserById(ada.id).has_value());
-  CHECK_EQ(owedAsText({{ada.id.str(), "ada"}, {bo.id.str(), "bo"}}),
-           (std::vector<std::string>{R"(put-account bo {"name":"Bo"} attempts=0)", "erase-account ada attempts=0"}));
+  CHECK_EQ(owedAsText({{ada.id.str(), "ada"}, {bo.id.str(), "bo"}, {bo.id.str() + "/t_0000000000000001", "bo/t1"}}),
+           (std::vector<std::string>{R"(put-account bo {"name":"Bo"} attempts=0)",
+                                     R"(plant-signup-fork bo/t1 {"account":")" + bo.id.str() +
+                                         R"(","source":"t_0000000000000001"} attempts=0)",
+                                     "erase-account ada attempts=0"}));
 
   repo.accountErased(ada.id, now);
 
@@ -320,7 +338,8 @@ TEST(pg_roadmap_calls_a_new_sweep_over_the_same_database_finishes_the_calls_owed
     PgRoadmapCalls calls{pgTestPool()};
     FakeDoors doors;
     doors.answers = {DoorAnswer::answered(503), DoorAnswer::unanswered("unreachable")};
-    RoadmapCallSweep sweep{calls, doors, repo, clock};
+    RoadmapCallAttempts attempts{calls, doors, repo, clock};
+    RoadmapCallSweep sweep{calls, attempts, clock};
     sweep.pass(Lane::prompt);
     CHECK_EQ(doors.asked, (std::vector<std::string>{"put-account " + ada.id.str(), "revoke-credential " + out}));
   }
@@ -332,12 +351,170 @@ TEST(pg_roadmap_calls_a_new_sweep_over_the_same_database_finishes_the_calls_owed
   PgRoadmapCalls restartedCalls{pgTestPool()};
   FakeDoors restartedDoors;
   restartedDoors.answers = {DoorAnswer::answered(204), DoorAnswer::answered(204)};
-  RoadmapCallSweep restarted{restartedCalls, restartedDoors, repo, clock};
+  RoadmapCallAttempts restartedAttempts{restartedCalls, restartedDoors, repo, clock};
+  RoadmapCallSweep restarted{restartedCalls, restartedAttempts, clock};
   restarted.pass(Lane::prompt);
 
   CHECK_EQ(restartedDoors.asked, (std::vector<std::string>{"put-account " + ada.id.str(), "revoke-credential " + out}));
   CHECK(owedAsText(names).empty());
   CHECK(marks("sessions", ada.id).empty());
+  fresh();
+}
+
+// Each forked session owes one plant an account and source, held by its sign-in for the lease; with no service, none.
+TEST(pg_roadmap_calls_a_forked_sign_in_owes_one_plant_an_account_and_source_with_its_session) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  PgAuthRepository repo{pgTestPool(), nullptr, {}, nullptr, nullptr, owing()};
+  PgAuthRepository unserved{pgTestPool()};
+  const UnixMs now = wallMs();
+  const User ada = repo.createUser(Email{"pg-roadmap-calls-ada@example.com"}, "Ada");
+  const User bo = repo.createUser(Email{"pg-roadmap-calls-bo@example.com"}, "Bo");
+  const User cy = unserved.createUser(Email{"pg-roadmap-calls-cy@example.com"}, "Cy");
+
+  repo.insertForkedSession("pg-roadmap-calls-ada-first", ada.id, now + 3'600'000, "", now, "t_0000000000000001");
+  repo.insertForkedSession("pg-roadmap-calls-ada-again", ada.id, now + 3'600'000, "", now, "t_0000000000000001");
+  repo.insertForkedSession("pg-roadmap-calls-ada-other", ada.id, now + 3'600'000, "", now, "t_0000000000000002");
+  unserved.insertForkedSession("pg-roadmap-calls-cy-forked", cy.id, now + 3'600'000, "", now, "t_0000000000000001");
+
+  repo.insertLink("pg-roadmap-calls-bo-link", "pg-roadmap-calls-bo-code", bo.email, now, now + 600'000,
+                  "t_0000000000000001");
+  const ProviderIdentity door{Provider::apple, "pg-roadmap-calls-bo-door", bo.email, "Bo", true, false};
+  repo.insertAppleTicket("pg-roadmap-calls-bo-ticket", {door, now + 600'000});
+  const AppleTicketResult redeemed = repo.redeemAppleTicket("pg-roadmap-calls-bo-ticket", now, bo.id, "Bo",
+                                                            "pg-roadmap-calls-bo-session", now + 3'600'000, "phone",
+                                                            "pg-roadmap-calls-bo-link");
+
+  CHECK(redeemed.outcome == AppleTicketOutcome::completed);
+  CHECK_EQ(scalar("SELECT string_agg(token_hash, ',' ORDER BY token_hash) FROM sessions WHERE token_hash LIKE "
+                  "'pg-roadmap-calls-%'"),
+           std::string("pg-roadmap-calls-ada-again,pg-roadmap-calls-ada-first,pg-roadmap-calls-ada-other,"
+                       "pg-roadmap-calls-bo-session,pg-roadmap-calls-cy-forked"));
+  CHECK_EQ(owedAsText({{ada.id.str(), "ada"},
+                       {bo.id.str(), "bo"},
+                       {ada.id.str() + "/t_0000000000000001", "ada/t1"},
+                       {ada.id.str() + "/t_0000000000000002", "ada/t2"},
+                       {bo.id.str() + "/t_0000000000000001", "bo/t1"}}),
+           (std::vector<std::string>{
+               R"(put-account ada {"name":"Ada"} attempts=0)", R"(put-account bo {"name":"Bo"} attempts=0)",
+               R"(plant-signup-fork ada/t1 {"account":")" + ada.id.str() + R"(","source":"t_0000000000000001"} attempts=0)",
+               R"(plant-signup-fork ada/t2 {"account":")" + ada.id.str() + R"(","source":"t_0000000000000002"} attempts=0)",
+               R"(plant-signup-fork bo/t1 {"account":")" + bo.id.str() + R"(","source":"t_0000000000000001"} attempts=0)"}));
+  CHECK_EQ(scalar("SELECT string_agg(DISTINCT (next_at_ms - " + std::to_string(now) + ")::text, ',') FROM "
+                  "owed_roadmap_calls WHERE kind = 'plant-signup-fork'"),
+           std::string("15000"));
+  fresh();
+}
+
+// The sign-in's attempt answered 503, the sweep's timed out, and a restarted sweep plants it, sending one body each time.
+TEST(pg_roadmap_calls_a_plant_cut_short_is_finished_by_a_new_sweep_after_a_restart_with_the_same_body) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  PgAuthRepository repo{pgTestPool(), nullptr, {}, nullptr, nullptr, owing()};
+  const UnixMs now = wallMs();
+  const User ada = repo.createUser(Email{"pg-roadmap-calls-ada@example.com"}, "Ada");
+  repo.insertForkedSession("pg-roadmap-calls-ada-forked", ada.id, now + 3'600'000, "", now, "t_0000000000000001");
+  const std::string body = R"({"account":")" + ada.id.str() + R"(","source":"t_0000000000000001"})";
+  const std::map<std::string, std::string> names{{ada.id.str(), "ada"},
+                                                 {ada.id.str() + "/t_0000000000000001", "ada/t1"}};
+
+  WallClock clock;
+  {
+    PgRoadmapCalls calls{pgTestPool()};
+    FakeDoors doors;
+    doors.answers = {DoorAnswer::answered(503), DoorAnswer::unanswered("timeout")};
+    RoadmapCallAttempts attempts{calls, doors, repo, clock};
+    RoadmapCallSweep sweep{calls, attempts, clock};
+
+    const std::optional<DoorAnswer> signedIn = attempts.attemptUnclaimedPlant(ada.id, "t_0000000000000001");
+    clock.now += 1'000;
+    sweep.pass(Lane::plants);
+
+    CHECK_EQ(signedIn.has_value() ? signedIn->word() : "-", std::string("503"));
+    CHECK_EQ(doors.asked, std::vector<std::string>(2, "plant-signup-fork " + ada.id.str() + "/t_0000000000000001"));
+    CHECK_EQ(doors.bodies, std::vector<std::string>(2, body));
+  }
+  CHECK_EQ(owedAsText(names), (std::vector<std::string>{R"(put-account ada {"name":"Ada"} attempts=0)",
+                                                        "plant-signup-fork ada/t1 " + body + " attempts=2"}));
+  CHECK_EQ(scalar("SELECT last_outcome FROM owed_roadmap_calls WHERE kind = 'plant-signup-fork'"), std::string("timeout"));
+
+  clock.now += 2'000;
+  PgRoadmapCalls restartedCalls{pgTestPool()};
+  FakeDoors restartedDoors;
+  restartedDoors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})")};
+  RoadmapCallAttempts restartedAttempts{restartedCalls, restartedDoors, repo, clock};
+  RoadmapCallSweep restarted{restartedCalls, restartedAttempts, clock};
+  restarted.pass(Lane::plants);
+
+  CHECK_EQ(restartedDoors.asked, (std::vector<std::string>{"plant-signup-fork " + ada.id.str() + "/t_0000000000000001"}));
+  CHECK_EQ(restartedDoors.bodies, (std::vector<std::string>{body}));
+  CHECK_EQ(owedAsText(names), (std::vector<std::string>{R"(put-account ada {"name":"Ada"} attempts=0)"}));
+  fresh();
+}
+
+// A claim refuses a plant another caller holds: the sign-in's at version 0, which a re-owe keeps; the sweep's at its read.
+TEST(pg_roadmap_calls_one_owed_plant_is_made_by_one_caller_whichever_claims_it_first) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  PgAuthRepository repo{pgTestPool(), nullptr, {}, nullptr, nullptr, owing()};
+  const UnixMs now = wallMs();
+  const User ada = repo.createUser(Email{"pg-roadmap-calls-ada@example.com"}, "Ada");
+  repo.insertForkedSession("pg-roadmap-calls-ada-first", ada.id, now + 3'600'000, "", now, "t_0000000000000001");
+  PgRoadmapCalls calls{pgTestPool()};
+  WallClock clock;
+  FakeDoors doors;
+  RoadmapCallAttempts attempts{calls, doors, repo, clock};
+  RoadmapCallSweep sweep{calls, attempts, clock};
+  const std::string first = "plant-signup-fork " + ada.id.str() + "/t_0000000000000001";
+  const std::string second = "plant-signup-fork " + ada.id.str() + "/t_0000000000000002";
+  const std::string third = "plant-signup-fork " + ada.id.str() + "/t_0000000000000003";
+  const std::string heldFirst = "SELECT version || ' ' || attempts FROM owed_roadmap_calls WHERE target = '" +
+                                ada.id.str() + "/t_0000000000000001'";
+
+  sweep.pass(Lane::plants);
+  clock.now = now + 15'000;
+  std::optional<DoorAnswer> signedInWhileTheSweepWaited;
+  std::string heldWhileTheSweepWaited;
+  doors.answers = {DoorAnswer::answered(503), DoorAnswer::answered(503)};
+  doors.meanwhile = [&] {
+    repo.insertForkedSession("pg-roadmap-calls-ada-again", ada.id, now + 3'600'000, "", clock.now, "t_0000000000000001");
+    signedInWhileTheSweepWaited = attempts.attemptUnclaimedPlant(ada.id, "t_0000000000000001");
+    heldWhileTheSweepWaited = scalar(heldFirst);
+  };
+  sweep.pass(Lane::plants);
+
+  CHECK(!signedInWhileTheSweepWaited.has_value());
+  CHECK_EQ(heldWhileTheSweepWaited, std::string("1 0"));
+  CHECK_EQ(doors.asked, (std::vector<std::string>{first}));
+  CHECK_EQ(scalar(heldFirst), std::string("2 1"));
+
+  doors.asked.clear();
+  repo.insertForkedSession("pg-roadmap-calls-ada-second", ada.id, now + 3'600'000, "", clock.now, "t_0000000000000002");
+  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})")};
+  doors.meanwhile = [&] { sweep.pass(Lane::plants); };
+  const std::optional<DoorAnswer> signedIn = attempts.attemptUnclaimedPlant(ada.id, "t_0000000000000002");
+
+  CHECK_EQ(signedIn.has_value() ? signedIn->word() : "-", std::string("200"));
+  CHECK_EQ(doors.asked, (std::vector<std::string>{second}));
+
+  doors.asked.clear();
+  repo.insertForkedSession("pg-roadmap-calls-ada-third", ada.id, now + 3'600'000, "", clock.now, "t_0000000000000003");
+  std::optional<OwedRoadmapCall> readBySweep;
+  for (const OwedRoadmapCall& due : calls.due(Lane::plants, clock.now + 15'000, 10))
+    if (due.target == ada.id.str() + "/t_0000000000000003") readBySweep = due;
+  REQUIRE(readBySweep.has_value());
+  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000008"})")};
+  std::optional<DoorAnswer> sweepAnswer;
+  doors.meanwhile = [&] { sweepAnswer = attempts.attempt(*readBySweep); };
+  const std::optional<DoorAnswer> signInAnswer = attempts.attemptUnclaimedPlant(ada.id, "t_0000000000000003");
+
+  CHECK_EQ(signInAnswer.has_value() ? signInAnswer->word() : "-", std::string("200"));
+  CHECK(!sweepAnswer.has_value());
+  CHECK_EQ(doors.asked, (std::vector<std::string>{third}));
+  CHECK_EQ(owedAsText({{ada.id.str(), "ada"}, {ada.id.str() + "/t_0000000000000001", "ada/t1"}}),
+           (std::vector<std::string>{R"(put-account ada {"name":"Ada"} attempts=0)",
+                                     R"(plant-signup-fork ada/t1 {"account":")" + ada.id.str() +
+                                         R"(","source":"t_0000000000000001"} attempts=1)"}));
   fresh();
 }
 
@@ -466,6 +643,7 @@ struct UnavailableDoors : RoadmapDoors {
     asked.push_back(std::string(kindName(owed.kind)));
     return DoorAnswer::answered(503);
   }
+  DoorAnswer describe(const std::string&) override { return DoorAnswer::answered(503); }
 };
 }
 
@@ -597,8 +775,10 @@ TEST(pg_roadmap_calls_a_sign_outs_revocation_is_not_queued_behind_erasures_owed_
   UnavailableDoors erasures;
   NoAcknowledgements acknowledgements;
   WallClock clock;
-  RoadmapCallSweep promptSweep{calls, prompt, acknowledgements, clock};
-  RoadmapCallSweep erasureSweep{calls, erasures, acknowledgements, clock};
+  RoadmapCallAttempts promptAttempts{calls, prompt, acknowledgements, clock};
+  RoadmapCallAttempts erasureAttempts{calls, erasures, acknowledgements, clock};
+  RoadmapCallSweep promptSweep{calls, promptAttempts, clock};
+  RoadmapCallSweep erasureSweep{calls, erasureAttempts, clock};
 
   promptSweep.pass(Lane::prompt);
   erasureSweep.pass(Lane::erasures);
@@ -670,10 +850,11 @@ struct KindCheckRestored {
   ~KindCheckRestored() {
     try {
       owe([](PgRoadmapCalls&, pqxx::work& txn) {
-        txn.exec("DELETE FROM owed_roadmap_calls WHERE kind NOT IN ('put-account', 'erase-account', 'revoke-credential')");
+        txn.exec("DELETE FROM owed_roadmap_calls WHERE kind NOT IN ('put-account', 'erase-account', 'revoke-credential', "
+                 "'plant-signup-fork')");
         txn.exec("ALTER TABLE owed_roadmap_calls DROP CONSTRAINT IF EXISTS owed_roadmap_calls_kind_check");
         txn.exec("ALTER TABLE owed_roadmap_calls ADD CONSTRAINT owed_roadmap_calls_kind_check "
-                 "CHECK (kind IN ('put-account', 'erase-account', 'revoke-credential'))");
+                 "CHECK (kind IN ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork'))");
       });
     } catch (const std::exception& error) {
       std::fprintf(stderr, "owed_roadmap_calls_kind_check not restored: %s\n", error.what());
@@ -696,7 +877,8 @@ TEST(pg_roadmap_calls_a_kind_this_image_does_not_call_holds_back_no_other_call) 
   UnavailableDoors doors;
   NoAcknowledgements acknowledgements;
   WallClock clock;
-  RoadmapCallSweep sweep{calls, doors, acknowledgements, clock};
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  RoadmapCallSweep sweep{calls, attempts, clock};
 
   sweep.pass(Lane::prompt);
   sweep.pass(Lane::erasures);

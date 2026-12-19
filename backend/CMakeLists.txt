@@ -69,8 +69,10 @@ add_library(windmill_platform
   platform/roadmap_service/PgRoadmapCalls.cpp
   platform/roadmap_service/PgRoadmapOwing.cpp
   platform/roadmap_service/RoadmapCalls.cpp
+  platform/roadmap_service/RoadmapCallAttempts.cpp
   platform/roadmap_service/RoadmapCallSweep.cpp
   platform/roadmap_service/RoadmapDoorsClient.cpp
+  platform/roadmap_service/ServiceSignupFork.cpp
   platform/subscriptions/Feed.cpp
   platform/subscriptions/FeedFollower.cpp
   platform/subscriptions/GrantRecorder.cpp
@@ -384,6 +386,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/http/PageShell.cpp
   platform/adapters/http/Caller.cpp
   platform/adapters/http/AuthApi.cpp
+  platform/adapters/http/CarriedHttpAnswer.cpp
   platform/adapters/http/OAuthApi.cpp
   platform/adapters/http/McpKeyApi.cpp
   platform/adapters/http/EventsApi.cpp
@@ -767,3 +770,10 @@ target_compile_definitions(windmill_period_grants_tests PRIVATE
   WM_SUBSCRIPTIONS_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/subscriptions"
   WM_AI_GRANTS_ALLOCATION="${WM_API_CONTRACT_DIR}/ai/grants/allocation.json")
 add_test(NAME period_grants COMMAND windmill_period_grants_tests)
+
+# CarriedHttpAnswer's contract, in a process of its own: its last case stops the framework, as a server's stop does.
+add_executable(windmill_carried_answer_tests
+  test/http_main.cpp
+  test/platform/adapters/http/CarriedHttpAnswerTest.cpp)
+target_link_libraries(windmill_carried_answer_tests PRIVATE windmill_platform)
+add_test(NAME carried_answer COMMAND windmill_carried_answer_tests)

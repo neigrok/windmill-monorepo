@@ -519,18 +519,21 @@ alter table oauth_tokens add column if not exists rotated_ms bigint;
 
 -- The calls the backend owes the roadmap service (roadmap-service.md §8.5) while one is configured, each written in the
 -- transaction of the change that owes it: an account's name on sign-up and rename (`put-account`, its `body` the JSON the
--- door takes), an account's erasure (`erase-account`), and a revoked credential's revocation (`revoke-credential`, its
--- `target` the credential's id). `target` is the account's or the credential's id; one owed call of each kind per target,
--- and a later name replaces a PUT not yet acknowledged. A call is due once `next_at_ms` has come, owed at 0 so at once;
+-- door takes), an account's erasure (`erase-account`), a revoked credential's revocation (`revoke-credential`, its
+-- `target` the credential's id), and the plant of a fork a sign-in followed (`plant-signup-fork`, owed with the
+-- sign-in's session, its `target` `<account>/<source>` and its `body` the JSON the door takes). `target` is otherwise the
+-- account's or the credential's id; one owed call of each kind per target, so one plant an account and source, and a
+-- later name replaces a PUT not yet acknowledged. A call is due once `next_at_ms` has come, owed at 0 so at once;
 -- a call that stopped (a 400) has none and waits for an operator. `attempts` counts the answers that left it owed, `last_outcome` is the last
 -- one's word (`503`, `timeout`, …), and `version` moves with every write, so a sweep that claimed a call finishes it only
--- while no other has claimed it since. No row keeps a name past its acknowledgement or its account's erasure, owed in
--- its place. The kind check is named, so a later image that owes another kind replaces it by name; this one leaves a
--- kind it does not call alone.
+-- while no other has claimed it since. No row keeps a name or a plant past its acknowledgement or its account's erasure,
+-- owed in its place. The kind check is named, so a later image that owes another kind replaces it by name; this one
+-- leaves a kind it does not call alone.
 create table if not exists owed_roadmap_calls (
   id           bigint generated always as identity primary key,
   kind         text not null
-               constraint owed_roadmap_calls_kind_check check (kind in ('put-account', 'erase-account', 'revoke-credential')),
+               constraint owed_roadmap_calls_kind_check
+               check (kind in ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork')),
   target       text not null,
   body         text not null default '',
   attempts     integer not null default 0 check (attempts >= 0),
@@ -540,6 +543,15 @@ create table if not exists owed_roadmap_calls (
   unique (kind, target)
 );
 create index if not exists owed_roadmap_calls_due on owed_roadmap_calls (next_at_ms, id) where next_at_ms is not null;
+-- A table the image before the plants made keeps its three kinds until this replaces the check, once.
+do $$ begin
+  if not exists (select 1 from pg_constraint where conrelid='owed_roadmap_calls'::regclass
+    and conname='owed_roadmap_calls_kind_check' and pg_get_constraintdef(oid) like '%''plant-signup-fork''%') then
+    alter table owed_roadmap_calls drop constraint if exists owed_roadmap_calls_kind_check;
+    alter table owed_roadmap_calls add constraint owed_roadmap_calls_kind_check
+      check (kind in ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork'));
+  end if;
+end $$;
 
 -- Append-only. A client batch's session_key is the client-minted per-browser id and its user_id is
 -- resolved server-side, never trusted from the body, null for a ghost. An event the server records

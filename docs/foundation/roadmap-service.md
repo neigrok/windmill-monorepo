@@ -662,7 +662,7 @@ The C++ backend calls these doors on the roadmap service:
 | `DELETE /internal/accounts/{id}` | `erase_account`, idempotent; called inside account deletion before the platform's own rows go |
 | `GET /internal/accounts/{id}/footprint` | whether the account holds roadmap data, for the account's footprint |
 | `POST /internal/signup-forks/describe` | the words the magic-link mail uses for a fork at sign-up |
-| `POST /internal/signup-forks` | plants the fork in the new account, keyed `signup-<source>`, idempotent |
+| `POST /internal/signup-forks` | plants the fork in the account, keyed `signup-<source>`, idempotent |
 | `POST /internal/credentials/{id}/revoke` | drops every cached answer naming the credential and, for a session, closes its sockets, then answers `204`; idempotent (§8.2) |
 
 The roadmap service calls these doors on the C++ backend:
@@ -865,6 +865,12 @@ service's.
   - `404` `no-source` when the source is no open root that stands: absent, private, dead, or a subtree.
   - `400` `invalid` for a body that is no such object or a source that is no tree id; `503` `busy` for a store
     busy for now; `500` `internal` for one that failed.
+  - **What the platform does with them.** The C++ backend asks for the magic-link request on a worker of its own (4
+    threads, 4 more waiting at most), never on an IO thread, and waits 2 s. Only a `200` with both strings describes the
+    fork; `404`, `400`, `503`, `500`, any other status, no connection and no whole answer within the deadline each mean
+    no description, logged in one line (`roadmap call=describe-signup-fork answer=<status or fault> outcome=none`), and
+    the mail goes plain. Workers too full to take it, or stopping, mean no description at once, in one warning, and so
+    does a stop for a request still waiting for a worker. It never fails the request and is never owed.
 - **Plant.** `POST /internal/signup-forks` with the same headers:
 
   ```json
@@ -919,13 +925,35 @@ service's.
     the engine left unrecorded.
 - **Status classes.** `200` (the receipt) and the refusals (`404`, `409`, `400`) end a plant. `503`, `500`, any
   status not named here, no connection and no whole answer within the deadline leave it owed.
-- **What the platform does with them.** The platform owns the plant's retry, as it owns a `PUT`'s: an owed plant is
-  recorded durably and called again across restarts, from 1 s doubling to at most 5 min, until it ends. The sign-in
-  answer never waits past its own deadline: it answers as a plain sign-in, and the copy arrives by sync once the
-  plant lands.
-- **Deadline.** The C++ backend waits 5 s. A plant the deadline cut short runs on to its end on the engine's
-  threads, holding its place under the fork ceiling; the same plant sent again answers `503` `busy` while it runs,
-  then what it stored.
+- **What the platform does with them.** The platform owns the plant's retry, as it owns a `PUT`'s.
+  - Owed in the transaction that hands a fork-carrying sign-in its session: the link's, the code's, or an Apple
+    sign-in's that spends a code. A new account's or a standing one's, as the inline plant before the service planted
+    for both. The row is `plant-signup-fork`, its target `<account>/<source>` and its body the request above, sent
+    byte for byte on every attempt. One plant an account and source, so a resend or a second follow owes nothing new.
+  - Owed held by its sign-in, for the plant's lease (its deadline plus 10 s). The sign-in's answer then makes the
+    call once itself, as the sweep makes every attempt: claim, call, finish. A `200` ends the row and the answer names
+    the copy (`forkedTree`, backend/AUTH.md). Anything else answers a plain sign-in, the row ended or left owed by the
+    status classes above; a copy still owed arrives by sync once the plant lands.
+  - A `409` ends the plant logged at its code's level: `fork-failed` as an error, a bug of ours; `source-moved` and
+    `copy-gone` as warnings, since the person gets no copy; the rest as info.
+  - No two callers make one plant at once, and each claim is what refuses the other. The sign-in claims in one write
+    that lands only while the row is at version 0: every claim moves the version on, and owing the plant again leaves
+    the row as it is. The sweep claims a row over the version it read, which any claim since has moved, and reads a
+    row only once a claim's lease ends.
+  - After that, called again across restarts, from 1 s doubling to at most 5 min, until it ends, in a lane of its own,
+    so no `PUT`, revocation or erasure waits behind a plant's 5 s.
+  - No order with the account's `PUT` is needed: the plant takes any account id and reads no name. The account's
+    owed `DELETE` drops its owed plants in its own transaction, and a plant that lands after the erasure writes
+    nothing, since every write of an erased account is refused (sync-server.md §9.4).
+- **Deadline.** The sign-in's request waits on the plant 5 s at most, and no IO thread waits on it: the C++ backend
+  makes it on a pool of its own (4 threads, 16 more waiting at most) and answers the sign-in when the attempt ends or
+  the 5 s pass, whichever is first. A pool too full to take it answers a plain sign-in at once, the plant left to the
+  sweep. A stop answers every sign-in still waiting plain, before the server stops its loops, and leaves its plant owed.
+  A plant the deadline cut short runs on to its end on the engine's threads, holding its place under the fork ceiling;
+  the same plant sent again answers `503` `busy` while it runs, then what it stored.
+- **Rollback.** An image before this plant neither knows its kind nor drops owed plants at an erasure, and with the
+  service configured it plants through its own `ForkSignup` into the store the service replaced, so the cut-over moves
+  the deploy's image floor to the plant's merge (backend/RUNNING.md §4).
 
 ## §9 The copy
 

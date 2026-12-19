@@ -15,6 +15,10 @@ void PgRoadmapOwing::accountNamed(pqxx::work& txn, const UserId& account, const 
   calls_->owePut(txn, account, name);
 }
 
+void PgRoadmapOwing::forkFollowed(pqxx::work& txn, const UserId& account, const std::string& source, UnixMs now) {
+  calls_->owePlant(txn, account, source, static_cast<std::int64_t>(now));
+}
+
 RoadmapOwing::Erasure PgRoadmapOwing::accountEnded(pqxx::work& txn, const UserId& account) {
   calls_->oweErasure(txn, account);
   return Erasure::owed;

@@ -16,6 +16,7 @@ namespace {
 thread_local int blockingMarks = 0;
 
 // A throwing job never takes its worker or its strand down with it. The log names the exception's type, never its message.
+// A request a throwing job carried still gets its one answer: its CarriedHttpAnswer, dropped with the job, answers 500.
 void runSurviving(const std::string& pool, std::function<void()> job) {
   try {
     job();
@@ -53,18 +54,22 @@ WorkerPool::~WorkerPool() {
 }
 
 bool WorkerPool::post(std::function<void()> job) {
+  return offer(std::move(job)) == Offered::queued;
+}
+
+WorkerPool::Offered WorkerPool::offer(std::function<void()> job) {
   {
     std::unique_lock lock{mutex_};
-    if (stopping_) return false;
+    if (stopping_) return Offered::stopping;
     if (jobs_.size() >= queueCeiling_) {
       lock.unlock();
       if (saturated_) saturated_->report("pool=" + name_);
-      return false;
+      return Offered::full;
     }
     jobs_.push_back(std::move(job));
   }
   wake_.notify_one();
-  return true;
+  return Offered::queued;
 }
 
 bool WorkerPool::stopping() const {
@@ -92,13 +97,26 @@ void WorkerPool::work() {
   }
 }
 
-void WorkerPool::stopAndJoin() {
+void WorkerPool::close() {
   {
     std::lock_guard lock{mutex_};
     stopping_ = true;
   }
   wake_.notify_all();
+}
+
+void WorkerPool::stopAndJoin() {
+  close();
   for (std::thread& worker : workers_) if (worker.joinable()) worker.join();
+}
+
+std::string_view offeredName(WorkerPool::Offered offered) {
+  switch (offered) {
+    case WorkerPool::Offered::queued: return "queued";
+    case WorkerPool::Offered::full: return "full";
+    case WorkerPool::Offered::stopping: return "stopping";
+  }
+  return "";
 }
 
 struct WorkerPool::Strand::Backlog {

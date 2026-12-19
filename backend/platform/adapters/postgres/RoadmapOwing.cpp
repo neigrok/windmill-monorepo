@@ -6,6 +6,8 @@ RoadmapOwing::Ending OwingNothing::credentialsEnded(pqxx::work&, const std::vect
 
 void OwingNothing::accountNamed(pqxx::work&, const UserId&, const std::string&) {}
 
+void OwingNothing::forkFollowed(pqxx::work&, const UserId&, const std::string&, UnixMs) {}
+
 RoadmapOwing::Erasure OwingNothing::accountEnded(pqxx::work&, const UserId&) { return Erasure::now; }
 
 std::vector<UserId> OwingNothing::erasuresOwed(pqxx::work&) { return {}; }

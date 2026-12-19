@@ -90,6 +90,8 @@ public:
 
   void insertSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
                      const std::string& userAgent, UnixMs seenAt) override;
+  void insertForkedSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
+                           const std::string& userAgent, UnixMs seenAt, const std::string& forkSource) override;
   std::optional<StoredSession> findSession(const std::string& digest) override;
   bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
                       const std::string& userAgent) override;

@@ -1,6 +1,8 @@
 #include "platform/adapters/http/AuthApi.h"
+#include "platform/adapters/http/JsonReply.h"
 #include "platform/adapters/http/WriteRoutes.h"
 #include "platform/adapters/oidc/AppleOAuthClient.h"
+#include "platform/application/WorkerPool.h"
 
 #include "test/DrogonLoopback.h"
 #include "test/platform/Fakes.h"
@@ -15,6 +17,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <typeinfo>
 #include <vector>
 
 using namespace wm;
@@ -29,11 +33,19 @@ struct FakeSignupFork : SignupFork {
   std::optional<ForkDescription> description;
   std::optional<std::string> planted;
   std::vector<std::string> plantedFor;
+  WorkerPool* describers = nullptr;  // when set, describes on its worker, as the service's port does
 
-  std::optional<ForkDescription> describe(const std::string&) override { return description; }
-  std::optional<std::string> plant(const std::string& source, const UserId&) override {
+  void describe(const std::string&, Described described) override {
+    if (!describers) {
+      described(description);
+      return;
+    }
+
+    describers->post([described, description = description] { described(description); });
+  }
+  void plant(const std::string& source, const UserId&, Planted answer) override {
     plantedFor.push_back(source);
-    return planted;
+    answer(planted);
   }
 };
 
@@ -166,6 +178,18 @@ std::string checkSessionCookies(const drogon::HttpResponsePtr& response, bool se
   CHECK_EQ(token.empty(), maxAge == 0);
   return token;
 }
+
+// Every failure a request reports, as `kind|operation|detail` or `operation|product|door|outcome`.
+struct Reports : FailureReporter {
+  std::vector<std::string> failures;
+  void report(const std::string& kind, const std::string& operation, const std::string& detail) override {
+    failures.push_back(kind + "|" + operation + "|" + detail);
+  }
+  void reportWrite(const std::string& operation, const std::string& product, const std::string& door,
+                   const std::string& outcome, const std::string&, const std::string&) override {
+    failures.push_back(operation + "|" + product + "|" + door + "|" + outcome);
+  }
+};
 
 drogon::HttpResponsePtr call(Harness& h, void (AuthApi::*route)(const drogon::HttpRequestPtr&, HttpCallback&&),
                              const drogon::HttpRequestPtr& req) {
@@ -587,16 +611,6 @@ TEST(auth_a_send_that_could_not_reach_the_provider_is_reported_and_loses_no_link
   Harness h;
   h.email.failNext = true;
 
-  struct Reports : FailureReporter {
-    std::vector<std::string> failures;
-    void report(const std::string& kind, const std::string& operation, const std::string& detail) override {
-      failures.push_back(kind + "|" + operation + "|" + detail);
-    }
-    void reportWrite(const std::string& operation, const std::string& product, const std::string& door,
-                     const std::string& outcome, const std::string&, const std::string&) override {
-      failures.push_back(operation + "|" + product + "|" + door + "|" + outcome);
-    }
-  };
   auto reports = std::make_shared<Reports>();
   std::vector<WriteCompletion> writes;
   struct ResetReports {
@@ -622,6 +636,58 @@ TEST(auth_a_send_that_could_not_reach_the_provider_is_reported_and_loses_no_link
   CHECK_EQ(body["code"].asString(), std::string("unreachable"));
   CHECK_EQ(body["detail"].asString(), std::string("Nothing you've written is lost."));
   CHECK_EQ(h.authRepo.links.size(), std::size_t{1});
+}
+
+// A fork link whose link write throws on a description worker answers the framework's 500, reported, and mails nothing.
+TEST(auth_a_fork_link_whose_link_write_throws_on_a_description_worker_answers_500_and_is_reported) {
+  Harness h;
+  h.authRepo.failLinks = true;
+  h.fork->description = ForkDescription{"Open a bakery", "12 steps"};
+  WorkerPool describers{"fork-descriptions-test", 1, 1};
+  h.fork->describers = &describers;
+
+  auto reports = std::make_shared<Reports>();
+  std::vector<WriteCompletion> writes;
+  std::vector<std::string> mirrored;
+  auto& app = drogon::app();
+  auto previous = app.getExceptionHandler();
+  installPrivacySafeExceptionHandler(app, [&](const std::exception& error, const drogon::HttpRequestPtr&) {
+    mirrored.push_back(typeid(error).name());
+  }, true);
+  installWriteReporter(reports);
+  installWriteSink([&](const WriteCompletion& completion) { writes.push_back(completion); });
+
+  const drogon::HttpRequestPtr req = wm::test::DrogonLoopback::received(
+      request(drogon::Post, "/v1/auth/magic-link", R"({"email":"sam@example.com","forkOf":"t_source"})"));
+  beginWriteRequest(req, WriteRoute{"/v1/auth/magic-link", "platform.POST.v1.auth.magic.link", "platform", "rest",
+                                    {drogon::Post}});
+  std::vector<drogon::HttpResponsePtr> answers;
+  std::vector<std::thread::id> answeredOn;
+  h.api->requestLink(req, [&](const drogon::HttpResponsePtr& response) {
+    answers.push_back(response);
+    answeredOn.push_back(std::this_thread::get_id());
+    finishWriteRequest(req, response);
+  });
+  describers.stopAndJoin();
+
+  app.setExceptionHandler(std::move(previous));
+  installWriteReporter(nullptr);
+  installWriteSink({});
+
+  REQUIRE_EQ(answers.size(), std::size_t{1});
+  Json::Value body(Json::objectValue);
+  body["error"] = "internal error";
+  CHECK(answeredOn != (std::vector<std::thread::id>{std::this_thread::get_id()}));
+  CHECK_EQ(answers[0]->getStatusCode(), drogon::k500InternalServerError);
+  CHECK_EQ(std::string(answers[0]->getBody()),
+           std::string(jsonResponse(body, drogon::k500InternalServerError)->getBody()));
+  CHECK_EQ(mirrored, (std::vector<std::string>{typeid(std::runtime_error).name()}));
+  CHECK_EQ(reports->failures, (std::vector<std::string>{"platform.POST.v1.auth.magic.link|platform|rest|failed"}));
+  REQUIRE_EQ(writes.size(), std::size_t{1});
+  CHECK_EQ(writes[0].operation, std::string("platform.POST.v1.auth.magic.link"));
+  CHECK_EQ(writes[0].outcome, std::string("failed"));
+  CHECK(h.authRepo.links.empty());
+  CHECK(h.email.sent.empty());
 }
 
 TEST(auth_a_fork_link_plants_through_the_port_and_a_deployment_without_one_signs_in_plainly) {

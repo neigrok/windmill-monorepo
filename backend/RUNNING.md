@@ -168,24 +168,48 @@ value. With both set:
 - every change the service must hear of owes it a call in the change's own transaction, a row of `owed_roadmap_calls`:
   a new account's name and each rename (`PUT /internal/accounts/{id}`, one owed an account, the latest name replacing one
   not yet acknowledged), the erasure of an account whose close turned final or that a link drops
-  (`DELETE /internal/accounts/{id}`), and each session, MCP key and OAuth grant that ends
-  (`POST /internal/credentials/{id}/revoke`);
+  (`DELETE /internal/accounts/{id}`), each session, MCP key and OAuth grant that ends
+  (`POST /internal/credentials/{id}/revoke`), and the plant of a fork a sign-in followed (`POST /internal/signup-forks`,
+  owed with the sign-in's session, one an account and source, dropped by the account's erasure);
 - an ended credential is marked `revoked_ms` in its row, which every reader takes for gone and no refresh revives, and the
   row goes once the service answered `204`; an account whose close turned final keeps its rows, its address included,
   until the service answered its erasure `204`, so a sign-in at that address meanwhile answers
   `503 account-erasing` with `Retry-After: 1` and keeps the link or code it came with ([AUTH.md](AUTH.md));
 - both link doors ask the service's footprint with both accounts' rows locked, and one that gives no `200` with an
-  answer fails the link;
-- `RoadmapCallSweep` makes every due call each second from start, a restart's owed ones included, in two lanes on
-  threads of their own: `roadmap-calls` for the `PUT`s and revocations, `roadmap-erasures` for the `DELETE`s, so a
-  sign-out's revocation never waits behind an erasure's 30 s. It claims a call by a versioned write, calls with the
-  door's deadline (2 s, 30 s for an erasure), and finishes it with the version it claimed. An answer that ends a call
-  deletes it once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling to 5 min; a `400`
-  parks it, reported, for an operator. One line an attempt,
-  `roadmap call=<kind> answer=<status or fault> outcome=<done|owed|stopped> attempt=<n> <ms>ms`, names no id, name or
-  secret;
+  answer fails the link. It is asked on the link request's IO thread, once before the link is spent and once inside the
+  link's transaction under those locks, which no worker can carry: a hung service holds that thread, and every request
+  behind it on its loop, 2 s a read, 4 s a link;
+- the service describes a sign-up's fork for its mail (`POST /internal/signup-forks/describe`, 2 s, anything but a `200`
+  a plain mail) and plants it in place of the backend's own `ForkSignup`, neither on an IO thread. A description runs on
+  the `fork-descriptions` workers (4 threads, 4 more waiting at most), so a mail waits behind no plant and on at most
+  one other description for a worker, and workers too full to take it mail plain at once. A fork sign-in owes its plant
+  held by itself and makes it once before it answers, on the `sign-in-plants` workers (4 threads, 16 more waiting at
+  most): the request waits on it 5 s at most. A `200` names the copy (`forkedTree`); anything else, or the deadline
+  passing first, answers a plain sign-in and leaves the plant to the sweep, and workers too full to take it answer plain
+  at once. Both pools are set in `main.cpp`;
+- `RoadmapCallSweep` makes every due call each second from start, a restart's owed ones included, in three lanes on
+  threads of their own: `roadmap-calls` for the `PUT`s and revocations, `roadmap-plants` for the plants,
+  `roadmap-erasures` for the `DELETE`s, so a sign-out's revocation never waits behind a plant's 5 s or an erasure's
+  30 s. `RoadmapCallAttempts` makes each attempt, the sweep's and a sign-in's: it claims the call in one write, calls
+  with the door's deadline (2 s, 5 s for a plant, 30 s for an erasure), and finishes it with the version it claimed. The
+  sweep claims a due call over the version it read, which any claim since has moved; a sign-in claims its plant only
+  while it is at version 0, which every claim moves past and owing it again keeps. An answer that ends a call deletes it
+  once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling to 5 min; a `400` of a `PUT` or a
+  `DELETE` parks it, reported, for an operator. One line an attempt,
+  `roadmap call=<kind> answer=<status or fault> [code=<the service's code>] outcome=<done|owed|stopped> attempt=<n>
+  <ms>ms`, names no id, name or secret. A plant's `409` ends it at its code's level: `fork-failed` an error (a bug of
+  ours), `source-moved` and `copy-gone` a warning (the person gets no copy), the rest info;
 - a row of a kind this image does not call, one a later image owes and a rollback left, is left alone: each pass of
-  `roadmap-calls` reports how many are due, once, and makes every other call.
+  `roadmap-calls` reports how many are due, once, and makes every other call;
+- a stop runs in one order at the signal, on a thread of its own inside the stop's 5 s budget, while the server's loops
+  still run to send what it answers. First the sweep and both pools take nothing more, and a job still queued answers
+  plain without calling. Then the doors end every call in flight, within about 1 s (curl's progress poll). Then the
+  sweep and both pools join. Every sign-in waiting on a plant is answered plain, and every call stays owed. A fork link
+  waiting on its description goes on to its link and hands its plain mail to Resend. The mail is lost if Resend's loop
+  stops before it leaves (`ResendClient::stop` does not wait for it), and the link's answer is lost if the mail answers
+  after the loops stop, as a plain link's is. A link door still asking the footprint answers `500`, reported: at the
+  first read its link stays unspent, and at the second, inside the fold, the link is spent and the account it links to
+  is made if it was new.
 
 A parked call (`next_at_ms` null, `last_outcome` `400`) waits for an operator: mend what the service refused, then make
 it due again, and the next pass calls it:
@@ -207,9 +231,13 @@ it was deleted then and owes nothing; an account made or renamed before it owes 
 (`copy-workflow`) carries every account's name; an account erased before it is gone here and was never at the service.
 Turned off again, it leaves its marked rows unusable and its owed calls waiting.
 
-An image older than the one that brought these calls reads no `revoked_ms`: deployed after the switch went on, every
-marked session, key and grant would authenticate again. So `cutover`, which sets the two variables, moves `IMAGE_FLOOR`
-in `.github/workflows/deploy.yml` to that commit in the same change, and no rollback reaches below it.
+An image older than the latest that owes a call kind is unsafe once the switch is on, so `cutover`, which sets the two
+variables, moves `IMAGE_FLOOR` in `.github/workflows/deploy.yml` in the same change to that image, today the merge of
+the sign-up fork's plant, and no rollback reaches below it:
+- an image before the calls reads no `revoked_ms`, so every marked session, key and grant would authenticate again;
+- an image before the plant neither knows its kind nor drops owed plants at an erasure, so a plant left owed reaches an
+  erased account, whose `500` keeps it owed for good; and with the switch on it plants through the backend's own
+  `ForkSignup`, into the store nothing reads after the cut-over.
 
 ```sh
 DATABASE_URL="postgresql:///windmill?host=/tmp" PORT=8088 \
@@ -500,11 +528,12 @@ resolves to `http://localhost:8088` outside a production build. Run the server o
 
 ```sh
 cmake --build build -j8
-ctest --test-dir build --output-on-failure       # five C++ suites and fifteen script checks
+ctest --test-dir build --output-on-failure       # six C++ suites and fifteen script checks
 ctest --test-dir build -V                        # …and their summary lines
 ```
 
-`domain`, `mcp`, `sync`, `adapters` and `period_grants` are the C++ suites. `one_definition` checks that no two files of
+`domain`, `mcp`, `sync`, `adapters`, `period_grants` and `carried_answer` are the C++ suites; `carried_answer` runs
+alone because its last case stops the framework. `one_definition` checks that no two files of
 `platform/` and `products/` define a class or struct under one qualified name: every binary links them all, and the
 linker would keep one copy of the inline code the two share. `log_sources` checks that every file of them that writes a
 `LOG_` line is one `privacySafeLogBody` keeps the lines of, and that it names no other: a line from a file it does not
@@ -537,8 +566,11 @@ the secret.
 `roadmap_calls` runs only under `WM_PG_TEST`: it starts `windmill_server` with `ROADMAP_INTERNAL_URL` naming a played
 roadmap service on loopback and signs a session out. The session reads as gone at once and stays in its row, revoked;
 the service is asked to revoke it with `ROADMAP_INTERNAL_SECRET` and the session's id and answers `503`, so the call
-stays owed across a restart; the restarted server asks again, the service answers `204`, and the row goes. One line an
-attempt names the call's kind, the answer and the outcome, and no line names the session, its id or the secret.
+stays owed across a restart; the restarted server asks again, the service answers `204`, and the row goes. A sign-up
+through a fork link owes its plant: the service answers `503`, so the sign-in answers plainly and the plant stays owed
+across a restart; the restarted server plants it with the same body once the service answers `200`, the row goes, and a
+second follow of the fork answers with the copy. One line an attempt names the call's kind, the answer and the outcome,
+and no line names the session, its id, the link, the source, the copy or the secret.
 `apple_settings` starts `windmill_server` with Sign in with Apple's settings malformed, over a database nobody answers
 at: it exits 1 with one line naming the variable (`AUTH.md`, Apple's tokens). Under `WM_PG_TEST` it also starts it over
 `DATABASE_URL` with them unset or in part: it serves, and one line says which setting is unset. Its output never carries

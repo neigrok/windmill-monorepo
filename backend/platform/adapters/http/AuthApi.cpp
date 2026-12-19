@@ -1,6 +1,7 @@
 #include "platform/adapters/http/MutationPolicy.h"
 #include "platform/adapters/http/AuthApi.h"
 
+#include "platform/adapters/http/CarriedHttpAnswer.h"
 #include "platform/adapters/http/Caller.h"
 #include "platform/adapters/http/JsonReply.h"
 #include "platform/adapters/http/WriteRoutes.h"
@@ -278,38 +279,44 @@ void AuthApi::requestLink(const drogon::HttpRequestPtr& req, HttpCallback&& call
   // door "app" mails the row's 6-digit code instead of the link; anything else mails the link.
   const std::string door = json ? json->get("door", "").asString() : "";
 
-  // A source we can't read stays undescribed: the mail falls back to the plain template.
-  std::optional<ForkDescription> forkDescription;
-  if (!forkOf.empty() && signupFork_) forkDescription = signupFork_->describe(forkOf);
+  // The send is async: the verdict rides back through `answer`, freeing the thread the send began on.
+  CarriedHttpAnswer::carry(req, std::move(callback), [&](const std::shared_ptr<CarriedHttpAnswer>& answer) {
+    auto send = [auth = auth_, email, forkOf, door, answer](const std::optional<ForkDescription>& forkDescription) {
+      auth->requestLink(email, forkOf, forkDescription, door, [answer](AuthService::RequestResult result) {
+        if (result == AuthService::RequestResult::sent) {
+          Json::Value body(Json::objectValue);
+          body["status"] = "sent";
+          answer->give(jsonResponse(body));
+          return;
+        }
+        if (result == AuthService::RequestResult::invalidEmail) {
+          Json::Value body(Json::objectValue);
+          body["error"] = "That address looks unfinished — check the ending.";
+          body["code"] = "invalid_email";
+          answer->give(jsonResponse(body, drogon::k400BadRequest));
+          return;
+        }
+        if (result == AuthService::RequestResult::rateLimited) {
+          Json::Value body(Json::objectValue);
+          body["error"] = "That's a few links in a row. Check your spam folder first — or try again in 10 minutes.";
+          body["code"] = "rate_limited";
+          answer->give(jsonResponse(body, drogon::k429TooManyRequests));
+          return;
+        }
+        Json::Value body(Json::objectValue);
+        body["error"] = "Can't reach windmill.works";
+        body["detail"] = "Nothing you've written is lost.";
+        body["code"] = "unreachable";
+        answer->give(jsonResponse(body, drogon::k502BadGateway));
+      });
+    };
+    if (forkOf.empty() || !signupFork_) {
+      send(std::nullopt);
+      return;
+    }
 
-  // The send is async: the verdict rides back through the callback, freeing the handler thread.
-  auth_->requestLink(email, forkOf, forkDescription, door,
-                     [callback = std::move(callback)](AuthService::RequestResult result) {
-    if (result == AuthService::RequestResult::sent) {
-      Json::Value body(Json::objectValue);
-      body["status"] = "sent";
-      callback(jsonResponse(body));
-      return;
-    }
-    if (result == AuthService::RequestResult::invalidEmail) {
-      Json::Value body(Json::objectValue);
-      body["error"] = "That address looks unfinished — check the ending.";
-      body["code"] = "invalid_email";
-      callback(jsonResponse(body, drogon::k400BadRequest));
-      return;
-    }
-    if (result == AuthService::RequestResult::rateLimited) {
-      Json::Value body(Json::objectValue);
-      body["error"] = "That's a few links in a row. Check your spam folder first — or try again in 10 minutes.";
-      body["code"] = "rate_limited";
-      callback(jsonResponse(body, drogon::k429TooManyRequests));
-      return;
-    }
-    Json::Value body(Json::objectValue);
-    body["error"] = "Can't reach windmill.works";
-    body["detail"] = "Nothing you've written is lost.";
-    body["code"] = "unreachable";
-    callback(jsonResponse(body, drogon::k502BadGateway));
+    // A source described late or never mails the plain template, from whichever thread it ends on; the port logs why.
+    signupFork_->describe(forkOf, answer->continuation(std::move(send)));
   });
 }
 
@@ -338,7 +345,7 @@ void AuthApi::verify(const drogon::HttpRequestPtr& req, HttpCallback&& callback)
     callback(jsonResponse(body, drogon::k410Gone));
     return;
   }
-  respondSignedIn(*completion->signedIn, completion->forkSource, callback,
+  respondSignedIn(req, *completion->signedIn, completion->forkSource, std::move(callback),
                   (*json)["sessionTransport"].isString() && (*json)["sessionTransport"].asString() == "bearer");
 }
 
@@ -378,26 +385,34 @@ void AuthApi::verifyCode(const drogon::HttpRequestPtr& req, HttpCallback&& callb
     callback(jsonResponse(body, drogon::k410Gone));
     return;
   }
-  respondSignedIn(*completion->signedIn, completion->forkSource, callback,
+  respondSignedIn(req, *completion->signedIn, completion->forkSource, std::move(callback),
                   (*json)["sessionTransport"].isString() && (*json)["sessionTransport"].asString() == "bearer", completion->appleAttached);
 }
 
-void AuthApi::respondSignedIn(const AuthService::SignedIn& signedIn, const std::string& forkSource,
-                              HttpCallback& callback, bool bearerSession, bool appleAttached) {
+void AuthApi::respondSignedIn(const drogon::HttpRequestPtr& req, const AuthService::SignedIn& signedIn,
+                              const std::string& forkSource, HttpCallback&& callback, bool bearerSession,
+                              bool appleAttached) {
   Json::Value body(Json::objectValue);
   body["user"] = userJson(signedIn.user);
   if (appleAttached) body["appleAttached"] = true;
   if (bearerSession) body["session"] = signedIn.sessionSecret;
 
-  // A failed plant degrades to a plain sign-in — the fork never blocks the door — and the port owns the logging.
-  if (!forkSource.empty() && signupFork_) {
-    if (std::optional<std::string> planted = signupFork_->plant(forkSource, signedIn.user.id))
-      body["forkedTree"] = *planted;
-  }
+  CarriedHttpAnswer::carry(req, std::move(callback), [&](const std::shared_ptr<CarriedHttpAnswer>& answer) {
+    auto respond = [body, secret = signedIn.sessionSecret, secure = secureCookies_, scopes = cookieScopes_,
+                    answer](const std::optional<std::string>& planted) mutable {
+      if (planted) body["forkedTree"] = *planted;
+      auto response = jsonResponse(body);
+      setSessionCookie(response, secret, secure, scopes);
+      answer->give(response);
+    };
+    if (forkSource.empty() || !signupFork_) {
+      respond(std::nullopt);
+      return;
+    }
 
-  auto response = jsonResponse(body);
-  setSessionCookie(response, signedIn.sessionSecret, secureCookies_, cookieScopes_);
-  callback(response);
+    // A plant that fails or runs late answers a plain sign-in, from whichever thread it ends on; the port logs why.
+    signupFork_->plant(forkSource, signedIn.user.id, answer->continuation(std::move(respond)));
+  });
 }
 
 // Google door one: mint a CSRF state, stash it in a short-lived HttpOnly cookie, 302 to consent.

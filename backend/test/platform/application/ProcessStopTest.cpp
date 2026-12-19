@@ -3,6 +3,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
+#include <memory>
 #include <thread>
 
 using namespace wm;
@@ -37,6 +39,35 @@ TEST(process_stop_closes_the_doors_at_the_signal_and_gives_up_when_the_budget_pa
   CHECK_FALSE(gaveUp.load());
 
   CHECK(setWithin(gaveUp, std::chrono::seconds(5)));
+  CHECK(gaveUpAt - signalledAt >= std::chrono::milliseconds(300));
+  CHECK(gaveUpAt - signalledAt < std::chrono::milliseconds(1300));
+}
+
+// Doors that take longer to close than the budget still give up when it passes: the budget counts the close.
+TEST(process_stop_gives_up_when_the_budget_passes_while_the_doors_are_still_closing) {
+  const auto release = std::make_shared<std::promise<void>>();
+  std::shared_future<void> released = release->get_future().share();
+  const auto doorsClosed = std::make_shared<std::promise<void>>();
+  std::future<void> closed = doorsClosed->get_future();
+
+  std::atomic<bool> gaveUp{false};
+  std::chrono::steady_clock::time_point gaveUpAt;
+  ProcessStop stop{std::chrono::milliseconds(300), {[released, doorsClosed] {
+    released.wait();
+    doorsClosed->set_value();
+  }, [&] {
+    gaveUpAt = std::chrono::steady_clock::now();
+    gaveUp = true;
+  }}};
+
+  const auto signalledAt = std::chrono::steady_clock::now();
+  stop.signalled();
+  const bool gaveUpWhileClosing = setWithin(gaveUp, std::chrono::seconds(5));
+
+  release->set_value();
+  closed.wait();
+
+  CHECK(gaveUpWhileClosing);
   CHECK(gaveUpAt - signalledAt >= std::chrono::milliseconds(300));
   CHECK(gaveUpAt - signalledAt < std::chrono::milliseconds(1300));
 }
