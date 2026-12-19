@@ -53,18 +53,22 @@ WorkerPool::~WorkerPool() {
 }
 
 bool WorkerPool::post(std::function<void()> job) {
+  return !offer(std::move(job)).has_value();
+}
+
+std::optional<WorkerPool::Refusal> WorkerPool::offer(std::function<void()> job) {
   {
     std::unique_lock lock{mutex_};
-    if (stopping_) return false;
+    if (stopping_) return Refusal::stopping;
     if (jobs_.size() >= queueCeiling_) {
       lock.unlock();
       if (saturated_) saturated_->report("pool=" + name_);
-      return false;
+      return Refusal::full;
     }
     jobs_.push_back(std::move(job));
   }
   wake_.notify_one();
-  return true;
+  return std::nullopt;
 }
 
 bool WorkerPool::stopping() const {

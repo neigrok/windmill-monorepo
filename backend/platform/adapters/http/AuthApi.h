@@ -57,7 +57,7 @@ public:
 private:
   bool allowAppleMutation(const drogon::HttpRequestPtr& req, HttpCallback& callback, bool jsonBody = true);
   void respondSignedIn(const AuthService::SignedIn& signedIn, const std::string& forkSource,
-                       HttpCallback& callback, bool bearerSession, bool appleAttached = false);
+                       HttpCallback&& callback, bool bearerSession, bool appleAttached = false);
 
   std::shared_ptr<AuthService> auth_;
   std::shared_ptr<SignupFork> signupFork_;  // null on a deploy with no forkable product — both fork steps no-op

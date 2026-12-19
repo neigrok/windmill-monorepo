@@ -30,7 +30,7 @@ struct FakeSignupFork : SignupFork {
   std::optional<std::string> planted;
   std::vector<std::string> plantedFor;
 
-  std::optional<ForkDescription> describe(const std::string&) override { return description; }
+  void describe(const std::string&, Described described) override { described(description); }
   void plant(const std::string& source, const UserId&, Planted answer) override {
     plantedFor.push_back(source);
     answer(planted);

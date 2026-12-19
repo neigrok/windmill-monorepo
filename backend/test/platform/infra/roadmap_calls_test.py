@@ -87,7 +87,8 @@ class RoadmapCallsTest(unittest.TestCase):
     # with the service's secret until the service acknowledges it, across a restart; a sign-in at the address of an
     # account whose erasure is owed waits for the service with its link unspent; a fork sign-up owes its plant until
     # the service plants it, across a restart, answering with the copy only when its own attempt is planted; and fork
-    # sign-ins against a service that hangs answer plain by their deadline while the server answers everything else.
+    # sign-ins against a service that hangs answer plain by their deadline while the server answers everything else, and
+    # a stop answers every one still waiting.
 
     def sql(self, statement):
         result = subprocess.run(["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement],
@@ -302,7 +303,7 @@ class RoadmapCallsTest(unittest.TestCase):
         followers = [threading.Thread(target=follow, args=(index,)) for index in range(len(links))]
         for follower in followers:
             follower.start()
-        self.wait_for(lambda: "the plant workers full with" in self.logged(), "the plant workers filled")
+        self.wait_for(lambda: "the plant workers full" in self.logged(), "the plant workers filled")
 
         began = time.time()
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
@@ -319,7 +320,7 @@ class RoadmapCallsTest(unittest.TestCase):
         self.assertLess(plain_took, 2)
 
         logged = self.logged()
-        turned_away = logged.count("the plant workers full with")
+        turned_away = logged.count("the plant workers full")
         waited = [took for _, _, took in answers if took >= 5]
         self.assertEqual({(status, forked) for status, forked, _ in answers}, {(200, False)})
         self.assertGreater(turned_away, 0)
@@ -328,6 +329,47 @@ class RoadmapCallsTest(unittest.TestCase):
         self.assertEqual(self.sql("select count(*) from owed_roadmap_calls where kind = 'plant-signup-fork'"), "24")
 
         self.assertEqual([marker for marker in links + sources + [self.secret] if marker in logged], [])
+        self.passed = True
+
+    def test_a_stop_answers_every_fork_sign_in_waiting_on_its_plant_and_leaves_the_plants_owed(self):
+        self.service.hang = 6
+        emails = [f"roadmap-calls-stop-{uuid.uuid4().hex[:12]}@example.test" for _ in range(6)]
+        for email in emails:
+            self.addCleanup(self.sql, f"delete from users where email = '{email}'")
+        links = [self.owe_link(email, "t_" + uuid.uuid4().hex[:16])[0] for email in emails]
+        port = self.start()
+
+        answers = [None] * len(links)
+
+        def follow(index):
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+            connection.request("POST", "/v1/auth/verify", body=json.dumps({"token": links[index]}),
+                               headers={"Content-Type": "application/json", "Origin": ORIGIN})
+            answer = connection.getresponse()
+            body = json.loads(answer.read().decode(errors="replace"))
+            connection.close()
+            cookie = answer.getheader("Set-Cookie") or ""
+            answers[index] = (answer.status, cookie.startswith("wm_session="), "forkedTree" in body)
+
+        followers = [threading.Thread(target=follow, args=(index,)) for index in range(len(links))]
+        for follower in followers:
+            follower.start()
+        self.wait_for(lambda: len(self.service.sent("/internal/signup-forks")) == 4, "four plants in flight")
+
+        self.stop()
+        for follower in followers:
+            follower.join()
+
+        self.assertEqual(answers, [(200, True, False)] * 6)
+        self.assertEqual(self.sql("select string_agg(attempts || ' ' || coalesce(nullif(last_outcome, ''), '-'), ', ' "
+                                  "order by attempts, last_outcome) from owed_roadmap_calls "
+                                  "where kind = 'plant-signup-fork'"),
+                         "0 -, 0 -, 1 stopping, 1 stopping, 1 stopping, 1 stopping")
+
+        logged = self.logged()
+        self.assertEqual(logged.count("roadmap call=plant-signup-fork answer=stopping outcome=owed"), 4)
+        self.assertEqual(logged.count("leaves its plant owed, the plant workers stopping"), 2)
+        self.assertNotIn("cut-at-deadline", logged)
         self.passed = True
 
 

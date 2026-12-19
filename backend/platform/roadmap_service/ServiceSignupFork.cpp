@@ -35,6 +35,15 @@ private:
   SignupFork::Planted planted_;
 };
 
+// Why workers took no job, as a log line words it.
+const char* refusalWord(WorkerPool::Refusal refusal) {
+  switch (refusal) {
+    case WorkerPool::Refusal::full: return "full";
+    case WorkerPool::Refusal::stopping: return "stopping";
+  }
+  return "";
+}
+
 // One description's line, in the sweep's key=value form: never the source, the words or the secret.
 std::string describeLine(const DoorAnswer& answer, const char* outcome, std::chrono::steady_clock::time_point began) {
   char took[32];
@@ -44,11 +53,54 @@ std::string describeLine(const DoorAnswer& answer, const char* outcome, std::chr
 }
 }
 
-ServiceSignupFork::ServiceSignupFork(RoadmapCallAttempts& attempts, RoadmapDoors& doors, WorkerPool& workers,
-                                     trantor::EventLoop& deadlines)
-    : attempts_(attempts), doors_(doors), workers_(workers), deadlines_(deadlines) {}
+ServiceSignupFork::ServiceSignupFork(RoadmapCallAttempts& attempts, RoadmapDoors& doors, WorkerPool& descriptionWorkers,
+                                     WorkerPool& plantWorkers, trantor::EventLoop& deadlines,
+                                     std::chrono::milliseconds plantDeadline)
+    : attempts_(attempts), doors_(doors), descriptionWorkers_(descriptionWorkers), plantWorkers_(plantWorkers),
+      deadlines_(deadlines), plantDeadline_(plantDeadline) {}
 
-std::optional<ForkDescription> ServiceSignupFork::describe(const std::string& source) {
+void ServiceSignupFork::describe(const std::string& source, Described described) {
+  const auto answer = std::make_shared<Described>(std::move(described));
+
+  const std::optional<WorkerPool::Refusal> refused =
+      descriptionWorkers_.offer([this, source, answer] { (*answer)(description(source)); });
+  if (!refused) return;
+
+  LOG_WARN << "roadmap service: a fork link mails plain at once, the description workers " << refusalWord(*refused);
+  (*answer)(std::nullopt);
+}
+
+void ServiceSignupFork::plant(const std::string& source, const UserId& user, Planted planted) {
+  const auto answer = std::make_shared<SignInAnswer>(std::move(planted));
+
+  const std::optional<WorkerPool::Refusal> refused = plantWorkers_.offer([this, source, user, answer] {
+    if (plantWorkers_.stopping()) {
+      LOG_WARN << "roadmap service: a sign-in answers plain and leaves its plant owed, the plant workers stopping";
+      answer->give(std::nullopt);
+      return;
+    }
+    if (answer->given()) {
+      LOG_WARN << "roadmap service: a sign-in's plant reached a worker after its sign-in was answered, so it is left "
+                  "owed to the sweep";
+      return;
+    }
+    answer->give(made(source, user));
+  });
+  if (refused) {
+    LOG_WARN << "roadmap service: a sign-in answers plain and leaves its plant owed to the sweep, the plant workers "
+             << refusalWord(*refused);
+    answer->give(std::nullopt);
+    return;
+  }
+
+  deadlines_.runAfter(std::chrono::duration<double>(plantDeadline_).count(), [answer, deadline = plantDeadline_] {
+    if (answer->give(std::nullopt))
+      LOG_WARN << "roadmap service: a sign-in answers plain at its plant's " << deadline.count()
+               << " ms deadline, the plant left to end on its worker or owed to the sweep";
+  });
+}
+
+std::optional<ForkDescription> ServiceSignupFork::description(const std::string& source) {
   const auto began = std::chrono::steady_clock::now();
   const DoorAnswer answer = doors_.describe(source);
 
@@ -75,36 +127,6 @@ std::optional<ForkDescription> ServiceSignupFork::describe(const std::string& so
 
   LOG_INFO << describeLine(answer, "described", began);
   return ForkDescription{(*words)["title"].asString(), (*words)["meta"].asString()};
-}
-
-void ServiceSignupFork::plant(const std::string& source, const UserId& user, Planted planted) {
-  const auto answer = std::make_shared<SignInAnswer>(std::move(planted));
-
-  const bool taken = workers_.post([this, source, user, answer] {
-    if (workers_.stopping()) {
-      LOG_WARN << "roadmap service: a sign-in answers plain and leaves its plant owed, the plant workers stopping";
-      answer->give(std::nullopt);
-      return;
-    }
-    if (answer->given()) {
-      LOG_WARN << "roadmap service: a sign-in's plant reached a worker after its sign-in was answered, so it is left "
-                  "owed to the sweep";
-      return;
-    }
-    answer->give(made(source, user));
-  });
-  if (!taken) {
-    LOG_WARN << "roadmap service: a sign-in answers plain and leaves its plant owed to the sweep, the plant workers "
-             << (workers_.stopping() ? "stopping" : "full with " + std::to_string(workers_.queued()) + " waiting");
-    answer->give(std::nullopt);
-    return;
-  }
-
-  deadlines_.runAfter(OwedRoadmapCall::kPlantDeadlineMs / 1000.0, [answer] {
-    if (answer->give(std::nullopt))
-      LOG_WARN << "roadmap service: a sign-in answers plain at its plant's " << OwedRoadmapCall::kPlantDeadlineMs
-               << " ms deadline, the plant left to end on its worker or owed to the sweep";
-  });
 }
 
 std::optional<std::string> ServiceSignupFork::made(const std::string& source, const UserId& user) {

@@ -10,11 +10,12 @@ namespace wm::roadmap_service {
 
 namespace {
 // `outcome` of one attempt at a `kind` call, in the access log's key=value form: never an id, a name or the secret.
-std::string attemptLine(CallKind kind, const DoorAnswer& answer, const char* outcome, int attempt, double tookMs) {
+std::string attemptLine(CallKind kind, const DoorAnswer& answer, const std::string& code, const char* outcome,
+                        int attempt, double tookMs) {
   char took[32];
   std::snprintf(took, sizeof took, "%.1f", tookMs);
-  const std::string code = answer.code().empty() ? "" : " code=" + answer.code();
-  return "roadmap call=" + std::string(kindName(kind)) + " answer=" + answer.word() + code + " outcome=" + outcome +
+  const std::string codeField = code.empty() ? "" : " code=" + code;
+  return "roadmap call=" + std::string(kindName(kind)) + " answer=" + answer.word() + codeField + " outcome=" + outcome +
          " attempt=" + std::to_string(attempt) + " " + took + "ms";
 }
 }
@@ -45,6 +46,7 @@ DoorAnswer RoadmapCallAttempts::made(const OwedRoadmapCall& claimed) {
   };
 
   const DoorAnswer answer = doors_.call(claimed);
+  const std::string code = answer.code();
   const int attempt = claimed.attempts + 1;
   const std::int64_t answeredAt = static_cast<std::int64_t>(clock_.nowMs());
 
@@ -53,13 +55,14 @@ DoorAnswer RoadmapCallAttempts::made(const OwedRoadmapCall& claimed) {
       case Verdict::done: {
         followUp(claimed);
         const bool finished = calls_.remove(claimed);
-        const std::string line = attemptLine(claimed.kind, answer, finished ? "done" : "done-moved", attempt, tookMs());
+        const std::string line =
+            attemptLine(claimed.kind, answer, code, finished ? "done" : "done-moved", attempt, tookMs());
         // A plant that ends with no copy standing is a bug of ours, or a copy the person never gets.
-        if (answer.code() == "fork-failed") {
+        if (code == "fork-failed") {
           LOG_ERROR << line;
           return answer;
         }
-        if (answer.code() == "source-moved" || answer.code() == "copy-gone") {
+        if (code == "source-moved" || code == "copy-gone") {
           LOG_WARN << line;
           return answer;
         }
@@ -68,23 +71,23 @@ DoorAnswer RoadmapCallAttempts::made(const OwedRoadmapCall& claimed) {
       }
       case Verdict::transient: {
         const bool kept = calls_.update(claimed.retried(answer, answeredAt)).has_value();
-        LOG_WARN << attemptLine(claimed.kind, answer, kept ? "owed" : "owed-moved", attempt, tookMs());
+        LOG_WARN << attemptLine(claimed.kind, answer, code, kept ? "owed" : "owed-moved", attempt, tookMs());
         return answer;
       }
       case Verdict::fault: {
         const bool kept = calls_.update(claimed.retried(answer, answeredAt)).has_value();
-        LOG_ERROR << attemptLine(claimed.kind, answer, kept ? "owed" : "owed-moved", attempt, tookMs());
+        LOG_ERROR << attemptLine(claimed.kind, answer, code, kept ? "owed" : "owed-moved", attempt, tookMs());
         return answer;
       }
       case Verdict::stopped: {
         const bool parked = calls_.update(claimed.stopped(answer)).has_value();
-        LOG_ERROR << attemptLine(claimed.kind, answer, parked ? "stopped" : "stopped-moved", attempt, tookMs());
+        LOG_ERROR << attemptLine(claimed.kind, answer, code, parked ? "stopped" : "stopped-moved", attempt, tookMs());
         return answer;
       }
     }
     return answer;
   } catch (const std::exception&) {
-    LOG_ERROR << attemptLine(claimed.kind, answer, "failed", attempt, tookMs());
+    LOG_ERROR << attemptLine(claimed.kind, answer, code, "failed", attempt, tookMs());
     throw;
   }
 }

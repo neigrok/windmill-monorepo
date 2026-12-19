@@ -438,18 +438,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto authRepo = std::make_shared<PgAuthRepository>(
       pool, accountFootprint, std::vector<AccountErasure>{roadmapErasure, subscriptionErasure, appleErasure}, oauthRepo,
       mcpKeyRepo, owing);
-  // Every call owed to the roadmap service, made from start until its answer ends it, a restart's included. Its doors stop
-  // before the sweep does, so a call in flight at the stop ends at once and stays owed.
-  std::shared_ptr<roadmap_service::RoadmapCallAttempts> roadmapCallAttempts;
-  std::shared_ptr<roadmap_service::RoadmapCallSweep> roadmapCallSweep;
-  if (roadmapDoors) {
-    roadmapCallAttempts =
-        std::make_shared<roadmap_service::RoadmapCallAttempts>(*roadmapCalls, *roadmapDoors, *authRepo, *systemClock);
-    roadmapCallSweep = std::make_shared<roadmap_service::RoadmapCallSweep>(*roadmapCalls, *roadmapCallAttempts,
-                                                                           *systemClock);
-    lifetime.watch(roadmapCallSweep, roadmapCallAttempts, roadmapCalls, roadmapDoors, authRepo, systemClock);
-    lifetime.watch(roadmapDoors);
-  }
   // The sessions live sync sockets hold: every session AuthService revokes closes its sockets at once.
   auto liveSessions = std::make_shared<LiveSessions>();
   auto authService = std::make_shared<AuthService>(*authRepo, *emailSender, *tokens, *systemClock, *accountFootprint,
@@ -629,17 +617,30 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto forks = std::make_shared<DoorForks>(*roadmapDoor, *tokens);
   // A sign-up's fork is the roadmap service's to describe and plant once it is configured, else roadmap's own door's.
   std::shared_ptr<SignupFork> signupFork = std::make_shared<ForkSignup>(*forks);
-  if (roadmapCallAttempts) {
-    // Its plants run on 4 threads of their own, 16 more waiting at most, so no IO thread waits on the service.
+  // Calls owed to the roadmap service and a fork sign-up's steps, off every IO thread, stopped at the signal in order.
+  std::shared_ptr<roadmap_service::RoadmapCallSweep> roadmapCallSweep;
+  std::function<void()> stopRoadmapCalls = [] {};
+  if (roadmapDoors) {
+    auto roadmapCallAttempts =
+        std::make_shared<roadmap_service::RoadmapCallAttempts>(*roadmapCalls, *roadmapDoors, *authRepo, *systemClock);
+    roadmapCallSweep = std::make_shared<roadmap_service::RoadmapCallSweep>(*roadmapCalls, *roadmapCallAttempts,
+                                                                           *systemClock);
+    // Descriptions have workers of their own, so a fork link's mail never waits behind a plant's 5 s.
+    auto descriptionWorkers = std::make_shared<WorkerPool>(
+        "fork-descriptions", 4, 4, std::make_shared<FailureWindow>(*sentry, "worker_pool.saturated"));
     auto plantWorkers = std::make_shared<WorkerPool>("sign-in-plants", 4, 16,
                                                      std::make_shared<FailureWindow>(*sentry, "worker_pool.saturated"));
-    signupFork = std::make_shared<roadmap_service::ServiceSignupFork>(*roadmapCallAttempts, *roadmapDoors,
-                                                                      *plantWorkers, *drogon::app().getLoop());
-    // The doors stop first, so a plant in flight ends at once and the join waits on none.
-    lifetime.onStop([plantWorkers, roadmapDoors] {
+    signupFork = std::make_shared<roadmap_service::ServiceSignupFork>(
+        *roadmapCallAttempts, *roadmapDoors, *descriptionWorkers, *plantWorkers, *drogon::app().getLoop(),
+        std::chrono::milliseconds{roadmap_service::OwedRoadmapCall::kPlantDeadlineMs});
+    stopRoadmapCalls = [roadmapCallSweep, roadmapDoors, descriptionWorkers, plantWorkers] {
+      roadmapCallSweep->close();
       roadmapDoors->stop();
+      roadmapCallSweep->stop();
+      descriptionWorkers->stopAndJoin();
       plantWorkers->stopAndJoin();
-    }, signupFork, roadmapCallAttempts, roadmapCalls, authRepo, systemClock, sentry);
+    };
+    lifetime.onStop(stopRoadmapCalls, signupFork, roadmapCallAttempts, roadmapCalls, authRepo, systemClock, sentry);
   }
   auto authApi = std::make_shared<AuthApi>(authService, signupFork, secureCookies, *cookieScopes,
                                            googleClient, appBaseUrl, appleClient, appleNativeVerifier, allowedOrigins);
@@ -809,13 +810,17 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   WriteRoutes routes(app, "platform");
   WriteRoutes mcpRoutes(app, "platform", "mcp");
-  // The stop of the process (ProcessStop), in this order. At the signal every door stops taking writes: the framework
-  // closes its listener and its connections and stops its loops, each once the request it is serving has been answered.
+  // The stop of the process (ProcessStop), in this order. At the signal the roadmap service's calls end, answering every
+  // request that waits on one while the loops still run, then every door stops taking writes: the framework closes its
+  // listener and its connections and stops its loops, each once the request it is serving has been answered.
   // The rest follows as this function ends. When the budget passes with any of that still running — a request, a worker,
   // a join — the process stops waiting: it writes out its log and its failure reports within kExitFlushLimit, and ends.
   // A request cut there was never answered.
   ProcessStop stop{ProcessStop::kStopBudget, {
-      .closeDoors = [] { drogon::app().getLoop()->queueInLoop([] { drogon::app().quit(); }); },
+      .closeDoors = [&stopRoadmapCalls] {
+        stopRoadmapCalls();
+        drogon::app().getLoop()->queueInLoop([] { drogon::app().quit(); });
+      },
       .giveUp = [&reporter] {
         LOG_WARN << "server_stop outcome=cut-at-deadline budget_ms=" << ProcessStop::kStopBudget.count();
         drainLogTee(kLogFlushLimit);

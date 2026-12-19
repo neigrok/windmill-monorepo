@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -30,9 +31,13 @@ public:
   WorkerPool(const WorkerPool&) = delete;
   WorkerPool& operator=(const WorkerPool&) = delete;
 
+  enum class Refusal { full, stopping };
+
   // False when queueCeiling jobs are already waiting or the pool is stopping: the caller answers 503. A full queue is
   // reported to `saturated`; stopping is not.
   bool post(std::function<void()> job);
+  // The same, naming why a job was refused, else nullopt with the job queued.
+  std::optional<Refusal> offer(std::function<void()> job);
   bool stopping() const;
   std::size_t queued() const;
   // Explicitly drain while the jobs' referenced state is still alive, even if adapters retain the pool.

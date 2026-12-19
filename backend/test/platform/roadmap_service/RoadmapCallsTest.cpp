@@ -13,11 +13,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <deque>
 #include <functional>
 #include <future>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -91,7 +93,7 @@ struct FakeCalls : OwedRoadmapCalls {
 };
 
 // The service, answering each call with the next answer queued and keeping what it was asked, as kind and target. Where
-// `meanwhile` is set it runs inside the first call, as another backend would while this one waits on the door.
+// `meanwhile` is set it runs inside the first call or description, as another backend would while this one waits.
 struct FakeDoors : RoadmapDoors {
   std::deque<DoorAnswer> answers;
   std::vector<std::string> asked;
@@ -106,6 +108,7 @@ struct FakeDoors : RoadmapDoors {
   // A description, answered from the same queue and kept as the source described.
   DoorAnswer describe(const std::string& source) override {
     asked.push_back("describe " + source);
+    if (meanwhile) std::exchange(meanwhile, {})();
     DoorAnswer answer = answers.front();
     answers.pop_front();
     return answer;
@@ -122,17 +125,43 @@ OwedRoadmapCall owed(std::int64_t id, CallKind kind, const std::string& target, 
   return OwedRoadmapCall{id, kind, target, "", 0, nextAtMs, "", 0};
 }
 
-// What a sign-in's plant hands on, waited for 10 s: the copy, `none`, or `unanswered`.
+// Every answer a sign-in's plant hands on, as the copy or `none`, in order.
 struct Answered {
-  std::promise<std::optional<std::string>> promise;
-  std::future<std::optional<std::string>> future = promise.get_future();
+  std::mutex mutex;
+  std::condition_variable handed;
+  std::vector<std::string> copies;
 
   SignupFork::Planted planted() {
-    return [this](const std::optional<std::string>& copy) { promise.set_value(copy); };
+    return [this](const std::optional<std::string>& copy) {
+      std::lock_guard lock{mutex};
+      copies.push_back(copy.value_or("none"));
+      handed.notify_all();
+    };
   }
-  std::string copy() {
-    if (future.wait_for(std::chrono::seconds(10)) != std::future_status::ready) return "unanswered";
-    return future.get().value_or("none");
+  // The first answer, or `unanswered` where none came within `limit`.
+  std::string copy(std::chrono::milliseconds limit = std::chrono::seconds(10)) {
+    std::unique_lock lock{mutex};
+    if (!handed.wait_for(lock, limit, [this] { return !copies.empty(); })) return "unanswered";
+    return copies.front();
+  }
+  std::vector<std::string> all() {
+    std::lock_guard lock{mutex};
+    return copies;
+  }
+};
+
+// What a fork's description hands on, waited for 10 s: its title and meta, `none`, or `unanswered`.
+struct AnsweredDescription {
+  std::promise<std::optional<ForkDescription>> promise;
+  std::future<std::optional<ForkDescription>> future = promise.get_future();
+
+  SignupFork::Described described() {
+    return [this](const std::optional<ForkDescription>& description) { promise.set_value(description); };
+  }
+  std::string words(std::chrono::milliseconds limit = std::chrono::seconds(10)) {
+    if (future.wait_for(limit) != std::future_status::ready) return "unanswered";
+    const std::optional<ForkDescription> description = future.get();
+    return description ? description->title + ", " + description->meta : "none";
   }
 };
 
@@ -377,10 +406,15 @@ namespace {
 // Every line logged while it lives, appended to `text`.
 struct Logged {
   trantor::Logger::LogLevel level = trantor::Logger::logLevel();
+  std::mutex mutex;
   explicit Logged(std::string& text) {
     trantor::Logger::setLogLevel(trantor::Logger::kInfo);
-    trantor::Logger::setOutputFunction([&text](const char* message, std::uint64_t length) { text.append(message, length); },
-                                       [] {});
+    trantor::Logger::setOutputFunction(
+        [this, &text](const char* message, std::uint64_t length) {
+          std::lock_guard lock{mutex};
+          text.append(message, length);
+        },
+        [] {});
   }
   ~Logged() {
     trantor::Logger::setOutputFunction([](const char* message, std::uint64_t length) { fwrite(message, 1, length, stdout); },
@@ -510,10 +544,12 @@ TEST(roadmap_call_a_sign_in_makes_its_owed_plant_once_and_names_the_copy_only_fr
                    DoorAnswer::answered(409, R"({"code":"id-taken","tree":"t_0000000000000008"})")};
   FakeAcknowledgements acknowledgements;
   RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
-  WorkerPool workers{"sign-in-plants-test", 1, 8};
+  WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 8};
+  WorkerPool plantWorkers{"sign-in-plants-test", 1, 8};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, workers, *deadlines.getLoop()};
+  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+                         std::chrono::milliseconds{5'000}};
 
   std::vector<std::string> planted;
   for (const std::string source : {"t_0000000000000001", "t_0000000000000002", "t_0000000000000003", "t_0000000000000004",
@@ -551,10 +587,12 @@ TEST(roadmap_call_a_sign_in_the_plant_workers_cannot_take_answers_plain_at_once_
   doors.meanwhile = [released] { released.wait(); };
   FakeAcknowledgements acknowledgements;
   RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
-  WorkerPool workers{"sign-in-plants-test", 1, 1};
+  WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 1};
+  WorkerPool plantWorkers{"sign-in-plants-test", 1, 1};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, workers, *deadlines.getLoop()};
+  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+                         std::chrono::milliseconds{5'000}};
 
   std::string logged;
   Answered first;
@@ -563,14 +601,14 @@ TEST(roadmap_call_a_sign_in_the_plant_workers_cannot_take_answers_plain_at_once_
   {
     const Logged capture{logged};
     fork.plant("t_0000000000000001", UserId{kAda}, first.planted());
-    while (workers.queued() != 0) std::this_thread::yield();
+    while (plantWorkers.queued() != 0) std::this_thread::yield();
     fork.plant("t_0000000000000002", UserId{kAda}, second.planted());
     fork.plant("t_0000000000000003", UserId{kAda}, third.planted());
   }
-  const bool thirdAnsweredAtOnce = third.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+  const std::string thirdAtOnce = third.copy(std::chrono::milliseconds{0});
   release.set_value();
 
-  CHECK(thirdAnsweredAtOnce);
+  CHECK_EQ(thirdAtOnce, std::string("none"));
   CHECK_EQ((std::vector<std::string>{first.copy(), second.copy(), third.copy()}),
            (std::vector<std::string>{"t_0000000000000008", "t_0000000000000009", "none"}));
   CHECK_EQ(doors.asked, (std::vector<std::string>{"plant-signup-fork " + kAda + "/t_0000000000000001",
@@ -580,7 +618,143 @@ TEST(roadmap_call_a_sign_in_the_plant_workers_cannot_take_answers_plain_at_once_
                                                         std::to_string(now + 15'000) + " last="}));
   CHECK_EQ(calls.rows.at(3).version, std::int64_t{0});
   CHECK(logged.find("roadmap service: a sign-in answers plain and leaves its plant owed to the sweep, the plant workers "
-                    "full with 1 waiting") != std::string::npos);
+                    "full") != std::string::npos);
+}
+
+// A sign-in its deadline answered is answered once: its plant ending after hands nothing on, though it planted a copy.
+TEST(roadmap_call_a_sign_in_its_deadline_answered_is_never_answered_again_by_its_plant) {
+  FakeClock clock;
+  const auto now = static_cast<std::int64_t>(clock.now);
+  FakeCalls calls;
+  calls.rows.emplace(1, owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", now + 15'000));
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})")};
+  doors.meanwhile = [released] { released.wait(); };
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 1};
+  WorkerPool plantWorkers{"sign-in-plants-test", 1, 1};
+  trantor::EventLoopThread deadlines;
+  deadlines.run();
+  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+                         std::chrono::milliseconds{100}};
+
+  std::string logged;
+  Answered answered;
+  std::promise<void> plantEnded;
+  std::promise<void> deadlineLogged;
+  {
+    const Logged capture{logged};
+    fork.plant("t_0000000000000001", UserId{kAda}, answered.planted());
+    const std::string atTheDeadline = answered.copy(std::chrono::seconds{5});
+    release.set_value();
+    REQUIRE(plantWorkers.post([&plantEnded] { plantEnded.set_value(); }));
+    plantEnded.get_future().wait();
+    deadlines.getLoop()->queueInLoop([&deadlineLogged] { deadlineLogged.set_value(); });
+    deadlineLogged.get_future().wait();
+
+    CHECK_EQ(atTheDeadline, std::string("none"));
+  }
+
+  CHECK_EQ(answered.all(), (std::vector<std::string>{"none"}));
+  CHECK_EQ(doors.asked, (std::vector<std::string>{"plant-signup-fork " + kAda + "/t_0000000000000001"}));
+  CHECK(calls.rows.empty());
+  CHECK(logged.find("roadmap service: a sign-in answers plain at its plant's 100 ms deadline") != std::string::npos);
+}
+
+// A plant that reaches a worker after its deadline answered its sign-in never claims, so the sweep makes it unclaimed.
+TEST(roadmap_call_a_plant_that_reaches_a_worker_after_its_sign_in_was_answered_is_never_claimed) {
+  FakeClock clock;
+  const auto now = static_cast<std::int64_t>(clock.now);
+  FakeCalls calls;
+  calls.rows.emplace(1, owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", now + 15'000));
+  calls.rows.emplace(2, owed(2, CallKind::plantSignupFork, kAda + "/t_0000000000000002", now + 15'000));
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(200, R"({"tree":"t_0000000000000008"})"),
+                   DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})")};
+  doors.meanwhile = [released] { released.wait(); };
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 1};
+  WorkerPool plantWorkers{"sign-in-plants-test", 1, 2};
+  trantor::EventLoopThread deadlines;
+  deadlines.run();
+  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+                         std::chrono::milliseconds{100}};
+
+  std::string logged;
+  Answered first;
+  Answered second;
+  std::promise<void> queueEnded;
+  std::promise<void> deadlinesLogged;
+  {
+    const Logged capture{logged};
+    fork.plant("t_0000000000000001", UserId{kAda}, first.planted());
+    while (plantWorkers.queued() != 0) std::this_thread::yield();
+    fork.plant("t_0000000000000002", UserId{kAda}, second.planted());
+    const std::string secondAtTheDeadline = second.copy(std::chrono::seconds{5});
+    REQUIRE(plantWorkers.post([&queueEnded] { queueEnded.set_value(); }));
+    release.set_value();
+    queueEnded.get_future().wait();
+    deadlines.getLoop()->queueInLoop([&deadlinesLogged] { deadlinesLogged.set_value(); });
+    deadlinesLogged.get_future().wait();
+
+    CHECK_EQ(secondAtTheDeadline, std::string("none"));
+  }
+
+  CHECK_EQ((std::vector<std::string>{first.copy(), second.copy()}), (std::vector<std::string>{"none", "none"}));
+  CHECK_EQ(doors.asked, (std::vector<std::string>{"plant-signup-fork " + kAda + "/t_0000000000000001"}));
+  CHECK_EQ(rowsAsText(calls), (std::vector<std::string>{"plant-signup-fork " + kAda +
+                                                        "/t_0000000000000002 attempts=0 next=" +
+                                                        std::to_string(now + 15'000) + " last="}));
+  CHECK_EQ(calls.rows.at(2).version, std::int64_t{0});
+  CHECK(logged.find("roadmap service: a sign-in's plant reached a worker after its sign-in was answered, so it is left "
+                    "owed to the sweep") != std::string::npos);
+}
+
+// A fork link the description workers cannot take is described as nothing at once, its mail the plain one.
+TEST(roadmap_call_a_fork_link_the_description_workers_cannot_take_is_described_as_nothing_at_once) {
+  FakeClock clock;
+  FakeCalls calls;
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(200, R"({"meta":"2 steps","title":"Big task"})"),
+                   DoorAnswer::answered(200, R"({"meta":"3 steps","title":"Small task"})")};
+  doors.meanwhile = [released] { released.wait(); };
+  FakeAcknowledgements acknowledgements;
+  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 1};
+  WorkerPool plantWorkers{"sign-in-plants-test", 1, 1};
+  trantor::EventLoopThread deadlines;
+  deadlines.run();
+  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+                         std::chrono::milliseconds{5'000}};
+
+  std::string logged;
+  AnsweredDescription first;
+  AnsweredDescription second;
+  AnsweredDescription third;
+  {
+    const Logged capture{logged};
+    fork.describe("t_0000000000000001", first.described());
+    while (descriptionWorkers.queued() != 0) std::this_thread::yield();
+    fork.describe("t_0000000000000002", second.described());
+    fork.describe("t_0000000000000003", third.described());
+  }
+  const std::string thirdAtOnce = third.words(std::chrono::milliseconds{0});
+  release.set_value();
+
+  CHECK_EQ(thirdAtOnce, std::string("none"));
+  CHECK_EQ((std::vector<std::string>{first.words(), second.words()}),
+           (std::vector<std::string>{"Big task, 2 steps", "Small task, 3 steps"}));
+  CHECK_EQ(doors.asked, (std::vector<std::string>{"describe t_0000000000000001", "describe t_0000000000000002"}));
+  CHECK(logged.find("roadmap service: a fork link mails plain at once, the description workers full") !=
+        std::string::npos);
 }
 
 // Only a 200 with both words describes a fork; every other answer is one line naming neither the source nor the words.
@@ -593,18 +767,21 @@ TEST(roadmap_call_a_fork_is_described_only_by_the_services_words_and_every_other
                    DoorAnswer::answered(500), DoorAnswer::answered(200, R"({"title":"Big task"})")};
   FakeAcknowledgements acknowledgements;
   RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
-  WorkerPool workers{"sign-in-plants-test", 1, 8};
+  WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 8};
+  WorkerPool plantWorkers{"sign-in-plants-test", 1, 8};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, workers, *deadlines.getLoop()};
+  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+                         std::chrono::milliseconds{5'000}};
 
   std::string logged;
   std::vector<std::string> described;
   {
     const Logged capture{logged};
     for (int asked = 0; asked < 7; ++asked) {
-      const std::optional<ForkDescription> description = fork.describe("t_0000000000000001");
-      described.push_back(description ? description->title + ", " + description->meta : "none");
+      AnsweredDescription answered;
+      fork.describe("t_0000000000000001", answered.described());
+      described.push_back(answered.words());
     }
   }
 

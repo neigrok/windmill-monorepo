@@ -67,7 +67,8 @@ blocking the door. With the roadmap service configured, the session's transactio
 busy or slow service answers a plain sign-in while the plant stays owed and the copy arrives by
 sync ([RUNNING.md](RUNNING.md) §4, the calls owed to the roadmap service). The request waits on the
 plant 5 s at most and holds no IO thread meanwhile: the plant runs on workers of its own, and when they are too
-full to take it the sign-in answers plain at once.
+full to take it the sign-in answers plain at once. A server told to stop answers every sign-in still waiting plain,
+before it stops serving, the plant left owed.
 
 ### `POST /v1/auth/verify-code` — complete a code (the app door)
 

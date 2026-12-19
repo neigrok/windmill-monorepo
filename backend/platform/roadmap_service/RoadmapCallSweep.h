@@ -22,7 +22,9 @@ public:
   RoadmapCallSweep(OwedRoadmapCalls& calls, RoadmapCallAttempts& attempts, Clock& clock);
 
   void start();
-  // A pass running ends after the call in flight.
+  // No pass takes a call after it; the call in flight runs on.
+  void close();
+  // Closed, then every lane joined after its call in flight.
   void stop();
 
   // Every due call of `lane` attempted once: what the lane's heartbeat repeats and a test drives. A store that fails ends

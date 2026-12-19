@@ -865,11 +865,12 @@ service's.
   - `404` `no-source` when the source is no open root that stands: absent, private, dead, or a subtree.
   - `400` `invalid` for a body that is no such object or a source that is no tree id; `503` `busy` for a store
     busy for now; `500` `internal` for one that failed.
-  - **What the platform does with them.** The C++ backend asks inside the magic-link request, on its IO thread, and
-    waits 2 s. Only a
-    `200` with both strings describes the fork; `404`, `400`, `503`, `500`, any other status, no connection and no
-    whole answer within the deadline each mean no description, logged in one line (`roadmap call=describe-signup-fork
-    answer=<status or fault> outcome=none`), and the mail goes plain. It never fails the request and is never owed.
+  - **What the platform does with them.** The C++ backend asks for the magic-link request on a worker of its own (4
+    threads, 4 more waiting at most), never on an IO thread, and waits 2 s. Only a `200` with both strings describes the
+    fork; `404`, `400`, `503`, `500`, any other status, no connection and no whole answer within the deadline each mean
+    no description, logged in one line (`roadmap call=describe-signup-fork answer=<status or fault> outcome=none`), and
+    the mail goes plain. Workers too full to take it, or stopping, mean no description at once, in one warning. It never
+    fails the request and is never owed.
 - **Plant.** `POST /internal/signup-forks` with the same headers:
 
   ```json
@@ -947,8 +948,9 @@ service's.
 - **Deadline.** The sign-in's request waits on the plant 5 s at most, and no IO thread waits on it: the C++ backend
   makes it on a pool of its own (4 threads, 16 more waiting at most) and answers the sign-in when the attempt ends or
   the 5 s pass, whichever is first. A pool too full to take it answers a plain sign-in at once, the plant left to the
-  sweep. A plant the deadline cut short runs on to its end on the engine's threads, holding its place under the fork
-  ceiling; the same plant sent again answers `503` `busy` while it runs, then what it stored.
+  sweep. A stop answers every sign-in still waiting plain, before the server stops its loops, and leaves its plant owed.
+  A plant the deadline cut short runs on to its end on the engine's threads, holding its place under the fork ceiling;
+  the same plant sent again answers `503` `busy` while it runs, then what it stored.
 - **Rollback.** An image before this plant neither knows its kind nor drops owed plants at an erasure, and with the
   service configured it plants through its own `ForkSignup` into the store the service replaced, so the cut-over moves
   the deploy's image floor to the plant's merge (backend/RUNNING.md §4).

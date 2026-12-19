@@ -705,15 +705,17 @@ TEST(door_the_fork_at_sign_up_plants_a_readable_roadmap_in_the_new_account) {
   ForkSignup signup(forks);
   std::vector<std::optional<std::string>> answers;
   const SignupFork::Planted answered = [&answers](const std::optional<std::string>& copy) { answers.push_back(copy); };
-  CHECK(!signup.describe(h.tree).has_value());
+  std::vector<std::string> descriptions;
+  const SignupFork::Described described = [&descriptions](const std::optional<ForkDescription>& description) {
+    descriptions.push_back(description ? description->title + ", " + description->meta : "none");
+  };
+  signup.describe(h.tree, described);
   signup.plant(h.tree, h.reader, answered);
   REQUIRE_EQ(answers.size(), std::size_t{1});
   CHECK(!answers[0].has_value());
   publish(h, h.tree);
-  const std::optional<ForkDescription> described = signup.describe(h.tree);
-  REQUIRE(described.has_value());
-  CHECK_EQ(described->title, std::string("Test Roadmap"));
-  CHECK_EQ(described->meta, std::string("3 steps"));
+  signup.describe(h.tree, described);
+  CHECK_EQ(descriptions, (std::vector<std::string>{"none", "Test Roadmap, 3 steps"}));
   signup.plant(h.tree, h.reader, answered);
   signup.plant(h.tree, h.reader, answered);
   REQUIRE_EQ(answers.size(), std::size_t{3});

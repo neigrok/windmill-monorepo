@@ -278,39 +278,45 @@ void AuthApi::requestLink(const drogon::HttpRequestPtr& req, HttpCallback&& call
   // door "app" mails the row's 6-digit code instead of the link; anything else mails the link.
   const std::string door = json ? json->get("door", "").asString() : "";
 
-  // A source we can't read stays undescribed: the mail falls back to the plain template.
-  std::optional<ForkDescription> forkDescription;
-  if (!forkOf.empty() && signupFork_) forkDescription = signupFork_->describe(forkOf);
-
   // The send is async: the verdict rides back through the callback, freeing the handler thread.
-  auth_->requestLink(email, forkOf, forkDescription, door,
-                     [callback = std::move(callback)](AuthService::RequestResult result) {
-    if (result == AuthService::RequestResult::sent) {
+  auto send = [auth = auth_, email, forkOf, door, callback = std::move(callback)](
+                  const std::optional<ForkDescription>& forkDescription) mutable {
+    auth->requestLink(email, forkOf, forkDescription, door,
+                      [callback = std::move(callback)](AuthService::RequestResult result) {
+      if (result == AuthService::RequestResult::sent) {
+        Json::Value body(Json::objectValue);
+        body["status"] = "sent";
+        callback(jsonResponse(body));
+        return;
+      }
+      if (result == AuthService::RequestResult::invalidEmail) {
+        Json::Value body(Json::objectValue);
+        body["error"] = "That address looks unfinished — check the ending.";
+        body["code"] = "invalid_email";
+        callback(jsonResponse(body, drogon::k400BadRequest));
+        return;
+      }
+      if (result == AuthService::RequestResult::rateLimited) {
+        Json::Value body(Json::objectValue);
+        body["error"] = "That's a few links in a row. Check your spam folder first — or try again in 10 minutes.";
+        body["code"] = "rate_limited";
+        callback(jsonResponse(body, drogon::k429TooManyRequests));
+        return;
+      }
       Json::Value body(Json::objectValue);
-      body["status"] = "sent";
-      callback(jsonResponse(body));
-      return;
-    }
-    if (result == AuthService::RequestResult::invalidEmail) {
-      Json::Value body(Json::objectValue);
-      body["error"] = "That address looks unfinished — check the ending.";
-      body["code"] = "invalid_email";
-      callback(jsonResponse(body, drogon::k400BadRequest));
-      return;
-    }
-    if (result == AuthService::RequestResult::rateLimited) {
-      Json::Value body(Json::objectValue);
-      body["error"] = "That's a few links in a row. Check your spam folder first — or try again in 10 minutes.";
-      body["code"] = "rate_limited";
-      callback(jsonResponse(body, drogon::k429TooManyRequests));
-      return;
-    }
-    Json::Value body(Json::objectValue);
-    body["error"] = "Can't reach windmill.works";
-    body["detail"] = "Nothing you've written is lost.";
-    body["code"] = "unreachable";
-    callback(jsonResponse(body, drogon::k502BadGateway));
-  });
+      body["error"] = "Can't reach windmill.works";
+      body["detail"] = "Nothing you've written is lost.";
+      body["code"] = "unreachable";
+      callback(jsonResponse(body, drogon::k502BadGateway));
+    });
+  };
+  if (forkOf.empty() || !signupFork_) {
+    send(std::nullopt);
+    return;
+  }
+
+  // A source described late or not at all mails the plain template, from whichever thread it ends on; the port logs why.
+  signupFork_->describe(forkOf, std::move(send));
 }
 
 void AuthApi::verify(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
@@ -338,7 +344,7 @@ void AuthApi::verify(const drogon::HttpRequestPtr& req, HttpCallback&& callback)
     callback(jsonResponse(body, drogon::k410Gone));
     return;
   }
-  respondSignedIn(*completion->signedIn, completion->forkSource, callback,
+  respondSignedIn(*completion->signedIn, completion->forkSource, std::move(callback),
                   (*json)["sessionTransport"].isString() && (*json)["sessionTransport"].asString() == "bearer");
 }
 
@@ -378,12 +384,12 @@ void AuthApi::verifyCode(const drogon::HttpRequestPtr& req, HttpCallback&& callb
     callback(jsonResponse(body, drogon::k410Gone));
     return;
   }
-  respondSignedIn(*completion->signedIn, completion->forkSource, callback,
+  respondSignedIn(*completion->signedIn, completion->forkSource, std::move(callback),
                   (*json)["sessionTransport"].isString() && (*json)["sessionTransport"].asString() == "bearer", completion->appleAttached);
 }
 
 void AuthApi::respondSignedIn(const AuthService::SignedIn& signedIn, const std::string& forkSource,
-                              HttpCallback& callback, bool bearerSession, bool appleAttached) {
+                              HttpCallback&& callback, bool bearerSession, bool appleAttached) {
   Json::Value body(Json::objectValue);
   body["user"] = userJson(signedIn.user);
   if (appleAttached) body["appleAttached"] = true;

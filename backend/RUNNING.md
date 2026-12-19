@@ -176,14 +176,17 @@ value. With both set:
   until the service answered its erasure `204`, so a sign-in at that address meanwhile answers
   `503 account-erasing` with `Retry-After: 1` and keeps the link or code it came with ([AUTH.md](AUTH.md));
 - both link doors ask the service's footprint with both accounts' rows locked, and one that gives no `200` with an
-  answer fails the link;
+  answer fails the link. It is asked on the link request's IO thread, once before the link is spent and once inside the
+  link's transaction under those locks, which no worker can carry: a hung service holds that thread, and every request
+  behind it on its loop, 2 s a read, 4 s a link;
 - the service describes a sign-up's fork for its mail (`POST /internal/signup-forks/describe`, 2 s, anything but a `200`
-  a plain mail) and plants it in place of the backend's own `ForkSignup`. A fork sign-in owes its plant held by itself
-  and makes it once before it answers, on the `sign-in-plants` workers (4 threads, 16 more waiting at most, set in
-  `main.cpp`), never on an IO thread: the request waits on it 5 s at most. A `200` names the copy (`forkedTree`);
-  anything else, or the deadline passing first, answers a plain sign-in and leaves the plant to the sweep, and workers
-  too full to take it answer plain at once. The description and a link's footprint are still asked on the request's IO
-  thread, 2 s each at most;
+  a plain mail) and plants it in place of the backend's own `ForkSignup`, neither on an IO thread. A description runs on
+  the `fork-descriptions` workers (4 threads, 4 more waiting at most), so a mail waits behind no plant and on at most
+  one other description for a worker, and workers too full to take it mail plain at once. A fork sign-in owes its plant
+  held by itself and makes it once before it answers, on the `sign-in-plants` workers (4 threads, 16 more waiting at
+  most): the request waits on it 5 s at most. A `200` names the copy (`forkedTree`); anything else, or the deadline
+  passing first, answers a plain sign-in and leaves the plant to the sweep, and workers too full to take it answer plain
+  at once. Both pools are set in `main.cpp`;
 - `RoadmapCallSweep` makes every due call each second from start, a restart's owed ones included, in three lanes on
   threads of their own: `roadmap-calls` for the `PUT`s and revocations, `roadmap-plants` for the plants,
   `roadmap-erasures` for the `DELETE`s, so a sign-out's revocation never waits behind a plant's 5 s or an erasure's
@@ -197,7 +200,11 @@ value. With both set:
   <ms>ms`, names no id, name or secret. A plant's `409` ends it at its code's level: `fork-failed` an error (a bug of
   ours), `source-moved` and `copy-gone` a warning (the person gets no copy), the rest info;
 - a row of a kind this image does not call, one a later image owes and a rollback left, is left alone: each pass of
-  `roadmap-calls` reports how many are due, once, and makes every other call.
+  `roadmap-calls` reports how many are due, once, and makes every other call;
+- a stop runs in one order at the signal, while the server's loops still run to send what it answers: the sweep takes no
+  more calls, the doors end every call in flight at once, then the sweep and both pools join, so every sign-in waiting
+  on a plant is answered plain, every link request waiting on a description goes on to its plain mail, every call stays
+  owed, and a link door still asking the footprint fails with nothing changed.
 
 A parked call (`next_at_ms` null, `last_outcome` `400`) waits for an operator: mend what the service refused, then make
 it due again, and the next pass calls it:

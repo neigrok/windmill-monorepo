@@ -18,8 +18,12 @@ void RoadmapCallSweep::start() {
   erasures_.start(kPeriodSeconds, kPeriodSeconds, [this] { pass(Lane::erasures); });
 }
 
-void RoadmapCallSweep::stop() {
+void RoadmapCallSweep::close() {
   stopping_ = true;
+}
+
+void RoadmapCallSweep::stop() {
+  close();
   prompt_.stop();
   plants_.stop();
   erasures_.stop();

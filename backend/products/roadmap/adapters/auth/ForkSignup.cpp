@@ -7,12 +7,15 @@ namespace wm {
 
 ForkSignup::ForkSignup(TreeForks& fork) : fork_(fork) {}
 
-std::optional<ForkDescription> ForkSignup::describe(const std::string& source) {
-  std::optional<TreeForks::Description> described = fork_.describe(TreeId{source});
-  if (!described) return std::nullopt;
-  const std::string meta =
-      described->steps == 1 ? "1 step" : std::to_string(described->steps) + " steps";
-  return ForkDescription{described->title, meta};
+void ForkSignup::describe(const std::string& source, Described described) {
+  const std::optional<TreeForks::Description> found = fork_.describe(TreeId{source});
+  if (!found) {
+    described(std::nullopt);
+    return;
+  }
+
+  const std::string meta = found->steps == 1 ? "1 step" : std::to_string(found->steps) + " steps";
+  described(ForkDescription{found->title, meta});
 }
 
 void ForkSignup::plant(const std::string& source, const UserId& user, Planted planted) {
