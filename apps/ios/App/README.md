@@ -16,14 +16,16 @@ replica: gym, journal and roadmap in the shared composition, through the platfor
 replica, composition `roadmap`, which syncs through the roadmap service's doors under `<base>/roadmap/v1/sync` and sends
 a roadmap's progress and fork requests there too; the shared replica keeps its store, its names and its whole registry,
 and serves the products the rails do not compose, gym and journal (`RoadmapRails.replicas` derives both lists from the
-registries). Each replica syncs through the transport its recipe asks of one factory (`ReplicaTransports`): HTTP to its
-server at its registry's version, or the in-app model server. Roadmap's store is `WindmillSync.rails.roadmap` beside the
+registries, and reads the rails registry at `own` alone). Each replica syncs through the transport its recipe asks of one
+factory (`ReplicaTransports`, in `ReplicaWiring.swift`): HTTP to its server at its registry's version, or the in-app
+model server. Roadmap's store is `WindmillSync.rails.roadmap` beside the
 shared one, its sessions under the Keychain service `works.windmill.app.rails.roadmap`, and each of its reports carries
-`rails: roadmap`. The shared replica is the seat: the replica list, as it opens and before anything reads a store, sets
-aside with Keep any other replica holding an account the seat does not, and follows the seat again before every
-sign-in, sign-out and catch-up (`SyncReplicas`), so a store a build at the other position left behind never speaks
-for a former account. The shell reads the account across every replica: Backed up,
-kept work, a session refused, an update needed, offline. Production serves the roadmap service on the platform's host,
+`rails: roadmap`. The shared replica is the seat, and leads both the account and its session credential: the replica
+list, as it opens and before anything reads a store, sets aside with Keep any other replica holding an account the seat
+does not, and hands the seat's token to one holding the seat's account under another, then keeps that rule again before
+every sign-in, sign-out and catch-up (`SyncReplicas`), so a store a build at the other position left behind never speaks
+for a former account or under a former session. The shell reads the account across every replica: Backed up, kept work,
+a session refused, an update needed; offline is the device's network path, which every replica reads alike. Production serves the roadmap service on the platform's host,
 so a Release build refuses `WM_ROADMAP_SERVER_BASE_URL`; a Debug build points at a local one with it (an origin with a
 valid port, refused at `shared`, where nothing reaches it) or a Debug simulator launch with `-roadmap-server`, and a
 Debug simulator launch may name the position with `-roadmap-rails`. `Tools/prepare_build.py` refuses any other value
@@ -32,7 +34,8 @@ the value. Only the launch reads the built position (`AppRuntime.launch`); a run
 among them, is at `shared` unless handed `own`, so the tests pass whatever position the host app was built at. The
 cut-over's TestFlight build sets `WM_ROADMAP_RAILS: own` beside `WM_APPLE_SIGN_IN_ENABLED` in the upload job of
 `.github/workflows/ios-release.yml`. Debug boards and scenarios on the in-app model server serve the shared composition
-alone, so a model-server launch at `own` is refused, naming why.
+alone, so a model-server launch at `own` is refused, naming the board or `-model-server` that asked and the position to
+launch it at; every `-board` plays the model server, so no board launches at `own`.
 
 Apple sign-in is off by default and the built app declares no Sign in with Apple entitlement.
 Set `WM_APPLE_SIGN_IN_ENABLED=YES` only for a server configured for native Apple verification; the

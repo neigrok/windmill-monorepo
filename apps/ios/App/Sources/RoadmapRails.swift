@@ -1,6 +1,5 @@
 import Foundation
 import SyncCore
-import SyncEngine
 import SyncIOS
 
 // engine.md §2.4 Product rails on the iPhone: where roadmap syncs, as the build says (`WM_ROADMAP_RAILS`, which the build
@@ -25,14 +24,15 @@ nonisolated enum RoadmapRails: String, Sendable {
   // The phone's replicas, the shared one first, the seat the shell reads its account and status from. Both decode the
   // whole of their composition; what each serves follows from the registries (engine.md §2.4 Moving a product): at
   // `shared` the shared one serves every product of `shared`, at `own` all but those `rails` composes, which roadmap's
-  // own replica serves. `platform` is the C++ server's base, `roadmapService` the roadmap service's, the platform's when
-  // unset.
-  func replicas(shared: Registry, rails: Registry, platform: URL, roadmapService: URL?) throws -> [ReplicaRecipe] {
+  // own replica serves. `rails` is read at `own` alone, so a `shared` launch decodes no registry it does not sync.
+  // `platform` is the C++ server's base, `roadmapService` the roadmap service's, the platform's when unset.
+  func replicas(shared: Registry, rails: @autoclosure () -> Registry, platform: URL, roadmapService: URL?) throws -> [ReplicaRecipe] {
     let composed = Set(shared.products.map(\.name))
     switch self {
     case .shared:
       return [ReplicaRecipe(name: .shared, registry: shared, products: composed, server: platform)]
     case .own:
+      let rails = rails()
       let moved = Set(rails.products.map(\.name))
       let railsName = try StoreName(rails: rails.name)
       return [
@@ -52,67 +52,21 @@ nonisolated enum RoadmapRails: String, Sendable {
 }
 
 // What a launch refuses before any store opens: a position the build does not name, and roadmap's own rails beside the
-// in-app model server, which plays the shared composition alone.
+// in-app model server, which plays the shared composition alone. A board plays the model server too, so a Debug build at
+// `own` launches no board but at `-roadmap-rails shared`.
 nonisolated enum RoadmapRailsError: Error, Equatable, LocalizedError {
   case unknown(setting: String)
-  case modelServer
+  // The launch asked for the model server: a board by name, or `-model-server` (nil).
+  case modelServer(board: String?)
 
   var errorDescription: String? {
     switch self {
     case .unknown(let setting):
       "WMRoadmapRails is \"\(setting)\", where roadmap syncs on the \"shared\" composition or on its \"own\" rails"
-    case .modelServer:
-      "The model server plays the shared composition alone, so a model-server launch syncs roadmap on the \"shared\" composition, not on its \"own\" rails"
+    case .modelServer(let board?):
+      "The board \"\(board)\" plays the model server, which serves the \"shared\" composition alone, so it does not launch with roadmap on its \"own\" rails; launch it with -roadmap-rails shared"
+    case .modelServer(nil):
+      "-model-server plays the model server, which serves the \"shared\" composition alone, so it does not launch with roadmap on its \"own\" rails; launch it with -roadmap-rails shared"
     }
-  }
-}
-
-// One replica of the phone: the store it keeps, the registry it decodes, the products it serves of that registry, and
-// the base its sync doors (`v1/sync/…`) sit under.
-nonisolated struct ReplicaRecipe {
-  let name: StoreName
-  let registry: Registry
-  let products: Set<String>
-  let server: URL
-
-  func config(appVersion: String) -> EngineConfig {
-    EngineConfig(appVersion: appVersion, surface: .ios, carried: products)
-  }
-
-  // The product bindings of the products this replica serves, in the order given.
-  func bindings(_ all: [any ProductBinding]) -> [any ProductBinding] {
-    all.filter { products.contains($0.product) }
-  }
-}
-
-// The transport each replica syncs through, made for its recipe and reporting through the telemetry its replica reports
-// through.
-nonisolated protocol ReplicaTransports {
-  func transport(for recipe: ReplicaRecipe, telemetry: any Telemetry) -> any SyncTransport
-}
-
-// §9 over HTTP: each replica to its recipe's server, under its registry's version.
-nonisolated struct HTTPReplicaTransports: ReplicaTransports {
-  var configuration: URLSessionConfiguration = .ephemeral
-
-  func transport(for recipe: ReplicaRecipe, telemetry: any Telemetry) -> any SyncTransport {
-    HTTPTransport(baseURL: recipe.server, schema: recipe.registry.version, configuration: configuration, telemetry: telemetry)
-  }
-}
-
-// Transports handed in, as the in-app model server and tests hand them: the shared replica's, and a rails replica's by
-// its composition's name; a rails replica none is handed for speaks HTTP to its recipe's server.
-nonisolated struct GivenTransports: ReplicaTransports {
-  let shared: any SyncTransport
-  let rails: [String: any SyncTransport]
-
-  init(shared: any SyncTransport, rails: [String: any SyncTransport] = [:]) {
-    self.shared = shared
-    self.rails = rails
-  }
-
-  func transport(for recipe: ReplicaRecipe, telemetry: any Telemetry) -> any SyncTransport {
-    guard recipe.name != .shared else { return shared }
-    return rails[recipe.registry.name] ?? HTTPReplicaTransports().transport(for: recipe, telemetry: telemetry)
   }
 }
