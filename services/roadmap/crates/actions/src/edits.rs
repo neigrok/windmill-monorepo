@@ -3,9 +3,10 @@ use std::future::Future;
 
 use domain::account::Account;
 use domain::errors::PlanError;
-use domain::ids::{IdSeed, RequestId, TreeId, TreeSeq};
+use domain::ids::{AccountId, Entropy, IdSeed, RequestId, TreeId, TreeSeq};
 use domain::plans::create_subtree::NewSubtree;
 use domain::plans::planned::{Caller, Planned};
+use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
 
 use crate::calls::{PlannedCalls, ServerCalls};
@@ -118,6 +119,20 @@ impl Sending {
 
     pub fn dry_run(&self) -> bool {
         self.dry_run
+    }
+
+    // The seed this send's new ids come from: its request, or one draw where it carries none.
+    pub fn seed(&self, caller: &AccountId, entropy: &dyn EntropySource) -> IdSeed {
+        if let Some(request) = &self.request {
+            return IdSeed::Request {
+                caller: caller.clone(),
+                request: request.clone(),
+            };
+        }
+
+        let mut drawn = [0; 16];
+        entropy.fill(&mut drawn);
+        IdSeed::Entropy(Entropy::new(drawn))
     }
 }
 

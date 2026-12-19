@@ -5,14 +5,13 @@ use binding::calls::built::CallAnswer;
 use binding::calls::planned::{PlannedCall, ReadHeads};
 use binding::codec::RecordCodec;
 use binding::stored_account::{AccountRead, StoredAccount};
-use domain::ids::{Entropy, IdSeed};
 use domain::plans::planned::Caller;
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
 
 use crate::calls::PlannedCalls;
 use crate::edits::{AccountEdit, AccountReplies, Sending};
-use crate::errors::{CallFailure, EditFailure, Resend};
+use crate::errors::{CallFailure, EditFailure, EditPart, Resend};
 
 // Edits the caller's own account: one seed drawn, the account read whole and planned, `ATTEMPTS` plans at most.
 pub struct EditAccount<S, C> {
@@ -39,7 +38,7 @@ impl<S: Store, C: PlannedCalls> EditAccount<S, C> {
         }
     }
 
-    // Every send draws its seed before it reads, whatever it answers; a plan made again keeps the ids it minted.
+    // A send without a request draws its seed before it reads, whatever it answers; a plan made again keeps its ids.
     pub async fn run<E: AccountEdit, P: AccountReplies<E::Receipt>>(
         &self,
         caller: &Caller,
@@ -47,9 +46,7 @@ impl<S: Store, C: PlannedCalls> EditAccount<S, C> {
         edit: &E,
         replies: &P,
     ) -> Result<String, EditFailure> {
-        let mut drawn = [0; 16];
-        self.entropy.fill(&mut drawn);
-        let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new(drawn));
+        let seed = sending.seed(caller.account(), &*self.entropy);
 
         let Some(owner) = self.codec.engine_account(caller.account()) else {
             return Err(EditFailure::Call(CallFailure::Caller(
@@ -71,8 +68,7 @@ impl<S: Store, C: PlannedCalls> EditAccount<S, C> {
             let planned = edit.plan(account, caller, &seed);
             let heads = match &planned {
                 Ok(planned) => {
-                    let pinned =
-                        AccountCall::read_scopes(&self.codec, caller.account(), planned.writes());
+                    let pinned = AccountCall::read_scopes(&self.codec, caller.account(), planned);
                     ReadHeads::find(&mut read, &pinned).await?
                 }
                 Err(_) => ReadHeads::default(),
@@ -118,7 +114,8 @@ impl<S: Store, C: PlannedCalls> EditAccount<S, C> {
                 }
                 CallFailure::Caller(_) => return Err(EditFailure::Call(failure)),
                 CallFailure::Call(_) => {
-                    let writing = call.plan().writing_admits();
+                    let scopes = call.plan().writing_scopes().into_iter();
+                    let writing = scopes.map(|scope| EditPart::new(None, scope)).collect();
                     return Err(EditFailure::Busy(Resend::after_failure(
                         writing,
                         sending.request(),

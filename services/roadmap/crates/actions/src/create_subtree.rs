@@ -1,24 +1,25 @@
 use std::sync::Arc;
 
 use binding::calls::built::CallAnswer;
-use binding::calls::create_subtree::SubtreeCall;
+use binding::calls::create_subtree::{SubtreeCall, SubtreeOpening};
 use binding::codec::RecordCodec;
 use binding::errors::{CallRefusal, SubtreeRefusal};
 use binding::stored_neighbourhood::StoredNeighbourhood;
 use binding::stored_tree::StoredTree;
 use domain::branches::Branches;
 use domain::commands::create_subtree::Planting;
-use domain::ids::{Entropy, IdSeed, TreeId, TreeSeq};
+use domain::ids::{TreeId, TreeSeq};
 use domain::plans::create_subtree::{self, NewSubtree, SubtreeCreated};
 use domain::plans::planned::Caller;
 use domain::reads::neighbourhood::Reach;
+use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
 use sync_server::refusal::RefusalCode;
 
 use crate::calls::{CallCeiling, ServerCalls};
 use crate::edits::Sending;
-use crate::errors::{CallFailure, EditFailure, Resend, SubtreeRefused};
+use crate::errors::{CallFailure, EditFailure, EditPart, Resend, SubtreeRefused};
 
 // Gives a step a subtree: the holder read and planned for its refusals, then planted whole by the command.
 pub struct CreateSubtree<S, C> {
@@ -46,7 +47,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
         }
     }
 
-    // The proposed id is drawn before the read, whatever the call answers; what the command did decides `created`.
+    // Its seed is drawn before the read; a refused plan under a request still calls, so a stored planting answers.
     pub async fn run(
         &self,
         caller: &Caller,
@@ -54,9 +55,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
         holder: TreeId,
         new_subtree: &NewSubtree,
     ) -> Result<SubtreeAnswer, EditFailure> {
-        let mut drawn = [0; 16];
-        self.entropy.fill(&mut drawn);
-        let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new(drawn));
+        let seed = sending.seed(caller.account(), &*self.entropy);
 
         let mut read = self.store.read().await?;
         let Some(stored) = StoredTree::find(&self.codec, &mut read, holder).await? else {
@@ -71,17 +70,23 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
         let account = found.await?.into_account();
         drop(read);
 
-        let planned = create_subtree::plan(account, caller, &seed, holder, new_subtree)?;
-        let placed = planned.receipt().clone();
-
-        let planting = Planting::new(
-            holder,
-            placed.root(),
-            new_subtree.step().clone(),
-            seed.tree(),
-        );
         let legend = new_subtree.legend().cloned();
-        let call = Arc::new(SubtreeCall::new(planting, legend, sending.args()));
+        let planned = create_subtree::plan(&account, caller, &seed, holder, new_subtree);
+        let opening = match &planned {
+            Ok(planned) => {
+                let step = new_subtree.step().clone();
+                let root = planned.receipt().root();
+                SubtreeOpening::Plants(Planting::new(holder, root, step, seed.tree()))
+            }
+            Err(refused) if sending.request().is_none() => {
+                return Err(EditFailure::Plan(refused.clone()));
+            }
+            Err(_) => SubtreeOpening::Declines {
+                holder,
+                proposed: seed.tree(),
+            },
+        };
+        let call = Arc::new(SubtreeCall::new(opening, legend, sending.args()));
 
         let Some(place) = self.ceiling.take() else {
             return Err(EditFailure::Busy(Resend::Same));
@@ -90,12 +95,20 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
         let failure = match called.await {
             Ok(CallAnswer::Done(planted)) => {
                 let subtree = planted.subtree();
-                let holder_seq = planted.holder_seq();
+                let created = planted.created();
+                let placed = match planned {
+                    Ok(planned) => planned.receipt().clone(),
+                    Err(refused) => {
+                        let stored =
+                            SubtreeCreated::stored(&account, holder, new_subtree, subtree, created);
+                        stored.ok_or(EditFailure::Plan(refused))?
+                    }
+                };
                 return Ok(SubtreeAnswer::new(
                     placed,
                     subtree,
-                    planted.created(),
-                    holder_seq,
+                    created,
+                    planted.holder_seq(),
                 ));
             }
             Ok(CallAnswer::Refused(CallRefusal::Own(refusal))) => {
@@ -128,16 +141,27 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
             Err(failure) => failure,
         };
 
+        // A refused plan's call declines where its request stored nothing: the plan's refusal answers it.
+        if let Err(refused) = planned {
+            let holder_scope = self.codec.tree_scope(holder);
+            let declined = matches!(
+                &failure,
+                CallFailure::Call(CallError::Transient(StoreFault::Transient(TransientCause::Declined { scopes })))
+                    if scopes.as_slice() == std::slice::from_ref(&holder_scope)
+            );
+            if declined {
+                return Err(EditFailure::Plan(refused));
+            }
+        }
+
         match failure {
             CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
                 Err(EditFailure::Busy(Resend::Same))
             }
             CallFailure::Caller(_) => Err(EditFailure::Call(failure)),
             CallFailure::Call(_) => {
-                let writing = match new_subtree.legend() {
-                    Some(_) => 2,
-                    None => 1,
-                };
+                let legend = new_subtree.legend().map(|_| EditPart::Reached(seed.tree()));
+                let writing = [EditPart::Account].into_iter().chain(legend).collect();
                 Err(EditFailure::Busy(Resend::after_failure(
                     writing,
                     sending.request(),

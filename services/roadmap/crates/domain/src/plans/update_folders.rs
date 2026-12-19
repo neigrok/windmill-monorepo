@@ -7,6 +7,7 @@ use crate::ids::{FolderId, IdSeed, TreeId};
 use crate::intent::{AccountWrites, FolderRegister, TreeRegister, Write, Writes};
 use crate::plans::delete_tree::RoadmapRemoval;
 use crate::plans::planned::{Caller, Filing, Grant, Planned};
+use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
 use crate::values::GuideText;
 
@@ -213,14 +214,14 @@ impl FolderDeletion {
             ));
         }
 
+        let removal = RoadmapRemoval::new(account, self.roadmaps.iter().copied().collect());
+        let counted = account.roadmaps().into_iter().map(Roadmap::tree).collect();
         let deleted = FolderAnswer::Deleted {
             folders: group.iter().map(|member| member.id()).collect(),
-            removal: RoadmapRemoval::new(account, self.roadmaps.iter().copied().collect()),
+            removal,
         };
-        Ok(Planned::new(
-            Writes::default().with_account(account_writes),
-            deleted,
-        ))
+        let planned = Planned::new(Writes::default().with_account(account_writes), deleted);
+        Ok(planned.with_counted(counted))
     }
 }
 
@@ -364,11 +365,10 @@ pub enum FolderAnswer {
 
 pub fn plan(
     account: Account,
-    grants: &[Grant],
+    caller: &Caller,
     seed: &IdSeed,
     rows: &FolderRows,
 ) -> Result<Planned<Vec<FolderAnswer>>, PlanError> {
-    let caller = Caller::new(account.owner().clone(), grants);
     caller.require(Grant::Write)?;
     if rows.deletes() {
         caller.require(Grant::Delete)?;
@@ -378,12 +378,14 @@ pub fn plan(
     let mut after = account;
     let mut writes = Writes::default();
     let mut answers = Vec::new();
+    let mut counted = BTreeSet::new();
     for (row, folder_row) in rows.rows().iter().enumerate() {
-        let planned = folder_row.planned(&after, &caller, seed, row)?;
+        let planned = folder_row.planned(&after, caller, seed, row)?;
 
         after = after.with_writes(planned.writes());
         writes = writes.merge(planned.writes().clone());
         answers.push(planned.receipt().clone());
+        counted.extend(planned.counted());
     }
 
     let after_count = after.folders().alive_count();
@@ -394,7 +396,7 @@ pub fn plan(
         });
     }
 
-    Ok(Planned::new(writes, answers))
+    Ok(Planned::new(writes, answers).with_counted(counted))
 }
 
 #[cfg(test)]
@@ -428,8 +430,11 @@ mod tests {
         )
     }
 
-    fn all_grants() -> [Grant; 3] {
-        [Grant::Read, Grant::Write, Grant::Delete]
+    fn owner() -> Caller {
+        Caller::new(
+            AccountId::new("John Doe"),
+            &[Grant::Read, Grant::Write, Grant::Delete],
+        )
     }
 
     fn folders() -> Folders {
@@ -562,7 +567,7 @@ mod tests {
         ])
         .unwrap();
 
-        let planned = plan(account(), &all_grants(), &seed(), &rows).unwrap();
+        let planned = plan(account(), &owner(), &seed(), &rows).unwrap();
 
         assert_eq!(
             planned.receipt(),
@@ -654,7 +659,7 @@ mod tests {
         ])
         .unwrap();
 
-        let planned = plan(account(), &all_grants(), &seed(), &rows).unwrap();
+        let planned = plan(account(), &owner(), &seed(), &rows).unwrap();
 
         assert_eq!(
             planned.receipt(),
@@ -708,8 +713,8 @@ mod tests {
         .unwrap();
         let ungroup = FolderRows::new(vec![FolderRow::Ungroup(work)]).unwrap();
 
-        let deleted = plan(account(), &all_grants(), &seed(), &deletion).unwrap();
-        let ungrouped = plan(account(), &all_grants(), &seed(), &ungroup).unwrap();
+        let deleted = plan(account(), &owner(), &seed(), &deletion).unwrap();
+        let ungrouped = plan(account(), &owner(), &seed(), &ungroup).unwrap();
 
         let after = account().with_writes(deleted.writes());
 
@@ -749,7 +754,7 @@ mod tests {
         let one_row = |row: FolderRow| {
             plan(
                 account(),
-                &all_grants(),
+                &owner(),
                 &seed(),
                 &FolderRows::new(vec![row]).unwrap(),
             )
@@ -801,14 +806,14 @@ mod tests {
             .map(|_| ()),
             plan(
                 account(),
-                &[Grant::Read, Grant::Write],
+                &Caller::new(AccountId::new("John Doe"), &[Grant::Read, Grant::Write]),
                 &seed(),
                 &FolderRows::new(vec![FolderRow::Ungroup(work)]).unwrap(),
             )
             .map(|_| ()),
             plan(
                 spending,
-                &all_grants(),
+                &owner(),
                 &seed(),
                 &FolderRows::new(vec![FolderRow::Create(NewFolder::new(
                     sent("Big tasks"),
@@ -902,9 +907,9 @@ mod tests {
         ))])
         .unwrap();
 
-        let kept = plan(account(), &all_grants(), &seed(), &ungroup_then_delete).map(|_| ());
-        let gone = plan(account(), &all_grants(), &seed(), &gone_rows).unwrap();
-        let subtree_named = plan(account(), &all_grants(), &seed(), &gone_subtree).map(|_| ());
+        let kept = plan(account(), &owner(), &seed(), &ungroup_then_delete).map(|_| ());
+        let gone = plan(account(), &owner(), &seed(), &gone_rows).unwrap();
+        let subtree_named = plan(account(), &owner(), &seed(), &gone_subtree).map(|_| ());
 
         assert_eq!(
             kept,
@@ -959,11 +964,11 @@ mod tests {
         let create_alone = rows(vec![create()]);
 
         let answers = [
-            plan(filled(199), &all_grants(), &seed(), &create_alone).map(|_| ()),
-            plan(filled(200), &all_grants(), &seed(), &create_then_ungroup).map(|_| ()),
-            plan(filled(200), &all_grants(), &seed(), &ungroup_then_create).map(|_| ()),
-            plan(filled(201), &all_grants(), &seed(), &ungroup_then_create).map(|_| ()),
-            plan(filled(200), &all_grants(), &seed(), &create_alone).map(|_| ()),
+            plan(filled(199), &owner(), &seed(), &create_alone).map(|_| ()),
+            plan(filled(200), &owner(), &seed(), &create_then_ungroup).map(|_| ()),
+            plan(filled(200), &owner(), &seed(), &ungroup_then_create).map(|_| ()),
+            plan(filled(201), &owner(), &seed(), &ungroup_then_create).map(|_| ()),
+            plan(filled(200), &owner(), &seed(), &create_alone).map(|_| ()),
         ];
         let most_rows = FolderRows::new(vec![FolderRow::Ungroup(first); 200]);
 

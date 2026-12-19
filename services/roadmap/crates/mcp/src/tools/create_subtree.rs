@@ -128,7 +128,7 @@ mod tests {
         });
 
         let call = CreateSubtree::new(&Arguments::new(&sent).unwrap()).unwrap();
-        let planned = create_subtree::plan(account.unwrap(), &writer, &seed, home, call.subtree());
+        let planned = create_subtree::plan(&account.unwrap(), &writer, &seed, home, call.subtree());
         let placed = planned.unwrap().receipt().clone();
         let owned = TreeId::new("t_0000000000000002").unwrap();
         let answer = call.answer(&SubtreeAnswer::new(placed, owned, false, TreeSeq::new(15)));
@@ -167,7 +167,8 @@ mod tests {
             [
                 "roadmap_create_subtree: missing required argument \"nodeId\". Call get_tree with fields \
                  [\"id\",\"label\"] to list the ids this tree has.",
-                "roadmap_create_subtree: kinds has 0 items, max 6",
+                "roadmap_create_subtree: kinds, when sent, names at least one kind — leave it out for the default \
+                 legend",
                 "roadmap_create_subtree: step \"docs\" opens a roadmap of yours: clear its opens with update_nodes \
                  before it holds a subtree",
                 "roadmap_create_subtree: subtrees go at most 8 levels below their roadmap, and this tree sits 8 \

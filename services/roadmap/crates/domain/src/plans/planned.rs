@@ -14,15 +14,25 @@ use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
 use crate::values::{KindDescription, KindLabel};
 
+// A plan's writes and its receipt, with the trees whose rows the receipt counts, which its call pins as it read them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Planned<R> {
     writes: Writes,
     receipt: R,
+    counted: BTreeSet<TreeId>,
 }
 
 impl<R> Planned<R> {
     pub fn new(writes: Writes, receipt: R) -> Planned<R> {
-        Planned { writes, receipt }
+        Planned {
+            writes,
+            receipt,
+            counted: BTreeSet::new(),
+        }
+    }
+
+    pub fn with_counted(self, counted: BTreeSet<TreeId>) -> Planned<R> {
+        Planned { counted, ..self }
     }
 
     pub fn writes(&self) -> &Writes {
@@ -31,6 +41,10 @@ impl<R> Planned<R> {
 
     pub fn receipt(&self) -> &R {
         &self.receipt
+    }
+
+    pub fn counted(&self) -> &BTreeSet<TreeId> {
+        &self.counted
     }
 }
 
@@ -84,10 +98,6 @@ impl Caller {
 
     pub fn account(&self) -> &AccountId {
         &self.account
-    }
-
-    pub fn grants(&self) -> Vec<Grant> {
-        self.grants.iter().copied().collect()
     }
 
     pub fn require(&self, grant: Grant) -> Result<(), PlanError> {
@@ -359,7 +369,10 @@ pub struct BornLegend {
 
 impl BornLegend {
     pub fn new(kinds: Vec<SentKind>) -> Result<BornLegend, PlanError> {
-        if kinds.is_empty() || kinds.len() > Roadmap::MAX_KINDS {
+        if kinds.is_empty() {
+            return Err(PlanError::EmptyLegend);
+        }
+        if kinds.len() > Roadmap::MAX_KINDS {
             return Err(PlanError::RowCount {
                 list: RowList::Kinds,
                 rows: kinds.len(),
@@ -416,15 +429,22 @@ impl BornLegend {
         &self.kinds
     }
 
+    // The legend a new roadmap is born with: every sent kind whole, over nothing held.
     pub fn kind_writes(&self) -> RoadmapWrites {
+        self.replanted(&[])
+    }
+
+    // The writes that make a held legend this one: each sent kind whole, in order, keeping its born; the rest dead.
+    pub fn replanted(&self, held: &[Kind]) -> RoadmapWrites {
         let ords = iter::successors(Some(FracKey::after(None)), |last| {
             Some(FracKey::after(Some(last)))
         });
 
         let mut writes = RoadmapWrites::default();
         for (sent, ord) in self.kinds.iter().zip(ords) {
-            let planted = sent
-                .landed_on(Kind::new(sent.kind().clone(), RecordStamp::Unstamped).with_ord(ord));
+            let held_kind = held.iter().find(|kind| kind.id() == sent.kind());
+            let born = held_kind.map_or(RecordStamp::Unstamped, |kind| kind.born().clone());
+            let planted = sent.landed_on(Kind::new(sent.kind().clone(), born).with_ord(ord));
             writes.add_kind(Write::new(
                 planted,
                 &[
@@ -435,25 +455,6 @@ impl BornLegend {
                     KindRegister::Ord,
                 ],
             ));
-        }
-
-        writes
-    }
-
-    // The writes that make a held legend this one: each kind as sent and in its order, every other living kind dead.
-    pub fn replanted(&self, held: &[Kind]) -> RoadmapWrites {
-        let ords = iter::successors(Some(FracKey::after(None)), |last| {
-            Some(FracKey::after(Some(last)))
-        });
-
-        let mut writes = RoadmapWrites::default();
-        for (sent, ord) in self.kinds.iter().zip(ords) {
-            let held_kind = held.iter().find(|kind| kind.id() == sent.kind());
-            let moved = held_kind.is_none_or(|kind| kind.ord() != Some(&ord));
-            let new_ord = moved.then_some(&ord);
-            if let Some(write) = sent.kind_write(held_kind, new_ord) {
-                writes.add_kind(write);
-            }
         }
 
         let sent: BTreeSet<&KindId> = self.kinds.iter().map(SentKind::kind).collect();
@@ -636,7 +637,7 @@ mod tests {
     use crate::plans::update_tree::{self, TreeEdit};
     use crate::plans::{add_kind, delete_tree, remove_kind};
     use crate::records::{Meta, Tree};
-    use crate::time::RecordStamp;
+    use crate::time::{RecordStamp, Stamp};
     use crate::values::{StepLabel, TreeTitle};
 
     use super::*;
@@ -718,7 +719,7 @@ mod tests {
             delete_node::plan(account(), caller, tree, &deletion).map(|_| ()),
             remove_kind::plan(account(), caller, tree, &build).map(|_| ()),
             create_subtree::plan(
-                account(),
+                &account(),
                 caller,
                 &seed,
                 tree,
@@ -856,13 +857,21 @@ mod tests {
     }
 
     #[test]
-    fn a_sent_legend_replants_the_genesis_one_keeping_the_kinds_it_names_and_killing_the_rest() {
+    fn a_sent_legend_replants_each_kind_it_names_whole_keeping_its_born_and_kills_the_rest() {
+        let planted = RecordStamp::Minted(Stamp::new(1000, 0, "srv"));
         let held: Vec<Kind> = BornLegend::genesis()
             .kind_writes()
             .kinds()
             .writes()
             .into_iter()
-            .map(|write| write.record().clone())
+            .map(|write| {
+                let kind = write.record();
+                Kind::new(kind.id().clone(), planted.clone())
+                    .with_ord(FracKey::new("a0"))
+                    .with_hue(kind.hue())
+                    .with_label(kind.label().to_owned())
+                    .with_description(kind.description().to_owned())
+            })
             .collect();
         let make = KindLabel::new("Make").unwrap();
         let sent = BornLegend::new(vec![
@@ -873,27 +882,48 @@ mod tests {
 
         let replanted = sent.replanted(&held);
 
-        let written: Vec<(String, Vec<KindRegister>, bool)> = replanted
+        let written: Vec<(&str, bool, Hue, &str, &str, bool, usize)> = replanted
             .kinds()
             .writes()
             .into_iter()
             .map(|write| {
                 let kind = write.record();
-                let registers = write.registers().iter().copied().collect();
-                (kind.id().as_str().to_owned(), registers, kind.present())
+                let born = kind.born() == &planted;
+                let registers = write.registers().len();
+                (
+                    kind.id().as_str(),
+                    kind.present(),
+                    kind.hue(),
+                    kind.label(),
+                    kind.description(),
+                    born,
+                    registers,
+                )
             })
             .collect();
         assert_eq!(
             written,
             [
-                ("build".to_owned(), vec![KindRegister::Label], true),
+                ("build", true, Hue::Terracotta, "Make", "", true, 5),
+                ("draw", true, Hue::Plum, "", "", false, 5),
                 (
-                    "draw".to_owned(),
-                    vec![KindRegister::Life, KindRegister::Hue, KindRegister::Ord],
-                    true
+                    "learn",
+                    false,
+                    Hue::Olive,
+                    "Learn",
+                    "Things you figure out",
+                    true,
+                    1
                 ),
-                ("learn".to_owned(), vec![KindRegister::Life], false),
-                ("milestone".to_owned(), vec![KindRegister::Life], false),
+                (
+                    "milestone",
+                    false,
+                    Hue::Gold,
+                    "Milestone",
+                    "Moments that matter",
+                    true,
+                    1
+                ),
             ]
         );
     }

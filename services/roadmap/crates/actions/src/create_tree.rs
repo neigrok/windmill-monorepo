@@ -28,6 +28,6 @@ impl AccountEdit for CreateTree {
         caller: &Caller,
         seed: &IdSeed,
     ) -> Result<Planned<TreeCreated>, PlanError> {
-        create_tree::plan(account, &caller.grants(), seed, &self.tree)
+        create_tree::plan(account, caller, seed, &self.tree)
     }
 }

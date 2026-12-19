@@ -1,5 +1,8 @@
-use domain::ids::AccountId as DomainAccount;
+use std::collections::BTreeSet;
+
+use domain::ids::{AccountId as DomainAccount, TreeId};
 use domain::intent::Writes;
+use domain::plans::planned::Planned;
 use sync_core::id::{ScopeKey, ScopeRef};
 use sync_core::json::Json;
 
@@ -14,18 +17,22 @@ pub struct AccountCall {
 }
 
 impl AccountCall {
-    // The scopes whose heads an account edit's read takes: his account, and every tree and overlay its writes reach.
-    pub fn read_scopes(
+    // The scopes whose heads an account edit's read takes: his account, and each tree and overlay it writes or counts.
+    pub fn read_scopes<R>(
         codec: &RecordCodec,
         caller: &DomainAccount,
-        writes: &Writes,
+        planned: &Planned<R>,
     ) -> Vec<ScopeKey> {
         let Some(caller) = codec.engine_account(caller) else {
             return Vec::new();
         };
 
-        let trees = writes.roadmaps().keys().map(|&tree| codec.tree_scope(tree));
-        let overlays = writes.overlays().keys().map(|&tree| codec.overlay_scope(&caller, tree));
+        let writes = planned.writes();
+        let counted = planned.counted().iter();
+        let read: BTreeSet<&TreeId> = writes.roadmaps().keys().chain(counted.clone()).collect();
+        let overlaid: BTreeSet<&TreeId> = writes.overlays().keys().chain(counted).collect();
+        let trees = read.into_iter().map(|&tree| codec.tree_scope(tree));
+        let overlays = overlaid.into_iter().map(|&tree| codec.overlay_scope(&caller, tree));
         [codec.account_scope(&caller)].into_iter().chain(trees).chain(overlays).collect()
     }
 
@@ -39,11 +46,14 @@ impl AccountCall {
     ) -> Self {
         let mut admits = PlannedAdmit::all(codec, writes).into_iter();
         let first = admits.next().unwrap_or_else(AccountCall::writeless);
+        let kept: Vec<PlannedAdmit> = admits.collect();
 
+        // Each kept admit pins its own scope's head, so the first pins the rest: the scopes the receipt counted.
+        let written: Vec<&ScopeRef> = kept.iter().map(PlannedAdmit::scope).collect();
         let plan = CallPlan::Admits {
-            first,
+            first: first.pinning(&heads, &written),
             heads,
-            kept: admits.collect(),
+            kept,
             reply,
         };
         Self {
@@ -91,7 +101,6 @@ impl PlannedCall for AccountCall {
 mod tests {
     use std::iter;
 
-    use domain::ids::TreeId;
     use domain::intent::{
         AccountWrites, MetaRegister, OverlayWrites, RoadmapWrites, TreeRegister, Write,
     };
@@ -104,11 +113,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_account_edit_admits_the_account_first_naming_no_tree_and_keeps_the_tree_it_creates_at_zero()
+    fn an_account_edit_admits_the_account_first_naming_the_trees_it_counted_and_keeps_the_tree_it_creates_at_zero()
      {
         let binding = RoadmapBinding::new().unwrap();
         let codec = binding.codec();
         let born = TreeId::new("t_0000000000000003").unwrap();
+        let counted = TreeId::new("t_0000000000000004").unwrap();
 
         let mut account = AccountWrites::default();
         account.add_tree(Write::new(Tree::new(born, None), &[TreeRegister::Life]));
@@ -118,12 +128,14 @@ mod tests {
             &[MetaRegister::Title],
         ));
         let writes = Writes::new(born, roadmap, OverlayWrites::default()).with_account(account);
+        let planned = Planned::new(writes, ()).with_counted(BTreeSet::from([counted]));
 
-        let read = AccountCall::read_scopes(codec, &DomainAccount::new("u-john-doe"), &writes);
+        let read = AccountCall::read_scopes(codec, &DomainAccount::new("u-john-doe"), &planned);
         let heads = ReadHeads::new(
             read.iter().map(|scope| (scope.clone(), Seq::new(1).unwrap())).collect(),
         );
-        let call = AccountCall::new(codec, "create_tree", "{}", heads, &writes, String::new());
+        let writes = planned.writes();
+        let call = AccountCall::new(codec, "create_tree", "{}", heads, writes, String::new());
 
         let (first, kept) = match call.plan() {
             CallPlan::Admits { first, kept, .. } => (first, kept),
@@ -135,14 +147,23 @@ mod tests {
             .map(|admit| ScopeKey::new(admit.scope(), Some(&john)).unwrap().to_string())
             .collect();
         let named: Vec<&str> = first.trees().iter().map(ScopeTree::as_str).collect();
+        let own: Vec<String> = first.own().iter().map(ScopeRef::to_string).collect();
         let read: Vec<String> = read.iter().map(ScopeKey::to_string).collect();
 
         assert_eq!(
             admitted,
             ["acct:u-john-doe/roadmap", "tree:t_0000000000000003"]
         );
-        assert_eq!(named, Vec::<&str>::new());
-        assert_eq!(first.own(), &[] as &[ScopeRef]);
-        assert_eq!(read, ["acct:u-john-doe/roadmap", "tree:t_0000000000000003"]);
+        assert_eq!(named, ["t_0000000000000004"]);
+        assert_eq!(own, ["self/overlay/t_0000000000000004"]);
+        assert_eq!(
+            read,
+            [
+                "acct:u-john-doe/roadmap",
+                "tree:t_0000000000000003",
+                "tree:t_0000000000000004",
+                "acct:u-john-doe/overlay/t_0000000000000004"
+            ]
+        );
     }
 }

@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use binding::calls::planned::{CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal};
+use binding::calls::planned::{AdmitScope, CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal};
 use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
 use domain::errors::{ForkError, PlanError, RefreshError};
 use domain::ids::{AccountId, RequestId, StepId, TreeId, TreeSeq};
@@ -258,16 +258,31 @@ impl From<StoredAccountError> for ForkFailure {
 pub enum EditFailure {
     NoSuchTree(TreeId),
     NotYours(TreeId),
-    SeqConflict { expected: TreeSeq, current: TreeSeq },
+    SeqConflict {
+        expected: TreeSeq,
+        current: TreeSeq,
+    },
     Plan(PlanError),
     Subtree(SubtreeRefused),
     RequestConflict,
-    Refused { code: Box<str> },
-    RefusedPartly { code: Box<str> },
-    RefusedEarlier { code: Box<str> },
-    OpenedGone { tree: TreeId },
+    Refused {
+        code: Box<str>,
+    },
+    RefusedPartly {
+        code: Box<str>,
+        written: Vec<EditPart>,
+        refused: Vec<EditPart>,
+    },
+    RefusedEarlier {
+        code: Box<str>,
+    },
+    OpenedGone {
+        tree: TreeId,
+    },
     Busy(Resend),
-    Unanswered { code: Option<Box<str>> },
+    Unanswered {
+        code: Option<Box<str>>,
+    },
     Call(CallFailure),
     Store(StoreFault),
     Account(StoredAccountError),
@@ -304,25 +319,74 @@ impl fmt::Display for SubtreeRefused {
 
 impl Error for SubtreeRefused {}
 
-// What a busy edit's caller sends next, by what may have been written and whether a request can finish it.
+// One part of an edit's call, by the scope its admit writes: his account, the edited tree, another tree, or his own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditPart {
+    Account,
+    Edited,
+    Reached(TreeId),
+    Own,
+}
+
+impl EditPart {
+    pub fn new(edited: Option<TreeId>, scope: AdmitScope) -> EditPart {
+        match scope {
+            AdmitScope::Account => EditPart::Account,
+            AdmitScope::Overlay(_) => EditPart::Own,
+            AdmitScope::Tree(tree) if edited == Some(tree) => EditPart::Edited,
+            AdmitScope::Tree(tree) => EditPart::Reached(tree),
+        }
+    }
+}
+
+impl fmt::Display for EditPart {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EditPart::Account => formatter.write_str("the caller's account"),
+            EditPart::Edited => formatter.write_str("the edit's tree"),
+            EditPart::Reached(tree) => write!(formatter, "the tree {}", tree.text()),
+            EditPart::Own => formatter.write_str("the caller's marks or pointers"),
+        }
+    }
+}
+
+// What a busy edit's caller sends next, by what may have been written and whether a request can finish it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resend {
     Same,
-    Finish,
-    AfterReading,
+    Finish(Vec<EditPart>),
+    AfterReading(Vec<EditPart>),
     Uncertain,
     Running,
 }
 
 impl Resend {
-    // A call that failed once its admits began: none wrote, one may have, or several may have in part.
-    pub fn after_failure(writing_admits: usize, request: Option<&RequestId>) -> Resend {
-        match (writing_admits, request) {
+    // A call that failed once its admits began: none wrote, one may have, or several may have in part, in order.
+    pub fn after_failure(writing: Vec<EditPart>, request: Option<&RequestId>) -> Resend {
+        match (writing.len(), request) {
             (0, _) => Resend::Same,
             (1, _) => Resend::Uncertain,
-            (_, Some(_)) => Resend::Finish,
-            (_, None) => Resend::AfterReading,
+            (_, Some(_)) => Resend::Finish(writing),
+            (_, None) => Resend::AfterReading(writing),
         }
+    }
+}
+
+// Parts named in a sentence in the order they land: `a`, `a and b`, `a, b and c`.
+pub struct PartList<'p>(pub &'p [EditPart]);
+
+impl fmt::Display for PartList<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (at, part) in self.0.iter().enumerate() {
+            let left = self.0.len() - at;
+            let joint = match (at, left) {
+                (0, _) => "",
+                (_, 1) => " and ",
+                (_, _) => ", ",
+            };
+            write!(formatter, "{joint}{part}")?;
+        }
+        Ok(())
     }
 }
 
@@ -339,19 +403,33 @@ impl fmt::Display for EditFailure {
                 current.value()
             ),
             EditFailure::NotYours(tree) => {
-                write!(formatter, "the engine refused the caller a write of {}", tree.text())
+                write!(
+                    formatter,
+                    "the engine refused the caller a write of {}",
+                    tree.text()
+                )
             }
             EditFailure::Plan(error) => write!(formatter, "{error}"),
             EditFailure::Subtree(refused) => write!(formatter, "{refused}"),
             EditFailure::RequestConflict => {
-                write!(formatter, "{}", CallRefusal::<StoredRefusal>::RequestConflict)
+                write!(
+                    formatter,
+                    "{}",
+                    CallRefusal::<StoredRefusal>::RequestConflict
+                )
             }
             EditFailure::Refused { code } => {
                 write!(formatter, "the engine refused a write of the edit: {code}")
             }
-            EditFailure::RefusedPartly { code } => write!(
+            EditFailure::RefusedPartly {
+                code,
+                written,
+                refused,
+            } => write!(
                 formatter,
-                "the engine wrote the edit's tree, then refused the caller's marks or pointers: {code}"
+                "the engine wrote {}, then refused {}: {code}",
+                PartList(written),
+                PartList(refused)
             ),
             EditFailure::RefusedEarlier { code } => write!(
                 formatter,
@@ -365,12 +443,22 @@ impl fmt::Display for EditFailure {
             EditFailure::Busy(Resend::Same) => {
                 formatter.write_str("the engine was busy before the edit wrote anything")
             }
-            EditFailure::Busy(Resend::Finish) => formatter.write_str(
-                "the engine was busy and the edit may have written its tree alone; its request finishes it",
-            ),
-            EditFailure::Busy(Resend::AfterReading) => formatter.write_str(
-                "the engine was busy and the edit, sent without a request, may have written its tree alone",
-            ),
+            EditFailure::Busy(Resend::Finish(writing)) => match writing.split_last() {
+                Some((last, before)) => write!(
+                    formatter,
+                    "the engine was busy and the edit may have written {} but not {last}; its request finishes it",
+                    PartList(before)
+                ),
+                None => formatter.write_str("the engine was busy before the edit wrote anything"),
+            },
+            EditFailure::Busy(Resend::AfterReading(writing)) => match writing.split_last() {
+                Some((last, before)) => write!(
+                    formatter,
+                    "the engine was busy and the edit, sent without a request, may have written {} but not {last}",
+                    PartList(before)
+                ),
+                None => formatter.write_str("the engine was busy before the edit wrote anything"),
+            },
             EditFailure::Busy(Resend::Uncertain) => formatter.write_str(
                 "the engine failed as it wrote the edit, which may have been written whole",
             ),
@@ -411,10 +499,13 @@ impl EditFailure {
                 }
 
                 match refused.landed() {
-                    LandedAdmits::Counted(0) => {}
-                    LandedAdmits::Counted(_) => {
+                    LandedAdmits::Counted { written, .. } if written.is_empty() => {}
+                    LandedAdmits::Counted { written, unwritten } => {
+                        let part = |scope: &AdmitScope| EditPart::new(tree, *scope);
                         return EditFailure::RefusedPartly {
                             code: stored.code().into(),
+                            written: written.iter().map(part).collect(),
+                            refused: unwritten.iter().map(part).collect(),
                         };
                     }
                     LandedAdmits::Replayed => {
@@ -466,6 +557,7 @@ mod tests {
     #[test]
     fn an_engine_refusal_says_nothing_was_written_only_where_this_send_counted_no_admit_landed() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
+        let holder = TreeId::new("t_0000000000000002").unwrap();
         let too_large = StoredRefusal::new("too-large", None);
         let gone = Json::Object(Object::new(
             [(
@@ -475,18 +567,29 @@ mod tests {
             .into(),
         ));
         let stale = StoredRefusal::new("stale", Some(&gone));
+        let counted = |written: &[AdmitScope], unwritten: &[AdmitScope]| LandedAdmits::Counted {
+            written: written.to_vec(),
+            unwritten: unwritten.to_vec(),
+        };
 
         let refusals = [
+            CallRefusal::Own(PlannedRefusal::new(too_large.clone(), counted(&[], &[]))),
             CallRefusal::Own(PlannedRefusal::new(
                 too_large.clone(),
-                LandedAdmits::Counted(0),
+                counted(&[AdmitScope::Tree(tree)], &[AdmitScope::Overlay(tree)]),
             )),
             CallRefusal::Own(PlannedRefusal::new(
-                too_large.clone(),
-                LandedAdmits::Counted(1),
+                StoredRefusal::new("stale", None),
+                counted(
+                    &[AdmitScope::Account],
+                    &[AdmitScope::Tree(holder), AdmitScope::Tree(tree)],
+                ),
             )),
             CallRefusal::Own(PlannedRefusal::new(too_large, LandedAdmits::Replayed)),
-            CallRefusal::Own(PlannedRefusal::new(stale.clone(), LandedAdmits::Counted(1))),
+            CallRefusal::Own(PlannedRefusal::new(
+                stale.clone(),
+                counted(&[AdmitScope::Tree(tree)], &[AdmitScope::Overlay(tree)]),
+            )),
             CallRefusal::Own(PlannedRefusal::new(stale, LandedAdmits::Replayed)),
             CallRefusal::RequestRunning,
         ];
@@ -500,6 +603,8 @@ mod tests {
             [
                 "the engine refused a write of the edit: too-large",
                 "the engine wrote the edit's tree, then refused the caller's marks or pointers: too-large",
+                "the engine wrote the caller's account, then refused the tree t_0000000000000002 and the edit's \
+                 tree: stale",
                 "an earlier send of the edit's request was refused (too-large), and may have written the edit's tree",
                 "the edit wrote its tree, and t_0000000000000002 its pointers open was gone before they were written",
                 "the edit wrote its tree, and t_0000000000000002 its pointers open was gone before they were written",

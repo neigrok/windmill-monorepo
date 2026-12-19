@@ -1533,7 +1533,7 @@ mod tests {
                             "kinds": [{"id": "build", "hue": "terracotta"}],
                         });
                         let call = CreateSubtree::new(&Arguments::new(&sent).unwrap()).unwrap();
-                        let planned = create_subtree::plan(account(), &writer, &seed, call.holder(), call.subtree());
+                        let planned = create_subtree::plan(&account(), &writer, &seed, call.holder(), call.subtree());
                         let placed = planned.unwrap().receipt().clone();
                         let kept = TreeId::new("t_0000000000000003").unwrap();
                         call.answer(&SubtreeAnswer::new(placed, kept, false, TreeSeq::new(7)))

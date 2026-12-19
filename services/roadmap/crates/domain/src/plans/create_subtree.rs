@@ -89,17 +89,44 @@ impl SubtreeCreated {
     pub fn planting(&self) -> Planting {
         self.planting
     }
+
+    // A planting its request stored, placed as the holder stands now: a resend's answer once its plan refuses.
+    pub fn stored(
+        account: &Account,
+        holder: TreeId,
+        new_subtree: &NewSubtree,
+        subtree: TreeId,
+        created: bool,
+    ) -> Option<SubtreeCreated> {
+        let Standing::Stands { root, depth } = account.standing(holder) else {
+            return None;
+        };
+
+        let place = Parent::new(holder, new_subtree.step().clone());
+        let planting = match (created, new_subtree.legend()) {
+            (true, Some(_) | None) => Planting::Planted,
+            (false, Some(_)) => Planting::AlreadyOwnedKindsUnplanted,
+            (false, None) => Planting::AlreadyOwned,
+        };
+        Some(SubtreeCreated::new(
+            subtree,
+            root,
+            place,
+            depth + 1,
+            planting,
+        ))
+    }
 }
 
 pub fn plan(
-    account: Account,
+    account: &Account,
     caller: &Caller,
     seed: &IdSeed,
     holder: TreeId,
     new_subtree: &NewSubtree,
 ) -> Result<Planned<SubtreeCreated>, PlanError> {
     caller.require(Grant::Write)?;
-    let roadmap = caller.writable_roadmap(&account, holder)?;
+    let roadmap = caller.writable_roadmap(account, holder)?;
     let Standing::Stands {
         root,
         depth: holder_depth,
@@ -274,7 +301,7 @@ mod tests {
         let place = Parent::new(root, step("Big task"));
 
         let planned = plan(
-            account(0),
+            &account(0),
             &john_doe(),
             &seed(),
             root,
@@ -354,9 +381,9 @@ mod tests {
         let resent = NewSubtree::new(step("Owner task"));
         let resent_with_kinds = NewSubtree::new(step("Owner task")).with_legend(legend);
 
-        let planted = plan(account(0), &john_doe(), &seed(), root, &fresh).unwrap();
-        let answered = plan(account(0), &john_doe(), &seed(), root, &resent).unwrap();
-        let unplanted = plan(account(0), &john_doe(), &seed(), root, &resent_with_kinds).unwrap();
+        let planted = plan(&account(0), &john_doe(), &seed(), root, &fresh).unwrap();
+        let answered = plan(&account(0), &john_doe(), &seed(), root, &resent).unwrap();
+        let unplanted = plan(&account(0), &john_doe(), &seed(), root, &resent_with_kinds).unwrap();
 
         let kinds: Vec<(&str, Vec<KindRegister>)> = planted
             .writes()
@@ -413,9 +440,9 @@ mod tests {
         let holding = account(0).with_writes(&Writes::default().with_account(held_tree));
 
         let refused = [
-            plan(account(0), &john_doe(), &seed(), root, &under("Lost task")).map(|_| ()),
+            plan(&account(0), &john_doe(), &seed(), root, &under("Lost task")).map(|_| ()),
             plan(
-                account(0),
+                &account(0),
                 &john_doe(),
                 &seed(),
                 root,
@@ -423,15 +450,15 @@ mod tests {
             )
             .map(|_| ()),
             plan(
-                account(0),
+                &account(0),
                 &john_doe(),
                 &seed(),
                 root,
                 &under("Opener task"),
             )
             .map(|_| ()),
-            plan(account(8), &john_doe(), &seed(), root, &under("Big task")).map(|_| ()),
-            plan(holding, &john_doe(), &seed(), root, &under("Big task")).map(|_| ()),
+            plan(&account(8), &john_doe(), &seed(), root, &under("Big task")).map(|_| ()),
+            plan(&holding, &john_doe(), &seed(), root, &under("Big task")).map(|_| ()),
         ];
 
         assert_eq!(

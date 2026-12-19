@@ -14,7 +14,7 @@ use sync_server::ports::store::Store;
 
 use crate::calls::PlannedCalls;
 use crate::edits::{EditRead, Landed, Replies, Sending, TreeEdit};
-use crate::errors::{CallFailure, EditFailure, Resend};
+use crate::errors::{CallFailure, EditFailure, EditPart, Resend};
 
 // Edits one tree: read once, planned, called pinned to the heads it read, `ATTEMPTS` plans at most.
 pub struct EditTree<S, C> {
@@ -96,8 +96,7 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
             // The plan's writes name the trees whose heads the call pins, read in the snapshot the plan read.
             let heads = match &planned {
                 Ok(planned) if !sending.dry_run() => {
-                    let pinned =
-                        edited.read_scopes(&self.codec, caller.account(), planned.writes());
+                    let pinned = edited.read_scopes(&self.codec, caller.account(), planned);
                     ReadHeads::find(&mut read, &pinned).await?
                 }
                 Ok(_) | Err(_) => ReadHeads::default(),
@@ -150,7 +149,8 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
                 }
                 CallFailure::Caller(_) => return Err(EditFailure::Call(failure)),
                 CallFailure::Call(_) => {
-                    let writing = call.plan().writing_admits();
+                    let scopes = call.plan().writing_scopes().into_iter();
+                    let writing = scopes.map(|scope| EditPart::new(Some(tree), scope)).collect();
                     return Err(EditFailure::Busy(Resend::after_failure(
                         writing,
                         sending.request(),

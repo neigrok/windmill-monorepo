@@ -6,7 +6,7 @@ use domain::plans::planned::BornLegend;
 use sync_core::id::{RecordKey, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
-use sync_server::errors::RuleError;
+use sync_server::errors::{RuleError, StoreFault, TransientCause};
 use sync_server::ports::product::{Locked, ServerDelta};
 use sync_server::ports::store::RowAddress;
 use sync_server::refusal::RefusalCode;
@@ -17,56 +17,46 @@ use crate::errors::{StoredRefusal, SubtreeRefusal};
 
 // A step's subtree as one call: the command that plants it whole, then the sent legend over the one it planted.
 pub struct SubtreeCall {
-    planting: Planting,
+    opening: SubtreeOpening,
     legend: Option<BornLegend>,
     args: Json,
     scope: ScopeRef,
 }
 
+// What a planting opens with: the command its plan placed, or, as its plan refused, a decline on the holder.
+pub enum SubtreeOpening {
+    Plants(Planting),
+    Declines { holder: TreeId, proposed: TreeId },
+}
+
 impl SubtreeCall {
     pub const COMMAND: &str = "roadmap.createSubtree";
 
-    pub fn new(planting: Planting, legend: Option<BornLegend>, args: &str) -> Self {
+    pub fn new(opening: SubtreeOpening, legend: Option<BornLegend>, args: &str) -> Self {
         let Ok(scope) = ScopeRef::new("self/roadmap") else {
             unreachable!("the caller's roadmap scope is a scope reference");
         };
 
         Self {
-            planting,
+            opening,
             legend,
             args: Json::String(args.into()),
             scope,
         }
     }
 
-    pub fn planting(&self) -> &Planting {
-        &self.planting
+    pub fn holder(&self) -> TreeId {
+        match &self.opening {
+            SubtreeOpening::Plants(planting) => planting.tree(),
+            SubtreeOpening::Declines { holder, .. } => *holder,
+        }
     }
 
-    // `{scope, cmd: {name, args}}`: the command the opening admits, its arguments as the command takes them.
-    pub fn intent(&self) -> Json {
-        let text = |tree: TreeId| Json::String(tree.text().into());
-        let args = BTreeMap::from([
-            (Box::from("tree"), text(self.planting.tree())),
-            (Box::from("root"), text(self.planting.root())),
-            (
-                Box::from("step"),
-                Json::String(self.planting.step().as_str().into()),
-            ),
-            (Box::from("subtree"), text(self.planting.subtree())),
-        ]);
-        let command = BTreeMap::from([
-            (Box::from("name"), Json::String(Self::COMMAND.into())),
-            (Box::from("args"), Json::Object(Object::new(args))),
-        ]);
-        let intent = BTreeMap::from([
-            (
-                Box::from("scope"),
-                Json::String(self.scope.to_string().into()),
-            ),
-            (Box::from("cmd"), Json::Object(Object::new(command))),
-        ]);
-        Json::Object(Object::new(intent))
+    pub fn proposed(&self) -> TreeId {
+        match &self.opening {
+            SubtreeOpening::Plants(planting) => planting.subtree(),
+            SubtreeOpening::Declines { proposed, .. } => *proposed,
+        }
     }
 }
 
@@ -92,13 +82,46 @@ impl BuiltCall for SubtreeCall {
         &[]
     }
 
+    // A refused plan declines on its holder, transient and unstored: only a planting its request stored answers it.
     async fn open<T, L: Locked<T>>(
         &self,
-        _codec: &RecordCodec,
+        codec: &RecordCodec,
         _locked: &mut L,
     ) -> Result<Opened<SubtreePlanted>, RuleError> {
+        let planting = match &self.opening {
+            SubtreeOpening::Plants(planting) => planting,
+            SubtreeOpening::Declines { holder, .. } => {
+                let scopes = vec![codec.tree_scope(*holder)];
+                return Err(RuleError::Store(StoreFault::Transient(
+                    TransientCause::Declined { scopes },
+                )));
+            }
+        };
+
+        // `{scope, cmd: {name, args}}`: the command the opening admits, its arguments as the command takes them.
+        let text = |tree: TreeId| Json::String(tree.text().into());
+        let args = BTreeMap::from([
+            (Box::from("tree"), text(planting.tree())),
+            (Box::from("root"), text(planting.root())),
+            (
+                Box::from("step"),
+                Json::String(planting.step().as_str().into()),
+            ),
+            (Box::from("subtree"), text(planting.subtree())),
+        ]);
+        let command = BTreeMap::from([
+            (Box::from("name"), Json::String(Self::COMMAND.into())),
+            (Box::from("args"), Json::Object(Object::new(args))),
+        ]);
+        let intent = BTreeMap::from([
+            (
+                Box::from("scope"),
+                Json::String(self.scope.to_string().into()),
+            ),
+            (Box::from("cmd"), Json::Object(Object::new(command))),
+        ]);
         Ok(Opened::Commanded {
-            intent: self.intent(),
+            intent: Json::Object(Object::new(intent)),
         })
     }
 
@@ -107,7 +130,7 @@ impl BuiltCall for SubtreeCall {
         let written = answer.get("write")?.as_array()?.first()?.get("id")?.as_str()?;
         let subtree = TreeId::new(written).ok()?;
 
-        let holder = ScopeRef::Tree(ScopeTree::new(&self.planting.tree().text()).ok()?).to_string();
+        let holder = ScopeRef::Tree(ScopeTree::new(&self.holder().text()).ok()?).to_string();
         let effects = answer.get("detail")?.get("windmillKit")?.get("effects")?.as_array()?;
         let held = effects
             .iter()
@@ -116,7 +139,7 @@ impl BuiltCall for SubtreeCall {
 
         Some(SubtreePlanted::new(
             subtree,
-            subtree == self.planting.subtree(),
+            subtree == self.proposed(),
             TreeSeq::new(holder_seq),
         ))
     }
@@ -130,7 +153,7 @@ impl BuiltCall for SubtreeCall {
 
     fn stage_scope(&self, codec: &RecordCodec, stage: &SubtreeStage) -> ScopeRef {
         match stage {
-            SubtreeStage::Legend => ScopeRef::Tree(codec.scope_tree(self.planting.subtree())),
+            SubtreeStage::Legend => ScopeRef::Tree(codec.scope_tree(self.proposed())),
         }
     }
 

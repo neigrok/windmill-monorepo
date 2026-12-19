@@ -949,6 +949,7 @@ pub enum PlanError {
         grant: Grant,
     },
     Refused(PlanRefusal),
+    EmptyLegend,
     RowCount {
         list: RowList,
         rows: usize,
@@ -1097,6 +1098,7 @@ impl fmt::Display for PlanError {
                 write!(formatter, "the connection holds no {} grant", grant.name())
             }
             PlanError::Refused(refusal) => write!(formatter, "{refusal}"),
+            PlanError::EmptyLegend => formatter.write_str("a sent legend names no kind"),
             PlanError::RowCount {
                 list,
                 rows: 0,

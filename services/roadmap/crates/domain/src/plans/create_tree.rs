@@ -61,11 +61,10 @@ impl TreeCreated {
 
 pub fn plan(
     account: Account,
-    grants: &[Grant],
+    caller: &Caller,
     seed: &IdSeed,
     new_tree: &NewTree,
 ) -> Result<Planned<TreeCreated>, PlanError> {
-    let caller = Caller::new(account.owner().clone(), grants);
     caller.require(Grant::Write)?;
 
     let tree = seed.tree();
@@ -124,7 +123,7 @@ mod tests {
 
         let planned = plan(
             empty_account(),
-            &[Grant::Read, Grant::Write],
+            &Caller::new(AccountId::new("John Doe"), &[Grant::Read, Grant::Write]),
             &seed("req-1"),
             &new_tree,
         )
@@ -196,7 +195,7 @@ mod tests {
 
         let planned = plan(
             account(),
-            &[Grant::Read, Grant::Write],
+            &Caller::new(AccountId::new("John Doe"), &[Grant::Read, Grant::Write]),
             &seed("req-1"),
             &new_tree,
         )
@@ -271,11 +270,7 @@ mod tests {
         assert_eq!(
             refused,
             [
-                Err(PlanError::RowCount {
-                    list: crate::errors::RowList::Kinds,
-                    rows: 0,
-                    max_rows: 6
-                }),
+                Err(PlanError::EmptyLegend),
                 Err(PlanError::RowCount {
                     list: crate::errors::RowList::Kinds,
                     rows: 7,
@@ -311,17 +306,23 @@ mod tests {
         let absent = FolderId::new("f_00000000000000ff").unwrap();
 
         let refused = [
-            plan(empty_account(), &[Grant::Read], &seed("req-1"), &new_tree).map(|_| ()),
+            plan(
+                empty_account(),
+                &Caller::new(AccountId::new("John Doe"), &[Grant::Read]),
+                &seed("req-1"),
+                &new_tree,
+            )
+            .map(|_| ()),
             plan(
                 holding,
-                &[Grant::Read, Grant::Write],
+                &Caller::new(AccountId::new("John Doe"), &[Grant::Read, Grant::Write]),
                 &seed("req-1"),
                 &new_tree,
             )
             .map(|_| ()),
             plan(
                 empty_account(),
-                &[Grant::Read, Grant::Write],
+                &Caller::new(AccountId::new("John Doe"), &[Grant::Read, Grant::Write]),
                 &seed("req-1"),
                 &new_tree.clone().with_folder(Filing::Into(absent)),
             )

@@ -349,7 +349,10 @@ mod tests {
             second,
             CallAnswer::Refused(CallRefusal::Own(PlannedRefusal::new(
                 StoredRefusal::new("internal", None),
-                LandedAdmits::Counted(0)
+                LandedAdmits::Counted {
+                    written: Vec::new(),
+                    unwritten: Vec::new()
+                }
             )))
         );
     }

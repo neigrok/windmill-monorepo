@@ -118,8 +118,9 @@ I/O, the one crate `check-dependencies.sh` allows it.
 - **Plans** (`plans/`): each MCP write is a plan, a pure function from the account as the caller reads it, the
   `Caller` (account and grants) and the parsed arguments to a `Planned`: the `Writes` by scope and the tool's
   receipt. A plan never stamps, mints no seq and checks no `expectedSeq`; the action does, against the store.
-  A plan that writes the caller's own account (`create_tree`, `update_folders`, the forker's side of `fork`) takes
-  the grants and builds its `Caller` from that account's owner, so it cannot be handed another account's records.
+  A plan that writes the caller's own account (`create_tree`, `update_folders`) takes his `Caller` and the account
+  his action read as his; the forker's side of `fork` takes the grants and builds its `Caller` from that account's
+  owner.
   - `planned.rs`: `Planned`, `Grant` and `Caller` (the grants a plan asks for first, which roadmap it reads,
     which it writes and which tree record it owns), `HueChoice` (a sent colour or kind resolved against a legend,
     and the unnamed-hue refusal), `SentKind`, `BornLegend` (the legend a new roadmap is born with: the kinds sent,
@@ -247,14 +248,16 @@ alone.
   and its `CallPlan`, the plan's `Writes` mapped whole to `PlannedAdmit`s in landing order (the account, each
   tree, each overlay naming the trees its pointers open), so no write can miss its admit. Every admit pins its own
   scope at the head its plan read (`ReadHeads`, where a scope the read never asked is no head at all); the first
-  also pins every other scope the plan read (`PlannedAdmit::pinning`): the trees it names, and the caller's own
-  scopes it names to the engine as `Initial::Scope::own`, which no kept admit carries. It declines
+  also pins every other scope the plan read and no kept admit pins as it writes (`PlannedAdmit::pinning`): the trees
+  it names, and the caller's own scopes it names to the engine as `Initial::Scope::own`. A plan reads the trees it
+  writes and those whose rows its receipt counts (`Planned::counted`, a delete's steps and openers), with the
+  caller's overlays of the counted ones, so an answer counts what its call landed on. It declines
   (`TransientCause::Declined`), unstored, where one moved or turned unreadable. It keeps the rest with the
   reply and the heads, and each kept admit refuses `stale`, stored, where a tree it opens no longer stands
   (`{"tree": id}`) or its own scope moved.
-  `PlannedAdmits::answer` tells the action a decline from the engine's own failure, and how many admits landed
-  before a refusal (`LandedAdmits`): counted by the send, or unknown where a request's stored answer is
-  replayed. `edit.rs` makes one tree's edit such a call
+  `PlannedAdmits::answer` tells the action a decline from the engine's own failure, and which admits' scopes
+  (`AdmitScope`) landed before a refusal and which did not (`LandedAdmits`): counted by the send, the first admit's
+  own scope stored in its detail so a resend counts it, or unknown where a request's stored answer is replayed. `edit.rs` makes one tree's edit such a call
   (`EditCall`), the tree and the trees it would open pinned as `EditedTree` names them, and the caller's account
   and overlay read beside them.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's whole account as one read of the store
@@ -366,10 +369,14 @@ names the account, planning again on a decline as `EditTree` does. `CreateSubtre
 seed the same way, reads the holder as a tree edit does and plans it in the domain for its refusals and the answer's
 place, then makes the `SubtreeCall` through the `ServerCalls` port under a `CallPlace` of its own ceiling: the
 `roadmap.createSubtree` command plants the subtree whole, and the sent legend follows in a stage. A planting the
-command refuses once the plan passed comes back as `SubtreeRefused`, worded from the step and the depth cap.
-`tests/postgres/tree_writes.rs` pins each tool's landing and read-back, a delete of what is gone, a resend's one
-write, a tool past its grant, the ids a call without a request spends, a removed kind refused to `update_kind`, and
-two kinds added to one legend at once.
+command refuses once the plan passed comes back as `SubtreeRefused`, worded from the step and the depth cap. A plan
+refused under a request still calls, opening `SubtreeOpening::Declines`, so a planting its request stored answers
+first (`SubtreeCreated::stored`) and the plan's refusal only where none is stored. A send that may have written
+part of its call names the parts (`EditPart`) its tool words. `tests/postgres/tree_writes.rs` pins each tool's
+landing and read-back, a delete of what is gone, a resend's one write, a tool past its grant, the ids a call without
+a request spends, a removed kind refused to `update_kind`, two kinds added to one legend at once, calls cut between
+their admits and finished or answered after, a replan keeping its seed, two plantings at once, a subtree renamed
+under a racing holder edit, and a delete's counts raced by a phone.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`

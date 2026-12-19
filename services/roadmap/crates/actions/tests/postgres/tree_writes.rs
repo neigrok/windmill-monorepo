@@ -1,39 +1,56 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use actions::add_kind::AddKind;
-use actions::calls::{CallCeiling, PlannedCalls, ServerCalls};
+use actions::calls::{CallCeiling, CallPlace, PlannedCalls, ServerCalls};
 use actions::create_subtree::{CreateSubtree, SubtreeAnswer};
 use actions::create_tree::CreateTree;
 use actions::delete_tree::DeleteTree;
 use actions::edit_account::EditAccount;
 use actions::edit_tree::EditTree;
 use actions::edits::{AccountReplies, Landed, Replies, Sending};
-use actions::errors::EditFailure;
+use actions::errors::{CallFailure, EditFailure};
 use actions::reads::{Reads, StoreReads};
 use actions::remove_kind::RemoveKind;
 use actions::update_folders::UpdateFolders;
 use actions::update_kind::UpdateKind;
 use actions::update_tree::UpdateTree;
 use binding::binding::RoadmapBinding;
+use binding::calls::built::{BuiltAdmit, BuiltAdmits, BuiltCall, CallAnswer};
+use binding::calls::planned::{
+    CallProgress, PlannedAdmits, PlannedBuilder, PlannedCall, PlannedRefusal,
+};
+use binding::codec::RecordCodec;
 use domain::folders::SentFolderName;
 use domain::ids::{AccountId, Entropy, IdSeed, KindId, RequestId, StepId};
 use domain::plans::create_subtree::NewSubtree;
 use domain::plans::create_tree::{NewTree, TreeCreated};
+use domain::plans::delete_tree::RoadmapRemoval;
 use domain::plans::planned::{BornLegend, Caller, Filing, Grant, SentKind};
-use domain::plans::update_folders::{FolderAnswer, FolderRow, FolderRows, NewFolder};
+use domain::plans::update_folders::{
+    FolderAnswer, FolderDeletion, FolderRow, FolderRows, NewFolder,
+};
 use domain::plans::update_kind::KindEdit;
 use domain::plans::update_tree::TreeEdit as TreeChange;
 use domain::reads::head::Around;
-use domain::records::Hue;
+use domain::records::{Hue, Life};
 use domain::values::{GuideText, KindLabel, TreeTitle};
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::postgres::InPostgres;
+use sync_core::clock::EpochMs;
+use sync_core::id::AccountId as EngineAccount;
+use sync_core::json::Json;
 use sync_postgres::store::PgStore;
+use sync_server::errors::{RuleError, StoreFault, TransientCause};
+use sync_server::ports::call::{Built, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::clock::Entropy as EntropySource;
+use sync_server::ports::product::Locked;
 
 use crate::edit_tree::Racing;
-use crate::support::{EngineCalls, anns_roadmap, engine, json, tree, with_postgres};
+use crate::support::{
+    Engine, EngineCalls, admit_as, anns_roadmap, engine, json, tree, with_postgres,
+};
 
 // Fills each draw with its own count, 1 first, so a test names the ids a call minted by the draw it took.
 struct CountingEntropy {
@@ -141,6 +158,218 @@ impl<C: PlannedCalls + ServerCalls> Edits<C> {
     }
 }
 
+// What a removal counted: the subtrees and steps it took, and the steps elsewhere that opened it.
+struct Counted;
+
+impl Counted {
+    fn removal(removal: &RoadmapRemoval) -> String {
+        let openers: Vec<String> = removal
+            .removed()
+            .iter()
+            .map(|(tree, steps)| {
+                let steps: Vec<&str> = steps.iter().map(StepId::as_str).collect();
+                format!("{} {}", tree.text(), steps.join(" "))
+            })
+            .collect();
+        format!(
+            "removed {} subtrees and {} steps, opened from [{}]",
+            removal.subtrees(),
+            removal.steps(),
+            openers.join(", ")
+        )
+    }
+}
+
+impl Replies<RoadmapRemoval> for Counted {
+    fn reply(&self, receipt: &RoadmapRemoval, _landed: Landed) -> String {
+        Counted::removal(receipt)
+    }
+}
+
+impl AccountReplies<Vec<FolderAnswer>> for Counted {
+    fn reply(&self, receipt: &Vec<FolderAnswer>) -> String {
+        let rows: Vec<String> = receipt
+            .iter()
+            .map(|answer| match answer {
+                FolderAnswer::Deleted { folders, removal } => {
+                    format!(
+                        "deleted {} folders and {}",
+                        folders.len(),
+                        Counted::removal(removal)
+                    )
+                }
+                FolderAnswer::Created(_)
+                | FolderAnswer::Changed { .. }
+                | FolderAnswer::Filed { .. }
+                | FolderAnswer::Ungrouped { .. } => unreachable!("only a delete is counted"),
+            })
+            .collect();
+        rows.join("; ")
+    }
+}
+
+// A planned call's admits whose second admit fails transient, as a connection lost between two admits.
+struct CutAdmits<'c, C> {
+    admits: PlannedAdmits<'c, C>,
+}
+
+enum CutAdmit<'c> {
+    Admit(PlannedBuilder<'c>),
+    Cut(PlannedBuilder<'c>),
+}
+
+impl<'c, T, C: PlannedCall> CallAdmits<T> for CutAdmits<'c, C> {
+    type Builder = CutAdmit<'c>;
+
+    fn first(&self) -> CutAdmit<'c> {
+        CutAdmit::Admit(<PlannedAdmits<'c, C> as CallAdmits<T>>::first(&self.admits))
+    }
+
+    fn next(&self, results: &[Json]) -> Option<CutAdmit<'c>> {
+        let next = <PlannedAdmits<'c, C> as CallAdmits<T>>::next(&self.admits, results)?;
+        Some(CutAdmit::Cut(next))
+    }
+}
+
+impl<T> IntentBuilder<T> for CutAdmit<'_> {
+    fn initial(&self) -> Initial<'_> {
+        match self {
+            Self::Admit(admit) | Self::Cut(admit) => {
+                <PlannedBuilder<'_> as IntentBuilder<T>>::initial(admit)
+            }
+        }
+    }
+
+    async fn build<L: Locked<T>>(&self, now: EpochMs, locked: &mut L) -> Result<Built, RuleError> {
+        match self {
+            Self::Admit(admit) => admit.build(now, locked).await,
+            Self::Cut(_) => Err(RuleError::Store(StoreFault::Transient(
+                TransientCause::Contended { contended: vec![] },
+            ))),
+        }
+    }
+}
+
+// The engine's planned calls, the first of which is cut after its first admit.
+struct CutOnce<'e, 'c> {
+    calls: EngineCalls<'e, 'c>,
+    cut: AtomicBool,
+}
+
+impl<'e, 'c> CutOnce<'e, 'c> {
+    fn new(calls: EngineCalls<'e, 'c>) -> Self {
+        Self {
+            calls,
+            cut: AtomicBool::new(false),
+        }
+    }
+}
+
+impl PlannedCalls for CutOnce<'_, '_> {
+    async fn call<C: PlannedCall + 'static>(
+        &self,
+        caller: &AccountId,
+        request: Option<&RequestId>,
+        call: Arc<C>,
+    ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
+        if self.cut.swap(true, Ordering::SeqCst) {
+            return PlannedCalls::call(&self.calls, caller, request, call).await;
+        }
+
+        let account = EngineAccount::new(caller.as_str()).unwrap();
+        let progress = CallProgress::new();
+        let admits = CutAdmits {
+            admits: PlannedAdmits::new(&*call, &progress),
+        };
+        let request = request.map(RequestId::as_str);
+        let engine = self.calls.engine().engine();
+        let called = engine.call(&account, request, call.tool(), call.args(), &admits).await;
+        admits.admits.answer(called).map_err(CallFailure::from)
+    }
+}
+
+// A built call's admits whose first stage fails transient, its opening landed.
+struct CutBuiltAdmits<'c, C: BuiltCall> {
+    admits: BuiltAdmits<'c, C>,
+}
+
+enum CutBuiltAdmit<'c, C: BuiltCall> {
+    Admit(BuiltAdmit<'c, C>),
+    Cut(BuiltAdmit<'c, C>),
+}
+
+impl<'c, T, C: BuiltCall> CallAdmits<T> for CutBuiltAdmits<'c, C> {
+    type Builder = CutBuiltAdmit<'c, C>;
+
+    fn first(&self) -> CutBuiltAdmit<'c, C> {
+        CutBuiltAdmit::Admit(<BuiltAdmits<'c, C> as CallAdmits<T>>::first(&self.admits))
+    }
+
+    fn next(&self, results: &[Json]) -> Option<CutBuiltAdmit<'c, C>> {
+        let next = <BuiltAdmits<'c, C> as CallAdmits<T>>::next(&self.admits, results)?;
+        Some(CutBuiltAdmit::Cut(next))
+    }
+}
+
+impl<T, C: BuiltCall> IntentBuilder<T> for CutBuiltAdmit<'_, C> {
+    fn initial(&self) -> Initial<'_> {
+        match self {
+            Self::Admit(admit) | Self::Cut(admit) => {
+                <BuiltAdmit<'_, C> as IntentBuilder<T>>::initial(admit)
+            }
+        }
+    }
+
+    async fn build<L: Locked<T>>(&self, now: EpochMs, locked: &mut L) -> Result<Built, RuleError> {
+        match self {
+            Self::Admit(admit) => admit.build(now, locked).await,
+            Self::Cut(_) => Err(RuleError::Store(StoreFault::Transient(
+                TransientCause::Contended { contended: vec![] },
+            ))),
+        }
+    }
+}
+
+// The engine's built calls, the first of which is cut after its opening.
+struct CutBuiltOnce<'e, 'c> {
+    calls: EngineCalls<'e, 'c>,
+    cut: AtomicBool,
+}
+
+impl<'e, 'c> CutBuiltOnce<'e, 'c> {
+    fn new(calls: EngineCalls<'e, 'c>) -> Self {
+        Self {
+            calls,
+            cut: AtomicBool::new(false),
+        }
+    }
+}
+
+impl ServerCalls for CutBuiltOnce<'_, '_> {
+    async fn call<C: BuiltCall + 'static>(
+        &self,
+        caller: &AccountId,
+        request: Option<&RequestId>,
+        call: Arc<C>,
+        place: Arc<CallPlace>,
+    ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
+        if self.cut.swap(true, Ordering::SeqCst) {
+            return ServerCalls::call(&self.calls, caller, request, call, place).await;
+        }
+
+        let account = EngineAccount::new(caller.as_str()).unwrap();
+        let admits = CutBuiltAdmits {
+            admits: BuiltAdmits::new(self.calls.codec(), &*call),
+        };
+        let request = request.map(RequestId::as_str);
+        let args = call.args();
+        let engine = self.calls.engine().engine();
+        let called = engine.call(&account, request, call.tool(), &args, &admits).await;
+        let admitted = called.map_err(CallFailure::Call)?;
+        Ok(admits.admits.answer(&admitted))
+    }
+}
+
 // What Ann reads back of her roadmaps once the edits landed.
 struct Readback {
     reads: StoreReads<PgStore>,
@@ -170,13 +399,31 @@ impl Readback {
             .into_iter()
             .map(|kind| {
                 format!(
-                    "{} {} {}",
+                    "{} {} {:?} {:?}",
                     kind.id().as_str(),
                     kind.hue().name(),
-                    kind.label()
+                    kind.label(),
+                    kind.description()
                 )
             })
             .collect()
+    }
+
+    // A tree's standing steps as its owner reads them, by id with their labels, then the seq it stands at.
+    async fn steps(&self, id: &str) -> Vec<String> {
+        let ann = Caller::new(AccountId::new("A"), &[Grant::Read]);
+        let read = self.reads.read_tree(&ann, tree(id), Around::Tree).await.unwrap();
+
+        let mut steps: Vec<String> = read
+            .roadmap()
+            .steps()
+            .iter()
+            .filter(|step| step.present())
+            .map(|step| format!("{} {:?}", step.id().as_str(), step.label()))
+            .collect();
+        steps.sort();
+        steps.push(format!("seq {}", read.seq().value()));
+        steps
     }
 
     // Ann's top-level roadmaps as list_trees lists them: id, title and the folder each is filed in.
@@ -283,15 +530,44 @@ fn requested_tree(request: &str) -> String {
     IdSeed::new(&AccountId::new("A"), Some(&request), Entropy::new([0; 16])).tree().text()
 }
 
-// Tree edits through calls that race the edit's own.
-fn racing_edits<C: PlannedCalls>(stores: &InPostgres, calls: C) -> EditTree<PgStore, C> {
+// A step Ann's phone adds to a tree, as its sync pushes it.
+fn phone_step(tree: &str, step: &str) -> Json {
+    json(&format!(
+        r#"{{"scope": "tree/{tree}", "d": [{{"t": "node", "id": "{step}", "born": null,
+            "life": ["alive", null], "f": {{"label": ["Phone task", null], "ord": ["a9", null]}}}}]}}"#
+    ))
+}
+
+// A pointer Ann's phone sets on her step, opening another of her roadmaps.
+fn phone_pointer(tree: &str, step: &str, opens: &str) -> Json {
+    json(&format!(
+        r#"{{"scope": "self/overlay/{tree}", "d": [{{"t": "pointer", "id": "{step}",
+            "life": ["alive", null], "f": {{"opens": ["{opens}", null]}}}}]}}"#
+    ))
+}
+
+// Past the lease a cut send's request holds, so a resend takes it over.
+fn past_the_lease(engine: &Engine<'_>) {
+    engine.wall().set(EpochMs::new(10_000 + 60_001).unwrap());
+}
+
+// A store of the test database's own, as each action holds one.
+fn pg_store(stores: &InPostgres) -> Arc<PgStore> {
     let binding = RoadmapBinding::new().unwrap();
-    let store = Arc::new(PgStore::new(
+    Arc::new(PgStore::new(
         stores.relay().options().clone(),
         PgPoolOptions::new().max_connections(2),
         Arc::clone(binding.registry()),
-    ));
-    EditTree::new(store, calls, Arc::clone(binding.codec()))
+    ))
+}
+
+fn codec() -> Arc<RecordCodec> {
+    Arc::clone(RoadmapBinding::new().unwrap().codec())
+}
+
+// Tree edits through calls that race the edit's own.
+fn racing_edits<C: PlannedCalls>(stores: &InPostgres, calls: C) -> EditTree<PgStore, C> {
+    EditTree::new(pg_store(stores), calls, codec())
 }
 
 #[tokio::test]
@@ -316,9 +592,9 @@ async fn each_tree_tool_lands_its_write_and_a_delete_of_what_is_gone_answers_as_
         assert_eq!(
             readback.legend(&big).await,
             [
-                "build terracotta Build",
-                "learn olive Learn",
-                "milestone gold Milestone"
+                "build terracotta \"Build\" \"Things you make\"",
+                "learn olive \"Learn\" \"Things you figure out\"",
+                "milestone gold \"Milestone\" \"Moments that matter\""
             ]
         );
 
@@ -345,7 +621,7 @@ async fn each_tree_tool_lands_its_write_and_a_delete_of_what_is_gone_answers_as_
         );
         assert_eq!(
             readback.legend("t_0000000000000001").await,
-            ["build gold build"]
+            ["build gold \"build\" \"\""]
         );
 
         let request = RequestId::new("req-folder").unwrap();
@@ -380,20 +656,20 @@ async fn each_tree_tool_lands_its_write_and_a_delete_of_what_is_gone_answers_as_
             [
                 format!(
                     "created {} at depth 1 under t_0000000000000001 at 6",
-                    minted(3)
+                    minted(2)
                 ),
                 format!(
                     "kept {} at depth 1 under t_0000000000000001 at 6",
-                    minted(3)
+                    minted(2)
                 ),
             ]
         );
         assert_eq!(
-            readback.legend(&minted(3)).await,
+            readback.legend(&minted(2)).await,
             [
-                "build terracotta Build",
-                "learn olive Learn",
-                "milestone gold Milestone"
+                "build terracotta \"Build\" \"Things you make\"",
+                "learn olive \"Learn\" \"Things you figure out\"",
+                "milestone gold \"Milestone\" \"Moments that matter\""
             ]
         );
 
@@ -460,7 +736,10 @@ async fn a_resend_under_its_request_writes_once_and_a_tool_past_its_grant_writes
             [planted(created), planted(created_again)],
             [planted_at.clone(), planted_at]
         );
-        assert_eq!(readback.legend(&made_subtree).await, ["draw plum "]);
+        assert_eq!(
+            readback.legend(&made_subtree).await,
+            ["draw plum \"\" \"\""]
+        );
 
         let unlearn = RemoveKind::new(home, kind("learn"));
         let removed = edits.tree.run(&writer, &sent("remove"), &unlearn, &LandedAt).await;
@@ -483,7 +762,7 @@ async fn a_resend_under_its_request_writes_once_and_a_tool_past_its_grant_writes
         );
         assert_eq!(
             readback.legend("t_0000000000000001").await,
-            ["build olive build", "learn sky LEARN"]
+            ["build olive \"build\" \"\"", "learn sky \"LEARN\" \"\""]
         );
         assert_eq!(
             readback.roadmaps().await,
@@ -499,7 +778,8 @@ async fn a_resend_under_its_request_writes_once_and_a_tool_past_its_grant_writes
 // The ruling on spent ids: every call draws its seed once, before it reads, whatever it then answers.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_call_without_a_request_spends_one_draw_whatever_it_answers() {
+async fn a_call_without_a_request_spends_one_draw_whatever_it_answers_and_one_under_a_request_none()
+{
     with_postgres("tree_writes_spent", async |stores, _tables, _options| {
         let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
         let calls = [
@@ -512,34 +792,45 @@ async fn a_call_without_a_request_spends_one_draw_whatever_it_answers() {
         let writer = writer();
         let home = tree("t_0000000000000001");
 
+        let under_a = planting("a");
+        let missing_holder = tree("t_00000000000000ff");
+        let missing = edits.subtree.run(&writer, &sent("plant"), missing_holder, &under_a).await;
         let under_zzz = planting("zzz");
         let gone = edits.subtree.run(&writer, &sent("plant"), home, &under_zzz).await;
-        let under_a = planting("a");
         let created = edits.subtree.run(&writer, &sent("plant"), home, &under_a).await;
         let kept = edits.subtree.run(&writer, &sent("plant"), home, &under_a).await;
+        let sending = requested("plant", "req-b");
+        let requested_b = edits.subtree.run(&writer, &sending, home, &planting("b")).await;
         let made = edits.account.run(&writer, &sent("create"), &big_roadmap(), &Made).await;
 
         assert_eq!(
             [
+                planted(missing),
                 planted(gone),
                 planted(created),
                 planted(kept),
+                planted(requested_b),
                 answered(made)
             ],
             [
+                "failed: no tree t_00000000000000ff the caller may read".to_owned(),
                 "failed: t_0000000000000001 holds no present step \"zzz\"".to_owned(),
                 format!(
                     "created {} at depth 1 under t_0000000000000001 at 2",
-                    minted(2)
+                    minted(3)
                 ),
                 format!(
                     "kept {} at depth 1 under t_0000000000000001 at 2",
-                    minted(2)
+                    minted(3)
                 ),
-                format!("made {}", minted(4)),
+                format!(
+                    "created {} at depth 1 under t_0000000000000001 at 3",
+                    requested_tree("req-b")
+                ),
+                format!("made {}", minted(5)),
             ]
         );
-        assert_eq!(entropy.drawn(), 4);
+        assert_eq!(entropy.drawn(), 5);
     })
     .await;
 }
@@ -571,7 +862,7 @@ async fn update_kind_answers_a_removed_kind_as_absent_and_writes_nothing() {
             );
             assert_eq!(
                 readback.legend("t_0000000000000001").await,
-                ["build olive build"]
+                ["build olive \"build\" \"\""]
             );
         },
     )
@@ -614,11 +905,413 @@ async fn two_kinds_added_to_one_legend_at_once_both_land_or_the_second_is_refuse
         assert_eq!(
             readback.legend("t_0000000000000001").await,
             [
-                "build olive build",
-                "draw sky Draw",
-                "learn gold LEARN",
-                "paint plum Paint"
+                "build olive \"build\" \"\"",
+                "draw sky \"Draw\" \"\"",
+                "learn gold \"LEARN\" \"\"",
+                "paint plum \"Paint\" \"\""
             ]
+        );
+    })
+    .await;
+}
+
+// update_tree's filing lands and its rename is cut: each answer names what was written and what was not.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn an_update_cut_after_its_filing_answers_that_it_filed_the_roadmap_and_did_not_rename_it() {
+    with_postgres("tree_writes_filed_not_renamed", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let calls = [
+            EngineCalls::new(&engine),
+            EngineCalls::new(&engine),
+            EngineCalls::new(&engine),
+        ];
+        let edits = Edits::new(stores, calls, Arc::new(CountingEntropy::new()));
+        let readback = Readback::new(stores);
+        let writer = writer();
+        let home = tree("t_0000000000000001");
+
+        let name = SentFolderName::new("Big folder").unwrap();
+        let rows = FolderRows::new(vec![FolderRow::Create(NewFolder::new(name, None))]).unwrap();
+        let sending = requested("folders", "req-folder");
+        let made = edits.account.run(&writer, &sending, &UpdateFolders::new(rows), &Made).await;
+        let request = RequestId::new("req-folder").unwrap();
+        let folder = IdSeed::new(&AccountId::new("A"), Some(&request), Entropy::new([0; 16])).folder(0);
+        assert_eq!(answered(made), format!("created {}", folder.text()));
+
+        let cut_edits = racing_edits(stores, CutOnce::new(EngineCalls::new(&engine)));
+        let title = Some(TreeTitle::new("Renamed reading").unwrap());
+        let renaming = UpdateTree::new(home, TreeChange::new(title, None, Some(Filing::Into(folder))).unwrap());
+        let sending = requested("update", "req-update");
+        let cut = cut_edits.run(&writer, &sending, &renaming, &LandedAt).await;
+        let after_the_cut = readback.roadmaps().await;
+
+        admit_as(&engine, "A", &phone_step("t_0000000000000001", "z")).await;
+        past_the_lease(&engine);
+        let resent = cut_edits.run(&writer, &sending, &renaming, &LandedAt).await;
+        let resent_again = cut_edits.run(&writer, &sending, &renaming, &LandedAt).await;
+
+        let unrequested = racing_edits(stores, CutOnce::new(EngineCalls::new(&engine)));
+        let title = Some(TreeTitle::new("Third title").unwrap());
+        let unfiling = UpdateTree::new(home, TreeChange::new(title, None, Some(Filing::Out)).unwrap());
+        let cut_unrequested = unrequested.run(&writer, &sent("update"), &unfiling, &LandedAt).await;
+
+        assert_eq!(
+            [
+                answered(cut),
+                answered(resent),
+                answered(resent_again),
+                answered(cut_unrequested)
+            ],
+            [
+                "failed: the engine was busy and the edit may have written the caller's account but not the edit's \
+                 tree; its request finishes it",
+                "failed: the engine wrote the caller's account, then refused the edit's tree: stale",
+                "failed: an earlier send of the edit's request was refused (stale), and may have written the edit's \
+                 tree",
+                "failed: the engine was busy and the edit, sent without a request, may have written the caller's \
+                 account but not the edit's tree",
+            ]
+        );
+        assert_eq!(
+            after_the_cut,
+            ["t_0000000000000001 \"Reading\" in Some(\"Big folder\")"]
+        );
+        assert_eq!(
+            readback.roadmaps().await,
+            ["t_0000000000000001 \"Reading\" in None"]
+        );
+    })
+    .await;
+}
+
+// create_tree mints its id from its one draw: a replan keeps it, and a call cut between its admits leaves no roadmap.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_created_tree_keeps_its_one_draw_through_a_replan_and_a_cut_one_lists_no_roadmap() {
+    with_postgres("tree_writes_create_cut", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let entropy = Arc::new(CountingEntropy::new());
+        let readback = Readback::new(stores);
+        let writer = writer();
+
+        let phone_folder = json(
+            r#"{"scope": "self/roadmap", "d": [{"t": "folder", "id": "f_00000000000000aa", "born": null,
+                "life": ["alive", null], "f": {"name": ["Phone folder", null]}}]}"#,
+        );
+        let racing = EditAccount::new(
+            pg_store(stores),
+            Racing::new(EngineCalls::new(&engine), vec![phone_folder], false),
+            codec(),
+            Arc::clone(&entropy) as Arc<dyn EntropySource>,
+        );
+        let replanned = racing.run(&writer, &sent("create"), &big_roadmap(), &Made).await;
+
+        let cutting = EditAccount::new(
+            pg_store(stores),
+            CutOnce::new(EngineCalls::new(&engine)),
+            codec(),
+            Arc::clone(&entropy) as Arc<dyn EntropySource>,
+        );
+        let cut = cutting.run(&writer, &sent("create"), &big_roadmap(), &Made).await;
+        let after_the_cut = readback.roadmaps().await;
+        let made_again = cutting.run(&writer, &sent("create"), &big_roadmap(), &Made).await;
+
+        assert_eq!(
+            [answered(replanned), answered(cut), answered(made_again)],
+            [
+                format!("made {}", minted(1)),
+                format!(
+                    "failed: the engine was busy and the edit, sent without a request, may have written the \
+                     caller's account but not the tree {}",
+                    minted(2)
+                ),
+                format!("made {}", minted(3)),
+            ]
+        );
+        assert_eq!(
+            after_the_cut,
+            [
+                "t_0000000000000001 \"Reading\" in None".to_owned(),
+                format!("{} \"Big roadmap\" in None", minted(1)),
+            ]
+        );
+        assert_eq!(
+            readback.roadmaps().await,
+            [
+                "t_0000000000000001 \"Reading\" in None".to_owned(),
+                format!("{} \"Big roadmap\" in None", minted(1)),
+                format!("{} \"Big roadmap\" in None", minted(3)),
+            ]
+        );
+        assert_eq!(entropy.drawn(), 3);
+    })
+    .await;
+}
+
+// A planting cut before its legend is finished by its resend; resent after its step died, it answers what it planted.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_requested_planting_finishes_its_legend_on_a_resend_and_answers_after_its_step_died() {
+    with_postgres("tree_writes_planting_resent", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let entropy = Arc::new(CountingEntropy::new());
+        let readback = Readback::new(stores);
+        let writer = writer();
+        let home = tree("t_0000000000000001");
+
+        let cutting = CreateSubtree::new(
+            pg_store(stores),
+            CutBuiltOnce::new(EngineCalls::new(&engine)),
+            codec(),
+            Arc::clone(&entropy) as Arc<dyn EntropySource>,
+            Arc::new(CallCeiling::new(1)),
+        );
+        let legend = BornLegend::new(vec![
+            SentKind::new(kind("draw"), Hue::Plum).with_label(KindLabel::new("Draw").unwrap()),
+            SentKind::new(kind("build"), Hue::Sky),
+        ]);
+        let under_a = planting("a").with_legend(legend.unwrap());
+        let sending = requested("plant", "req-a");
+        let under_a_id = requested_tree("req-a");
+        let cut = cutting.run(&writer, &sending, home, &under_a).await;
+        let legend_after_the_cut = readback.legend(&under_a_id).await;
+
+        let phone_kind = json(&format!(
+            r#"{{"scope": "tree/{under_a_id}", "d": [{{"t": "kind", "id": "phone", "born": null,
+                "life": ["alive", null], "f": {{"hue": ["gold", null], "label": ["Phone kind", null],
+                "ord": ["a9", null]}}}}]}}"#
+        ));
+        admit_as(&engine, "A", &phone_kind).await;
+        past_the_lease(&engine);
+        let resent = cutting.run(&writer, &sending, home, &under_a).await;
+
+        let planting_b = CreateSubtree::new(
+            pg_store(stores),
+            EngineCalls::new(&engine),
+            codec(),
+            Arc::clone(&entropy) as Arc<dyn EntropySource>,
+            Arc::new(CallCeiling::new(1)),
+        );
+        let sending = requested("plant", "req-b");
+        let under_b_id = requested_tree("req-b");
+        let first = planting_b.run(&writer, &sending, home, &planting("b")).await;
+        let kill_b = json(
+            r#"{"scope": "tree/t_0000000000000001", "d": [{"t": "node", "id": "b", "born": "1000:0:r_aaaaaaaaaaaa",
+                "life": ["dead", null]}]}"#,
+        );
+        admit_as(&engine, "A", &kill_b).await;
+        let resent_b = planting_b.run(&writer, &sending, home, &planting("b")).await;
+        let sent_anew = planting_b.run(&writer, &requested("plant", "req-anew"), home, &planting("b")).await;
+
+        assert_eq!(
+            [
+                planted(cut),
+                planted(resent),
+                planted(first),
+                planted(resent_b),
+                planted(sent_anew)
+            ],
+            [
+                format!(
+                    "failed: the engine was busy and the edit may have written the caller's account but not the \
+                     tree {under_a_id}; its request finishes it"
+                ),
+                format!("created {under_a_id} at depth 1 under t_0000000000000001 at 2"),
+                format!("created {under_b_id} at depth 1 under t_0000000000000001 at 3"),
+                format!("created {under_b_id} at depth 1 under t_0000000000000001 at 3"),
+                "failed: t_0000000000000001 holds no present step \"b\"".to_owned(),
+            ]
+        );
+        assert_eq!(
+            legend_after_the_cut,
+            [
+                "build terracotta \"Build\" \"Things you make\"",
+                "learn olive \"Learn\" \"Things you figure out\"",
+                "milestone gold \"Milestone\" \"Moments that matter\""
+            ]
+        );
+        assert_eq!(
+            readback.legend(&under_a_id).await,
+            ["draw plum \"Draw\" \"\"", "build sky \"\" \"\""]
+        );
+        assert_eq!(entropy.drawn(), 0);
+    })
+    .await;
+}
+
+// Two plantings of one step at once plant one subtree, and its legend is the planter's alone.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn two_plantings_of_one_step_at_once_plant_one_subtree_with_the_legend_of_the_one_that_planted()
+ {
+    with_postgres(
+        "tree_writes_two_plantings",
+        async |stores, _tables, _options| {
+            let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+            let entropy = Arc::new(CountingEntropy::new());
+            let readback = Readback::new(stores);
+            let writer = writer();
+            let home = tree("t_0000000000000001");
+
+            let one = CreateSubtree::new(
+                pg_store(stores),
+                EngineCalls::new(&engine),
+                codec(),
+                Arc::clone(&entropy) as Arc<dyn EntropySource>,
+                Arc::new(CallCeiling::new(1)),
+            );
+            let two = CreateSubtree::new(
+                pg_store(stores),
+                EngineCalls::new(&engine),
+                codec(),
+                Arc::clone(&entropy) as Arc<dyn EntropySource>,
+                Arc::new(CallCeiling::new(1)),
+            );
+            let drawing = BornLegend::new(vec![SentKind::new(kind("draw"), Hue::Plum)]).unwrap();
+            let painting = BornLegend::new(vec![SentKind::new(kind("paint"), Hue::Sky)]).unwrap();
+            let sent_one = sent("one");
+            let sent_two = sent("two");
+            let under_a_drawing = planting("a").with_legend(drawing);
+            let under_a_painting = planting("a").with_legend(painting);
+
+            let (first, second) = tokio::join!(
+                one.run(&writer, &sent_one, home, &under_a_drawing),
+                two.run(&writer, &sent_two, home, &under_a_painting),
+            );
+            let first = first.unwrap();
+            let second = second.unwrap();
+
+            let mut created = [first.created(), second.created()];
+            created.sort();
+            let planters_legend = match first.created() {
+                true => "draw plum \"\" \"\"",
+                false => "paint sky \"\" \"\"",
+            };
+            assert_eq!(created, [false, true]);
+            assert_eq!(first.subtree(), second.subtree());
+            assert_eq!(
+                readback.legend(&first.subtree().text()).await,
+                [planters_legend]
+            );
+        },
+    )
+    .await;
+}
+
+// update_tree on a subtree renames the step that holds it, and replans past a phone edit of that holder.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_subtree_renamed_renames_its_holding_step_and_replans_past_a_phone_edit_of_the_holder() {
+    with_postgres(
+        "tree_writes_subtree_renamed",
+        async |stores, _tables, _options| {
+            let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+            let readback = Readback::new(stores);
+            let writer = writer();
+            let inner = tree("t_0000000000000002");
+
+            let edits = racing_edits(stores, EngineCalls::new(&engine));
+            let title = Some(TreeTitle::new("Renamed inner").unwrap());
+            let renaming = UpdateTree::new(inner, TreeChange::new(title, None, None).unwrap());
+            let renamed = edits.run(&writer, &sent("rename"), &renaming, &LandedAt).await;
+
+            let phone = vec![phone_step("t_0000000000000001", "z")];
+            let racing = racing_edits(stores, Racing::new(EngineCalls::new(&engine), phone, false));
+            let title = Some(TreeTitle::new("Raced inner").unwrap());
+            let renaming = UpdateTree::new(inner, TreeChange::new(title, None, None).unwrap());
+            let raced = racing.run(&writer, &sent("race"), &renaming, &LandedAt).await;
+
+            assert_eq!(
+                [answered(renamed), answered(raced)],
+                ["landed at 1", "landed at 1"]
+            );
+            assert_eq!(
+                readback.steps("t_0000000000000001").await,
+                [
+                    "a \"Big task\"",
+                    "b \"Small task\"",
+                    "c \"Raced inner\"",
+                    "z \"Phone task\"",
+                    "seq 4"
+                ]
+            );
+        },
+    )
+    .await;
+}
+
+// A delete and a folder's delete count the branch and the steps elsewhere that open it as they stand when they land.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_delete_and_a_folders_delete_count_what_they_remove_as_it_stands_when_they_land() {
+    with_postgres("tree_writes_delete_counts", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let calls = [
+            EngineCalls::new(&engine),
+            EngineCalls::new(&engine),
+            EngineCalls::new(&engine),
+        ];
+        let edits = Edits::new(stores, calls, Arc::new(CountingEntropy::new()));
+        let readback = Readback::new(stores);
+        let writer = writer();
+
+        let creating_big = requested("create", "req-big");
+        let made_big = edits.account.run(&writer, &creating_big, &big_roadmap(), &Made).await;
+        let creating_other = requested("create", "req-other");
+        let made_other = edits.account.run(&writer, &creating_other, &big_roadmap(), &Made).await;
+        let big = requested_tree("req-big");
+        let other = requested_tree("req-other");
+        admit_as(&engine, "A", &phone_step(&big, "o")).await;
+        admit_as(&engine, "A", &phone_step(&other, "p")).await;
+        assert_eq!(
+            [answered(made_big), answered(made_other)],
+            [format!("made {big}"), format!("made {other}")]
+        );
+
+        let raced = vec![
+            phone_step("t_0000000000000002", "g"),
+            phone_pointer(&big, "o", "t_0000000000000001"),
+        ];
+        let racing = racing_edits(stores, Racing::new(EngineCalls::new(&engine), raced, false));
+        let deletion = DeleteTree::new(tree("t_0000000000000001"));
+        let deleted = racing.run(&owner(), &sent("delete"), &deletion, &Counted).await;
+
+        let request = RequestId::new("req-folder").unwrap();
+        let folder = IdSeed::new(&AccountId::new("A"), Some(&request), Entropy::new([0; 16])).folder(0);
+        let name = SentFolderName::new("Big folder").unwrap();
+        let rows = FolderRows::new(vec![
+            FolderRow::Create(NewFolder::new(name, None)),
+            FolderRow::File {
+                tree: tree(&big),
+                filing: Filing::Into(folder),
+            },
+        ]);
+        let filing = UpdateFolders::new(rows.unwrap());
+        let filed = edits.account.run(&writer, &requested("folders", "req-folder"), &filing, &Made).await;
+
+        let raced = vec![phone_step(&big, "q"), phone_pointer(&other, "p", &big)];
+        let racing = EditAccount::new(
+            pg_store(stores),
+            Racing::new(EngineCalls::new(&engine), raced, false),
+            codec(),
+            Arc::new(CountingEntropy::new()) as Arc<dyn EntropySource>,
+        );
+        let emptied = FolderDeletion::new(folder, BTreeSet::from([tree(&big)]));
+        let rows = FolderRows::new(vec![FolderRow::Delete(emptied)]).unwrap();
+        let folder_deleted = racing.run(&owner(), &sent("folders"), &UpdateFolders::new(rows), &Counted).await;
+
+        assert_eq!(
+            [answered(deleted), answered(filed), answered(folder_deleted)],
+            [
+                format!("removed 2 subtrees and 6 steps, opened from [{big} o]"),
+                format!("created {}; filed {big} unchanged false", folder.text()),
+                format!("deleted 1 folders and removed 0 subtrees and 1 steps, opened from [{other} p]"),
+            ]
+        );
+        assert_eq!(
+            readback.roadmaps().await,
+            [format!("{other} \"Big roadmap\" in None")]
         );
     })
     .await;

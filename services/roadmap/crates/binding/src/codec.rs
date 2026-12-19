@@ -2657,7 +2657,8 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_update_of_each_born_type_carries_the_born_its_row_holds() {
+    fn a_plain_update_of_each_born_type_carries_the_born_its_row_holds_and_a_created_tree_mints_its_own()
+     {
         let binding = RoadmapBinding::new().unwrap();
         let codec = RecordCodec::new(Arc::clone(binding.registry())).unwrap();
         let tree_scope = codec.tree_scope(TreeId::new("t_0000000000000001").unwrap());
@@ -2694,8 +2695,10 @@ mod tests {
         );
         let tree_address = codec.address(&account_scope, RoadmapType::Tree, tree.id());
         let tree = codec.tree(&tree_address, tree.record()).unwrap();
+        let holder = Parent::new(tree.id(), StepId::new("basics").unwrap());
         let filed = tree.clone().with_folder(Some(folder.id()));
         let killed = tree.with_present(false);
+        let created = Tree::new(TreeId::new("t_0000000000000002").unwrap(), Some(holder));
 
         let deltas = [
             codec.step_write_delta(&Write::new(step, &[StepRegister::Label])),
@@ -2703,6 +2706,10 @@ mod tests {
             codec.folder_write_delta(&Write::new(folder, &[FolderRegister::Name])),
             codec.tree_write_delta(&Write::new(filed, &[TreeRegister::Folder])),
             codec.tree_write_delta(&Write::new(killed, &[TreeRegister::Life])),
+            codec.tree_write_delta(&Write::new(
+                created,
+                &[TreeRegister::Life, TreeRegister::Parent],
+            )),
         ];
 
         assert_eq!(
@@ -2713,6 +2720,7 @@ mod tests {
                 r#"{"born":"1200:0:r_aaaaaaaaaaaa","f":{"name":["Big goals",null]},"id":"f_0000000000000001","t":"folder"}"#,
                 r#"{"born":"1300:0:r_aaaaaaaaaaaa","f":{"folder":["f_0000000000000001",null]},"id":"t_0000000000000001","t":"tree"}"#,
                 r#"{"born":"1300:0:r_aaaaaaaaaaaa","id":"t_0000000000000001","life":["dead",null],"t":"tree"}"#,
+                r#"{"born":null,"f":{"parent":[{"step":"basics","tree":"t_0000000000000001"},null]},"id":"t_0000000000000002","life":["alive",null],"t":"tree"}"#,
             ]
         );
     }

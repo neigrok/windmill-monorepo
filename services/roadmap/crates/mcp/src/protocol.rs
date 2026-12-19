@@ -353,15 +353,23 @@ impl CallFailure {
             }
             EditFailure::RequestConflict => Refusal::RequestConflict,
             EditFailure::Refused { code } => Refusal::EngineRefused { code: code.into() },
-            EditFailure::RefusedPartly { code } => {
-                Refusal::EngineRefusedPartly { code: code.into() }
-            }
-            EditFailure::RefusedEarlier { code } => {
-                Refusal::EngineRefusedEarlier { code: code.into() }
-            }
+            EditFailure::RefusedPartly {
+                code,
+                written,
+                refused,
+            } => Refusal::EngineRefusedPartly {
+                tool,
+                code: code.into(),
+                written,
+                refused,
+            },
+            EditFailure::RefusedEarlier { code } => Refusal::EngineRefusedEarlier {
+                tool,
+                code: code.into(),
+            },
             EditFailure::OpenedGone { tree } => Refusal::OpensGone { tree: tree.text() },
             EditFailure::Subtree(refused) => Refusal::subtree(&refused),
-            EditFailure::Busy(resend) => Refusal::Busy(resend),
+            EditFailure::Busy(resend) => Refusal::Busy { tool, resend },
             EditFailure::Unanswered { .. }
             | EditFailure::Call(_)
             | EditFailure::Store(_)
@@ -1149,7 +1157,7 @@ mod tests {
             }
 
             let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new([0; 16]));
-            let planned = create_subtree::plan(self.account(), caller, &seed, holder, subtree)?;
+            let planned = create_subtree::plan(&self.account(), caller, &seed, holder, subtree)?;
             let placed = planned.receipt().clone();
             let parent_seq = TreeSeq::new(self.seq().value() + 1);
             Ok(SubtreeAnswer::new(

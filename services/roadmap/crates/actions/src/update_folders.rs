@@ -28,6 +28,6 @@ impl AccountEdit for UpdateFolders {
         caller: &Caller,
         seed: &IdSeed,
     ) -> Result<Planned<Vec<FolderAnswer>>, PlanError> {
-        update_folders::plan(account, &caller.grants(), seed, &self.rows)
+        update_folders::plan(account, caller, seed, &self.rows)
     }
 }
