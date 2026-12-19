@@ -145,6 +145,38 @@ import WindmillPlatform
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the take saved")
   }
 
+  // §5.3: a scene made inactive mid-take, as the Home press, the App Switcher or Control Centre make it before the system's
+  // snapshot, draws the take's settled words alone, a turn that settles meanwhile among them, and the words still arriving
+  // come back once it is active. The store holds the settled words whatever the phase.
+  @Test func aSceneThatIsNotActiveDrawsTheTakesSettledWordsAlone() async throws {
+    let room = try room(inApp: true)
+    let app = try #require(room.app)
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    socket.say(try Contract.text(2, "Then tea"))
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.unsettled.isEmpty == false }
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea", unsettled: [NSRange(location: 32, length: 8)], lit: nil),
+              "the page drawn while active")
+
+    app.scenePhaseChanged(.inactive)
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river.", unsettled: [], lit: nil), "the page drawn while inactive")
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page stored while inactive")
+
+    socket.say(try Contract.turn(2, "Then tea at home."))
+    socket.say(try Contract.text(3, "Rain"))
+    try await TalkDriverTests.waitUntil { room.driver.page?.text.hasSuffix("Rain") == true }
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea at home.", unsettled: [], lit: nil),
+              "the page drawn while inactive once a turn settled")
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river. Then tea at home.", "the page stored once the turn settled")
+
+    app.scenePhaseChanged(.active)
+    Self.same(room.model.drawnToday, DrawnPage(text: "Up early.\n\nWalked to the river. Then tea at home. Rain",
+                                               unsettled: [NSRange(location: 50, length: 4)], lit: nil),
+              "the page drawn once active again")
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river. Then tea at home.", "the page stored once active again")
+    #expect(room.model.talkHolds && room.driver.phase == .listening)
+  }
+
   // The read as Talk gives the page back fails: the page stays Talk's, holding the take's words, the room shows its usual
   // failed read and tells it once under Talk's own name, and Talk takes no press; the read that then succeeds gives the
   // editor the page and Talk its press.

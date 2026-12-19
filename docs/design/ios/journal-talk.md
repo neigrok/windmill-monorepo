@@ -95,6 +95,10 @@ A press begins when the finger touches Talk (R-21).
   open the first land a second or two after they were said, then keep pace. Settled words are
   `journal/ink`. Unsettled words are `journal/ink-dim`, the last run on the page, and turn to ink in
   a 200 ms fade when their turn settles.
+- **The app not active** (journal-talk.md §5.3). Under the App Switcher, Control Centre or an alert,
+  and on the way out of the foreground, today's page shows a take's settled words alone, at once and
+  with no fade, and the words still arriving come back once the app is active. The snapshot the
+  system keeps of the app as it leaves never holds an unsettled word.
 - **A slow open** (03T.51–03T.55). Any other press: a first press, the microphone not yet allowed, a
   last check that refused, or no connection. The checks come first, then the system's ask (03T.52),
   then the microphone when the service answers. Until then the Talk line is the spinner alone, with

@@ -41,6 +41,10 @@ final class JournalModel {
   var editorDay: LocalDay
   // Talk in this room (journal-talk.md): the driver of its takes, none where the build has no server.
   var talk: TalkDriver? { didSet { followTalk() } }
+  // Whether the app's scene is active. One that is not, under the App Switcher, Control Centre or an alert, or on its way
+  // out of the foreground, draws a take's settled words alone, so the snapshot the system takes of it holds none that
+  // are not (journal-talk.md §5.3).
+  var sceneActive = true
   // Who keeps today's page from the editor (§5.3), none while it is the editor's.
   private(set) var pageHold: PageHold?
   // The band was sent away, by its control, a swipe, Write, leaving the room or a new day, which keeps only the band of the
@@ -533,11 +537,14 @@ final class JournalModel {
     return finger.map { $0.press == .lock } ?? true
   }
 
-  // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03T.12, 03T.13);
-  // otherwise the room's document, with the take's passage lit while the band offers Undo over the page the take left
-  // (03T.17).
+  // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03T.12, 03T.13),
+  // its settled words alone while the scene is not active (§5.3); otherwise the room's document, with the take's passage
+  // lit while the band offers Undo over the page the take left (03T.17).
   var drawnToday: DrawnPage {
-    if talkHolds, let shown = talk?.page { return DrawnPage(text: shown.text, unsettled: shown.unsettled.map(NSRange.init), lit: nil) }
+    if talkHolds, let shown = talk?.page {
+      let drawn = DrawnPage(text: shown.text, unsettled: shown.unsettled.map(NSRange.init), lit: nil)
+      return sceneActive ? drawn : drawn.settled
+    }
     let left = talkBand?.control == .undo ? talk?.page : nil
     return DrawnPage(text: document.body, unsettled: [], lit: left?.text == document.body ? left?.passage.map(NSRange.init) : nil)
   }
@@ -650,6 +657,18 @@ nonisolated struct DrawnPage: Equatable, Sendable, LengthsOnly {
   let text: String
   let unsettled: [NSRange]
   let lit: NSRange?
+
+  // The page with its settled words alone, as VoiceOver reads it while words arrive and a scene that is not active draws
+  // it: each unsettled run goes with the space that joins it to the words before it, so the settled words read as saved.
+  var settled: DrawnPage {
+    guard !unsettled.isEmpty else { return self }
+    let text = NSMutableString(string: self.text)
+    for run in unsettled.reversed() where NSMaxRange(run) <= text.length {
+      let joined = run.location > 0 && text.character(at: run.location - 1) == 0x20
+      text.deleteCharacters(in: joined ? NSRange(location: run.location - 1, length: run.length + 1) : run)
+    }
+    return DrawnPage(text: text as String, unsettled: [], lit: nil)
+  }
 
   var description: String { "DrawnPage(bytes:\(text.utf8.count),unsettled:\(unsettled.count),lit:\(lit != nil))" }
 }
