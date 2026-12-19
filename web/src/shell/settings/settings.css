@@ -443,6 +443,21 @@ ul.wm-settings-group { margin: 0; padding: 0; list-style: none; }
   .wm-settings-jump-list hr { width: calc(100% - 20px); height: 1px; margin: 4px 10px; border: 0; background: var(--border-subtle); }
 }
 
+/* Under 480 a row's sentence (`wideDescription`, Plan's) takes the row's full width under its label and control, as the
+   line of a row with no control does; beside them it would wrap in a column under half the row wide. */
+@media (max-width: 479px) {
+  .wm-settings-row.has-wide-description {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "label control" "description description";
+    row-gap: 2px;
+  }
+  .has-wide-description > .wm-settings-row-text { display: contents; }
+  .has-wide-description .wm-settings-label { grid-area: label; }
+  .has-wide-description .wm-settings-description { grid-area: description; }
+  .has-wide-description > .wm-settings-control { grid-area: control; max-width: none; }
+}
+
 @media (min-width: 744px) {
   .wm-settings-narrow { display: none; }
 }

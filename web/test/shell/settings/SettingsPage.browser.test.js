@@ -616,6 +616,26 @@ for (const width of [390, 320]) {
   });
 }
 
+test('390px: Plan\'s sentence takes the row\'s full width under its label, tag and value', async (t) => {
+  const subscription = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/subscriptions/subscription.json', import.meta.url), 'utf8'))
+    .examples.find((example) => example.name === 'cancelled_access_continues').body;
+  const page = await settings(t, account({ subscription }), { width: 390, height: 844 });
+  const ends = await page.evaluate((at) => new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(at), subscription.governing.currentPeriod.end);
+
+  const plan = rowOf(page, 'Plan');
+  await plan.scrollIntoViewIfNeeded();
+  const drawn = await plan.evaluate((row) => {
+    const box = (part) => row.querySelector(`.wm-settings-${part}`).getBoundingClientRect();
+    const label = box('label');
+    const sentence = box('description');
+    const control = box('control');
+    return { sentence: row.querySelector('.wm-settings-description').innerText, fromLabel: Math.round(sentence.left - label.left),
+      toControl: Math.round(control.right - sentence.right), underTopLine: sentence.top >= Math.max(label.bottom, control.bottom) };
+  });
+  assert.deepEqual(drawn, { sentence: `Renewal off · ends ${ends}. Apple won’t charge again.`, fromLabel: 0, toControl: 0, underTopLine: true });
+  if (shots) { mkdirSync(shots, { recursive: true }); await plan.screenshot({ path: `${shots}/plan-sentence-390.png` }); }
+});
+
 test('Send feedback is the page\'s verb in the head: its dialog stands in view over a scrolled page and asks for no email', async (t) => {
   const page = await settings(t, account());
   await page.getByRole('link', { name: 'Danger' }).click();

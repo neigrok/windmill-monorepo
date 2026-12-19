@@ -16,14 +16,19 @@ import { t } from '../i18n/settings/index.js';
 import { formatMoney, shortDayMonth, storeDisplayName } from './format.js';
 import { ExternalLink, RetryButton, Row, Tag, Value } from './Section.jsx';
 
-function statusTag(environment, state, windmillOne) {
-  if (state === 'on_hold') return <Tag>{t('shell.plan.tagOnHold')}</Tag>;
-  if (state === 'paused') return <Tag>{t('shell.plan.tagPaused')}</Tag>;
-  if (state === 'active' || state === 'grace' || windmillOne) {
-    if (environment === 'sandbox') return <Tag>{t('shell.plan.tagSandbox')}</Tag>;
-    return <Tag tone="good">{t('shell.plan.tagActive')}</Tag>;
-  }
-  return null;
+// The store retries a payment it is owed: a grace period, or a hold over an account that has Windmill One by itself. The
+// row says Payment retrying and wears no ACTIVE tag, since no new AI allowance is funded until the payment goes through.
+function isPaymentRetrying(governing, windmillOne) {
+  return governing.state === 'grace' || (governing.state === 'on_hold' && windmillOne);
+}
+
+function statusTag(environment, governing, windmillOne) {
+  if (governing.state === 'on_hold') return <Tag>{t('shell.plan.tagOnHold')}</Tag>;
+  if (governing.state === 'paused') return <Tag>{t('shell.plan.tagPaused')}</Tag>;
+  if (governing.state !== 'active' && governing.state !== 'grace' && !windmillOne) return null;
+  if (environment === 'sandbox') return <Tag>{t('shell.plan.tagSandbox')}</Tag>;
+  if (isPaymentRetrying(governing, windmillOne)) return null;
+  return <Tag tone="good">{t('shell.plan.tagActive')}</Tag>;
 }
 
 function singleStatusMeta(governing, windmillOne, now) {
@@ -43,7 +48,7 @@ function singleStatusMeta(governing, windmillOne, now) {
     if (date) return t('shell.plan.renewalDue', { date });
     return null;
   }
-  if (governing.state === 'grace' || (governing.state === 'on_hold' && windmillOne)) return t('shell.plan.paymentRetrying');
+  if (isPaymentRetrying(governing, windmillOne)) return t('shell.plan.paymentRetrying');
   if (governing.state === 'on_hold') {
     const failed = governing.paymentFailedAt ? shortDayMonth(governing.paymentFailedAt) : '';
     return failed ? t('shell.plan.onHoldOn', { date: failed, store }) : t('shell.plan.onHold', { store });
@@ -98,7 +103,7 @@ function RefundsRow() {
 function HeldRow({ windmillOne }) {
   const plan = t('shell.plan.title');
   if (!windmillOne) return <Row label={plan} control={<Value>{t('shell.plan.free')}</Value>} />;
-  return <Row label={plan} description={t('shell.plan.owner')} control={<Value>{t('shell.plan.windmillOne')}</Value>} />;
+  return <Row label={plan} description={t('shell.plan.owner')} wideDescription control={<Value>{t('shell.plan.windmillOne')}</Value>} />;
 }
 
 export function PlanRows() {
@@ -139,7 +144,7 @@ export function PlanRows() {
       && entries.every((entry) => entry.state === 'active' && entry.autoRenew !== false);
     return <>
       <Row label={plan} description={paysTwice ? t('shell.plan.twice') : t('shell.plan.multipleSubscriptions', { count: entries.length })}
-        control={<>{statusTag(environment, governing.state, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
+        wideDescription control={<>{statusTag(environment, governing, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
       {entries.map((entry, index) => (
         <BilledByRow key={entry.subscriptionId ?? index} subscription={subscription} entry={entry} includeCharge />
       ))}
@@ -154,13 +159,13 @@ export function PlanRows() {
     return <>
       <HeldRow windmillOne={subscription.windmillOne} />
       <Row label={t('shell.plan.windmillOne')} description={refunded && !subscription.windmillOne ? refundedLine : endedAt}
-        control={<Tag>{refunded ? t('shell.plan.tagRefunded') : t('shell.plan.tagEnded')}</Tag>} />
+        wideDescription control={<Tag>{refunded ? t('shell.plan.tagRefunded') : t('shell.plan.tagEnded')}</Tag>} />
     </>;
   }
 
   return <>
     <Row label={plan} description={singleStatusMeta(governing, subscription.windmillOne, now)}
-      control={<>{statusTag(environment, governing.state, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
+      wideDescription control={<>{statusTag(environment, governing, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
     <BilledByRow subscription={subscription} entry={governing} includeCharge={false} />
     {showRefunds && <RefundsRow />}
   </>;
