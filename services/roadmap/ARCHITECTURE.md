@@ -460,21 +460,25 @@ reads one concern; the composition root hands each part only its piece of the co
   file per page: `share.rs` (`GET /t/{id}`), `gallery.rs` (`GET /gallery`) and `og_card.rs` (`GET /og/{id}.png`,
   a `302` to the site's card, reading nothing; a name that is no tree id and `.png` is `404 no-such-card`).
   `PageRoutes` is what they act through: the `WebRoot`, the `AppOrigin` and the reads `ReadSharedRoadmap` and
-  `ReadGallery`. A route reads what goes between its shell's markers, or nothing, or the `PageFault` that read
+  `ReadGallery`. A route reads what goes between its shell's markers, or nothing, or the `ContentFault` that read
   failed with, and hands that to `WebRoot::page`; `Page::html` answers what it made. A page reads no credential:
   it is what anyone with its link reads, the same for every asker, and it says `Cache-Control: no-cache`, since
   its shell names the hashed assets the next web deploy deletes; the card's `302` alone says
-  `public, max-age=300`. A failure says `no-store`, its status and sentence in plain text. `Page` logs each answer
+  `public, max-age=300`. A page without its content says `no-store`, and so does a failure, its status and
+  sentence in plain text. `Page` logs each answer
   once by its `Outcome`, as `roadmap.page.<page>`. A tree closed to anyone with the link, an absent one and an id
   that is no tree id are all answered the shell as it is, `200`, alike.
   - `shell.rs`: the deployed web and what a page makes of it. `ShellFile`, each shell's file and markers;
     `Shell`, a shell cut once at its markers, refused (`ShellError`) unless the start one is there and the end one
     follows it, then spliced between them; `WebRoot`, the deployed web mounted read-only at `WINDMILL_WEB_ROOT`,
     read per request, since the web deploys on its own. `WebRoot::new` reads every shell at start and refuses one
-    missing or without its markers (`StartError::WebRoot`). `WebRoot::page` is the pages' one fallback: a shell
-    that lost a marker after start, or content whose read failed, makes `PageText::Fallback`, the shell as read,
-    which `Page::html` answers `200` and `no-store` with one `fault` line at error level, so the front door opens
-    whenever the file can be read; only an unread shell answers `500`. `WebRoot::card_url` is the site's card
+    unread or without its markers (`StartError::WebRootUnread`, `StartError::WebRootUnmarked`). `WebRoot::page` is
+    the pages' one fallback, `PageText::Fallback`: content whose read failed goes out with what
+    `ShellFile::unloaded` stands in its place, the gallery's notice that the wall didn't load, or nothing for the
+    index, whose own meta holds; a shell that lost a marker after start goes out as read, its `PageFault` naming
+    the failed read too. `Page::html` answers a fallback `no-store` with one `fault` line at error level, `503` and
+    `Retry-After: 60` where the gallery's read failed and `200` otherwise, so the front door opens whenever the
+    file can be read; only an `UnreadShell` answers `500`, and the types hold it. `WebRoot::card_url` is the site's card
     (`/og-image.png`) on the app's origin, which every share page and gallery card shows. `HtmlContext` escapes a
     value for where it lands: `& < >` in text, and the quotes besides in a quoted attribute.
   - `share_meta.rs`: `ShareMeta`, the title, description, address and card a shared roadmap's unfurl reads, as
@@ -520,8 +524,9 @@ reads one concern; the composition root hands each part only its piece of the co
   the worker before another rest or pass, and ends a rest at once. `PgListingPass` is the pass `Service::start`
   gives it: the longest stale listing claimed at its `Clock`'s now, then refreshed. Unit tests run the worker on a
   scripted pass under tokio's paused clock.
-- **Errors** (`errors.rs`): `ConfigError`, `StartError`, `ShellError` (a page's shell unread or without its
-  markers, by the file and marker), `PageFault` (why a page went out as its shell as read), `RunError`, `ServiceError`, `PlatformError` (mapped to
+- **Errors** (`errors.rs`): `ConfigError`, `StartError`, `UnreadShell` (a page's shell the web root could not
+  give), `ShellError` (a shell without its markers in order, by the file and marker), `ContentFault` (the read
+  that fills a page, failed), `PageFault` (why a page went out without its content), `RunError`, `ServiceError`, `PlatformError` (mapped to
   the port's `CredentialsFault` once), `Refusal`, what the layer answers itself, `PutAccountFailure` and
   `EngineFailure`, why an `Accounts` operation failed, `InternalError`, what an internal door answers in place
   of its success, by its `InternalCode`: the code its body names, its status and its `Outcome` (refused, failed,
@@ -542,9 +547,9 @@ another copy under the same request, progress as owner and as reader, the feed p
 paged anonymous and signed in; `tests/api/public/pages` serves each page from a fixture web root
 (`tests/api/web/`) and pins it byte for byte: a public roadmap's share page and its published fork's, naming its
 source, escaped; a private, an absent and a malformed id answered the shell as it is; the gallery's wall, empty
-and walled; the card's `302` and a malformed card's `404`; each page's headers. The share page's test asks the
-gallery's page too, once the listings are fresh, then both again with the tables they read renamed away, answered
-the shells as read; it captures every line the service writes meanwhile, as production keeps them, pins each page's
+and walled, and 60 cards of 61 listings; the card's `302` and a malformed card's `404`; each page's headers. The
+share page's test asks the gallery's page too, once the listings are fresh, then both again with the tables they
+read renamed away, the share page answered its shell as read and the gallery `503` with its notice; it captures every line the service writes meanwhile, as production keeps them, pins each page's
 line, the two faults at error level, and finds the roadmaps' identifying titles in none. Beside them, a long fork on an engine of two workers holds the one fork place, so a
 second account's fork is busy, and its caller's one turn, so his own pushes wait it out, while another account's
 pushes go on beside it, each in under a quarter of the fork's time; the second account asks once a push of the

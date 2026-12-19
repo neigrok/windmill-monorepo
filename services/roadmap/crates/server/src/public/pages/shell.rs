@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use domain::addresses::AppOrigin;
 
-use crate::errors::{PageFault, ShellError};
+use crate::errors::{ContentFault, PageFault, ShellError, StartError, UnreadShell};
 
 // A page's template in the web root, and the two comments its content is spliced between.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +35,22 @@ impl ShellFile {
         match self {
             ShellFile::Index => "<!-- meta:unfurl:end -->",
             ShellFile::Gallery => "<!-- wall:cards:end -->",
+        }
+    }
+
+    // What stands between the markers once the read that fills them failed: the index's own meta is true, the empty wall is not.
+    pub fn unloaded(self) -> Option<&'static str> {
+        match self {
+            ShellFile::Index => None,
+            ShellFile::Gallery => Some(
+                r#"
+        <div class="empty">
+          <h2>The wall didn't load</h2>
+          <p>Something went wrong on our side. Try again in a minute.</p>
+          <a class="btn btn--pri btn--lg" href="/gallery">Try again</a>
+        </div>
+      "#,
+            ),
         }
     }
 }
@@ -72,7 +88,7 @@ impl<'a> Shell<'a> {
     }
 }
 
-// A page as the web root makes it: its shell with what goes between the markers, or the shell as read once that failed.
+// A page as the web root makes it: its shell with what goes between the markers, or what went out once that failed.
 pub enum PageText {
     Made(String),
     Fallback { text: String, fault: PageFault },
@@ -88,7 +104,7 @@ impl WebRoot {
     pub const CARD_PATH: &str = "/og-image.png";
 
     // Refused unless every shell is there, readable, and holds its markers in order.
-    pub async fn new(path: &Path) -> Result<WebRoot, ShellError> {
+    pub async fn new(path: &Path) -> Result<WebRoot, StartError> {
         let web_root = WebRoot {
             path: path.to_owned(),
         };
@@ -105,25 +121,26 @@ impl WebRoot {
     }
 
     // The shell as the web root holds it now.
-    pub async fn text(&self, file: ShellFile) -> Result<String, ShellError> {
+    pub async fn text(&self, file: ShellFile) -> Result<String, UnreadShell> {
         let path = self.path.join(file.name());
         let text = tokio::fs::read_to_string(&path).await;
 
-        text.map_err(|error| ShellError::Unread { file, path, error })
+        text.map_err(|error| UnreadShell::new(file, path, error))
     }
 
-    // The shell with `content` spliced in, or as it is for none; as read once a deploy lost a marker or `content` failed.
+    // The shell with `content` spliced in, or as it is for none; once `content` failed, with its stand-in; as read once a marker is lost.
     pub async fn page(
         &self,
         file: ShellFile,
-        content: Result<Option<String>, PageFault>,
-    ) -> Result<PageText, ShellError> {
+        content: Result<Option<String>, ContentFault>,
+    ) -> Result<PageText, UnreadShell> {
         let text = self.text(file).await?;
 
         let shell = match Shell::new(file, &text) {
             Ok(shell) => shell,
             Err(lost) => {
-                let fault = PageFault::Shell(lost);
+                let content = content.err();
+                let fault = PageFault::Shell { lost, content };
                 return Ok(PageText::Fallback { text, fault });
             }
         };
@@ -131,7 +148,14 @@ impl WebRoot {
         match content {
             Ok(Some(content)) => Ok(PageText::Made(shell.spliced(&content))),
             Ok(None) => Ok(PageText::Made(text)),
-            Err(fault) => Ok(PageText::Fallback { text, fault }),
+            Err(content) => {
+                let text = match file.unloaded() {
+                    Some(stand_in) => shell.spliced(stand_in),
+                    None => text,
+                };
+                let fault = PageFault::Content(content);
+                Ok(PageText::Fallback { text, fault })
+            }
         }
     }
 }
@@ -171,10 +195,8 @@ impl HtmlContext {
 mod tests {
     use std::fs;
 
-    use actions::errors::ReadFailure;
+    use actions::errors::{GalleryFailure, ReadFailure};
     use sync_server::errors::{AdapterReport, FaultCause, StoreFault};
-
-    use crate::errors::StartError;
 
     use super::*;
 
@@ -247,7 +269,7 @@ mod tests {
             WebRoot::new(&unread).await,
             WebRoot::new(&whole).await,
         ]
-        .map(|started| started.map(|_| ()).map_err(|error| StartError::WebRoot(error).to_string()));
+        .map(|started| started.map(|_| ()).map_err(|error| error.to_string()));
         fs::remove_dir_all(&root).unwrap();
 
         assert_eq!(
@@ -267,7 +289,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_goes_out_as_its_shell_as_read_when_its_content_failed_or_a_deploy_lost_a_marker_and_fails_only_unread()
+    async fn a_page_without_its_content_goes_out_as_its_shell_as_read_or_the_wall_s_notice_naming_every_cause_and_fails_only_unread()
      {
         let web =
             std::env::temp_dir().join(format!("roadmap-web-root-page-{}", std::process::id()));
@@ -281,28 +303,44 @@ mod tests {
         let web_root = WebRoot::new(&web).await.unwrap();
 
         let meta = || Ok(Some("<title>Big plan</title>".to_owned()));
-        let outage = AdapterReport::new("postgres", "Big outage");
-        let failed = PageFault::Share(ReadFailure::Store(StoreFault::Fault(FaultCause::Adapter(
-            outage,
-        ))));
+        let outage = || {
+            StoreFault::Fault(FaultCause::Adapter(AdapterReport::new(
+                "postgres",
+                "Big outage",
+            )))
+        };
+        let share_failed = || Err(ContentFault::Share(ReadFailure::Store(outage())));
+        let gallery_failed = || Err(ContentFault::Gallery(GalleryFailure::Store(outage())));
         let spliced = web_root.page(ShellFile::Index, meta()).await;
         let as_it_is = web_root.page(ShellFile::Index, Ok(None)).await;
-        let content_failed = web_root.page(ShellFile::Index, Err(failed)).await;
+        let share_unread = web_root.page(ShellFile::Index, share_failed()).await;
+        let wall_unread = web_root.page(ShellFile::Gallery, gallery_failed()).await;
 
-        let unmarked = index.replace("<!-- meta:unfurl:end -->", "");
-        fs::write(web.join("index.html"), &unmarked).unwrap();
+        let unmarked_index = index.replace("<!-- meta:unfurl:end -->", "");
+        let unmarked_gallery = gallery.replace("<!-- wall:cards:end -->", "");
+        fs::write(web.join("index.html"), &unmarked_index).unwrap();
+        fs::write(web.join("gallery.html"), &unmarked_gallery).unwrap();
         let marker_lost = web_root.page(ShellFile::Index, meta()).await;
+        let marker_lost_and_wall_unread = web_root.page(ShellFile::Gallery, gallery_failed()).await;
 
         fs::remove_file(web.join("gallery.html")).unwrap();
         let unread = web_root.page(ShellFile::Gallery, Ok(None)).await;
         fs::remove_dir_all(&web).unwrap();
 
-        let pages =
-            [spliced, as_it_is, content_failed, marker_lost, unread].map(|page| match page {
-                Ok(PageText::Made(text)) => Ok((text, None)),
-                Ok(PageText::Fallback { text, fault }) => Ok((text, Some(fault.to_string()))),
-                Err(unread) => Err(unread.to_string()),
-            });
+        let pages = [
+            spliced,
+            as_it_is,
+            share_unread,
+            wall_unread,
+            marker_lost,
+            marker_lost_and_wall_unread,
+            unread,
+        ]
+        .map(|page| match page {
+            Ok(PageText::Made(text)) => Ok((text, None)),
+            Ok(PageText::Fallback { text, fault }) => Ok((text, Some(fault.to_string()))),
+            Err(unread) => Err(unread.to_string()),
+        });
         assert_eq!(
             pages,
             [
@@ -317,10 +355,34 @@ mod tests {
                     Some("the shared roadmap was not read, so index.html went out as read: fault: postgres: Big outage".to_owned())
                 )),
                 Ok((
-                    unmarked,
+                    r#"<main><!-- wall:cards:start -->
+        <div class="empty">
+          <h2>The wall didn't load</h2>
+          <p>Something went wrong on our side. Try again in a minute.</p>
+          <a class="btn btn--pri btn--lg" href="/gallery">Try again</a>
+        </div>
+      <!-- wall:cards:end --></main>"#
+                        .to_owned(),
+                    Some(
+                        "the gallery was not read, so gallery.html went out saying the wall didn't load: \
+                         fault: postgres: Big outage"
+                            .to_owned()
+                    )
+                )),
+                Ok((
+                    unmarked_index,
                     Some(
                         "the web root's index.html holds no <!-- meta:unfurl:end --> after its \
                          <!-- meta:unfurl:start -->, so it went out as read"
+                            .to_owned()
+                    )
+                )),
+                Ok((
+                    unmarked_gallery,
+                    Some(
+                        "the web root's gallery.html holds no <!-- wall:cards:end --> after its \
+                         <!-- wall:cards:start -->, so it went out as read, and the gallery was not read: \
+                         fault: postgres: Big outage"
                             .to_owned()
                     )
                 )),

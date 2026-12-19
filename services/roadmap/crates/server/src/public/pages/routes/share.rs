@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::response::Response;
 use domain::ids::TreeId;
 
-use crate::errors::PageFault;
+use crate::errors::ContentFault;
 use crate::public::pages::routes::{Page, PageRoutes};
 use crate::public::pages::share_meta::ShareMeta;
 use crate::public::pages::shell::ShellFile;
@@ -15,7 +15,7 @@ use crate::public::pages::shell::ShellFile;
 pub async fn share(State(pages): State<Arc<PageRoutes>>, Path(id): Path<String>) -> Response {
     let began = Instant::now();
 
-    let meta: Result<Option<String>, PageFault> = async {
+    let meta: Result<Option<String>, ContentFault> = async {
         let Ok(tree) = TreeId::new(&id) else {
             return Ok(None);
         };
@@ -23,7 +23,7 @@ pub async fn share(State(pages): State<Arc<PageRoutes>>, Path(id): Path<String>)
         match pages.share().run(tree).await {
             Ok(shared) => Ok(Some(ShareMeta::new(&shared, pages.origin()).markup())),
             Err(ReadFailure::NoSuchTree(_)) => Ok(None),
-            Err(failure) => Err(PageFault::Share(failure)),
+            Err(failure) => Err(ContentFault::Share(failure)),
         }
     }
     .await;

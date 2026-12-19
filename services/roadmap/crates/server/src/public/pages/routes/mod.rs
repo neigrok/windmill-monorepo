@@ -8,7 +8,8 @@ use std::time::Instant;
 use actions::read_gallery::ReadGallery;
 use actions::read_shared_roadmap::ReadSharedRoadmap;
 use axum::Router;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::StatusCode;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use domain::addresses::AppOrigin;
@@ -16,7 +17,7 @@ use storage::forks::PgForks;
 use storage::listings::PgListings;
 use sync_postgres::store::PgStore;
 
-use crate::errors::{ApiError, Outcome, ShellError};
+use crate::errors::{ApiError, ContentFault, Outcome, UnreadShell};
 use crate::public::pages::shell::{PageText, WebRoot};
 
 // The pages served beside the app: a roadmap's share page, the gallery's page and a roadmap's card.
@@ -81,8 +82,10 @@ impl Page {
     pub const REVALIDATED: &str = "no-cache";
     // The card's redirect names none of them and reads no credential, so any cache keeps it five minutes.
     pub const CACHED: &str = "public, max-age=300";
-    // A shell gone out as read, and a failure, are kept nowhere: the next ask may find the page whole.
+    // A page gone out without its content, and a failure, are kept nowhere: the next ask may find the page whole.
     pub const UNCACHED: &str = "no-store";
+    // A wall that did not load is worth asking for again in a minute.
+    pub const RETRY_AFTER: &str = "60";
 
     pub fn operation(self) -> &'static str {
         match self {
@@ -92,8 +95,8 @@ impl Page {
         }
     }
 
-    // The page its web root made; one gone out as read is kept nowhere and reported, the front door open all the same.
-    pub fn html(self, began: Instant, page: Result<PageText, ShellError>) -> Response {
+    // The page its web root made; one without its content is kept nowhere and reported, and only an unread shell fails.
+    pub fn html(self, began: Instant, page: Result<PageText, UnreadShell>) -> Response {
         match page {
             Ok(PageText::Made(text)) => {
                 let headers = [
@@ -107,7 +110,16 @@ impl Page {
                     (CONTENT_TYPE, "text/html; charset=utf-8"),
                     (CACHE_CONTROL, Self::UNCACHED),
                 ];
-                let response = (headers, text).into_response();
+                let page = (headers, text);
+
+                // A share page is the app's front door and opens all the same; the gallery is no one's, so its wall asks again.
+                let response = match fault.content() {
+                    None | Some(ContentFault::Share(_)) => page.into_response(),
+                    Some(ContentFault::Gallery(_)) => {
+                        let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+                        (unavailable, [(RETRY_AFTER, Self::RETRY_AFTER)], page).into_response()
+                    }
+                };
 
                 let operation = self.operation();
                 let outcome = Outcome::Fault.name();
@@ -141,5 +153,78 @@ impl Page {
             (CACHE_CONTROL, Self::UNCACHED),
         ];
         (error.status(), headers, error.sentence().to_owned()).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use actions::errors::{GalleryFailure, ReadFailure};
+    use sync_server::errors::{AdapterReport, FaultCause, StoreFault};
+
+    use crate::errors::{PageFault, ShellError};
+    use crate::public::pages::shell::ShellFile;
+
+    use super::*;
+
+    #[test]
+    fn a_page_without_its_content_opens_unkept_unless_its_wall_did_not_load_which_asks_again_in_a_minute()
+     {
+        let outage = || {
+            StoreFault::Fault(FaultCause::Adapter(AdapterReport::new(
+                "postgres",
+                "Big outage",
+            )))
+        };
+        let share_unread = || ContentFault::Share(ReadFailure::Store(outage()));
+        let wall_unread = || ContentFault::Gallery(GalleryFailure::Store(outage()));
+        let index_lost = || ShellError::NoEnd {
+            file: ShellFile::Index,
+        };
+        let gallery_lost = || ShellError::NoEnd {
+            file: ShellFile::Gallery,
+        };
+        let fallbacks = [
+            (Page::Share, PageFault::Content(share_unread())),
+            (
+                Page::Share,
+                PageFault::Shell {
+                    lost: index_lost(),
+                    content: Some(share_unread()),
+                },
+            ),
+            (Page::Gallery, PageFault::Content(wall_unread())),
+            (
+                Page::Gallery,
+                PageFault::Shell {
+                    lost: gallery_lost(),
+                    content: None,
+                },
+            ),
+            (
+                Page::Gallery,
+                PageFault::Shell {
+                    lost: gallery_lost(),
+                    content: Some(wall_unread()),
+                },
+            ),
+        ];
+
+        let answered = fallbacks.map(|(page, fault)| {
+            let text = "<p>Big page</p>".to_owned();
+            let response = page.html(Instant::now(), Ok(PageText::Fallback { text, fault }));
+            let headers = response.headers();
+            (
+                response.status().as_u16(),
+                headers[CACHE_CONTROL].to_str().unwrap().to_owned(),
+                headers.get(RETRY_AFTER).map(|retry| retry.to_str().unwrap().to_owned()),
+            )
+        });
+
+        let open = || (200, "no-store".to_owned(), None);
+        let unavailable = || (503, "no-store".to_owned(), Some("60".to_owned()));
+        assert_eq!(
+            answered,
+            [open(), open(), unavailable(), open(), unavailable()]
+        );
     }
 }

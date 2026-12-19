@@ -10,7 +10,7 @@ use crate::support::{CapturedLines, Platform, Push, Served, wait_for_listings, w
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_share_page_tells_a_public_roadmap_and_its_lineage_shows_a_closed_one_as_one_nobody_holds_and_opens_on_a_failed_read()
+async fn a_share_page_tells_a_public_roadmap_and_its_lineage_shows_a_closed_one_as_one_nobody_holds_and_opens_on_a_failed_read_while_the_gallery_asks_again()
  {
     with_database("page_share", async |database_url| {
         let captured = CapturedLines::default();
@@ -74,6 +74,7 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_shows_a_closed_one_
                 page.status().as_u16(),
                 headers["content-type"].to_str().unwrap().to_owned(),
                 headers["cache-control"].to_str().unwrap().to_owned(),
+                headers.get("retry-after").map(|retry| retry.to_str().unwrap().to_owned()),
             );
             (answered, page.text().await.unwrap())
         };
@@ -165,7 +166,7 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_shows_a_closed_one_
   </body>
 </html>
 "#;
-        let html = || (200, "text/html; charset=utf-8".to_owned(), "no-cache".to_owned());
+        let html = || (200, "text/html; charset=utf-8".to_owned(), "no-cache".to_owned(), None);
         assert_eq!(
             pages,
             [
@@ -185,9 +186,28 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_shows_a_closed_one_
         assert_eq!(walled, html());
         assert_eq!(titles, ["Jane Roe's &lt;sail&gt; &amp; \"dock\"", "Bob's copy"]);
 
-        let gallery = std::fs::read_to_string(format!("{}/gallery.html", Served::web_root())).unwrap();
-        let unkept = || (200, "text/html; charset=utf-8".to_owned(), "no-store".to_owned());
-        assert_eq!(fallen, [(unkept(), shell), (unkept(), gallery)]);
+        let unkept = (200, "text/html; charset=utf-8".to_owned(), "no-store".to_owned(), None);
+        let unavailable = (503, "text/html; charset=utf-8".to_owned(), "no-store".to_owned(), Some("60".to_owned()));
+        let unloaded = r#"<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gallery — Windmill</title>
+  </head>
+  <body>
+    <main class="wall">
+      <!-- wall:cards:start -->
+        <div class="empty">
+          <h2>The wall didn't load</h2>
+          <p>Something went wrong on our side. Try again in a minute.</p>
+          <a class="btn btn--pri btn--lg" href="/gallery">Try again</a>
+        </div>
+      <!-- wall:cards:end -->
+    </main>
+  </body>
+</html>
+"#;
+        assert_eq!(fallen, [(unkept, shell), (unavailable, unloaded.to_owned())]);
 
         let lines = captured.lines();
         let told: Vec<Value> = lines
@@ -213,8 +233,8 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_shows_a_closed_one_
                 json!(["ERROR", "roadmap.page.share", "fault", 200,
                     "the shared roadmap was not read, so index.html went out as read: \
                      fault: postgres: 42P01 relation \"roadmap.forks\" does not exist"]),
-                json!(["ERROR", "roadmap.page.gallery", "fault", 200,
-                    "the gallery was not read, so gallery.html went out as read: \
+                json!(["ERROR", "roadmap.page.gallery", "fault", 503,
+                    "the gallery was not read, so gallery.html went out saying the wall didn't load: \
                      fault: postgres: 42P01 relation \"roadmap.listings\" does not exist"]),
             ]
         );
