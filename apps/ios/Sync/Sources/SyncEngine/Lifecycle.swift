@@ -188,6 +188,25 @@ extension SyncEngine {
     }
   }
 
+  // A sign-out with Keep at the store alone, for a replica its replica list opens bound to an account the seat does not
+  // hold (`SyncReplicas.init`): the list opens before engine start, so no push is in flight to wait for, and before any
+  // product reads, so no product holds anything of the account. Every unsent entry stays dormant for the account, held
+  // entries released first, and its token goes, as a sign-out finished with Keep leaves them.
+  func setAside() throws {
+    guard let seat = try core.seat(), seat.state == .bound, let account = seat.account else { throw EngineError.notSignedIn }
+
+    _ = try core.write { store, _ in try store.releaseAll(.signOutRelease) }
+    guard let counted = try core.write({ store, _ in try store.countUnsent(signingOut: account) }) else {
+      throw EngineError.notSignedIn
+    }
+    let finished = try core.write { [core] store, _ in
+      try store.finishSignOut(account: account, choice: .keep, counted: counted.counted, identities: core.identities)
+    }
+    guard case .finished = finished else { throw EngineError.notSignedIn }
+
+    try? core.tokens.delete(for: account)
+  }
+
   // One drain of the outbox, joined with the sender's loop, for at most `ms` on the engine's sleeper; a push still in
   // flight when the time is up is cancelled, and not waited for.
   func flush(atMostMs ms: Int64) async {

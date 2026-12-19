@@ -9,6 +9,7 @@ import SyncCore
 import SyncEngine
 import SyncIOS
 import SyncReplica
+import RoadmapSchema
 import SyncSchema
 import SyncStore
 import Synchronization
@@ -74,11 +75,11 @@ nonisolated struct DeviceZone: Zone {
 
 struct AppSettings {
   let baseURL: URL?
-  // Where roadmap syncs as the build said (`WMRoadmapRails`, `RoadmapRails`), read when the runtime opens its stores; a
-  // simulator's Debug launch may name it (`-roadmap-rails`).
+  // Where roadmap syncs as the build said (`WMRoadmapRails`, `RoadmapRails`), read by the launch alone
+  // (`AppRuntime.launch`); a simulator's Debug launch may name it (`-roadmap-rails`).
   let roadmapRailsSetting: String?
-  // The roadmap service's base, which only a dev build sets (`WMRoadmapServerBaseURL`, `-roadmap-server`); unset, roadmap's
-  // own rails are at the platform's base.
+  // The roadmap service's base, which only a dev build sets (`WMRoadmapServerBaseURL`, or a simulator's Debug launch's
+  // `-roadmap-server`); unset, roadmap's own rails are at the platform's base.
   let roadmapServiceURL: URL?
   let board: String?
   let restoreBoard: Bool
@@ -105,10 +106,11 @@ struct AppSettings {
     }
     let configured = argument("server") ?? (bundle.object(forInfoDictionaryKey: "WMServerBaseURL") as? String ?? "")
     baseURL = configured.isEmpty ? nil : URL(string: configured)
-    let roadmapService = argument("roadmap-server") ?? (bundle.object(forInfoDictionaryKey: "WMRoadmapServerBaseURL") as? String ?? "")
-    roadmapServiceURL = roadmapService.isEmpty ? nil : URL(string: roadmapService)
+    let builtService = bundle.object(forInfoDictionaryKey: "WMRoadmapServerBaseURL") as? String ?? ""
     let builtRails = bundle.object(forInfoDictionaryKey: "WMRoadmapRails") as? String
     #if DEBUG && targetEnvironment(simulator)
+    let roadmapService = argument("roadmap-server") ?? builtService
+    roadmapServiceURL = roadmapService.isEmpty ? nil : URL(string: roadmapService)
     roadmapRailsSetting = argument("roadmap-rails") ?? builtRails
     board = argument("board")
     restoreBoard = arguments.contains("-restore-board")
@@ -121,6 +123,7 @@ struct AppSettings {
     playsCoach = arguments.contains("-coach-play")
     aiServicesUnasked = (argument("ai-services-unasked") ?? "").split(separator: ",").compactMap { AiFeature(rawValue: String($0)) }
     #else
+    roadmapServiceURL = builtService.isEmpty ? nil : URL(string: builtService)
     roadmapRailsSetting = builtRails
     board = nil; restoreBoard = false; modelServer = false; appleFixture = nil; scenario = nil; report = nil; codeFile = nil; roadmapLink = nil
     playsCoach = false
@@ -196,13 +199,26 @@ final class AppRuntime {
   var lastRevocationAttempt = Date.distantPast
   var revocationOnline = false
 
-  init(settings: AppSettings, telemetry: any Telemetry = NoopTelemetry(), directory: URL? = nil,
-       service: String? = nil, syncTransport: (any SyncTransport)? = nil,
+  // The app's own runtime, where the build (or a simulator's Debug launch) says roadmap syncs; a position it does not
+  // name is refused before any store opens.
+  static func launch(settings: AppSettings, telemetry: any Telemetry) throws -> AppRuntime {
+    try AppRuntime(settings: settings, rails: RoadmapRails(setting: settings.roadmapRailsSetting), telemetry: telemetry)
+  }
+
+  // `rails`: where roadmap syncs, `shared` unless said, so a runtime a test or a fixture makes never reads the position
+  // the app hosting it was built at. `transports`: each replica's, the launch's own (HTTP, or the in-app model server)
+  // unless handed in.
+  init(settings: AppSettings, rails: RoadmapRails = .shared, telemetry: any Telemetry = NoopTelemetry(), directory: URL? = nil,
+       service: String? = nil, transports: (any ReplicaTransports)? = nil,
        connectivity: (any Connectivity)? = nil, authSession: URLSession? = nil, installation: AiInstallation? = nil,
        wall: (any WallClock)? = nil) throws {
     self.settings = settings; self.telemetry = telemetry
-    rails = try RoadmapRails(setting: settings.roadmapRailsSetting)
-    let recipes = try rails.replicas(platform: settings.baseURL ?? URL(string: "http://127.0.0.1:1")!, roadmapService: settings.roadmapServiceURL)
+    if settings.modelServer && rails == .own { throw RoadmapRailsError.modelServer }
+    // With no server configured, every replica asks a closed port, and stays unreachable.
+    let unreachable = try URL("http://127.0.0.1:1", strategy: .url)
+    self.rails = rails
+    let recipes = try rails.replicas(shared: SyncSchema.registry, rails: RoadmapSchema.registry, platform: settings.baseURL ?? unreachable,
+                                     roadmapService: settings.roadmapServiceURL)
     gymBinding = GymBinding()
     let telemetry: any Telemetry = telemetry is NoopTelemetry ? telemetry : BoundedTelemetry(telemetry)
     let storageDirectory = directory ?? URL.applicationSupportDirectory.appending(path: settings.board.map { "JournalBoards/\($0)" } ?? settings.scenario.map { "JournalVerification/\($0)" } ?? "WindmillSync")
@@ -239,7 +255,7 @@ final class AppRuntime {
       subscriptionTransport = UnconfiguredSubscriptionTransport()
       allowanceReader = nil
     }
-    let transport: any SyncTransport
+    let launched: any ReplicaTransports
     let boardClock = (settings.board != nil && settings.board?.contains("live-activity") != true) || OfflineFixture.argument != nil
     // The phone's clock, which the model server reads too: a board's stands still, a board whose Coach the launch plays runs
     // on from launch, and a board named for a Live Activity keeps the phone's own.
@@ -269,35 +285,39 @@ final class AppRuntime {
           if settings.appleFixture == "taken" { state.dataAccounts.insert("model-other@example.com") }
         }
       }
-      transport = model
+      launched = GivenTransports(shared: model)
       auth = NativeAuth(baseURL: nil, fake: model, telemetry: telemetry)
     } else {
-      transport = HTTPTransport(baseURL: settings.baseURL ?? URL(string: "http://127.0.0.1:1")!, schema: SyncSchema.version, telemetry: telemetry)
+      launched = HTTPReplicaTransports()
       auth = NativeAuth(baseURL: settings.baseURL, telemetry: telemetry, session: authSession)
     }
-    // The model server answers inside the app, so the device's network path never stands between them; a board may cut it.
-    let reach: any Connectivity = connectivity ?? ((syncTransport ?? transport) is JournalModelTransport ? BoardConnectivity() : PathConnectivity())
     #else
-    transport = HTTPTransport(baseURL: settings.baseURL ?? URL(string: "http://127.0.0.1:1")!, schema: SyncSchema.version, telemetry: telemetry)
+    launched = HTTPReplicaTransports()
     auth = NativeAuth(baseURL: settings.baseURL, telemetry: telemetry, session: authSession)
+    #endif
+
+    // Each replica syncs through the transport made for its recipe, every report of a rails replica naming its rails.
+    let transports = transports ?? launched
+    let wired = recipes.map { recipe in
+      let reported = recipe.name.telemetry(telemetry)
+      return (recipe: recipe, telemetry: reported, transport: transports.transport(for: recipe, telemetry: reported))
+    }
+    #if DEBUG
+    // The model server answers inside the app, so the device's network path never stands between them; a board may cut it.
+    let reach: any Connectivity = connectivity ?? (wired.first?.transport is JournalModelTransport ? BoardConnectivity() : PathConnectivity())
+    #else
     let reach: any Connectivity = connectivity ?? PathConnectivity()
     #endif
     self.connectivity = reach
     self.wall = wall ?? phoneWall
 
-    // The shared replica syncs through the transport made above, the platform's or the model server's; a rails replica
-    // through its own, to its rails' doors, every report of it naming its rails.
     let bindings: [any ProductBinding] = [gymBinding, roadmapBinding]
     let clock = EngineClock(wall: wall ?? phoneWall, sleeper: ContinuousClock())
-    let engines = try recipes.map { (recipe: ReplicaRecipe) throws -> SyncEngine in
-      let reported = recipe.name.telemetry(telemetry)
-      let replicaTransport: any SyncTransport = recipe.name == .shared
-        ? syncTransport ?? transport
-        : HTTPTransport(baseURL: recipe.server, schema: recipe.registry.version, telemetry: reported)
-      return try Self.replica(
-        recipe.name, registry: recipe.registry, shared: storageDirectory, keychainBase: keychainService, crashPoints: RoadmapFixture.faults(settings),
-        transport: replicaTransport, config: recipe.config(appVersion: AppSettings.appVersion),
-        bindings: bindings.filter { recipe.products.contains($0.product) }, clock: clock, connectivity: reach, telemetry: reported)
+    let engines = try wired.map { replica in
+      try Self.replica(
+        replica.recipe.name, registry: replica.recipe.registry, shared: storageDirectory, keychainBase: keychainService,
+        crashPoints: RoadmapFixture.faults(settings), transport: replica.transport, config: replica.recipe.config(appVersion: AppSettings.appVersion),
+        bindings: replica.recipe.bindings(bindings), clock: clock, connectivity: reach, telemetry: replica.telemetry)
     }
     replicas = try SyncReplicas(engines)
     gymEngine = try replicas.serving("gym", with: "journal")
@@ -309,10 +329,24 @@ final class AppRuntime {
     updateTelemetryIdentity()
   }
 
+  // MARK: The account's state across every replica, as the shell says it
+
   // What no server has confirmed yet, in every replica: entries ready to send and sent without an answer.
   var unsentChanges: Int {
     replicas.engines.reduce(0) { unsent, engine in unsent + engine.status.ready + engine.status.sent }
   }
+
+  // Work a sign-out with Keep left on this phone, in any replica.
+  var keptWork: Bool { replicas.engines.contains { $0.status.keptWork } }
+
+  // A server refused the session: syncing waits for a sign-in again, wherever it was refused.
+  var authPaused: Bool { replicas.engines.contains { $0.status.authPaused } }
+
+  // A server needs a newer app: a 426, or a hello that names another composition or none (engine §2.4 The stop).
+  var upgradeRequired: Bool { replicas.engines.contains { $0.status.upgradeRequired || $0.status.compositionStop != nil } }
+
+  // Every server is in reach: a sign-in, which reaches each replica's, needs all of them.
+  var online: Bool { replicas.engines.allSatisfy { $0.status.online } }
 
   // The base of roadmap's own requests (a roadmap's progress, a fork): the server that syncs roadmap.
   var roadmapRequestsBase: URL? {

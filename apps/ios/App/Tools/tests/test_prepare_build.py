@@ -110,6 +110,13 @@ class BuildConfigurationTests(unittest.TestCase):
             ({"WM_ROADMAP_RAILS": "own", "WM_ROADMAP_SERVER_BASE_URL": "http://127.0.0.1:18106/roadmap"},
              'WM_ROADMAP_SERVER_BASE_URL is "http://127.0.0.1:18106/roadmap", where it is a server\'s origin, '
              "such as http://127.0.0.1:18106."),
+            ({"WM_ROADMAP_RAILS": "own", "WM_ROADMAP_SERVER_BASE_URL": "http://127.0.0.1:99999"},
+             'WM_ROADMAP_SERVER_BASE_URL is "http://127.0.0.1:99999", where it is a server\'s origin, '
+             "such as http://127.0.0.1:18106."),
+            ({"WM_ROADMAP_RAILS": "own", "WM_ROADMAP_SERVER_BASE_URL": "http://127.0.0.1:18106", "CONFIGURATION": "Release",
+              "IOS_SENTRY_DSN": "https://public@example.invalid/1"},
+             'WM_ROADMAP_SERVER_BASE_URL is "http://127.0.0.1:18106" in a Release build, which syncs roadmap with the '
+             "platform's host: only a Debug build names a roadmap service of its own."),
         )
         for overrides, message in refusals:
             with self.subTest(overrides=overrides), self.assertRaises(ValueError) as refused:

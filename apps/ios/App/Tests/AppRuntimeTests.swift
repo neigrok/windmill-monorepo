@@ -3,6 +3,7 @@ import Testing
 import DomainKit
 import JournalDomain
 import RoadmapDomain
+import RoadmapSchema
 import SyncCore
 import SyncEngine
 import SyncIOS
@@ -12,14 +13,12 @@ import SyncTesting
 @testable import Windmill
 
 @Suite(.serialized) @MainActor struct AppRuntimeTests {
-  // The composition is windmill's three registries at 16 / minimum 16, and the build's own position carries all three on
-  // one replica.
+  // The composition is windmill's three registries at 16 / minimum 16, all three carried on one replica at `shared`.
   @Test func theEngineCarriesEveryProductOfTheComposition() throws {
     #expect(SyncSchema.registry.products.map(\.name) == ["gym", "journal", "roadmap"])
     #expect(SyncSchema.version == 16 && SyncSchema.registry.minVersion == 16)
-    let rails = try RoadmapRails(setting: AppSettings(arguments: ["app"]).roadmapRailsSetting)
-    let recipes = try rails.replicas(platform: URL(string: "https://windmill.works")!, roadmapService: nil)
-    #expect(rails == .shared)
+    let recipes = try RoadmapRails.shared.replicas(shared: SyncSchema.registry, rails: RoadmapSchema.registry,
+                                                   platform: URL(string: "https://windmill.works")!, roadmapService: nil)
     #expect(recipes.map { $0.config(appVersion: AppSettings.appVersion).products(of: $0.registry) } == [["gym", "journal", "roadmap"]])
   }
 
@@ -30,7 +29,7 @@ import SyncTesting
     let suite = "roadmap-coach-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
-                                 service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
+                                 service: "works.windmill.roadmap-tests.\(UUID())", transports: GivenTransports(shared: server))
     defer { try? runtime.replicas.primary.tokens.delete(for: identity.account) }
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
     let room = try #require(model.roadmap)
@@ -71,7 +70,7 @@ import SyncTesting
     defer { try? KeychainTokenStore(service: service).delete(for: identity.account) }
 
     let other = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
-                               service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
+                               service: "works.windmill.roadmap-tests.\(UUID())", transports: GivenTransports(shared: server))
     defer { try? other.replicas.primary.tokens.delete(for: identity.account) }
     _ = try await other.replicas.primary.signIn(account: identity.account, token: identity.token)
     let tree = try RoadmapFixture.plantLearnToSail(other.roadmapRunner).tree
@@ -96,7 +95,7 @@ import SyncTesting
       #expect(try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn) }.isEmpty)
     }
 
-    let upgraded = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: service, syncTransport: server)
+    let upgraded = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: service, transports: GivenTransports(shared: server))
     let model = try AppModel(runner: upgraded.runner, preferences: preferences, runtime: upgraded)
     let roadmap = try #require(model.roadmap)
     await upgraded.replicas.primary.start()
@@ -119,7 +118,7 @@ import SyncTesting
     let suite = "roadmap-empty-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
-                                 service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
+                                 service: "works.windmill.roadmap-tests.\(UUID())", transports: GivenTransports(shared: server))
     defer { try? runtime.replicas.primary.tokens.delete(for: identity.account) }
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
     let room = try #require(model.roadmap)

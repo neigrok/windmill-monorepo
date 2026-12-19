@@ -488,7 +488,7 @@ import SyncTesting
     let transport = JournalModelTransport(), owner = transport.identity(email: "activity-owner@example.com")
     let directory = FileManager.default.temporaryDirectory.appending(path: "activity-owner-" + UUID().uuidString)
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]),
-      directory: directory, service: "works.windmill.activity-test." + UUID().uuidString, syncTransport: transport)
+      directory: directory, service: "works.windmill.activity-test." + UUID().uuidString, transports: GivenTransports(shared: transport))
     defer { try? runtime.gymEngine.tokens.delete(for: owner.account) }
     #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)

@@ -47,7 +47,7 @@ final class AppModel {
     }
   }
   // A replica a sign-out with Keep left still holds work, as the engine's status reads it off the main actor.
-  var keptWork: Bool { runtime?.replicas.engines.contains { $0.status.keptWork } ?? false }
+  var keptWork: Bool { runtime?.keptWork ?? false }
   var accountName = ""
   var keepDismissed: Bool
   var keepSheetPresented = false
@@ -273,7 +273,7 @@ final class AppModel {
   }
 
   var canSignIn: Bool { runtime?.settings.baseURL != nil || runtime?.settings.modelServer == true }
-  var authPaused: Bool { runtime?.replicas.primary.status.authPaused == true }
+  var authPaused: Bool { runtime?.authPaused == true }
   // A sign-in the server has verified but the engine has not finished: You carries it until it lands or is given up.
   var signInPending: Bool { pendingSignIn != nil || signInSession?.isComplete == false }
   var compactAccountSheet: Bool { [.keep, .roomSignIn, .appleQuestion, .appleNoAccount, .appleExpired].contains(sheet) }
@@ -302,7 +302,7 @@ final class AppModel {
   }
 
   // The server needs a newer app: the engine's flag, or a 426 at sign-in.
-  var updateRequired: Bool { runtime?.replicas.primary.status.upgradeRequired == true || updateRequiredAtSignIn }
+  var updateRequired: Bool { runtime?.upgradeRequired == true || updateRequiredAtSignIn }
   var updateTrigger: String { updateRequiredAtSignIn ? "sign_in" : "sync" }
   // Signed out nothing syncs: the update unlocks the sign-in.
   var updateMessage: String {
@@ -415,7 +415,7 @@ final class AppModel {
   // 02c: SignInRestore's rule opens the room and ends the arrival; a phone out of reach opens it at once and stops.
   func advanceRestore() {
     guard var restore else { return }
-    let now = Date(), reachable = runtime?.replicas.primary.status.online != false && !authPaused && !updateRequired
+    let now = Date(), reachable = runtime?.online != false && !authPaused && !updateRequired
     restore.land(Dictionary(uniqueKeysWithValues: restore.rooms.map { ($0, restoreLanded($0)) }),
                  arrived: Set(restore.rooms.filter(restoreArrived)), at: now)
     if case .open(let room) = restore.step(at: now, reachable: reachable) {
@@ -557,10 +557,12 @@ final class AppModel {
     if !welcome, !restoring, selectedRoom == .journal { journal.automaticallyShowInk() }
   }
 
-  // A replica a stop left out of the account's sign-in joins it once the stop clears (§2.4 Product rails), outside any
-  // account change, holding one off while it runs, as a sign-in does; one that asks a signed-out decision opens the
-  // adoption question, as a resumed sign-in does. Nothing is held while no replica is behind, so a launch with every
-  // replica bound changes nothing. A stop that clears while a catch-up runs is caught up once more after it.
+  // A replica a stop left out of the account's sign-in joins it once the stop clears (§2.4 Product rails), and one the
+  // replica list set aside as it opened, for holding an account the seat does not, joins the seat's
+  // (`SyncReplicas.catchUp()`), outside any account change,
+  // holding one off while it runs, as a sign-in does; one that asks a signed-out decision opens the adoption question, as a
+  // resumed sign-in does. Nothing is held while no replica is behind, so a launch with every replica following the seat
+  // changes nothing. A stop that clears while a catch-up runs is caught up once more after it.
   func catchUpReplicas() {
     switch catchUp {
     case .running, .runningWithAnotherOwed:

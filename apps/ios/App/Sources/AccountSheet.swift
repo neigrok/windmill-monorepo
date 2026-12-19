@@ -30,7 +30,7 @@ struct AccountSheet: View {
   var dim: Color { ShellPalette.inkDim }
   var faint: Color { ShellPalette.inkFaint }
   var brand: Color { ShellPalette.brand }
-  var offline: Bool { model.runtime?.replicas.primary.status.online == false }
+  var offline: Bool { model.runtime?.online == false }
   // Only the email door says it also creates an account; the address Apple asks for opens one that exists.
   var addressNote: LocalizedStringResource? { model.sheet == .appleAddress ? nil : "New here? This also creates your account." }
   var body: some View {

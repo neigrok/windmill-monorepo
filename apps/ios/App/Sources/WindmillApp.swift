@@ -83,7 +83,7 @@ struct WindmillApp: App {
       await Task.yield()
       guard !Task.isCancelled else { return }
       do {
-        let runtime = try WorkoutActivityIntentHandler.model?.runtime ?? OfflineFixture.runtime(settings: settings, telemetry: telemetry) ?? AppRuntime(settings: settings, telemetry: telemetry)
+        let runtime = try WorkoutActivityIntentHandler.model?.runtime ?? OfflineFixture.runtime(settings: settings, telemetry: telemetry) ?? AppRuntime.launch(settings: settings, telemetry: telemetry)
         if !settings.restoreBoard, let suite { preferences.removePersistentDomain(forName: suite) }
         AiServicesFixture.prepare(settings, preferences: preferences)
         let authenticationTime = settings.appleFixture == "hello-failure" ? Date() : nil

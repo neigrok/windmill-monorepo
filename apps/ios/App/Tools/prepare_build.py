@@ -41,13 +41,27 @@ def configuration(settings):
     if rails not in ("shared", "own"):
         raise ValueError(f'WM_ROADMAP_RAILS is "{rails}", where roadmap syncs on the "shared" composition or on its "own" rails.')
     roadmap_service = settings.get("WM_ROADMAP_SERVER_BASE_URL", "")
+    if roadmap_service and release:
+        raise ValueError(f'WM_ROADMAP_SERVER_BASE_URL is "{roadmap_service}" in a Release build, which syncs roadmap '
+                         "with the platform's host: only a Debug build names a roadmap service of its own.")
     if roadmap_service and rails == "shared":
         raise ValueError(f'WM_ROADMAP_SERVER_BASE_URL is "{roadmap_service}" while WM_ROADMAP_RAILS is "shared": '
                          "roadmap syncs with the platform, and nothing reaches the roadmap service.")
     if roadmap_service:
-        parsed = urlsplit(roadmap_service)
-        if parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.path not in ("", "/") \
-                or parsed.query or parsed.fragment or parsed.username:
+        try:
+            parsed = urlsplit(roadmap_service)
+            origin = (
+                parsed.scheme in ("https", "http")
+                and parsed.hostname
+                and parsed.path in ("", "/")
+                and not parsed.query
+                and not parsed.fragment
+                and not parsed.username
+                and (parsed.port is None or 1 <= parsed.port <= 65535)
+            )
+        except ValueError:
+            origin = False
+        if not origin:
             raise ValueError(f'WM_ROADMAP_SERVER_BASE_URL is "{roadmap_service}", where it is a server\'s origin, '
                              "such as http://127.0.0.1:18106.")
     revision = settings.get("WM_SOURCE_REVISION", "") or settings.get("GITHUB_SHA", "")

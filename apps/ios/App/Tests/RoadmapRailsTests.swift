@@ -1,74 +1,134 @@
 import Foundation
 import Testing
+import Synchronization
 import DomainKit
 import RoadmapDomain
+import RoadmapSchema
 import SyncCore
 import SyncEngine
 import SyncIOS
+import SyncSchema
+import enum SyncEngine.Reply
+import struct SyncModelServer.ComposedServerRules
+import enum SyncModelServer.Credential
+import struct SyncModelServer.ModelServer
+import struct SyncModelServer.ServerState
 @testable import Windmill
 
 // engine.md §2.4 Product rails on the iPhone: the build's switch names where roadmap syncs, each position keeps the
-// replicas it says, each product served by one, and a rails replica's reports name its rails.
+// replicas the registries say, each product served by one, each replica through the transport made for its recipe, and
+// the shell reads the account's state across every replica.
 @Suite(.serialized) @MainActor struct RoadmapRailsTests {
   // The switch reads `shared` or `own`; a bundle the build did not prepare reads `shared`, and any other value refuses the
-  // launch before a store opens, with the value it was given.
+  // launch before a store opens, with the value it was given. The in-app model server plays the shared composition alone,
+  // so a model-server launch at `own` is refused too. A runtime made with no position is at `shared`, whatever the app
+  // hosting it was built at.
   @Test func theBuildsSettingNamesWhereRoadmapSyncs() throws {
     #expect(try RoadmapRails(setting: nil) == .shared)
     #expect(try RoadmapRails(setting: "shared") == .shared)
     #expect(try RoadmapRails(setting: "own") == .own)
-    #expect(throws: RoadmapRailsError(setting: "bogus")) { try RoadmapRails(setting: "bogus") }
-    #expect(throws: RoadmapRailsError(setting: "")) { try RoadmapRails(setting: "") }
-    #expect(RoadmapRailsError(setting: "bogus").localizedDescription
+    #expect(throws: RoadmapRailsError.unknown(setting: "bogus")) { try RoadmapRails(setting: "bogus") }
+    #expect(throws: RoadmapRailsError.unknown(setting: "")) { try RoadmapRails(setting: "") }
+    #expect(throws: RoadmapRailsError.unknown(setting: "Own")) {
+      try AppRuntime.launch(settings: AppSettings(arguments: ["app", "-roadmap-rails", "Own"]), telemetry: NoopTelemetry())
+    }
+    #expect(RoadmapRailsError.unknown(setting: "bogus").localizedDescription
       == #"WMRoadmapRails is "bogus", where roadmap syncs on the "shared" composition or on its "own" rails"#)
 
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    #expect(throws: RoadmapRailsError(setting: "Own")) {
-      try AppRuntime(settings: AppSettings(arguments: ["app", "-roadmap-rails", "Own"]), directory: directory,
+    defer { try? FileManager.default.removeItem(at: directory) }
+    #expect(throws: RoadmapRailsError.modelServer) {
+      try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), rails: .own, directory: directory,
                      service: "works.windmill.rails-tests.\(UUID())")
     }
     #expect(!FileManager.default.fileExists(atPath: directory.path))
+    #expect(RoadmapRailsError.modelServer.localizedDescription
+      == #"The model server plays the shared composition alone, so a model-server launch syncs roadmap on the "shared" composition, not on its "own" rails"#)
+
+    let unsaid = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: "works.windmill.rails-tests.\(UUID())")
+    #expect(unsaid.rails == .shared)
   }
 
-  // `shared` keeps today's one replica, serving all three products; `own` keeps the shared one first, serving gym and
-  // journal under the same whole registry, and roadmap's beside it, on roadmap's composition, at the roadmap service's
-  // `/roadmap`: the platform's base when no service base is set. Roadmap's own requests follow roadmap's server.
-  @Test func eachPositionKeepsItsReplicasWithEveryProductServedOnce() throws {
+  // What each replica serves follows from the registries: at `shared` the shared one serves every product it composes; at
+  // `own` it serves those the rails registry does not, which roadmap's replica serves, at the roadmap service's `/roadmap`,
+  // the platform's base when no service base is set. A product the rails took from the shared composition (gym here, as a
+  // stand-in) leaves the shared replica with no edit. Each replica takes the bindings of what it serves.
+  @Test func eachPositionServesWhatTheRegistriesSay() throws {
     let platform = URL(string: "https://api.example.com")!
     let service = URL(string: "http://127.0.0.1:18106")!
     let described = { (recipes: [ReplicaRecipe]) in
       recipes.map { "\($0.name) \($0.registry.name) \($0.registry.version) \($0.products.sorted()) \($0.server.absoluteString)" }
     }
+    let replicas = { (rails: RoadmapRails, shared: Registry, moved: Registry, service: URL?) in
+      try rails.replicas(shared: shared, rails: moved, platform: platform, roadmapService: service)
+    }
 
-    #expect(try described(RoadmapRails.shared.replicas(platform: platform, roadmapService: service)) == [
+    #expect(try described(replicas(.shared, SyncSchema.registry, RoadmapSchema.registry, service)) == [
       #"shared windmill 16 ["gym", "journal", "roadmap"] https://api.example.com"#,
     ])
-    #expect(try described(RoadmapRails.own.replicas(platform: platform, roadmapService: service)) == [
+    #expect(try described(replicas(.own, SyncSchema.registry, RoadmapSchema.registry, service)) == [
       #"shared windmill 16 ["gym", "journal"] https://api.example.com"#,
       #"roadmap roadmap 17 ["roadmap"] http://127.0.0.1:18106/roadmap"#,
     ])
-    #expect(try described(RoadmapRails.own.replicas(platform: platform, roadmapService: nil)).last
+    #expect(try described(replicas(.own, SyncSchema.registry, RoadmapSchema.registry, nil)).last
       == #"roadmap roadmap 17 ["roadmap"] https://api.example.com/roadmap"#)
+
+    let gym = try Registry(json: ["registry": "gym", "version": 16, "minVersion": 16, "products": ["gym": [:]], "types": [], "commands": []])
+    #expect(try replicas(.own, SyncSchema.registry, gym, nil).map { $0.products.sorted() } == [["journal", "roadmap"], ["gym"]])
+
+    let bindings: [any ProductBinding] = [GymBinding(), RoadmapBinding()]
+    #expect(try replicas(.shared, SyncSchema.registry, RoadmapSchema.registry, nil).map { $0.bindings(bindings).map(\.product) }
+      == [["gym", "roadmap"]])
+    #expect(try replicas(.own, SyncSchema.registry, RoadmapSchema.registry, nil).map { $0.bindings(bindings).map(\.product) }
+      == [["gym"], ["roadmap"]])
 
     #expect(RoadmapRails.shared.roadmapRequests(platform: platform, roadmapService: service) == platform)
     #expect(RoadmapRails.own.roadmapRequests(platform: platform, roadmapService: service) == service)
     #expect(RoadmapRails.own.roadmapRequests(platform: platform, roadmapService: nil) == platform)
   }
 
-  // The runtime at each position: at `shared` one store serves every room, as before the switch; at `own` roadmap's room
-  // runs on its own store, beside the shared one's directory and Keychain service, and a roadmap made there is not in the
-  // shared store, which still composes roadmap's types.
+  // The app's transports speak §9 to each recipe's server under its registry's version: roadmap's at its rails' doors at
+  // 17, the shared one's at the platform's at 16.
+  @Test func eachReplicaSpeaksToItsOwnDoorsAtItsOwnVersion() async throws {
+    SyncDoors.requests.withLock { $0 = [] }
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [SyncDoors.self]
+    let recipes = try RoadmapRails.own.replicas(shared: SyncSchema.registry, rails: RoadmapSchema.registry,
+                                                platform: URL(string: "http://127.0.0.1:8091")!, roadmapService: URL(string: "http://127.0.0.1:18106"))
+
+    for recipe in recipes {
+      _ = await HTTPReplicaTransports(configuration: configuration).transport(for: recipe, telemetry: NoopTelemetry()).hello(token: nil)
+    }
+
+    #expect(SyncDoors.requests.withLock { $0 } == [
+      "http://127.0.0.1:8091/v1/sync/hello 16", "http://127.0.0.1:18106/roadmap/v1/sync/hello 17",
+    ])
+  }
+
+  // The runtime at each position: at `shared` one store under today's names serves every room, and roadmap's requests go
+  // to the platform; at `own` roadmap's room runs on its own store, beside the shared one's directory and Keychain
+  // service, made through the transport for its recipe, whose every report names its rails; a roadmap made there is not in
+  // the shared store, and roadmap's requests go to the roadmap service while the share link stays on the platform's site.
   @Test func theRuntimeAtEachPositionGivesRoadmapItsReplica() throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
     let service = "works.windmill.rails-tests.\(UUID())"
+    let settings = AppSettings(arguments: ["app", "-server", "http://127.0.0.1:1", "-roadmap-server", "http://127.0.0.1:2"])
 
-    let shared = try AppRuntime(settings: AppSettings(arguments: ["app", "-roadmap-rails", "shared"]),
-                                directory: directory.appending(path: "shared"), service: service)
+    let shared = try AppRuntime(settings: settings, directory: directory.appending(path: "shared"), service: service + ".s")
     #expect(shared.replicas.engines.map(\.servedProducts) == [["gym", "journal", "roadmap"]])
     #expect(shared.roadmapEngine === shared.gymEngine)
+    #expect((shared.gymEngine.tokens as? KeychainTokenStore)?.service == service + ".s")
+    #expect(FileManager.default.fileExists(atPath: directory.appending(path: "shared/sync.sqlite").path))
+    #expect(!FileManager.default.fileExists(atPath: directory.appending(path: "shared.rails.roadmap").path))
+    #expect((RoadmapFixture.sources(shared, telemetry: NoopTelemetry()).requests as? SharingRequests)?.baseURL == URL(string: "http://127.0.0.1:1"))
 
-    let own = try AppRuntime(settings: AppSettings(arguments: ["app", "-roadmap-rails", "own", "-server", "http://127.0.0.1:1",
-                                                               "-roadmap-server", "http://127.0.0.1:2"]),
-                             directory: directory.appending(path: "own"), service: service)
+    let transports = RecordingTransports()
+    let own = try AppRuntime(settings: settings, rails: .own, directory: directory.appending(path: "own"), service: service,
+                             transports: transports)
+    #expect(transports.made.withLock { $0.map { "\($0.recipe) \($0.rails ?? "unlabelled")" } } == [
+      "shared http://127.0.0.1:1 unlabelled", "roadmap http://127.0.0.1:2/roadmap roadmap",
+    ])
     #expect(own.replicas.engines.map(\.registry.name) == ["windmill", "roadmap"])
     #expect(own.replicas.engines.map(\.servedProducts) == [["gym", "journal"], ["roadmap"]])
     #expect(own.replicas.primary === own.gymEngine && own.journalEngine === own.gymEngine)
@@ -76,7 +136,9 @@ import SyncIOS
     #expect((own.roadmapEngine.tokens as? KeychainTokenStore)?.service == "\(service).rails.roadmap")
     #expect((own.gymEngine.tokens as? KeychainTokenStore)?.service == service)
     #expect(FileManager.default.fileExists(atPath: directory.appending(path: "own.rails.roadmap/sync.sqlite").path))
-    #expect(own.roadmapRequestsBase == URL(string: "http://127.0.0.1:2"))
+    let sources = RoadmapFixture.sources(own, telemetry: NoopTelemetry())
+    #expect((sources.requests as? SharingRequests)?.baseURL == URL(string: "http://127.0.0.1:2"))
+    #expect(sources.site == URL(string: "http://127.0.0.1:1"))
 
     let made = try RoadmapFixture.plantLearnToSail(own.roadmapRunner).tree
     let roadmaps = { (runner: ActionRunner) in
@@ -86,19 +148,264 @@ import SyncIOS
     #expect(try roadmaps(own.runner) == [])
   }
 
-  // A rails replica's every report names its rails, and the app keeps that label; the shared replica's go out as before.
+  // A scenario launched afresh at `own` finds neither store nor any session of an earlier launch: the rails store goes with
+  // the shared one, and its Keychain service with the shared one's.
+  @Test func aFreshScenarioClearsEveryReplica() throws {
+    let scenario = "rails-tests-\(UUID().uuidString)"
+    let settings = AppSettings(arguments: ["app", "-scenario", scenario])
+    let shared = URL.applicationSupportDirectory.appending(path: "JournalVerification/\(scenario)")
+    let rails = URL.applicationSupportDirectory.appending(path: "JournalVerification/\(scenario).rails.roadmap")
+    let railsTokens = KeychainTokenStore(service: "works.windmill.scenarios.\(scenario).rails.roadmap")
+    defer {
+      try? FileManager.default.removeItem(at: shared)
+      try? FileManager.default.removeItem(at: rails)
+      try? railsTokens.delete(for: "John Doe")
+    }
+
+    _ = try AppRuntime(settings: settings, rails: .own)
+    try Data("Original entity".utf8).write(to: rails.appending(path: "left-behind"))
+    try Data("Original entity".utf8).write(to: shared.appending(path: "left-behind"))
+    try railsTokens.save(SessionToken("token-1"), for: "John Doe")
+
+    _ = try AppRuntime(settings: settings, rails: .own)
+    #expect(!FileManager.default.fileExists(atPath: rails.appending(path: "left-behind").path))
+    #expect(!FileManager.default.fileExists(atPath: shared.appending(path: "left-behind").path))
+    #expect(railsTokens.token(for: "John Doe") == nil)
+  }
+
+  // At `own` the shell reads the account across both replicas: the adoption question counts the roadmaps made signed out in
+  // roadmap's store; Backed up waits for roadmap's unsent work, and a sign-out with Keep that leaves it says so.
+  @Test(.timeLimit(.minutes(1))) func theShellCountsRoadmapsOwnStore() async throws {
+    let server = JournalModelTransport(), service = RailsModelTransport(platform: server)
+    let identity = server.identity(email: "john.doe@example.com")
+    let transports = GivenTransports(shared: server, rails: ["roadmap": service])
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let keychain = "works.windmill.rails-tests.\(UUID())"
+    let suite = "rails-tests-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+
+    let other = try AppRuntime(settings: AppSettings(arguments: ["app"]), rails: .own, directory: directory.appending(path: "other"),
+                               service: keychain + ".other", transports: transports)
+    defer { for engine in other.replicas.engines { try? engine.tokens.delete(for: identity.account) } }
+    _ = try await other.replicas.signIn(account: identity.account, token: identity.token)
+    _ = try RoadmapFixture.plantLearnToSail(other.roadmapRunner)
+    await other.replicas.start()
+    for _ in 0..<300 where other.unsentChanges > 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(other.unsentChanges == 0)
+    other.replicas.leave()
+
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), rails: .own, directory: directory.appending(path: "phone"),
+                                 service: keychain, transports: transports)
+    defer { for engine in runtime.replicas.engines { try? engine.tokens.delete(for: identity.account) } }
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    _ = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner)
+    try await model.signIn(identity, presentResult: false)
+    #expect(model.roadmapsMadeSignedOut == 1)
+    let session = try #require(model.signInSession)
+    for decision in session.decisions { model.adoptionAnswers[decision.product] = .add }
+    try await model.completeAdoption(session)
+    #expect(model.signInSession == nil)
+
+    service.answersPushes.withLock { $0 = false }
+    _ = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner)
+    for _ in 0..<200 where runtime.unsentChanges == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(runtime.replicas.primary.status.ready + runtime.replicas.primary.status.sent == 0)
+    #expect(runtime.unsentChanges > 0)
+    #expect(model.identityStatus == "Not backed up yet")
+
+    let signOut = try await runtime.replicas.signOut()
+    try await signOut.finish(.keep)
+    for _ in 0..<200 where !model.keptWork { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(runtime.replicas.primary.status.keptWork == false)
+    #expect(model.keptWork)
+  }
+
+  // The seat leads from the moment the stores open. A build at `own` signs in as A and makes a roadmap there; a build at
+  // `shared` (the way back) switches the shared store to B, never opening roadmap's; the next build at `own` opens its
+  // stores. Before anything reads, roadmap's store holds no account, no roadmap of A's and no token of A's, A's work kept
+  // for A; the catch-up signs it in as B, and a sign-out leaves the phone signed out, never signed in as A again.
+  @Test(.timeLimit(.minutes(1))) func aStoreTheWayBackLeftOnTheFormerAccountIsSetAsideBeforeAnythingReadsIt() async throws {
+    let server = JournalModelTransport(), service = RailsModelTransport(platform: server)
+    let former = server.identity(email: "original.account@example.com")
+    let current = server.identity(email: "new.account@example.com")
+    let transports = GivenTransports(shared: server, rails: ["roadmap": service])
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString).appending(path: "phone")
+    defer { try? FileManager.default.removeItem(at: directory.deletingLastPathComponent()) }
+    let keychain = "works.windmill.rails-tests.\(UUID())"
+    defer {
+      for service in [keychain, keychain + ".rails.roadmap"] {
+        for account in [former.account, current.account] { try? KeychainTokenStore(service: service).delete(for: account) }
+      }
+    }
+    let roadmaps = { (runner: ActionRunner) in
+      try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn).map(\.id.description) }
+    }
+
+    do {
+      let own = try AppRuntime(settings: AppSettings(arguments: ["app"]), rails: .own, directory: directory, service: keychain,
+                               transports: transports)
+      _ = try await own.replicas.signIn(account: former.account, token: former.token)
+      let made = try RoadmapFixture.plantLearnToSail(own.roadmapRunner).tree
+      #expect(try roadmaps(own.roadmapRunner) == [made.description])
+    }
+
+    do {
+      let shared = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: keychain, transports: transports)
+      let signOut = try await shared.replicas.signOut()
+      try await signOut.finish(.keep)
+      _ = try await shared.replicas.signIn(account: current.account, token: current.token)
+    }
+
+    let reopened = try AppRuntime(settings: AppSettings(arguments: ["app"]), rails: .own, directory: directory, service: keychain,
+                                  transports: transports)
+
+    #expect(try reopened.replicas.engines.map { try $0.signedInAccount() } == [current.account, nil])
+    #expect(try roadmaps(reopened.roadmapRunner) == [])
+    #expect(try reopened.roadmapEngine.dormantReplicas().map(\.account) == [former.account])
+    #expect(reopened.roadmapEngine.tokens.token(for: former.account) == nil)
+
+    #expect(try await reopened.replicas.catchUp()?.account == current.account)
+    #expect(try reopened.replicas.engines.map { try $0.signedInAccount() } == [current.account, current.account])
+    #expect(try roadmaps(reopened.roadmapRunner) == [])
+
+    let leaving = try await reopened.replicas.signOut()
+    try await leaving.finish(.keep)
+    #expect(try await reopened.replicas.catchUp() == nil)
+    #expect(try reopened.replicas.engines.map { try $0.signedInAccount() } == [nil, nil])
+  }
+
+  // A server that refuses the session, or needs a newer app, pauses the account wherever it answers: roadmap's service
+  // alone says so through the shell as the platform does.
+  @Test(.timeLimit(.minutes(1))) func theShellHearsRoadmapsServerRefuseOrNeedAnUpdate() async throws {
+    let server = JournalModelTransport(), service = RailsModelTransport(platform: server)
+    let identity = server.identity(email: "john.doe@example.com")
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let suite = "rails-tests-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let keychain = "works.windmill.rails-tests.\(UUID())"
+    var phones: [(runtime: AppRuntime, model: AppModel)] = []
+    defer { for phone in phones { for engine in phone.runtime.replicas.engines { try? engine.tokens.delete(for: identity.account) } } }
+    for name in ["refused", "outdated"] {
+      let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), rails: .own, directory: directory.appending(path: name),
+                                   service: "\(keychain).\(name)", transports: GivenTransports(shared: server, rails: ["roadmap": service]))
+      let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+      try await model.signIn(identity, presentResult: false)
+      model.refresh()
+      phones.append((runtime, model))
+    }
+    #expect(phones.map { "\($0.model.authPaused) \($0.model.updateRequired)" } == ["false false", "false false"])
+
+    service.refusesSessions.withLock { $0 = true }
+    let refused = phones[0]
+    await refused.runtime.replicas.start()
+    for _ in 0..<300 where !refused.model.authPaused { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(refused.runtime.replicas.primary.status.authPaused == false)
+    #expect(refused.model.authPaused)
+    #expect(refused.model.identityStatus == "Syncing paused · sign in again")
+    refused.runtime.replicas.leave()
+
+    service.refusesSessions.withLock { $0 = false }
+    service.needsUpdate.withLock { $0 = true }
+    let outdated = phones[1]
+    await outdated.runtime.replicas.start()
+    for _ in 0..<300 where !outdated.model.updateRequired { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(outdated.runtime.replicas.primary.status.upgradeRequired == false)
+    #expect(outdated.model.updateRequired)
+    #expect(outdated.model.identityStatus == "Syncing paused · update Windmill")
+    outdated.runtime.replicas.leave()
+  }
+
+  // A rails replica's every report names its rails, the app keeps that label, and the shared replica's go out as before.
   @Test func aRailsReplicasReportsNameItsRails() throws {
     let recorder = TelemetryRecorder()
 
     StoreName.shared.telemetry(recorder).event("sync_hello", properties: ["outcome": "ok"], durationMs: nil)
     try StoreName(rails: "roadmap").telemetry(recorder).event("sync_hello", properties: ["outcome": "ok"], durationMs: nil)
-    try StoreName(rails: "roadmap").telemetry(recorder).failure("storage_read", kind: "decode", properties: [:], durationMs: nil)
+    try StoreName(rails: "roadmap").telemetry(recorder).failure("storage_read", kind: "decode", properties: ["reads_failed": "1"], durationMs: nil)
 
-    #expect(recorder.entries.withLock { $0.map(\.properties) } == [
-      ["outcome": "ok"], ["outcome": "ok", "rails": "roadmap"], ["operation": "storage_read", "failure_kind": "decode"],
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "sync_hello" }.map(\.properties) } == [
+      ["outcome": "ok"], ["outcome": "ok", "rails": "roadmap"],
     ])
-    #expect(recorder.failures.withLock { $0.map(\.properties) } == [["rails": "roadmap", "failure_kind": "decode"]])
+    #expect(recorder.failures.withLock { $0.map(\.name) } == ["storage_read"])
+    #expect(recorder.failures.withLock { $0.map(\.properties) } == [["reads_failed": "1", "rails": "roadmap", "failure_kind": "decode"]])
     #expect(TelemetryPrivacy.properties(["rails": "roadmap"]) == ["rails": .label("roadmap")])
     #expect(TelemetryPrivacy.properties(["rails": "journal"]).isEmpty)
   }
+}
+
+// The transports a runtime asked for: each recipe's store and server, and the rails the telemetry it was handed names.
+nonisolated final class RecordingTransports: ReplicaTransports, Sendable {
+  struct Made: Sendable {
+    let recipe: String
+    let rails: String?
+  }
+  let made = Mutex<[Made]>([])
+
+  func transport(for recipe: ReplicaRecipe, telemetry: any Telemetry) -> any SyncTransport {
+    let made = Made(recipe: "\(recipe.name) \(recipe.server.absoluteString)", rails: (telemetry as? RailsTelemetry)?.rails)
+    self.made.withLock { $0.append(made) }
+    return HTTPReplicaTransports().transport(for: recipe, telemetry: telemetry)
+  }
+}
+
+// Roadmap's own rails as the in-app model server plays the platform: the roadmap composition's model server, resolving
+// the sessions the platform's model server holds, as the roadmap service resolves the platform's. It can refuse every
+// session, need a newer app, or leave pushes unanswered.
+nonisolated final class RailsModelTransport: SyncTransport, Sendable {
+  let platform: JournalModelTransport
+  let server = Mutex(ModelServer(registry: RoadmapSchema.registry, rules: ComposedServerRules.windmill(registry: RoadmapSchema.registry),
+                                 state: ServerState(epoch: "rails-model-1")))
+  let refusesSessions = Mutex(false)
+  let needsUpdate = Mutex(false)
+  let answersPushes = Mutex(true)
+
+  init(platform: JournalModelTransport) {
+    self.platform = platform
+  }
+
+  func credential(_ token: SessionToken?) -> Credential {
+    guard let token else { return .absent }
+    guard !refusesSessions.withLock({ $0 }) else { return .unresolved }
+    return platform.state.withLock { $0.sessions[token.value] }.map(Credential.account) ?? .unresolved
+  }
+
+  func hello(token: SessionToken?) async -> Reply<HelloResponse> {
+    if token != nil && needsUpdate.withLock({ $0 }) { return Reply(status: 426, body: ["error": "upgrade-required"]) }
+    let credential = credential(token)
+    let reply = server.withLock { $0.hello(credential: credential, at: platform.now) }
+    return Reply(status: reply.status, body: reply.body)
+  }
+
+  func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
+    guard answersPushes.withLock({ $0 }) else { return .unreachable }
+    let credential = credential(token)
+    let reply = server.withLock { $0.push(request.json, credential: credential, at: platform.now) }
+    return Reply(status: reply.status, body: reply.body)
+  }
+
+  func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
+    let credential = credential(token)
+    let reply = server.withLock { $0.pull(request.json, credential: credential, at: platform.now) }
+    return Reply(status: reply.status, body: reply.body)
+  }
+
+  func openLive(token: SessionToken) async -> Reply<any LiveConnection> { .unreachable }
+}
+
+// The sync doors a transport asked, each as its URL and the schema it sent, answered as a server out of reach.
+nonisolated final class SyncDoors: URLProtocol, @unchecked Sendable {
+  static let requests = Mutex<[String]>([])
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+  override func startLoading() {
+    let asked = "\(request.url?.absoluteString ?? "") \(request.value(forHTTPHeaderField: "Sync-Schema") ?? "")"
+    Self.requests.withLock { $0.append(asked) }
+    client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+  }
+
+  override func stopLoading() {}
 }

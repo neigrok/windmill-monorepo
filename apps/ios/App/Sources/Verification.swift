@@ -225,8 +225,8 @@ enum ReturningFixture {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
-      directory: directory, service: UUID().uuidString, syncTransport: server)
-    defer { try? remote.replicas.primary.tokens.delete(for: identity.account) }
+      directory: directory, service: UUID().uuidString, transports: GivenTransports(shared: server))
+    defer { for engine in remote.replicas.engines { try? engine.tokens.delete(for: identity.account) } }
     _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
     for write in writes { try write(remote) }
     remote.replicas.leave()
@@ -375,9 +375,9 @@ enum GymConflictFixture {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server"]),
-      directory: directory, service: UUID().uuidString, syncTransport: server)
+      directory: directory, service: UUID().uuidString, transports: GivenTransports(shared: server))
     let identity = server.identity(email: email)
-    defer { try? remote.replicas.primary.tokens.delete(for: identity.account) }
+    defer { for engine in remote.replicas.engines { try? engine.tokens.delete(for: identity.account) } }
     _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
     guard try remote.runner.run(StartSession(id: workout, startedAt: startedAt)).refusal == nil,
           try remote.runner.run(AppendSet(TrainingSet(id: set, sessionId: workout, exerciseId: ID("barbell-row"),
