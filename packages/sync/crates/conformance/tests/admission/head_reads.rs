@@ -8,6 +8,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::seq::Seq;
 use sync_probe::binding::ProbeBinding;
+use sync_server::actions::sweep::Sweep;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::{CallError, RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, BuiltDeltas, InOrder, Initial, IntentBuilder};
@@ -23,6 +24,7 @@ use crate::calls::canonical;
 use crate::database::with_database;
 use crate::reads::four_trees;
 use crate::strangers::{Act, answered};
+use crate::swept::told;
 use crate::watched::{Watch, WatchedProductStorage};
 
 fn json(text: &str) -> Json {
@@ -43,33 +45,46 @@ impl Interleaved {
     }
 }
 
-// What a builder reads of Jane's tree 3 alone before it writes John's card: its head, whether he reads it, or his overlay.
+// What a builder reads of one tree alone before it writes John's card, its first build waiting for another's write.
 #[derive(Clone, Copy)]
 enum Reads {
+    // The tree's head.
     TreeHead,
+    // Whether he reads the tree.
     Readable,
+    // His overlay of a tree he never names, declining unless it stands.
     OverlayHead,
+    // His overlay of a tree he names, its state the card's title.
+    OverlayState,
+    // Whether he reads the tree, opened as a reader's mark in his overlay of it, telling it as a mark is a replica's.
+    MarkedTree,
 }
 
-// Writes John's card from what it read of Jane's tree 3, its first build waiting for Jane's write.
+// Reads a tree as `Reads` says and writes John's card from it, its first build waiting for another's write.
 #[derive(Clone)]
-struct RacedCard<'i> {
+struct RacedRead<'i> {
     scope: ScopeRef,
+    tree: TreeId,
     trees: Vec<TreeId>,
     own: Vec<ScopeRef>,
     reads: Reads,
     interleaved: &'i Interleaved,
 }
 
-impl<'i> RacedCard<'i> {
-    fn new(reads: Reads, interleaved: &'i Interleaved) -> Self {
-        let janes_tree = TreeId::new("b_00000003").unwrap();
-        let (trees, own) = match reads {
-            Reads::TreeHead | Reads::Readable => (vec![janes_tree], Vec::new()),
-            Reads::OverlayHead => (Vec::new(), vec![ScopeRef::Overlay(janes_tree)]),
+impl<'i> RacedRead<'i> {
+    fn new(reads: Reads, tree: &str, interleaved: &'i Interleaved) -> Self {
+        let tree = TreeId::new(tree).unwrap();
+        let johns = ScopeRef::new("self/probe").unwrap();
+        let overlay = ScopeRef::Overlay(tree.clone());
+        let (scope, trees, own) = match reads {
+            Reads::TreeHead | Reads::Readable => (johns, vec![tree.clone()], Vec::new()),
+            Reads::OverlayHead => (johns, Vec::new(), vec![overlay]),
+            Reads::OverlayState => (johns, vec![tree.clone()], vec![overlay]),
+            Reads::MarkedTree => (overlay, Vec::new(), Vec::new()),
         };
         Self {
-            scope: ScopeRef::new("self/probe").unwrap(),
+            scope,
+            tree,
             trees,
             own,
             reads,
@@ -78,7 +93,7 @@ impl<'i> RacedCard<'i> {
     }
 }
 
-impl<T> IntentBuilder<T> for RacedCard<'_> {
+impl<T> IntentBuilder<T> for RacedRead<'_> {
     fn initial(&self) -> Initial<'_> {
         Initial::Scope {
             scope: &self.scope,
@@ -95,7 +110,7 @@ impl<T> IntentBuilder<T> for RacedCard<'_> {
         let first = self.interleaved.asked.fetch_add(1, Ordering::SeqCst) == 0;
 
         let title = match self.reads {
-            Reads::TreeHead => match locked.readable(&self.trees[0]) {
+            Reads::TreeHead => match locked.readable(&self.tree) {
                 Ok(tree) => {
                     let Some(seq) = locked.head(&tree).map(|head| head.seq().get()) else {
                         unreachable!("a readable tree has a head");
@@ -104,7 +119,9 @@ impl<T> IntentBuilder<T> for RacedCard<'_> {
                 }
                 Err(error) => Err(error),
             },
-            Reads::Readable => locked.readable(&self.trees[0]).map(|_| "Oak seen".to_string()),
+            Reads::Readable | Reads::MarkedTree => {
+                locked.readable(&self.tree).map(|_| "Oak seen".to_string())
+            }
             Reads::OverlayHead => match locked.named_own(&self.own[0]) {
                 Ok(overlay) if locked.head(&overlay).is_some_and(ScopeHead::is_alive) => {
                     Ok("Alive".to_string())
@@ -116,20 +133,34 @@ impl<T> IntentBuilder<T> for RacedCard<'_> {
                 }
                 Err(fault) => Err(fault.into()),
             },
+            Reads::OverlayState => match locked.named_own(&self.own[0]) {
+                Ok(overlay) => {
+                    let state = locked.head(&overlay).map(|head| head.state().name());
+                    Ok(state.unwrap_or("absent").to_string())
+                }
+                Err(fault) => Err(fault.into()),
+            },
         };
 
-        // Jane acts once he has read, whatever he read, so a build that ends early never leaves her waiting.
+        // The other acts once he has read, whatever he read, so a build that ends early never leaves it waiting.
         if first {
             self.interleaved.read.notify_one();
             self.interleaved.written.notified().await;
         }
         let title = title?;
 
-        let card = format!(
-            r#"{{"t": "card", "id": "card0001", "born": null, "life": ["alive", null],
-                "f": {{"title": ["{title}", null]}}}}"#
-        );
-        Ok(Built::Deltas(BuiltDeltas::new(vec![json(&card)])))
+        match self.reads {
+            Reads::MarkedTree => Ok(Built::Nothing {
+                detail: Some(Json::String(title.into())),
+            }),
+            Reads::TreeHead | Reads::Readable | Reads::OverlayHead | Reads::OverlayState => {
+                let card = format!(
+                    r#"{{"t": "card", "id": "card0001", "born": null, "life": ["alive", null],
+                        "f": {{"title": ["{title}", null]}}}}"#
+                );
+                Ok(Built::Deltas(BuiltDeltas::new(vec![json(&card)])))
+            }
+        }
     }
 }
 
@@ -236,7 +267,7 @@ async fn raced_in_postgres(
         let args = json("{}");
 
         let interleaved = Interleaved::default();
-        let card = InOrder::new(RacedCard::new(reads, &interleaved));
+        let card = InOrder::new(RacedRead::new(reads, "b_00000003", &interleaved));
         let called = johns.engine().call(&john, None, "card", &args, &card);
         let acted = async {
             interleaved.read.notified().await;
@@ -260,6 +291,63 @@ async fn raced_in_postgres(
     raced.unwrap()
 }
 
+// John's card call over his tree 4, which he killed; another process sweeps its next dead scope once he has read.
+async fn swept_in_postgres(
+    name: &str,
+    reads: Reads,
+    sweeps_before: usize,
+) -> (String, Vec<String>, Vec<String>, usize) {
+    let mut swept = None;
+    with_database(name, async |options, _| {
+        let now = EpochMs::new(1_000_000).unwrap();
+        let state = four_trees();
+        let binding = || ProbeBinding::new().unwrap().into_binding();
+        let watch = Arc::new(Watch::default());
+        let johns = ProbeEngine::in_postgres(
+            options.clone(),
+            &state,
+            now,
+            &watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let johns = johns.await.unwrap();
+        let pool = PgPoolOptions::new();
+        let sweeper =
+            ProbeEngine::beside(options, pool, now, &watch, binding(), TokioRuntime::new());
+        let sweeper = sweeper.await.unwrap();
+        let past_the_horizon = EpochMs::new(40_000_000_000).unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let origin = Act::Delete.origin("b_00000004");
+        let intent = Act::Delete.intent("b_00000004");
+        let killed = johns.admit(&john, &origin, &intent).await.unwrap();
+        assert_eq!(answered(&killed), "ok");
+
+        // Each sweep purges one dead scope, the oldest first: Jane's tree 2, his overlay of tree 4, then tree 4.
+        for _ in 0..sweeps_before {
+            Sweep::new(sweeper.engine()).run(past_the_horizon).await;
+        }
+
+        let args = json("{}");
+        let interleaved = Interleaved::default();
+        let card = InOrder::new(RacedRead::new(reads, "b_00000004", &interleaved));
+        let called = johns.engine().call(&john, None, "card", &args, &card);
+        let purged = async {
+            interleaved.read.notified().await;
+            let purged = Sweep::new(sweeper.engine()).run(past_the_horizon).await;
+            interleaved.written.notify_one();
+            purged
+        };
+        let (called, purged) = tokio::join!(called, purged);
+
+        let titles = johns_titles(&johns.dumped().await.unwrap());
+        swept = Some((answer(called), told(&purged), titles, interleaved.asked()));
+    })
+    .await;
+    swept.unwrap()
+}
+
 // The same in one engine: Jane's commit lands first, so John's loses at his and he sends it again.
 async fn raced_in_memory(reads: Reads, act: Act) -> (Vec<String>, Vec<String>, usize) {
     let engine = ProbeEngine::new(
@@ -275,7 +363,7 @@ async fn raced_in_memory(reads: Reads, act: Act) -> (Vec<String>, Vec<String>, u
     let args = json("{}");
 
     let interleaved = Interleaved::default();
-    let card = InOrder::new(RacedCard::new(reads, &interleaved));
+    let card = InOrder::new(RacedRead::new(reads, "b_00000003", &interleaved));
     let called = engine.engine().call(&john, None, "card", &args, &card);
     let acted = async {
         interleaved.read.notified().await;
@@ -337,6 +425,58 @@ async fn his_overlay_read_alone_dies_with_her_tree_and_his_builder_declines_when
             "ok".to_string(),
             Vec::new(),
             2
+        )
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_dead_scope_of_his_that_the_sweep_purges_under_his_read_alone_is_read_again_before_his_commit()
+ {
+    let overlay = swept_in_postgres("swept_own_overlay", Reads::OverlayState, 1).await;
+    let tree = swept_in_postgres("swept_own_tree", Reads::Readable, 2).await;
+
+    assert_eq!(
+        overlay,
+        (
+            r#"{"s":"ok","seq":3}"#.to_string(),
+            vec![
+                "replicas: nothing".to_string(),
+                "requests: nothing".to_string(),
+                "scopes: 1 scopes, more".to_string()
+            ],
+            vec!["purged".to_string()],
+            2
+        )
+    );
+    assert_eq!(
+        tree,
+        (
+            r#"{"code":"not-found","s":"refused"}"#.to_string(),
+            vec![
+                "replicas: nothing".to_string(),
+                "requests: nothing".to_string(),
+                "scopes: 1 scopes 2 rows, more".to_string()
+            ],
+            Vec::new(),
+            2
+        )
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_readers_mark_judges_her_tree_as_its_guard_left_it_so_her_rename_under_it_never_makes_it_again()
+ {
+    let renamed = raced_in_postgres("readers_mark_renamed", Reads::MarkedTree, Act::Rename).await;
+
+    assert_eq!(
+        renamed,
+        (
+            r#"{"detail":"Oak seen","s":"ok","seq":1}"#.to_string(),
+            "ok".to_string(),
+            Vec::new(),
+            1
         )
     );
 }

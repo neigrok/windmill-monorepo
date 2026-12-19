@@ -11,7 +11,7 @@ use sync_core::errors::{
     AccountNameError, CanonicalError, CursorError, ForeignDeclaration, FoundText, JsonError,
     RecordError, RefFieldError, StampError,
 };
-use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
+use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::limits::{ADMISSION_READS, ByteCount, ENGINE_QUEUE, HELLO_RESPONSE_MAX_BYTES};
 use sync_core::seq::{IntentNumber, Seq};
@@ -86,7 +86,10 @@ pub enum FaultCause {
         scope: Box<ScopeKey>,
     },
     UndeclaredOwnScope {
-        scope: Box<str>,
+        scope: Box<ScopeRef>,
+    },
+    UnnamedOwnScope {
+        scope: Box<ScopeRef>,
     },
     TreeTypeDiscovered {
         type_name: Box<str>,
@@ -351,6 +354,10 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::UndeclaredOwnScope { scope }) => write!(
                 formatter,
                 "fault: a builder named {scope} among its caller's own scopes, which only a declared product or an overlay is"
+            ),
+            Self::Fault(FaultCause::UnnamedOwnScope { scope }) => write!(
+                formatter,
+                "fault: the product read {scope} as its caller's own, which its builder's `Initial::Scope::own` does not name"
             ),
             Self::Fault(FaultCause::TreeTypeDiscovered { type_name }) => write!(
                 formatter,

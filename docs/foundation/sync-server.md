@@ -1140,12 +1140,13 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 - **One moment.** A scope the admission only sees, an argument tree, an overlay's tree or another's
   evidence, is never locked to be read: its owner may write it, close it or kill it meanwhile. A product
   reads such a scope through `LockedView` in as many statements as it likes, so `Moment` keeps the head each
-  of those reads first found beside its rows, or the one `hold_rows` found there before them. A `head` or
-  `readable` read alone stands too, found or absent, where another account may move the scope
-  (`KnownScopes::another_may_move`): any scope of another account, a tree absent, which another may make, and
-  the caller's overlay of a tree not known to be his, which dies with it. His product scope, his trees and his
-  overlay of his own tree are written only under his account's lock, an advisory lock across processes in
-  PostgreSQL, and no scope of his comes but by his write, so none of those stands. `readable` judges the intent's own tree as locked, or as guarded and judged
+  of those reads first found beside its rows, or the one `hold_rows` found there before them, and the one a
+  `head` or `readable` read alone judged by, found or absent. Of these, a head stands only where another may move
+  the scope meanwhile (`KnownScopes::another_may_move`): any scope of another account, a tree absent, which
+  another may make, the caller's overlay of a tree not known to be his, which dies with it, and any dead scope,
+  which the sweep purges under no account's lock. His alive product scope, trees and overlay of his own tree are moved
+  only under his account's lock, an advisory lock across processes in PostgreSQL, and no scope of his comes but
+  by his write, so none of those stands. `readable` judges the intent's own tree as locked, or as guarded and judged
   after its lock, so a reader's mark never reads it again. Before the commit one `ScopeRepository::find`
   reads them all again. The answer, an `ok` or a refusal, stands only while each
   is where it stood: present or absent alike, at the same seq, and alive or dead alike, as a death changes

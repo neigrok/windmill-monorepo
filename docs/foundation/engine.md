@@ -1310,8 +1310,9 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    `Effects`, and load target records only after these locks. A scope the command reads that no lock holds, an argument tree among
    them, is read beside its head, and the answer stands only while one closing read finds every head read,
    alone or beside rows, where it stood: present or absent alike, at the same `seq`, and alive or dead alike,
-   since a death changes no `seq`. A head read alone of a scope only his own writes move, which wait for his
-   gate, holds without it: his product scope, his tree, his overlay of his own tree. Where one moved, the admission is made again whole from a new transaction, as
+   since a death changes no `seq`. A head read alone or beside rows of a scope only his own writes move, which
+   wait for his gate, holds without it: his alive product scope, tree and overlay of his own tree. The sweep
+   purges a dead one under no gate, so a dead one is read again. Where one moved, the admission is made again whole from a new transaction, as
    a command runs once in its transaction; it is made at most three times, past which the intent is
    transient (§6.6). So a copy holds its tree as it was or as it is, never some of each: a tree that dies
    before the copy's end lands no copy of it, and one made before its end is copied, as the copy made

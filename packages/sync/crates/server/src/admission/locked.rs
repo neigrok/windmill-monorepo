@@ -207,11 +207,12 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
         Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
     }
 
-    // Step 3 or 8 judged each tree the intent names; the head it is judged by stands as `head`'s does, but its own.
+    // A tree the intent names: its own judged as its lock or guard left it, any other held to the commit as `head` is.
     fn readable(&mut self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
         let intent = self.working.intent();
-        let own = intent.tree() == Some(tree);
-        let named = own || intent.argument_trees().contains(tree) || self.targets.names(tree);
+        let intents_tree = intent.tree() == Some(tree);
+        let named =
+            intents_tree || intent.argument_trees().contains(tree) || self.targets.names(tree);
         if !named {
             let scope = Box::new(ScopeKey::tree(tree));
             return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }).into());
@@ -220,7 +221,7 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
         // The intent's own tree is locked, or guarded and judged after its lock: a reader's mark never retries on it.
         let key = ScopeKey::tree(tree);
         let scopes = self.working.scopes();
-        if own {
+        if intents_tree {
             let Some(readable) = scopes.readable(tree) else {
                 self.moment.stand_absent(&key, scopes);
                 return Err(Refusal::new(RefusalCode::NotFound).into());
@@ -236,16 +237,14 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
     }
 
     fn named_own(&self, scope: &ScopeRef) -> Result<ReadScope<Self>, StoreFault> {
-        let Ok(keyed) = ScopeKey::new(scope, Some(self.working.caller())) else {
-            let scope = scope.to_string().into();
-            return Err(StoreFault::Fault(FaultCause::UndeclaredOwnScope { scope }));
+        let own_scopes = self.working.intent().own_scopes();
+        let keyed = ScopeKey::new(scope, Some(self.working.caller())).ok();
+        let Some(named) = keyed.filter(|keyed| own_scopes.contains(keyed)) else {
+            let scope = Box::new(scope.clone());
+            return Err(StoreFault::Fault(FaultCause::UnnamedOwnScope { scope }));
         };
 
-        if !self.working.intent().own_scopes().contains(&keyed) {
-            let scope = Box::new(keyed);
-            return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }));
-        }
-        Ok(ReadScope::new(keyed))
+        Ok(ReadScope::new(named))
     }
 
     async fn find_id_states(

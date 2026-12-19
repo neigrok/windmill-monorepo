@@ -28,6 +28,7 @@ use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 
 use crate::calls::{canonical, lock_waiters};
 use crate::database::with_database;
+use crate::reads::four_trees;
 use crate::watched::{Injected, Watch};
 use crate::{ProbeEngine, finished};
 
@@ -99,6 +100,52 @@ impl<T> IntentBuilder<T> for Scripted {
             locked.named_own(own)?;
         }
         self.built.clone().map_err(RuleError::Refused)
+    }
+}
+
+// Reads each scope as John's own, naming his overlay of Jane's tree 3 alone, and tells what each read answered.
+#[derive(Clone)]
+struct ToldOwnReads {
+    scope: ScopeRef,
+    trees: Vec<TreeId>,
+    own: Vec<ScopeRef>,
+    reads: Vec<ScopeRef>,
+}
+
+impl ToldOwnReads {
+    fn new(reads: &[&str]) -> Self {
+        Self {
+            scope: ScopeRef::new("self/probe").unwrap(),
+            trees: vec![TreeId::new("b_00000003").unwrap()],
+            own: vec![ScopeRef::new("self/overlay/b_00000003").unwrap()],
+            reads: reads.iter().map(|scope| ScopeRef::new(scope).unwrap()).collect(),
+        }
+    }
+}
+
+impl<T> IntentBuilder<T> for ToldOwnReads {
+    fn initial(&self) -> Initial<'_> {
+        Initial::Scope {
+            scope: &self.scope,
+            trees: &self.trees,
+            own: &self.own,
+        }
+    }
+
+    async fn build<L: Locked<T>>(
+        &self,
+        _server_now: EpochMs,
+        locked: &mut L,
+    ) -> Result<Built, RuleError> {
+        let told = self.reads.iter().map(|scope| match locked.named_own(scope) {
+            Ok(read) => read.key().to_string(),
+            Err(fault) => fault.to_string(),
+        });
+        let told = told.map(|told| Json::String(told.into())).collect();
+
+        Ok(Built::Nothing {
+            detail: Some(Json::Array(told)),
+        })
     }
 }
 
@@ -434,6 +481,43 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
     assert!(engine.frames().is_empty());
     let only_the_clock_moved = state.replace(r#""ms": 0"#, r#""ms": 1000000"#);
     assert_eq!(engine.dumped().unwrap(), canonical(&only_the_clock_moved));
+}
+
+#[test]
+fn a_scope_read_as_his_own_that_its_builder_never_named_own_is_a_fault_worded_from_that_read() {
+    let engine = ProbeEngine::new(
+        &four_trees(),
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let args = Json::parse(b"{}").unwrap();
+
+    let reads = ToldOwnReads::new(&[
+        "self/overlay/b_00000003",
+        "self/probe",
+        "tree/b_00000003",
+        "device/probe",
+    ]);
+    let called = finished(engine.engine().call(&john, None, "own", &args, &InOrder::new(reads)));
+
+    let unnamed = |scope: &str| {
+        format!(
+            r#""fault: the product read {scope} as its caller's own, which its builder's `Initial::Scope::own` does not name""#
+        )
+    };
+    assert_eq!(
+        answer(called),
+        format!(
+            r#"{{"detail":["acct:John Doe/overlay/b_00000003",{},{},{}],"s":"ok","seq":1}}"#,
+            unnamed("self/probe"),
+            unnamed("tree/b_00000003"),
+            unnamed("device/probe")
+        )
+    );
 }
 
 #[test]

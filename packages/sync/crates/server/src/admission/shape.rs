@@ -248,7 +248,7 @@ pub fn open(
         Initial::Scope { scope, trees, own } => (scope, trees, own),
     };
 
-    // The caller's own scopes are the library's to key, so a builder naming another's or a tree breaks its contract.
+    // His own scopes are the library's to key, each a declared product or an overlay; a builder naming another faults.
     let mut own_scopes = BTreeSet::new();
     for own in *own {
         let keyed = match registry.scope_kind(own) {
@@ -258,7 +258,7 @@ pub fn open(
             Some(ScopeKind::Tree) | None => None,
         };
         let Some(keyed) = keyed else {
-            let scope = own.to_string().into();
+            let scope = Box::new(own.clone());
             return Err(StoreFault::Fault(FaultCause::UndeclaredOwnScope { scope }).into());
         };
         own_scopes.insert(keyed);
@@ -670,7 +670,7 @@ mod tests {
             })
         };
         let undeclared = |scope: &str| {
-            let scope = scope.into();
+            let scope = Box::new(ScopeRef::new(scope).unwrap());
             Err(RuleError::Store(StoreFault::Fault(
                 FaultCause::UndeclaredOwnScope { scope },
             )))

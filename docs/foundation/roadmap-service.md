@@ -466,11 +466,11 @@ whose holder C++ reads in a separate snapshot today.
   own (`Initial::Scope::own`). A head that moved, or a tree that is no longer readable, declines the first
   admit (`TransientCause::Declined`), and the call plans again on what stands; so a change to his account
   rows between the plan's read and its lock replans an edit that writes only the tree. Each head a builder
-  reads and each tree `readable` judges hold to its admission's commit where another account may move them:
+  reads and each tree `readable` judges hold to its admission's commit where another may move them:
   a tree the caller only reads, as a reader's pin on the owner's tree, is read again before the commit, and
-  the admission made again where it moved; his account, his trees and his overlay of his own tree only he
-  writes, under his lock, so they cost no read again, and a kept admit's trees, which its pointers open, are
-  his. A reader's mark, which judges the owner's tree by who owns it alone,
+  the admission made again where it moved; his account, his trees and his overlay of his own tree move only
+  under his lock while alive, so they cost no read again, though a dead one, which the sweep may purge, does;
+  and a kept admit's trees, which its pointers open, are his. A reader's mark, which judges the owner's tree by who owns it alone,
   lands once while the owner writes the tree. A later admit lands after the first, so it refuses instead,
   stored: under its own lock, on the first send and on a resend alike, every tree its pointers open is still
   readable and its own scope stands where the plan read it, or the call ends there.

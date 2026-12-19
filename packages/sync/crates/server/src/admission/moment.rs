@@ -5,7 +5,7 @@ use sync_core::id::ScopeKey;
 use crate::admission::scopes::KnownScopes;
 use crate::ports::store::{FoundRows, ScopeHead};
 
-// The first head a product read of each scope no lock holds, alone or beside rows, or evidence's, for the closing read.
+// The first head read of each scope another may move, alone or beside a product's rows or evidence's, to read again.
 #[derive(Default)]
 pub struct Moment {
     heads: BTreeMap<ScopeKey, Option<ScopeHead>>,
@@ -20,16 +20,16 @@ impl Moment {
     // The heads the working set's rows were read beside, which a product's later read of their scope stands on.
     pub fn keep_beside(&mut self, found: &FoundRows, scopes: &KnownScopes) {
         for (scope, head) in found.heads() {
-            if scopes.only_sees(scope) {
+            if scopes.another_may_move(scope) {
                 self.kept.entry(scope.clone()).or_insert_with(|| head.clone());
             }
         }
     }
 
-    // The heads a product's read found beside its rows, of the scopes the admission only sees, unless one was kept.
+    // The heads a product's read found beside its rows, of the scopes another may move, unless one was kept.
     pub fn stand_beside(&mut self, found: &FoundRows, scopes: &KnownScopes) {
         for (scope, head) in found.heads() {
-            if scopes.only_sees(scope) {
+            if scopes.another_may_move(scope) {
                 let kept = self.kept.get(scope).unwrap_or(head);
                 self.heads.entry(scope.clone()).or_insert_with(|| kept.clone());
             }
@@ -89,7 +89,7 @@ mod tests {
     use sync_core::seq::Seq;
 
     use super::*;
-    use crate::ports::store::{HeldScope, LockMode};
+    use crate::ports::store::{HeldScope, LockMode, ScopeState};
 
     #[test]
     fn a_head_stands_until_a_write_bumps_its_seq_a_death_marks_it_or_it_goes_or_comes() {
@@ -176,8 +176,8 @@ mod tests {
     }
 
     #[test]
-    fn a_head_read_alone_stands_where_the_reads_beside_it_stood_and_one_a_lock_holds_never_stands()
-    {
+    fn a_head_read_alone_stands_where_the_reads_beside_it_stood_and_alone_or_beside_rows_where_another_may_move_it()
+     {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
         let governor = registry.governor().unwrap();
@@ -197,11 +197,23 @@ mod tests {
         let held = tree("b_00000004", &john, &johns_product);
         let absent = tree("b_00000005", &jane, &janes_product);
         let private = tree("b_00000006", &jane, &janes_product).with_open(false);
+        let his = tree("b_00000007", &john, &johns_product);
+        let his_dead =
+            tree("b_00000008", &john, &johns_product).killed(EpochMs::new(5_000).unwrap());
         let written = |head: &ScopeHead| head.clone().with_seq(Seq::new(6).unwrap());
 
-        let asked =
-            [&alone, &beside, &kept, &held, &absent, &private].map(|head| head.key().clone());
-        let seen = vec![alone.clone(), beside.clone(), kept.clone(), private.clone()];
+        let asked = [
+            &alone, &beside, &kept, &held, &absent, &private, &his, &his_dead,
+        ]
+        .map(|head| head.key().clone());
+        let seen = vec![
+            alone.clone(),
+            beside.clone(),
+            kept.clone(),
+            private.clone(),
+            his.clone(),
+            his_dead.clone(),
+        ];
         let scopes =
             KnownScopes::new(&john).with_seen(&asked, seen).with_held(vec![HeldScope::new(
                 held.clone(),
@@ -216,6 +228,8 @@ mod tests {
         let mut moment = Moment::new();
         moment.keep_beside(&found(written(&kept)), &scopes);
         moment.stand_beside(&found(written(&beside)), &scopes);
+        moment.stand_beside(&found(his.clone()), &scopes);
+        moment.stand_beside(&found(his_dead.clone()), &scopes);
 
         let read: Vec<Option<u64>> = asked
             .iter()
@@ -229,21 +243,38 @@ mod tests {
             written(&held),
             absent,
             private,
+            written(&his),
+            his_dead.with_state(ScopeState::Purged {
+                at: EpochMs::new(9_000).unwrap(),
+            }),
         ];
 
-        assert_eq!(read, [Some(5), Some(6), Some(6), Some(5), None, None]);
+        assert_eq!(
+            read,
+            [
+                Some(5),
+                Some(6),
+                Some(6),
+                Some(5),
+                None,
+                None,
+                Some(5),
+                Some(5)
+            ]
+        );
         assert_eq!(
             moment.scopes().iter().map(ScopeKey::as_str).collect::<Vec<_>>(),
             [
                 "tree:b_00000001",
                 "tree:b_00000002",
                 "tree:b_00000003",
-                "tree:b_00000005"
+                "tree:b_00000005",
+                "tree:b_00000008"
             ]
         );
         assert_eq!(
             moment.moved(&closing).iter().map(ScopeKey::as_str).collect::<Vec<_>>(),
-            ["tree:b_00000001", "tree:b_00000005"]
+            ["tree:b_00000001", "tree:b_00000005", "tree:b_00000008"]
         );
     }
 }

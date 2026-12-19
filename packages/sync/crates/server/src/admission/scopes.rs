@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::id::{AccountId, ScopeKey, ScopePlace, TreeId};
 
 use crate::access::{Readable, Reader, Writable};
-use crate::ports::store::{FoundRows, HeldScope, ScopeHead, ScopeLocks};
+use crate::ports::store::{FoundRows, HeldScope, ScopeHead, ScopeLocks, ScopeState};
 use crate::refusal::Refusal;
 
 // What an admission knows of the scopes it asked for, as its caller may know it: all his access is judged by.
@@ -170,19 +170,23 @@ impl KnownScopes {
         }
     }
 
-    // Whether no lock holds it and another may move it meanwhile: his own he writes under his account's lock alone.
+    // Whether no lock holds it and another may move it meanwhile: his own alive scopes move only under his lock.
     pub fn another_may_move(&self, scope: &ScopeKey) -> bool {
         let his = |owner: &AccountId| owner == &self.caller;
         let place = scope.place();
         match self.scopes.get(scope) {
             Some(KnownScope::Absent) => !place.account().is_some_and(his),
-            Some(KnownScope::Seen(head)) => match place {
-                ScopePlace::Product { .. } | ScopePlace::Tree(_) => !his(head.owner()),
-                // His overlay of a tree not known to be his dies with that tree, which its owner kills.
-                ScopePlace::Overlay { tree, .. } => {
-                    let tree = self.known_head(&ScopeKey::tree(&tree));
-                    !his(head.owner()) || !tree.is_some_and(|tree| his(tree.owner()))
-                }
+            Some(KnownScope::Seen(head)) => match head.state() {
+                // The sweep purges a dead scope, his too, under no account's lock.
+                ScopeState::Dead { .. } => true,
+                ScopeState::Alive | ScopeState::Purged { .. } => match place {
+                    ScopePlace::Product { .. } | ScopePlace::Tree(_) => !his(head.owner()),
+                    // His overlay of a tree not known to be his dies with that tree, which its owner kills.
+                    ScopePlace::Overlay { tree, .. } => {
+                        let tree = self.known_head(&ScopeKey::tree(&tree));
+                        !his(head.owner()) || !tree.is_some_and(|tree| his(tree.owner()))
+                    }
+                },
             },
             Some(KnownScope::Hidden | KnownScope::Held(_)) | None => false,
         }
@@ -272,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn another_may_move_what_is_hers_his_overlay_of_her_tree_and_any_absent_tree_but_nothing_of_his_own()
+    fn another_may_move_hers_his_overlay_of_her_tree_an_absent_tree_and_a_dead_scope_but_none_alive_of_his_own()
      {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
@@ -315,6 +319,8 @@ mod tests {
         let asked: Vec<ScopeKey> = seen.iter().map(|head| head.key().clone()).collect();
         let found = KnownScopes::new(&john).with_seen(&asked, seen.map(ScopeHead::clone).to_vec());
         let absent = KnownScopes::new(&john).with_seen(&asked, Vec::new());
+        let killed = seen.map(|head| head.clone().killed(EpochMs::new(5_000).unwrap()));
+        let dead = KnownScopes::new(&john).with_seen(&asked, killed.to_vec());
         let held = KnownScopes::new(&john).with_held(
             seen.iter()
                 .map(|head| HeldScope::new((*head).clone(), LockMode::NoKeyUpdate, false))
@@ -341,6 +347,17 @@ mod tests {
                 "acct:Jane Doe/probe",
                 "tree:b_00000001",
                 "tree:b_00000002",
+                "acct:Jane Doe/overlay/b_00000002",
+            ]
+        );
+        assert_eq!(
+            moving(&dead),
+            [
+                "acct:John Doe/probe",
+                "acct:Jane Doe/probe",
+                "tree:b_00000001",
+                "acct:John Doe/overlay/b_00000001",
+                "acct:John Doe/overlay/b_00000002",
                 "acct:Jane Doe/overlay/b_00000002",
             ]
         );
