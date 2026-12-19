@@ -2764,8 +2764,9 @@ Android. It and the product differ in these places.
 
 ## Windmill One
 
-Spec: [subscription service](../foundation/subscriptions.md). The web Plan views for a subscription
-bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
+Spec: [subscription service](../foundation/subscriptions.md). The web Plan rows of Account, the AI allowance while a
+store retries and the Close account dialog's store notices are drawn at 🚀 from the build in the Shell file, section
+`752:3887` (redrawn 2026-12-19); the earlier section `302:361` is archived.
 
 - **Superseded Plan drawings.** The Shell file's Proposals section `11:5499` (boards `2:9372`,
   `2:9405`, `2:9429`, `2:9445`, `2:9469`) shows credits, Manage and Cancel inside Windmill and a fixed
