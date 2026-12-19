@@ -7,7 +7,7 @@ use sync_core::id::{AccountId, AccountName, ProductName};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::row::Row;
-use sync_core::seq::Seq;
+use sync_core::seq::{NameOrder, Seq};
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::import::errors::ImportError;
 use sync_postgres::import::form::{HeldCounts, ImportEntry, ImportWriter, ImportedScope};
@@ -17,8 +17,8 @@ use sync_postgres::store::PgStore;
 use sync_postgres::tools::audit_digests::DigestAudit;
 use sync_server::errors::OpenError;
 use sync_server::ports::store::{
-    Account, AccountRepository, Batch, Epoch, ReadTransaction, ScopeHead, Store, Stored,
-    WriteTransaction,
+    Account, AccountRepository, AccountState, Batch, Epoch, ReadTransaction, ScopeHead, Store,
+    Stored, WriteTransaction,
 };
 
 use crate::database::{probe_registry, with_store};
@@ -179,9 +179,9 @@ async fn an_import_of_an_account_the_store_erased_is_refused_and_writes_nothing(
         let opened = match store.write(&john, &Epoch::new("ep-1").unwrap()).await {
             Ok(_) => "opens".to_string(),
             Err(OpenError::Erased) => "refused as erased".to_string(),
-            Err(OpenError::Store(fault)) => fault.to_string(),
+            Err(error @ (OpenError::Fenced | OpenError::Store(_))) => error.to_string(),
         };
-        let is_erased = store.read().await.unwrap().is_erased(&john).await.unwrap();
+        let state = store.read().await.unwrap().find_account_state(&john).await.unwrap();
 
         assert_eq!(
             refused,
@@ -191,7 +191,10 @@ async fn an_import_of_an_account_the_store_erased_is_refused_and_writes_nothing(
             held(&pool).await,
             ["ep-1", "{}", "accounts 0", "scopes 0", "visible rows 0"]
         );
-        assert_eq!((opened.as_str(), is_erased), ("refused as erased", true));
+        assert_eq!(
+            (opened.as_str(), state),
+            ("refused as erased", AccountState::Erased)
+        );
     })
     .await;
 }
@@ -221,7 +224,7 @@ async fn an_import_reads_its_own_rows_before_it_commits_and_none_after_a_rollbac
         let head = sums.summed_head(head);
 
         let mut writer = ImportWriter::new(Vec::new(), &registry);
-        writer.write(&ImportEntry::Account(Account::new(account, AccountName::new("John").unwrap()))).unwrap();
+        writer.write(&ImportEntry::Account(Account::new(account, AccountName::new("John").unwrap(), NameOrder::ZERO))).unwrap();
         writer.write(&ImportEntry::Scope(ImportedScope::new(head.clone(), HeldCounts::new().with_rows(2)))).unwrap();
         for row in rows {
             writer.write(&ImportEntry::Record(Stored::Row(row))).unwrap();

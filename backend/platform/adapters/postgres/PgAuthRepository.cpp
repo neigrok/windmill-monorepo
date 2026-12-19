@@ -393,43 +393,72 @@ bool PgAuthRepository::unbindIdentity(Provider provider, const UserId& userId) {
   return rows.affected_rows() != 0;
 }
 
-std::optional<std::vector<std::string>> PgAuthRepository::takeOverIdentity(
-    const ProviderIdentity& identity, const UserId& from, const UserId& to) {
-  if (!footprint_ || from == to) return std::nullopt;
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  if (lockFold(txn, from, to) || footprint_->lockAndCheck(txn, from)) return std::nullopt;
-  const auto moved = txn.exec_params(
-      "UPDATE user_identities SET user_id=$3::uuid, seal_key=coalesce($4,seal_key), "
-      "refresh_token_sealed=coalesce($5,refresh_token_sealed) "
-      "WHERE provider='apple' AND subject=$1 AND user_id=$2::uuid RETURNING user_id",
-      identity.subject, from.str(), to.str(), sealKeyOf(identity.appleRefreshToken),
-      sealedBoxOf(identity.appleRefreshToken));
-  if (moved.empty()) return std::nullopt;
-  RevokedCredentials revoked = revokeCredentials(txn, from);
-  owing_->accountEnded(txn, from);
-  txn.exec_params("DELETE FROM users WHERE id=$1::uuid", from.str());
-  txn.commit();
-  return std::move(revoked.sessions);
+template <typename Outcome, typename Drop>
+Outcome PgAuthRepository::fenced(const UserId& dropped, UnixMs now, const Drop& drop) {
+  const std::optional<RoadmapOwing::FenceRelease> release = owing_->fenceAsked(dropped, now);
+  if (!release) return FenceReleasing{};
+
+  try {
+    Outcome outcome = drop(*release);
+    if (!std::holds_alternative<Folded>(outcome)) owing_->accountKept(dropped);
+    return outcome;
+  } catch (...) {
+    owing_->accountKept(dropped);
+    throw;
+  }
 }
 
-AuthRepository::FoldOutcome PgAuthRepository::foldAccount(const UserId& from, const UserId& to) {
+AuthRepository::TakeOverOutcome PgAuthRepository::takeOverIdentity(const ProviderIdentity& identity, const UserId& from,
+                                                                   const UserId& to, UnixMs now) {
   if (!footprint_ || from == to) return FoldRefused{};
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  const std::optional<UserId> gone = lockFold(txn, from, to);
-  if (gone == from) return FoldedAccountGone{};
-  if (gone) throw std::runtime_error("the account a link folds into is gone: " + gone->str());
-  if (footprint_->lockAndCheck(txn, from)) return FoldRefused{};
 
-  // The destination may already hold a door for the same provider; the (provider, subject) pair is the key and only
-  // the folded account's own doors move, so a collision is impossible.
-  txn.exec_params("UPDATE user_identities SET user_id = $2::uuid WHERE user_id = $1::uuid", from.str(), to.str());
-  RevokedCredentials revoked = revokeCredentials(txn, from);
-  owing_->accountEnded(txn, from);
-  txn.exec_params("DELETE FROM users WHERE id = $1::uuid", from.str());
-  txn.commit();
-  return Folded{std::move(revoked.sessions)};
+  return fenced<TakeOverOutcome>(from, now, [&](const RoadmapOwing::FenceRelease& release) -> TakeOverOutcome {
+    PgLease conn{*pool_};
+    pqxx::work txn{*conn};
+    if (lockFold(txn, from, to) || footprint_->lockAndCheck(txn, from)) return FoldRefused{};
+
+    const auto moved = txn.exec_params(
+        "UPDATE user_identities SET user_id=$3::uuid, seal_key=coalesce($4,seal_key), "
+        "refresh_token_sealed=coalesce($5,refresh_token_sealed) "
+        "WHERE provider='apple' AND subject=$1 AND user_id=$2::uuid RETURNING user_id",
+        identity.subject, from.str(), to.str(), sealKeyOf(identity.appleRefreshToken),
+        sealedBoxOf(identity.appleRefreshToken));
+    if (moved.empty()) return FoldRefused{};
+    RevokedCredentials revoked = revokeCredentials(txn, from);
+    if (!owing_->accountDropped(txn, from, release)) return FenceReleasing{};
+    txn.exec_params("DELETE FROM users WHERE id=$1::uuid", from.str());
+    txn.commit();
+    return Folded{std::move(revoked.sessions)};
+  });
+}
+
+AuthRepository::FoldOutcome PgAuthRepository::foldAccount(const UserId& from, const UserId& to,
+                                                          const std::string& linkDigest, UnixMs now) {
+  if (!footprint_ || from == to) return FoldRefused{};
+
+  return fenced<FoldOutcome>(from, now, [&](const RoadmapOwing::FenceRelease& release) -> FoldOutcome {
+    PgLease conn{*pool_};
+    pqxx::work txn{*conn};
+    // The link first, as every spend of a link is taken before the accounts it reaches.
+    const pqxx::result spent = txn.exec_params(
+        "UPDATE magic_links SET consumed_ms = $2 WHERE token_hash = $1 AND consumed_ms IS NULL", linkDigest,
+        static_cast<long long>(now));
+    if (spent.affected_rows() == 0) return FoldLinkSpent{};
+
+    const std::optional<UserId> gone = lockFold(txn, from, to);
+    if (gone == from) return FoldedAccountGone{};
+    if (gone) throw std::runtime_error("the account a link folds into is gone: " + gone->str());
+    if (footprint_->lockAndCheck(txn, from)) return FoldRefused{};
+
+    // The destination may already hold a door for the same provider; the (provider, subject) pair is the key and only
+    // the folded account's own doors move, so a collision is impossible.
+    txn.exec_params("UPDATE user_identities SET user_id = $2::uuid WHERE user_id = $1::uuid", from.str(), to.str());
+    RevokedCredentials revoked = revokeCredentials(txn, from);
+    if (!owing_->accountDropped(txn, from, release)) return FenceReleasing{};
+    txn.exec_params("DELETE FROM users WHERE id = $1::uuid", from.str());
+    txn.commit();
+    return Folded{std::move(revoked.sessions)};
+  });
 }
 
 std::optional<UserId> PgAuthRepository::lockFold(pqxx::work& txn, const UserId& from, const UserId& to) {

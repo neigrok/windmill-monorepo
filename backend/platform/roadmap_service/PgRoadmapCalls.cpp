@@ -29,8 +29,10 @@ OwedRoadmapCall callFrom(const auto& row) {
 PgRoadmapCalls::PgRoadmapCalls(std::shared_ptr<PgPool> pool) : pool_(std::move(pool)) {}
 
 void PgRoadmapCalls::owePut(pqxx::work& txn, const UserId& account, const std::string& name) {
+  const std::int64_t order = txn.exec("SELECT nextval('roadmap_name_orders')")[0][0].as<std::int64_t>();
   Json::Value body(Json::objectValue);
   body["name"] = name;
+  body["order"] = Json::Int64{order};
 
   txn.exec("INSERT INTO owed_roadmap_calls (kind, target, body, next_at_ms) VALUES ('put-account', $1, $2, 0) "
            "ON CONFLICT (kind, target) DO UPDATE SET body = excluded.body, attempts = 0, last_outcome = '', "
@@ -43,9 +45,48 @@ void PgRoadmapCalls::oweErasure(pqxx::work& txn, const UserId& account) {
   txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'put-account' AND target = $1", pqxx::params{account.str()});
   txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'plant-signup-fork' AND starts_with(target, $1)",
            pqxx::params{OwedRoadmapCall::plantTargetPrefix(account)});
+  txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'release-fence' AND target = $1", pqxx::params{account.str()});
   txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('erase-account', $1, 0) "
            "ON CONFLICT (kind, target) DO NOTHING",
            pqxx::params{account.str()});
+}
+
+std::optional<OwedRoadmapCall> PgRoadmapCalls::oweHeldRelease(const UserId& account, std::int64_t nowMs) {
+  PgLease lease{*pool_};
+  pqxx::work txn{*lease};
+  const pqxx::result rows =
+      txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('release-fence', $1, $2) "
+               "ON CONFLICT (kind, target) DO UPDATE SET next_at_ms = excluded.next_at_ms, attempts = 0, "
+               "last_outcome = '', version = owed_roadmap_calls.version + 1 "
+               "WHERE owed_roadmap_calls.next_at_ms IS NULL OR owed_roadmap_calls.next_at_ms <= $3 "
+               "RETURNING " + std::string(kCallColumns),
+               pqxx::params{account.str(), nowMs + OwedRoadmapCall::kFenceHoldMs, nowMs});
+  txn.commit();
+  if (rows.empty()) return std::nullopt;
+  return callFrom(rows[0]);
+}
+
+void PgRoadmapCalls::oweReleaseNow(const UserId& account) {
+  const std::string erasureOwed =
+      "EXISTS (SELECT 1 FROM owed_roadmap_calls WHERE kind = 'erase-account' AND target = $1)";
+
+  PgLease lease{*pool_};
+  pqxx::work txn{*lease};
+  txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'release-fence' AND target = $1 AND " + erasureOwed,
+           pqxx::params{account.str()});
+  txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) SELECT 'release-fence', $1, 0 WHERE NOT " +
+               erasureOwed +
+               " ON CONFLICT (kind, target) DO UPDATE SET next_at_ms = 0, attempts = 0, last_outcome = '', "
+               "version = owed_roadmap_calls.version + 1",
+           pqxx::params{account.str()});
+  txn.commit();
+}
+
+bool PgRoadmapCalls::removeRelease(pqxx::work& txn, std::int64_t id, std::int64_t version) {
+  const pqxx::result removed =
+      txn.exec("DELETE FROM owed_roadmap_calls WHERE id = $1 AND version = $2 AND kind = 'release-fence'",
+               pqxx::params{id, version});
+  return removed.affected_rows() != 0;
 }
 
 void PgRoadmapCalls::owePlant(pqxx::work& txn, const UserId& account, const std::string& source, std::int64_t nowMs) {

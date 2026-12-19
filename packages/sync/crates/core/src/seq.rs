@@ -82,6 +82,26 @@ impl IntentNumber {
     }
 }
 
+// The order the platform named an account in: every name it sends later carries a greater one; zero before any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NameOrder(u64);
+
+impl NameOrder {
+    pub const ZERO: Self = Self(0);
+
+    pub fn new(value: u64) -> Option<Self> {
+        if value > Number::MAX_SAFE_COUNT {
+            return None;
+        }
+
+        Some(Self(value))
+    }
+
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

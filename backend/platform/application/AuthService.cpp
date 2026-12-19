@@ -225,9 +225,10 @@ AuthService::AttachOutcome AuthService::attachIdentity(const UserId& userId,
     // The door is the caller's already: a refresh token this sign-in brought replaces the one it keeps.
     if (identity.appleRefreshToken) repo_.tryBindIdentity(identity, userId);
   } else if (bound) {
-    const auto revoked = repo_.takeOverIdentity(identity, *bound, userId);
-    if (!revoked) return AttachOutcome::takenByAnother;
-    revocations_.revoked(*revoked);
+    const AuthRepository::TakeOverOutcome takeover = repo_.takeOverIdentity(identity, *bound, userId, clock_.nowMs());
+    if (std::holds_alternative<AuthRepository::FoldRefused>(takeover)) return AttachOutcome::takenByAnother;
+    if (std::holds_alternative<AuthRepository::FenceReleasing>(takeover)) return AttachOutcome::busy;
+    revocations_.revoked(std::get<AuthRepository::Folded>(takeover).revokedSessions);
   } else if (identity.provider == Provider::apple) {
     if (!repo_.tryBindIdentity(identity, userId)) return AttachOutcome::takenByAnother;
   } else {
@@ -259,21 +260,25 @@ AuthService::LinkResult AuthService::linkAccount(const UserId& caller, const std
   const std::optional<User> target = repo_.findUserByEmail(link->email);
   const bool linkingToSelf = target && target->id == caller;
 
-  // The caller's row must hold nothing. Asked before the link is spent, since it is a permanent refusal; the fold asks
-  // again under its locks, so data written since refuses it as well.
+  // The caller's row must hold nothing. Asked before anything is written, and asked again by the fold under its locks,
+  // so data written since refuses it as well; only a fold that commits spends the link.
   if (!linkingToSelf && footprint_.anyData(caller)) return {LinkOutcome::notEmpty, std::nullopt};
   const Met met = unlessFinal(target, now);
   const std::optional<User>* found = std::get_if<std::optional<User>>(&met);
   if (!found) return {LinkOutcome::erasing, std::nullopt};
 
-  if (!repo_.consumeLink(digest, now)) return {LinkOutcome::badLink, std::nullopt};
-  if (linkingToSelf) return {LinkOutcome::sameAccount, std::nullopt};
+  if (linkingToSelf) {
+    if (!repo_.consumeLink(digest, now)) return {LinkOutcome::badLink, std::nullopt};
+    return {LinkOutcome::sameAccount, std::nullopt};
+  }
 
   const std::optional<User> standingTarget = standing(*found, now);
   const User surviving = standingTarget ? *standingTarget : repo_.createUser(link->email, nameFromEmail(link->email));
-  const AuthRepository::FoldOutcome fold = repo_.foldAccount(caller, surviving.id);
+  const AuthRepository::FoldOutcome fold = repo_.foldAccount(caller, surviving.id, digest, now);
   if (std::holds_alternative<AuthRepository::FoldRefused>(fold)) return {LinkOutcome::notEmpty, std::nullopt};
   if (std::holds_alternative<AuthRepository::FoldedAccountGone>(fold)) return {LinkOutcome::callerGone, std::nullopt};
+  if (std::holds_alternative<AuthRepository::FoldLinkSpent>(fold)) return {LinkOutcome::badLink, std::nullopt};
+  if (std::holds_alternative<AuthRepository::FenceReleasing>(fold)) return {LinkOutcome::busy, std::nullopt};
   revocations_.revoked(std::get<AuthRepository::Folded>(fold).revokedSessions);
   LOG_INFO << "auth: empty account folded into another folded=" << caller.str()
            << " surviving=" << surviving.id.str();

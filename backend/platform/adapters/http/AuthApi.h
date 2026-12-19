@@ -21,6 +21,10 @@ using HttpCallback = std::function<void(const drogon::HttpResponsePtr&)>;
 // `account-erasing` with Retry-After 1 s. Nothing it came with was spent, so the same request signs in once the service
 // has answered.
 drogon::HttpResponsePtr accountErasing();
+// A door that drops an account (`dropped` names it) met the release of its fence moving under it
+// (AuthService::LinkOutcome::busy, AttachOutcome::busy): 503 `unavailable` with Retry-After 1 s. The door changed
+// nothing and a link stays unspent, so the link goes through once that release has ended.
+drogon::HttpResponsePtr linkBusy(const std::string& dropped);
 
 // The REST surface for auth. The app door asks the same mint for a 6-digit code (`door: "app"` on
 // /magic-link) and types it back at /verify-code. Google and Apple are further doors onto the same

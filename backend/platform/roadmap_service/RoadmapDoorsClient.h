@@ -23,27 +23,34 @@ struct RoadmapServiceAddress {
 };
 
 // The backend's client of the roadmap service's doors, each exchange bounded whole by its deadline (§8.5): 2 s, 5 s for a
-// plant, 30 s for an erasure. No line or fault word carries a body, an id or the secret. Its footprint door answers for
-// roadmap in an account's footprint, asked inside a link's request and never owed: it throws where the door gave no `200`
-// with an answer, which fails the link, so a footprint that did not answer is never read as holding nothing.
-class RoadmapDoorsClient final : public RoadmapDoors, public AccountFootprint {
+// plant, 30 s for an erasure. No line or fault word carries a body, an id or the secret. Its footprint and fence doors
+// answer for roadmap in an account's footprint, asked inside a link's request and never owed: each throws where the door
+// gave no `200` with an answer, which fails the link, so a footprint that did not answer is never read as holding
+// nothing.
+class RoadmapDoorsClient final : public RoadmapDoors, public ServiceFootprint {
 public:
   explicit RoadmapDoorsClient(const RoadmapServiceAddress& address);
 
   DoorAnswer call(const OwedRoadmapCall& owed) override;
   DoorAnswer describe(const std::string& source) override;
   bool anyData(const UserId& account) override;
+  // One line an ask, `roadmap call=fence-account answer=<status or fault> outcome=<holds|fenced|failed> <ms>ms`.
+  bool anyDataElseFence(const UserId& account) override;
 
   // Ends the call in flight at once and answers every later one `stopping`.
   void stop() { stopping_ = true; }
 
   static constexpr long kConnectMs = 1'000;
   static constexpr long kFootprintDeadlineMs = 2'000;
+  static constexpr long kFenceDeadlineMs = 2'000;
   static constexpr long kDescribeDeadlineMs = 2'000;
 
 private:
   // One request to `path` under the service's origin, its body JSON or none, answered within `deadlineMs` whole.
   DoorAnswer send(const char* method, const std::string& path, const std::string& body, long deadlineMs) const;
+  // Whether the account holds anything, read from what the `door` (footprint or fence) answered: only a whole `200` with
+  // a boolean `holds` answers, and anything else throws, naming the door and what it answered.
+  static bool holdsIn(const DoorAnswer& answer, const std::string& door);
 
   std::string url_;
   std::string secret_;

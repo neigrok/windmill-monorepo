@@ -10,6 +10,12 @@ void OwingNothing::forkFollowed(pqxx::work&, const UserId&, const std::string&, 
 
 RoadmapOwing::Erasure OwingNothing::accountEnded(pqxx::work&, const UserId&) { return Erasure::now; }
 
+std::optional<RoadmapOwing::FenceRelease> OwingNothing::fenceAsked(const UserId&, UnixMs) { return FenceRelease{}; }
+
+void OwingNothing::accountKept(const UserId&) {}
+
+bool OwingNothing::accountDropped(pqxx::work&, const UserId&, const FenceRelease&) { return true; }
+
 std::vector<UserId> OwingNothing::erasuresOwed(pqxx::work&) { return {}; }
 
 }

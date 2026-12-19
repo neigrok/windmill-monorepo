@@ -20,7 +20,7 @@ use sync_core::limits::{ByteCount, LAST_SEEN_STEP, REQUEST_LEASE};
 use sync_core::number::Number;
 use sync_core::record::{PeerSerial, Record};
 use sync_core::row::Row;
-use sync_core::seq::{IntentNumber, Seq, Serial};
+use sync_core::seq::{IntentNumber, NameOrder, Seq, Serial};
 use sync_core::stamp::ServerStamp;
 
 use crate::access::{Readable, Reader, Writable};
@@ -109,6 +109,12 @@ pub trait WriteTransaction: Send {
 pub trait AccountRepository: Send {
     // Takes the account whole to the end, waiting `LOCK_TIMEOUT` at most for writes in flight; later ones wait.
     fn lock(&mut self, account: &AccountId) -> impl Future<Output = Result<(), StoreFault>> + Send;
+
+    // The accounts named so far, each once in id order, with the order each was named in.
+    fn find(
+        &mut self,
+        ids: &[AccountId],
+    ) -> impl Future<Output = Result<Vec<Account>, StoreFault>> + Send;
 }
 
 pub trait ScopeRepository: Send {
@@ -135,6 +141,12 @@ pub trait ScopeRepository: Send {
         &mut self,
         owner: &AccountId,
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+
+    // Whether the account owns any scope, alive or dead.
+    fn holds_owned(
+        &mut self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
 
     // A scope its owner's erasure ends, then a tree's overlays, each in `Update`, in key order as a death takes them.
     fn lock_with_overlays(
@@ -270,6 +282,12 @@ pub trait ReplicaRepository: Send {
         &mut self,
         account: &AccountId,
     ) -> impl Future<Output = Result<Vec<ReplicaId>, StoreFault>> + Send;
+
+    // Whether any replica is bound to the account.
+    fn holds_owned(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
 }
 
 pub trait ResultRepository: Send {
@@ -305,6 +323,12 @@ pub trait RequestRepository: Send {
         &mut self,
         account: &AccountId,
     ) -> impl Future<Output = Result<Vec<RequestKey>, StoreFault>> + Send;
+
+    // Whether the account holds any request.
+    fn holds_owned(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
 }
 
 // A field a read across an owner's overlays finds by: a findable ref of an overlay type, naming ids of global space.
@@ -357,11 +381,11 @@ pub trait ReadTransaction: Send {
         ids: &[AccountId],
     ) -> impl Future<Output = Result<Vec<Account>, StoreFault>> + Send;
 
-    // Whether the account is erased: an upgrade asks it once its socket is in the roster.
-    fn is_erased(
+    // Whether the account's writes open: a hello asks it, and an upgrade once its socket is in the roster.
+    fn find_account_state(
         &mut self,
         account: &AccountId,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<AccountState, StoreFault>> + Send;
 
     fn find_scopes(
         &mut self,
@@ -498,16 +522,21 @@ impl ExpectedEpoch {
     }
 }
 
-// An owner's display name, which a tree page's header shows.
+// An owner's display name, which a tree page's header shows, and the order the platform named it in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
     id: AccountId,
     name: AccountName,
+    name_order: NameOrder,
 }
 
 impl Account {
-    pub fn new(id: AccountId, name: AccountName) -> Self {
-        Self { id, name }
+    pub fn new(id: AccountId, name: AccountName, name_order: NameOrder) -> Self {
+        Self {
+            id,
+            name,
+            name_order,
+        }
     }
 
     pub fn id(&self) -> &AccountId {
@@ -517,6 +546,52 @@ impl Account {
     pub fn name(&self) -> &str {
         self.name.as_str()
     }
+
+    pub fn name_order(&self) -> NameOrder {
+        self.name_order
+    }
+
+    // A name the platform sent before the one kept, which a put that ran late must not bring back.
+    pub fn is_older_than(&self, kept: &Account) -> bool {
+        self.name_order < kept.name_order
+    }
+}
+
+// Whether an account's writes open: none of one fenced while the platform links it away, or of one erased for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountState {
+    Open,
+    Fenced,
+    Erased,
+}
+
+impl AccountState {
+    // An erased account stays erased, whatever fence it had.
+    pub fn new(is_erased: bool, is_fenced: bool) -> Self {
+        if is_erased {
+            return Self::Erased;
+        }
+        if is_fenced {
+            return Self::Fenced;
+        }
+
+        Self::Open
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Fenced => "fenced",
+            Self::Erased => "erased",
+        }
+    }
+}
+
+// What a batch does to an account's fence: raises it once the account is found empty, or releases it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FenceWrite {
+    Raise,
+    Release,
 }
 
 // A scope dead since `at` keeps its rows until they are purged.
@@ -1999,6 +2074,7 @@ impl RowWrite {
 pub struct Batch {
     accounts: BTreeMap<AccountId, TableWrite<Account>>,
     erasures: BTreeSet<AccountId>,
+    fences: BTreeMap<AccountId, FenceWrite>,
     scopes: BTreeMap<ScopeKey, ScopeHead>,
     purges: BTreeMap<ScopeKey, PurgeEnd>,
     rows: BTreeMap<RowAddress, RowWrite>,
@@ -2018,10 +2094,20 @@ impl Batch {
         self.accounts.insert(account.id().clone(), TableWrite::Put(account));
     }
 
-    // The account's row goes, and its erasure is kept as its mark, so no write of it opens again.
+    // The account's row and fence go, and its erasure is kept as its mark, so no write of it opens again.
     pub fn erase_account(&mut self, account: AccountId) {
         self.accounts.insert(account.clone(), TableWrite::Delete);
+        self.fences.insert(account.clone(), FenceWrite::Release);
         self.erasures.insert(account);
+    }
+
+    // No write of the account opens until the fence is released or the account erased.
+    pub fn fence_account(&mut self, account: AccountId) {
+        self.fences.insert(account, FenceWrite::Raise);
+    }
+
+    pub fn release_fence(&mut self, account: AccountId) {
+        self.fences.insert(account, FenceWrite::Release);
     }
 
     pub fn put_scope(&mut self, head: ScopeHead) {
@@ -2085,6 +2171,7 @@ impl Batch {
     pub fn is_empty(&self) -> bool {
         let engine_rows = self.accounts.is_empty()
             && self.erasures.is_empty()
+            && self.fences.is_empty()
             && self.scopes.is_empty()
             && self.purges.is_empty()
             && self.rows.is_empty();
@@ -2101,6 +2188,10 @@ impl Batch {
 
     pub fn erasures(&self) -> &BTreeSet<AccountId> {
         &self.erasures
+    }
+
+    pub fn fences(&self) -> &BTreeMap<AccountId, FenceWrite> {
+        &self.fences
     }
 
     pub fn scopes(&self) -> &BTreeMap<ScopeKey, ScopeHead> {

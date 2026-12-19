@@ -286,6 +286,7 @@ arrives here or never; it seeds a NEW account and never renames an existing one.
 | No subject binding or account at the verified address | `200` | `{ "appleTicket": "<secret>", "expiresAt": <epoch ms> }`; no session or cookie |
 | Already signed in — the door was bound to the caller | `200` | `{ "user": {…}, "attached": true }` |
 | Signed in, that Apple ID opens another account with data | `409` | `{ "error": …, "code": "identity-taken" }` |
+| Signed in, an earlier link of the account that Apple ID opens still finishing | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`; nothing moves |
 | Apple refused or did not answer within 3 s, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
 | Not configured (any of the four env vars missing) | `404` | `{ "error": "apple sign-in is not configured" }` |
 
@@ -419,11 +420,12 @@ Request `{ "token": "<the secret from an emailed URL>" }`, sent **while holding 
 | Expired / used / unknown link | `410` | `{ "error": "That link has expired", "code": "expired" }` |
 | No caller | `401` | `{ "error": "sign in to link this account" }` |
 | The link's account still being erased | `503` | `{ "error": …, "code": "account-erasing" }` + `Retry-After: 1`; the link stays unspent |
+| An earlier link of the caller's account still finishing | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`; the link stays unspent |
 
-Whether the caller's account holds data is asked twice: before the link is spent, so a plain refusal keeps it, and
-again in the one transaction that folds the account, holding both accounts' rows, so data written in between refuses
-the fold `409` too, its link then spent. The caller's row is deleted on success, and its session with it — which is why a fresh one comes
-back in the reply. Its AI services answers go with the row; the device that held them gives them to the account it
+Whether the caller's account holds data is asked twice: before anything is written, and again in the one transaction
+that spends the link and folds the account, holding both accounts' rows, so data written in between refuses the fold
+`409` too. Only a fold that commits spends the link: a refusal, a failure and a busy answer leave it unspent. The
+caller's row is deleted on success, and its session with it — which is why a fresh one comes back in the reply. Its AI services answers go with the row; the device that held them gives them to the account it
 joined at sign-in, where that account is unasked ([AI services](#ai-services-get-v1meai-services-put-v1meai-servicesfeature)).
 
 Also on this surface: `PATCH /v1/me`,
@@ -569,11 +571,30 @@ MCP/OAuth credentials and sync state. Child-only tables are covered by their own
 `apple_tickets` are pending credentials without user ownership. `events` and `server_errors` are telemetry,
 excluded from emptiness.
 
-With a roadmap service configured, an account the probes find empty is asked of the service's footprint door too
-(roadmap-service.md §8.5): the Apple takeover asks it with both accounts' rows locked, so two links of one account never
-interleave across it, and a footprint that gives no `200` with an answer fails the link, never reads as empty. A link
-that deletes the account owes the service its erasure and the revocation of every credential it held, in the deleting
-transaction.
+With a roadmap service configured, an account the probes find empty is asked of the service too
+(roadmap-service.md §8.5), and an answer that is no `200` with a boolean `holds` fails the link, never reads as empty.
+Each door that drops an account, the email link and the Apple takeover, asks it twice:
+- before it writes anything, unlocked, at `GET …/footprint`, which changes nothing, so a plain refusal fences nothing;
+- in the transaction that drops the account, with both accounts' rows locked, at `POST …/fence`
+  (`ServiceFootprint::anyDataElseFence`), which answers as the footprint does and, where the account holds nothing
+  there, fences it: the service refuses every push, hello and socket of the account until the fence is released or the
+  account erased. Two links of one account never interleave across it.
+
+The fence's release (`DELETE …/fence`, the owed kind `release-fence`) is owed before the fence is asked, in a
+transaction of its own (`RoadmapOwing::fenceAsked`), due 30 s later (`OwedRoadmapCall::kFenceHoldMs`), long enough
+that a healthy link commits first; while another release of the account is held by a link or on its way to the
+service, the door asks nothing and answers that it is busy (`503`, Retry-After 1 s). Then one of two endings:
+- **The drop commits.** Its transaction owes the account's erasure, which replaces its owed name, its plants and its
+  release, and deletes the release at the version it was owed at (`RoadmapOwing::accountDropped`). Where a sweep has
+  claimed the release since, its call may have lifted the fence already: the drop rolls back, and the door answers busy
+  with nothing changed and its link unspent.
+- **Anything else** — a refusal (the probes or the service holding data), a fence that gave no answer, any failure, the
+  busy rollback — owes the release again, due at once, in a transaction of its own (`RoadmapOwing::accountKept`), as an
+  upsert that makes the row again where a sweep finished it meanwhile. While the account's erasure is owed, no release is
+  owed beside it and one held goes: a release that landed before the erasure would reopen the fence.
+
+A link that deletes the account owes the service its erasure and the revocation of every credential it held, in the
+deleting transaction. With no roadmap service, nothing is asked of it and nothing is owed.
 
 Apple POST doors and verify-code with an Apple ticket require the `application/json` media-type essence. Requests
 carrying cookies must supply an Origin from the same allowlist used for credentialed CORS;

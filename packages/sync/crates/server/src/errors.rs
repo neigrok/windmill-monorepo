@@ -954,6 +954,7 @@ pub enum AdmitError {
         n: IntentNumber,
         last_n: IntentNumber,
     },
+    Fenced,
     Erased,
 }
 
@@ -1006,6 +1007,9 @@ impl fmt::Display for AdmitError {
                 n.get(),
                 last_n.get()
             ),
+            Self::Fenced => formatter.write_str(
+                "the caller's account is fenced while the platform links it away: nothing of it is admitted",
+            ),
             Self::Erased => {
                 formatter.write_str("the caller's account is erased: nothing of it is admitted")
             }
@@ -1023,6 +1027,7 @@ pub enum CallError {
         fault: StoreFault,
         recording: Box<StoreFault>,
     },
+    Fenced,
 }
 
 impl CallError {
@@ -1040,6 +1045,7 @@ impl CallError {
             AdmitError::ReplicaForeign { .. }
             | AdmitError::Forked { .. }
             | AdmitError::Gap { .. } => unreachable!("no replica sends a call"),
+            AdmitError::Fenced => Self::Fenced,
             AdmitError::Erased => unreachable!("an erased account's call is answered `internal`"),
         }
     }
@@ -1058,15 +1064,20 @@ impl fmt::Display for CallError {
                 formatter,
                 "an admit of the call faulted, and those before it stand: {fault}; recording the fault failed too: {recording}"
             ),
+            Self::Fenced => formatter.write_str(
+                "the caller's account is fenced while the platform links it away, and those admits before it stand: \
+                 send the call again once the fence is released",
+            ),
         }
     }
 }
 
 impl Error for CallError {}
 
-// Why a write of an account did not open: the account is erased, or the store failed.
+// Why a write of an account did not open: the account is fenced or erased, or the store failed.
 #[derive(Debug, PartialEq)]
 pub enum OpenError {
+    Fenced,
     Erased,
     Store(StoreFault),
 }
@@ -1080,6 +1091,9 @@ impl From<StoreFault> for OpenError {
 impl fmt::Display for OpenError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Fenced => formatter.write_str(
+                "the account is fenced while the platform links it away: no write of it opens until it is released",
+            ),
             Self::Erased => formatter.write_str("the account is erased: no write of it opens"),
             Self::Store(fault) => write!(formatter, "{fault}"),
         }
@@ -1088,10 +1102,11 @@ impl fmt::Display for OpenError {
 
 impl Error for OpenError {}
 
-// Why an account was not named: a name no store keeps, an account erased, or the store failed.
+// Why an account was not named: a name no store keeps, an account fenced or erased, or the store failed.
 #[derive(Debug, PartialEq)]
 pub enum PutAccountError {
     Name(AccountNameError),
+    Fenced,
     Erased,
     Store(StoreFault),
 }
@@ -1105,6 +1120,7 @@ impl From<AccountNameError> for PutAccountError {
 impl From<OpenError> for PutAccountError {
     fn from(error: OpenError) -> Self {
         match error {
+            OpenError::Fenced => Self::Fenced,
             OpenError::Erased => Self::Erased,
             OpenError::Store(fault) => Self::Store(fault),
         }
@@ -1121,6 +1137,9 @@ impl fmt::Display for PutAccountError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Name(error) => write!(formatter, "the account is not named: {error}"),
+            Self::Fenced => formatter.write_str(
+                "the account is fenced while the platform links it away: name it again once the fence is released",
+            ),
             Self::Erased => formatter.write_str("the account is erased: it is named no more"),
             Self::Store(fault) => write!(formatter, "the account is not named: {fault}"),
         }

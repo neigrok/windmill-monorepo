@@ -109,7 +109,7 @@ packages/sync/
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
     server/src/      engine.rs envelope.rs access.rs pages.rs push.rs hello.rs retention.rs refusal.rs threads.rs
-                     client.rs errors.rs
+                     client.rs errors.rs erasure.rs fence.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
                                   before_pull.rs
                      admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
@@ -118,10 +118,12 @@ packages/sync/
                                   apply.rs lifecycle.rs result.rs scoped_receipt.rs working.rs gates.rs
                                   scopes.rs rows.rs
                      actions/     push.rs pull.rs before_pull.rs hello.rs call.rs open_live.rs sweep.rs
+                                  erase_account.rs put_account.rs fence_account.rs release_fence.rs
                      live/        hub.rs audience.rs roster.rs socket.rs inbox.rs subscriber.rs outbox.rs
                                   frame.rs metrics.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
-                     accounts.rs columns.rs errors.rs migrate.rs visibility.rs claims.rs scope_sums.rs
+                     accounts.rs account_fences.rs erased_accounts.rs columns.rs errors.rs migrate.rs
+                     visibility.rs claims.rs scope_sums.rs
                      import/      form.rs checks.rs open_scope.rs record_rules.rs trees.rs import_store.rs
                                   errors.rs
                      tools/       rotate_epoch.rs audit_digests.rs rebuild_visibility.rs database.rs
@@ -237,12 +239,17 @@ create table sync.meta (
 );
 
 create table sync.accounts (
-  id   text collate "C" primary key,              -- the platform's account id
-  name text not null                              -- what a tree page's header shows (engine.md §6.7 step 6)
+  id         text collate "C" primary key,        -- the platform's account id
+  name       text not null,                       -- what a tree page's header shows (engine.md §6.7 step 6)
+  name_order bigint not null default 0            -- migration 0012: the order the platform sent the name in, §9.4
 );
 
 create table sync.erased_accounts (                -- migration 0008: kept for good, §9.4
   mark bytea primary key check (octet_length(mark) = 32)  -- sha256 of an erased account's id
+);
+
+create table sync.account_fences (                 -- migration 0012: while a link drops the account, §9.4
+  mark bytea primary key check (octet_length(mark) = 32)  -- sha256 of a fenced account's id
 );
 
 create table sync.scopes (
@@ -438,9 +445,11 @@ create index requests_started on sync.requests (started_at, account, request_id)
    where result_hash <> sha256(convert_to(result, 'UTF8')) or parts_hash <> sha256(convert_to(parts, 'UTF8'));
   ```
 - **An erased account is a mark.** `sync.erased_accounts` keeps the SHA-256 of each erased account's id,
-  for good: the one thing kept of the account, and it names nobody (§9.4). Every write of an account
-  reads it through `sync.refuse_erased(mark)`, a `stable` function that raises `SYE01`, in its BEGIN's
-  last statement (§6.1). `scopes_owned (owner, key)` and `replicas_owned (account, id)` find an account's
+  for good: the one thing kept of the account, and it names nobody (§9.4). `sync.account_fences` keeps
+  the same mark of each account fenced while the platform links it away, until the fence is released or
+  the account erased. Every write of an account reads both through `sync.refuse_closed(mark)`, a `stable`
+  function that raises `SYE01` for an erased account and `SYE04` for a fenced one, in its BEGIN's last
+  statement (§6.1). `scopes_owned (owner, key)` and `replicas_owned (account, id)` find an account's
   scopes and replicas for its erasure, and `requests`' primary key its requests.
 - **No `jsonb` for answers.** A result, a request's result and parts, and a revision's archive are
   canonical JSON in `text`, and a revision's text is its UTF-8 in `bytea`. `jsonb` and `text` refuse
@@ -573,12 +582,12 @@ pub trait Store: Send + Sync + 'static {
 
 - **Every write is an account's, or maintenance.** `write(account, epoch)` opens the transaction of a push, a
   call, a `beforePull` command or a rename, as `account`; it answers `OpenError::Erased` once the account
-  is erased, and nothing else of it is written (§9.4). `maintain()` opens one of no account's: a sweep, an
-  erasure, an import, a test's seed. In PostgreSQL both BEGIN in one query, written in one place
+  is erased and `OpenError::Fenced` while it is fenced, and nothing else of it is written (§9.4).
+  `maintain()` opens one of no account's: a sweep, an erasure, a fence's release, an import, a test's seed. In PostgreSQL both BEGIN in one query, written in one place
   (`postgres/src/store.rs`): read committed, `lock_timeout`, `statement_timeout` and the store's share
   (§9.2), then for a write, in this order, the epoch's proof `sync.refuse_other_epoch(epoch)` (§9.2), the
   account's key whole `pg_advisory_xact_lock(k)`, `k` the mark's first eight bytes (§7.2), and the erased
-  check `select sync.refuse_erased(mark)`. `k` lives in PostgreSQL's one-key space, apart from the two-key
+  check `select sync.refuse_closed(mark)`. `k` lives in PostgreSQL's one-key space, apart from the two-key
   one of the claim and the migrations; the other one-key locks there, an id's and a request's, are
   `hashtextextended` of text that starts `id ` or `request `, so `k` meets one only by a coincidence of two
   64-bit hashes, which would cost a wait and never an answer. The mark is read by a statement of its own: a
@@ -586,8 +595,8 @@ pub trait Store: Send + Sync + 'static {
   the lock's statement would not see the mark the erasure committed meanwhile. A maintenance's statements,
   and each silence between two, may take `SWEEP_TIMEOUT`. sqlx counts a transaction as begun once its
   BEGIN is sent and queues a ROLLBACK when the query fails, so a refused write's connection goes back to the
-  pool holding nothing. The memory store refuses a write on a snapshot that holds the mark, and one begun
-  before it loses at its commit to the erasure that committed first. It takes no account's lock: it serves
+  pool holding nothing. The memory store refuses a write on a snapshot that holds the mark or the fence, and
+  one begun before either loses at its commit to the erasure or the fence that committed first. It takes no account's lock: it serves
   one process, whose gates order an account's admissions.
 
 - **One registry, whichever loads it.** A record carries the declaration it was read under, and one of
@@ -615,11 +624,14 @@ pub trait Store: Send + Sync + 'static {
   `sync.meta`: the engine holds its epoch (§9.2). Each repository reads and
   locks only its own table, every call takes every key at once, as `= any($1)` or `unnest`, and every
   query is a verb: `find`, `find_children`, `find_holders`, `find_max_serials`, `lock`. Accounts are the
-  platform's (§9.4): a batch carries `put_account`, and `erase_account`, which deletes the account's row
-  and keeps its erasure (`Batch::erasures`), and the accounts repository only `lock(account)`, the
-  account's key taken whole for its erasure. A store keeps the erasures as marks in a table and a
-  repository of their own (`sync.erased_accounts`, `PgErasedAccounts`; `ErasedAccountTable` in memory). A
-  read transaction reads the accounts for a page's header, `is_erased(account)` for an upgrade, and
+  platform's (§9.4): a batch carries `put_account`, `erase_account`, which deletes the account's row,
+  keeps its erasure (`Batch::erasures`) and releases its fence, and `fence_account` and `release_fence`
+  (`Batch::fences`); the accounts repository has `lock(account)`, the account's key taken whole for its
+  erasure or its fence, and `find(ids)`, the names a put holds its order to. A store keeps the erasures and
+  the fences as marks in tables and repositories of their own (`sync.erased_accounts`, `PgErasedAccounts`,
+  `sync.account_fences`, `PgAccountFences`; `ErasedAccountTable` and `AccountFenceTable` in memory). A
+  read transaction reads the accounts for a page's header, `find_account_state(account)`, open, fenced or
+  erased, for a hello and an upgrade, and
   `holds_account_data(account)`, whether the store holds anything of the account, for the footprint a
   product reports to the platform (roadmap-service.md §8.5): a scope it owns, alive or dead, a replica or a
   request, each one `exists` on its index (`scopes_owned`, `replicas_owned`, the requests' primary key).
@@ -1500,9 +1512,9 @@ frame is written.
 - **Opening.** `OpenLive` serves an upgrade. It resolves the request's credentials, enters a socket in
   the hub's roster as their principal (`LiveHub::register`), and resolves them a second time
   (`Registered::prove`). Only that second proof gives the door its socket, so a session revoked at any
-  point of the upgrade either resolves no more or has closed it already. Then it reads whether the account
-  is erased: an erasure that closed the account before the read refuses the upgrade `401`, and one after
-  finds the socket in the roster and closes it.
+  point of the upgrade either resolves no more or has closed it already. Then it reads the account's
+  state: an erasure that closed the account before the read refuses the upgrade `401`, and one after
+  finds the socket in the roster and closes it; a fence standing at the read refuses it `401` too (§9.4).
 - **The door's three parts.** An upgrade opens as three values, which the door runs side by side:
   - `Inbox::receive` takes each text the client sends, and never waits. It answers a `ping` at once and
     puts a `sub` or an `unsub` behind those that came before it.
@@ -1857,14 +1869,30 @@ and runs turns of it while there is more. G6 is not a sweep: text revisions foll
 ### §9.4 Accounts
 
 Accounts belong to the platform, and the C++ backend owns them. A product service holds only what
-its engine needs: each owner's display name for a page's `header` and a key for `owner`. Two
-operations keep that copy, both called through the product service's internal door
+its engine needs: each owner's display name for a page's `header` and a key for `owner`. Its
+operations keep that copy, each called through the product service's internal door
 (roadmap-service.md §8.5):
-- **`Engine::put_account(id, name)`** upserts the account, on sign-up and on a rename. A name is an
+- **`Engine::put_account(id, name, order)`** upserts the account, on sign-up and on a rename. A name is an
   `AccountName`: any text PostgreSQL stores, empty too, of at most 320 bytes; one holding U+0000 or longer
   is refused `PutAccountError::Name` before any statement. It is written under `Store::write(id)`, so an
-  erased account answers `PutAccountError::Erased`. A rename reaches no live socket: a page shows it the
-  next time its tree is pulled.
+  erased account answers `PutAccountError::Erased` and a fenced one `PutAccountError::Fenced`. The order is
+  the `NameOrder` the platform sent the name with, a safe integer that grows with each name it sends: under
+  the account's key the put reads the name kept and keeps its own only if it is not older
+  (`Account::is_older_than`), so a put that arrives late leaves the newer name and answers
+  `Named::Superseded`, writing nothing. A name kept before orders existed, or one a server state or an
+  import names, holds order 0. A rename reaches no live socket: a page shows it the next time its tree is
+  pulled.
+- **`Engine::fence_account(id)`** answers what the account holds (`Footprint`, as
+  `holds_account_data` counts it) and, where it holds nothing, fences it, in one write under the account's
+  gate and key: a push admitted before it is found, and one after it is refused, never both. While the
+  fence stands no write of the account opens: a push, a hello and a live upgrade answer `401` with
+  `as: null`, as for an erased account, so a client keeps what it sent and sends it again once signed in;
+  a call answers `CallError::Fenced`, transient, and a rename `Fenced`. A fenced or erased account is
+  answered from what it holds, and its fence is left as it stands. The platform fences an account it is about
+  to link away (roadmap-service.md §8.5), so nothing lands between its footprint and the link's commit.
+  An open socket is not closed: nothing of the account is written to tell it.
+- **`Engine::release_fence(id)`** opens the account's writes again, under the account's key in a
+  maintenance write; it is idempotent, and an erasure releases the fence as it keeps the mark.
 - **`Engine::erase_account(id)`** removes everything of the account for good, and nothing of anyone else's
   (engine.md G2). It is idempotent: an erased or unknown account answers as erased, with nothing removed.
   It runs as three acts, each tree and scope in a transaction of its own, so none holds more than one

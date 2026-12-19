@@ -16,9 +16,9 @@ use sync_server::access::Writable;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, AccountRepository, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage,
-    FeedPageBuilder, FoundRows, HeldScope, Removals, Replica, ReplicaRepository, Request,
-    RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
+    Account, AccountRepository, AccountState, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage,
+    FeedPageBuilder, FenceWrite, FoundRows, HeldScope, Removals, Replica, ReplicaRepository,
+    Request, RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
     RevisionRepository, RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks,
     ScopeRepository, ScopeState, SerialGroup, StoredResult, StoredRow, TableWrite, Tally,
     TextField,
@@ -31,6 +31,7 @@ pub struct Tables<P> {
     meta: Arc<MetaTable>,
     accounts: Arc<AccountTable>,
     erased_accounts: Arc<ErasedAccountTable>,
+    account_fences: Arc<AccountFenceTable>,
     scopes: Arc<ScopeTable>,
     rows: Arc<RowTable>,
     revisions: Arc<RevisionTable>,
@@ -47,6 +48,7 @@ impl<P: Clone> Tables<P> {
             meta: Arc::new(MetaTable::new(epoch)),
             accounts: Arc::new(accounts),
             erased_accounts: Arc::new(ErasedAccountTable::default()),
+            account_fences: Arc::new(AccountFenceTable::default()),
             scopes: Arc::new(ScopeTable::default()),
             rows: Arc::new(RowTable::default()),
             revisions: Arc::new(RevisionTable::default()),
@@ -81,6 +83,9 @@ impl<P: Clone> Tables<P> {
         }
         if !batch.erasures().is_empty() {
             Arc::make_mut(&mut self.erased_accounts).apply(batch);
+        }
+        if !batch.fences().is_empty() {
+            Arc::make_mut(&mut self.account_fences).apply(batch);
         }
         if !batch.scopes().is_empty() || !batch.purges().is_empty() {
             Arc::make_mut(&mut self.scopes).apply(batch);
@@ -139,6 +144,13 @@ impl<P: Clone> Tables<P> {
 
     pub fn erased_accounts(&self) -> &ErasedAccountTable {
         &self.erased_accounts
+    }
+
+    // Whether the account's writes open, as its erasure mark and its fence say.
+    pub fn account_state(&self, account: &AccountId) -> AccountState {
+        let is_erased = self.erased_accounts.is_erased(account);
+        let is_fenced = self.account_fences.is_fenced(account);
+        AccountState::new(is_erased, is_fenced)
     }
 
     pub fn scopes(&self) -> &ScopeTable {
@@ -263,6 +275,32 @@ impl ErasedAccountTable {
     pub fn apply(&mut self, batch: &Batch) {
         let marks = batch.erasures().iter().map(AccountMark::new);
         self.marks.extend(marks);
+    }
+}
+
+// The mark of each account fenced while the platform links it away, kept until released or erased.
+#[derive(Clone, Default)]
+pub struct AccountFenceTable {
+    marks: BTreeSet<AccountMark>,
+}
+
+impl AccountFenceTable {
+    pub fn is_fenced(&self, account: &AccountId) -> bool {
+        self.marks.contains(&AccountMark::new(account))
+    }
+
+    pub fn apply(&mut self, batch: &Batch) {
+        for (account, write) in batch.fences() {
+            let mark = AccountMark::new(account);
+            match write {
+                FenceWrite::Raise => {
+                    self.marks.insert(mark);
+                }
+                FenceWrite::Release => {
+                    self.marks.remove(&mark);
+                }
+            }
+        }
     }
 }
 
@@ -476,6 +514,14 @@ impl ScopeRepository for MemoryScopes<'_> {
         owner: &AccountId,
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
         ready(Ok(self.table.find_owned(owner)))
+    }
+
+    fn holds_owned(
+        &mut self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        let holds = self.table.holds_owned(owner) || self.early.scopes().holds_owned(owner);
+        ready(Ok(holds))
     }
 
     fn lock_with_overlays(
@@ -1239,6 +1285,14 @@ impl ReplicaRepository for MemoryReplicas<'_> {
 
         ready(Ok(owned.collect()))
     }
+
+    fn holds_owned(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        let bound = self.early.replicas().values().any(|replica| replica.account() == account);
+        ready(Ok(bound || self.table.holds_owned(account)))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -1372,12 +1426,26 @@ impl RequestRepository for &RequestTable {
 
         ready(Ok(owned.cloned().collect()))
     }
+
+    fn holds_owned(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        ready(Ok(RequestTable::holds_owned(self, account)))
+    }
 }
 
 // Commits serialize writers, so the lock takes nothing: an erasure's commit makes any overlapping account write lose.
 impl AccountRepository for &AccountTable {
     fn lock(&mut self, _: &AccountId) -> impl Future<Output = Result<(), StoreFault>> + Send {
         ready(Ok(()))
+    }
+
+    fn find(
+        &mut self,
+        ids: &[AccountId],
+    ) -> impl Future<Output = Result<Vec<Account>, StoreFault>> + Send {
+        ready(Ok(AccountTable::find(self, ids)))
     }
 }
 

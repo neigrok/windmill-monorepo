@@ -13,10 +13,11 @@ use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::access::Writable;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    AccountRepository, Batch, Bound, Dated, Epoch, FoundRows, HeldScope, Removals, Replica,
-    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
-    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks,
-    ScopeRepository, SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
+    Account, AccountRepository, Batch, Bound, Dated, Epoch, FoundRows, HeldScope, Removals,
+    Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
+    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
+    ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredResult, StoredRow,
+    WriteTransaction,
 };
 use tokio::sync::Notify;
 
@@ -399,6 +400,11 @@ impl<R: ScopeRepository> ScopeRepository for Watched<'_, R> {
         self.watch.leave(self.repository.find_owned(owner).await).await
     }
 
+    async fn holds_owned(&mut self, owner: &AccountId) -> Result<bool, StoreFault> {
+        self.watch.enter("scopes.holds_owned").await?;
+        self.watch.leave(self.repository.holds_owned(owner).await).await
+    }
+
     async fn lock_with_overlays(&mut self, scope: &ScopeKey) -> Result<Vec<ScopeHead>, StoreFault> {
         self.watch.enter("scopes.lock_with_overlays").await?;
         self.watch.leave(self.repository.lock_with_overlays(scope).await).await
@@ -549,6 +555,11 @@ impl<R: ReplicaRepository> ReplicaRepository for Watched<'_, R> {
         self.watch.enter("replicas.lock_all").await?;
         self.watch.leave(self.repository.lock_all(replicas).await).await
     }
+
+    async fn holds_owned(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        self.watch.enter("replicas.holds_owned").await?;
+        self.watch.leave(self.repository.holds_owned(account).await).await
+    }
 }
 
 impl<R: ResultRepository> ResultRepository for Watched<'_, R> {
@@ -577,6 +588,11 @@ impl<R: RequestRepository> RequestRepository for Watched<'_, R> {
     async fn lock_owned(&mut self, account: &AccountId) -> Result<Vec<RequestKey>, StoreFault> {
         self.watch.enter("requests.lock_owned").await?;
         self.watch.leave(self.repository.lock_owned(account).await).await
+    }
+
+    async fn holds_owned(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        self.watch.enter("requests.holds_owned").await?;
+        self.watch.leave(self.repository.holds_owned(account).await).await
     }
 
     async fn lock_started(
@@ -664,5 +680,10 @@ impl<R: AccountRepository> AccountRepository for Watched<'_, R> {
     async fn lock(&mut self, account: &AccountId) -> Result<(), StoreFault> {
         self.watch.enter("accounts.lock").await?;
         self.watch.leave(self.repository.lock(account).await).await
+    }
+
+    async fn find(&mut self, ids: &[AccountId]) -> Result<Vec<Account>, StoreFault> {
+        self.watch.enter("accounts.find").await?;
+        self.watch.leave(self.repository.find(ids).await).await
     }
 }

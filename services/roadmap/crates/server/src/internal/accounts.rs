@@ -3,7 +3,10 @@ use std::sync::Arc;
 
 use actions::calls::CallCeiling;
 use sync_core::id::AccountId;
+use sync_core::seq::NameOrder;
+use sync_server::actions::put_account::Named;
 use sync_server::engine::Engine;
+use sync_server::fence::Footprint;
 use sync_server::ports::product::Projection;
 use sync_server::ports::store::{ReadTransaction, Store};
 use sync_server::threads::EngineThreads;
@@ -17,7 +20,8 @@ pub trait Accounts: Send + Sync + 'static {
         &self,
         account: &AccountId,
         name: &str,
-    ) -> impl Future<Output = Result<(), PutAccountFailure>> + Send;
+        order: NameOrder,
+    ) -> impl Future<Output = Result<Named, PutAccountFailure>> + Send;
 
     fn erase(&self, account: &AccountId) -> impl Future<Output = Result<(), EngineFailure>> + Send;
 
@@ -25,6 +29,16 @@ pub trait Accounts: Send + Sync + 'static {
         &self,
         account: &AccountId,
     ) -> impl Future<Output = Result<bool, EngineFailure>> + Send;
+
+    fn fence(
+        &self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Footprint, EngineFailure>> + Send;
+
+    fn release_fence(
+        &self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<(), EngineFailure>> + Send;
 }
 
 // The engine's account operations, each run on its threads as the sync doors' work is, an account's erasures in turn.
@@ -60,14 +74,21 @@ where
     P: Projection<S::ProductStorage> + 'static,
     Rt: Send + Sync + 'static,
 {
-    // Upserted, on sign-up and on each rename.
-    async fn put(&self, account: &AccountId, name: &str) -> Result<(), PutAccountFailure> {
+    // Upserted, on sign-up and on each rename, unless the platform sent a later name first.
+    async fn put(
+        &self,
+        account: &AccountId,
+        name: &str,
+        order: NameOrder,
+    ) -> Result<Named, PutAccountFailure> {
         let engine = Arc::clone(&self.engine);
         let account = account.clone();
         let name = name.to_owned();
 
-        let put =
-            self.threads.run(async move { engine.put_account(&account, &name).await }).await?;
+        let put = self
+            .threads
+            .run(async move { engine.put_account(&account, &name, order).await })
+            .await?;
         Ok(put?)
     }
 
@@ -108,5 +129,23 @@ where
             })
             .await?;
         Ok(holds?)
+    }
+
+    // What the account holds, and its fence where it holds nothing, under its turn as a push takes it.
+    async fn fence(&self, account: &AccountId) -> Result<Footprint, EngineFailure> {
+        let engine = Arc::clone(&self.engine);
+        let account = account.clone();
+
+        let fenced = self.threads.run(async move { engine.fence_account(&account).await }).await?;
+        Ok(fenced?)
+    }
+
+    async fn release_fence(&self, account: &AccountId) -> Result<(), EngineFailure> {
+        let engine = Arc::clone(&self.engine);
+        let account = account.clone();
+
+        let released =
+            self.threads.run(async move { engine.release_fence(&account).await }).await?;
+        Ok(released?)
     }
 }

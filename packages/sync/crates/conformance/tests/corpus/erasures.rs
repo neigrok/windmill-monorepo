@@ -13,6 +13,7 @@ use sync_core::digest::AccountMark;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::seq::NameOrder;
 use sync_memory::state::ServerState;
 use sync_memory::store::MemoryStore;
 use sync_memory::tables::Tables;
@@ -225,10 +226,10 @@ where
         let johns = match engine.write(&john).await {
             Ok(_) => "opens".to_string(),
             Err(OpenError::Erased) => "refused as erased".to_string(),
-            Err(OpenError::Store(fault)) => fault.to_string(),
+            Err(error @ (OpenError::Fenced | OpenError::Store(_))) => error.to_string(),
         };
-        let renamed = match engine.put_account(&john, "Johnny Doe").await {
-            Ok(()) => "renamed".to_string(),
+        let renamed = match engine.put_account(&john, "Johnny Doe", NameOrder::ZERO).await {
+            Ok(_) => "renamed".to_string(),
             Err(PutAccountError::Erased) => "refused as erased".to_string(),
             Err(error) => error.to_string(),
         };
@@ -423,7 +424,7 @@ async fn an_erasure_broken_at_any_statement_fails_and_the_next_call_finishes_it(
         let registry = Arc::new(load_probe_registry().unwrap());
         let stores = InPostgres::new(&options, registry).await.unwrap();
 
-        let every = ["1..=88: failed"];
+        let every = ["1..=89: failed"];
         assert_eq!(endings(&stores, Break::Failed("40P01")).await, every);
         assert_eq!(endings(&stores, Break::Failed("XX000")).await, every);
         assert_eq!(endings(&stores, Break::Lost).await, every);

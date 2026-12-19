@@ -15,11 +15,12 @@ use sync_core::seq::Seq;
 use sync_server::errors::{OpenError, StoreFault};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, OwnerWideRef,
-    ReadTransaction, Removals, RowAddress, ScopeHead, ScopeRepository, Store, Tally,
-    WriteTransaction,
+    Account, AccountRepository, AccountState, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage,
+    OwnedRows, OwnerWideRef, ReadTransaction, Removals, ReplicaRepository, RequestRepository,
+    RowAddress, ScopeHead, ScopeRepository, Store, Tally, WriteTransaction,
 };
 
+use crate::account_fences::PgAccountFences;
 use crate::accounts::PgAccounts;
 use crate::claims::PgClaims;
 use crate::erased_accounts::PgErasedAccounts;
@@ -74,7 +75,7 @@ impl Store for PgStore {
         &self.registry
     }
 
-    // BEGIN shares, proves the epoch, holds the account, then refuses an erasure in a snapshot taken after that lock.
+    // BEGIN shares, proves the epoch, holds the account, then refuses an erasure or a fence in a snapshot after that lock.
     async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<PgWrite, OpenError> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
         let statement_timeout = STATEMENT_TIMEOUT.as_millis();
@@ -89,7 +90,7 @@ impl Store for PgStore {
              set local statement_timeout = {statement_timeout}; {share};
              select sync.refuse_other_epoch(convert_from(decode('{held_epoch}', 'hex'), 'UTF8'));
              select pg_advisory_xact_lock({account_key});
-             select sync.refuse_erased(decode('{account_mark}', 'hex'))"
+             select sync.refuse_closed(decode('{account_mark}', 'hex'))"
         );
 
         let began = self.pool.begin_with(AssertSqlSafe(begin)).await;
@@ -158,6 +159,10 @@ impl PgWrite {
 
     pub fn erased_accounts(&mut self) -> PgErasedAccounts<'_> {
         PgErasedAccounts::new(self.storage.connection())
+    }
+
+    pub fn account_fences(&mut self) -> PgAccountFences<'_> {
+        PgAccountFences::new(self.storage.connection())
     }
 
     // The write's own view, uncommitted rows included; under an import's exclusive claim nothing else commits.
@@ -249,6 +254,7 @@ impl WriteTransaction for PgWrite {
 
         self.accounts().write(&batch).await?;
         self.erased_accounts().write(&batch).await?;
+        self.account_fences().write(&batch).await?;
         self.scopes().write(&batch).await?;
         self.scopes().delete_erased(&batch).await?;
         self.rows().write(&batch).await?;
@@ -374,8 +380,13 @@ impl<C: DerefMut<Target = PgConnection> + Send> ReadTransaction for PgRead<C> {
         PgAccounts::new(&mut self.transaction).find(ids).await
     }
 
-    async fn is_erased(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
-        PgErasedAccounts::new(&mut self.transaction).is_erased(account).await
+    async fn find_account_state(
+        &mut self,
+        account: &AccountId,
+    ) -> Result<AccountState, StoreFault> {
+        let is_erased = PgErasedAccounts::new(&mut self.transaction).is_erased(account).await?;
+        let is_fenced = PgAccountFences::new(&mut self.transaction).is_fenced(account).await?;
+        Ok(AccountState::new(is_erased, is_fenced))
     }
 
     async fn find_scopes(&mut self, keys: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {
@@ -552,7 +563,7 @@ mod tests {
             let refused = match waited {
                 Ok(_) => "opens".to_string(),
                 Err(OpenError::Erased) => "refused as erased".to_string(),
-                Err(OpenError::Store(fault)) => fault.to_string(),
+                Err(error @ (OpenError::Fenced | OpenError::Store(_))) => error.to_string(),
             };
 
             let opened = store.write(&john, &rotated).await.unwrap();

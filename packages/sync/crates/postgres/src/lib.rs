@@ -1,3 +1,4 @@
+pub mod account_fences;
 pub mod accounts;
 pub mod claims;
 pub mod columns;

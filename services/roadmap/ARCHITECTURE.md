@@ -538,16 +538,19 @@ reads one concern; the composition root hands each part only its piece of the co
     work is the engine's admitting of the built call behind `ToolCalls`, which the engine implements; its unit test
     holds a gated one on the library's real threads, drops the caller mid-work, and sees the place kept until the
     work ends. The doors' tests answer it with a fake.
-  - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `holds_data`), and
+  - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `holds_data`, `fence`,
+    `release_fence`), and
     `EngineAccounts`, which runs each on the engine's threads: the library's `put_account`, its `erase_account`,
     whose acts write roadmap's own rows through the binding's projection in their own commits and close the
     account's sockets as the first commits, one at a time per account through `ErasureTurns` (`erasures.rs`: 64
     stripes picked by a per-process `RandomState`, each turn waited for off the engine's threads), and
     the store's `holds_account_data`, anything the engine holds of the account being roadmap data as the platform
-    counts it. An erasure first takes a place under the erasures' own `CallCeiling` (`max(1, workers / 4)`; past it,
+    counts it, and the library's `fence_account` and `release_fence`, the footprint and the fence in one write. An erasure first takes a place under the erasures' own `CallCeiling` (`max(1, workers / 4)`; past it,
     `EngineFailure::Crowded`, `503`), held by its work to its end. The doors' tests answer it with a fake.
-  - `put_account.rs` (`PUT /internal/accounts/{id}`, `AccountIn`), `erase_account.rs` (`DELETE`),
-    `account_footprint.rs` (`GET …/footprint`, `FootprintOut`) and `revoke_credential.rs`
+  - `put_account.rs` (`PUT /internal/accounts/{id}`, `AccountIn` with the name's `order`, a name sent before the
+    kept one logged and dropped), `erase_account.rs` (`DELETE`), `account_footprint.rs` (`GET …/footprint`,
+    `FootprintOut`), `fence_account.rs` (`POST …/fence`, answering a `FootprintOut`), `release_fence.rs`
+    (`DELETE …/fence`) and `revoke_credential.rs`
     (`POST /internal/credentials/{id}/revoke`), `signup_forks_describe.rs` (`POST /internal/signup-forks/describe`)
     and `signup_forks.rs` (`POST /internal/signup-forks`): each parses its id or body at the edge and maps its failure
     once through `InternalError`, whose `InternalCode` gives its status and how it is told. The revoke door answers
@@ -594,7 +597,8 @@ each page's line, the two faults at error level, and finds the roadmaps' identif
 long fork on an engine of two workers holds the one fork place, so a second account's fork is busy, and its caller's
 one turn, so his own pushes wait it out, while another account's pushes go on beside it, each in under a quarter of
 the fork's time; the second account asks once a push of the forker's stalls on his held turn.
-`tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put and a rename,
+`tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put, a rename and a
+late older put that leaves the newer name, a fence that refuses the account's push until its release lets it land,
 the footprint from an account's first roadmap to its erasure and of an account holding a request alone, an erasure
 twice that closes the account's live socket and leaves every table the catalog lists in `sync` and `roadmap`, read
 by primary key, holding the other account's rows and the erasure's mark alone, then a fork's death that leaves no

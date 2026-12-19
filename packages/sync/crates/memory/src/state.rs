@@ -12,7 +12,7 @@ use sync_core::json::{Json, Object};
 use sync_core::number::Number;
 use sync_core::record::{Part, Record};
 use sync_core::row::Row;
-use sync_core::seq::{IntentNumber, Seq};
+use sync_core::seq::{IntentNumber, NameOrder, Seq};
 use sync_server::ports::product::Change;
 use sync_server::ports::store::{
     Account, Batch, Epoch, Replica, Request, RequestKey, RequestPart, RequestState, ResultKey,
@@ -313,7 +313,7 @@ impl<P: ProductSection> ServerState<P> {
             let id = AccountId::new(id).map_err(|error| account.fault(StateFault::Id(error)))?;
             let name = AccountName::new(account.string("name")?)
                 .map_err(|error| account.fault(StateFault::AccountName(error)))?;
-            accounts.insert(Account::new(id, name));
+            accounts.insert(Account::new(id, name, NameOrder::ZERO));
         }
 
         Ok(accounts)

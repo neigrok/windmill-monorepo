@@ -17,7 +17,7 @@ bool isIdentifier(const std::string& name) {
 }
 
 PgAccountFootprint::PgAccountFootprint(std::shared_ptr<PgPool> pool, std::vector<OwnedTable> probes,
-                                       std::shared_ptr<AccountFootprint> elsewhere)
+                                       std::shared_ptr<ServiceFootprint> elsewhere)
     : pool_(std::move(pool)), elsewhere_(std::move(elsewhere)) {
   if (probes.empty())
     throw std::invalid_argument("account footprint needs at least one probe — an unprobed deploy "
@@ -37,7 +37,7 @@ bool PgAccountFootprint::lockAndCheck(pqxx::transaction_base& txn, const UserId&
   txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR UPDATE", userId.str());
   if (!txn.exec_params(query_, userId.str()).empty()) return true;
   // No worker can carry the link's transaction and row locks, so a hang holds its IO thread, transaction and locks 2 s.
-  return elsewhere_ && elsewhere_->anyData(userId);
+  return elsewhere_ && elsewhere_->anyDataElseFence(userId);
 }
 
 bool PgAccountFootprint::anyData(const UserId& userId) {

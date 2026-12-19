@@ -127,13 +127,15 @@ public:
   std::vector<SignInMethod> signInMethods(const UserId& userId);
   bool removeApple(const UserId& userId);
 
-  // Apple can leave another account only when its footprint is empty.
-  enum class AttachOutcome { attached, alreadyMine, takenByAnother, refused };
+  // Apple can leave another account only when its footprint is empty. `busy`: the release of that account's fence moved
+  // under the takeover, which changed nothing and may be asked again in a moment.
+  enum class AttachOutcome { attached, alreadyMine, takenByAnother, refused, busy };
   AttachOutcome attachIdentity(const UserId& userId, const ProviderIdentity& identity);
 
   // Refused unless the caller's account holds nothing. `linked` carries a session for the surviving
-  // account. `callerGone`: a concurrent link folded the caller's account first, and its session went with it.
-  enum class LinkOutcome { linked, sameAccount, notEmpty, badLink, erasing, callerGone };
+  // account. `callerGone`: a concurrent link folded the caller's account first, and its session went with it. `busy`:
+  // the release of the caller's fence moved under the fold, which changed nothing and left the link unspent.
+  enum class LinkOutcome { linked, sameAccount, notEmpty, badLink, erasing, callerGone, busy };
   struct LinkResult {
     LinkOutcome outcome;
     std::optional<SignedIn> signedIn;

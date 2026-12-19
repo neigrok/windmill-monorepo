@@ -171,9 +171,9 @@ TEST(pg_apple_takeover_deletes_empty_account_and_returns_only_its_revoked_sessio
   f.repo.insertSession("pg-apple-mine", f.mine.id, sessionExpiry(f.now), "", f.now);
   auto changed = f.identity;
   changed.email = Email{"changed@example.com"}; changed.relayEmail = false;
-  const auto revoked = f.repo.takeOverIdentity(changed, f.other.id, f.mine.id);
-  REQUIRE(revoked);
-  CHECK_EQ(*revoked, (std::vector<std::string>{"pg-apple-old"}));
+  const auto revoked = f.repo.takeOverIdentity(changed, f.other.id, f.mine.id, f.now);
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(revoked));
+  CHECK_EQ(std::get<AuthRepository::Folded>(revoked).revokedSessions, (std::vector<std::string>{"pg-apple-old"}));
   CHECK(!f.repo.findUserById(f.other.id));
   CHECK(!f.repo.findSession("pg-apple-old"));
   CHECK(f.repo.findSession("pg-apple-mine"));
@@ -197,7 +197,8 @@ TEST(pg_apple_takeover_rechecks_product_and_replica_footprints_and_never_deletes
       if (state == 2) txn.exec_params("INSERT INTO sync_replicas(replica,account,last_seen) VALUES('pg-apple-replica',$1::uuid,1)", f.other.id.str());
       txn.commit();
     }
-    CHECK(!f.repo.takeOverIdentity(f.identity, f.other.id, f.mine.id));
+    CHECK(std::holds_alternative<AuthRepository::FoldRefused>(
+        f.repo.takeOverIdentity(f.identity, f.other.id, f.mine.id, f.now)));
     CHECK(f.repo.findUserById(f.other.id));
     CHECK(f.repo.findSession("pg-apple-old"));
     CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.other.id});
@@ -338,7 +339,7 @@ void preservesFootprint(const std::string& table, const std::string& insert, boo
     txn.commit();
   }
   CHECK(footprint->anyData(f.other.id));
-  CHECK(!repo.takeOverIdentity(f.identity, f.other.id, f.mine.id));
+  CHECK(std::holds_alternative<AuthRepository::FoldRefused>(repo.takeOverIdentity(f.identity, f.other.id, f.mine.id, f.now)));
   CHECK(repo.findUserById(f.other.id));
   CHECK(repo.findSession("pg-apple-old"));
   CHECK_EQ(repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.other.id});
@@ -436,16 +437,18 @@ TEST(pg_apple_takeover_waits_for_a_first_progress_write_then_rechecks_the_commit
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;
   CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
-  std::future<std::optional<std::vector<std::string>>> takeover;
+  std::future<AuthRepository::TakeOverOutcome> takeover;
   {
     PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
     txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR KEY SHARE", f.other.id.str());
     txn.exec_params("INSERT INTO node_progress(tree_id,user_id,node_id,status) VALUES('public-tree',$1,'node','complete')", f.other.id.str());
-    takeover = std::async(std::launch::async, [&] { return f.repo.takeOverIdentity(f.identity, f.other.id, f.mine.id); });
+    takeover = std::async(std::launch::async, [&] {
+      return f.repo.takeOverIdentity(f.identity, f.other.id, f.mine.id, f.now);
+    });
     CHECK(takeover.wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout);
     txn.commit();
   }
-  CHECK(!takeover.get());
+  CHECK(std::holds_alternative<AuthRepository::FoldRefused>(takeover.get()));
   CHECK(f.repo.findUserById(f.other.id));
   CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.other.id});
 }
@@ -556,10 +559,10 @@ TEST(pg_apple_a_door_deleted_holding_a_token_owes_its_revoke_once_and_a_door_mov
     txn.exec("DELETE FROM user_identities WHERE subject='pg-apple-bare'");
     txn.commit();
   }
-  const auto revoked = f.repo.takeOverIdentity(moved, f.other.id, f.mine.id);
+  const auto revoked = f.repo.takeOverIdentity(moved, f.other.id, f.mine.id, f.now);
 
   CHECK_EQ(afterUnbind, (std::vector<std::string>{"pg-apple-key/unbound-box attempts=0"}));
-  REQUIRE(revoked);
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(revoked));
   CHECK(!f.repo.findUserById(f.other.id));
   CHECK_EQ(Fixture::kept("pg-apple-moved"), std::string("pg-apple-key/moved-box"));
   CHECK_EQ(Fixture::owed(), (std::vector<std::string>{"pg-apple-key/unbound-box attempts=0"}));

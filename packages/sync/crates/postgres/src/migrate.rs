@@ -56,6 +56,11 @@ pub const SYNC: Migrator = Migrator::new(
             "owned_refs",
             include_str!("../migrations/0011_owned_refs.sql"),
         ),
+        Migration::new(
+            12,
+            "account_fences",
+            include_str!("../migrations/0012_account_fences.sql"),
+        ),
     ],
 );
 

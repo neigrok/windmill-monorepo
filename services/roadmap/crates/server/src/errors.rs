@@ -537,11 +537,12 @@ impl IntoResponse for Refusal {
     }
 }
 
-// Why a name was not kept: the engine's threads were full, no store keeps the name, the account is erased, or a fault.
+// Why a name was not kept: the threads were full, no store keeps the name, the account is fenced or erased, or a fault.
 #[derive(Debug)]
 pub enum PutAccountFailure {
     Threads(EngineRefusal),
     Name(AccountNameError),
+    Fenced,
     Erased,
     Store(StoreFault),
 }
@@ -551,6 +552,9 @@ impl fmt::Display for PutAccountFailure {
         match self {
             Self::Threads(refusal) => write!(formatter, "{refusal}"),
             Self::Name(error) => write!(formatter, "the account is not named: {error}"),
+            Self::Fenced => formatter.write_str(
+                "the account is fenced while the platform links it away: name it again once the fence is released",
+            ),
             Self::Erased => formatter.write_str("the account is erased: it is named no more"),
             Self::Store(fault) => write!(formatter, "{fault}"),
         }
@@ -569,6 +573,7 @@ impl From<PutAccountError> for PutAccountFailure {
     fn from(error: PutAccountError) -> Self {
         match error {
             PutAccountError::Name(error) => Self::Name(error),
+            PutAccountError::Fenced => Self::Fenced,
             PutAccountError::Erased => Self::Erased,
             PutAccountError::Store(fault) => Self::Store(fault),
         }
@@ -617,6 +622,7 @@ pub enum InternalError {
     AccountId(IdError),
     Source(DomainIdError),
     Body(serde_json::Error),
+    NameOrder(u64),
     Put(PutAccountFailure),
     Engine(EngineFailure),
     NoSource(TreeId),
@@ -631,6 +637,7 @@ impl InternalError {
             Self::AccountId(_)
             | Self::Source(_)
             | Self::Body(_)
+            | Self::NameOrder(_)
             | Self::Put(PutAccountFailure::Name(_)) => InternalCode::Invalid,
             Self::Put(PutAccountFailure::Erased) => InternalCode::Erased,
             Self::NoSource(_) | Self::Describe(ReadFailure::NoSuchTree(_)) => {
@@ -638,7 +645,9 @@ impl InternalError {
             }
             Self::Fork(failure) => InternalCode::Fork(ForkCode::new(failure)),
             Self::Put(
-                PutAccountFailure::Threads(_) | PutAccountFailure::Store(StoreFault::Transient(_)),
+                PutAccountFailure::Threads(_)
+                | PutAccountFailure::Fenced
+                | PutAccountFailure::Store(StoreFault::Transient(_)),
             )
             | Self::Engine(
                 EngineFailure::Crowded { .. }
@@ -679,6 +688,10 @@ impl fmt::Display for InternalError {
                     "the body is not the JSON object the door takes: {error}"
                 )
             }
+            Self::NameOrder(order) => write!(
+                formatter,
+                "the name's order {order} is past 2^53 - 1, the largest order a name is sent with"
+            ),
             Self::Put(failure) => write!(formatter, "{failure}"),
             Self::Engine(failure) => write!(formatter, "{failure}"),
             Self::NoSource(tree) => write!(
@@ -801,7 +814,9 @@ impl ForkCode {
                 CallFailure::Declined
                 | CallFailure::Unserved(_)
                 | CallFailure::Exchanges { .. }
-                | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))),
+                | CallFailure::Call(
+                    CallError::Transient(StoreFault::Transient(_)) | CallError::Fenced,
+                ),
             )
             | ForkFailure::Store(StoreFault::Transient(_))
             | ForkFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))) => {

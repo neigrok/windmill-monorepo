@@ -15,8 +15,8 @@ use sync_core::seq::Seq;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, OwnerWideRef,
-    ReadTransaction, Removals, RowAddress, ScopeHead, Store, Tally, WriteTransaction,
+    Account, AccountState, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows,
+    OwnerWideRef, ReadTransaction, Removals, RowAddress, ScopeHead, Store, Tally, WriteTransaction,
 };
 
 use crate::tables::{
@@ -69,7 +69,7 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
         &self.registry
     }
 
-    // Refused on a snapshot holding another epoch or the account's mark; one begun before the mark loses at commit.
+    // Refused on a snapshot holding another epoch, the account's mark or its fence; one begun before either loses at commit.
     fn write(
         &self,
         account: &AccountId,
@@ -85,8 +85,11 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
                 };
                 Err(OpenError::Store(StoreFault::Transient(changed)))
             }
-            Ok(tables) if tables.erased_accounts().is_erased(account) => Err(OpenError::Erased),
-            Ok(tables) => Ok(MemoryWrite::new(registry, committed, tables)),
+            Ok(tables) => match tables.account_state(account) {
+                AccountState::Open => Ok(MemoryWrite::new(registry, committed, tables)),
+                AccountState::Fenced => Err(OpenError::Fenced),
+                AccountState::Erased => Err(OpenError::Erased),
+            },
             Err(fault) => Err(OpenError::Store(fault)),
         };
         ready(began)
@@ -375,11 +378,11 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         ready(Ok(self.tables.accounts().find(ids)))
     }
 
-    fn is_erased(
+    fn find_account_state(
         &mut self,
         account: &AccountId,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
-        ready(Ok(self.tables.erased_accounts().is_erased(account)))
+    ) -> impl Future<Output = Result<AccountState, StoreFault>> + Send {
+        ready(Ok(self.tables.account_state(account)))
     }
 
     fn find_scopes(

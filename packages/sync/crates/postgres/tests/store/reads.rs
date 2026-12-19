@@ -6,7 +6,7 @@ use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId};
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
-use sync_core::seq::{IntentNumber, Seq};
+use sync_core::seq::{IntentNumber, NameOrder, Seq};
 use sync_postgres::store::PgStore;
 use sync_server::access::Reader;
 use sync_server::ports::store::{
@@ -196,7 +196,7 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
             let mut batch = Batch::new();
             batch.put_scope(head.clone());
             let mut write = indexed.maintain().await.unwrap();
-            write.accounts().put(&[Account::new(account.clone(), AccountName::new("John Doe").unwrap())]).await.unwrap();
+            write.accounts().put(&[Account::new(account.clone(), AccountName::new("John Doe").unwrap(), NameOrder::ZERO)]).await.unwrap();
             write.commit(batch).await.unwrap();
         }
 

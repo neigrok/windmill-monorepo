@@ -126,6 +126,10 @@ void respondApple(AuthService& auth, bool secure, const SessionCookieScopes& sco
       callback(error(drogon::k401Unauthorized, "apple sign-in could not be completed"));
       return;
     }
+    if (outcome == AuthService::AttachOutcome::busy) {
+      callback(linkBusy("the account that Apple ID opens"));
+      return;
+    }
     Json::Value body(Json::objectValue);
     body["user"] = userJson(*caller);
     body["attached"] = true;
@@ -633,6 +637,10 @@ void AuthApi::link(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
     callback(error(drogon::k401Unauthorized, "sign in to link this account"));
     return;
   }
+  if (result.outcome == AuthService::LinkOutcome::busy) {
+    callback(linkBusy("this account"));
+    return;
+  }
   if (result.outcome == AuthService::LinkOutcome::sameAccount) {
     Json::Value body(Json::objectValue);
     body["user"] = userJson(*caller);
@@ -845,6 +853,13 @@ void AuthApi::signOutEverywhere(const drogon::HttpRequestPtr& req, HttpCallback&
   auto response = drogon::HttpResponse::newHttpResponse();
   response->setStatusCode(drogon::k204NoContent);
   callback(response);
+}
+
+drogon::HttpResponsePtr linkBusy(const std::string& dropped) {
+  auto response = error(drogon::k503ServiceUnavailable,
+                        "an earlier link of " + dropped + " is still finishing; try again in a moment", "unavailable");
+  response->addHeader("Retry-After", "1");
+  return response;
 }
 
 drogon::HttpResponsePtr accountErasing() {

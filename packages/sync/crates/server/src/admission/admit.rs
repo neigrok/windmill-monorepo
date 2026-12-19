@@ -83,6 +83,7 @@ impl From<StoreFault> for Stop {
 impl From<OpenError> for Stop {
     fn from(error: OpenError) -> Self {
         match error {
+            OpenError::Fenced => Self::Rejected(AdmitError::Fenced),
             OpenError::Erased => Self::Rejected(AdmitError::Erased),
             OpenError::Store(fault) => Self::Store(fault),
         }

@@ -34,7 +34,7 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
 
         for (account, name) in [("u-john-doe", "John Doe"), ("u-jane-doe", "Jane Doe")] {
             let put = served.internal(Method::PUT, &format!("/internal/accounts/{account}"));
-            put.json(&json!({"name": name})).send().await.unwrap();
+            put.json(&json!({"name": name, "order": 1})).send().await.unwrap();
         }
 
         let note = |n: u64, text: &str, rev: u64| {
@@ -138,6 +138,7 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
             ("roadmap.forks", vec!["t_0000000000000002"]),
             ("roadmap.listings", vec!["t_0000000000000002", "t_0000000000000003"]),
             ("roadmap.refreshes", vec!["t_0000000000000002", "t_0000000000000003"]),
+            ("sync.account_fences", vec![]),
             ("sync.accounts", vec!["u-jane-doe"]),
             ("sync.erased_accounts", vec![mark.as_str()]),
             ("sync.replicas", vec!["rp_00000000000000000000000000000002", "rp_00000000000000000000000000000003"]),
@@ -241,7 +242,7 @@ async fn erasures_hold_their_places_to_their_end_without_their_callers_so_one_pa
 
         for (account, name) in [("u-john-doe", "John Doe"), ("u-jane-doe", "Jane Doe")] {
             let put = served.internal(Method::PUT, &format!("/internal/accounts/{account}"));
-            put.json(&json!({"name": name})).send().await.unwrap();
+            put.json(&json!({"name": name, "order": 1})).send().await.unwrap();
         }
 
         let mut gate = tool.begin().await.unwrap();

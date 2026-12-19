@@ -173,7 +173,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `PurgeEnd::Goes`, deleted with its rows, which only an erasure makes of a scope no reader follows
     alive: `ScopeHead::erased` takes the `ClosedAccount` only act 1 makes. `put_account` and
     `erase_account` write the accounts; the latter deletes the account's row and keeps its erasure
-    (`Batch::erasures`), which a store writes as its mark. `count_removals` counts what a batch's deletes and
+    (`Batch::erasures`), which a store writes as its mark, and releases its fence. `fence_account` and
+    `release_fence` raise and release an account's fence (`Batch::fences`, a `FenceWrite`), which a store
+    keeps by the same mark. `count_removals` counts what a batch's deletes and
     purges take (`Removals`); `apply` writes a batch ahead of its commit, as a sweep does, and both
     refuse a batch holding a row of another registry (`Batch::check_registry`, `FaultCause::ForeignRow`,
     naming the type and both fingerprints), so neither store keeps a row its reads would misplace, and
@@ -181,10 +183,13 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `rollback` ends a write undone once the store has freed its locks, which every stopped admission
     attempt awaits before it answers or waits.
     A store opens a write as an account's, `write(&AccountId)`, refused `OpenError::Erased` once the
-    account is erased, or as no account's, `maintain()`, for a sweep, an erasure, an import or a seed. An
-    erasure's queries are `scopes.find_owned`, `scopes.lock_with_overlays`, `replicas.lock_owned`,
-    `requests.lock_owned` and `accounts.lock`.
-    A read transaction answers the heads, the accounts a page header names, whether an account is erased,
+    account is erased and `OpenError::Fenced` while it is fenced, or as no account's, `maintain()`, for a
+    sweep, an erasure, a fence's release, an import or a seed. An erasure's queries are `scopes.find_owned`,
+    `scopes.lock_with_overlays`, `replicas.lock_owned`, `requests.lock_owned` and `accounts.lock`; a fence's
+    are `accounts.lock` and the `holds_owned` of scopes, replicas and requests, and a put's `accounts.find`,
+    the `Account` with the `NameOrder` it was named in.
+    A read transaction answers the heads, the accounts a page header names, an account's `AccountState`
+    (open, fenced or erased),
     whether it holds anything of an account (`holds_account_data`: a scope, alive or dead, a replica or a request; the footprint a product reports to the platform), the clock floor, the
     pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
     (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
@@ -414,7 +419,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `ClosedAccount::purge` one scope's batch, a tree with every overlay of it, each `PurgeEnd::Goes`, which
     only the closed account's proof makes. `actions::erase_account` runs the three acts over it, each tree in
     a transaction of its own, act 2's under the gates of the owners whose overlays die, and
-    `actions::put_account` names an account.
+    `actions::put_account` names an account, keeping a name only over one named before it (`Named`).
+  - `fence`: what a link asks of an account it would drop, pure (sync-server.md §9.4). `Footprint` is what
+    the account holds, and `Footprint::fence` the batch that fences an open one found empty.
+    `actions::fence_account` reads the footprint and raises the fence in one write under the account's gate
+    and lock, so no push lands between, and `actions::release_fence` opens the account's writes again.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
@@ -534,12 +543,15 @@ links it yet: the C++ server in `backend/platform` serves every product.
   revisions, results and requests already stored and gives `sync.meta` the rules its flags follow.
   `0008_erased_accounts.sql` adds `sync.erased_accounts`, the mark each erased account keeps, which
   `PgErasedAccounts` writes and reads, an import's checks among its readers,
-  `sync.refuse_erased`, which a write's BEGIN calls last, and the indexes an erasure finds an account's
+  `sync.refuse_erased`, which a write's BEGIN called last until `0012` replaced it, and the indexes an erasure finds an account's
   scopes and replicas by. `0009_held_epoch.sql` adds `sync.refuse_other_epoch`, which a write's BEGIN calls
   once it shares the store, refusing a write whose engine holds another epoch than the store
   (sync-server.md §9.2). `0010_refs.sql` adds `refs` and `rows_refs`, and refuses a store holding alive rows,
   whose refs SQL cannot read out of a record; `0011_owned_refs.sql` adds no column but those owners' entries,
-  and refuses a store whose overlays already hold rows with entries. `PgStore::write(account, epoch)` and
+  and refuses a store whose overlays already hold rows with entries. `0012_account_fences.sql` adds
+  `sync.account_fences`, each fenced account's mark, which `PgAccountFences` writes and reads,
+  `sync.refuse_closed`, raising `SYE01` for an erased account and `SYE04` for a fenced one in place of
+  `sync.refuse_erased`, and `sync.accounts.name_order`. `PgStore::write(account, epoch)` and
   `maintain()` write the one BEGIN query, so its
   bounds live in one place; a write's then takes its account's key whole (`AccountMark::lock_key`), as its
   erasure's first statement does, so an account's writes take turns in the database as its admissions do at
@@ -721,8 +733,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`), `refusal`, `errors` |
-| `sync_postgres` | built: `store`, `meta`, `accounts`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `fence`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
+| `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |

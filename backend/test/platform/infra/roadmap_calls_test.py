@@ -27,12 +27,14 @@ def free_port():
 class PlayedRoadmapService:
     # The roadmap service's internal doors and Resend's mail door on loopback (roadmap-service.md §8.5): every
     # request kept as its method, path and the bearer it carried, and its body beside it, each answered after `hang`
-    # seconds with the status `answer` holds at the time and, where `receipts` holds its path, that JSON.
+    # seconds with the status and JSON `replies` holds for its method and path, or else with the status `answer` holds
+    # at the time and, where `receipts` holds its path, that JSON.
     def __init__(self):
         self.requests = []
         self.bodies = []
         self.answer = 503
         self.receipts = {}
+        self.replies = {}
         self.hang = 0
         self.lock = threading.Lock()
         played = self
@@ -44,8 +46,9 @@ class PlayedRoadmapService:
                 with played.lock:
                     played.requests.append((self.command, self.path, self.headers.get("Authorization", "")))
                     played.bodies.append((self.path, body))
-                    status = played.answer
-                    receipt = played.receipts.get(self.path, "").encode()
+                    status, receipt = played.replies.get((self.command, self.path),
+                                                         (played.answer, played.receipts.get(self.path, "")))
+                    receipt = receipt.encode()
                     hang = played.hang
                 time.sleep(hang)
                 try:
@@ -88,7 +91,9 @@ class RoadmapCallsTest(unittest.TestCase):
     # account whose erasure is owed waits for the service with its link unspent; a fork sign-up owes its plant until
     # the service plants it, across a restart, answering with the copy only when its own attempt is planted; and fork
     # sign-ins against a service that hangs answer plain by their deadline while the server answers everything else, and
-    # a stop answers every one still waiting and writes the link of a fork link waiting on its description.
+    # a stop answers every one still waiting and writes the link of a fork link waiting on its description; and a link
+    # asks the footprint before it writes and the fence under its locks, a refused link releases the fence it asked, and
+    # every name owed carries an order greater than the last.
 
     def sql(self, statement):
         result = subprocess.run(["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement],
@@ -181,6 +186,15 @@ class RoadmapCallsTest(unittest.TestCase):
                  f"900000, nullif('{fork_source}', ''))")
         return link, digest
 
+    def link(self, port, session, token):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        connection.request("POST", "/v1/auth/link", body=json.dumps({"token": token}),
+                           headers={"Content-Type": "application/json", "Authorization": f"Bearer {session}"})
+        answer = connection.getresponse()
+        body = json.loads(answer.read().decode(errors="replace"))
+        connection.close()
+        return answer.status, body
+
     def revoked_session(self):
         return self.sql(f"select coalesce((select (revoked_ms is not null)::text from sessions "
                         f"where id = '{self.session_id}'), 'gone')")
@@ -214,6 +228,79 @@ class RoadmapCallsTest(unittest.TestCase):
                          [("revoke-credential", "503", "owed")])
         self.assertIn("roadmap call=revoke-credential answer=204 outcome=done", logged)
         self.assertEqual([marker for marker in (self.session, self.secret, self.session_id) if marker in logged], [])
+        self.passed = True
+
+    def test_a_link_fences_under_its_locks_a_refused_link_releases_its_fence_and_each_name_outranks_the_last(self):
+        dropped = self.user
+        refused = str(uuid.uuid4())
+        refused_session = "roadmap-calls-" + uuid.uuid4().hex
+        kept = f"roadmap-calls-kept-{uuid.uuid4().hex[:12]}@example.test"
+        self.addCleanup(self.sql, f"delete from users where id = '{refused}' or email = '{kept}'")
+        self.addCleanup(self.sql, f"delete from magic_links where email = '{kept}'")
+        self.sql(f"insert into users (id, email) values ('{refused}', 'roadmap-calls-{refused[:12]}@example.test')")
+        self.sql(f"insert into sessions (token_hash, user_id, expires_ms) values "
+                 f"('{hashlib.sha256(refused_session.encode()).hexdigest()}', '{refused}', "
+                 "(extract(epoch from now()) * 1000)::bigint + 3600000)")
+        self.service.answer = 204
+        self.service.replies = {
+            ("GET", f"/internal/accounts/{dropped}/footprint"): (200, json.dumps({"holds": False})),
+            ("POST", f"/internal/accounts/{dropped}/fence"): (200, json.dumps({"holds": False})),
+            ("GET", f"/internal/accounts/{refused}/footprint"): (200, json.dumps({"holds": False})),
+            ("POST", f"/internal/accounts/{refused}/fence"): (200, json.dumps({"holds": True})),
+        }
+        linking, _ = self.owe_link(kept, "")
+        refusing, refusing_digest = self.owe_link(kept, "")
+        port = self.start()
+
+        linked = self.link(port, self.session, linking)
+        not_empty = self.link(port, refused_session, refusing)
+        self.wait_for(lambda: ("DELETE", f"/internal/accounts/{refused}/fence", f"Bearer {self.secret}")
+                      in self.service.taken(), "the refused link's fence was released")
+        self.wait_for(lambda: ("DELETE", f"/internal/accounts/{dropped}", f"Bearer {self.secret}")
+                      in self.service.taken(), "the dropped account was erased")
+        account = linked[1]["user"]["id"]
+        self.wait_for(lambda: len(self.service.sent(f"/internal/accounts/{account}")) == 1, "the new account was named")
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        connection.request("PATCH", "/v1/me", body=json.dumps({"name": "Kept Again"}),
+                           headers={"Content-Type": "application/json", "Authorization": f"Bearer {linked[1]['session']}"})
+        renamed = connection.getresponse()
+        renamed.read()
+        connection.close()
+        self.wait_for(lambda: len(self.service.sent(f"/internal/accounts/{account}")) == 2, "the new name was sent")
+        self.wait_for(lambda: self.sql("select count(*) from owed_roadmap_calls") == "0", "every call was acknowledged")
+        self.stop()
+
+        self.assertEqual((linked[0], linked[1]["linked"]), (200, True))
+        self.assertEqual((not_empty[0], not_empty[1]["code"]), (409, "account-not-empty"))
+        self.assertEqual(renamed.status, 200)
+        self.assertEqual(self.sql(f"select (consumed_ms is null)::text from magic_links "
+                                  f"where token_hash = '{refusing_digest}'"), "true")
+        asked = self.service.taken()
+        self.assertEqual([(method, path) for method, path, _ in asked if f"/accounts/{dropped}" in path],
+                         [("GET", f"/internal/accounts/{dropped}/footprint"),
+                          ("POST", f"/internal/accounts/{dropped}/fence"),
+                          ("DELETE", f"/internal/accounts/{dropped}")])
+        self.assertEqual([(method, path) for method, path, _ in asked if f"/accounts/{refused}" in path],
+                         [("GET", f"/internal/accounts/{refused}/footprint"),
+                          ("POST", f"/internal/accounts/{refused}/fence"),
+                          ("DELETE", f"/internal/accounts/{refused}/fence")])
+        self.assertEqual({bearer for _, _, bearer in asked}, {f"Bearer {self.secret}"})
+        names = [json.loads(body) for body in self.service.sent(f"/internal/accounts/{account}")]
+        self.assertEqual([sorted(name) for name in names], [["name", "order"], ["name", "order"]])
+        self.assertEqual(names[1]["name"], "Kept Again")
+        self.assertLess(0, names[0]["order"])
+        self.assertLess(names[0]["order"], names[1]["order"])
+
+        logged = self.logged()
+        self.assertEqual(re.findall(r"roadmap call=fence-account answer=(\S+) outcome=(\S+) ", logged),
+                         [("200", "fenced"), ("200", "holds")])
+        self.assertEqual(re.findall(r"roadmap call=release-fence owed=(\S+)", logged), ["held", "held", "now"])
+        self.assertEqual(re.findall(r"roadmap call=release-fence answer=(\S+) outcome=(\S+) ", logged),
+                         [("204", "done")])
+        self.assertEqual([marker for marker in (linking, refusing, self.secret, refused_session, self.session)
+                          if marker in logged], [])
+        calls = "\n".join(line for line in logged.splitlines() if "roadmap call=" in line)
+        self.assertEqual([marker for marker in (dropped, refused, account) if marker in calls], [])
         self.passed = True
 
     def test_a_sign_in_that_meets_an_owed_erasure_answers_503_and_signs_in_with_the_same_link_once_it_is_erased(self):

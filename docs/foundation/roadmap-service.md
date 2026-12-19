@@ -686,6 +686,8 @@ The C++ backend calls these doors on the roadmap service:
 | `PUT /internal/accounts/{id}` | `put_account`: the name on sign-up and on rename (sync-server.md §9.4) |
 | `DELETE /internal/accounts/{id}` | `erase_account`, idempotent; called inside account deletion before the platform's own rows go |
 | `GET /internal/accounts/{id}/footprint` | whether the account holds roadmap data, for the account's footprint |
+| `POST /internal/accounts/{id}/fence` | the footprint, the account fenced where it holds nothing, for a link that drops it (sync-server.md §9.4) |
+| `DELETE /internal/accounts/{id}/fence` | releases the fence, idempotent |
 | `POST /internal/signup-forks/describe` | the words the magic-link mail uses for a fork at sign-up |
 | `POST /internal/signup-forks` | plants the fork in the account, keyed `signup-<source>`, idempotent |
 | `POST /internal/credentials/{id}/revoke` | drops every cached answer naming the credential and, for a session, closes its sockets, then answers `204`; idempotent (§8.2) |
@@ -768,16 +770,21 @@ the service's.
 service's.
 - **Requests.** Each carries `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>`. `{id}` is the account's id in
   engine.md §9.1's form, as resolution names it, percent-encoded as one path segment (`/` as `%2F`):
-  - `PUT /internal/accounts/{id}` with `Content-Type: application/json`, on sign-up and on each rename. A field the
-    service does not know is ignored, so the platform can add one first:
+  - `PUT /internal/accounts/{id}` with `Content-Type: application/json`, on sign-up and on each rename. `order` is
+    the name's ordering stamp: a positive integer of at most 2^53 - 1 the platform draws from its sequence
+    `roadmap_name_orders` as it owes the name, and sends byte for byte on every attempt. A field the service does
+    not know is ignored, so the platform can add one first:
 
     ```json
-    {"name": "John Doe"}
+    {"name": "John Doe", "order": 7}
     ```
   - `DELETE /internal/accounts/{id}`, with no body, inside the account's deletion before the platform's own rows go.
   - `GET /internal/accounts/{id}/footprint`, for the account's `AccountFootprint::anyData`.
+  - `POST /internal/accounts/{id}/fence`, with no body, inside the link's locked transaction (the link's race, below).
+  - `DELETE /internal/accounts/{id}/fence`, with no body, owed by a link before it asks the fence.
 - **Answers.** A success carries what follows; a failure's reason is in the service's line.
-  - `PUT`: `204` once the name is kept, the same name again included.
+  - `PUT`: `204` once the name is kept, the same name again included, and `204` too for a name whose order is below
+    the kept one's, which is dropped unwritten: the service keeps the name of the greatest order it was sent.
   - `DELETE`: `204` once no table the service owns, the engine's or roadmap's, holds a row of the account, and
     every live socket of the account is closed (sync-server.md §9.4). An account erased before, or never known,
     answers `204` too, and nothing is written. Another account's rows stay whole: Jane's fork of the account's
@@ -787,15 +794,21 @@ service's.
     backend's own footprint counts of `sync_scopes`, `sync_replicas` and `sync_requests` today, so an account that
     once held a roadmap and deleted it still holds data. `{"holds": false}` for an account only named, never known,
     or erased. A field of the answer the platform does not know is ignored.
+  - `POST …/fence`: `200` with `{"holds": …}` as the `GET` answers it, in one write under the account's turn with
+    the fence: `{"holds": false}` leaves the account fenced, unless it is erased, and `{"holds": true}` leaves it
+    open. A fence asked again answers the same and changes nothing.
+  - `DELETE …/fence`: `204` once the account's writes open again; also when no fence stood or the account is
+    erased.
 - **Status classes.** These are all; any other status (a `404` of a service without these doors yet, a `405`, a
   `413`, a proxy's `502` or `504`) is a fault.
   - `204` or `200`: done, as above.
-  - `400`: an `{id}` that is no account id, a body that is no object with a `name` string, or a name no store keeps
-    (one holding U+0000, or longer than 320 bytes). The platform's to mend: a retry answers the same.
+  - `400`: an `{id}` that is no account id, a body that is no object with a `name` string and an `order` integer, an
+    order past 2^53 - 1, or a name no store keeps (one holding U+0000, or longer than 320 bytes). The platform's to
+    mend: a retry answers the same.
   - `410`: a `PUT` of an erased account, which is named no more. Nothing to retry.
   - `401`: the secret is missing or wrong.
   - Transient: `503`, the store or the engine's threads busy or stopping, as many erasures running as their
-    ceiling allows (below), no connection, or no whole answer within the deadline.
+    ceiling allows (below), a `PUT` of a fenced account, no connection, or no whole answer within the deadline.
   - A fault: `500`, a store failure a retry may not mend, or any status not named here. It is reported on both
     sides.
 - **What the platform does with them.**
@@ -806,10 +819,12 @@ service's.
   - An account has at most one owed `PUT`: a later name replaces one not yet acknowledged, and a claimed call keeps
     the later name off the wire until the earlier call's deadline plus 10 s. An account's owed `DELETE` replaces its
     owed `PUT`, so no row keeps the name of an erased account.
-  - Owed by `footprint-fence`: the name the service keeps is the latest. The platform never has two names of one
-    account on the wire at once, but the service runs a `PUT` to its end whatever its caller does, so an old name
-    still queued there past the platform's deadline plus 10 s lands after the new one. That node adds an ordering
-    stamp to the body (the field the service ignores today), and the service keeps a name only over an older one.
+  - The name the service keeps is the latest the platform owed. The platform never has two names of one account on
+    the wire at once, but the service runs a `PUT` to its end whatever its caller does, so an old name still queued
+    there past the platform's deadline plus 10 s may land after the new one. Each name the platform owes carries a
+    greater `order` than every name owed before it, the replaced one included, and under the account's key the
+    service keeps a name only over one of a lower order: the late old name is answered `204` and dropped. A name
+    kept before orders existed, or brought by the copy (§9), holds order 0, below every name the platform sends.
   - A sign-in that meets an account whose `DELETE` is owed is refused `503` with `Retry-After: 1` and spends nothing
     it came with: the account holds its address until the service erased it (backend/AUTH.md).
   - A footprint is asked inside the link door's request and never owed. Anything but a `200` fails the link:
@@ -828,26 +843,32 @@ service's.
     the dropped account's credentials, owes its `DELETE` and drops its row. Two links of one account never
     interleave. Before that, each door may ask `GET …/footprint` unlocked, so a plain refusal keeps the link unspent;
     that pre-check is always a `GET`.
-  - Ruled, the footprint fences: `POST /internal/accounts/{id}/fence` answers as `GET …/footprint` does and, when the
-    account holds nothing, fences it under its account turn, so every later admission, hello and socket of the
-    account is refused as one being closed is (a push answers `401` and applies nothing). The device keeps the
-    creation unsent with its sender paused (engine.md §7.4) and offers it at sign-out (Keep).
+  - The locked ask is `POST /internal/accounts/{id}/fence`: it answers as `GET …/footprint` does and, when the
+    account holds nothing, fences it in the same write under the account's gate and key, so a push admitted
+    before it is found (`{"holds": true}`, the link refused) and one after it is refused, never both. While the
+    fence stands every admission, hello and live upgrade of the account is refused as one being closed is: a push,
+    a hello and an upgrade answer `401` with `as: null` and apply nothing, a call answers transient. The device
+    keeps the creation unsent with its sender paused (engine.md §7.4) and offers it at sign-out (Keep).
   - The fence is asked once per link: the locked ask, never the unlocked pre-check, which would fence an account the
     link then refuses.
   - The release is owed before the fence is asked. A fence the deadline cut off may still have fenced, and a crash may
-    fall between the fence and the link's commit, so a link owes `DELETE /internal/accounts/{id}/fence`, due after
-    the link's own deadline, in a transaction committed before it asks. The link's commit replaces that owed release
-    with the account's `DELETE` in its own transaction: an erasure owed beside a release reopens the race when the
-    release lands last. The link's commit deletes the owed release at the version it owed it at. If a sweep claimed it
-    since, the link rolls back and answers a retryable 503. Every other ending owes the release again, due at once, as
-    an upsert: a refusal, a fence that gave no answer, a failure. The device's next authentication resumes the push. A
-    release that reaches the service after the erasure is harmless.
-  - Until the service has the fence door, the platform asks `GET …/footprint` under the locks, and a push admitted
-    after that answer is the one window the fence closes. It lasts until the service erases the account or revokes
-    its sessions, not until the link commits: the commit marks the sessions, but the service admits over their open
-    sockets until the owed revocation or `DELETE` lands, about a second while it is reachable, and the whole backoff
-    while devices reach it and the platform does not.
-- **Deadline.** 2 s for a `PUT` or a footprint, each one row. 30 s for a `DELETE`, whose three acts take a
+    fall between the fence and the link's commit, so a link owes `DELETE /internal/accounts/{id}/fence` (the owed kind
+    `release-fence`, in the prompt lane), due 30 s later, past the link's own deadline, in a transaction committed
+    before it asks. While another release of the account is held by a link or on its way to the service, the link asks
+    nothing and answers a retryable `503`: a release claimed before a new fence could land after it.
+  - The link's commit owes the account's `DELETE`, which replaces its owed name, its plants and its release, and deletes
+    the owed release at the version it owed it at: an erasure owed beside a release reopens the race when the release
+    lands last, so no release is ever owed beside an owed erasure. If a sweep claimed the release since, its call may
+    have released the fence already: the link rolls back and answers a retryable `503`, its link unspent.
+  - Every other ending owes the release again, due at once, as an upsert in a transaction of its own: a refusal, a
+    fence that gave no answer, a failure, that busy rollback. The email link is spent in the fold's transaction, so
+    each of these leaves it unspent. The device's next authentication resumes the push. A release that reaches the
+    service after the erasure is harmless.
+  - A release waits for the account's gate as a fence does, so in one service process a fence that began before
+    the release lands before it. **Not settled:** a fence whose request the platform gave up on while it still
+    waited for one of the engine's threads, and which began after the release ran, stands with nothing owed to
+    release it, until the account's next link releases it or its erasure ends it.
+- **Deadline.** 2 s for a `PUT`, a footprint, a fence or its release, each one row. 30 s for a `DELETE`, whose three acts take a
   transaction a tree. The service runs one erasure of an account at a time: a call the deadline cut off runs to its
   end, and the next call, given a place under the erasure ceiling (below), waits for it outside the engine's
   threads, then finds the account erased and answers `204` at once. No two calls ever hold two of the engine's threads for one account. Accounts share 64 such turns by a

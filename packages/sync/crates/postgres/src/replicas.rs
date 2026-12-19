@@ -19,15 +19,6 @@ impl<'t> PgReplicas<'t> {
         Self { connection }
     }
 
-    // Whether the account holds a replica: one `exists` on `replicas_owned`.
-    pub async fn holds_owned(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
-        sqlx::query_scalar("select exists (select from sync.replicas where account = $1)")
-            .bind(account.as_str())
-            .fetch_one(&mut *self.connection)
-            .await
-            .map_err(store_fault)
-    }
-
     // Every replica in id order, as a server state writes them.
     pub async fn find_all(&mut self) -> Result<Vec<Replica>, StoreFault> {
         let rows =
@@ -167,6 +158,15 @@ impl ReplicaRepository for PgReplicas<'_> {
 
         let ids = ids.iter().map(|id| Column::new("sync.replicas.id").replica(id));
         Ok(ids.collect::<Result<_, _>>()?)
+    }
+
+    // Whether the account holds a replica: one `exists` on `replicas_owned`.
+    async fn holds_owned(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        sqlx::query_scalar("select exists (select from sync.replicas where account = $1)")
+            .bind(account.as_str())
+            .fetch_one(&mut *self.connection)
+            .await
+            .map_err(store_fault)
     }
 }
 

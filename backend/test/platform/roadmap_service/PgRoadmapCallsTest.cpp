@@ -1,10 +1,13 @@
+#include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
+#include "platform/application/AuthService.h"
 #include "platform/roadmap_service/PgRoadmapCalls.h"
 #include "platform/roadmap_service/PgRoadmapOwing.h"
 #include "platform/roadmap_service/RoadmapCallAttempts.h"
 #include "platform/roadmap_service/RoadmapCallSweep.h"
 
 #include "test/PgTestPool.h"
+#include "test/platform/Fakes.h"
 #include "test/testing.h"
 
 #include <pqxx/pqxx>
@@ -30,8 +33,10 @@
 // one PUT an account, every credential's end marked and owed and deleted once acknowledged, nothing owed with no service,
 // a refresh that cannot revive a revoked session or grant, an erasure that waits for the service's and holds no sweep
 // back, erasures in a lane of their own, a restart that finishes what was owed before it, a kind this image does not
-// call, both link doors, whose footprint the service must answer under the accounts' locks, and the plant a forked
-// sign-in owes with its session, made once by the sign-in or the sweep and dropped by its account's erasure.
+// call, both link doors, whose footprint the service must answer under the accounts' locks and fence, the release of that
+// fence each link owes before it asks and again at every end but its drop, the order every owed name carries, and the
+// plant a forked sign-in owes with its session, made once by the sign-in or the sweep and dropped by its account's
+// erasure.
 using namespace wm;
 using namespace wm::roadmap_service;
 
@@ -64,12 +69,16 @@ struct FakeDoors : RoadmapDoors {
   DoorAnswer describe(const std::string&) override { return DoorAnswer::answered(404); }
 };
 
-// The service's footprint, answering as `answer` does each time it is asked.
-struct PlayedFootprint : AccountFootprint {
+// The service's footprint, answering as `answer` does each time it is asked, and keeping which door each ask took.
+struct PlayedFootprint : ServiceFootprint {
   std::function<bool()> answer;
-  int asked = 0;
+  std::vector<std::string> asked;
   bool anyData(const UserId&) override {
-    ++asked;
+    asked.push_back("footprint");
+    return answer();
+  }
+  bool anyDataElseFence(const UserId&) override {
+    asked.push_back("fence");
     return answer();
   }
 };
@@ -79,14 +88,16 @@ struct NoAcknowledgements : RoadmapAcknowledgements {
   void credentialRevoked(const std::string&) override {}
 };
 
-// Nothing owed and no account of these cases, so each begins and ends on a clean table: only these cases owe calls.
+// Nothing owed and no account of these cases, so each begins and ends on a clean table: only these cases owe calls. The
+// orders of the names they owe start again at 1.
 void fresh() {
   PgLease lease{*pgTestPool()};
   pqxx::work txn{*lease};
   txn.exec("DELETE FROM owed_roadmap_calls");
+  txn.exec("SELECT setval('roadmap_name_orders', 1, false)");
   txn.exec("DELETE FROM user_identities WHERE subject LIKE 'pg-roadmap-calls-%'");
   txn.exec("DELETE FROM users WHERE email LIKE 'pg-roadmap-calls-%'");
-  txn.exec("DELETE FROM magic_links WHERE token_hash LIKE 'pg-roadmap-calls-%'");
+  txn.exec("DELETE FROM magic_links WHERE token_hash LIKE 'pg-roadmap-calls-%' OR email LIKE 'pg-roadmap-calls-%'");
   txn.exec("DELETE FROM apple_tickets WHERE token_hash LIKE 'pg-roadmap-calls-%'");
   txn.commit();
 }
@@ -153,6 +164,8 @@ std::string sessionId(PgAuthRepository& repo, const std::string& digest) { retur
 
 }
 
+// Each name owed draws its order anew, so a later name outranks an earlier one at the service whichever lands last: over a
+// name still owed, and in a new row once the last name was acknowledged.
 TEST(pg_roadmap_calls_a_sign_up_and_each_rename_owe_one_put_and_the_latest_name_wins) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
@@ -171,8 +184,17 @@ TEST(pg_roadmap_calls_a_sign_up_and_each_rename_owe_one_put_and_the_latest_name_
   CHECK(!finishedTheOldName);
   CHECK(calls.due(Lane::prompt, wallMs() + 1, 10).empty());
   CHECK_EQ(calls.due(Lane::prompt, *claimed->nextAtMs, 10).size(), std::size_t{1});
+  CHECK_EQ(claimed->body, std::string(R"({"name":"Ada","order":1})"));
   CHECK_EQ(owedAsText({{ada.id.str(), "ada"}}),
-           (std::vector<std::string>{R"(put-account ada {"name":"Ada Lovelace"} attempts=0)"}));
+           (std::vector<std::string>{R"(put-account ada {"name":"Ada Lovelace","order":2} attempts=0)"}));
+
+  const std::vector<OwedRoadmapCall> renamed = calls.due(Lane::prompt, *claimed->nextAtMs, 10);
+  REQUIRE_EQ(renamed.size(), std::size_t{1});
+  REQUIRE(calls.remove(renamed[0]));
+  repo.updateName(ada.id, "Ada King");
+
+  CHECK_EQ(owedAsText({{ada.id.str(), "ada"}}),
+           (std::vector<std::string>{R"(put-account ada {"name":"Ada King","order":3} attempts=0)"}));
   fresh();
 }
 
@@ -224,7 +246,7 @@ TEST(pg_roadmap_calls_every_credential_end_marks_it_owes_its_revoke_and_deletes_
   CHECK_EQ(marks("mcp_keys", ada.id), (std::vector<std::string>{"revoked"}));
   CHECK_EQ(marks("oauth_grants", ada.id), (std::vector<std::string>{"revoked"}));
   CHECK_EQ(owedAsText(names), (std::vector<std::string>{
-                                  R"(put-account ada {"name":"Ada"} attempts=0)", "revoke-credential out attempts=0",
+                                  R"(put-account ada {"name":"Ada","order":1} attempts=0)", "revoke-credential out attempts=0",
                                   "revoke-credential one attempts=0", "revoke-credential other attempts=0",
                                   "revoke-credential key attempts=0", "revoke-credential grant attempts=0",
                                   "revoke-credential kept attempts=0"}));
@@ -310,7 +332,7 @@ TEST(pg_roadmap_calls_a_final_close_owes_its_erasure_in_place_of_its_name_and_pl
   CHECK(boEnd == AuthRepository::AccountEnd::notFinal);
   CHECK(repo.findUserById(ada.id).has_value());
   CHECK_EQ(owedAsText({{ada.id.str(), "ada"}, {bo.id.str(), "bo"}, {bo.id.str() + "/t_0000000000000001", "bo/t1"}}),
-           (std::vector<std::string>{R"(put-account bo {"name":"Bo"} attempts=0)",
+           (std::vector<std::string>{R"(put-account bo {"name":"Bo","order":2} attempts=0)",
                                      R"(plant-signup-fork bo/t1 {"account":")" + bo.id.str() +
                                          R"(","source":"t_0000000000000001"} attempts=0)",
                                      "erase-account ada attempts=0"}));
@@ -343,7 +365,7 @@ TEST(pg_roadmap_calls_a_new_sweep_over_the_same_database_finishes_the_calls_owed
     sweep.pass(Lane::prompt);
     CHECK_EQ(doors.asked, (std::vector<std::string>{"put-account " + ada.id.str(), "revoke-credential " + out}));
   }
-  CHECK_EQ(owedAsText(names), (std::vector<std::string>{R"(put-account ada {"name":"Ada"} attempts=1)",
+  CHECK_EQ(owedAsText(names), (std::vector<std::string>{R"(put-account ada {"name":"Ada","order":1} attempts=1)",
                                                         "revoke-credential out attempts=1"}));
   CHECK_EQ(marks("sessions", ada.id), (std::vector<std::string>{"revoked"}));
 
@@ -396,7 +418,7 @@ TEST(pg_roadmap_calls_a_forked_sign_in_owes_one_plant_an_account_and_source_with
                        {ada.id.str() + "/t_0000000000000002", "ada/t2"},
                        {bo.id.str() + "/t_0000000000000001", "bo/t1"}}),
            (std::vector<std::string>{
-               R"(put-account ada {"name":"Ada"} attempts=0)", R"(put-account bo {"name":"Bo"} attempts=0)",
+               R"(put-account ada {"name":"Ada","order":1} attempts=0)", R"(put-account bo {"name":"Bo","order":2} attempts=0)",
                R"(plant-signup-fork ada/t1 {"account":")" + ada.id.str() + R"(","source":"t_0000000000000001"} attempts=0)",
                R"(plant-signup-fork ada/t2 {"account":")" + ada.id.str() + R"(","source":"t_0000000000000002"} attempts=0)",
                R"(plant-signup-fork bo/t1 {"account":")" + bo.id.str() + R"(","source":"t_0000000000000001"} attempts=0)"}));
@@ -434,7 +456,7 @@ TEST(pg_roadmap_calls_a_plant_cut_short_is_finished_by_a_new_sweep_after_a_resta
     CHECK_EQ(doors.asked, std::vector<std::string>(2, "plant-signup-fork " + ada.id.str() + "/t_0000000000000001"));
     CHECK_EQ(doors.bodies, std::vector<std::string>(2, body));
   }
-  CHECK_EQ(owedAsText(names), (std::vector<std::string>{R"(put-account ada {"name":"Ada"} attempts=0)",
+  CHECK_EQ(owedAsText(names), (std::vector<std::string>{R"(put-account ada {"name":"Ada","order":1} attempts=0)",
                                                         "plant-signup-fork ada/t1 " + body + " attempts=2"}));
   CHECK_EQ(scalar("SELECT last_outcome FROM owed_roadmap_calls WHERE kind = 'plant-signup-fork'"), std::string("timeout"));
 
@@ -448,7 +470,7 @@ TEST(pg_roadmap_calls_a_plant_cut_short_is_finished_by_a_new_sweep_after_a_resta
 
   CHECK_EQ(restartedDoors.asked, (std::vector<std::string>{"plant-signup-fork " + ada.id.str() + "/t_0000000000000001"}));
   CHECK_EQ(restartedDoors.bodies, (std::vector<std::string>{body}));
-  CHECK_EQ(owedAsText(names), (std::vector<std::string>{R"(put-account ada {"name":"Ada"} attempts=0)"}));
+  CHECK_EQ(owedAsText(names), (std::vector<std::string>{R"(put-account ada {"name":"Ada","order":1} attempts=0)"}));
   fresh();
 }
 
@@ -512,27 +534,25 @@ TEST(pg_roadmap_calls_one_owed_plant_is_made_by_one_caller_whichever_claims_it_f
   CHECK(!sweepAnswer.has_value());
   CHECK_EQ(doors.asked, (std::vector<std::string>{third}));
   CHECK_EQ(owedAsText({{ada.id.str(), "ada"}, {ada.id.str() + "/t_0000000000000001", "ada/t1"}}),
-           (std::vector<std::string>{R"(put-account ada {"name":"Ada"} attempts=0)",
+           (std::vector<std::string>{R"(put-account ada {"name":"Ada","order":1} attempts=0)",
                                      R"(plant-signup-fork ada/t1 {"account":")" + ada.id.str() +
                                          R"(","source":"t_0000000000000001"} attempts=1)"}));
   fresh();
 }
 
 namespace {
-// Two accounts of these cases, the one whose Apple door a link moves (`dropped`) holding a session.
+// Two accounts of these cases, the one a link drops (`dropped`) holding a session and an Apple door, and a link that
+// names the one it keeps.
 struct Link {
   std::shared_ptr<PlayedFootprint> service = std::make_shared<PlayedFootprint>();
-  PgAuthRepository repo{pgTestPool(),
-                        std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"trees", "owner_id"}},
-                                                             service),
-                        {},
-                        nullptr,
-                        nullptr,
-                        owing()};
+  std::shared_ptr<PgAccountFootprint> footprint =
+      std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"trees", "owner_id"}}, service);
+  PgAuthRepository repo{pgTestPool(), footprint, {}, nullptr, nullptr, owing()};
   User kept = repo.createUser(Email{"pg-roadmap-calls-kept@example.com"}, "Kept");
   User dropped = repo.createUser(Email{"pg-roadmap-calls-dropped@example.com"}, "Dropped");
   ProviderIdentity identity{Provider::apple, "pg-roadmap-calls-door", Email{"pg-roadmap-calls-door@example.com"}, "Sam",
                             true, true};
+  std::string digest = "pg-roadmap-calls-link";
 
   Link() {
     PgLease lease{*pgTestPool()};
@@ -541,9 +561,18 @@ struct Link {
     txn.commit();
     repo.tryBindIdentity(identity, dropped.id);
     repo.insertSession("pg-roadmap-calls-dropped", dropped.id, wallMs() + 3'600'000, "", wallMs());
+    repo.insertLink(digest, "pg-roadmap-calls-link-code", kept.email, wallMs(), wallMs() + 900'000, "");
   }
   ~Link() { fresh(); }
+
+  bool linkSpent() { return repo.findLink(digest)->consumed; }
 };
+
+// The release of the fence, as when it comes due after `now`, or `none`.
+std::string releaseDue(UnixMs now) {
+  return scalar("SELECT coalesce((SELECT (next_at_ms - " + std::to_string(now) +
+                ")::text FROM owed_roadmap_calls WHERE kind = 'release-fence'), 'none')");
+}
 }
 
 TEST(pg_roadmap_calls_a_link_fails_while_the_service_gives_no_footprint_and_owes_the_dropped_account_erasure_once_empty) {
@@ -553,33 +582,37 @@ TEST(pg_roadmap_calls_a_link_fails_while_the_service_gives_no_footprint_and_owes
   const std::string session = sessionId(link.repo, "pg-roadmap-calls-dropped");
 
   link.service->answer = []() -> bool {
-    throw std::runtime_error("the roadmap service's footprint door answered timeout, not 200");
+    throw std::runtime_error("the roadmap service's fence door answered timeout, not 200");
   };
   std::string failure;
   try {
-    link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id);
+    link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
   } catch (const std::runtime_error& error) {
     failure = error.what();
   }
   link.service->answer = [] { return true; };
-  const auto refused = link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id);
+  const auto refused = link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
 
-  CHECK_EQ(failure, std::string("the roadmap service's footprint door answered timeout, not 200"));
-  CHECK(!refused.has_value());
+  CHECK_EQ(failure, std::string("the roadmap service's fence door answered timeout, not 200"));
+  CHECK(std::holds_alternative<AuthRepository::FoldRefused>(refused));
   CHECK(link.repo.findUserById(link.dropped.id).has_value());
   CHECK(link.repo.findSession("pg-roadmap-calls-dropped").has_value());
-  CHECK(owedAsText({}).empty());
+  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}), (std::vector<std::string>{"release-fence dropped attempts=0"}));
+  CHECK_EQ(releaseDue(0), std::string("0"));
 
   link.service->answer = [] { return false; };
-  const auto linked = link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id);
+  const auto linked = link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
 
-  CHECK_EQ(linked, (std::optional<std::vector<std::string>>{{"pg-roadmap-calls-dropped"}}));
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(linked));
+  CHECK_EQ(std::get<AuthRepository::Folded>(linked).revokedSessions, (std::vector<std::string>{"pg-roadmap-calls-dropped"}));
   CHECK(!link.repo.findUserById(link.dropped.id).has_value());
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}, {session, "session"}}),
            (std::vector<std::string>{"revoke-credential session attempts=0", "erase-account dropped attempts=0"}));
-  CHECK_EQ(link.service->asked, 3);
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence", "fence", "fence"}));
 }
 
+// The first link holds the release while it asks the fence, so a second link of the account asks nothing and answers at
+// once that it is busy, never waiting on the first's locks.
 TEST(pg_roadmap_calls_two_links_of_one_account_never_interleave_across_the_services_footprint) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
@@ -596,24 +629,27 @@ TEST(pg_roadmap_calls_two_links_of_one_account_never_interleave_across_the_servi
   };
 
   auto first = std::async(std::launch::async, [&] {
-    return link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id);
+    return link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
   });
   asked.get_future().wait();
   auto second = std::async(std::launch::async, [&] {
-    return link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id);
+    return link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
   });
-  const bool secondWaited = second.wait_for(std::chrono::milliseconds(500)) == std::future_status::timeout;
+  const bool secondAnsweredAtOnce = second.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
   answer.set_value();
   const auto firstLinked = first.get();
   const auto secondLinked = second.get();
 
-  CHECK(secondWaited);
-  CHECK_EQ(firstLinked, (std::optional<std::vector<std::string>>{{"pg-roadmap-calls-dropped"}}));
-  CHECK(!secondLinked.has_value());
-  CHECK_EQ(link.service->asked, 1);
+  CHECK(secondAnsweredAtOnce);
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(firstLinked));
+  CHECK_EQ(std::get<AuthRepository::Folded>(firstLinked).revokedSessions,
+           (std::vector<std::string>{"pg-roadmap-calls-dropped"}));
+  CHECK(std::holds_alternative<AuthRepository::FenceReleasing>(secondLinked));
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence"}));
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}).back(), std::string("erase-account dropped attempts=0"));
 }
 
+// A refusal under the locks leaves the link unspent, so the same link folds once the account is found empty.
 TEST(pg_roadmap_calls_the_email_links_fold_asks_the_services_footprint_under_the_accounts_locks) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
@@ -621,18 +657,144 @@ TEST(pg_roadmap_calls_the_email_links_fold_asks_the_services_footprint_under_the
   const std::string session = sessionId(link.repo, "pg-roadmap-calls-dropped");
 
   link.service->answer = [] { return true; };
-  const auto refused = link.repo.foldAccount(link.dropped.id, link.kept.id);
+  const auto refused = link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
+  const bool spentByTheRefusal = link.linkSpent();
   link.service->answer = [] { return false; };
-  const auto folded = link.repo.foldAccount(link.dropped.id, link.kept.id);
+  const auto folded = link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
 
   CHECK(std::holds_alternative<AuthRepository::FoldRefused>(refused));
+  CHECK(!spentByTheRefusal);
   REQUIRE(std::holds_alternative<AuthRepository::Folded>(folded));
   CHECK_EQ(std::get<AuthRepository::Folded>(folded).revokedSessions, (std::vector<std::string>{"pg-roadmap-calls-dropped"}));
+  CHECK(link.linkSpent());
   CHECK(!link.repo.findUserById(link.dropped.id).has_value());
   CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-roadmap-calls-door"), std::optional<UserId>{link.kept.id});
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}, {session, "session"}}),
            (std::vector<std::string>{"revoke-credential session attempts=0", "erase-account dropped attempts=0"}));
-  CHECK_EQ(link.service->asked, 2);
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence", "fence"}));
+}
+
+// The link door asks the footprint before it writes anything and the fence only under its locks, with the release of the
+// fence owed and committed before it asks, due after the hold; the fold that drops the account owes its erasure in place
+// of that release.
+TEST(pg_roadmap_calls_a_link_asks_the_footprint_unlocked_and_fences_under_its_locks_its_release_owed_first) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  const std::string session = sessionId(link.repo, "pg-roadmap-calls-dropped");
+  fake::FakeEmail email;
+  OpenSslTokenGenerator tokens;
+  WallClock clock;
+  fake::FakeSessionRevocations revocations;
+  AuthService auth{link.repo, email, tokens, clock, *link.footprint, revocations, "https://windmill.works"};
+  link.repo.insertLink(tokens.digestOf("pg-roadmap-calls-secret"), "pg-roadmap-calls-secret-code", link.kept.email,
+                       clock.now, clock.now + 900'000, "");
+
+  std::vector<std::string> releaseWhenAsked;
+  link.service->answer = [&] {
+    releaseWhenAsked.push_back(releaseDue(clock.now));
+    return false;
+  };
+  const AuthService::LinkResult linked = auth.linkAccount(link.dropped.id, "pg-roadmap-calls-secret");
+
+  CHECK(linked.outcome == AuthService::LinkOutcome::linked);
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"footprint", "fence"}));
+  CHECK_EQ(releaseWhenAsked, (std::vector<std::string>{"none", "30000"}));
+  CHECK(link.repo.findLink(tokens.digestOf("pg-roadmap-calls-secret"))->consumed);
+  CHECK(!link.repo.findUserById(link.dropped.id).has_value());
+  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}, {session, "session"}}),
+           (std::vector<std::string>{"revoke-credential session attempts=0", "erase-account dropped attempts=0"}));
+}
+
+// A sweep that claims the release between the fence and the fold's commit may already have released the fence, so the
+// fold rolls back: the link answers that it is busy, keeps its link unspent and folds nothing, and the release is owed
+// again at once.
+TEST(pg_roadmap_calls_a_release_a_sweep_claimed_since_rolls_the_link_back_unspent_and_is_owed_again_at_once) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  fake::FakeEmail email;
+  OpenSslTokenGenerator tokens;
+  WallClock clock;
+  fake::FakeSessionRevocations revocations;
+  AuthService auth{link.repo, email, tokens, clock, *link.footprint, revocations, "https://windmill.works"};
+  link.repo.insertLink(tokens.digestOf("pg-roadmap-calls-secret"), "pg-roadmap-calls-secret-code", link.kept.email,
+                       clock.now, clock.now + 900'000, "");
+  PgRoadmapCalls calls{pgTestPool()};
+
+  bool claimedBySweep = false;
+  link.service->answer = [&, asked = 0]() mutable {
+    if (++asked == 1) return false;
+    const std::vector<OwedRoadmapCall> due = calls.due(Lane::prompt, wallMs() + OwedRoadmapCall::kFenceHoldMs + 1, 10);
+    claimedBySweep = due.size() == 1 && calls.update(due[0].claimed(wallMs())).has_value();
+    return false;
+  };
+  const AuthService::LinkResult busy = auth.linkAccount(link.dropped.id, "pg-roadmap-calls-secret");
+
+  CHECK(claimedBySweep);
+  CHECK(busy.outcome == AuthService::LinkOutcome::busy);
+  CHECK(!link.repo.findLink(tokens.digestOf("pg-roadmap-calls-secret"))->consumed);
+  CHECK(link.repo.findUserById(link.dropped.id).has_value());
+  CHECK(link.repo.findSession("pg-roadmap-calls-dropped").has_value());
+  CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-roadmap-calls-door"), std::optional<UserId>{link.dropped.id});
+  CHECK(revocations.digests.empty());
+  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}), (std::vector<std::string>{"release-fence dropped attempts=0"}));
+  CHECK_EQ(releaseDue(0), std::string("0"));
+}
+
+// A fence that gave no answer may have fenced, and a sweep may have finished the release meanwhile: the release is owed
+// again at once, its row made again.
+TEST(pg_roadmap_calls_a_fence_that_gave_no_answer_owes_its_release_at_once_even_where_its_row_went) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  PgRoadmapCalls calls{pgTestPool()};
+
+  bool finishedBySweep = false;
+  link.service->answer = [&]() -> bool {
+    const std::vector<OwedRoadmapCall> due = calls.due(Lane::prompt, wallMs() + OwedRoadmapCall::kFenceHoldMs + 1, 10);
+    finishedBySweep = due.size() == 1 && calls.remove(due[0]);
+    throw std::runtime_error("the roadmap service's fence door answered timeout, not 200");
+  };
+  std::string failure;
+  try {
+    link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
+  } catch (const std::runtime_error& error) {
+    failure = error.what();
+  }
+
+  CHECK(finishedBySweep);
+  CHECK_EQ(failure, std::string("the roadmap service's fence door answered timeout, not 200"));
+  CHECK(!link.linkSpent());
+  CHECK(link.repo.findUserById(link.dropped.id).has_value());
+  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}), (std::vector<std::string>{"release-fence dropped attempts=0"}));
+  CHECK_EQ(releaseDue(0), std::string("0"));
+}
+
+// A release a sweep is calling may land after any fence asked now, so the link asks nothing and writes nothing until that
+// call has ended.
+TEST(pg_roadmap_calls_a_link_asks_no_fence_while_a_release_of_its_account_is_on_its_way) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  PgRoadmapCalls calls{pgTestPool()};
+  link.service->answer = [] { return true; };
+  REQUIRE(std::holds_alternative<AuthRepository::FoldRefused>(
+      link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs())));
+  const std::vector<OwedRoadmapCall> due = calls.due(Lane::prompt, wallMs() + 1, 10);
+  REQUIRE_EQ(due.size(), std::size_t{1});
+  const std::optional<OwedRoadmapCall> onItsWay = calls.update(due[0].claimed(wallMs()));
+  REQUIRE(onItsWay.has_value());
+
+  link.service->answer = [] { return false; };
+  const auto busy = link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
+
+  CHECK(std::holds_alternative<AuthRepository::FenceReleasing>(busy));
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence"}));
+  CHECK(!link.linkSpent());
+  CHECK(link.repo.findUserById(link.dropped.id).has_value());
+  CHECK_EQ(scalar("SELECT version || ' ' || next_at_ms FROM owed_roadmap_calls WHERE kind = 'release-fence'"),
+           std::to_string(onItsWay->version) + " " + std::to_string(*onItsWay->nextAtMs));
 }
 
 namespace {
@@ -823,11 +985,13 @@ TEST(pg_roadmap_calls_with_the_switch_off_every_deletion_path_deletes_at_once_an
 
   repo.closeAccount(accounts[1].id, now - 120'000, now - 60'000);
   CHECK(repo.endAccount(accounts[1].id, now) == AuthRepository::AccountEnd::erased);
-  REQUIRE(std::holds_alternative<AuthRepository::Folded>(repo.foldAccount(accounts[2].id, accounts[5].id)));
+  repo.insertLink("pg-roadmap-calls-link", "pg-roadmap-calls-link-code", accounts[5].email, now, now + 900'000, "");
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(
+      repo.foldAccount(accounts[2].id, accounts[5].id, "pg-roadmap-calls-link", now)));
   const ProviderIdentity door{Provider::apple, "pg-roadmap-calls-door", Email{"pg-roadmap-calls-door@example.com"},
                               "Sam", true, true};
   REQUIRE(repo.tryBindIdentity(door, accounts[3].id));
-  REQUIRE(repo.takeOverIdentity(door, accounts[3].id, accounts[5].id).has_value());
+  REQUIRE(std::holds_alternative<AuthRepository::Folded>(repo.takeOverIdentity(door, accounts[3].id, accounts[5].id, now)));
   repo.closeAccount(accounts[4].id, now, now + 60'000);
 
   const std::string owned = "user_id IN (SELECT id FROM users WHERE email LIKE 'pg-roadmap-calls-%')";
@@ -851,10 +1015,11 @@ struct KindCheckRestored {
     try {
       owe([](PgRoadmapCalls&, pqxx::work& txn) {
         txn.exec("DELETE FROM owed_roadmap_calls WHERE kind NOT IN ('put-account', 'erase-account', 'revoke-credential', "
-                 "'plant-signup-fork')");
+                 "'plant-signup-fork', 'release-fence')");
         txn.exec("ALTER TABLE owed_roadmap_calls DROP CONSTRAINT IF EXISTS owed_roadmap_calls_kind_check");
         txn.exec("ALTER TABLE owed_roadmap_calls ADD CONSTRAINT owed_roadmap_calls_kind_check "
-                 "CHECK (kind IN ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork'))");
+                 "CHECK (kind IN ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork', "
+                 "'release-fence'))");
       });
     } catch (const std::exception& error) {
       std::fprintf(stderr, "owed_roadmap_calls_kind_check not restored: %s\n", error.what());
@@ -870,7 +1035,7 @@ TEST(pg_roadmap_calls_a_kind_this_image_does_not_call_holds_back_no_other_call) 
   const KindCheckRestored restored;
   owe([](PgRoadmapCalls& calls, pqxx::work& txn) {
     txn.exec("ALTER TABLE owed_roadmap_calls DROP CONSTRAINT IF EXISTS owed_roadmap_calls_kind_check");
-    txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('release-fence', 'later', 0)");
+    txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('later-kind', 'later', 0)");
     calls.oweRevokes(txn, {"00000000-0000-4000-8000-000000000001"});
   });
   PgRoadmapCalls calls{pgTestPool()};
@@ -884,8 +1049,8 @@ TEST(pg_roadmap_calls_a_kind_this_image_does_not_call_holds_back_no_other_call) 
   sweep.pass(Lane::erasures);
 
   CHECK_EQ(doors.asked, (std::vector<std::string>{"revoke-credential"}));
-  CHECK_EQ(calls.otherKindsDue(wallMs()), (std::vector<std::string>{"release-fence"}));
-  CHECK_EQ(scalar("SELECT attempts FROM owed_roadmap_calls WHERE kind = 'release-fence'"), std::string("0"));
+  CHECK_EQ(calls.otherKindsDue(wallMs()), (std::vector<std::string>{"later-kind"}));
+  CHECK_EQ(scalar("SELECT attempts FROM owed_roadmap_calls WHERE kind = 'later-kind'"), std::string("0"));
   fresh();
 }
 
@@ -1016,7 +1181,9 @@ TEST(pg_roadmap_calls_a_link_asking_the_footprint_holds_no_sign_in_of_the_surviv
     return false;
   };
 
-  auto folded = std::async(std::launch::async, [&] { return link.repo.foldAccount(link.dropped.id, link.kept.id); });
+  auto folded = std::async(std::launch::async, [&] {
+    return link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
+  });
   const bool footprintAsked = asked.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready;
   auto signedIn = std::async(std::launch::async, [&] {
     link.repo.insertSession("pg-roadmap-calls-kept", link.kept.id, wallMs() + 3'600'000, "", wallMs());

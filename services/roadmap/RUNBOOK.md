@@ -94,8 +94,10 @@ The C++ backend calls them on the internal listener, each with `Authorization: B
 
 ```sh
 curl -fsS -X PUT -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content-Type: application/json' \
-  -d '{"name": "John Doe"}' http://127.0.0.1:8087/internal/accounts/<account>
+  -d '{"name": "John Doe", "order": 7}' http://127.0.0.1:8087/internal/accounts/<account>
 curl -fsS -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>/footprint
+curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>/fence
+curl -fsS -X DELETE -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>/fence
 curl -fsS -X DELETE -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>
 curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/credentials/<id>/revoke
 curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content-Type: application/json' \
@@ -104,9 +106,16 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
   -d '{"source": "<tree>", "account": "<account>"}' http://127.0.0.1:8087/internal/signup-forks
 ```
 
-- `PUT` keeps the name a tree page's header shows, `204`; `410` for an erased account.
+- `PUT` keeps the name a tree page's header shows, `204`; `410` for an erased account, `503` for a fenced one. A
+  name whose `order` is below the kept one's is dropped, `204`, and leaves an `INFO` line naming both orders: the
+  platform sent it before the name kept.
 - `GET …/footprint` answers `{"holds":true}` while the engine holds anything of the account: a scope, alive or dead,
   a replica or a request.
+- `POST …/fence` answers as the footprint does and, with `{"holds":false}`, leaves the account fenced: its pushes,
+  hellos and live upgrades answer `401`, its calls `503`. The platform asks it inside a link and owes
+  `DELETE …/fence`, which opens the account again, `204`, also with no fence standing. An account a link left
+  fenced (its phone keeps asking to sign in, `sync.account_fences` holds its mark) is released by hand with the
+  `DELETE`; an erasure ends a fence too.
 - `DELETE` erases the account for good, the library's rows and roadmap's own (activity, forks, listings, refreshes)
   in the same commits, closes its live sockets, and answers `204`, again for an account already erased. One erasure
   of an account runs at a time; another waits for it. A `503` or `500` may have come before anything was erased or
@@ -127,7 +136,7 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
 
 Every failure answers `{"code", "error"}`, a `401` included; the sentence of a `503`, a `500` or a `fork-failed`
 never says what failed, which the log line does. Each answer leaves one `roadmap.internal.<door>` line (`put_account`, `erase_account`,
-`account_footprint`, `revoke_credential`, `describe_signup_fork`, `plant_signup_fork`) with its `outcome` (`ok`,
+`account_footprint`, `fence_account`, `release_fence`, `revoke_credential`, `describe_signup_fork`, `plant_signup_fork`) with its `outcome` (`ok`,
 `refused`, `failed`, `transient` or `fault`, a failure and a fault at `ERROR`), its `status` and `micros`. A request without the secret, or
 with another, is answered `401` and leaves a `roadmap.internal.secret` line: on the `internal-doors` network that
 means the two services hold different secrets.

@@ -125,9 +125,24 @@ struct AuthRepository : SessionReplicas {
       const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) = 0;
   virtual std::vector<SignInMethod> signInMethods(const UserId& userId) = 0;
   virtual bool unbindIdentity(Provider provider, const UserId& userId) = 0;
-  // Rechecks emptiness and ownership while moving the door and deleting its old account atomically.
-  virtual std::optional<std::vector<std::string>> takeOverIdentity(
-      const ProviderIdentity& identity, const UserId& from, const UserId& to) = 0;
+  // How a door that drops an account ended. Folded: the digests of the sessions the dropped account held, which went
+  // with it. Refused: it holds data by then, or nothing can prove it empty. Gone: a concurrent link dropped it first.
+  // Spent: a concurrent use of the link spent it first. Releasing: the release of the account's fence moved under the
+  // door, so the same request may go through in a moment. Nothing changed but by Folded.
+  struct Folded {
+    std::vector<std::string> revokedSessions;
+  };
+  struct FoldRefused {};
+  struct FoldedAccountGone {};
+  struct FoldLinkSpent {};
+  struct FenceReleasing {};
+  using TakeOverOutcome = std::variant<Folded, FoldRefused, FenceReleasing>;
+  using FoldOutcome = std::variant<Folded, FoldRefused, FoldedAccountGone, FoldLinkSpent, FenceReleasing>;
+
+  // Rechecks emptiness and ownership at `now` while moving the door and deleting its old account atomically; refused
+  // where either account is gone or the door is no longer `from`'s.
+  virtual TakeOverOutcome takeOverIdentity(const ProviderIdentity& identity, const UserId& from, const UserId& to,
+                                           UnixMs now) = 0;
   virtual void insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) = 0;
   virtual std::optional<StoredAppleTicket> findAppleTicket(const std::string& digest, UnixMs now) = 0;
   // Spends every ticket of `subject` not yet spent, the sign-in a ticket held having ended on the subject's bound door
@@ -137,19 +152,10 @@ struct AuthRepository : SessionReplicas {
   virtual AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") = 0;
-  // How a link's fold ended. Folded: the digests of the sessions the folded account held, which went with it. Refused: it
-  // holds data by then, or nothing can prove it empty. Gone: a concurrent link folded it first. Nothing changed but by
-  // Folded.
-  struct Folded {
-    std::vector<std::string> revokedSessions;
-  };
-  struct FoldRefused {};
-  struct FoldedAccountGone {};
-  using FoldOutcome = std::variant<Folded, FoldRefused, FoldedAccountGone>;
-  // The link's fold, in one transaction that holds both accounts: `from` is found holding nothing under its lock, every
-  // door of it opens `to` afterwards, its credentials end, its end is told the roadmap service, and its row goes. `to`
-  // gone by then throws.
-  virtual FoldOutcome foldAccount(const UserId& from, const UserId& to) = 0;
+  // The link's fold at `now`, in one transaction that spends the link `linkDigest` names and holds both accounts: `from`
+  // is found holding nothing under its lock, every door of it opens `to` afterwards, its credentials end, its end is told
+  // the roadmap service, and its row goes. Anything but Folded leaves the link unspent. `to` gone by then throws.
+  virtual FoldOutcome foldAccount(const UserId& from, const UserId& to, const std::string& linkDigest, UnixMs now) = 0;
 
   // One row carries both credentials: the link digest (the key) and its 6-digit code twin's.
   // Either burns the row through the same consumed_ms flip.

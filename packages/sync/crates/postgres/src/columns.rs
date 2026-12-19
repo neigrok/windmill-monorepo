@@ -9,7 +9,7 @@ use sync_core::id::{AccountId, AccountName, RecordId, ReplicaId, ScopeKey, TypeI
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::number::Number;
-use sync_core::seq::{IntentNumber, Seq, Serial};
+use sync_core::seq::{IntentNumber, NameOrder, Seq, Serial};
 use sync_server::ports::store::Epoch;
 
 use crate::errors::{ColumnError, NamedBy};
@@ -43,6 +43,11 @@ impl Column {
     pub fn serial(self, value: i64) -> Result<Serial, ColumnError> {
         let serial = u64::try_from(value).ok().and_then(Serial::new);
         serial.ok_or_else(|| self.unexpected(value.to_string(), "a serial"))
+    }
+
+    pub fn name_order(self, value: i64) -> Result<NameOrder, ColumnError> {
+        let order = u64::try_from(value).ok().and_then(NameOrder::new);
+        order.ok_or_else(|| self.unexpected(value.to_string(), "a name order"))
     }
 
     pub fn intent_number(self, value: i64) -> Result<IntentNumber, ColumnError> {

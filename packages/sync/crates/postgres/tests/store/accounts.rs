@@ -2,10 +2,12 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use sync_core::digest::AccountMark;
 use sync_core::id::{AccountId, AccountName};
+use sync_core::seq::NameOrder;
 use sync_postgres::store::PgStore;
 use sync_server::errors::OpenError;
 use sync_server::ports::store::{
-    Account, AccountRepository, Batch, Epoch, ReadTransaction, Store, WriteTransaction,
+    Account, AccountRepository, AccountState, Batch, Epoch, ReadTransaction, Store,
+    WriteTransaction,
 };
 
 use crate::database::{probe_registry, wait_for_lock_waiters, with_store};
@@ -14,6 +16,7 @@ use crate::database::{probe_registry, wait_for_lock_waiters, with_store};
 fn opened<T>(outcome: Result<T, OpenError>) -> String {
     match outcome {
         Ok(_) => "opens".to_string(),
+        Err(OpenError::Fenced) => "refused as fenced".to_string(),
         Err(OpenError::Erased) => "refused as erased".to_string(),
         Err(OpenError::Store(fault)) => fault.to_string(),
     }
@@ -71,7 +74,7 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
         let (waited, held_by_erasure) = tokio::join!(waiting, erasing);
         let after = store.write(&john, &Epoch::new("ep-1").unwrap()).await;
         let janes = store.write(&jane, &Epoch::new("ep-1").unwrap()).await;
-        let is_erased = store.read().await.unwrap().is_erased(&john).await.unwrap();
+        let state = store.read().await.unwrap().find_account_state(&john).await.unwrap();
 
         assert_eq!(held_first, ["ExclusiveLock"]);
         assert_eq!(held_by_erasure, ["ExclusiveLock"]);
@@ -79,7 +82,7 @@ async fn a_write_that_waited_for_the_accounts_erasure_is_refused_by_the_mark_the
             [opened(waited), opened(after), opened(janes)],
             ["refused as erased", "refused as erased", "opens"]
         );
-        assert!(is_erased);
+        assert_eq!(state, AccountState::Erased);
     })
     .await;
 }
@@ -113,6 +116,7 @@ async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_th
         batch.put_account(Account::new(
             jane.clone(),
             AccountName::new("Jane Doe").unwrap(),
+            NameOrder::ZERO,
         ));
         next.commit(batch).await.unwrap();
         let named =
@@ -123,7 +127,11 @@ async fn a_refusal_inside_the_begin_leaves_its_connection_holding_nothing_for_th
         assert_eq!(held_by_next, ["ExclusiveLock"]);
         assert_eq!(
             named,
-            [Account::new(jane, AccountName::new("Jane Doe").unwrap())]
+            [Account::new(
+                jane,
+                AccountName::new("Jane Doe").unwrap(),
+                NameOrder::ZERO
+            )]
         );
         one.pool().close().await;
     })
