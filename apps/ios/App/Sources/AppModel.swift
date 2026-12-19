@@ -468,7 +468,9 @@ final class AppModel {
     runtime?.replicas.primary.lastChange != polledThrough || journal.editorDay != journal.today || journal.readFailed
   }
 
+  // The scene's phase: the journal draws a take's settled words alone while it is not active (journal-talk.md §5.3).
   func scenePhaseChanged(_ phase: ScenePhase) {
+    journal.sceneActive = phase == .active
     switch phase {
     case .inactive: if journal.dirty { _ = journal.preserveDraft() }
     case .background: background()

@@ -125,14 +125,21 @@ public enum CallerFrame: Sendable, Equatable {
   case end
 }
 
-// What a part shows: the page's text, a UTF-16 range for each turn shown and not saved, and the range of the take's passage, nil where none is shown.
+// What a part shows: the page's text, a UTF-16 range for each turn shown and not saved, the range of the take's passage, nil where none is shown,
+// and the page as saved, which holds none of the unsettled words.
 public struct ShownPage: Sendable, Equatable, LengthsOnly {
   public let text: String
   public let unsettled: [Range<Int>]
   public let passage: Range<Int>?
+  public let saved: String
 
-  public init(text: String, unsettled: [Range<Int>] = [], passage: Range<Int>? = nil) {
-    self.text = text; self.unsettled = unsettled; self.passage = passage
+  public init(text: String, unsettled: [Range<Int>], passage: Range<Int>?, saved: String) {
+    self.text = text; self.unsettled = unsettled; self.passage = passage; self.saved = saved
+  }
+
+  // A page whose every word is saved.
+  public init(text: String, passage: Range<Int>? = nil) {
+    self.init(text: text, unsettled: [], passage: passage, saved: text)
   }
 
   public var description: String { "ShownPage(\(text.utf8.count) bytes, \(unsettled.count) unsettled\(passage == nil ? "" : ", a passage"))" }

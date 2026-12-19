@@ -159,7 +159,8 @@ public struct Passage: Sendable, LengthsOnly {
     return head.isEmpty ? passage : head + "\n\n" + passage
   }
 
-  // The page as shown: every word that holds text, the unsettled ones and the whole passage marked by UTF-16 offsets; the page as it was while none has arrived.
+  // The page as shown: every word that holds text, the unsettled ones and the whole passage marked by UTF-16 offsets, with the page as
+  // saved; the page as it was while none has arrived.
   public var shown: ShownPage {
     let words = parts.joined().filter { Self.holdsText($0.text) }
     guard !words.isEmpty else { return ShownPage(text: before) }
@@ -174,7 +175,7 @@ public struct Passage: Sendable, LengthsOnly {
       text += word.text
       offset += length
     }
-    return ShownPage(text: text, unsettled: unsettled, passage: start..<offset)
+    return ShownPage(text: text, unsettled: unsettled, passage: start..<offset, saved: page ?? before)
   }
 
   // Where a page this passage's take saved holds the passage: after the head and its blank line, to the end, when text follows; nil for the page as it was.

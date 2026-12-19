@@ -41,6 +41,10 @@ final class JournalModel {
   var editorDay: LocalDay
   // Talk in this room (journal-talk.md): the driver of its takes, none where the build has no server.
   var talk: TalkDriver? { didSet { followTalk() } }
+  // Whether the app's scene is active. One that is not, under the App Switcher, Control Centre or an alert, or on its way
+  // out of the foreground, draws a take's page as saved, so the snapshot the system takes of it holds no word the store
+  // does not (journal-talk.md §5.3).
+  var sceneActive = true
   // Who keeps today's page from the editor (§5.3), none while it is the editor's.
   private(set) var pageHold: PageHold?
   // The band was sent away, by its control, a swipe, Write, leaving the room or a new day, which keeps only the band of the
@@ -533,13 +537,15 @@ final class JournalModel {
     return finger.map { $0.press == .lock } ?? true
   }
 
-  // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03T.12, 03T.13);
-  // otherwise the room's document, with the take's passage lit while the band offers Undo over the page the take left
-  // (03T.17).
+  // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03T.12, 03T.13),
+  // and the page as saved while the scene is not active (§5.3); otherwise the room's document, with the take's passage
+  // lit while the band offers Undo over the page the take left (03T.17).
   var drawnToday: DrawnPage {
-    if talkHolds, let shown = talk?.page { return DrawnPage(text: shown.text, unsettled: shown.unsettled.map(NSRange.init), lit: nil) }
+    if talkHolds, let shown = talk?.page {
+      return sceneActive ? DrawnPage(shown) : DrawnPage(text: shown.saved)
+    }
     let left = talkBand?.control == .undo ? talk?.page : nil
-    return DrawnPage(text: document.body, unsettled: [], lit: left?.text == document.body ? left?.passage.map(NSRange.init) : nil)
+    return DrawnPage(text: document.body, lit: left?.text == document.body ? left?.passage.map(NSRange.init) : nil)
   }
 
   var talkBand: TalkBand? {
@@ -645,13 +651,26 @@ struct TalkStandingPreferences: TalkStandings {
 }
 
 // Today's page as a part draws it: its text, each run of words not yet settled, and the passage lit, as ranges of the
-// text's UTF-16. Printed, it shows its lengths alone.
+// text's UTF-16, with the page as saved, which VoiceOver reads while words arrive. Printed, it shows its lengths alone.
 nonisolated struct DrawnPage: Equatable, Sendable, LengthsOnly {
   let text: String
   let unsettled: [NSRange]
   let lit: NSRange?
+  let saved: String
 
-  var description: String { "DrawnPage(bytes:\(text.utf8.count),unsettled:\(unsettled.count),lit:\(lit != nil))" }
+  var description: String { "DrawnPage(bytes:\(text.utf8.count),unsettled:\(unsettled.count),lit:\(lit != nil),saved:\(saved.utf8.count))" }
+}
+
+extension DrawnPage {
+  // A page whose every word is saved.
+  init(text: String, lit: NSRange? = nil) {
+    self.init(text: text, unsettled: [], lit: lit, saved: text)
+  }
+
+  // What a take shows, its words still arriving drawn apart.
+  init(_ shown: ShownPage) {
+    self.init(text: shown.text, unsettled: shown.unsettled.map(NSRange.init), lit: nil, saved: shown.saved)
+  }
 }
 
 // The room holds the journal's pages: printed, dumped or named in a failed test, it shows its counts alone (INV-4).

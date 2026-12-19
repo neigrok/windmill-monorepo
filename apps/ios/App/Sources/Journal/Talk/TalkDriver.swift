@@ -408,16 +408,20 @@ import WindmillPlatform
   }
 
   // R-5, R-8: the take ends and sends no audio after, and a press in flight is let go, so the next press runs its own
-  // check; background time is held until the take has ended, END_WAIT at most, so its last words are saved.
+  // check. The capture calls it in the system's own call when the app leaves with the microphone open, and the app when
+  // its scene goes into the background: whichever comes first ends the take, so no frame the capture still holds is read
+  // (INV-3). A running take's background time is begun first, before `end` is sent, and held until the take has ended,
+  // END_WAIT at most, so its last words are saved.
   func background() {
     pressing?.task.cancel()
     pressing = nil
+    if running, lease == nil {
+      let deadline = clock.nowMs + Take.endWait
+      let lease = Task { [clock] in _ = try? await clock.waitUntil(deadline) }
+      self.lease = lease
+      backgroundTime.run(named: "journal-talk") { await lease.value }
+    }
     feed(.background)
-    guard running, lease == nil else { return }
-    let deadline = clock.nowMs + Take.endWait
-    let lease = Task { [clock] in _ = try? await clock.waitUntil(deadline) }
-    self.lease = lease
-    backgroundTime.run(named: "journal-talk") { await lease.value }
   }
 
   // The account changes or signs out: the take's end is saved and told, as one the change forgot before it ended, and a
@@ -770,9 +774,10 @@ import WindmillPlatform
     }
   }
 
-  // The microphone's frames, each with its one energy, and its stop; a stop the driver asked for is none.
+  // The microphone's frames, each with its one energy, and its stop; a stop the driver asked for is none. The app leaving
+  // is heard from the capture at once, ahead of its frames, and stops the reading before any of them is fed.
   private func listen() {
-    let events = capture.start()
+    let events = capture.start(left: { [weak self] in self?.background() })
     if capture.isOpen { told.microphoneOpened = true }
     listening = Task { [weak self] in
       for await event in events {

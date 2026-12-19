@@ -245,7 +245,11 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
   its `source` stand, and only the mark is written. A passage that holds no text after a save
   returns the page to its text and `source` before the take, byte for byte.
 - **Showing.** The device shows the whole passage as it changes. Unsettled words are shown only:
-  they are never in the editor's document or its draft.
+  they are never in the editor's document or its draft. On the iPhone, while the app is not active,
+  under the App Switcher, Control Centre or an alert and on its way out of the foreground, the page
+  draws the page as saved, byte for byte, at once and with no fade left running, and the rest return
+  once it is active: the snapshot the system keeps of the app as it leaves holds no unsettled word.
+  Settled words are in it, as typed words are, until the next snapshot replaces it.
 - **Saving.** At each `turn`, and at each session's end, `SaveSpoken` saves the page with every
   settled turn in place, and writes the mark's lengths and digest in the same local write. It
   replaces the page's text whole, as typing does, and never carries a page into another day.
@@ -272,11 +276,15 @@ the foreground (R-5); when the journal room is left or covered (R-15); when the 
 microphone for a call, an alarm or its assistant, or the microphone's device goes; and when capture
 fails.
 
-1. The microphone closes at once. The device sends `end`.
+1. The microphone closes at once. The device sends `end`. When the app leaves the foreground, the
+   frames captured and not yet sent are dropped (INV-3): on the iPhone the capture's word that the
+   app left and the app's own each end the take at once, whichever comes first, before a frame still
+   waiting is read.
 2. It waits `END_WAIT` for `ended`, places its `text` and saves. It clears the mark once every
    session has answered; while a lost session's result is still to come the mark stays, that
    session's words are saved as they arrived, and the device goes on reading as §5.6 does. On the
-   iPhone it asks the system for that long when it has left the foreground.
+   iPhone it asks the system for that long when it has left the foreground, in the same call and
+   before it sends `end`.
 3. With no `ended` in that time, or at its day's end when that comes first, or when
    the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
    the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.
@@ -411,7 +419,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 What a person sees on the iPhone is built from [Journal Talk's design](../design/ios/journal-talk.md)
 and its boards, marked ✅ Ready for dev. A refusal is said in the room's band, in one sentence, never
 in a sheet or an alert. (R-12) While a take runs the Talk line holds no word; its state is given to
-the screen reader and written nowhere on screen. (R-19)
+the screen reader and written nowhere on screen. (R-19) While the iPhone app is not active, today's
+page shows a take's page as saved (§5.3).
 
 The design MUST draw, for the iPhone and the web: a tap, a hold, its lock and its release; a quick
 open listening from the press, and one refused after the microphone opened; a slow open's

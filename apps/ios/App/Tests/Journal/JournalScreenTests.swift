@@ -374,6 +374,50 @@ nonisolated final class ClockCountingReplica: Replica {
     #expect(view.font?.pointSize == 19)
   }
 
+  // §5.3: a fade under way when fades turn off, as when the scene goes inactive just after a turn settled, ends at once,
+  // whether the page then changes or not, for the image it fades from holds words no longer on the page.
+  @Test func aFadeUnderWayEndsOnceFadesAreOff() throws {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+    let window = UIWindow(windowScene: scene)
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+      previousKeyWindow?.makeKeyAndVisible()
+    }
+    let view = JournalTextView()
+    view.frame = CGRect(x: 0, y: 0, width: 320, height: 300)
+    controller.view.addSubview(view)
+    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(false), fontSize: 17).makeCoordinator()
+
+    let arriving = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [NSRange(location: 11, length: 9), NSRange(location: 21, length: 4)], underlined: false)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to Then", styling: arriving, fades: true)
+    let settledFirst = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [NSRange(location: 32, length: 4)], underlined: false)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Then", styling: settledFirst, fades: true)
+    CATransaction.flush()
+    let fading = view.layer.animationKeys() ?? []
+
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Then", styling: settledFirst, fades: false)
+    CATransaction.flush()
+    let offOverTheSamePage = view.layer.animationKeys() ?? []
+
+    let settledNext = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [NSRange(location: 50, length: 4)], underlined: false)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Then tea at home. Rain", styling: settledNext, fades: true)
+    CATransaction.flush()
+    let fadingAgain = view.layer.animationKeys() ?? []
+
+    let saved = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Then tea at home.", styling: saved, fades: false)
+    CATransaction.flush()
+    let offOverTheSavedPage = view.layer.animationKeys() ?? []
+
+    #expect([fading, offOverTheSamePage, fadingAgain, offOverTheSavedPage] == [[kCATransition], [], [kCATransition], []])
+    #expect(view.text == "Up early.\n\nWalked to the river. Then tea at home.")
+  }
+
   // A page read into a focused editor whose caret stood at the end of a recovery's arrived words: the caret goes to the end
   // of the words the recovery put in place, and the next keystroke lands after them (R-16).
   @Test func aPageReadIntoTheEditorKeepsTheCaretAtItsOffset() {

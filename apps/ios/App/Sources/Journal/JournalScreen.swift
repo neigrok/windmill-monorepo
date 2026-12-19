@@ -297,6 +297,8 @@ struct JournalScreen: View {
   }
 
   // Today's page as the room draws it (`JournalModel.drawnToday`), its unsettled words dim while a take runs (03T.12, 03T.13).
+  // While the scene is not active nothing fades and a fade under way ends, so the words it hides are gone before the system's
+  // snapshot.
   func today(echoesVisible: Bool) -> some View {
     let page = model.drawnToday
     return VStack(alignment: .leading, spacing: 0) {
@@ -306,8 +308,9 @@ struct JournalScreen: View {
           JournalBodyText(text: Binding(get: { page.text }, set: { model.type($0) }), focused: $focused, fontSize: bodySize,
                           editable: model.editorEditable, appendRequest: appendRequest,
                           inkVisible: inkMounted && model.inkVisible && !focused && model.sheet == nil, didEditAtEnd: { editedBodyAtEnd = $0 },
-                          minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: page.unsettled,
-                          underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion, litPassage: page.lit, talkHolds: model.talkHolds)
+                          minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: page.unsettled, savedText: page.saved,
+                          underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion && model.sceneActive, litPassage: page.lit,
+                          talkHolds: model.talkHolds)
             .accessibilityFocused($echoFocus, equals: model.today.text)
             .allowsHitTesting(focused || model.editorReadOnly || model.talkHolds)
           if page.text.isEmpty && !focused && !model.talkHolds {

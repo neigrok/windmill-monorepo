@@ -20,6 +20,18 @@ struct TalkWritingTests {
     #expect(same, "\(vector)")
   }
 
+  // §5.3: a page shown while words arrive carries the page as saved: its settled words after the page's head, or the page as
+  // it was while none has settled.
+  @Test func aShownPageCarriesThePageAsSaved() {
+    let arriving = Passage(after: "Up early.\n", parts: [[Passage.Words("Then tea", unsettled: true)]]).shown
+    let settledAfter = Passage(after: "Up early.\n", parts: [[Passage.Words("Then tea", unsettled: true), Passage.Words("At home.")]]).shown
+    let acrossSessions = Passage(after: "", parts: [[Passage.Words("Walked to the river.")], [Passage.Words("Rain", unsettled: true)]]).shown
+
+    let pages = [arriving, settledAfter, acrossSessions].map { [$0.text, $0.saved] }
+    #expect(pages == [["Up early.\n\nThen tea", "Up early.\n"], ["Up early.\n\nThen tea At home.", "Up early.\n\nAt home."],
+                      ["Walked to the river. Rain", "Walked to the river."]])
+  }
+
   // A phone signed in with its first page still in a pending claim: each save lands page and mark in one commit, and Undo's guard reads the claim's page, which the drawn record does not hold.
   @Test func aTakeOverAPendingClaimSavesItsWordsAndItsUndoThroughTheEngine() throws {
     let phone = try JournalDomainTests.Device()
