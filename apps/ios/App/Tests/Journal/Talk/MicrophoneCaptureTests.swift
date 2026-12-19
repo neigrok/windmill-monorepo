@@ -124,7 +124,7 @@ nonisolated final class CaptureReports: Telemetry {
   @Test func aStartedCaptureTellsItsFramesInOrderThenItsOwnersStop() async {
     let microphone = TestMicrophone(), foreground = PlayedForeground(), reports = CaptureReports()
     let capture = capture(microphone, foreground, reports)
-    let events = capture.start()
+    let events = capture.start(left: {})
     let hear = microphone.hear
     hear?(ramp(from: 0, count: 3_000))
     hear?(ramp(from: 3_000, count: 1_800))
@@ -142,8 +142,8 @@ nonisolated final class CaptureReports: Telemetry {
   @Test func aSecondStartStopsTheFirst() async {
     let microphone = TestMicrophone()
     let capture = capture(microphone)
-    let first = capture.start()
-    let second = capture.start()
+    let first = capture.start(left: {})
+    let second = capture.start(left: {})
     capture.stop()
     #expect(await told(first).stops == [.stopped])
     #expect(await told(second).stops == [.stopped])
@@ -154,7 +154,7 @@ nonisolated final class CaptureReports: Telemetry {
   @Test func aCaptureLetGoMidTakeEndsItsTake() async {
     let microphone = TestMicrophone(), foreground = PlayedForeground()
     var held: MicrophoneCapture? = capture(microphone, foreground)
-    let events = held!.start()
+    let events = held!.start(left: {})
     microphone.hear?(ramp(from: 0, count: 2_400))
     held = nil
     microphone.hear?(ramp(from: 2_400, count: 2_400))
@@ -171,7 +171,7 @@ nonisolated final class CaptureReports: Telemetry {
   func theSystemEndingTheInputIsTheStop(_ stop: CaptureStop) async {
     let microphone = TestMicrophone(), reports = CaptureReports()
     let capture = capture(microphone, PlayedForeground(), reports)
-    let events = capture.start()
+    let events = capture.start(left: {})
     microphone.lost?(stop)
     #expect(await told(events).stops == [stop])
     #expect(microphone.closed == 1)
@@ -190,7 +190,7 @@ nonisolated final class CaptureReports: Telemetry {
     let microphone = TestMicrophone(), reports = CaptureReports()
     microphone.refusal = refusal
     let capture = capture(microphone, PlayedForeground(), reports)
-    #expect(await told(capture.start()).stops == [refusal])
+    #expect(await told(capture.start(left: {})).stops == [refusal])
     #expect(microphone.opened == 0 && microphone.closed == 0)
     let expected: [CaptureReports.Report] = switch refusal {
     case .failed(let failure) where failure.kind == .session: [report("session", ["audio_error": "incompatibleCategory", "audio_step": "start"])]
@@ -200,23 +200,33 @@ nonisolated final class CaptureReports: Telemetry {
     #expect(reports.reports.withLock { $0 } == expected)
   }
 
+  // A start outside the foreground tells its stop through its events alone, so its reader is never called back from
+  // inside its own start.
   @Test func aCaptureCannotStartOutsideTheForeground() async {
     let microphone = TestMicrophone(), foreground = PlayedForeground(), reports = CaptureReports()
     foreground.isActive = false
     let capture = capture(microphone, foreground, reports)
-    #expect(await told(capture.start()).stops == [.backgrounded])
-    #expect(microphone.opened == 0)
+    var leaves = 0
+    #expect(await told(capture.start(left: { leaves += 1 })).stops == [.backgrounded])
+    #expect(microphone.opened == 0 && leaves == 0)
     #expect(reports.reports.withLock { $0 }.isEmpty)
   }
 
-  @Test func goingIntoTheBackgroundStopsTheCapture() async {
+  // INV-3: the app leaving closes the microphone and is told to the reader at once, in the system's own call, ahead of
+  // the frame still waiting; the events still end with that frame and the stop.
+  @Test func goingIntoTheBackgroundStopsTheCaptureAndTellsItsReaderAtOnce() async {
     let microphone = TestMicrophone(), foreground = PlayedForeground()
     let capture = capture(microphone, foreground)
-    let events = capture.start()
+    var closedWhenLeft: [Int] = []
+    let events = capture.start(left: { closedWhenLeft.append(microphone.closed) })
+    microphone.hear?(ramp(from: 0, count: 2_400))
+
     foreground.left?()
-    #expect(await told(events).stops == [.backgrounded])
-    #expect(microphone.closed == 1)
-    #expect(foreground.left == nil)
+    #expect(closedWhenLeft == [1] && foreground.left == nil)
+
+    let (firstSamples, stops) = await told(events)
+    #expect(firstSamples == [0] && stops == [.backgrounded])
+    #expect(microphone.closed == 1 && closedWhenLeft == [1])
   }
 
   // The room asks before it starts; a start without the microphone granted is a defect, reported, and opens nothing.
@@ -225,7 +235,7 @@ nonisolated final class CaptureReports: Telemetry {
     let microphone = TestMicrophone(), reports = CaptureReports()
     microphone.permission = permission
     let capture = capture(microphone, PlayedForeground(), reports)
-    #expect(await told(capture.start()).stops == [.failed(.permission)])
+    #expect(await told(capture.start(left: {})).stops == [.failed(.permission)])
     #expect(microphone.opened == 0)
     #expect(reports.reports.withLock { $0 } == [report("permission")])
   }
@@ -235,7 +245,7 @@ nonisolated final class CaptureReports: Telemetry {
   @Test func aBufferThatWillNotConvertIsReportedWhereItHappens() async throws {
     let microphone = TestMicrophone(), reports = CaptureReports()
     let capture = capture(microphone, PlayedForeground(), reports)
-    let events = capture.start()
+    let events = capture.start(left: {})
     let unreadable = AVAudioPCMBuffer(pcmFormat: AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 0, channels: 1, interleaved: false)!,
                                       frameCapacity: 100)!
     unreadable.frameLength = 100
@@ -257,7 +267,7 @@ nonisolated final class CaptureReports: Telemetry {
   @Test func aReaderTwentyFramesBehindEndsTheTakeAsAnOverflow() async {
     let microphone = TestMicrophone(), reports = CaptureReports()
     let capture = capture(microphone, PlayedForeground(), reports)
-    let events = capture.start()
+    let events = capture.start(left: {})
     let hear = microphone.hear
     for frame in 0..<20 { hear?(ramp(from: frame * AudioFrame.length, count: AudioFrame.length)) }
     #expect(capture.take != nil)
@@ -274,7 +284,7 @@ nonisolated final class CaptureReports: Telemetry {
   @Test func anInputThatFallsSilentEndsTheTakeAsStalled() async throws {
     let microphone = TestMicrophone(), reports = CaptureReports(), ticks = PlayedTicks()
     let capture = capture(microphone, PlayedForeground(), reports, ticks: ticks)
-    let events = capture.start()
+    let events = capture.start(left: {})
     microphone.hear?(ramp(from: 0, count: 2_400))
     for _ in 0..<5 { try await ticks.tick() }
     #expect(await told(events).stops == [.failed(.stalled)])
@@ -286,7 +296,7 @@ nonisolated final class CaptureReports: Telemetry {
   @Test func anInputThatKeepsHandingOverBuffersIsNeverStalled() async throws {
     let microphone = TestMicrophone(), reports = CaptureReports(), ticks = PlayedTicks()
     let capture = capture(microphone, PlayedForeground(), reports, ticks: ticks)
-    let events = capture.start()
+    let events = capture.start(left: {})
     for look in 0..<12 {
       if look % 3 == 0 { microphone.hear?(ramp(from: look * 800, count: 800)) }
       try await ticks.tick()
@@ -300,7 +310,7 @@ nonisolated final class CaptureReports: Telemetry {
   @Test func aReaderThatStopsReadingClosesTheMicrophone() async throws {
     let microphone = TestMicrophone()
     let capture = capture(microphone)
-    let events = capture.start()
+    let events = capture.start(left: {})
     let reader = Task { for await _ in events {} }
     reader.cancel()
     try await waitUntil { microphone.closed == 1 }

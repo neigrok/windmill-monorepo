@@ -120,12 +120,15 @@ final class PlayedZone: Zone {
   func offsetSeconds(at instant: Instant) -> Int { offset.withLock { $0 } }
 }
 
-// Background time the system lends, as a test plays it: each grant numbered from 1, and each one handed back.
+// Background time the system lends, as a test plays it: each grant numbered from 1, each one handed back, and what the
+// test looks at as a grant is asked for.
 @MainActor final class PlayedBackgroundTime: BackgroundTime {
   var begun: [String] = []
   var ended: [Int] = []
+  var asked: (@MainActor () -> Void)?
 
   func begin(named name: String, expired: @escaping @MainActor @Sendable () -> Void) -> Int? {
+    asked?()
     begun.append(name)
     return begun.count
   }
@@ -1418,6 +1421,34 @@ extension Contract {
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the words saved after leaving")
   }
 
+  // INV-3 whichever of the capture and the app hears first that the app has left: the frames the capture still holds, a
+  // whole queue of 20 as when the main thread stalls the upload behind the microphone, are never sent, and the take's
+  // background time is asked for before `end` is sent. The second to hear it changes nothing.
+  @Test(arguments: ["capture", "app"])
+  func framesStillHeldWhenTheAppLeavesAreNeverSent(_ first: String) async throws {
+    let rig = try rig()
+    let socket = try await rig.listening()
+    let before = Array(repeating: "audio 4800", count: 29) + [#"{"type":"commit"}"#]
+    var sentAtGrant: [String]?
+    rig.lent.asked = { sentAtGrant = Self.received(socket) }
+
+    for value in Int16(1)...20 { rig.microphone.hear?(Self.marked(value)) }
+    #expect(Self.received(socket) == before)
+
+    if first == "capture" { rig.foreground.left?() } else { rig.driver.background() }
+    for _ in 0..<50 { await Task.yield() }
+    if first == "capture" { rig.driver.background() } else { rig.foreground.left?() }
+    for _ in 0..<50 { await Task.yield() }
+    #expect(sentAtGrant == before && rig.lent.begun == ["journal-talk"])
+    #expect(Self.received(socket) == before + [#"{"type":"end"}"#])
+    #expect(rig.driver.phase == .ending && rig.microphone.closed == 1 && rig.driver.capture.take == nil && rig.foreground.left == nil)
+
+    try await rig.say(socket, try Contract.last("completed", ""))
+    try await Self.waitUntil { rig.lent.ended == [1] }
+    #expect(Self.received(socket) == before + [#"{"type":"end"}"#])
+    #expect(Self.told(rig.driver.ended?.end) == "background code:none heard:true turns:0 commits:1 bridges:0")
+  }
+
   @Test func aBridgeLeftInTheBackgroundDropsWhatItKeptAndSendsNothing() async throws {
     let rig = try rig(recoversEndedTakes: false)
     let pressed = rig.now
@@ -1428,7 +1459,9 @@ extension Contract {
     try await rig.hear(1...5)
     #expect(rig.driver.unsent.count == 5)
     try await rig.fed { rig.driver.background() }
-    #expect(rig.driver.phase == .ended && rig.driver.unsent.isEmpty && rig.lent.begun == [] && rig.room.awake == [true, false])
+    #expect(rig.driver.phase == .ended && rig.driver.unsent.isEmpty && rig.room.awake == [true, false])
+    try await Self.waitUntil { rig.lent.ended == [1] }
+    #expect(rig.lent.begun == ["journal-talk"])
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "BBBBBBBBBBBBBBBBBBBBBB") == 0 }
     let late = rig.service.open("BBBBBBBBBBBBBBBBBBBBBB")
     late.say(try Contract.started("BBBBBBBBBBBBBBBBBBBBBB"))

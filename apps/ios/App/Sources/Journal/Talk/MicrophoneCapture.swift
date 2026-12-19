@@ -94,7 +94,9 @@ protocol Foreground: AnyObject {
 // are captured, and then one stop. It starts only in the foreground with the microphone granted, and stops when the app
 // goes into the background, when the system ends the input, when the input falls silent for two seconds, when frames
 // overflow, and when its owner stops it, stops reading it or lets it go: the capture owns its take, and the take ends
-// with it. A frame is held only until its reader takes it, at most 20 of them; nothing of it is written anywhere.
+// with it. A frame is held only until its reader takes it, at most 20 of them; nothing of it is written anywhere. The app
+// leaving is also told to the reader at once, in the system's own call and ahead of any frame still waiting, which may
+// no longer be sent (INV-3).
 @MainActor final class MicrophoneCapture {
   nonisolated enum Event: Sendable {
     case frame(AudioFrame)
@@ -163,8 +165,9 @@ protocol Foreground: AnyObject {
 
   func requestPermission() async -> MicrophonePermission { await microphone.requestPermission() }
 
-  // A capture still running when another starts ends as stopped by its owner.
-  func start() -> Events {
+  // A capture still running when another starts ends as stopped by its owner. Once its microphone has opened, the app
+  // leaving ends it and then calls `left`; a start made outside the foreground tells its stop through its events alone.
+  func start(left: @escaping @MainActor () -> Void) -> Events {
     stop()
     let take = Take()
     self.take = take
@@ -203,7 +206,10 @@ protocol Foreground: AnyObject {
       return Events(take: take)
     }
     take.open = true
-    foreground.left = { [weak self] in self?.end(take, .backgrounded) }
+    foreground.left = { [weak self] in
+      self?.end(take, .backgrounded)
+      left()
+    }
     take.watchdog = Task { [weak self, sleep, telemetry] in
       var last = 0, quiet = 0
       while quiet < 4 {

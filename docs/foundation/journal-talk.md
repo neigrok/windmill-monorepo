@@ -276,11 +276,15 @@ the foreground (R-5); when the journal room is left or covered (R-15); when the 
 microphone for a call, an alarm or its assistant, or the microphone's device goes; and when capture
 fails.
 
-1. The microphone closes at once. The device sends `end`.
+1. The microphone closes at once. The device sends `end`. When the app leaves the foreground, the
+   frames captured and not yet sent are dropped (INV-3): on the iPhone the capture's word that the
+   app left and the app's own each end the take at once, whichever comes first, before a frame still
+   waiting is read.
 2. It waits `END_WAIT` for `ended`, places its `text` and saves. It clears the mark once every
    session has answered; while a lost session's result is still to come the mark stays, that
    session's words are saved as they arrived, and the device goes on reading as §5.6 does. On the
-   iPhone it asks the system for that long when it has left the foreground.
+   iPhone it asks the system for that long when it has left the foreground, in the same call and
+   before it sends `end`.
 3. With no `ended` in that time, or at its day's end when that comes first, or when
    the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
    the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.

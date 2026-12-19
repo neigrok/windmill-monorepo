@@ -49,7 +49,7 @@ struct PausesScreen: View {
     energies = []
     stop = nil
     recording = true
-    for await event in capture.start() {
+    for await event in capture.start(left: {}) {
       switch event {
       case .frame(let frame): energies.append(pauseEnergy(of: frame.samples))
       case .stopped(let reason): stop = reason
