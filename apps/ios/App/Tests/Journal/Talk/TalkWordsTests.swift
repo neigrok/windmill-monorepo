@@ -6,11 +6,13 @@ import SyncCore
 @testable import Windmill
 
 // Every row of the design's three tables (docs/design/ios/journal-talk.md, When a take ends and When Talk cannot start),
-// one test case a row, each asserting the whole band: its sentence and its one control, Undo among them.
+// one test case a row, each asserting the whole band: its sentence and its one control, Undo among them. A refusal's lift
+// is the one the driver publishes with it, from whether the room can open the store door.
 @MainActor struct TalkBandTests {
   struct Row: CustomTestStringConvertible, Sendable {
     let name: String
     let refusal: TalkRefusal?
+    let canBuyWindmillOne: Bool
     let ending: TalkBand.Ending?
     let endedWhy: TalkRefusal?
     let stop: CaptureStop?
@@ -18,10 +20,10 @@ import SyncCore
     let undone: Bool?
     let band: (sentence: String, control: TalkBand.Control)?
 
-    init(_ name: String, refusal: TalkRefusal? = nil, ending: TalkBand.Ending? = nil, endedWhy: TalkRefusal? = nil, stop: CaptureStop? = nil,
-         offersUndo: Bool = false, undone: Bool? = nil, _ band: (String, TalkBand.Control)?) {
-      self.name = name; self.refusal = refusal; self.ending = ending; self.endedWhy = endedWhy; self.stop = stop
-      self.offersUndo = offersUndo; self.undone = undone; self.band = band
+    init(_ name: String, refusal: TalkRefusal? = nil, canBuyWindmillOne: Bool = false, ending: TalkBand.Ending? = nil, endedWhy: TalkRefusal? = nil,
+         stop: CaptureStop? = nil, offersUndo: Bool = false, undone: Bool? = nil, _ band: (String, TalkBand.Control)?) {
+      self.name = name; self.refusal = refusal; self.canBuyWindmillOne = canBuyWindmillOne; self.ending = ending; self.endedWhy = endedWhy
+      self.stop = stop; self.offersUndo = offersUndo; self.undone = undone; self.band = band
     }
 
     var testDescription: String { name }
@@ -36,7 +38,9 @@ import SyncCore
     Row("1 signed out opens the sign-in door and says nothing", refusal: .signedOut, nil),
     Row("2 offline", refusal: .offline, ("Talk needs a connection. Typing works offline.", .dismiss)),
     Row("3 this build is retired", refusal: .updateRequired, ("Update Windmill to use Talk.", .update)),
-    Row("4 no Windmill One, until the store door exists", refusal: .noWindmillOne, ("Talk is part of Windmill One.", .dismiss)),
+    Row("4 no Windmill One where this phone cannot sell it (R-13)", refusal: .noWindmillOne, ("Talk is part of Windmill One.", .dismiss)),
+    Row("4 no Windmill One where the account may buy it opens the store door and says nothing", refusal: .noWindmillOne,
+        canBuyWindmillOne: true, nil),
     Row("5 Windmill One with no funded period", refusal: .notFunded, ("Talk returns when your Windmill One period is paid.", .dismiss)),
     Row("6 allowance used, with its day", refusal: .allowanceUsed(returnsAt: october), ("Your AI allowance is used. Talk returns on \(octoberDay).", .dismiss)),
     Row("6 allowance used, with no day", refusal: .allowanceUsed(returnsAt: nil), ("Your AI allowance is used.", .dismiss)),
@@ -99,11 +103,13 @@ import SyncCore
   @Test(arguments: takeEnds) func whenATakeEnds(_ row: Row) { expect(row) }
 
   @Test func noTakeAndNoRefusalSaysNothing() {
-    #expect(TalkBand(refusal: nil, ending: nil, endedWhy: nil, stop: nil, offersUndo: false) == nil)
+    #expect(TalkBand(refusal: nil, lift: nil, ending: nil, endedWhy: nil, stop: nil, offersUndo: false) == nil)
   }
 
   func expect(_ row: Row) {
-    let band = TalkBand(refusal: row.refusal, ending: row.ending, endedWhy: row.endedWhy, stop: row.stop, offersUndo: row.offersUndo, undone: row.undone)
+    let lift = TalkLift(row.refusal, canBuyWindmillOne: row.canBuyWindmillOne)
+    let band = TalkBand(refusal: row.refusal, lift: lift, ending: row.ending, endedWhy: row.endedWhy, stop: row.stop, offersUndo: row.offersUndo,
+                        undone: row.undone)
     #expect(band == row.band.map { TalkBand($0.sentence, $0.control) })
   }
 }

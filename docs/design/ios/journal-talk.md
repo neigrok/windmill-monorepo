@@ -56,9 +56,11 @@ Talk draws four things and no sheet of its own.
 
 Doors are sheets and are not Talk's. Signed out, a press opens the Shell's sign-in door when the
 finger lifts, which says first that Talk is part of Windmill One (03T.02), and Talk goes on to the
-checks after sign-in. Without Windmill One the band says so until the store door the
-[subscriptions](../../foundation/subscriptions.md) work designs exists. Talk has no Live Activity and
-nothing in the Dynamic Island, since a take ends when the app leaves the foreground.
+checks after sign-in. Without Windmill One a press opens the store door when the finger lifts, the
+Windmill One buy sheet that Coach's *Get Windmill One* opens, wherever the account may buy it on this
+phone ([subscriptions](../../foundation/subscriptions.md) INV-12); no band (03.26P). Where it may not,
+the band says Talk is part of Windmill One. Talk has no Live Activity and nothing in the Dynamic
+Island, since a take ends when the app leaves the foreground.
 
 ## A tap, a hold and the lock
 
@@ -213,7 +215,7 @@ page, and a finger still holding Talk does nothing more when it lifts.
 | 1 | Signed out | none: the sign-in door opens | |
 | 2 | Offline | *Talk needs a connection. Typing works offline.* | dismiss |
 | 3 | This build is retired | *Update Windmill to use Talk.* | *Update* |
-| 4 | No Windmill One | *Talk is part of Windmill One.*, until the store door exists | dismiss |
+| 4 | No Windmill One | none where the account may buy it on this phone: the store door, the buy sheet, opens when the finger lifts (03.26P); otherwise *Talk is part of Windmill One.* | dismiss |
 | 5 | Windmill One with no funded period | *Talk returns when your Windmill One period is paid.* | dismiss |
 | 6 | Allowance used | *Your AI allowance is used. Talk returns on 1 October.* The day is the allowance's `budgetResetsAt`; with no day, the first sentence alone. | dismiss |
 | 7 | The microphone | asked by the system the first time; refused, *The microphone is off for Windmill.* | *Open Settings* |
@@ -233,6 +235,22 @@ Two more are answered at the press, before the microphone, on a quick open too:
 |---|---|---|
 | The page is already full | *Today’s page is full.* | dismiss |
 | Within 15 seconds of the take's day's end | *Talk starts again after midnight.* | dismiss |
+
+### When the page a take left cannot be read
+
+After a take the room gives the editor the page back once it has read the page the take left
+([Journal Talk](../../foundation/journal-talk.md) §5.4). A read that fails keeps the page read-only,
+Write and Talk disabled and the band and its Undo away, and shows the room's usual line under today's
+page, in the place 01.5P gives a failed save's: *Couldn't read the journal. Your current writing is
+kept here; try again.* The room reads again within a moment, and a read that succeeds takes the line
+away and gives the page back.
+
+When three reads in a row have failed, within a second, the store stays unreadable, and the line
+becomes the room's own, with no control (R-23):
+
+*Your words are saved. To write, close Windmill and open it again.*
+
+It stands until a read succeeds or the app starts again. No board draws either line over Talk yet.
 
 ### VoiceOver
 

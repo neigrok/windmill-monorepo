@@ -82822,6 +82822,52 @@
         }
       }
     },
+    "Your words are saved. To write, close Windmill and open it again." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আপনার কথাগুলো সেভ হয়েছে। লিখতে হলে Windmill বন্ধ করে আবার খুলুন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Worte sind gespeichert. Um zu schreiben, schließ Windmill und öffne es wieder."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus palabras están guardadas. Para escribir, cierra Windmill y vuelve a abrirlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes mots sont enregistrés. Pour écrire, ferme Windmill et rouvre-le."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kata-katamu sudah tersimpan. Untuk menulis, tutup Windmill lalu buka lagi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suas palavras estão salvas. Para escrever, feche o Windmill e abra de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Твои слова сохранены. Чтобы писать, закрой Windmill и открой снова."
+          }
+        }
+      }
+    },
     "Your workout could not be read." : {
       "localizations" : {
         "bn" : {

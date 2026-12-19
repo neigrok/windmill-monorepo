@@ -53,7 +53,8 @@ final class JournalModel {
   // The finger on Talk, from its touch until it lifts or the system takes it (D-6); none while no finger holds Talk.
   private(set) var finger: TalkFinger?
   @ObservationIgnored private var holding: Task<Void, Never>?
-  // What a press answered while its finger was down, opened at the lift: the sign-in door signed out, or the ask to turn Talk on.
+  // What a press answered while its finger was down, opened at the lift: the sign-in door, the ask to turn Talk on, or the
+  // store door.
   @ObservationIgnored private var onLift: TalkLift?
   // Talk's ask, raised by a press while Talk is not on and opened once the finger has lifted.
   private(set) var talkAsk: AiAsk?
@@ -174,12 +175,20 @@ final class JournalModel {
         error = String(localized: "Your writing is still on this phone. This page hasn't been backed up.")
       }
     } catch {
-      if pageHold == .talk && !talkRuns {
-        pageHold = .unread
+      switch pageHold {
+      case .talk? where !talkRuns:
+        pageHold = .unread(failures: 1)
         telemetry.failure("journal-talk-hand-back", kind: Store.failureKind(error) ?? "unexpected", properties: ["room": "journal"])
-      } else if !readFailed { reportBoundary("journal_read", error: error) }
+      case .unread(let failures)?:
+        pageHold = .unread(failures: failures + 1)
+      case .talk?, nil:
+        if !readFailed { reportBoundary("journal_read", error: error) }
+      }
+
       readFailed = true
-      self.error = String(localized: "Couldn't read the journal. Your current writing is kept here; try again.")
+      self.error = storeUnreadable
+        ? String(localized: "Your words are saved. To write, close Windmill and open it again.")
+        : String(localized: "Couldn't read the journal. Your current writing is kept here; try again.")
     }
     recordInvitations()
   }
@@ -294,26 +303,36 @@ final class JournalModel {
   func keep() { app?.keep() }
 
   // A press of Talk, by its finger, its activation or Magic Tap, where Talk takes one; one while a press is being checked
-  // joins nothing. Signed out, its answer opens the Shell's sign-in door with Talk's reason; while Talk is not on, the ask to
-  // turn it on: each once the finger has lifted.
+  // joins nothing. An answer that opens a door in the band's place opens it once the finger has lifted.
   func pressTalk() {
     guard let talk, talkPressable, !talk.checking, let press = talk.press() else { return }
     Task { [weak self] in
       await press.value
       guard let self else { return }
       talkAnswers += 1
-      guard let lift = TalkLift(talk.refusal) else { return }
+      guard let lift = talk.lift else { return }
       if finger != nil {
         onLift = lift
         return
       }
 
-      switch lift {
-      case .signIn: signInForTalk()
-      case .ask: talkAsk = aiServices.ask(at: .pressTalk)
-      }
+      open(lift)
     }
   }
+
+  // What a press answered in the band's place: signed out, the Shell's sign-in door with Talk's reason; while Talk is not
+  // on, the ask to turn it on; without Windmill One where the account may buy it here, the store door, the buy sheet
+  // Coach's Get Windmill One opens (03.26P row 4).
+  func open(_ lift: TalkLift) {
+    switch lift {
+    case .signIn: signInForTalk()
+    case .ask: talkAsk = aiServices.ask(at: .pressTalk)
+    case .windmillOne: app?.openWindmillOneBuySheet()
+    }
+  }
+
+  // Whether the store door opens for the account signed in: the app's one gate on a buy control (INV-12), Coach's too.
+  var canBuyWindmillOne: Bool { app?.subscription.canBuyAppStore == true }
 
   func signInForTalk() {
     guard app?.sheet == nil else { return }
@@ -339,16 +358,12 @@ final class JournalModel {
     talk?.pressed(as: .lock)
   }
 
-  // The finger lifted: a hold that has not locked ends its take as Stop does, and a press signed out opens the sign-in door,
-  // one while Talk is not on the ask.
+  // The finger lifted: a hold that has not locked ends its take as Stop does, and a press answered with a door opens it.
   func liftTalkFinger() {
     guard let lifted = letFingerGo() else { return }
     if let onLift {
       self.onLift = nil
-      switch onLift {
-      case .signIn: signInForTalk()
-      case .ask: talkAsk = aiServices.ask(at: .pressTalk)
-      }
+      open(onLift)
     }
     if lifted.liftEnds { stopTalk() }
   }
@@ -411,8 +426,11 @@ final class JournalModel {
 
   // The room hands today's page to Talk at a press, before its check: the editor lets go of the keyboard, typing that waits
   // unsaved is saved, the page is Talk's, and the band leaves for what the press answers. A save that fails keeps the page
-  // the room's, and the press opens nothing. This is the driver's hand-over.
+  // the room's, and the press opens nothing; so does a page the room has yet to read since the last take (R-23). This is
+  // the driver's hand-over.
   func handOverToTalk() -> Bool {
+    guard !pageUnread else { return false }
+
     editing = false
     guard !dirty || save() else { return false }
     (pageHold, bandLeft) = (.talk, false)
@@ -442,12 +460,36 @@ final class JournalModel {
   func readPageTalkWrote() { refresh(throughEditing: true) }
 
   // Today's page is kept from the editor by Talk, from a press until its take has ended, and then by the room's read of
-  // the page Talk left, which gives it back only once it succeeded: nothing can be typed meanwhile, so the read takes the
-  // page whatever the editor was doing. A read that failed there is told once, and the room reads again as it does after
-  // any failed read.
-  enum PageHold { case talk, unread }
+  // the page Talk left, which gives it back only once it succeeded: nothing can be typed or said meanwhile, so the read
+  // takes the page whatever the editor was doing. A read that failed there is told once, and the room reads again as it
+  // does after any failed read, at the poll's pace, counting the reads that failed in a row.
+  enum PageHold: Equatable {
+    case talk
+    case unread(failures: Int)
+
+    // How many reads of the page Talk left must fail in a row for the store to stay unreadable: the read as Talk let go
+    // and the two the poll makes after it, within a second. A failure that passes is gone by then; one that stays, as a
+    // record that will not decode, stays until a read succeeds or the app starts again (journal-talk.md §5.4, R-23).
+    static let unreadableAfter = 3
+  }
 
   var talkHolds: Bool { pageHold != nil }
+
+  // The room's read of the page Talk left has failed, and none has succeeded since: nothing may write the page, typing or
+  // Talk.
+  var pageUnread: Bool {
+    switch pageHold {
+    case .unread?: true
+    case .talk?, nil: false
+    }
+  }
+
+  // The store stays unreadable after a take (R-23): the room says the take's words are saved and how to write again, since
+  // its usual line for a failed read says to try again where nothing can be tried.
+  var storeUnreadable: Bool {
+    guard case .unread(let failures)? = pageHold else { return false }
+    return failures >= PageHold.unreadableAfter
+  }
 
   // The phase of the take Stop stands for in the bar: connecting, listening or bridging.
   var takeUnderStop: TakePhase? {
@@ -458,9 +500,10 @@ final class JournalModel {
   // Whether a press is being checked, or a take runs under Stop or still ends, as the driver publishes it.
   var talkRuns: Bool { talk?.checking == true || takeUnderStop != nil || talk?.phase == .ending }
 
-  // Talk's button takes a press over a page the person may write, in the room on screen with nothing over it, and not
-  // while a take still ends (03T.16). Magic Tap asks the same.
-  var talkPressable: Bool { talk != nil && !editorReadOnly && uncovered && talk?.phase != .ending }
+  // Talk's button takes a press over a page the person may write, in the room on screen with nothing over it, not while a
+  // take still ends (03T.16), and not while the room has yet to read the page the last take left: a take whose words could
+  // reach no page a person can then write on does not start (R-23). Magic Tap asks the same.
+  var talkPressable: Bool { talk != nil && !editorReadOnly && uncovered && talk?.phase != .ending && !pageUnread }
 
   // The take the Talk line in the bar's row stands for, by its phase, from the press until the last words have settled
   // (03T.11–03T.17): a slow press being checked is connecting.
@@ -487,8 +530,8 @@ final class JournalModel {
 
   var talkBand: TalkBand? {
     guard let talk, !bandLeft, !talkHolds else { return nil }
-    return TalkBand(refusal: talk.refusal, ending: talk.ended.map(TalkBand.Ending.init), endedWhy: talk.endedWhy, stop: talk.stop,
-                    offersUndo: talk.offersUndo, undone: talk.undone)
+    return TalkBand(refusal: talk.refusal, lift: talk.lift, ending: talk.ended.map(TalkBand.Ending.init), endedWhy: talk.endedWhy,
+                    stop: talk.stop, offersUndo: talk.offersUndo, undone: talk.undone)
   }
 
   // Whether the band tells of the take the day's end itself ended: its sentence stays true on the new day's page.
@@ -503,8 +546,9 @@ final class JournalModel {
     return app.selectedRoom == .journal && !app.welcome && app.restore?.opened != false
   }
 
-  // The journal room on screen with nothing over it: neither the account sheet nor one of the room's own.
-  var uncovered: Bool { inRoom && sheet == nil && app?.roomSheetUp != true }
+  // The journal room on screen with nothing over it: neither the account sheet, the buy sheet Talk can open, nor one of the
+  // room's own.
+  var uncovered: Bool { inRoom && sheet == nil && app?.buyWindmillOneSheet != true && app?.roomSheetUp != true }
 
   // Talk listens only while its Stop is on screen (R-15): a take whose room is left or covered ends as Stop ends it, its
   // words kept.

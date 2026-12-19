@@ -75,7 +75,8 @@ section's footer from `manageFooter`; the refund row's second line, the footer o
 a subscription, and the header and footer of two subscriptions that both charge, which `SubscriptionResponse.paysTwice`
 decides, are written in `PlanScreen` itself), Apple's Manage
 Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
-You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button when `canBuyAppStore` is true (`CoachTab.swift`), and
+You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button and Talk's press without Windmill One when
+`canBuyAppStore` is true (`CoachTab.swift`, `JournalModel.open(_:)`), both through `openWindmillOneBuySheet()`, and
 the first fact of account deletion (`DeletionPlanFact`, drawn in `AccountDeletion.swift`): that deleting the account does
 not cancel a production subscription that renews or is being retried, with `Manage subscription` under it, also when the
 plan did not load. A sentence that names Apple or the App Store is said of an App Store subscription alone; another
@@ -1325,13 +1326,17 @@ the driver begins nothing, neither a press nor a recovery. The driver holds its 
 (`TalkRoom`). Its hand-over is the room's (`JournalModel.handOverToTalk`): the editor lets go of the keyboard, typing
 that waits unsaved is saved, and the page is Talk's (`pageHold`) until the press is answered or its take has ended and a
 read of the page Talk left has succeeded. That read takes the page whatever the editor was doing, since nothing can be
-typed meanwhile; one that fails keeps the page Talk's, shows the room's failed read, files `journal-talk-hand-back` once,
-and the poll reads again, so the room's own save, which writes the document whole, never writes the page from before a
-take. While Talk holds the page the editor takes no typing and today is drawn from what Talk shows
-(`JournalModel.drawnToday`): unsettled words in ink-dim, dotted underneath under Differentiate Without Colour, settling to
-ink in a 200 ms fade unless motion is reduced, and hidden from VoiceOver, which reads the settled words. The room follows
-whether Talk runs, not each word: it reads the page when Talk lets go, after an Undo and at a change of seat, the last
-before the account changes. Talk listens only while its Stop is on screen (R-15): another room, the welcome or the
+typed meanwhile; one that fails keeps the page Talk's (`PageHold.unread`), shows the room's failed read, files
+`journal-talk-hand-back` once, and the poll reads again, so the room's own save, which writes the document whole, never
+writes the page from before a take. While that read has failed Talk takes no press, and the hand-over refuses one
+(`pageUnread`); once `PageHold.unreadableAfter` (3) reads in a row have failed the store stays unreadable
+(`storeUnreadable`, journal-talk.md R-23) and the room's line becomes *Your words are saved. To write, close Windmill and
+open it again.* until a read succeeds or the app starts again. While Talk holds the page the editor takes no typing and
+today is drawn from what Talk shows (`JournalModel.drawnToday`): unsettled words in ink-dim, dotted underneath under
+Differentiate Without Colour, settling to ink in a 200 ms fade unless motion is reduced, and hidden from VoiceOver, which
+reads the settled words. The room follows whether Talk runs, not each word: it reads the page when Talk lets go, after
+an Undo and at a change of seat, the last before the account changes. Talk listens only while its Stop is on screen
+(R-15): another room, the welcome or the
 arrival in the room's place, or the account sheet or one of the room's own sheets over it, ends a take as Stop does,
 and leaving the room takes the band and its Undo with it. The model holds the rules the screen reads: the page drawn and
 its lit passage, the Talk line (`talkLine`), whether the editor takes typing (`editorEditable`) and whether Talk takes a
@@ -1356,11 +1361,13 @@ take ended, and Undo while it is offered, with the passage lit in lamp-soft behi
 made elsewhere refused, that the page changed; an Undo that wrote takes it away. It leaves by its control, a swipe, Talk,
 Write, leaving the room or a new day, which keeps only the band of a take the day's end itself ended, and runs no timer;
 its Update and Open Settings are told as `journal_talk_band`. Signed out, a press opens the Shell's sign-in door
-with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One the band says
-*Talk is part of Windmill One.* with the dismiss until the store door exists (`TalkBand.refused`). Magic Tap starts and
+with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One a press
+opens the store door, the buy sheet, once the finger lifts where the room `canBuyWindmillOne` (`TalkLift.windmillOne`,
+which the driver decides as it publishes the refusal, so the band and the haptic agree), and otherwise the band says
+*Talk is part of Windmill One.* with the dismiss (`TalkBand.refused`, R-13). Magic Tap starts and
 ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design's table names
 them: an impact for the press, the microphone opening, the lock and the person's end, a warning for a take that ended
-by itself and an error for a refusal. The
+by itself and an error for a refusal, none for one a door answers. The
 screen is kept awake through `ScreenAwake.app`, the app's one hold on it, which the workout screen holds too.
 
 A mark a take left standing, by an app ended during it or a take that ended with a lost session's result still to come,

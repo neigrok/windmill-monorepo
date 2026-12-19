@@ -157,8 +157,9 @@ final class PlayedZone: Zone {
 // take began, asked to save its typing before a recovery's answer and whether that save committed, and to read the page a
 // recovery wrote; each time the screen was kept awake or let sleep; the shell's session, signed in for as many reads of
 // it as `signedInFor` allows, and refused by the server while `paused`; and the journal's scope pulled whole since launch
-// while `pulled`, as the engine tells it.
+// while `pulled`, as the engine tells it; and whether it can open the store door for the account.
 @MainActor final class PlayedRoom: TalkRoom {
+  var canBuyWindmillOne = false
   var handOvers = 0
   var handsOver = true
   var takesBegun = 0
@@ -1119,6 +1120,19 @@ extension Contract {
     await press?.value
     #expect(rig.driver.phase == .ended && rig.driver.refusal == .signedOut && rig.driver.felt?.feel == .microphoneOpened)
     #expect(rig.telemetry.all == [Self.refused("signedOut", phase: "before", open: "quick"), Self.ended("refused", open: "quick")])
+  }
+
+  // So is a quick press its check finds without Windmill One where the room can open the store door: the door answers it.
+  @Test func aQuickPressTheCheckSendsToTheStoreDoorIsFeltByNoOne() async throws {
+    let rig = try quickRig()
+    rig.room.canBuyWindmillOne = true
+    rig.subscription.windmillOne = false
+    let press = rig.driver.press()
+    #expect(rig.driver.felt?.feel == .microphoneOpened)
+    await press?.value
+    #expect(rig.driver.phase == .ended && rig.driver.refusal == .noWindmillOne && rig.driver.lift == .windmillOne)
+    #expect(rig.driver.felt?.feel == .microphoneOpened)
+    #expect(rig.telemetry.all == [Self.refused("noWindmillOne", phase: "before", open: "quick"), Self.ended("refused", open: "quick")])
   }
 
   // A slow press after a quick take that ended is its own: a step of the ended take, as for a change of the clock while an

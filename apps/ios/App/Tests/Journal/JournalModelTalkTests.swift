@@ -36,9 +36,11 @@ import WindmillPlatform
   // The room as the app builds it over the rig's store, inside an app showing the journal room where `inApp`, and a driver
   // over the rig's parts in the room, whose hold on the screen's sleep is the app's one. A `draft` stands in the store as
   // the editor's typing that a process ended before saving, which the room opens with. The phone's answers are `services`,
-  // Talk and Echoes past their asks unless a test says otherwise; the app reads them from the phone's preferences.
+  // Talk and Echoes past their asks unless a test says otherwise; the app reads them from the phone's preferences. The app's
+  // App Store and subscription read are its own unless a test plays them.
   func room(at start: Int64 = 1_790_856_000_000, inApp: Bool = false, page: PageDocument? = PageDocument(body: "Up early.\n"),
-            mark: TalkMark? = nil, draft: String? = nil, services: AiServicesModel = .answered(on: [.talk, .echoes])) throws -> Room {
+            mark: TalkMark? = nil, draft: String? = nil, services: AiServicesModel = .answered(on: [.talk, .echoes]),
+            subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil) throws -> Room {
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
     preferences.set(services.copy.json.jcsText, forKey: AiServicesModel.key)
     let rig = try TalkDriverTests().rig(at: start, page: page, mark: mark, preferences: preferences, services: services)
@@ -46,7 +48,10 @@ import WindmillPlatform
     let reads = InterleavedReplica(rig.engine.replica)
     let runner = ActionRunner(replica: reads, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     let told = TelemetryLog()
-    let app = inApp ? try AppModel(runner: runner, preferences: preferences, telemetry: told) : nil
+    let app = inApp
+      ? try AppModel(runner: runner, preferences: preferences, telemetry: told, subscriptionStore: subscriptionStore,
+                     subscriptionTransport: subscriptionTransport)
+      : nil
     app?.selectedRoom = .journal
     app?.welcome = false
     let model = try app?.journal ?? JournalModel(runner: runner, preferences: preferences, aiServices: services, telemetry: told)
@@ -140,14 +145,16 @@ import WindmillPlatform
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the take saved")
   }
 
-  // The read as Talk gives the page back fails: the page stays Talk's, holding the take's words, the room shows its
-  // failed read and tells it once under Talk's own name, and the read that then succeeds gives the editor the page.
+  // The read as Talk gives the page back fails: the page stays Talk's, holding the take's words, the room shows its usual
+  // failed read and tells it once under Talk's own name, and Talk takes no press; the read that then succeeds gives the
+  // editor the page and Talk its press.
   @Test func aReadThatFailsAsTheTakeEndsDoesNotGiveTheEditorAPageWithoutTheTakesWords() async throws {
     let room = try room()
     let socket = try await listening(room)
     socket.say(try Contract.text(1, "Walked to"))
     try await TalkDriverTests.waitUntil { room.model.drawnToday.unsettled.isEmpty == false }
     Self.same(try room.rig.stored().text, "Up early.\n", "the page before the take's first save")
+
     room.driver.end()
     try await TalkDriverTests.waitUntil { room.driver.phase == .ending }
     await Self.yields()
@@ -155,24 +162,71 @@ import WindmillPlatform
     socket.say(try Contract.last("completed", "Walked to the river."))
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && room.reads.failing.withLock { $0 } == 0 }
     await Self.yields()
+
     let stored = try room.rig.stored().text
     Self.same(stored, "Up early.\n\nWalked to the river.", "the page the take left")
-    #expect(room.model.talkHolds && room.model.pageHold == .unread && !room.model.writable && !room.model.editorEditable)
+    #expect(room.model.talkHolds && room.model.pageHold == .unread(failures: 1) && !room.model.writable && !room.model.editorEditable)
     #expect(room.model.readFailed && room.model.error == "Couldn't read the journal. Your current writing is kept here; try again.")
+    #expect(!room.model.talkPressable && room.driver.press() == nil && room.model.talkBand == nil)
     Self.same(room.model.drawnToday.text, stored, "the page drawn while the read fails")
+
     room.model.type(room.model.document.body + "x")
     #expect(!room.model.dirty)
-    room.reads.failing.withLock { $0 = 1 }
+
     room.model.refresh()
-    #expect(room.model.talkHolds)
-    room.model.refresh()
-    #expect(!room.model.talkHolds && room.model.writable && !room.model.readFailed && room.model.error == nil)
+    #expect(!room.model.talkHolds && room.model.writable && !room.model.readFailed && room.model.error == nil && room.model.talkPressable)
     Self.same(room.model.document.body, stored, "the editor's page once the read succeeded")
     #expect(room.told.all.filter { if case .failure = $0 { true } else { false } } == [.failure("journal-talk-hand-back", kind: "unexpected", ["room": "journal"])])
     room.model.editing = true
     room.model.type(room.model.document.body + " Home by six.")
     #expect(room.model.save())
     Self.same(try room.rig.stored().text, stored + " Home by six.", "the take's words and the typing after them")
+  }
+
+  // The store stays unreadable after a take (R-23): the read as Talk lets go fails, and so does every read after it. Two
+  // failed reads say the room's usual line; from the third the room says the take's words are saved and how to write
+  // again. Through twenty the page stays Talk's, holding the take's words: nothing is typed on it, Talk takes no press, no
+  // band stands, and the failed read is told once. A read that then succeeds gives the editor the page.
+  @Test func aStoreThatStaysUnreadableAfterATakeSaysTheWordsAreSavedAndTakesNoPress() async throws {
+    let room = try room()
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Walked to the river.") == true }
+
+    room.driver.end()
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ending }
+    await Self.yields()
+    room.reads.failing.withLock { $0 = 20 }
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && room.reads.failing.withLock { $0 } == 19 }
+    await Self.yields()
+
+    room.model.refresh()
+    #expect(room.model.pageHold == .unread(failures: 2))
+    #expect(room.model.error == "Couldn't read the journal. Your current writing is kept here; try again.")
+
+    room.model.refresh()
+    #expect(room.model.pageHold == .unread(failures: 3))
+    #expect(room.model.error == "Your words are saved. To write, close Windmill and open it again.")
+
+    for _ in 4...20 { room.model.refresh() }
+    #expect(room.reads.failing.withLock { $0 } == 0 && room.model.pageHold == .unread(failures: 20) && room.model.readFailed)
+    #expect(room.model.error == "Your words are saved. To write, close Windmill and open it again.")
+    #expect(room.model.talkHolds && !room.model.writable && !room.model.editorEditable && room.model.talkBand == nil)
+
+    let presses = room.driver.presses, opened = room.rig.microphone.opened
+    #expect(!room.model.talkPressable && room.driver.press() == nil)
+    room.model.pressTalk()
+    #expect(room.driver.presses == presses && room.driver.phase == .ended && room.rig.microphone.opened == opened)
+
+    room.model.type(room.model.document.body + "x")
+    #expect(!room.model.dirty)
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the take left")
+    #expect(room.told.all.filter { if case .failure = $0 { true } else { false } } == [.failure("journal-talk-hand-back", kind: "unexpected", ["room": "journal"])])
+
+    room.model.refresh()
+    #expect(!room.model.talkHolds && room.model.writable && room.model.error == nil && room.model.talkPressable)
+    Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page once a read succeeded")
   }
 
   // Write tonight, the home screen's action, while a take that left with the app is still ending opens no editor: the page
@@ -282,6 +336,47 @@ import WindmillPlatform
     Self.same(try room.rig.stored().text, "Up early.\nWritten on the web.", "the page after the press")
     Self.same(room.model.document.body, "Up early.\nWritten on the web.", "the editor's page after the press")
     #expect(room.model.talkBand == TalkBand("Talk is part of Windmill One.", .dismiss))
+  }
+
+  // Without Windmill One where the account may buy it on this phone (subscriptions INV-12), a press is checked to the store
+  // door, the buy sheet Coach's Get Windmill One opens, which opens once the finger lifts, with no band, felt as a press
+  // and not a refusal (03.26P row 4). Where the subscription read offers no App Store purchase, the band says Talk is part
+  // of Windmill One and nothing opens (R-13).
+  @Test func aPressWithoutWindmillOneOpensTheStoreDoorWhereTheAccountMayBuyIt() async throws {
+    let offered = SubscriptionResponse(windmillOne: false, environment: "production", allowlisted: false, plan: nil, accessUntil: nil,
+                                       governing: nil, others: [], manage: nil, purchasable: ["app_store"], offer: nil)
+    let notOffered = SubscriptionResponse(windmillOne: false, environment: "production", allowlisted: false, plan: nil, accessUntil: nil,
+                                          governing: nil, others: [], manage: nil, purchasable: [], offer: nil)
+    let transport = FakeSubscriptionTransport()
+    transport.state.withLock { $0.fetchResults = [.success(offered), .success(notOffered)] }
+
+    let room = try room(inApp: true, subscriptionStore: FakeSubscriptionStore(), subscriptionTransport: transport)
+    let app = try #require(room.app)
+    app.subscription.sessionProvider = { SubscriptionSession(accountId: "00000000-0000-4000-8000-000000000001", token: SessionToken("played-token")) }
+    app.account = "00000000-0000-4000-8000-000000000001"
+    await app.subscription.refresh()
+    room.rig.subscription.windmillOne = false
+    #expect(room.model.canBuyWindmillOne)
+
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.model.talkAnswers == 1 }
+    let whileDown = app.buyWindmillOneSheet
+    room.model.liftTalkFinger()
+
+    #expect(!whileDown && app.buyWindmillOneSheet && !room.model.talkPressable)
+    #expect(room.driver.refusal == .noWindmillOne && room.driver.lift == .windmillOne && room.model.talkBand == nil)
+    #expect(room.driver.felt?.feel == .pressed && room.driver.phase == nil && room.rig.microphone.opened == 0)
+
+    app.buyWindmillOneSheet = false
+    await app.subscription.refresh()
+    #expect(!room.model.canBuyWindmillOne)
+
+    room.model.pressTalk()
+    try await TalkDriverTests.waitUntil { room.model.talkAnswers == 2 }
+
+    #expect(!app.buyWindmillOneSheet && room.driver.refusal == .noWindmillOne && room.driver.lift == nil)
+    #expect(room.model.talkBand == TalkBand("Talk is part of Windmill One.", .dismiss) && room.driver.felt?.feel == .refused)
+    #expect(room.rig.telemetry.all == [TalkDriverTests.refused("noWindmillOne", phase: "before"), TalkDriverTests.refused("noWindmillOne", phase: "before")])
   }
 
   @Test func aPressWhoseTypingCannotBeSavedOpensNothing() async throws {

@@ -1718,11 +1718,11 @@ words centred beneath in balanced lines.
   carry its start, last minute and end by haptics. Not checked on a device.
 - **Talk · the system's microphone dot.** The Design System's Theme has no `ios/system/orange`, so no board draws
   the dot iOS shows while the microphone is open; the NOTE names it.
-- **Talk · the band without Windmill One.** 03.26P's row 4 and the NOTE say a press without Windmill One opens the
-  store door (04.3P) and draw no band. The iPhone says *Talk is part of Windmill One.* in the band with the dismiss,
-  as [Talk — iOS Journal](ios/journal-talk.md) and [journal-talk.md](../foundation/journal-talk.md) R-13 rule until
-  the store door exists. The iPhone has had the store door, its buy sheet, since #455, so the board's press now
-  applies. Bring the build and both documents to 03.26P (Windmill One tree, m5-talk-offers-windmill-one).
+- **Talk · the line when the page a take left stays unreadable.** [Talk — iOS Journal](ios/journal-talk.md) gives the
+  room's own line once three reads in a row of the page a take left have failed, *Your words are saved. To write,
+  close Windmill and open it again.* (owner 2026-12-13, [journal-talk.md](../foundation/journal-talk.md) R-23), and
+  the usual failed read's line before it. No board of Talk you can see or of 03 draws either over Talk's held page.
+  Draw both under today's page, with Write and Talk disabled and no band, beside 03T.17.
 - **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
   Bring the NOTE to the build.

@@ -16,8 +16,11 @@ import WindmillPlatform
 // recovery's answer is stepped, with no hold taken and the keyboard left alone, false where that save did not commit;
 // to read the page into its editor at once, whatever the editor's focus, after a recovery's write committed; and told
 // that a press began a take that goes on to connect, which a press refused, or one the take ends at once, never does; on a
-// quick open, once §4's check has passed.
+// quick open, once §4's check has passed. It also says whether it can open the store door for the account signed in, so a
+// press refused for want of Windmill One opens the buy sheet in the band's place (03.26P row 4).
 @MainActor protocol TalkRoom: AnyObject {
+  var canBuyWindmillOne: Bool { get }
+
   func handOverToTalk() -> Bool
   func takeBegan()
   func saveTypingBeforeTalk() -> Bool
@@ -207,16 +210,20 @@ import WindmillPlatform
   nonisolated static let room = ["room": "journal"]
 
   // What Talk shows, for a screen: the acting part's phase and page; whether a running take's microphone is open, since
-  // when, and the energies it heard last; why the last press opened no take, or the door refused one; how the last take
-  // ended, the row of its code and the capture's stop that ended it; whether its Undo is offered and what the last Undo
-  // that was offered did; when it must end by; a check in flight; how the last press was made (D-6); and what a person
-  // feels last.
+  // when, and the energies it heard last; why the last press opened no take, or the door refused one, and what that
+  // refusal opens once the finger lifts, decided as it is published, so the band and the door agree however the room
+  // changes after; how the last take ended, the row of its code and the capture's stop that ended it; whether its Undo is
+  // offered and what the last Undo that was offered did; when it must end by; a check in flight; how the last press was
+  // made (D-6); and what a person feels last.
   private(set) var phase: TakePhase?
   private(set) var page: ShownPage?
   private(set) var microphoneOpen = false
   private(set) var listeningSince: Int64?
   private(set) var trace = LevelTrace()
-  private(set) var refusal: TalkRefusal?
+  private(set) var refusal: TalkRefusal? {
+    didSet { lift = TalkLift(refusal, canBuyWindmillOne: room?.canBuyWindmillOne == true) }
+  }
+  private(set) var lift: TalkLift?
   private(set) var ended: Ended?
   private(set) var endedWhy: TalkRefusal?
   private(set) var stop: CaptureStop?
@@ -330,8 +337,8 @@ import WindmillPlatform
       guard let self, pressing?.number == number else { return }
       if quick { return checked(refused) }
       refusal = refused
-      if let refused {
-        if TalkLift(refused) == nil { feel(.refused) }
+      if refused != nil {
+        if lift == nil { feel(.refused) }
         return
       }
       guard let session = access.session() else { return refuse(.signedOut) }
@@ -837,8 +844,10 @@ import WindmillPlatform
     if let code = end.code, Self.unfunded.contains(code), let seat {
       access.standings.keep(TalkAccess.Standing(account: seat.key, opensQuick: false))
     }
-    // Signed out at a quick open's check, the press opens the sign-in door, felt as a slow press's is: by no one.
-    guard TalkLift(told.checked) == nil, let feel = TalkFeel(ending: end.cause, started: take.hasStarted, refused: refusal != nil) else { return }
+    // A quick open's check that answers with a door, signed out or without Windmill One where the account may buy it, is
+    // felt as a slow press's is: by no one.
+    let checkOpensADoor = told.checked != nil && lift != nil
+    guard !checkOpensADoor, let feel = TalkFeel(ending: end.cause, started: take.hasStarted, refused: refusal != nil) else { return }
     self.feel(feel)
   }
 

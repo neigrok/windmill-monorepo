@@ -5,10 +5,11 @@ import SyncCore
 
 // What the room's band says for Talk (docs/design/ios/journal-talk.md, When a take ends and When Talk cannot start): one
 // sentence and at most one control, read from what the driver published. A refusal is what the last press met and wins
-// over an earlier take's end; signed out, the press opens the sign-in door and the band says nothing. An Undo that wrote
-// takes the band with it; one that wrote nothing and is no longer offered met a page changed elsewhere, and says so. A
-// take the person ended before it wrote a word says nothing; any other take that wrote nothing says why with the dismiss,
-// and one that wrote offers Undo. A take that ended before its first `started` is answered as at the press.
+// over an earlier take's end; one that opens a door at the lift, the sign-in door, the ask to turn Talk on or the store
+// door, leaves the band saying nothing. An Undo that wrote takes the band with it; one that wrote nothing and is no longer
+// offered met a page changed elsewhere, and says so. A take the person ended before it wrote a word says nothing; any
+// other take that wrote nothing says why with the dismiss, and one that wrote offers Undo. A take that ended before its
+// first `started` is answered as at the press.
 nonisolated struct TalkBand: Equatable, Sendable {
   enum Control: Equatable {
     case undo, dismiss, update, openSettings
@@ -39,9 +40,10 @@ nonisolated struct TalkBand: Equatable, Sendable {
 
   init(_ sentence: String, _ control: Control) { self.sentence = sentence; self.control = control }
 
-  init?(refusal: TalkRefusal?, ending: Ending?, endedWhy: TalkRefusal?, stop: CaptureStop?, offersUndo: Bool, undone: Bool? = nil) {
+  init?(refusal: TalkRefusal?, lift: TalkLift?, ending: Ending?, endedWhy: TalkRefusal?, stop: CaptureStop?, offersUndo: Bool,
+        undone: Bool? = nil) {
     if let refusal {
-      guard let band = Self.refused(refusal) else { return nil }
+      guard lift == nil, let band = Self.refused(refusal) else { return nil }
       self = band
       return
     }
@@ -61,13 +63,13 @@ nonisolated struct TalkBand: Equatable, Sendable {
     self.init(Self.why(ending, endedWhy: endedWhy, stop: stop), undoes ? .undo : .dismiss)
   }
 
-  // Why Talk cannot start, by the row of §4 that held.
+  // Why Talk cannot start, by the row of §4 that held, where no door opens in the band's place.
   static func refused(_ refusal: TalkRefusal) -> TalkBand? {
     switch refusal {
     case .signedOut, .notTurnedOn: nil
     case .offline: TalkBand(String(localized: "Talk needs a connection. Typing works offline."), .dismiss)
     case .updateRequired: TalkBand(String(localized: "Update Windmill to use Talk."), .update)
-    // The store door the design opens here does not exist on the iPhone: until it does, the band says what Talk is part of.
+    // An account this phone cannot sell Windmill One to (INV-12) is told what Talk is part of, with no offer (R-13).
     case .noWindmillOne: TalkBand(String(localized: "Talk is part of Windmill One."), .dismiss)
     case .notFunded: TalkBand(String(localized: "Talk returns when your Windmill One period is paid."), .dismiss)
     case .allowanceUsed(let returnsAt): TalkBand(allowanceUsed(returnsAt), .dismiss)
