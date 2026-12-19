@@ -343,14 +343,17 @@ Devices never call this service. The backend authenticates the caller and serves
 
 - `GET /v1/subscription` → `SubscriptionResponse`, answered from the backend's own copy (§6.1):
   `windmillOne`, whether the account holds Windmill One; one `Entitlement` of the account (§5.2),
-  with `environment`, naming which one it is; `allowlisted`, whether the account is on the sandbox
-  allowlist, so its sandbox purchases count (§6.2); `manage`
+  with `environment`, naming which one it is; `manage`
   (`{"store": "app_store", "url": "https://apps.apple.com/account/subscriptions"}`, the governing
   subscription's store, null when there is none); `purchasable`, the stores this account may buy
-  through now; and `offer`. The `Entitlement` shown is the production one, unless the account is on
-  the sandbox allowlist and its sandbox `Entitlement` grants access while its production one does
-  not. An account off the allowlist never sees its sandbox `Entitlement`. An owner's `Entitlement` is
-  chosen the same way.
+  through now; and `offer`. The `Entitlement` shown is the production one, unless the sandbox
+  `Entitlement` grants access while the production one neither grants access nor holds a subscription
+  that has not ended (§6.2): a production subscription that can still charge, such as one on hold, is
+  never hidden behind a sandbox one. An owner's `Entitlement` is chosen the same way.
+- `allowlisted` is always `true`, a field kept only for iPhone builds that still read it: TestFlight
+  builds up to 59 decode it as a required field, so a response without it fails their whole
+  subscription read, and they offer a sandbox purchase only while it is true. No other surface reads
+  it. It is removed once no TestFlight build in testers' hands reads it.
 - `windmillOne` is what `Entitlements::hasWindmillOne` (§6.1) answers for the account as the
   response is built, true for an owner whatever its `Entitlement` shows. A client reads access from
   it alone, never computing it from `accessUntil` and its own clock: `accessUntil` is only a date to
@@ -367,9 +370,8 @@ Devices never call this service. The backend authenticates the caller and serves
   reached yet, so no surface offers a purchase beside one being finished. Otherwise a store is listed
   only while the backend's configuration opens the paid line
   on it. Every store is closed by default, so opening the line is one switch the owner sets and can
-  unset. An app whose purchases land in sandbox (a TestFlight or Xcode build) offers a buy control
-  only when `allowlisted` is true as well, so no one buys a sandbox subscription that counts for
-  nothing.
+  unset. A build whose purchases land in sandbox (TestFlight, App Review or Xcode) offers the buy
+  control as a production build does: a sandbox purchase counts for every account (§6.2).
 - `POST /v1/subscription/app-store/claims` with `AppStoreClaimRequest` `{signedTransaction}`, a JWS in
   compact serialization of at most 32 KiB, forwarded to §5.2 with the account id the caller's session
   names, never one the body names. An account's claims reach the service one at a time, the next
@@ -407,7 +409,7 @@ the request has seen the ledger's epoch and left the copy at or past it, so a re
 rebuilt before a claim is answered from the copy.
 
 - `Entitlements::hasWindmillOne` is `isOwner(email) || now < production.accessUntil ||
-  (allowlisted(account) && now < sandbox.accessUntil)` over the account's row (§6.2).
+  now < sandbox.accessUntil` over the account's row (§6.2).
 - A page whose `epoch` differs from the stored one, or whose `latestSeq` is below the cursor, means the
   ledger was restored. The follower reports it to Sentry and rebuilds the copy from zero under the new
   epoch (INV-11).
@@ -424,11 +426,38 @@ rebuilt before a claim is answered from the copy.
 
 ### §6.2 Sandbox
 
-A sandbox subscription costs its buyer nothing. In production it entitles an account only when that
-account is on the backend's sandbox allowlist (the team's testers and the account given to App
-Review). For every other account it is recorded in the copy's sandbox `Entitlement`, grants nothing
-(§6.1) and is never shown (§5.3). A sandbox period funds no grant; an allowlisted account it entitles
-is funded as owner access is. (R-6)
+A sandbox subscription costs its buyer nothing, and it entitles every account that holds it as a
+production one does (§6.1): App Review signs in with Sign in with Apple and buys with its own Apple
+Account, which no list could name ahead of time, and so can every TestFlight tester. The sandbox
+`Entitlement` is shown while it alone grants access and no production subscription lives beside it
+(§5.3). A sandbox period funds no grant (§6.3), so an account only sandbox entitles is funded as owner
+access is ([AI service §3](ai-service.md#3-tiers)), whichever `Entitlement` it is shown. (R-6)
+
+Opening sandbox to every account hands no App Store customer Windmill One for nothing:
+
+- **Apple alone names the environment.** A build installed from the App Store buys in production,
+  with real money. Only builds the team signs and hands out buy in sandbox: TestFlight, the build App
+  Review installs, and Xcode builds on the team's own devices. A customer reaches a sandbox purchase
+  only by installing a TestFlight build, which reaches the testers the owner invites (and anyone
+  holding a public link, should the owner open one).
+- **A sandbox transaction cannot be made up.** The service verifies a claim's `signedTransaction` to
+  the pinned Apple root for the bundle `works.windmill.app` before it reads anything (§4, §5.1); the
+  environment is inside what Apple signed, and the state applied is pulled from Apple's API for that
+  environment, never taken from the transaction (§8). A test root is trusted only by a test deployment.
+  Xcode's local StoreKit testing signs with a certificate of its own and names an environment the
+  service does not read, so it is refused as `invalid_transaction`.
+- **The environments stay apart (D-2).** A sandbox purchase writes only the sandbox `Entitlement`: it
+  never sets the production one's `accessUntil`, funds no grant (§6.3), is not counted as paying
+  ([analytics §3.3](analytics-service.md#33-which-source-is-the-authority)), and is not shown while a
+  production subscription grants access or can still charge.
+
+The cost is the owner-grant pool. Every TestFlight tester who buys holds Windmill One with test
+money, funded as owner access is: one grant of the `one` amount, $7, for each calendar month, from the
+pool owners and App Review draw on too, which `OWNER_GRANTS_MAX` caps at 25 accounts a month (AI
+service §3, §9), so at most $175 of model spend a month. Past the cap an account still holds Windmill
+One, but its AI is the free tier's in every respect: the free allowance, and no transcription, so Talk
+is refused as `funding_required`. Each refusal is reported (`owner_grant_cap`). A month in which more
+than 25 accounts claim a grant first can leave App Review, or an owner, there.
 
 ### §6.3 Funding the AI allowance
 
@@ -559,8 +588,8 @@ subscription, is taken for that answer: logged and not reported.
   sandbox allows seats whatever that setting says: a transaction for more than one seat is treated
   as its buyer's one subscription, and an assigned seat binds to no one (§4). (R-10)
 - Purchase on iOS uses StoreKit 2 with `appAccountToken` set to the account id. The app shows a buy
-  control only to a signed-in account, and only as INV-12 allows. (R-2) A TestFlight or Xcode build
-  buys in sandbox, so it also needs `allowlisted` (INV-12).
+  control only to a signed-in account, and only as INV-12 allows. (R-2) A TestFlight, App Review or
+  Xcode build buys in sandbox, which counts for every account (§6.2).
 - After a verified purchase or a restore, the app posts the transaction's signed representation to
   the claim door and finishes the transaction as §5.3 says: on a 202 the purchase is shown as being
   finished, never as not bought, until `GET /v1/subscription` shows `windmillOne`.
@@ -684,7 +713,7 @@ The owner's rulings, R-1 to R-11, all settled.
 | R-3 | A purchase restored under a different Windmill account | Refused, naming that it belongs to another account. No silent transfer. |
 | R-4 | A free trial | None. The free monthly allowance is the trial, and an unpaid period funds nothing. |
 | R-5 | A refund | Access and the remaining funded allowance end when the store reports it. Spent allowance is not recovered. |
-| R-6 | Sandbox purchases against production | Entitle allowlisted accounts only (§6.2). |
+| R-6 | Sandbox purchases against production | Entitle every account. App Review signs in with Sign in with Apple, with its own account, which cannot be listed ahead of time, so sandbox buying is open to every account on a TestFlight or App Review build; a production build still buys only through the line (§6.2). (2026-12-19, replacing an allowlist of sandbox testers) |
 | R-7 | A failed renewal | The 16-day Billing Grace Period is enabled. Access continues in `grace`; no new allowance is funded until the charge succeeds. |
 | R-8 | Two live subscriptions on one account | A second one is prevented wherever Windmill owns the step: a buy control is hidden, and Windmill's own checkout refuses, while the account holds a live subscription from any store. A store that charges all the same cannot be refused, so both are recorded, access is one, each paid period funds its own allowance, and the account screen says the person is charged twice and where to cancel. Applies already to two Apple Accounts bound to one Windmill account. (2026-11-17) |
 | R-9 | A subscription whose account hint names an erased account | Binds to the account that claims it; the erased account no longer exists. R-3 still refuses a claim against a live account. |

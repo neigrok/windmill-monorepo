@@ -157,8 +157,8 @@ def check_entitlement_response(e, where):
 def check_subscription_response(r, where):
     check(list(r) == SUBSCRIPTION_RESPONSE_FIELDS, f"{where}: SubscriptionResponse fields, in order")
     check(isinstance(r["windmillOne"], bool), f"{where}: windmillOne is a boolean")
-    check(r["environment"] in ENVIRONMENTS and isinstance(r["allowlisted"], bool),
-          f"{where}: environment names the Entitlement shown; allowlisted is a boolean")
+    check(r["environment"] in ENVIRONMENTS, f"{where}: environment names the Entitlement shown")
+    check(r["allowlisted"] is True, f"{where}: allowlisted is always true, kept for builds that still read it (§5.3)")
     check_entitlement({field: r[field] for field in ENTITLEMENT_FIELDS}, r["environment"], where)
     governing = r["governing"]
     check(r["manage"] == (None if governing is None else {"store": governing["store"],
@@ -171,8 +171,8 @@ def check_subscription_response(r, where):
     check(r["offer"] == (OFFER if r["purchasable"] else None),
           f"{where}: offer is One's AI allowance exactly when there is something to buy (§5.3)")
     if r["environment"] == "sandbox":
-        check(r["allowlisted"] and r["accessUntil"] is not None and r["windmillOne"],
-              f"{where}: a sandbox Entitlement is shown only to an allowlisted account it grants (§5.3)")
+        check(r["accessUntil"] is not None and r["windmillOne"],
+              f"{where}: a sandbox Entitlement is shown only to an account it grants (§5.3)")
 
 
 # entitlement.json
@@ -193,9 +193,8 @@ for name, example in responses.items():
 expected = {
     "active": (True, []), "cancelled_access_continues": (True, []), "grace": (True, []), "on_hold": (False, []),
     "expired_line_open": (False, ["app_store"]), "revoked_line_open": (False, ["app_store"]),
-    "never_subscribed_line_open": (False, ["app_store"]), "allowlisted_never_subscribed_line_open": (False, ["app_store"]),
-    "never_subscribed_line_closed": (False, []), "owner_line_open": (True, []), "charged_twice": (True, []),
-    "sandbox_allowlisted": (True, []), "sandbox_not_allowlisted_line_open": (False, ["app_store"])}
+    "never_subscribed_line_open": (False, ["app_store"]), "never_subscribed_line_closed": (False, []),
+    "owner_line_open": (True, []), "charged_twice": (True, []), "sandbox_active_production_expired": (True, [])}
 check(sorted(responses) == sorted(expected), "subscription: every example this file expects, no other")
 for name, (windmill_one, purchasable) in expected.items():
     if name in responses:
@@ -204,15 +203,10 @@ for name, (windmill_one, purchasable) in expected.items():
               f"subscription/{name}: windmillOne {windmill_one}, purchasable {purchasable}")
 check(responses["revoked_line_open"]["body"]["governing"]["state"] == "revoked", "subscription/revoked_line_open: revoked")
 check(responses["charged_twice"]["body"]["others"] != [], "subscription/charged_twice: others is not empty")
-check(responses["sandbox_allowlisted"]["body"]["environment"] == "sandbox",
-      "subscription/sandbox_allowlisted: shows the sandbox Entitlement")
-check(not responses["sandbox_not_allowlisted_line_open"]["body"]["allowlisted"]
-      and responses["sandbox_not_allowlisted_line_open"]["body"]["environment"] == "production",
-      "subscription/sandbox_not_allowlisted_line_open: production shown; a sandbox build offers nothing (INV-12)")
+check(responses["sandbox_active_production_expired"]["body"]["environment"] == "sandbox",
+      "subscription/sandbox_active_production_expired: sandbox entitles any account and is shown (§6.2)")
 check(responses["owner_line_open"]["body"]["plan"] is None and responses["owner_line_open"]["body"]["governing"] is None,
       "subscription/owner_line_open: an owner holds Windmill One with no plan, so nothing is offered on an open line")
-check(responses["allowlisted_never_subscribed_line_open"]["body"]["allowlisted"],
-      "subscription/allowlisted_never_subscribed_line_open: a sandbox build may offer the buy control (INV-12)")
 
 # feed.json: each page alone
 feed = named("feed.json")

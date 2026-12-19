@@ -269,15 +269,13 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     let expectedNames: Set<String> = [
       "active", "cancelled_access_continues", "grace", "on_hold",
       "expired_line_open", "revoked_line_open", "never_subscribed_line_open",
-      "allowlisted_never_subscribed_line_open", "never_subscribed_line_closed",
-      "owner_line_open", "charged_twice", "sandbox_allowlisted", "sandbox_not_allowlisted_line_open"
+      "never_subscribed_line_closed", "owner_line_open", "charged_twice", "sandbox_active_production_expired"
     ]
     #expect(Set(examples.keys) == expectedNames)
 
     let active = try #require(examples["active"])
     #expect(active.windmillOne == true)
     #expect(active.environment == "production")
-    #expect(active.allowlisted == false)
     #expect(active.plan == "windmill_one")
     #expect(active.accessUntil == 1_799_056_800_000)
     #expect(active.governing?.subscriptionId == "a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94")
@@ -312,14 +310,28 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     #expect(chargedTwice.others.count == 1)
     #expect(chargedTwice.others[0].subscriptionId == "b51b3cd0-b863-46c7-844e-8bc69ecbf266")
 
-    let sandboxAllowlisted = try #require(examples["sandbox_allowlisted"])
-    #expect(sandboxAllowlisted.windmillOne == true && sandboxAllowlisted.environment == "sandbox" && sandboxAllowlisted.allowlisted == true)
-
-    let allowlistedOpen = try #require(examples["allowlisted_never_subscribed_line_open"])
-    #expect(allowlistedOpen.allowlisted == true && allowlistedOpen.purchasable == ["app_store"])
+    let sandbox = try #require(examples["sandbox_active_production_expired"])
+    #expect(sandbox.windmillOne == true && sandbox.environment == "sandbox" && sandbox.purchasable.isEmpty)
 
     let closed = try #require(examples["never_subscribed_line_closed"])
     #expect(closed.purchasable.isEmpty && closed.offer == nil)
+  }
+
+  // The backend still sends `allowlisted`, always true, for builds up to 59 (subscriptions.md §5.3); this one ignores it.
+  @Test func decodesAResponseThatStillCarriesAllowlisted() throws {
+    let body = Data(#"""
+      {"windmillOne":false,"environment":"production","allowlisted":true,"plan":null,"accessUntil":null,
+       "governing":null,"others":[],"manage":null,"purchasable":["app_store"],
+       "offer":{"aiAllowance":{"amount":"7.00","currency":"USD"}}}
+      """#.utf8)
+
+    let response = try JSONDecoder().decode(SubscriptionResponse.self, from: body)
+
+    #expect(response == SubscriptionResponse(
+      windmillOne: false, environment: "production", plan: nil, accessUntil: nil, governing: nil, others: [],
+      manage: nil, purchasable: ["app_store"],
+      offer: SubscriptionOffer(aiAllowance: SubscriptionMoney(amount: "7.00", currency: "USD"))
+    ))
   }
 
   @Test func decodesEveryGoldenClaimFixtureByteForByte() throws {
@@ -387,7 +399,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
 
     // Response with accessUntil in the distant past (1970) still trusts response.windmillOne == true (§5.3).
     let staleClockActive = SubscriptionResponse(
-      windmillOne: true, environment: "production", allowlisted: false, plan: "windmill_one",
+      windmillOne: true, environment: "production", plan: "windmill_one",
       accessUntil: 1_000, governing: nil, others: [], manage: nil, purchasable: [], offer: nil
     )
     transport.state.withLock { $0.fetchResults = [.success(staleClockActive)] }
@@ -436,20 +448,14 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     #expect(!sandboxModel.canBuyAppStore)
     #expect(sandboxStore.state.withLock(\.loadedProductIDs).isEmpty)
 
-    // Sandbox build + line open + NOT allowlisted: blocked by INV-12, never loads product.
+    // Sandbox build + line open: a sandbox purchase counts for every account (§6.2), so it buys and loads product.
     transport.state.withLock { $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)] }
-    await sandboxModel.refresh()
-    #expect(!sandboxModel.canBuyAppStore)
-    #expect(sandboxStore.state.withLock(\.loadedProductIDs).isEmpty)
-
-    // Sandbox build + line open + allowlisted: allowed by INV-12, loads product!
-    transport.state.withLock { $0.fetchResults = [.success(examples["allowlisted_never_subscribed_line_open"]!)] }
     await sandboxModel.refresh()
     #expect(sandboxModel.canBuyAppStore)
     #expect(sandboxStore.state.withLock(\.loadedProductIDs) == [SubscriptionWire.productID])
     #expect(sandboxModel.product?.id == SubscriptionWire.productID)
 
-    // Production build + line open + NOT allowlisted: allowed by INV-12, loads product!
+    // Production build + line open: buys and loads product.
     let prodStore = FakeSubscriptionStore(sandboxBuild: false)
     let prodTransport = FakeSubscriptionTransport()
     let prodModel = SubscriptionModel(
@@ -481,7 +487,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     let (tx, finished) = Self.makeTransaction(appAccountToken: accountUUID)
     store.state.withLock { $0.purchaseResult = .success(.verified(tx)) }
     transport.state.withLock {
-      $0.fetchResults = [.success(examples["allowlisted_never_subscribed_line_open"]!)]
+      $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)]
       $0.claimResults = [.success(.accepted(examples["active"]!))]
     }
 
@@ -514,7 +520,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     let telemetry = SubscriptionTelemetrySpy()
     let (tx, finished) = Self.makeTransaction(appAccountToken: accountUUID)
     let copyBehind = SubscriptionResponse(
-      windmillOne: false, environment: "production", allowlisted: false, plan: nil,
+      windmillOne: false, environment: "production", plan: nil,
       accessUntil: nil, governing: nil, others: [], manage: nil, purchasable: [], offer: nil
     )
     store.state.withLock { $0.purchaseResult = .success(.verified(tx)) }
@@ -557,7 +563,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     let transport = FakeSubscriptionTransport()
     let (tx, finished) = Self.makeTransaction(appAccountToken: accountUUID)
     let copyBehind = SubscriptionResponse(
-      windmillOne: false, environment: "production", allowlisted: false, plan: nil,
+      windmillOne: false, environment: "production", plan: nil,
       accessUntil: nil, governing: nil, others: [], manage: nil, purchasable: [], offer: nil
     )
     store.state.withLock { $0.purchaseResult = .success(.verified(tx)) }
@@ -592,7 +598,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     // clearActivityState() preserves .confirmingDelayed (INV-12: copy lag must not re-enable buying);
     // only windmills confirmation or an account reset clears it.
     let copyBehindPurchasable = SubscriptionResponse(
-      windmillOne: false, environment: "production", allowlisted: false, plan: nil,
+      windmillOne: false, environment: "production", plan: nil,
       accessUntil: nil, governing: nil, others: [], manage: nil, purchasable: ["app_store"], offer: nil
     )
     transport.state.withLock {
@@ -1233,7 +1239,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     let transport = FakeSubscriptionTransport()
     let (tx, _) = Self.makeTransaction(id: 980, appAccountToken: accountUUID)
     let copyBehind = SubscriptionResponse(
-      windmillOne: false, environment: "production", allowlisted: false, plan: nil,
+      windmillOne: false, environment: "production", plan: nil,
       accessUntil: nil, governing: nil, others: [], manage: nil, purchasable: [], offer: nil
     )
     store.state.withLock { $0.purchaseResult = .success(.verified(tx)) }

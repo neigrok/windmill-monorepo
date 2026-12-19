@@ -40,7 +40,7 @@ wording out of public creative until One is on sale. [Product principles](../../
    requires the first subscription of its type, its subscription group and a new app version in the same
    submission.
    [Apple subscription submission](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/) · [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
-2. Rehearse purchase and subsequent account access in the App Store sandbox with an allowlisted account. Confirm both the shared
+2. Rehearse purchase and subsequent account access in the App Store sandbox on a TestFlight build. Confirm both the shared
    entitlement and a funded allowance for the correct account and billing period. Check renewal,
    cancellation, refund and revocation, including adjustments to funding: a refund closes the period's grant. No
    top-up or overage purchase exists. [Billing and funding](../../foundation/subscriptions.md#63-funding-the-ai-allowance)

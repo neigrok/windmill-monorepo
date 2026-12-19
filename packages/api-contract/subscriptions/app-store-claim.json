@@ -9,7 +9,7 @@
       "body": {
         "windmillOne": true,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": "windmill_one",
         "accessUntil": 1799236800000,
         "governing": {
@@ -55,7 +55,7 @@
       "body": {
         "windmillOne": true,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": "windmill_one",
         "accessUntil": 1799236800000,
         "governing": {
@@ -101,7 +101,7 @@
       "body": {
         "windmillOne": false,
         "environment": "production",
-        "allowlisted": false,
+        "allowlisted": true,
         "plan": null,
         "accessUntil": null,
         "governing": null,

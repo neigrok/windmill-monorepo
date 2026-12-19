@@ -106,7 +106,7 @@ after(async () => {
 });
 
 const MINUTE = 60_000;
-const FREE = { windmillOne: false, environment: 'production', allowlisted: false, plan: null, accessUntil: null, governing: null,
+const FREE = { windmillOne: false, environment: 'production', allowlisted: true, plan: null, accessUntil: null, governing: null,
   others: [], manage: null, purchasable: [], offer: null };
 
 // The account's server: two connected tools, two keys and three sessions, this one first, and behind the pass door the AI

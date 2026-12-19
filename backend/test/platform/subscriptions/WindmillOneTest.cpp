@@ -50,21 +50,21 @@ TEST(a_subscription_response_offers_the_open_stores_only_to_an_account_with_noth
   const EntitlementResponse expired{entitlementExample("expired")};
   const std::int64_t later = 1'806'667'200'000;
 
-  CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, never, later}, open}.body),
+  CHECK_EQ(offered(SubscriptionResponse{Standing{false, never, later}, open}.body),
            std::string(R"(windmillOne=false purchasable=["app_store"] offer={"aiAllowance":{"amount":"7.00","currency":"USD"}} manage=null)"));
-  CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, std::nullopt, later}, open}.body),
+  CHECK_EQ(offered(SubscriptionResponse{Standing{false, std::nullopt, later}, open}.body),
            std::string(R"(windmillOne=false purchasable=["app_store"] offer={"aiAllowance":{"amount":"7.00","currency":"USD"}} manage=null)"));
-  CHECK_EQ(offered(SubscriptionResponse{Standing{true, false, never, later}, open}.body),
+  CHECK_EQ(offered(SubscriptionResponse{Standing{true, never, later}, open}.body),
            std::string("windmillOne=true purchasable=[] offer=null manage=null"));
-  CHECK_EQ(offered(SubscriptionResponse{Standing{true, false, expired, later}, open}.body),
+  CHECK_EQ(offered(SubscriptionResponse{Standing{true, expired, later}, open}.body),
            std::string(R"(windmillOne=true purchasable=[] offer=null manage={"store":"app_store","url":"https://apps.apple.com/account/subscriptions"})"));
-  CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, onHold, later}, open}.body),
+  CHECK_EQ(offered(SubscriptionResponse{Standing{false, onHold, later}, open}.body),
            std::string(R"(windmillOne=false purchasable=[] offer=null manage={"store":"app_store","url":"https://apps.apple.com/account/subscriptions"})"));
-  CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, expired, later}, PaidLine{""}}.body),
+  CHECK_EQ(offered(SubscriptionResponse{Standing{false, expired, later}, PaidLine{""}}.body),
            std::string(R"(windmillOne=false purchasable=[] offer=null manage={"store":"app_store","url":"https://apps.apple.com/account/subscriptions"})"));
-  CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, std::nullopt, later, true}, open}.body),
+  CHECK_EQ(offered(SubscriptionResponse{Standing{false, std::nullopt, later, true}, open}.body),
            std::string("windmillOne=false purchasable=[] offer=null manage=null"));
-  CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, expired, later, true}, open}.body),
+  CHECK_EQ(offered(SubscriptionResponse{Standing{false, expired, later, true}, open}.body),
            std::string(R"(windmillOne=false purchasable=[] offer=null manage={"store":"app_store","url":"https://apps.apple.com/account/subscriptions"})"));
 }
 
@@ -75,6 +75,33 @@ TEST(a_subscription_response_reads_an_unknown_state_as_live_and_links_only_a_sto
   entitlement["production"]["governing"]["state"] = "suspended";
   entitlement["production"]["governing"]["store"] = "play_store";
   const Json::Value body = SubscriptionResponse{
-      Standing{false, false, EntitlementResponse{entitlement}, 1'806'667'200'000}, PaidLine{"app_store,play_store"}}.body;
+      Standing{false, EntitlementResponse{entitlement}, 1'806'667'200'000}, PaidLine{"app_store,play_store"}}.body;
   CHECK_EQ(offered(body), std::string("windmillOne=false purchasable=[] offer=null manage=null"));
+}
+
+// A sandbox purchase counts for every account (§6.2): one only sandbox entitles holds Windmill One and is shown its
+// sandbox Entitlement, and the response still says `allowlisted`, always true, to the iPhone builds that decode it.
+TEST(a_subscription_response_shows_any_account_only_sandbox_entitles_its_sandbox_entitlement) {
+  const EntitlementResponse sandboxAlone{entitlementExample("sandbox_active_production_expired")};
+  const Standing standing{false, sandboxAlone, 1'799'766'120'000};
+
+  const Json::Value body = SubscriptionResponse{standing, PaidLine{"app_store"}}.body;
+
+  CHECK_EQ(dump(body), dump(contractExample("subscription.json", "sandbox_active_production_expired")["body"]));
+}
+
+// A sandbox Entitlement never hides a production subscription that can still charge: beside one on hold, the account
+// holds Windmill One through sandbox alone and is funded as owner access is, yet it is shown the subscription on hold,
+// as on_hold's example shows it, so Close account still warns of it.
+TEST(a_subscription_response_shows_a_production_subscription_on_hold_over_a_sandbox_one_that_grants) {
+  Json::Value onHoldBesideSandbox = entitlementExample("sandbox_active_production_expired");
+  onHoldBesideSandbox["production"] = entitlementExample("on_hold")["production"];
+  const Standing standing{false, EntitlementResponse{onHoldBesideSandbox}, 1'799'766'120'000};
+
+  const Json::Value body = SubscriptionResponse{standing, PaidLine{"app_store"}}.body;
+
+  Json::Value expected = contractExample("subscription.json", "on_hold")["body"];
+  expected["windmillOne"] = true;
+  CHECK_EQ(dump(body), dump(expected));
+  CHECK(standing.fundedAsOwner());
 }
