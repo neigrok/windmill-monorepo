@@ -28,7 +28,6 @@ export function readSubscription(body) {
   if (body === null || !objectOrNull(body)) return null;
   const shaped = typeof body.windmillOne === 'boolean'
     && ENVIRONMENTS.has(body.environment)
-    && typeof body.allowlisted === 'boolean'
     && (body.plan === null || typeof body.plan === 'string')
     && (body.accessUntil === null || Number.isSafeInteger(body.accessUntil))
     && objectOrNull(body.governing)

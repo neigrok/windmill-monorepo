@@ -74,17 +74,25 @@ bool Standing::grants(Environment environment) const {
   return until && now < *until;
 }
 
+bool Standing::holdsLive(Environment environment) const {
+  if (!entitlement) return false;
+  const Json::Value& held = entitlement->body[nameOf(environment)];
+  bool holds = live(held["governing"]);
+  for (const Json::Value& other : held["others"]) holds = holds || live(other);
+  return holds;
+}
+
 bool Standing::hasWindmillOne() const {
-  return owner || grants(Environment::Production) || (allowlisted && grants(Environment::Sandbox));
+  return owner || grants(Environment::Production) || grants(Environment::Sandbox);
 }
 
 Environment Standing::shown() const {
   const bool sandboxAlone = grants(Environment::Sandbox) && !grants(Environment::Production);
-  return allowlisted && sandboxAlone ? Environment::Sandbox : Environment::Production;
+  return sandboxAlone && !holdsLive(Environment::Production) ? Environment::Sandbox : Environment::Production;
 }
 
 bool Standing::fundedAsOwner() const {
-  return owner || shown() == Environment::Sandbox;
+  return owner || (grants(Environment::Sandbox) && !grants(Environment::Production));
 }
 
 PaidLine::PaidLine(std::string_view purchasableStores) {
@@ -109,14 +117,13 @@ SubscriptionResponse::SubscriptionResponse(const Standing& standing, const PaidL
   const Json::Value& shown = standing.entitlement ? standing.entitlement->body[nameOf(environment)] : noSubscription();
   body["windmillOne"] = windmillOne;
   body["environment"] = nameOf(environment);
-  body["allowlisted"] = standing.allowlisted;
+  // Always true, kept only for iPhone builds that still decode it (§5.3); removed once none is in testers' hands.
+  body["allowlisted"] = true;
   for (const char* field : {"plan", "accessUntil", "governing", "others"}) body[field] = shown[field];
   body["manage"] = manageOf(shown["governing"]);
 
-  bool holdsLive = live(shown["governing"]);
-  for (const Json::Value& other : shown["others"]) holdsLive = holdsLive || live(other);
   Json::Value purchasable(Json::arrayValue);
-  if (!windmillOne && !holdsLive && !standing.recordedClaim)
+  if (!windmillOne && !standing.holdsLive(environment) && !standing.recordedClaim)
     for (const std::string& store : line.openStores) purchasable.append(store);
   body["purchasable"] = purchasable;
 

@@ -41,8 +41,8 @@ struct PassFixture {
   drogon::HttpRequestPtr last;
   const User account{UserId{"44444444-4444-4444-4444-444444444444"}, Email{"private@example.test"}, "Private name", {}};
 
-  explicit PassFixture(Allowlists lists = {})
-      : entitlements(std::make_shared<Entitlements>(subscriptions, clock, std::move(lists))) {
+  explicit PassFixture(EmailList owners = {})
+      : entitlements(std::make_shared<Entitlements>(subscriptions, clock, std::move(owners))) {
     clock.now = 1'800'000'000'000;
     accounts.usersById[account.id.str()] = account;
     accounts.insertSession(authTokens.digestOf("session"), account.id, clock.now + 1'000'000, "", clock.now);
@@ -176,9 +176,9 @@ TEST(ai_pass_rate_limits_and_technical_failures_are_distinct) {
   CHECK_EQ(fixture.completions.back().outcome, "failed");
 }
 
-TEST(ai_pass_an_owner_and_a_sandbox_tester_are_claimed_one_and_owner_granted) {
+TEST(ai_pass_an_owner_and_a_sandbox_subscriber_are_claimed_one_and_owner_granted) {
   for (const bool owner : {false, true}) {
-    PassFixture fixture{owner ? Allowlists{.owners = EmailList{"private@example.test"}} : Allowlists{.sandboxTesters = EmailList{"private@example.test"}}};
+    PassFixture fixture{owner ? EmailList{"private@example.test"} : EmailList{}};
     if (!owner) fixture.subscriptions.plant(fixture.account.id, std::nullopt, fixture.clock.now + 60'000);
     const auto response = fixture.call("Authorization: Bearer session\r\n");
     REQUIRE(response->statusCode() == drogon::k200OK);

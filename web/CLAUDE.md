@@ -356,7 +356,10 @@ page draws in that language (Localization). `test/boot.test.mjs` exercises the e
 
 Production uses one origin: Caddy routes `/v1`, `/mcp` and `/oauth` to the backend. API requests are
 relative and collaboration sockets use the page's `ws(s)` origin. `VITE_API_BASE_URL` overrides
-this only for preview builds.
+this only for preview builds. From the cut-over (roadmap-service.md §11) Caddy routes the roadmap service's own paths to it
+(`/roadmap/v1`, `/v1/trees`, `/v1/gallery`, `/og`), and a build whose `VITE_ROADMAP_RAILS` is `own` syncs roadmap there,
+under `/roadmap`; unset, it is `shared`, and vite refuses any other value. `VITE_ROADMAP_API_BASE_URL` points roadmap's sync
+and REST at a service elsewhere, as one on this machine (`http://localhost:18086`).
 
 `.github/workflows/web.yml` builds and rsyncs `dist/` on trusted runs. On a fresh host, web must
 land before backend deployment because the embedder mounts weights from the web directory. Its paths
@@ -426,8 +429,8 @@ work from before on the device. A product may word its sign-out too (`sync.signO
 all its own and that no notice joins), with flow 50's Keep and quiet Discard. Each due product is asked in turn. Account closure records a durable intent and discards that
 account's device data without a second question, recovering interrupted cleanup before ordinary auth refresh: each
 product's `forgetDevice` hears `closed` for it.
-The device runs one sync replica per composition (`SyncReplicas`, built once in `src/shell/replicas.js`, one shared
-replica today); the auth provider opens each and drives it through every sign-in, sign-out and account switch, and each
+The device runs one sync replica per composition (`SyncReplicas`, built once in `src/shell/replicas.js`: one shared
+replica, and roadmap's own beside it where the build's `VITE_ROADMAP_RAILS` is `own`); the auth provider opens each and drives it through every sign-in, sign-out and account switch, and each
 product reaches its own replica, never a module singleton. `platform/sync/react.js` exports `useSyncSession(product)`,
 `useSyncReplica(product)`, `useSeatReplica()`, `useSyncEngine(product)`, `useSyncRecords(product, scope)` and
 `useSyncNotices(product)`; code that is not a hook takes the session or the engine as a collaborator. Records and notices

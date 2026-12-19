@@ -12,8 +12,23 @@ each in its composition. `SyncReplicas` holds the device's sessions in order, ea
 answers the session of a product (`of(product)`), the bound ones (`bound()`) and the `seat`, the first, whose copy the shell
 reads. The app builds them once at its entry (`src/shell/replicas.js`); the auth provider opens every one, drives each
 through every account change, and provides them to the rooms below (`SyncReplicasContext`). A product's code that is not a
-hook takes its session or engine as a collaborator. Until a product moves to rails of its own, one replica holds the shared
-composition and serves gym, journal and roadmap; every replica sends the same cookie credential.
+hook takes its session or engine as a collaborator. Every replica sends the same cookie credential.
+
+Where roadmap syncs is the build's, `VITE_ROADMAP_RAILS` (`shell/roadmapRails.js`'s `ROADMAP_RAILS`), which the cut-over
+sets once (roadmap-service.md §11): `shared`, the value unset, keeps one replica of the shared composition serving gym,
+journal and roadmap; `own` gives roadmap a replica of its own rails' composition (`roadmapRailsRegistry()`, version 17,
+whose hello names `roadmap`) in its own store, `wm-sync/roadmap`, synced under `/roadmap` of `shell/apiBase.js`'s
+`ROADMAP_API_BASE` (`VITE_ROADMAP_API_BASE_URL` pointing a build at a service elsewhere). The shared store speaks its whole
+composition at either position (`registry`, version 16), as the C++ server composes and binds it while it withholds roadmap
+(engine.md §2.4 Moving a product): the C++ hello matches it and names no composition, and every roadmap row, cursor and
+notice the store holds still decodes. What a store serves is its session's products: the engine takes them (`products`,
+by default every product its registry carries to the web) and subscribes and judges sign-in lineage for those alone
+(§7.9), so at `own` the first reconcile forgets the roadmap scopes the shared store held, and the roadmap notices and
+device rows it kept stay as they stand, read by nothing: roadmap reads its own store, and the shared store's product hooks
+are gym's and journal's. Vite refuses to build or serve with any other value of the switch, and the module that reads it
+throws on one. The test runner unsets both values, so a suite tests the positions it names
+(`deviceReplicas({ rails, api, roadmapApi })`) and never the build's. A rails store's telemetry names its rails (`rails`);
+the shared store's names none.
 
 A store's name (`StoreName`) names its IndexedDB database and its lock and channel names. The shared composition's store
 keeps the names it always had, `wm-sync`, `wm-tab-start@4`, `wm-tab@4` and `wm-sync@4:<replica>`; a store of other rails
@@ -130,8 +145,11 @@ A write that lets a replica id go, one a re-identify replaced or a removed repli
 `device.meta.formerReplicas`, which keeps the latest 32: a session names only an id its own pushes carried, and while it
 is the browser's cookie the store lets that id go only by a re-identify, which its next push replays under the new id, so
 with the ids its replicas hold the store knows every id a session can still name. A write that changes no id changes
-nothing more. `sessionReplica(account, syncReplica)` takes what a read of `/v1/me` for `account` answered as the replica its
-session last pushed for (null before its first accepted push), which the shell tells after each read. The engine keeps it
+nothing more. `sessionReplica(account, pushedReplica)` takes what a read of `/v1/me` for `account` answered as the replica
+its session last pushed for to the store's rails (null before its first accepted push there): `syncReplica` for the shared
+store, which the C++ server records, and `roadmapReplica` for roadmap's own, which the roadmap service reports to it.
+`fetchMe` reads both into `pushedReplicas`, keyed by composition, and the shell tells each store's engine the one of its
+session's composition after each read. The engine keeps it
 until the next read or the sign-out that ends the session, and decides it at once if the seat is bound to `account`, else in
 the write that binds it there, a sign-in question's answer included, before the bound replica's first push names one of the
 store's own ids. A store whose active replica is bound to `account` and which holds and let go of no such replica was

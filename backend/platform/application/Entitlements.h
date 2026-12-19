@@ -24,18 +24,12 @@ private:
   std::vector<std::string> addresses_;
 };
 
-// Who holds Windmill One without paying for it in production: owners hold it outright (WINDMILL_OWNER_EMAILS), and the
-// sandbox testers' sandbox purchases count (WINDMILL_SANDBOX_EMAILS, subscriptions.md §6.2).
-struct Allowlists {
-  EmailList owners;
-  EmailList sandboxTesters;
-};
-
 // The one seam every product asks about Windmill One. It is read from the backend's own copy of each account's
-// entitlement (subscriptions.md §6.1), never from a store or the subscription service.
+// entitlement (subscriptions.md §6.1), never from a store or the subscription service. Owners hold it without paying
+// (WINDMILL_OWNER_EMAILS).
 class Entitlements {
 public:
-  Entitlements(subscriptions::EntitlementReader& copy, Clock& clock, Allowlists lists = {});
+  Entitlements(subscriptions::EntitlementReader& copy, Clock& clock, EmailList owners = {});
 
   // The account's hold on Windmill One now, as GET /v1/subscription shows it.
   subscriptions::Standing standingOf(const UserId& user, const std::string& email) const;
@@ -50,7 +44,7 @@ public:
 private:
   subscriptions::EntitlementReader& copy_;
   Clock& clock_;
-  Allowlists lists_;
+  EmailList owners_;
 };
 
 }

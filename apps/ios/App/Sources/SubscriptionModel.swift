@@ -174,14 +174,15 @@ final class SubscriptionModel {
     }
   }
 
+  // A sandbox build buys as a production one does, a sandbox purchase counting for every account (subscriptions.md §6.2);
+  // neither offers one before its own AppTransaction verifies.
   var canBuyAppStore: Bool {
     guard let session = sessionProvider(),
           UUID(uuidString: session.accountId) != nil,
           session.token != nil,
           case .loaded(let response) = readState,
           response.isAppStorePurchasable,
-          let sandbox = isSandboxBuild,
-          !sandbox || response.allowlisted,
+          isSandboxBuild != nil,
           activityState != .confirming,
           activityState != .confirmingDelayed,
           activityState != .claimUnavailable else { return false }

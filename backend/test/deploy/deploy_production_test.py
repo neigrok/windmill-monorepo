@@ -2264,7 +2264,7 @@ class DeployWorkflowTest(unittest.TestCase):
         render = re.search(r"for key in POSTGRES_PASSWORD[\s\S]*?\n\s*done", workflow).group()
         rendered = lambda environment: subprocess.run(["bash", "-euc", render], env=environment, check=True,
                                                       capture_output=True, text=True).stdout.splitlines()
-        sources = {"WINDMILL_SANDBOX_EMAILS": "secrets", "SUBSCRIPTIONS_PURCHASABLE_STORES": "vars"}
+        sources = {"WINDMILL_OWNER_EMAILS": "secrets", "SUBSCRIPTIONS_PURCHASABLE_STORES": "vars"}
         settings = tuple(sources)
         keys = render.partition("; do")[0].replace("\\", "").split()[3:]
         unset = {key: "" for key in keys if key not in settings}

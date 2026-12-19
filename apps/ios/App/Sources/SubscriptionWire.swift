@@ -101,7 +101,6 @@ nonisolated struct SubscriptionRecord: Codable, Equatable, Sendable, CustomStrin
 nonisolated struct SubscriptionResponse: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   let windmillOne: Bool
   let environment: String
-  let allowlisted: Bool
   let plan: String?
   let accessUntil: Int64?
   let governing: SubscriptionRecord?
@@ -123,7 +122,7 @@ nonisolated struct SubscriptionResponse: Codable, Equatable, Sendable, CustomStr
 
   var description: String { debugDescription }
   var debugDescription: String {
-    "SubscriptionResponse(windmillOne:\(windmillOne),environment:\(environment),allowlisted:\(allowlisted),purchasable:\(purchasable.count),others:\(others.count))"
+    "SubscriptionResponse(windmillOne:\(windmillOne),environment:\(environment),purchasable:\(purchasable.count),others:\(others.count))"
   }
 }
 

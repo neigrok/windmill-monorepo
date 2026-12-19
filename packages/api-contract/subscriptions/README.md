@@ -25,7 +25,8 @@ and the spec's rules. Subscriptions CI (`.github/workflows/subscriptions.yml`) r
 `python3 generate.py --check`, which fails when a file is not what the generator writes, and
 `python3 check.py` on every change here. Both need only Python 3's standard library.
 
-- Every key is always present: an absent value is `null`, an empty list `[]`.
+- Every key is always present: an absent value is `null`, an empty list `[]`. A `SubscriptionResponse`'s
+  `allowlisted` is always `true`, kept only for iPhone builds that still decode it (subscriptions.md §5.3).
 - Instants are epoch milliseconds; amounts are decimal strings with an ISO 4217 currency, written
   with that currency's minor units: `12.00` USD, `1800` JPY, `3.990` KWD.
 - Ids and the feed's `epoch` are UUIDs in their canonical spelling: lowercase hex, hyphenated, as

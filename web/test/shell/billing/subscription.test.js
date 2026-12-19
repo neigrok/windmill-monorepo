@@ -41,13 +41,19 @@ test('every SubscriptionResponse the contract shows is read whole, and holds Win
     ['expired_line_open', false],
     ['revoked_line_open', false],
     ['never_subscribed_line_open', false],
-    ['allowlisted_never_subscribed_line_open', false],
     ['never_subscribed_line_closed', false],
     ['owner_line_open', true],
     ['charged_twice', true],
-    ['sandbox_allowlisted', true],
-    ['sandbox_not_allowlisted_line_open', false],
+    ['sandbox_active_production_expired', true],
   ]));
+});
+
+// `allowlisted` is kept only for iPhone builds that still decode it (subscriptions.md §5.3): the web reads none.
+test('a SubscriptionResponse without allowlisted is read whole', () => {
+  const { allowlisted, ...withoutAllowlisted } = examples().find(({ name }) => name === 'never_subscribed_line_open').body;
+  assert.equal(allowlisted, true);
+
+  assert.equal(readSubscription(withoutAllowlisted), withoutAllowlisted);
 });
 
 test('a body that is not a SubscriptionResponse reads as none, and holds no Windmill One', () => {
@@ -110,7 +116,7 @@ test('planTelemetry, refund links, renewal slack and store manage links follow t
   assert.deepEqual(planTelemetry('ready', byName.expired_line_open, beforeEnd), { state: 'expired', store: 'app_store', environment: 'production', twice: false });
   assert.deepEqual(planTelemetry('ready', byName.revoked_line_open, beforeEnd), { state: 'revoked', store: 'app_store', environment: 'production', twice: false });
   assert.deepEqual(planTelemetry('ready', byName.charged_twice, beforeEnd), { state: 'active', store: 'app_store', environment: 'production', twice: true });
-  assert.deepEqual(planTelemetry('ready', byName.sandbox_allowlisted, beforeEnd), { state: 'active', store: 'app_store', environment: 'sandbox', twice: false });
+  assert.deepEqual(planTelemetry('ready', byName.sandbox_active_production_expired, beforeEnd), { state: 'active', store: 'app_store', environment: 'sandbox', twice: false });
 
   assert.equal(telemetryStore('app_store'), 'app_store');
   assert.equal(telemetryStore('play_store'), 'play_store');
@@ -125,7 +131,7 @@ test('planTelemetry, refund links, renewal slack and store manage links follow t
   assert.equal(hasProductionAppStoreRefundLink(byName.on_hold), false);
   assert.equal(hasProductionAppStoreRefundLink(byName.expired_line_open), false);
   assert.equal(hasProductionAppStoreRefundLink(byName.revoked_line_open), false);
-  assert.equal(hasProductionAppStoreRefundLink(byName.sandbox_allowlisted), false);
+  assert.equal(hasProductionAppStoreRefundLink(byName.sandbox_active_production_expired), false);
 
   const crossStore = {
     ...byName.charged_twice,
@@ -195,7 +201,7 @@ test('Close account\'s notice names what each store goes on charging and where t
     readFailed: closeAccountNotice('error', null, beforeCharge),
     noAnswer: closeAccountNotice('ready', null, beforeCharge),
     loading: closeAccountNotice('loading', byName.active, beforeCharge),
-    sandbox: closeAccountNotice('ready', byName.sandbox_allowlisted, beforeCharge),
+    sandbox: closeAccountNotice('ready', byName.sandbox_active_production_expired, beforeCharge),
     free: closeAccountNotice('ready', byName.never_subscribed_line_closed, beforeCharge),
     heldWithoutSubscription: closeAccountNotice('ready', byName.owner_line_open, beforeCharge),
     expired: closeAccountNotice('ready', byName.expired_line_open, beforeCharge),

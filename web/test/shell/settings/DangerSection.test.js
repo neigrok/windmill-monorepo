@@ -164,7 +164,7 @@ test('Close account\'s dialog names no store still charging where none is: renew
   ]);
 
   const silentCases = [
-    ['sandbox', { subscriptionStatus: 'ready', subscription: EXAMPLES.sandbox_allowlisted }],
+    ['sandbox', { subscriptionStatus: 'ready', subscription: EXAMPLES.sandbox_active_production_expired }],
     ['expired', { subscriptionStatus: 'ready', subscription: EXAMPLES.expired_line_open }],
     ['revoked', { subscriptionStatus: 'ready', subscription: EXAMPLES.revoked_line_open }],
     ['free', { subscriptionStatus: 'ready', subscription: EXAMPLES.never_subscribed_line_closed }],

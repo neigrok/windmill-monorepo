@@ -123,9 +123,8 @@ jobs:
           # Bearers for POST /v1/admin/journal/{nudge,echo}/sweep. Unset ⇒ each route 403s.
           JOURNAL_NUDGE_ADMIN_TOKEN: ${{ secrets.JOURNAL_NUDGE_ADMIN_TOKEN }}
           JOURNAL_ECHO_ADMIN_TOKEN: ${{ secrets.JOURNAL_ECHO_ADMIN_TOKEN }}
-          # Windmill One's owners and sandbox testers. Addresses are secrets, so this public log masks them. Unset ⇒ none.
+          # Windmill One's owners. Addresses are secrets, so this public log masks them. Unset ⇒ none.
           WINDMILL_OWNER_EMAILS: ${{ secrets.WINDMILL_OWNER_EMAILS }}
-          WINDMILL_SANDBOX_EMAILS: ${{ secrets.WINDMILL_SANDBOX_EMAILS }}
           # Config (variables; safe compose defaults when unset):
           # The stores Windmill One's paid line is open on. Unset ⇒ closed.
           SUBSCRIPTIONS_PURCHASABLE_STORES: ${{ vars.SUBSCRIPTIONS_PURCHASABLE_STORES }}
@@ -356,7 +355,7 @@ jobs:
                        JOURNAL_NUDGE_ENABLED JOURNAL_NUDGE_ALLOWLIST JOURNAL_NUDGE_ADMIN_TOKEN \
                        JOURNAL_ECHO_ADMIN_TOKEN \
                        APPLE_NATIVE_ENABLED APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_TOKEN_SEAL_KEY \
-                       WINDMILL_OWNER_EMAILS WINDMILL_SANDBOX_EMAILS SUBSCRIPTIONS_PURCHASABLE_STORES \
+                       WINDMILL_OWNER_EMAILS SUBSCRIPTIONS_PURCHASABLE_STORES \
                        SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID SUBSCRIPTIONS_APP_STORE_API_KEY_ID \
                        WINDMILL_COOKIE_RETIRED_DOMAINS \
                        WINDMILL_MCP_ALLOWED_ORIGINS WINDMILL_MCP_TOKEN; do

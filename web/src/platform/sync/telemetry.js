@@ -22,10 +22,10 @@ function allowance(now, limit) {
   };
 }
 
-// Failures, step events and writer timings each spend their own allowance; writer timings sample each minute's first writes.
+// Failures, step events and writer timings (each minute's first writes) spend their own allowances; a rails store's reports carry its name as `rails`.
 export function syncTelemetry({ event = (name, props) => track(name.replaceAll('-', '_'), props),
   failure = (operation, tags) => captureError('sync', `sync-${operation}`, '', '/sync', tags),
-  now = Date.now, limit = 30, writerLimit = 10 } = {}) {
+  now = Date.now, limit = 30, writerLimit = 10, rails = null } = {}) {
   const failures = allowance(now, limit), steps = allowance(now, limit), writers = allowance(now, writerLimit);
   return {
     event(name, props = {}) {
@@ -37,6 +37,7 @@ export function syncTelemetry({ event = (name, props) => track(name.replaceAll('
       if (Number.isSafeInteger(props.ageMs) && props.ageMs >= 0) safe.ageMs = Math.min(2_592_000_000, props.ageMs);
       if (OUTCOMES.has(props.outcome)) safe.outcome = props.outcome;
       if (Number.isSafeInteger(props.seq) && props.seq >= 0) safe.seq = props.seq;
+      if (rails !== null) safe.rails = rails;
       try { event(name, safe); } catch { /* telemetry must not stop sync */ }
     },
     // `readsFailed`: how many stored records a read could not decode, the count alone. `stopped` and `served`: why a hello
@@ -47,6 +48,7 @@ export function syncTelemetry({ event = (name, props) => track(name.replaceAll('
       if (Number.isSafeInteger(readsFailed) && readsFailed > 0) tags.reads_failed = String(Math.min(1_000, readsFailed));
       if (STOPS.has(stopped)) tags.stopped = stopped;
       if (typeof served === 'string' && COMPOSITION_NAME.test(served)) tags.served = served;
+      if (rails !== null) tags.rails = rails;
       try { failure(operation, tags); return true; } catch { return false; }
     },
   };
