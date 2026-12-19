@@ -546,8 +546,10 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 ## §12 Gaps this build closes
 
-- The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
-  It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
+- The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten,
+  so in long speech with only short pauses words settle at the service's `MAX_TURN`, and none is
+  lost. The release keeps it as written (R-24). It is revised after the release from real takes
+  (roadmap node `revise-the-pause-floor-after-the-release`).
 
 ## §13 Rulings
 
@@ -576,3 +578,4 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | R-21 | How Talk is pressed | A tap starts a take that runs until Stop. A press held runs a take while the finger is down and ends it when the finger lifts; sliding the finger up to the lock while holding locks it, with a haptic and an animation, and the take then runs until Stop. (2026-12-12) |
 | R-22 | When the microphone opens | At the press, when the person has turned Talk on, the microphone is allowed already, this device's last check found Windmill One with Talk funded, and the device has a connection: what it captures is kept in memory until `started` and sent ahead of the live audio, and the first words reach the page a little late. Otherwise after every check, at `started`; while Talk is not on, never: the press asks to turn it on, and the next press opens. R-10 still decides when the microphone is asked for. (2026-12-12; Talk turned on, 2026-12-16) |
 | R-23 | The store stays unreadable after a take | The room stays read-only, with a true sentence of its own: "Your words are saved. To write, close Windmill and open it again." (2026-12-01; the sentence 2026-12-13) |
+| R-24 | The pause floor for the release | §5.2's floor stands as written. No recordings were made: the owner closed their node after checking Talk on the iPhone (2026-12-12). A pause the rule misses delays when words settle and loses none of them. The floor is revised after the release from real takes. (2026-12-19) |
