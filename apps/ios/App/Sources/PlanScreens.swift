@@ -249,6 +249,16 @@ enum BuySheetPresentation: Equatable {
     }
   }
 
+  // 31a, 31h: the picture stands over the offer alone, at its first sight and on its return after a cancelled purchase. A
+  // failure, a wait and an outcome stand without it.
+  var showsPicture: Bool {
+    switch self {
+    case .offer: true
+    case .purchaseFailed, .nothingToRestore, .couldNotRestore, .notEntitled, .restoring, .adding, .pending, .received, .notAdded,
+         .notConfirmed, .on, .boundElsewhere: false
+    }
+  }
+
   var retry: Retry? {
     switch self {
     case .purchaseFailed: .purchase
@@ -401,6 +411,7 @@ struct WindmillOneBuySheet: View {
   @State private var recordedBuyShown = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var isSignedIn: Bool {
     subscription.sessionProvider()?.token != nil && subscription.activityState != .signedOut
@@ -410,6 +421,8 @@ struct WindmillOneBuySheet: View {
     guard isSignedIn, case .loaded = subscription.productState, subscription.canBuyAppStore else { return false }
     return presentation.offersBuying
   }
+
+  private var showingPicture: Bool { showingBuyControl && presentation.showsPicture }
 
   private var presentation: BuySheetPresentation { BuySheetPresentation(subscription.activityState) }
 
@@ -474,7 +487,9 @@ struct WindmillOneBuySheet: View {
     }
   }
 
-  // The offer stays under every state but 31f and 32c. Its allowance row waits for the offer the server names.
+  // The offer stays under every state but 31f and 32c. Its allowance row waits for the offer the server names. Its picture
+  // comes with the price, fading in while the words ease down to make room on the room's spring; with Reduce Motion it only
+  // fades, and the words stand at once.
   private var offer: some View {
     let rows = [
       subscription.subscription?.offer.map { Text("\(PlanFormat.money($0.aiAllowance)) of AI each month for Coach and Talk") },
@@ -482,28 +497,34 @@ struct WindmillOneBuySheet: View {
       Text("On every device you sign in to"),
       Text("By hand or with your own AI, Windmill stays free"),
     ].compactMap { $0 }
-    return VStack(alignment: .leading, spacing: RoomSpace.inset) {
-      Text("More of Windmill’s AI")
-        .font(.title2.weight(.semibold))
-        .foregroundStyle(ShellPalette.ink)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("buy-sheet-heading")
-      VStack(alignment: .leading, spacing: 0) {
-        ForEach(rows.indices, id: \.self) { index in
-          if index > 0 { Divider().overlay(ShellPalette.line).padding(.leading, RoomSpace.inset) }
-          rows[index]
-            .font(ShellType.body)
-            .foregroundStyle(ShellPalette.ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, RoomSpace.inset)
-            .padding(.vertical, 14)
-        }
+    return OfferColumn {
+      if showingPicture {
+        Roundel(picture: Image(decorative: OfferColumn.picture))
+          .transition(.opacity.animation(.easeOut(duration: 0.25)))
       }
-      .fixedSize(horizontal: false, vertical: true)
-      .background(ShellPalette.card, in: .card)
-      Spacer(minLength: 0)
+      VStack(alignment: .leading, spacing: OfferColumn.gap) {
+        Text("More of Windmill’s AI")
+          .font(.title2.weight(.semibold))
+          .foregroundStyle(ShellPalette.ink)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("buy-sheet-heading")
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(rows.indices, id: \.self) { index in
+            if index > 0 { Divider().overlay(ShellPalette.line).padding(.leading, RoomSpace.inset) }
+            rows[index]
+              .font(ShellType.body)
+              .foregroundStyle(ShellPalette.ink)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.horizontal, RoomSpace.inset)
+              .padding(.vertical, 14)
+          }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(ShellPalette.card, in: .card)
+      }
     }
+    .animation(reduceMotion ? nil : .spring, value: showingPicture)
     .padding(.top, RoomSpace.related)
   }
 
@@ -731,6 +752,46 @@ struct WindmillOneBuySheet: View {
       }
     }
     .frame(minHeight: RoomSpace.minimumTarget)
+  }
+}
+
+// 31a, 31h: the offer's column, its words (the heading and the rows) over the room the sheet leaves free below them, standing
+// as a stack with a spacer at its foot would. The offer's picture, given before the words, takes that room above them where
+// it holds the picture at 88 pt or more, 16 pt over the heading, and is left out where it doesn't. The column is as tall with
+// the picture as without it, so the picture never moves the price or makes the sheet scroll.
+struct OfferColumn: Layout {
+  static let picture = "windmill-one/offer"
+  static let gap = RoomSpace.inset
+
+  // The picture's diameter in the room free under the words, F: min(240, the column's width, F − 16) in whole points, or none
+  // under 88.
+  static func pictureDiameter(free: CGFloat, width: CGFloat) -> CGFloat? {
+    let diameter = min(240, width, free - gap).rounded(.down)
+    return diameter >= 88 ? diameter : nil
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let words = subviews.last else { return .zero }
+    let wordsSize = words.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+    let least = wordsSize.height + Self.gap
+    return CGSize(width: proposal.width ?? wordsSize.width, height: max(proposal.height ?? least, least))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    guard let words = subviews.last else { return }
+    let wordsHeight = words.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+    let wordsProposal = ProposedViewSize(width: bounds.width, height: wordsHeight)
+    let free = bounds.height - wordsHeight - Self.gap
+    let topCentre = CGPoint(x: bounds.midX, y: bounds.minY)
+
+    guard let picture = subviews.dropLast().first, let diameter = Self.pictureDiameter(free: free, width: bounds.width) else {
+      subviews.dropLast().first?.place(at: topCentre, anchor: .top, proposal: .zero)
+      words.place(at: bounds.origin, anchor: .topLeading, proposal: wordsProposal)
+      return
+    }
+
+    picture.place(at: topCentre, anchor: .top, proposal: ProposedViewSize(width: diameter, height: diameter))
+    words.place(at: CGPoint(x: bounds.minX, y: bounds.minY + diameter + Self.gap), anchor: .topLeading, proposal: wordsProposal)
   }
 }
 

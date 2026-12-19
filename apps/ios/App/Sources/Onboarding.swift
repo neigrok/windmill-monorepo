@@ -21,7 +21,7 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
      "A writer at a table, writing by candlelight under the moon.",
      "A lifter raises a barbell from the floor at dawn."][rawValue]
   }
-  // The lead rim of every first-run picture: these roundels, and the windows and rows of Where to start?.
+  // The lead rim of every stained-glass picture: the roundels and the windows of Where to start?.
   static let rim = Color("onboarding/rim")
 
   // Every page's column, between 24 pt gutters: a 9 pt top inset, the picture, a 26 pt gap, the text block (eyebrow,
@@ -179,13 +179,10 @@ struct OnboardingScreen: View {
     }
   }
 
-  // The picture clipped round under a 3 pt lead rim, which covers its outer edge so no canvas shows between them. At the
-  // standard sizes it leads the page; at the accessibility sizes it follows the words, which open each page.
+  // The page's roundel. At the standard sizes it leads the page; at the accessibility sizes it follows the words, which open
+  // each page.
   func picture(_ item: OnboardingPage, size: CGFloat) -> some View {
-    Image(item.picture, label: Text(item.scene)).resizable().interpolation(.high)
-      .clipShape(Circle())
-      .overlay(Circle().strokeBorder(OnboardingPage.rim, lineWidth: 3))
-      .frame(width: size, height: size)
+    Roundel(picture: Image(item.picture, label: Text(item.scene))).frame(width: size, height: size)
       .accessibilityIdentifier("onboarding-picture").accessibilitySortPriority(30)
   }
 
@@ -222,6 +219,19 @@ struct OnboardingScreen: View {
   func changePage(_ next: OnboardingPage) {
     if reduceMotion { page = next }
     else { withAnimation { page = next } }
+  }
+}
+
+// A square stained-glass picture clipped round under a 3 pt lead rim, which covers its outer edge so no canvas shows between
+// them, as wide as the square it is given: the introduction's pages, the rows of Where to start? and the Windmill One offer.
+// The glass is the same in both appearances; only the rim takes the appearance.
+struct Roundel: View {
+  let picture: Image
+
+  var body: some View {
+    picture.resizable().interpolation(.high).scaledToFit()
+      .clipShape(Circle())
+      .overlay(Circle().strokeBorder(OnboardingPage.rim, lineWidth: 3))
   }
 }
 
