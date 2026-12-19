@@ -1347,17 +1347,13 @@ final class RoadmapModel {
     guard let receipt = band, let undo = receipt.undo else { return }
     bandTime?.cancel()
     stackBand = nil
-    // §7 step 5: an Apply's Undo is the kit's Undo of its act, which cancels a held one in place; what it came to marks the
-    // proposal's record.
-    if case .proposal(let id) = undo.act, case .applied(let changes) = receipt.says {
+    // §7 step 5: an Apply's Undo is the kit's Undo of its act, which cancels a held one in place; Coach marks the proposal's
+    // record with what it came to, and lets the Undo's own act go once it has told it.
+    if case .proposal(let id) = undo.act, case .applied(let changes) = receipt.says, let coach {
       do {
         let result = try runner.undo(undo.handle)
-        switch result {
-        case .cancelled(_, let inverse, _), .pending(_, let inverse, _), .settled(_, let inverse, _, _, _): try runner.release(inverse)
-        case .unavailable: break
-        }
         try runner.release(undo.gesture)
-        coach?.undid(id, result, changes: changes)
+        coach.undid(id, result, changes: changes)
       } catch {
         report(error, write: "coachUndo")
       }
