@@ -1597,7 +1597,7 @@ function signedOutSparesLaterWrites() {
     .vector('an Undo asked signed out of a field of a record deleted since takes nothing back, and counts it skipped');
   assert.deepEqual(deleted.expect.returns[3], pending('g5', 'g4', false));
   assert.deepEqual(drawnCard(deleted.expect.returns[4]), { life: 'dead', title: 'New', body: null });
-  assert.deepEqual(skipsOf(deleted, 'g5'), ['record-dead']);
+  assert.deepEqual(skipsOf(deleted, 'g5'), ['version-changed']);
 
   const touched = signedOut().local(card, created, edit({ title: 'Mine' }, 5200, made), requestStep('g2', 5300), viewStep('self/probe'))
     .vector('an Undo asked signed out keeps a record its act created that a later write touched, and counts it skipped');
@@ -1636,8 +1636,24 @@ function signedOutSparesLaterWrites() {
   assert.deepEqual([dayIn(back.expect.returns[4]).life[0], dayIn(back.expect.returns[4]).f.score[0]], ['alive', 8]);
   assert.deepEqual(skipsOf(back, 'g5'), ['version-changed']);
 
-  const added = signedOut().local(card, both, edit({ title: 'Mine' }), requestStep('g2', 5300), viewStep('self/probe'),
-    { op: 'signIn', account: 'A', holdsRecords: { probe: true }, decisions: { probe: 'add' } }, helloStep(14, 5400));
+  const signIn = { op: 'signIn', account: 'A', holdsRecords: { probe: true }, decisions: { probe: 'add' } };
+  const scored = { op: 'commitAct', deviceNow: 5100, segments: [{ scope: 'self/probe', changes: [{ op: 'put', t: 'day', id: day, f: { score: 9 } }] }],
+    opts: { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore', targets: [{ target: target('self/probe', 'day', day, 'field', 'score') }] }] }] } } };
+  const cleared = signedOut().local(put(7, 5000), scored, { op: 'commit', scope: 'self/probe', deviceNow: 5200, changes: [{ op: 'delete', t: 'day', id: day }] },
+    requestStep('g2', 5300), viewStep('self/probe'), signIn, helloStep(14, 5400));
+  cleared.flush();
+  const dropped = cleared.local({ op: 'readInverseResult', requestId: 'g5' }, viewStep('self/probe'))
+    .vector('an Undo asked signed out of a field of a keyed record deleted since takes nothing back, as the server that keeps no field of it settles it');
+  const dropRestores = dropped.expect.returns.filter((returned) => returned?.intents).flatMap(({ intents }) => intents)
+    .filter(({ cmd }) => cmd?.name === 'probe.restore');
+  assert.deepEqual(dropped.expect.returns[3], pending('g5', 'g4', false));
+  assert.deepEqual(dayIn(dropped.expect.returns[4]).life[0], 'dead');
+  assert.deepEqual(skipsOf(dropped, 'g5'), ['version-changed']);
+  assert.deepEqual(dropRestores, []);
+  assert.deepEqual(dropped.expect.returns.at(-2), { kind: 'settled', requestId: 'g5', inverseActId: 'g4', changed: false, appliedCount: 0, skippedCount: 1 });
+  assert.deepEqual(dayIn(dropped.expect.returns.at(-1)).life[0], 'dead');
+
+  const added = signedOut().local(card, both, edit({ title: 'Mine' }), requestStep('g2', 5300), viewStep('self/probe'), signIn, helloStep(14, 5400));
   added.flush();
   added.pull(['self/probe']);
   const sent = added.local({ op: 'readInverseResult', requestId: 'g5' }, viewStep('self/probe'))
@@ -1656,7 +1672,7 @@ function signedOutSparesLaterWrites() {
   assert.deepEqual(redone.expect.returns[4], pending('g7', 'g6', true));
   assert.deepEqual(drawnCard(redone.expect.returns[5]), { life: 'alive', title: 'Mine', body: 'mine' });
   assert.deepEqual(skipsOf(redone, 'g7'), []);
-  return [later, partial, beside, deleted, touched, alone, worded, back, sent, redone];
+  return [later, partial, beside, deleted, touched, alone, worded, back, dropped, sent, redone];
 }
 
 export function files() {

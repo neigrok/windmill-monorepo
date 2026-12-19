@@ -210,11 +210,11 @@ internal fun Engine.requestInverse(replica: ReplicaState, sourceActId: String, r
 
 // §7.3 Reserve, signed out: no server settles the anonymous replica's request until a sign-in adds its work, so what it draws is all the
 // person sees till then. Before it projects, each operation the act's own writes bind is held to the restore's condition over `view`, the
-// act's own writes read from its entries, which no server has reclocked: a field or life whose last own write no longer stands skips
-// `version-changed`, a field of a record that died since `record-dead`, and a record the act created that anything else wrote since
-// `record-changed`. A skipped operation leaves the slot, counted as materialization counts its own, so the projection, the inverse act's
-// journal and the restore sent after sign-in hold only what stays; one on a target the act never wrote goes, as there is nothing to take
-// back. A Redo of a cancellation binds by its references, which the server checks.
+// act's own writes read from its entries, which no server has reclocked: a field, text or life whose last own write no longer stands as
+// the server would hold it skips `version-changed`, and a record the act created that anything else wrote since `record-changed`. A
+// skipped operation leaves the slot, counted as materialization counts its own, so the projection, the inverse act's journal and the
+// restore sent after sign-in hold only what stays; one on a target the act never wrote goes, as there is nothing to take back. A Redo of
+// a cancellation binds by its references, which the server checks.
 private fun Engine.sparingLaterWrites(slot: PlannedSlot, entries: List<Entry>, view: Map<RecordKey, Json>): PlannedSlot {
     val recipe = slot.recipe as? SlotRecipe.Restore ?: return slot
     val standings = recipe.operations.map { it to standing(it, entries, view) }
@@ -235,14 +235,8 @@ private fun Engine.standing(op: PlannedOperation, entries: List<Entry>, view: Ma
         is PlannedOperation.Field -> {
             if (op.reference != null) return Standing.Stands
             val own = ownWrite(entries, op.target) ?: return null
-            val record = view[op.target.key]
-            if (record == null || own != record.written(op.target.slot)) return Standing.Skipped("version-changed")
-            val type = registry.type(op.target.key.type)!!
-            val alive = record["life"]?.arr()?.first()?.str() == "alive"
-            if (op.target.slot.kind != Slot.Kind.life && type.life && !alive && type.json["revivable"]?.bool() != true && type.identity != "keyed") {
-                return Standing.Skipped("record-dead")
-            }
-            return Standing.Stands
+            val onServer = view[op.target.key]?.let { held(it, op.target.key, op.target.slot) }
+            return if (own == onServer) Standing.Stands else Standing.Skipped("version-changed")
         }
         is PlannedOperation.CreatedRecord -> {
             ownWrite(entries, RecordSlot(op.record, Slot(Slot.Kind.life))) ?: return null
@@ -254,6 +248,16 @@ private fun Engine.standing(op: PlannedOperation, entries: List<Entry>, view: Ma
             return if (untouched) Standing.Stands else Standing.Skipped("record-changed")
         }
         is PlannedOperation.CreateRecord -> return Standing.Stands
+    }
+}
+
+// What the server holds of a slot of a record in its view form: a dead record that cannot be revived, keyed or not, keeps no field or
+// text there (§6.10 G1), though the device's dead row still shows them.
+private fun Engine.held(record: Json, key: RecordKey, slot: Slot): Json? {
+    val dead = record["life"]?.arr()?.first()?.str() == "dead" && registry.type(key.type)?.json?.get("revivable")?.bool() != true
+    return when (slot.kind) {
+        Slot.Kind.field, Slot.Kind.text -> if (dead) null else record.written(slot)
+        Slot.Kind.born, Slot.Kind.life -> record.written(slot)
     }
 }
 

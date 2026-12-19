@@ -718,10 +718,10 @@ public struct Inverses: Sendable {
   // §7.3 Reserve, signed out: no server settles the anonymous replica's request until a sign-in adds its work, so what it
   // draws is all the person sees till then. Before it projects, each operation the act's own writes bind is held to the
   // restore's condition over the drawn view, the act's own writes read from its entries, which no server has reclocked: a
-  // field or life whose last own write no longer stands skips `version-changed`, a field of a record that died since
-  // `record-dead`, and a record the act created that anything else wrote since `record-changed`. A skipped operation leaves
-  // the slot, counted as materialization counts its own, so the projection, the inverse act's journal and the restore sent
-  // after sign-in hold only what stays; one on a target the act never wrote goes, as there is nothing to take back.
+  // field, text or life whose last own write no longer stands as the server would hold it skips `version-changed`, and a
+  // record the act created that anything else wrote since `record-changed`. A skipped operation leaves the slot, counted as
+  // materialization counts its own, so the projection, the inverse act's journal and the restore sent after sign-in hold
+  // only what stays; one on a target the act never wrote goes, as there is nothing to take back.
   func sparingLaterWrites(_ slot: InverseSlot, writtenBy entries: [OutboxEntry], over view: ScopeView) -> InverseSlot {
     guard case .restore(let command, let operations) = slot.recipe else { return slot }
     var kept: [PlannedOperation] = []
@@ -752,13 +752,8 @@ public struct Inverses: Sendable {
     switch operation {
     case .field(let target, _, nil, _):
       guard let own = Inverses.ownWrite(of: target.slot, at: target.address, by: entries) else { return nil }
-      let record = view.record(target.key)
-      guard let record, own == Inverses.write(of: target.slot, in: record.lattice, texts: record.texts) else { return .skip("version-changed") }
-      guard let type = registry.type(target.key.type) else { return .stands }
-      if target.slot != .life, type.life, record.lattice.life?.isAlive != true, type.revivable != true, type.identity != .keyed {
-        return .skip("record-dead")
-      }
-      return .stands
+      let onServer = view.record(target.key).flatMap { held(target.slot, of: $0) }
+      return own == onServer ? .stands : .skip("version-changed")
     case .createdRecord(let record):
       guard Inverses.ownWrite(of: .life, at: record, by: entries) != nil else { return nil }
       guard let drawn = view.record(record.key), drawn.lattice.life?.isAlive == true else { return .skip("record-changed") }
@@ -768,6 +763,16 @@ public struct Inverses: Sendable {
       }
       return untouched ? .stands : .skip("record-changed")
     case .field(_, _, _?, _), .createRecord: return .stands
+    }
+  }
+
+  // What the server holds of a slot of a record as the device draws it: a dead record that cannot be revived, keyed or not,
+  // keeps no field or text there (§6.10 G1), though the device's dead row still shows them.
+  func held(_ slot: EffectSlot.Slot, of record: ViewRecord) -> JSON? {
+    let dead = record.lattice.life?.isAlive == false && registry.type(record.key.type)?.revivable != true
+    switch slot {
+    case .field where dead, .text where dead: return nil
+    case .born, .life, .field, .text: return Inverses.write(of: slot, in: record.lattice, texts: record.texts)
     }
   }
 

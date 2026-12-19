@@ -2265,9 +2265,10 @@ holds no field recipe. Asking again for the same act answers its existing reques
    server settles the request until a sign-in adds its work (§7.5), so what it draws is all the person sees
    till then: before it projects, each operation of an act's Undo or Redo is held to the restore's condition
    (§6.4) over `drawn`, the act's own writes read from its entries, which no server has reclocked. A `field`
-   whose last own write no longer stands skips `version-changed`; one of a record that died since,
-   `record-dead`, as the server's rule reads it; a `createdRecord` that is not alive, or any of whose slots
-   another write changed, `record-changed`; one on a target the act never wrote is dropped. A skipped
+   whose last own write no longer stands as the server would hold it skips `version-changed`: a record
+   that died since and cannot be revived, keyed or not, keeps no field or text there (§6.10 G1), though
+   its dead row in `drawn` still shows them. A `createdRecord` that is not alive, or any of whose slots
+   another write changed, skips `record-changed`; one on a target the act never wrote is dropped. A skipped
    operation leaves the slot, counted with the slot's own skips (step 5), so the projection, the inverse
    act's journal and the restore sent after sign-in hold only what stays, and the Undo never takes back a
    write made since it. A Redo of a cancellation binds by its references, which the server checks. The

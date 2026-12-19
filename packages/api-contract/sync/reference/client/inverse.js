@@ -140,8 +140,8 @@ function projectionOf(registry, view, operations, stamp) {
 // §7.3 Reserve, signed out: no server settles the anonymous replica's request until a sign-in adds its work, so what it
 // draws is all the person sees till then. Before it projects, each operation the act's own writes bind is held to the
 // restore's condition over `view`, the act's own writes read from its entries (`entries`), which no server has
-// reclocked: a field or life whose last own write no longer stands skips `version-changed`, a field of a record that died
-// since `record-dead`, and a record the act created that anything else wrote since `record-changed`. A skipped operation
+// reclocked: a field, text or life whose last own write no longer stands as the server would hold it skips
+// `version-changed`, and a record the act created that anything else wrote since `record-changed`. A skipped operation
 // leaves the slot, counted as materialize counts its own, so the projection, the inverse act's journal and the restore
 // sent after sign-in hold only what stays; one on a target the act never wrote goes, as there is nothing to take back. A
 // Redo of a cancellation binds by its references, which the server checks.
@@ -167,10 +167,15 @@ function standing(registry, entries, view, op) {
   const own = ownWrite(entries, op.target, op.target.slot);
   if (own === undefined) return null;
   const record = view.get(recordKey(op.target.t, op.target.id));
-  if (!sameJson(own, writeIn(record, op.target.slot) ?? null)) return { skip: 'version-changed' };
-  const type = registry.type(op.target.t);
-  if (op.target.slot.kind !== 'life' && type.life && record.life?.[0] !== 'alive' && !type.revivable && type.identity !== 'keyed') return { skip: 'record-dead' };
-  return { kept: true };
+  const onServer = heldIn(registry.type(op.target.t), record, op.target.slot);
+  return sameJson(own, onServer ?? null) ? { kept: true } : { skip: 'version-changed' };
+}
+
+// What the server holds of a slot of a record as `view` draws it: a dead record that cannot be revived, keyed or not,
+// keeps no field or text there (§6.10 G1), though the device's dead row still shows them.
+function heldIn(type, record, slot) {
+  const fieldless = record?.life?.[0] === 'dead' && !type.revivable && (slot.kind === 'field' || slot.kind === 'text');
+  return fieldless ? undefined : writeIn(record, slot);
 }
 
 // The act's last own write of a slot of `address`, as its entries draw it, or undefined where none writes it.

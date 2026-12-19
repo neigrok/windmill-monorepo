@@ -1548,11 +1548,12 @@ K-3, Undo of an act (engine.md §7.3). `commitAct`'s `opts.undo` is the `ActRequ
   its Undo restores nothing there, while a target of another record, or one no dormant write touches, stays and restores;
   an Undo waiting signed out withdraws its operation on such a target and counts it skipped, while a waiting Redo keeps
   its operation, which the version it expects guards on the server; an Undo asked signed out spares what was written
-  since it: a field or a text written again, a field of a record deleted since and a removal whose record a later
-  write brought back each take nothing back and count skipped (`version-changed`, `record-dead`), a record the act
-  created that a later write touched stays (`record-changed`), while a field the later write left alone, or a created
-  record nothing touched, is taken back; such an Undo goes up at sign-in with only what it kept, and the server settles
-  it as the device drew it, its local skips in its counts, and its Redo writes back only what it applied; and a preimage does not
+  since it: a field or a text written again, a field of a record deleted since, minted or keyed, whose fields the server
+  keeps no more (§6.10 G1), and a removal whose record a later write brought back each take nothing back and count
+  skipped (`version-changed`), a record the act created that a later write touched stays (`record-changed`), while a
+  field the later write left alone, or a created record nothing touched, is taken back; such an Undo goes up at sign-in
+  with only what it kept, and the server settles it as the device drew it, its local skips in its counts, and its Redo
+  writes back only what it applied; and a preimage does not
   step over an own write whose receipt starts at a row another device wrote, one answered in another epoch, a command's
   receipt row of a record it did not predict, or a write committed after the act that went up first.
 
